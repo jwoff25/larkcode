@@ -1,0 +1,320 @@
+# Stepwise — Project Plan
+
+> Working name. A coding harness that does the opposite of "vibe coding": the agent
+> designs and writes the whole solution privately, then delivers it to you in
+> ~50-line chunks, each with an explanation, a "what's next", and (optionally) a
+> quiz you must pass before moving on. You can edit any chunk; the harness
+> reconciles your changes with the plan while drifting as little as possible.
+
+## 1. Goals and non-goals
+
+### Goals
+- **Understanding over throughput.** Every line of generated code is presented, explained, and approved by a human before the next one is written.
+- **Two audiences, one engine.**
+  - *Learners*: deep explanations, quiz gating, "predict the next chunk".
+  - *Experienced devs*: short "why" notes, a visible plan, fast approval, quizzes off. You always know what the agent is doing and why.
+- **The human stays in charge.** User edits always win. The harness fills gaps, flags mistakes (it never fixes them silently), and adapts the plan as little as possible.
+- **Open source and model-agnostic.** Bring your own model: Anthropic, OpenAI, Google, local models via Ollama, or anything OpenAI-compatible.
+- **Two ways to run it:**
+  1. **`.harness` mode**: file-based state that works from a terminal and in existing agent tools (Claude Code, Cursor, etc.).
+  2. **Stepwise desktop app** (Electron, macOS/Windows/Linux): a purpose-built UI with a customizable panel layout (annotated code, description, what's next, quiz, plan, history).
+
+### Non-goals (for v1)
+- Autonomous, unattended coding. That is the point of the project.
+- Hosting or cloud sync. Everything runs locally.
+- Its own editor. Users edit in their own editor, and the harness watches the working tree.
+
+## 2. Architecture
+
+```
+                         ┌────────────────────────────────────────┐
+                         │              @stepwise/core            │
+                         │  state machine · .harness store · git  │
+                         │  line budget · diff classifier glue    │
+                         │  agent roles (planner, chunker,        │
+                         │  explainer, reconciler, quizmaster)    │
+                         └───────────────┬────────────────────────┘
+                                         │ uses
+                         ┌───────────────▼────────────────────────┐
+                         │          @stepwise/providers           │
+                         │  ModelProvider interface + adapters    │
+                         │  (anthropic, openai, google, ollama,   │
+                         │   openai-compatible)                   │
+                         └────────────────────────────────────────┘
+          ┌──────────────────────────────┼───────────────────────────────┐
+          │ embeds                       │ embeds                        │ reads/writes files
+┌─────────▼─────────┐   ┌────────────────▼─────────────────┐   ┌─────────▼───────────┐
+│  @stepwise/cli    │   │  @stepwise/desktop  (Electron)   │   │  .harness mode      │
+│  terminal UX,     │   │  ┌────────────────────────────┐  │   │  (agent-tool        │
+│  `stepwise open`  │   │  │ main process: core, git,   │  │   │   integrations:     │
+│  launches desktop │   │  │ file watcher, keychain     │  │   │   Claude Code       │
+└───────────────────┘   │  └─────────────┬──────────────┘  │   │   plugin, etc.)     │
+                        │      typed IPC (preload bridge)  │   └─────────────────────┘
+                        │  ┌─────────────▼──────────────┐  │
+                        │  │ renderer: React UI,        │  │
+                        │  │ dockable panels (sandboxed)│  │
+                        │  └────────────────────────────┘  │
+                        └──────────────────────────────────┘
+```
+
+### Key principles
+- **Core is headless.** It has no UI code. It exposes a typed `Session` API plus an event stream, and its RPC protocol works over any transport. The desktop app uses Electron IPC. A WebSocket transport can be added later for a VS Code extension or a browser mode without changing core. The CLI and the desktop app are both thin clients.
+- **Electron security baseline:** `contextIsolation` on, a sandboxed renderer with no Node access, and a preload script that exposes only the typed `Session` API. API keys are stored in the OS keychain via Electron `safeStorage`. Only core in the main process makes network calls to model providers.
+- **`.harness/` is the single source of truth on disk.** The app and `.harness` mode read and write the same format, so you can switch between them in the middle of a session.
+- **The model never writes to the project directly.** Core applies chunks only after validating them (line budget, files are inside the project, the build check passes).
+- **Every role has a JSON output schema.** Outputs are validated (zod), and failed validations are retried. That is what makes BYO models workable: weaker models fail loudly instead of drifting quietly.
+
+### Monorepo layout (pnpm + Turborepo, TypeScript)
+
+```
+packages/
+  core/        # engine, state machine, store, git, roles, prompts
+  providers/   # ModelProvider interface + adapters
+  schema/      # zod schemas + JSON Schema export for .harness files & RPC
+  rpc/         # transport-agnostic RPC protocol (IPC now, WebSocket later)
+  cli/         # `stepwise` binary
+  ui/          # React renderer (panels, annotation layer) — no Electron imports
+  desktop/     # Electron shell: main process, preload, packaging, auto-update
+  plugin-claude-code/   # .harness-mode integration (slash commands + hooks)
+evals/         # scripted scenarios + scoring
+docs/
+```
+
+### Stack decisions (proposed)
+
+| Concern | Choice | Why |
+|---|---|---|
+| Language | TypeScript (Node 20+) | Shared types across core, server, and UI; largest OSS contributor pool |
+| Model abstraction | Vercel AI SDK (`ai`) behind our own `ModelProvider` interface | Mature multi-provider support and structured output. Our own interface lets us swap it out later. |
+| Validation | zod → JSON Schema | Same schemas validate model output, `.harness` files, and RPC |
+| Git | `simple-git` (shells out to the system git) | Reliable diff, worktree, and commit support |
+| Desktop shell | Electron, with electron-vite (dev/build) and electron-builder (packaging) | Core runs directly in the main process with no separate Node runtime; mature cross-platform packaging |
+| Auto-update | electron-updater from GitHub Releases | Free for OSS, no update server to run |
+| UI | React + Vite (renderer) | Kept free of Electron imports so a browser or VS Code version stays possible |
+| Panel layout | `dockview` | Dockable, tabbable, savable layouts out of the box |
+| Code rendering | Shiki for highlighting plus a custom annotation layer (Monaco as an option later) | Lightweight, accurate highlighting, full control over hover regions |
+| Transport | JSON-RPC 2.0 messages over Electron IPC (WebSocket adapter later) | One protocol shared by every client |
+| License | Apache-2.0 | Explicit patent grant for contributors |
+
+## 3. Data model (`.harness/`)
+
+```
+.harness/
+  config.json        # models per role, mode, depth, quiz settings, budgets
+  spec.md            # design spec + decisions log (human-readable)
+  plan.json          # ordered chunks (see below)
+  cursor.json        # { chunkId, phase, approvedSha, attempt }
+  conventions.md     # learned user style
+  answer-key/        # git worktree with the full reference implementation (hidden by default)
+  chunks/
+    003/
+      chunk.json     # code changes + annotations (see below)
+      quiz.json      # questions, user answers, scores
+      review.json    # diff classification + reconciliation result
+  log.jsonl          # append-only event log (every transition)
+```
+
+### `plan.json` chunk entry
+```jsonc
+{
+  "id": "003",
+  "title": "Parse CLI flags into a Config object",
+  "intent": "Introduce Config type and parseArgs(); no I/O yet",
+  "files": ["src/config.ts"],          // >1 file is allowed but penalized by the chunker
+  "estLines": 45,
+  "dependsOn": ["002"],
+  "verify": "npm test -- config",       // or a plain-language check
+  "status": "pending",                  // pending | presented | approved | partial | superseded
+  "attempts": [],                       // rejected approaches (so we don't repeat them)
+  "boilerplate": false                  // boilerplate chunks get a bigger budget
+}
+```
+
+### `chunk.json`: the annotation format (this is what drives hover)
+```jsonc
+{
+  "id": "003",
+  "changes": [{ "file": "src/config.ts", "patch": "<unified diff>" }],
+  "summary": "…overall description…",
+  "annotations": [
+    {
+      "file": "src/config.ts",
+      "range": { "startLine": 12, "endLine": 18 },   // post-apply line numbers
+      "kind": "block",                               // block | line | why | warning
+      "text": "Defaults are applied before flags so…"
+    }
+  ],
+  "whyNotes": [{ "decision": "Hand-rolled parser", "alternative": "yargs", "reason": "…" }],
+  "next": { "title": "…", "summary": "…", "connectsVia": "parseArgs() return value" },
+  "verify": "npm test -- config"
+}
+```
+Annotations are anchored to post-apply line ranges, and core re-anchors them if the user edits. The UI only renders this data and never calls models itself.
+
+## 4. Session lifecycle (state machine)
+
+```
+INIT → SPEC → SPEC_REVIEW → ANSWER_KEY → PLAN → PLAN_REVIEW
+   → loop:
+       GENERATE_CHUNK → PRESENT → [QUIZ] → AWAIT_DECISION
+           approve  → CHECKPOINT → next
+           edited   → RECONCILE → (REPLAN_REVIEW?) → CHECKPOINT → next
+           reject   → ALTERNATIVE → REPLAN (minimal) → PRESENT
+           back     → REWIND to previous checkpoint
+   → DONE
+```
+
+| Phase | Role | Output |
+|---|---|---|
+| SPEC | planner | Asks clarifying questions, then writes `spec.md`. **The user must approve it.** |
+| ANSWER_KEY | planner | Full implementation in a shadow worktree. It must build and pass tests there. |
+| PLAN | chunker | `plan.json`, ordered so that every chunk leaves the project building. Types come before their uses, one concept per chunk, tests next to code, single-file chunks preferred. |
+| GENERATE_CHUNK | chunker | Writes chunk N fresh from the spec, the plan entry, the **current real code**, the conventions, and the matching part of the answer key |
+| PRESENT | explainer | `chunk.json` annotations, summary, why-notes, next, verify |
+| QUIZ | quizmaster | See section 6 |
+| RECONCILE | reconciler | See section 5 |
+| CHECKPOINT | core | Git commit (or a ref under `refs/stepwise/`), then update `cursor.json` and `log.jsonl` |
+
+**Line budget:** the default target is 30–70 changed lines; boilerplate chunks may go up to about 150 and are flagged. Core counts the lines, and an oversized chunk goes back to the chunker to be split. User-authored lines don't count toward the budget.
+
+**Modes:**
+- `learn`: depth=teach, quiz=gated, budget at the low end.
+- `pro`: depth=brief, quiz=off, budget at the high end, plan always visible.
+- `custom`: set each option individually.
+
+## 5. Reconciliation and re-planning
+
+### User edits during review
+Diff the expected state against the working tree, and have the reconciler classify each hunk:
+
+| Category | Action | Plan impact |
+|---|---|---|
+| Partial work on the current chunk | Complete it in the user's style | None |
+| Bug | Flag it, propose a fix, and let the user accept or reject it. Never auto-fix. | None |
+| Style difference that doesn't change behavior | Record it in `conventions.md` and apply it to future chunks | None |
+| Work from a later chunk done early | Mark that chunk `partial` or `approved` and shrink it | Minimal |
+| Direction change | Write a spec change, then do a minimal re-plan | Yes |
+| Ambiguous / low confidence | **Ask the user** | — |
+
+### Rejection (no edits)
+1. Optionally ask for a reason ("too complex", "wrong library", free text).
+2. Record the rejected approach in `attempts[]` so it isn't proposed again.
+3. Generate an alternative approach for this chunk.
+4. If the alternative changes interfaces that later chunks depend on, run the minimal re-plan.
+
+### Minimal re-plan algorithm
+1. Write the spec change as a decisions-log entry.
+2. Mark every remaining chunk whose `files` or `intent` touch the changed area (following `dependsOn`) as *affected*.
+3. Regenerate **only the affected chunks**. Unaffected chunks keep their IDs and content.
+4. Update the answer key and confirm that it still builds.
+5. Show a plan diff (added, removed, or modified chunks, each with a reason) and get the user's approval.
+6. Track a drift metric: how many chunks changed and how many lines in the answer key changed. Evals keep it low.
+
+## 6. Quiz mode
+
+- **Settings:** `off` | `optional` (offered but skippable) | `gated` (must pass to continue).
+- **Question types:** multiple choice, predict the output or return value, spot the bug (in a mutated copy of the chunk), explain this line in your own words, and "what would break if…".
+- **Sources:** the chunk's annotations, the why-notes, **and the user's own edits** ("you changed X to Y; what does that affect?").
+- **Grading:** multiple-choice and predict-output questions are checked by code. Free-text answers are graded by the model against a rubric generated alongside the question, and the rubric is shown with the result.
+- **Gating:** the default pass threshold is 80%. On a failure, the harness re-explains the missed concepts (with a different explanation) and generates new questions; it never repeats the same ones.
+- **Experienced devs** can use `optional` mode as a quick sanity check.
+- Results are stored in `chunks/NNN/quiz.json` for progress tracking.
+
+## 7. The Stepwise desktop app
+
+An Electron app for macOS, Windows, and Linux. You can open it from the dock or Start menu, or with `stepwise open [path]` from a terminal. Desktop features:
+- a project picker with recent projects, and multiple windows (one session per window)
+- native menus and keyboard shortcuts (approve, reject, re-explain, back)
+- OS notifications ("chunk ready", "edits detected") and a dock badge when a chunk is waiting
+- an "Open in editor" button that jumps to a file and line in your configured editor (VS Code, Cursor, JetBrains, Zed, …)
+- auto-update via GitHub Releases
+
+The default panels:
+
+| Panel | Contents |
+|---|---|
+| **Changes** | The chunk diff with Shiki highlighting. Hovering over an annotated range shows its annotation, and clicking pins it. Toggle between diff and full-file views. Shows a multi-file badge when a chunk spans files. |
+| **Description** | Full text: summary, block notes, why-notes, verify step |
+| **What's next** | The next chunk's title, summary, and how it connects; plan position (e.g. 4/9) |
+| **Quiz** | Questions, answers, results, and the "re-explain" flow |
+| **Plan** | All chunks with their status, a plan-diff view after a re-plan, and jump/rewind |
+| **Review** | Diff classification results after edits: flagged bugs with accept/reject buttons, convention updates |
+| **Spec** | `spec.md` and the decisions log |
+| **History** | Past chunks, quizzes, and the event log |
+
+- **Customizable layout:** dockview drag, split, and tab. Layout presets ("Learner", "Pro", "Minimal") are saved to `config.json` and can be exported and shared.
+- **Actions bar:** Approve · I've edited · Reject (with a reason) · Re-explain · Back · Pause.
+- **The editor stays external:** the app watches the working tree (chokidar) and shows "edits detected".
+- **Theming:** light and dark themes, plus an accessible high-contrast option.
+
+## 8. `.harness` mode (agent-tool integration)
+
+For people who'd rather stay in Claude Code or similar tools:
+- `stepwise init` creates `.harness/` and an `AGENTS.md`/`CLAUDE.md` snippet that explains the protocol.
+- `plugin-claude-code` provides:
+  - slash commands: `/sw-spec`, `/sw-plan`, `/sw-next`, `/sw-review`, `/sw-reject`, `/sw-quiz`
+  - a `PreToolUse` hook on Edit/Write that **blocks writes over the chunk budget** and writes outside the current chunk's `files`
+  - commands that call `stepwise` CLI subcommands (`stepwise check`, `stepwise reconcile --json`), so the logic lives in core rather than in prompts
+- Enforcement is weaker than in the app, since the host agent controls the loop. The docs should say so plainly.
+
+## 9. Bring your own model
+
+```ts
+interface ModelProvider {
+  id: string;
+  generateObject<T>(req: { schema: ZodSchema<T>; system: string; messages: Msg[]; }): Promise<T>;
+  generateText(req: …): Promise<string>;
+  capabilities: { maxContext: number; structuredOutput: "native" | "json-mode" | "prompted" };
+}
+```
+- In `config.json`, each role can use a different model (for example a strong model for planner and reconciler, a cheap or local one for explainer and quizmaster).
+- API keys come from environment variables or the OS keychain, never from `.harness/` (which may be committed).
+- A **capability tier** table in the docs records which models pass the eval suite for each role.
+
+## 10. Milestones
+
+| # | Milestone | Done when |
+|---|---|---|
+| **M0** | Monorepo scaffold, schema package, `.harness` store, git helper, CI (lint/test/typecheck), license | `stepwise init` creates valid state files and an initial checkpoint |
+| **M1** | Providers: interface, Anthropic and OpenAI-compatible adapters, structured output with retry | The same role prompt runs against two providers and passes schema validation |
+| **M2** | SPEC + ANSWER_KEY + PLAN in the CLI | A one-sentence request produces an approved spec and a 6–10 chunk plan in which every chunk builds when applied in order |
+| **M3** | Approval loop in the CLI (generate, present, approve, checkpoint, back) | A whole small feature can be built by approving every chunk |
+| **M4** | Reconciliation (all categories), conventions, bug flagging | The scripted eval cases for each category pass |
+| **M5** | Rejection, alternatives, minimal re-plan, plan diff | A direction change in chunk 3 changes only the chunks that depend on it; the drift metric is recorded |
+| **M6** | Desktop shell: Electron main/preload/IPC, project picker, dockview layout, Changes/Description/Next/Plan panels, hover annotations | The full loop can be driven from the desktop app in dev mode |
+| **M7** | Quiz mode (all types, grading, gating, re-explain) + Quiz panel | The gated flow works end to end in both the CLI and the app |
+| **M8** | `.harness` mode plugin for Claude Code with the budget-enforcement hook | One session can be run in Claude Code and then resumed in the app |
+| **M9** | OSS launch: signed and notarized builds (macOS DMG, Windows installer, Linux AppImage/deb), auto-update, docs site, contributor guide, provider capability table, layout presets, ollama/google adapters | Public v0.1 release that installs and auto-updates on all three OSes |
+
+### Evals (start at M3, run in CI from M4)
+`evals/scenarios/*`: small projects (CLI todo app, REST endpoint, expression parser) with scripted user actions:
+- approve, partial edit, injected bug, rename, direction change, reject
+
+They score:
+- whether every chunk builds
+- classification accuracy
+- drift size
+- annotation coverage
+- quiz validity (are the questions answerable from the chunk?)
+
+The same suite also produces the provider capability table.
+
+## 11. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Chunks that can't build on their own (big refactors) | Allow chunks marked `intermediate` that build after the next chunk, flagged in the UI |
+| Misclassified diffs | Confidence threshold, then ask the user; measured by the eval suite |
+| Weak BYO models | Schema validation and retries, per-role model choice, published capability table |
+| Cost and latency (answer key plus per-chunk generation) | Cheap models for explanation and quiz roles, prompt caching where providers support it, pre-generating chunk N+1 while the user reviews chunk N |
+| Annotations losing their place after edits | Re-anchor via diff mapping; fall back to block-level annotations |
+| Answer key leaking into "teaching" mode | Hidden by default; `--reveal` flag |
+| Code-signing cost and complexity (Apple Developer ID, Windows certificate) | Set up signing in CI early (M6). Start with unsigned dev builds, and look at Azure Trusted Signing or SignPath (free for OSS) for Windows. |
+| Electron download size (~100MB+) | Acceptable for a desktop tool. Keep the renderer lean, and use differential updates via electron-updater. |
+| Renderer security (model output shown as rich text) | Sandboxed renderer, strict CSP, render annotations as sanitized Markdown, never `eval` or inject model HTML |
+
+## 12. Open questions
+- Final project name (check npm and GitHub availability)
+- VS Code extension or browser mode (reusing `ui/` plus a WebSocket transport): after v0.1?
+- Which Apple Developer team signs the macOS builds (personal or a project org)?
+- Languages officially supported at launch (the build/test detection presets)
