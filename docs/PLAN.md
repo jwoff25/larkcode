@@ -9,10 +9,11 @@
 ## 1. Goals and non-goals
 
 ### Goals
+
 - **Understanding over throughput.** Every line of generated code is presented, explained, and approved by a human before the next one is written.
 - **Two audiences, one engine.**
-  - *Learners*: deep explanations, quiz gating, "predict the next chunk".
-  - *Experienced devs*: short "why" notes, a visible plan, fast approval, quizzes off. You always know what the agent is doing and why.
+  - _Learners_: deep explanations, quiz gating, "predict the next chunk".
+  - _Experienced devs_: short "why" notes, a visible plan, fast approval, quizzes off. You always know what the agent is doing and why.
 - **The human stays in charge.** User edits always win. The harness fills gaps, flags mistakes (it never fixes them silently), and adapts the plan as little as possible.
 - **Open source and model-agnostic.** Bring your own model: Anthropic, OpenAI, Google, local models via Ollama, or anything OpenAI-compatible.
 - **Two ways to run it:**
@@ -20,6 +21,7 @@
   2. **Stepwise desktop app** (Electron, macOS/Windows/Linux): a purpose-built UI with a customizable panel layout (annotated code, description, what's next, quiz, plan, history).
 
 ### Non-goals (for v1)
+
 - Autonomous, unattended coding. That is the point of the project.
 - Hosting or cloud sync. Everything runs locally.
 - Its own editor. Users edit in their own editor, and the harness watches the working tree.
@@ -58,6 +60,7 @@
 ```
 
 ### Key principles
+
 - **Core is headless.** It has no UI code. It exposes a typed `Session` API plus an event stream, and its RPC protocol works over any transport. The desktop app uses Electron IPC. A WebSocket transport can be added later for a VS Code extension or a browser mode without changing core. The CLI and the desktop app are both thin clients.
 - **Electron security baseline:** `contextIsolation` on, a sandboxed renderer with no Node access, and a preload script that exposes only the typed `Session` API. API keys are stored in the OS keychain via Electron `safeStorage`. Only core in the main process makes network calls to model providers.
 - **`.harness/` is the single source of truth on disk.** The app and `.harness` mode read and write the same format, so you can switch between them in the middle of a session.
@@ -82,19 +85,19 @@ docs/
 
 ### Stack decisions (proposed)
 
-| Concern | Choice | Why |
-|---|---|---|
-| Language | TypeScript (Node 20+) | Shared types across core, server, and UI; largest OSS contributor pool |
-| Model abstraction | Vercel AI SDK (`ai`) behind our own `ModelProvider` interface | Mature multi-provider support and structured output. Our own interface lets us swap it out later. |
-| Validation | zod → JSON Schema | Same schemas validate model output, `.harness` files, and RPC |
-| Git | `simple-git` (shells out to the system git) | Reliable diff, worktree, and commit support |
-| Desktop shell | Electron, with electron-vite (dev/build) and electron-builder (packaging) | Core runs directly in the main process with no separate Node runtime; mature cross-platform packaging |
-| Auto-update | electron-updater from GitHub Releases | Free for OSS, no update server to run |
-| UI | React + Vite (renderer) | Kept free of Electron imports so a browser or VS Code version stays possible |
-| Panel layout | `dockview` | Dockable, tabbable, savable layouts out of the box |
-| Code rendering | Shiki for highlighting plus a custom annotation layer (Monaco as an option later) | Lightweight, accurate highlighting, full control over hover regions |
-| Transport | JSON-RPC 2.0 messages over Electron IPC (WebSocket adapter later) | One protocol shared by every client |
-| License | Apache-2.0 | Explicit patent grant for contributors |
+| Concern           | Choice                                                                            | Why                                                                                                   |
+| ----------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Language          | TypeScript (Node 20+)                                                             | Shared types across core, server, and UI; largest OSS contributor pool                                |
+| Model abstraction | Vercel AI SDK (`ai`) behind our own `ModelProvider` interface                     | Mature multi-provider support and structured output. Our own interface lets us swap it out later.     |
+| Validation        | zod → JSON Schema                                                                 | Same schemas validate model output, `.harness` files, and RPC                                         |
+| Git               | `simple-git` (shells out to the system git)                                       | Reliable diff, worktree, and commit support                                                           |
+| Desktop shell     | Electron, with electron-vite (dev/build) and electron-builder (packaging)         | Core runs directly in the main process with no separate Node runtime; mature cross-platform packaging |
+| Auto-update       | electron-updater from GitHub Releases                                             | Free for OSS, no update server to run                                                                 |
+| UI                | React + Vite (renderer)                                                           | Kept free of Electron imports so a browser or VS Code version stays possible                          |
+| Panel layout      | `dockview`                                                                        | Dockable, tabbable, savable layouts out of the box                                                    |
+| Code rendering    | Shiki for highlighting plus a custom annotation layer (Monaco as an option later) | Lightweight, accurate highlighting, full control over hover regions                                   |
+| Transport         | JSON-RPC 2.0 messages over Electron IPC (WebSocket adapter later)                 | One protocol shared by every client                                                                   |
+| License           | Apache-2.0                                                                        | Explicit patent grant for contributors                                                                |
 
 ## 3. Data model (`.harness/`)
 
@@ -115,22 +118,24 @@ docs/
 ```
 
 ### `plan.json` chunk entry
+
 ```jsonc
 {
   "id": "003",
   "title": "Parse CLI flags into a Config object",
   "intent": "Introduce Config type and parseArgs(); no I/O yet",
-  "files": ["src/config.ts"],          // >1 file is allowed but penalized by the chunker
+  "files": ["src/config.ts"], // >1 file is allowed but penalized by the chunker
   "estLines": 45,
   "dependsOn": ["002"],
-  "verify": "npm test -- config",       // or a plain-language check
-  "status": "pending",                  // pending | presented | approved | partial | superseded
-  "attempts": [],                       // rejected approaches (so we don't repeat them)
-  "boilerplate": false                  // boilerplate chunks get a bigger budget
+  "verify": "npm test -- config", // or a plain-language check
+  "status": "pending", // pending | presented | approved | partial | superseded
+  "attempts": [], // rejected approaches (so we don't repeat them)
+  "boilerplate": false // boilerplate chunks get a bigger budget
 }
 ```
 
 ### `chunk.json`: the annotation format (this is what drives hover)
+
 ```jsonc
 {
   "id": "003",
@@ -139,8 +144,8 @@ docs/
   "annotations": [
     {
       "file": "src/config.ts",
-      "range": { "startLine": 12, "endLine": 18 },   // post-apply line numbers
-      "kind": "block",                               // block | line | why | warning
+      "range": { "startLine": 12, "endLine": 18 }, // post-apply line numbers
+      "kind": "block", // block | line | why | warning
       "text": "Defaults are applied before flags so…"
     }
   ],
@@ -164,20 +169,21 @@ INIT → SPEC → SPEC_REVIEW → ANSWER_KEY → PLAN → PLAN_REVIEW
    → DONE
 ```
 
-| Phase | Role | Output |
-|---|---|---|
-| SPEC | planner | Asks clarifying questions, then writes `spec.md`. **The user must approve it.** |
-| ANSWER_KEY | planner | Full implementation in a shadow worktree. It must build and pass tests there. |
-| PLAN | chunker | `plan.json`, ordered so that every chunk leaves the project building. Types come before their uses, one concept per chunk, tests next to code, single-file chunks preferred. |
-| GENERATE_CHUNK | chunker | Writes chunk N fresh from the spec, the plan entry, the **current real code**, the conventions, and the matching part of the answer key |
-| PRESENT | explainer | `chunk.json` annotations, summary, why-notes, next, verify |
-| QUIZ | quizmaster | See section 6 |
-| RECONCILE | reconciler | See section 5 |
-| CHECKPOINT | core | Git commit (or a ref under `refs/stepwise/`), then update `cursor.json` and `log.jsonl` |
+| Phase          | Role       | Output                                                                                                                                                                       |
+| -------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SPEC           | planner    | Asks clarifying questions, then writes `spec.md`. **The user must approve it.**                                                                                              |
+| ANSWER_KEY     | planner    | Full implementation in a shadow worktree. It must build and pass tests there.                                                                                                |
+| PLAN           | chunker    | `plan.json`, ordered so that every chunk leaves the project building. Types come before their uses, one concept per chunk, tests next to code, single-file chunks preferred. |
+| GENERATE_CHUNK | chunker    | Writes chunk N fresh from the spec, the plan entry, the **current real code**, the conventions, and the matching part of the answer key                                      |
+| PRESENT        | explainer  | `chunk.json` annotations, summary, why-notes, next, verify                                                                                                                   |
+| QUIZ           | quizmaster | See section 6                                                                                                                                                                |
+| RECONCILE      | reconciler | See section 5                                                                                                                                                                |
+| CHECKPOINT     | core       | Git commit (or a ref under `refs/stepwise/`), then update `cursor.json` and `log.jsonl`                                                                                      |
 
 **Line budget:** the default target is 30–70 changed lines; boilerplate chunks may go up to about 150 and are flagged. Core counts the lines, and an oversized chunk goes back to the chunker to be split. User-authored lines don't count toward the budget.
 
 **Modes:**
+
 - `learn`: depth=teach, quiz=gated, budget at the low end.
 - `pro`: depth=brief, quiz=off, budget at the high end, plan always visible.
 - `custom`: set each option individually.
@@ -185,26 +191,29 @@ INIT → SPEC → SPEC_REVIEW → ANSWER_KEY → PLAN → PLAN_REVIEW
 ## 5. Reconciliation and re-planning
 
 ### User edits during review
+
 Diff the expected state against the working tree, and have the reconciler classify each hunk:
 
-| Category | Action | Plan impact |
-|---|---|---|
-| Partial work on the current chunk | Complete it in the user's style | None |
-| Bug | Flag it, propose a fix, and let the user accept or reject it. Never auto-fix. | None |
-| Style difference that doesn't change behavior | Record it in `conventions.md` and apply it to future chunks | None |
-| Work from a later chunk done early | Mark that chunk `partial` or `approved` and shrink it | Minimal |
-| Direction change | Write a spec change, then do a minimal re-plan | Yes |
-| Ambiguous / low confidence | **Ask the user** | — |
+| Category                                      | Action                                                                        | Plan impact |
+| --------------------------------------------- | ----------------------------------------------------------------------------- | ----------- |
+| Partial work on the current chunk             | Complete it in the user's style                                               | None        |
+| Bug                                           | Flag it, propose a fix, and let the user accept or reject it. Never auto-fix. | None        |
+| Style difference that doesn't change behavior | Record it in `conventions.md` and apply it to future chunks                   | None        |
+| Work from a later chunk done early            | Mark that chunk `partial` or `approved` and shrink it                         | Minimal     |
+| Direction change                              | Write a spec change, then do a minimal re-plan                                | Yes         |
+| Ambiguous / low confidence                    | **Ask the user**                                                              | —           |
 
 ### Rejection (no edits)
+
 1. Optionally ask for a reason ("too complex", "wrong library", free text).
 2. Record the rejected approach in `attempts[]` so it isn't proposed again.
 3. Generate an alternative approach for this chunk.
 4. If the alternative changes interfaces that later chunks depend on, run the minimal re-plan.
 
 ### Minimal re-plan algorithm
+
 1. Write the spec change as a decisions-log entry.
-2. Mark every remaining chunk whose `files` or `intent` touch the changed area (following `dependsOn`) as *affected*.
+2. Mark every remaining chunk whose `files` or `intent` touch the changed area (following `dependsOn`) as _affected_.
 3. Regenerate **only the affected chunks**. Unaffected chunks keep their IDs and content.
 4. Update the answer key and confirm that it still builds.
 5. Show a plan diff (added, removed, or modified chunks, each with a reason) and get the user's approval.
@@ -223,6 +232,7 @@ Diff the expected state against the working tree, and have the reconciler classi
 ## 7. The Stepwise desktop app
 
 An Electron app for macOS, Windows, and Linux. You can open it from the dock or Start menu, or with `stepwise open [path]` from a terminal. Desktop features:
+
 - a project picker with recent projects, and multiple windows (one session per window)
 - native menus and keyboard shortcuts (approve, reject, re-explain, back)
 - OS notifications ("chunk ready", "edits detected") and a dock badge when a chunk is waiting
@@ -231,16 +241,16 @@ An Electron app for macOS, Windows, and Linux. You can open it from the dock or 
 
 The default panels:
 
-| Panel | Contents |
-|---|---|
-| **Changes** | The chunk diff with Shiki highlighting. Hovering over an annotated range shows its annotation, and clicking pins it. Toggle between diff and full-file views. Shows a multi-file badge when a chunk spans files. |
-| **Description** | Full text: summary, block notes, why-notes, verify step |
-| **What's next** | The next chunk's title, summary, and how it connects; plan position (e.g. 4/9) |
-| **Quiz** | Questions, answers, results, and the "re-explain" flow |
-| **Plan** | All chunks with their status, a plan-diff view after a re-plan, and jump/rewind |
-| **Review** | Diff classification results after edits: flagged bugs with accept/reject buttons, convention updates |
-| **Spec** | `spec.md` and the decisions log |
-| **History** | Past chunks, quizzes, and the event log |
+| Panel           | Contents                                                                                                                                                                                                         |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Changes**     | The chunk diff with Shiki highlighting. Hovering over an annotated range shows its annotation, and clicking pins it. Toggle between diff and full-file views. Shows a multi-file badge when a chunk spans files. |
+| **Description** | Full text: summary, block notes, why-notes, verify step                                                                                                                                                          |
+| **What's next** | The next chunk's title, summary, and how it connects; plan position (e.g. 4/9)                                                                                                                                   |
+| **Quiz**        | Questions, answers, results, and the "re-explain" flow                                                                                                                                                           |
+| **Plan**        | All chunks with their status, a plan-diff view after a re-plan, and jump/rewind                                                                                                                                  |
+| **Review**      | Diff classification results after edits: flagged bugs with accept/reject buttons, convention updates                                                                                                             |
+| **Spec**        | `spec.md` and the decisions log                                                                                                                                                                                  |
+| **History**     | Past chunks, quizzes, and the event log                                                                                                                                                                          |
 
 - **Customizable layout:** dockview drag, split, and tab. Layout presets ("Learner", "Pro", "Minimal") are saved to `config.json` and can be exported and shared.
 - **Actions bar:** Approve · I've edited · Reject (with a reason) · Re-explain · Back · Pause.
@@ -250,6 +260,7 @@ The default panels:
 ## 8. `.harness` mode (agent-tool integration)
 
 For people who'd rather stay in Claude Code or similar tools:
+
 - `stepwise init` creates `.harness/` and an `AGENTS.md`/`CLAUDE.md` snippet that explains the protocol.
 - `plugin-claude-code` provides:
   - slash commands: `/sw-spec`, `/sw-plan`, `/sw-next`, `/sw-review`, `/sw-reject`, `/sw-quiz`
@@ -267,30 +278,34 @@ interface ModelProvider {
   capabilities: { maxContext: number; structuredOutput: "native" | "json-mode" | "prompted" };
 }
 ```
+
 - In `config.json`, each role can use a different model (for example a strong model for planner and reconciler, a cheap or local one for explainer and quizmaster).
 - API keys come from environment variables or the OS keychain, never from `.harness/` (which may be committed).
 - A **capability tier** table in the docs records which models pass the eval suite for each role.
 
 ## 10. Milestones
 
-| # | Milestone | Done when |
-|---|---|---|
-| **M0** | Monorepo scaffold, schema package, `.harness` store, git helper, CI (lint/test/typecheck), license | `stepwise init` creates valid state files and an initial checkpoint |
-| **M1** | Providers: interface, Anthropic and OpenAI-compatible adapters, structured output with retry | The same role prompt runs against two providers and passes schema validation |
-| **M2** | SPEC + ANSWER_KEY + PLAN in the CLI | A one-sentence request produces an approved spec and a 6–10 chunk plan in which every chunk builds when applied in order |
-| **M3** | Approval loop in the CLI (generate, present, approve, checkpoint, back) | A whole small feature can be built by approving every chunk |
-| **M4** | Reconciliation (all categories), conventions, bug flagging | The scripted eval cases for each category pass |
-| **M5** | Rejection, alternatives, minimal re-plan, plan diff | A direction change in chunk 3 changes only the chunks that depend on it; the drift metric is recorded |
-| **M6** | Desktop shell: Electron main/preload/IPC, project picker, dockview layout, Changes/Description/Next/Plan panels, hover annotations | The full loop can be driven from the desktop app in dev mode |
-| **M7** | Quiz mode (all types, grading, gating, re-explain) + Quiz panel | The gated flow works end to end in both the CLI and the app |
-| **M8** | `.harness` mode plugin for Claude Code with the budget-enforcement hook | One session can be run in Claude Code and then resumed in the app |
-| **M9** | OSS launch: signed and notarized builds (macOS DMG, Windows installer, Linux AppImage/deb), auto-update, docs site, contributor guide, provider capability table, layout presets, ollama/google adapters | Public v0.1 release that installs and auto-updates on all three OSes |
+| #      | Milestone                                                                                                                                                                                                | Done when                                                                                                                |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **M0** | Monorepo scaffold, schema package, `.harness` store, git helper, CI (lint/test/typecheck), license                                                                                                       | `stepwise init` creates valid state files and an initial checkpoint                                                      |
+| **M1** | Providers: interface, Anthropic and OpenAI-compatible adapters, structured output with retry                                                                                                             | The same role prompt runs against two providers and passes schema validation                                             |
+| **M2** | SPEC + ANSWER_KEY + PLAN in the CLI                                                                                                                                                                      | A one-sentence request produces an approved spec and a 6–10 chunk plan in which every chunk builds when applied in order |
+| **M3** | Approval loop in the CLI (generate, present, approve, checkpoint, back)                                                                                                                                  | A whole small feature can be built by approving every chunk                                                              |
+| **M4** | Reconciliation (all categories), conventions, bug flagging                                                                                                                                               | The scripted eval cases for each category pass                                                                           |
+| **M5** | Rejection, alternatives, minimal re-plan, plan diff                                                                                                                                                      | A direction change in chunk 3 changes only the chunks that depend on it; the drift metric is recorded                    |
+| **M6** | Desktop shell: Electron main/preload/IPC, project picker, dockview layout, Changes/Description/Next/Plan panels, hover annotations                                                                       | The full loop can be driven from the desktop app in dev mode                                                             |
+| **M7** | Quiz mode (all types, grading, gating, re-explain) + Quiz panel                                                                                                                                          | The gated flow works end to end in both the CLI and the app                                                              |
+| **M8** | `.harness` mode plugin for Claude Code with the budget-enforcement hook                                                                                                                                  | One session can be run in Claude Code and then resumed in the app                                                        |
+| **M9** | OSS launch: signed and notarized builds (macOS DMG, Windows installer, Linux AppImage/deb), auto-update, docs site, contributor guide, provider capability table, layout presets, ollama/google adapters | Public v0.1 release that installs and auto-updates on all three OSes                                                     |
 
 ### Evals (start at M3, run in CI from M4)
+
 `evals/scenarios/*`: small projects (CLI todo app, REST endpoint, expression parser) with scripted user actions:
+
 - approve, partial edit, injected bug, rename, direction change, reject
 
 They score:
+
 - whether every chunk builds
 - classification accuracy
 - drift size
@@ -301,19 +316,20 @@ The same suite also produces the provider capability table.
 
 ## 11. Risks
 
-| Risk | Mitigation |
-|---|---|
-| Chunks that can't build on their own (big refactors) | Allow chunks marked `intermediate` that build after the next chunk, flagged in the UI |
-| Misclassified diffs | Confidence threshold, then ask the user; measured by the eval suite |
-| Weak BYO models | Schema validation and retries, per-role model choice, published capability table |
-| Cost and latency (answer key plus per-chunk generation) | Cheap models for explanation and quiz roles, prompt caching where providers support it, pre-generating chunk N+1 while the user reviews chunk N |
-| Annotations losing their place after edits | Re-anchor via diff mapping; fall back to block-level annotations |
-| Answer key leaking into "teaching" mode | Hidden by default; `--reveal` flag |
-| Code-signing cost and complexity (Apple Developer ID, Windows certificate) | Set up signing in CI early (M6). Start with unsigned dev builds, and look at Azure Trusted Signing or SignPath (free for OSS) for Windows. |
-| Electron download size (~100MB+) | Acceptable for a desktop tool. Keep the renderer lean, and use differential updates via electron-updater. |
-| Renderer security (model output shown as rich text) | Sandboxed renderer, strict CSP, render annotations as sanitized Markdown, never `eval` or inject model HTML |
+| Risk                                                                       | Mitigation                                                                                                                                      |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chunks that can't build on their own (big refactors)                       | Allow chunks marked `intermediate` that build after the next chunk, flagged in the UI                                                           |
+| Misclassified diffs                                                        | Confidence threshold, then ask the user; measured by the eval suite                                                                             |
+| Weak BYO models                                                            | Schema validation and retries, per-role model choice, published capability table                                                                |
+| Cost and latency (answer key plus per-chunk generation)                    | Cheap models for explanation and quiz roles, prompt caching where providers support it, pre-generating chunk N+1 while the user reviews chunk N |
+| Annotations losing their place after edits                                 | Re-anchor via diff mapping; fall back to block-level annotations                                                                                |
+| Answer key leaking into "teaching" mode                                    | Hidden by default; `--reveal` flag                                                                                                              |
+| Code-signing cost and complexity (Apple Developer ID, Windows certificate) | Set up signing in CI early (M6). Start with unsigned dev builds, and look at Azure Trusted Signing or SignPath (free for OSS) for Windows.      |
+| Electron download size (~100MB+)                                           | Acceptable for a desktop tool. Keep the renderer lean, and use differential updates via electron-updater.                                       |
+| Renderer security (model output shown as rich text)                        | Sandboxed renderer, strict CSP, render annotations as sanitized Markdown, never `eval` or inject model HTML                                     |
 
 ## 12. Open questions
+
 - Final project name (check npm and GitHub availability)
 - VS Code extension or browser mode (reusing `ui/` plus a WebSocket transport): after v0.1?
 - Which Apple Developer team signs the macOS builds (personal or a project org)?

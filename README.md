@@ -14,7 +14,23 @@ missing, flags mistakes, and adapts the plan as little as possible.
 Open source, bring your own model, and usable either as a desktop app (macOS, Windows, Linux) or via
 a `.harness/` folder from your existing agent tools.
 
-**Status:** planning. See [docs/PLAN.md](docs/PLAN.md).
+**Status:** scaffolding only, with no functionality yet. See [the plan](docs/PLAN.md).
+
+## Development
+
+Requires Node 22+ and git. pnpm is pinned via corepack:
+
+```bash
+corepack enable
+pnpm install
+pnpm build && pnpm test
+```
+
+| Package                               | Purpose (planned)                                       |
+| ------------------------------------- | ------------------------------------------------------- |
+| [`@stepwise/schema`](packages/schema) | Schemas for every `.harness/` file and the RPC protocol |
+| [`@stepwise/core`](packages/core)     | Headless engine: state machine, `.harness/` store, git  |
+| [`@stepwise/cli`](packages/cli)       | The `stepwise` command                                  |
 
 ## License
 
