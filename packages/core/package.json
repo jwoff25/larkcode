@@ -19,6 +19,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@stepwise/schema": "workspace:*"
+    "@stepwise/schema": "workspace:*",
+    "simple-git": "^4.1.0",
+    "zod": "^4.6.7"
   }
 }

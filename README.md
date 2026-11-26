@@ -14,7 +14,7 @@ missing, flags mistakes, and adapts the plan as little as possible.
 Open source, bring your own model, and usable either as a desktop app (macOS, Windows, Linux) or via
 a `.harness/` folder from your existing agent tools.
 
-**Status:** scaffolding only, with no functionality yet. See [the plan](docs/PLAN.md).
+**Status:** milestone M0. `stepwise init` creates a validated `.harness/` folder and an initial git checkpoint (under `refs/stepwise/`, leaving your branch and staging area alone). Nothing talks to a model yet. See [the plan](docs/PLAN.md).
 
 ## Development
 

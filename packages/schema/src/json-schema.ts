@@ -1,0 +1,22 @@
+import { z } from "zod";
+import { ChunkSchema } from "./chunk.js";
+import { ConfigSchema } from "./config.js";
+import { CursorSchema } from "./cursor.js";
+import { LogEventSchema } from "./log.js";
+import { PlanSchema } from "./plan.js";
+
+/** The JSON-backed `.harness/` files, keyed by their path inside `.harness/`. */
+export const harnessFileSchemas = {
+  "config.json": ConfigSchema,
+  "plan.json": PlanSchema,
+  "cursor.json": CursorSchema,
+  "chunks/NNN/chunk.json": ChunkSchema,
+  "log.jsonl": LogEventSchema,
+} as const;
+
+export type HarnessFile = keyof typeof harnessFileSchemas;
+
+/** JSON Schema (draft 2020-12) for one `.harness/` file, for editors and non-TypeScript tools. */
+export function toJsonSchema(file: HarnessFile): Record<string, unknown> {
+  return z.toJSONSchema(harnessFileSchemas[file], { io: "input" }) as Record<string, unknown>;
+}

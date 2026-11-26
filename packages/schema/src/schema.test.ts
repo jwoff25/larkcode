@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import {
+  ChunkSchema,
+  ConfigSchema,
+  CursorSchema,
+  defaultConfig,
+  emptyPlan,
+  harnessFileSchemas,
+  LogEventSchema,
+  ModeSchema,
+  type PlanChunk,
+  PlanSchema,
+  ProjectPathSchema,
+  toJsonSchema,
+} from "./index.js";
+
+const chunk = (id: string, dependsOn: string[] = []): PlanChunk => ({
+  id,
+  title: "Parse CLI flags into a Config object",
+  intent: "Introduce Config type and parseArgs(); no I/O yet",
+  files: ["src/config.ts"],
+  estLines: 45,
+  dependsOn,
+  verify: "npm test -- config",
+  status: "pending",
+  attempts: [],
+  boilerplate: false,
+});
+
+describe("config", () => {
+  it.each(ModeSchema.options)("default config for %s is valid", (mode) => {
+    expect(ConfigSchema.parse(defaultConfig(mode))).toEqual(defaultConfig(mode));
+  });
+
+  it("applies the mode presets from the plan", () => {
+    expect(defaultConfig("learn")).toMatchObject({ depth: "teach", quiz: { mode: "gated" } });
+    expect(defaultConfig("pro")).toMatchObject({ depth: "brief", quiz: { mode: "off" } });
+    expect(defaultConfig("learn").budget.targetMax).toBeLessThanOrEqual(defaultConfig("pro").budget.targetMax);
+    expect(defaultConfig("learn").budget.targetMin).toBeLessThan(defaultConfig("pro").budget.targetMin);
+  });
+
+  it("rejects unknown keys, so a stray API key can't sneak in", () => {
+    expect(ConfigSchema.safeParse({ ...defaultConfig(), apiKey: "sk-123" }).success).toBe(false);
+    const models = { planner: { provider: "anthropic", model: "x", apiKey: "sk-123" } };
+    expect(ConfigSchema.safeParse({ ...defaultConfig(), models }).success).toBe(false);
+  });
+
+  it("rejects an inverted budget", () => {
+    const budget = { targetMin: 80, targetMax: 40, boilerplateMax: 150 };
+    expect(ConfigSchema.safeParse({ ...defaultConfig(), budget }).success).toBe(false);
+  });
+});
+
+describe("plan", () => {
+  it("accepts the example entry from PLAN.md", () => {
+    expect(PlanSchema.parse({ chunks: [chunk("002"), chunk("003", ["002"])] }).chunks).toHaveLength(2);
+    expect(PlanSchema.parse(emptyPlan())).toEqual({ chunks: [] });
+  });
+
+  it("rejects duplicate ids and forward dependencies", () => {
+    expect(PlanSchema.safeParse({ chunks: [chunk("001"), chunk("001")] }).success).toBe(false);
+    expect(PlanSchema.safeParse({ chunks: [chunk("001", ["002"]), chunk("002")] }).success).toBe(false);
+  });
+
+  it("rejects malformed chunk ids", () => {
+    expect(PlanSchema.safeParse({ chunks: [chunk("3")] }).success).toBe(false);
+  });
+});
+
+describe("project paths", () => {
+  it.each(["src/a.ts", "a.ts", "deep/nested/file.md"])("accepts %s", (p) => {
+    expect(ProjectPathSchema.safeParse(p).success).toBe(true);
+  });
+  it.each(["/etc/passwd", "../outside.ts", "src/../../x", "C:/x.ts", "src\\a.ts", ""])("rejects %s", (p) => {
+    expect(ProjectPathSchema.safeParse(p).success).toBe(false);
+  });
+});
+
+describe("cursor", () => {
+  it("accepts the post-init cursor and rejects short shas", () => {
+    expect(CursorSchema.parse({ chunkId: null, phase: "SPEC", approvedSha: null, attempt: 0 }).phase).toBe("SPEC");
+    expect(
+      CursorSchema.safeParse({ chunkId: "001", phase: "PRESENT", approvedSha: "abc123", attempt: 0 }).success,
+    ).toBe(false);
+  });
+});
+
+describe("chunk", () => {
+  const valid = {
+    id: "003",
+    changes: [{ file: "src/config.ts", patch: "@@ -0,0 +1 @@\n+export {};\n" }],
+    summary: "Adds Config",
+    annotations: [{ file: "src/config.ts", range: { startLine: 12, endLine: 18 }, kind: "block", text: "Defaults…" }],
+    whyNotes: [{ decision: "Hand-rolled parser", alternative: "yargs", reason: "No dependency" }],
+    next: { title: "Load config", summary: "Reads the file", connectsVia: "parseArgs() return value" },
+    verify: "npm test -- config",
+  };
+
+  it("accepts the example from PLAN.md", () => {
+    expect(ChunkSchema.parse(valid).id).toBe("003");
+  });
+
+  it("rejects an inverted annotation range", () => {
+    const annotations = [{ ...valid.annotations[0], range: { startLine: 18, endLine: 12 } }];
+    expect(ChunkSchema.safeParse({ ...valid, annotations }).success).toBe(false);
+  });
+});
+
+describe("log events", () => {
+  it("discriminates on type", () => {
+    const ts = new Date().toISOString();
+    expect(LogEventSchema.parse({ ts, type: "init", version: 1, mode: "pro" }).type).toBe("init");
+    expect(LogEventSchema.safeParse({ ts, type: "init", version: 1 }).success).toBe(false);
+    expect(LogEventSchema.safeParse({ ts, type: "nope" }).success).toBe(false);
+  });
+});
+
+describe("JSON Schema export", () => {
+  it.each(Object.keys(harnessFileSchemas) as (keyof typeof harnessFileSchemas)[])("exports %s", (file) => {
+    const schema = toJsonSchema(file);
+    expect(schema.$schema).toContain("json-schema.org");
+  });
+});
