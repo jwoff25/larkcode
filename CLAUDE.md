@@ -1,0 +1,41 @@
+# CLAUDE.md
+
+Instructions for coding agents (Claude Code and others) working in this repo. `AGENTS.md` points here.
+
+## Read first
+
+1. **[docs/BEST_PRACTICES.md](docs/BEST_PRACTICES.md)**: the coding rules for this repo. Follow them for every change
+   and run through its review checklist before you commit or open a PR.
+2. [docs/PLAN.md](docs/PLAN.md): what Stepwise is, the architecture, the `.harness/` data model and the milestones.
+
+## Project in one paragraph
+
+Stepwise (working name) is a TypeScript monorepo for an AI coding harness that plans a full solution privately, then
+delivers it ~50 lines at a time with explanations. Packages: `@stepwise/schema` (zod schemas for every `.harness/` file
+and the RPC protocol), `@stepwise/core` (headless engine: state machine, `.harness/` store, git checkpoints),
+`@stepwise/cli` (the `stepwise` command).
+
+## Commands
+
+Node 22+ (`.nvmrc`), pnpm via corepack.
+
+```bash
+corepack enable && pnpm install
+pnpm lint        # biome check
+pnpm format      # biome check --write
+pnpm build       # turbo: tsc per package
+pnpm typecheck
+pnpm test        # vitest per package
+```
+
+All four of lint, build, typecheck and test must pass before a commit. CI runs them on Linux, macOS and Windows.
+
+## Non-negotiables
+
+- Core is headless and transport-agnostic; clients talk to it through the typed Session API / RPC.
+- `.harness/` is the single on-disk source of truth; every read and write goes through a zod schema.
+- The model never writes to the project directly; core validates budget, paths and build first.
+- Every model role has a zod output schema, validated with retry.
+- API keys are never stored in `.harness/`, logs or fixtures.
+- The UI package has no Electron imports.
+- Every behaviour change ships with tests; user-visible changes also update the manual test plan.
