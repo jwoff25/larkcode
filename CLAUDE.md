@@ -10,7 +10,7 @@ Instructions for coding agents (Claude Code and others) working in this repo. `A
 
 ## Project in one paragraph
 
-Stepwise (working name) is a TypeScript monorepo for an AI coding harness that plans a full solution privately, then
+LarkCode (product name; the repo, packages and CLI keep the codename Stepwise) is a TypeScript monorepo for an AI coding harness that plans a full solution privately, then
 delivers it ~50 lines at a time with explanations. Packages: `@stepwise/schema` (zod schemas for every `.harness/` file
 and the RPC protocol), `@stepwise/core` (headless engine: state machine, `.harness/` store, git checkpoints),
 `@stepwise/cli` (the `stepwise` command).
@@ -38,4 +38,5 @@ All four of lint, build, typecheck and test must pass before a commit. CI runs t
 - Every model role has a zod output schema, validated with retry.
 - API keys are never stored in `.harness/`, logs or fixtures.
 - The UI package has no Electron imports.
-- Every behaviour change ships with tests; user-visible changes also update the manual test plan.
+- Every behaviour change ships with tests; user-visible changes also update the manual test plan
+  ([docs/MANUAL_TEST_PLAN.md](docs/MANUAL_TEST_PLAN.md)).

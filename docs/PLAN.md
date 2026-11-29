@@ -1,6 +1,6 @@
-# Stepwise — Project Plan
+# LarkCode — Project Plan
 
-> Working name. A coding harness that does the opposite of "vibe coding": the agent
+> Product name: **LarkCode**. "Stepwise" is the codename used for the repo, packages (`@stepwise/*`) and CLI. A coding harness that does the opposite of "vibe coding": the agent
 > designs and writes the whole solution privately, then delivers it to you in
 > ~50-line chunks, each with an explanation, a "what's next", and (optionally) a
 > quiz you must pass before moving on. You can edit any chunk; the harness
@@ -90,7 +90,7 @@ docs/
 | Language          | TypeScript (Node 20+)                                                             | Shared types across core, server, and UI; largest OSS contributor pool                                |
 | Model abstraction | Vercel AI SDK (`ai`) behind our own `ModelProvider` interface                     | Mature multi-provider support and structured output. Our own interface lets us swap it out later.     |
 | Validation        | zod → JSON Schema                                                                 | Same schemas validate model output, `.harness` files, and RPC                                         |
-| Git               | `simple-git` (shells out to the system git)                                       | Reliable diff, worktree, and commit support                                                           |
+| Git               | The system git via `execFile` (argument arrays, timeouts, abort signals)          | Reliable diff, worktree, and commit support                                                           |
 | Desktop shell     | Electron, with electron-vite (dev/build) and electron-builder (packaging)         | Core runs directly in the main process with no separate Node runtime; mature cross-platform packaging |
 | Auto-update       | electron-updater from GitHub Releases                                             | Free for OSS, no update server to run                                                                 |
 | UI                | React + Vite (renderer)                                                           | Kept free of Electron imports so a browser or VS Code version stays possible                          |
@@ -330,7 +330,7 @@ The same suite also produces the provider capability table.
 
 ## 12. Open questions
 
-- Final project name (check npm and GitHub availability)
+- Whether to rename the `@stepwise/*` packages and `stepwise` command to match the LarkCode product name (check npm availability)
 - VS Code extension or browser mode (reusing `ui/` plus a WebSocket transport): after v0.1?
 - Which Apple Developer team signs the macOS builds (personal or a project org)?
 - Languages officially supported at launch (the build/test detection presets)

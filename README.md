@@ -1,4 +1,4 @@
-# Stepwise (working name)
+# LarkCode
 
 The opposite of vibe coding. An AI coding harness that designs the whole solution
 privately, then delivers it to you about 50 lines at a time, each chunk with:
@@ -10,6 +10,8 @@ privately, then delivers it to you about 50 lines at a time, each chunk with:
 
 Edit any chunk and the harness reconciles your changes. It fills in what's
 missing, flags mistakes, and adapts the plan as little as possible.
+
+The repository and packages use the codename **Stepwise** (`@stepwise/*`, the `stepwise` command).
 
 Open source, bring your own model, and usable either as a desktop app (macOS, Windows, Linux) or via
 a `.harness/` folder from your existing agent tools.
