@@ -146,4 +146,22 @@ describe("the workspace", () => {
 
     expect(await screen.findByRole("textbox", { name: /Why reject it/ })).toBeTruthy();
   });
+
+  it("ignores Open Project from the menu while a step runs, since opening would cancel it", async () => {
+    let finish: (value: ActionResult) => void = () => {};
+    const approve = vi.fn(() => new Promise<ActionResult>((resolve) => (finish = resolve)));
+    const choose = vi.fn(async () => null);
+    const { server } = await openApp(sessionView(), { "session.approve": approve, "app.chooseProject": choose });
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(approve).toHaveBeenCalled());
+
+    server.notify("app.menuCommand", { command: "openProject" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(choose).not.toHaveBeenCalled();
+
+    finish(result(sessionView(), ["Approved chunk 001."]));
+    expect(await screen.findByText("Approved chunk 001.")).toBeTruthy();
+    server.notify("app.menuCommand", { command: "openProject" });
+    await waitFor(() => expect(choose).toHaveBeenCalledTimes(1));
+  });
 });

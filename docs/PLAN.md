@@ -449,7 +449,12 @@ review of your edits and take or decline a re-plan.
   main process accepts messages only from the app's own page and validates each one. No Node integration, a strict
   content security policy (in builds: scripts, styles and connections from the app only; dev mode adds inline styles
   and the local Vite websocket, never inline scripts), new windows denied (https links open in the browser) and
-  navigation away from the app blocked. Shiki uses its JavaScript regex engine, so no `wasm-unsafe-eval`.
+  navigation and redirects away from the app blocked. Shiki uses its JavaScript regex engine, so no `wasm-unsafe-eval`.
+  Every renderer is sandboxed (`app.enableSandbox()`), `<webview>` is refused, every permission request (camera,
+  notifications...) is denied, and IPC is accepted only from a window's top-level frame. The page can open only a
+  folder the user picked: `app.openProject` accepts paths from the recent-projects list, anything else goes through
+  the native picker (`app.chooseProject`). A project open in one window can't be opened in another (two sessions
+  would both write `.harness/`), and the recent-projects file is shared by all windows with its updates serialised.
 - **UI.** A start screen with recent projects and "Open a project folder…"; a setup screen for a folder without
   `.harness/` (choose the mode); then the workspace: a header, the actions bar (the phase's actions, primary first:
   Approve · Reject… with an optional reason · Back, plus Cancel while something runs and a "discard my edits"

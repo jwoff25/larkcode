@@ -58,3 +58,21 @@ export function isAppUrl(url: string, appUrl: string): boolean {
   if (app.protocol === "file:") return target.protocol === "file:" && target.pathname === app.pathname;
   return target.origin === app.origin;
 }
+
+/**
+ * True when an IPC message may reach the session: it must come from the window's top-level frame showing the app's
+ * own page. Subframes and pages that somehow navigated elsewhere are ignored.
+ */
+export function isTrustedSender(sender: { url: string | undefined; isMainFrame: boolean }, appUrl: string): boolean {
+  return sender.isMainFrame && sender.url !== undefined && isAppUrl(sender.url, appUrl);
+}
+
+/** URLs the app hands to the system browser when a page asks to open a new window: plain https links only. */
+export function isExternalLink(url: string): boolean {
+  try {
+    return new URL(url).protocol === "https:";
+  } catch {
+    // Unparseable: never opened.
+    return false;
+  }
+}

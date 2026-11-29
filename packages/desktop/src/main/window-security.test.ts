@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { contentSecurityPolicy, isAppUrl, secureWebPreferences } from "./window-security.js";
+import {
+  contentSecurityPolicy,
+  isAppUrl,
+  isExternalLink,
+  isTrustedSender,
+  secureWebPreferences,
+} from "./window-security.js";
 
 describe("secureWebPreferences", () => {
   it("isolates and sandboxes the renderer with no Node access", () => {
@@ -49,5 +55,26 @@ describe("isAppUrl", () => {
     expect(isAppUrl(`${app}#plan`, app)).toBe(true);
     expect(isAppUrl("file:///etc/passwd", app)).toBe(false);
     expect(isAppUrl("not a url", app)).toBe(false);
+  });
+});
+
+describe("isTrustedSender", () => {
+  const app = "file:///Applications/LarkCode/out/renderer/index.html";
+
+  it("accepts only the top-level frame showing the app's page", () => {
+    expect(isTrustedSender({ url: app, isMainFrame: true }, app)).toBe(true);
+    expect(isTrustedSender({ url: app, isMainFrame: false }, app)).toBe(false);
+    expect(isTrustedSender({ url: "https://example.com/", isMainFrame: true }, app)).toBe(false);
+    expect(isTrustedSender({ url: undefined, isMainFrame: true }, app)).toBe(false);
+  });
+});
+
+describe("isExternalLink", () => {
+  it("opens only https links in the browser", () => {
+    expect(isExternalLink("https://example.com/docs")).toBe(true);
+    expect(isExternalLink("http://example.com/")).toBe(false);
+    expect(isExternalLink("file:///etc/passwd")).toBe(false);
+    expect(isExternalLink("javascript:alert(1)")).toBe(false);
+    expect(isExternalLink("not a url")).toBe(false);
   });
 });

@@ -957,3 +957,36 @@ text stays readable in every theme.
 **Expected:** `undefined`, `undefined`, and `["send", "onMessage"]`. The window stays on LarkCode in step 2 (the
 navigation is blocked; `window.open` opens the page in the default browser instead of a new app window). The console
 shows no Content Security Policy violations during the whole run.
+
+### M6-17 One window per project
+
+1. Open project A in a window. Press Cmd/Ctrl+Shift+N and, in the new window, pick project A again (from the recent
+   list and with Open Project…).
+2. Close the first window, then open project A in the second window again.
+3. In one window, open project A, then open project B in that same window; in another window, open project A.
+
+**Expected:** step 1 shows `… is already open in another LarkCode window. Switch to that window instead.` both times
+and the second window stays on its start screen. Steps 2 and 3 open project A normally.
+
+### M6-18 Open Project while a step runs
+
+1. Start a long step (Write the plan, or Show next chunk) and press Cmd/Ctrl+O while it runs.
+2. When it finishes, press Cmd/Ctrl+O again.
+
+**Expected:** step 1 does nothing (the step isn't cancelled by surprise); step 2 shows the folder picker.
+
+### M6-19 Security hardening
+
+1. In DevTools, run `await Notification.requestPermission()`.
+2. In the console, run:
+
+   ```js
+   window.larkcode.onMessage((m) => console.log(m));
+   window.larkcode.send({ jsonrpc: "2.0", id: 1, method: "app.openProject", params: { path: "/etc" } });
+   window.larkcode.send({ jsonrpc: "2.0", id: 2, method: "app.openProject", params: { path: 5 } });
+   ```
+3. Run `window.open("file:///etc/passwd")` and `window.open("http://example.com")`.
+
+**Expected:** step 1 resolves to `"denied"`. Step 2 logs an error for id 1 (`LarkCode only opens projects you
+chose…`, code -32000) and for id 2 (`Invalid params for app.openProject`, code -32602); no project opens. Step 3
+returns `null` both times and nothing opens (only https links go to the browser).

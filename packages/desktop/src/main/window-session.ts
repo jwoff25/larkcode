@@ -1,9 +1,10 @@
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { hasErrorCode, StepwiseError } from "@stepwise/core";
 import type { ModelProvider } from "@stepwise/providers";
 import type { MethodHandlers, RpcServer, SessionView } from "@stepwise/rpc";
 import type { Role } from "@stepwise/schema";
+import type { OpenProjects } from "./open-projects.js";
 import type { RecentProjectsStore } from "./recent-projects.js";
 import { createSessionService, type SessionHandlers, type SessionService } from "./session-service.js";
 
@@ -12,6 +13,8 @@ export interface WindowSessionOptions {
   notify: RpcServer["notify"];
   env: Readonly<Record<string, string | undefined>>;
   recents: RecentProjectsStore;
+  /** The projects open in any window; shared by all windows. */
+  openProjects: OpenProjects;
   /** Shows the folder picker; resolves with the chosen folder, or undefined when the user cancels. */
   chooseFolder: () => Promise<string | undefined>;
   /** Called with the window's new title when a project is opened. */
@@ -34,15 +37,31 @@ export const APP_NAME = "LarkCode";
 /**
  * One window's side of the RPC contract: `app.*` opens a project (one per window), and `session.*` goes to that
  * project's session service. Opening another project in the same window cancels the previous project's action.
+ *
+ * The page may only open a folder the user picked: through the picker (`app.chooseProject`) or from the recent
+ * projects list. A project already open in another window is refused, so two sessions never share a `.harness/`.
  */
 export function createWindowSession(options: WindowSessionOptions): WindowSession {
   const now = options.now ?? (() => new Date());
   let service: SessionService | undefined;
+  let releaseProject: (() => void) | undefined;
+
+  const closeProject = (): void => {
+    service?.dispose();
+    service = undefined;
+    releaseProject?.();
+    releaseProject = undefined;
+  };
 
   const openProject = async (path: string): Promise<SessionView> => {
     const root = resolve(path);
     await requireFolder(root);
-    service?.dispose();
+    const release = options.openProjects.claim(await realpath(root));
+    if (!release) {
+      throw new StepwiseError(`${root} is already open in another ${APP_NAME} window. Switch to that window instead.`);
+    }
+    closeProject();
+    releaseProject = release;
     service = createSessionService({
       projectRoot: root,
       notify: options.notify,
@@ -66,7 +85,13 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
       const folder = await options.chooseFolder();
       return folder === undefined ? null : openProject(folder);
     },
-    "app.openProject": ({ path }) => openProject(path),
+    "app.openProject": async ({ path }) => {
+      const recent = await options.recents.read();
+      if (!recent.some((project) => project.path === resolve(path))) {
+        throw new StepwiseError(`${APP_NAME} only opens projects you chose. Use Open Project… to pick ${path}.`);
+      }
+      return openProject(path);
+    },
     "session.getView": async (params) => current()["session.getView"](params),
     "session.init": async (params) => current()["session.init"](params),
     "session.writeSpec": async (params) => current()["session.writeSpec"](params),
@@ -81,7 +106,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     "session.answerQuestion": async (params) => current()["session.answerQuestion"](params),
     "session.cancel": async (params) => current()["session.cancel"](params),
   };
-  return { handlers, dispose: () => service?.dispose() };
+  return { handlers, dispose: closeProject };
 }
 
 /** @throws StepwiseError unless `path` is an existing folder. */

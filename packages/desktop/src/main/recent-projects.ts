@@ -16,8 +16,14 @@ export function withRecentProject(projects: readonly RecentProject[], projectRoo
   return [opened, ...projects.filter((p) => p.path !== path)].slice(0, RECENT_PROJECTS_LIMIT);
 }
 
-/** The recent-projects list, kept in a JSON file in the app's data folder. */
+/**
+ * The recent-projects list, kept in a JSON file in the app's data folder. One store is shared by every window; its
+ * updates run one at a time so two windows opening projects together don't lose either.
+ */
 export class RecentProjectsStore {
+  #writes: Promise<unknown> = Promise.resolve();
+  #tempCount = 0;
+
   constructor(
     readonly file: string,
     /** Told when the file can't be read as a list; the list then starts empty rather than blocking the app. */
@@ -40,13 +46,19 @@ export class RecentProjectsStore {
   }
 
   /** Records that `projectRoot` was opened at `now`. Writes atomically, so a crash never leaves half a file. */
-  async add(projectRoot: string, now: Date): Promise<RecentProject[]> {
-    const projects = withRecentProject(await this.read(), projectRoot, now);
-    await mkdir(dirname(this.file), { recursive: true });
-    const temp = `${this.file}.${process.pid}.tmp`;
-    await writeFile(temp, `${JSON.stringify({ projects }, null, 2)}\n`, "utf8");
-    await rename(temp, this.file);
-    return projects;
+  add(projectRoot: string, now: Date): Promise<RecentProject[]> {
+    const update = this.#writes.then(async () => {
+      const projects = withRecentProject(await this.read(), projectRoot, now);
+      await mkdir(dirname(this.file), { recursive: true });
+      this.#tempCount += 1;
+      const temp = `${this.file}.${process.pid}-${this.#tempCount}.tmp`;
+      await writeFile(temp, `${JSON.stringify({ projects }, null, 2)}\n`, "utf8");
+      await rename(temp, this.file);
+      return projects;
+    });
+    // A failed update is reported to its caller; the next one still runs.
+    this.#writes = update.catch(() => undefined);
+    return update;
   }
 }
 

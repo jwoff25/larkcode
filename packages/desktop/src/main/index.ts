@@ -2,10 +2,20 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StepwiseError } from "@stepwise/core";
 import { type MenuCommand, type RpcServer, type RpcTransport, serveRpc } from "@stepwise/rpc";
-import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  session as electronSession,
+  ipcMain,
+  Menu,
+  type MenuItemConstructorOptions,
+  shell,
+} from "electron";
 import { RPC_CHANNEL } from "../shared/ipc.js";
+import { OpenProjects } from "./open-projects.js";
 import { RecentProjectsStore } from "./recent-projects.js";
-import { isAppUrl, secureWebPreferences } from "./window-security.js";
+import { isAppUrl, isExternalLink, isTrustedSender, secureWebPreferences } from "./window-security.js";
 import { APP_NAME, createWindowSession } from "./window-session.js";
 
 // Entry point of the Electron main process. Everything with logic lives in Electron-free modules next to this one;
@@ -21,6 +31,15 @@ const APP_URL = DEV_SERVER_URL ?? new URL(`file://${RENDERER_FILE}`).href;
 const connections = new Map<number, { deliver: (message: unknown) => void; notify: RpcServer["notify"] }>();
 
 app.setName(APP_NAME);
+/** Shared by every window, so two windows never write the list at once or open the same project. */
+const recents = new RecentProjectsStore(join(app.getPath("userData"), "recent-projects.json"), (problem) =>
+  console.warn(problem),
+);
+const openProjects = new OpenProjects();
+
+// Sandbox every renderer, including any Electron creates on its own, not only the windows created below. Skipped only
+// when Chromium's sandbox is switched off on the command line (root in a Linux container), where it can't start.
+if (!app.commandLine.hasSwitch("no-sandbox")) app.enableSandbox();
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
@@ -46,14 +65,12 @@ function createWindow(): BrowserWindow {
     },
   };
 
-  const recents = new RecentProjectsStore(join(app.getPath("userData"), "recent-projects.json"), (problem) =>
-    console.warn(problem),
-  );
   let notify: RpcServer["notify"] = () => {};
   const session = createWindowSession({
     notify: (name, params) => notify(name, params),
     env: process.env,
     recents,
+    openProjects,
     chooseFolder: async () => {
       const result = await dialog.showOpenDialog(window, {
         title: "Open a project",
@@ -86,12 +103,17 @@ function createWindow(): BrowserWindow {
     connections.delete(webContentsId);
   });
   contents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("https://")) void shell.openExternal(url);
+    if (isExternalLink(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
   contents.on("will-navigate", (event, url) => {
     if (!isAppUrl(url, APP_URL)) event.preventDefault();
   });
+  contents.on("will-redirect", (event, url) => {
+    if (!isAppUrl(url, APP_URL)) event.preventDefault();
+  });
+  // The page never needs a <webview>; refuse one even if something manages to create it.
+  contents.on("will-attach-webview", (event) => event.preventDefault());
 
   void (DEV_SERVER_URL ? window.loadURL(DEV_SERVER_URL) : window.loadFile(RENDERER_FILE));
   return window;
@@ -99,8 +121,8 @@ function createWindow(): BrowserWindow {
 
 ipcMain.on(RPC_CHANNEL, (event, message: unknown) => {
   // Only the app's own page may talk to the session.
-  const frameUrl = event.senderFrame?.url;
-  if (!frameUrl || !isAppUrl(frameUrl, APP_URL)) return;
+  const frame = event.senderFrame;
+  if (!frame || !isTrustedSender({ url: frame.url, isMainFrame: frame.parent === null }, APP_URL)) return;
   connections.get(event.sender.id)?.deliver(message);
 });
 
@@ -142,6 +164,9 @@ function buildMenu(): Menu {
 }
 
 void app.whenReady().then(() => {
+  // The app asks for no permissions (camera, notifications, clipboard reads...), so every request is refused.
+  electronSession.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  electronSession.defaultSession.setPermissionCheckHandler(() => false);
   Menu.setApplicationMenu(buildMenu());
   createWindow();
   app.on("activate", () => {

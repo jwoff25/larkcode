@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { OpenProjects } from "./open-projects.js";
 import { RecentProjectsStore } from "./recent-projects.js";
 import { createWindowSession, type WindowSession } from "./window-session.js";
 
@@ -19,19 +20,30 @@ async function tempDir(): Promise<string> {
   return dir;
 }
 
-async function windowSession(chooseFolder: () => Promise<string | undefined> = async () => undefined) {
+async function windowSession(
+  chooseFolder: () => Promise<string | undefined> = async () => undefined,
+  shared: { recents?: RecentProjectsStore; openProjects?: OpenProjects } = {},
+) {
   const setTitle = vi.fn();
-  const recents = new RecentProjectsStore(join(await tempDir(), "recent.json"), vi.fn());
+  const recents = shared.recents ?? new RecentProjectsStore(join(await tempDir(), "recent.json"), vi.fn());
   const session = createWindowSession({
     notify: vi.fn(),
     env: {},
     recents,
+    openProjects: shared.openProjects ?? new OpenProjects(),
     chooseFolder,
     setTitle,
     now: () => new Date("2026-11-29T10:00:00.000Z"),
   });
   sessions.push(session);
-  return { handlers: session.handlers, setTitle, recents };
+  return { handlers: session.handlers, setTitle, recents, dispose: () => session.dispose() };
+}
+
+/** A window session in which `path` was opened before, so the page may reopen it from the recent list. */
+async function windowSessionWithRecent(path: string) {
+  const window = await windowSession();
+  await window.recents.add(path, new Date("2026-11-28T10:00:00.000Z"));
+  return window;
 }
 
 describe("a window's session", () => {
@@ -44,7 +56,7 @@ describe("a window's session", () => {
   it("opens a folder, names the window after it and remembers it", async () => {
     const project = await tempDir();
     execFileSync("git", ["init", "--quiet"], { cwd: project });
-    const { handlers, setTitle } = await windowSession();
+    const { handlers, setTitle } = await windowSessionWithRecent(project);
 
     const view = await handlers["app.openProject"]({ path: project });
 
@@ -70,9 +82,55 @@ describe("a window's session", () => {
     const dir = await tempDir();
     const file = join(dir, "notes.txt");
     await writeFile(file, "hi");
-    const { handlers } = await windowSession();
+    const { handlers, recents } = await windowSession();
+    await recents.add(join(dir, "missing"), new Date());
+    await recents.add(file, new Date());
 
     await expect(handlers["app.openProject"]({ path: join(dir, "missing") })).rejects.toThrow("doesn't exist");
     await expect(handlers["app.openProject"]({ path: file })).rejects.toThrow("is a file, not a folder");
+  });
+
+  it("only lets the page open a folder from the recent list; others go through the picker", async () => {
+    const project = await tempDir();
+    const { handlers } = await windowSession();
+
+    await expect(handlers["app.openProject"]({ path: project })).rejects.toThrow("only opens projects you chose");
+    await expect(handlers["session.getView"]({})).rejects.toThrow("Open a project first.");
+  });
+
+  it("refuses a project already open in another window until that window closes", async () => {
+    const project = await tempDir();
+    const openProjects = new OpenProjects();
+    const recents = new RecentProjectsStore(join(await tempDir(), "recent.json"), vi.fn());
+    await recents.add(project, new Date());
+    const first = await windowSession(undefined, { recents, openProjects });
+    const second = await windowSession(async () => project, { recents, openProjects });
+    await first.handlers["app.openProject"]({ path: project });
+
+    await expect(second.handlers["app.openProject"]({ path: project })).rejects.toThrow(
+      "already open in another LarkCode window",
+    );
+    await expect(second.handlers["app.chooseProject"]({})).rejects.toThrow("already open in another LarkCode window");
+
+    first.dispose();
+    await expect(second.handlers["app.openProject"]({ path: project })).resolves.toMatchObject({
+      projectRoot: project,
+    });
+  });
+
+  it("gives a project back when the window opens a different one", async () => {
+    const [a, b] = [await tempDir(), await tempDir()];
+    const openProjects = new OpenProjects();
+    const recents = new RecentProjectsStore(join(await tempDir(), "recent.json"), vi.fn());
+    await recents.add(a, new Date());
+    await recents.add(b, new Date());
+    const first = await windowSession(undefined, { recents, openProjects });
+    const second = await windowSession(undefined, { recents, openProjects });
+
+    await first.handlers["app.openProject"]({ path: a });
+    await first.handlers["app.openProject"]({ path: b });
+
+    await expect(second.handlers["app.openProject"]({ path: a })).resolves.toMatchObject({ projectRoot: a });
+    await expect(second.handlers["app.openProject"]({ path: b })).rejects.toThrow("already open");
   });
 });

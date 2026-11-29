@@ -61,4 +61,14 @@ describe("RecentProjectsStore", () => {
     expect(await new RecentProjectsStore(file, onInvalid).read()).toEqual([]);
     expect(onInvalid).toHaveBeenCalledWith(`${file} is not a valid recent-projects list; starting a new one.`);
   });
+
+  it("keeps every project when several are added at once, as from two windows", async () => {
+    const store = new RecentProjectsStore(await tempFile(), vi.fn());
+
+    await Promise.all(["/work/a", "/work/b", "/work/c"].map((path) => store.add(path, NOW)));
+
+    expect((await store.read()).map((p) => p.path).sort()).toEqual(
+      [resolve("/work/a"), resolve("/work/b"), resolve("/work/c")].sort(),
+    );
+  });
 });
