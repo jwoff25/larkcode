@@ -21,7 +21,7 @@ export type RejectResult =
   | { rejected: "replan"; nextChunk: PlanChunk | undefined };
 
 /**
- * Rejects whatever the session is waiting on. At AWAIT_DECISION it takes the presented chunk out of the working tree
+ * Rejects whatever the session is waiting on. At QUIZ or AWAIT_DECISION it takes the presented chunk out of the working tree
  * (refusing where the user has changed its files, unless `discardEdits`), records the rejected approach in the plan
  * entry's `attempts` (with a ref that keeps its code) and moves to ALTERNATIVE, where `nextChunk` writes a different
  * approach. At REPLAN_REVIEW it declines the proposed re-plan (see `declineReplan`).
@@ -32,7 +32,7 @@ export async function reject(projectRoot: string, options: RejectOptions = {}): 
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
-  requirePhase(cursor, ["AWAIT_DECISION", "REPLAN_REVIEW"], "reject anything");
+  requirePhase(cursor, ["QUIZ", "AWAIT_DECISION", "REPLAN_REVIEW"], "reject anything");
   if (cursor.phase === "REPLAN_REVIEW") {
     return { rejected: "replan", nextChunk: await declineReplan(store, cursor, { now }) };
   }

@@ -1,6 +1,7 @@
 import type { ChunkSource } from "@stepwise/schema";
 import { describeRange } from "../annotations.js";
-import { useHarness } from "../session-context.js";
+import { useHarness, useSessionContext } from "../session-context.js";
+import { TextForm } from "../text-form.js";
 
 const SOURCE_NOTES: Readonly<Record<ChunkSource, string | undefined>> = {
   "answer-key": undefined,
@@ -10,7 +11,8 @@ const SOURCE_NOTES: Readonly<Record<ChunkSource, string | undefined>> = {
 
 /** The chunk's explanation in full: summary, every note, the why-notes and how to check it. */
 export function DescriptionPanel() {
-  const { harness } = useHarness();
+  const { harness, isBusy } = useHarness();
+  const { controls } = useSessionContext();
   const presented = harness.presented;
   if (!presented) {
     return (
@@ -60,6 +62,15 @@ export function DescriptionPanel() {
       ) : null}
       <h3>Verify</h3>
       <p className="prose">{chunk.verify}</p>
+      {harness.phase === "QUIZ" || harness.phase === "AWAIT_DECISION" ? (
+        <TextForm
+          label="Something unclear? Say what, and LarkCode explains the chunk again another way."
+          submitLabel="Explain it differently"
+          placeholder="For example: why reduce starts from 0"
+          disabled={isBusy}
+          onSubmit={(focus) => void controls.run("Explaining the chunk again", "session.reexplain", { focus })}
+        />
+      ) : null}
     </div>
   );
 }

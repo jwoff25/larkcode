@@ -7,8 +7,15 @@ describe("guideFor", () => {
     expect(guideFor("AWAIT_DECISION").actions).toEqual([
       { id: "approve", label: "Approve" },
       { id: "reject", label: "Reject…", asksReason: true },
+      { id: "reexplain", label: "Re-explain" },
       { id: "back", label: "Back" },
     ]);
+  });
+
+  it("offers the quiz, skipping it, re-explaining, rejecting and going back at the quiz, but not approving", () => {
+    expect(guideFor("QUIZ").actions.map((a) => a.id)).toEqual(["startQuiz", "skipQuiz", "reexplain", "reject", "back"]);
+    expect(canRun("QUIZ", "approve")).toBe(false);
+    expect(canRun("QUIZ", "reexplain")).toBe(true);
   });
 
   it("turns down a re-plan without asking for a reason", () => {

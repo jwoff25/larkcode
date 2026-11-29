@@ -9,9 +9,13 @@ import {
   nextChunk,
   planSession,
   providerForRole,
+  reexplainChunk,
   reject,
   replan,
   StepwiseError,
+  skipQuiz,
+  startQuiz,
+  submitQuiz,
   writeSpec,
 } from "@stepwise/core";
 import type { ModelProvider } from "@stepwise/providers";
@@ -254,6 +258,35 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         return followUp(ctx, "Your rejection is saved.", () => presentNext(ctx));
       }),
     "session.replan": ({ feedback }) => run((ctx) => runReplan(ctx, feedback)),
+    "session.startQuiz": () =>
+      run(async (ctx) => {
+        const state = await startQuiz(root, { providerFor: await providers(), onProgress, signal: ctx.signal });
+        if (state.isNew) ctx.notices.push("Answer the questions in the Quiz panel.");
+      }),
+    "session.submitQuiz": ({ answers }) =>
+      run(async (ctx) => {
+        const { result } = await submitQuiz(root, answers, {
+          providerFor: await providers(),
+          onProgress,
+          signal: ctx.signal,
+        });
+        ctx.notices.push(
+          result.passed
+            ? `You passed the quiz (${percent(result.score)}). Approve the chunk when you're ready.`
+            : `Not passed yet: ${percent(result.score)}, and ${percent(result.passThreshold)} passes. Ask for new questions in the Quiz panel.`,
+        );
+      }),
+    "session.skipQuiz": () =>
+      run(async (ctx) => {
+        await skipQuiz(root, { signal: ctx.signal });
+        ctx.notices.push("Skipped the quiz.");
+      }),
+    "session.reexplain": ({ focus }) =>
+      run(async (ctx) => {
+        notify("session.progress", { message: "Explaining the chunk again, another way..." });
+        await reexplainChunk(root, { providerFor: await providers(), focus, signal: ctx.signal });
+        ctx.notices.push("Explained the chunk again: see the Description panel.");
+      }),
     "session.decideReviewItem": ({ item, decision }) =>
       run(async (ctx) => {
         await decideReviewItem(root, item, decision, { signal: ctx.signal });
@@ -288,4 +321,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 }
 
 const RETRY_HINT = "Use Next to try again.";
+
+function percent(fraction: number): string {
+  return `${Math.round(fraction * 100)}%`;
+}
 const LAST_CHUNK = "That was the last chunk: the whole plan is built.";

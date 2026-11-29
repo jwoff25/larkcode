@@ -41,7 +41,17 @@ export async function back(projectRoot: string, options: BackOptions = {}): Prom
   const cursor = await store.readCursor();
   requirePhase(
     cursor,
-    ["GENERATE_CHUNK", "ALTERNATIVE", "PRESENT", "AWAIT_DECISION", "RECONCILE", "REPLAN", "REPLAN_REVIEW", "DONE"],
+    [
+      "GENERATE_CHUNK",
+      "ALTERNATIVE",
+      "PRESENT",
+      "QUIZ",
+      "AWAIT_DECISION",
+      "RECONCILE",
+      "REPLAN",
+      "REPLAN_REVIEW",
+      "DONE",
+    ],
     "go back",
   );
   const git = new GitHelper(root, { signal: options.signal });

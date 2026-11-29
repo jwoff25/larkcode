@@ -17,10 +17,15 @@ export function ActionBar({ harness, isRejecting, setRejecting, discardEdits, se
   const guide = guideFor(harness.phase);
   const isBusy = state.busy !== undefined;
   const hasPendingReview = harness.pendingReviewItems.length > 0;
+  const hasOpenQuizRound = harness.quiz?.rounds.at(-1)?.graded === false;
   const discardId = useId();
+  // Skipping is only offered where quizzes are optional.
+  const actions = guide.actions.filter((action) => action.id !== "skipQuiz" || harness.quiz?.mode !== "gated");
 
   const isDisabled = (action: SessionAction): boolean =>
-    isBusy || (action.id === "approve" && harness.phase === "RECONCILE" && hasPendingReview);
+    isBusy ||
+    (action.id === "approve" && harness.phase === "RECONCILE" && hasPendingReview) ||
+    (action.id === "startQuiz" && hasOpenQuizRound);
 
   return (
     <div className="action-bar">
@@ -39,7 +44,7 @@ export function ActionBar({ harness, isRejecting, setRejecting, discardEdits, se
         />
       ) : (
         <div className="actions">
-          {guide.actions.map((action, i) => (
+          {actions.map((action, i) => (
             <button
               key={action.id}
               type="button"
@@ -53,7 +58,7 @@ export function ActionBar({ harness, isRejecting, setRejecting, discardEdits, se
               {action.label}
             </button>
           ))}
-          {harness.phase === "AWAIT_DECISION" ? (
+          {harness.phase === "AWAIT_DECISION" || harness.phase === "QUIZ" ? (
             <span className="discard">
               <input
                 id={discardId}

@@ -1,10 +1,36 @@
 import { basename, resolve } from "node:path";
-import { currentChunk, GitHelper, HARNESS_FILES, HarnessStore, hasErrorCode, pendingItems } from "@stepwise/core";
-import type { ChunkFile, HarnessView, PresentedChunkView, SessionView } from "@stepwise/rpc";
-import type { Chunk, Cursor, Phase, Plan } from "@stepwise/schema";
+import {
+  currentChunk,
+  GitHelper,
+  HARNESS_FILES,
+  HarnessStore,
+  hasErrorCode,
+  pendingItems,
+  readCurrentQuiz,
+} from "@stepwise/core";
+import type {
+  ChunkFile,
+  HarnessView,
+  PresentedChunkView,
+  QuizQuestionPrompt,
+  QuizRoundView,
+  QuizView,
+  SessionView,
+} from "@stepwise/rpc";
+import {
+  assertNever,
+  type Chunk,
+  type Config,
+  type Cursor,
+  type Phase,
+  type Plan,
+  type Quiz,
+  type QuizQuestion,
+  type QuizRound,
+} from "@stepwise/schema";
 
 /** Phases in which the current chunk is applied to the working tree and waiting for the user. */
-const PRESENTED_PHASES: readonly Phase[] = ["AWAIT_DECISION", "RECONCILE"];
+const PRESENTED_PHASES: readonly Phase[] = ["QUIZ", "AWAIT_DECISION", "RECONCILE"];
 const REPLAN_PHASES: readonly Phase[] = ["REPLAN", "REPLAN_REVIEW"];
 
 /** Reads everything a client shows for the project at `projectRoot` from `.harness/` and git. Changes nothing. */
@@ -38,6 +64,7 @@ async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
     spec,
     plan,
     presented,
+    quiz: presented ? toQuizView(config, await readCurrentQuiz(store, presented.chunk)) : null,
     review,
     pendingReviewItems: review ? pendingItems(review).map((pending) => pending.number) : [],
     replan,
@@ -56,6 +83,45 @@ async function readChunkFiles(store: HarnessStore, chunk: Chunk): Promise<ChunkF
   return Promise.all(
     chunk.changes.map(async ({ file }) => ({ file, content: (await git.tryShowFile(chunk.appliedSha, file)) ?? null })),
   );
+}
+
+/** The quiz as the UI may show it: an open round's answers and rubrics stay hidden until it is graded. */
+export function toQuizView(config: Config, quiz: Quiz | undefined): QuizView {
+  return {
+    mode: config.quiz.mode,
+    passThreshold: config.quiz.passThreshold,
+    rounds: (quiz?.rounds ?? []).map(toRoundView),
+  };
+}
+
+function toRoundView(round: QuizRound): QuizRoundView {
+  const { reexplanation, questions, result } = round;
+  if (result) return { graded: true, reexplanation, questions, result };
+  return { graded: false, reexplanation, questions: questions.map(toQuestionPrompt) };
+}
+
+function toQuestionPrompt(question: QuizQuestion): QuizQuestionPrompt {
+  switch (question.kind) {
+    case "multiple-choice": {
+      const { correct: _correct, explanation: _explanation, ...prompt } = question;
+      return prompt;
+    }
+    case "predict-output": {
+      const { answer: _answer, alsoAccept: _alsoAccept, explanation: _explanation, ...prompt } = question;
+      return prompt;
+    }
+    case "spot-the-bug": {
+      const { bugLines: _bugLines, explanation: _explanation, ...prompt } = question;
+      return prompt;
+    }
+    case "explain-line":
+    case "what-would-break": {
+      const { rubric: _rubric, ...prompt } = question;
+      return prompt;
+    }
+    default:
+      return assertNever(question);
+  }
 }
 
 /** A `.harness/` text file, or null when it hasn't been written yet. */

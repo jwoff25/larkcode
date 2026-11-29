@@ -2,12 +2,20 @@ import {
   ChunkIdSchema,
   ChunkSchema,
   EditCategorySchema,
+  ExplainLineQuestionSchema,
   ModeSchema,
+  MultipleChoiceQuestionSchema,
   PhaseSchema,
   PlanSchema,
+  PredictOutputQuestionSchema,
   ProjectPathSchema,
+  QuizModeSchema,
+  QuizQuestionSchema,
+  QuizResultSchema,
   ReplanSchema,
   ReviewSchema,
+  SpotTheBugQuestionSchema,
+  WhatWouldBreakQuestionSchema,
 } from "@stepwise/schema";
 import { z } from "zod";
 
@@ -29,6 +37,41 @@ export const PresentedChunkViewSchema = z.strictObject({
 });
 export type PresentedChunkView = z.infer<typeof PresentedChunkViewSchema>;
 
+/** A quiz question as the user sees it before answering: without its answer, explanation or rubric. */
+export const QuizQuestionPromptSchema = z.discriminatedUnion("kind", [
+  MultipleChoiceQuestionSchema.omit({ correct: true, explanation: true }),
+  PredictOutputQuestionSchema.omit({ answer: true, alsoAccept: true, explanation: true }),
+  SpotTheBugQuestionSchema.omit({ bugLines: true, explanation: true }),
+  ExplainLineQuestionSchema.omit({ rubric: true }),
+  WhatWouldBreakQuestionSchema.omit({ rubric: true }),
+]);
+export type QuizQuestionPrompt = z.infer<typeof QuizQuestionPromptSchema>;
+
+/** One quiz round: open (questions only, so the answers stay hidden) or graded (with answers and the result). */
+export const QuizRoundViewSchema = z.discriminatedUnion("graded", [
+  z.strictObject({
+    graded: z.literal(false),
+    reexplanation: z.string().nullable(),
+    questions: z.array(QuizQuestionPromptSchema).min(1),
+  }),
+  z.strictObject({
+    graded: z.literal(true),
+    reexplanation: z.string().nullable(),
+    questions: z.array(QuizQuestionSchema).min(1),
+    result: QuizResultSchema,
+  }),
+]);
+export type QuizRoundView = z.infer<typeof QuizRoundViewSchema>;
+
+/** The quiz on the presented chunk and the project's quiz settings. */
+export const QuizViewSchema = z.strictObject({
+  mode: QuizModeSchema,
+  passThreshold: z.number().min(0).max(1),
+  /** Empty until the quiz is started. */
+  rounds: z.array(QuizRoundViewSchema),
+});
+export type QuizView = z.infer<typeof QuizViewSchema>;
+
 /** The session in a project that has `.harness/`. */
 export const HarnessViewSchema = z.strictObject({
   phase: PhaseSchema,
@@ -39,8 +82,10 @@ export const HarnessViewSchema = z.strictObject({
   /** `spec.md` (a template until the planner writes it), or null if the file is missing. */
   spec: z.string().nullable(),
   plan: PlanSchema,
-  /** Set while a chunk is applied and waiting (AWAIT_DECISION or RECONCILE). */
+  /** Set while a chunk is applied and waiting (QUIZ, AWAIT_DECISION or RECONCILE). */
   presented: PresentedChunkViewSchema.nullable(),
+  /** The presented chunk's quiz (set whenever `presented` is). */
+  quiz: QuizViewSchema.nullable(),
   /** The open review of the user's edits (RECONCILE only). */
   review: ReviewSchema.nullable(),
   /** 1-based numbers of the review items the user must answer or decide before the chunk can be approved. */
@@ -111,6 +156,16 @@ export const RPC_METHODS = {
     result: ActionResultSchema,
   },
   "session.replan": { params: FeedbackParamsSchema, result: ActionResultSchema },
+  /** Starts the quiz on the presented chunk, or writes new questions after a failed round. */
+  "session.startQuiz": { params: NoParamsSchema, result: ActionResultSchema },
+  /** Grades the open round: one answer per question, in order. */
+  "session.submitQuiz": { params: z.strictObject({ answers: z.array(z.string()).min(1) }), result: ActionResultSchema },
+  "session.skipQuiz": { params: NoParamsSchema, result: ActionResultSchema },
+  /** Explains the presented chunk again, another way, aimed at `focus` when given. */
+  "session.reexplain": {
+    params: z.strictObject({ focus: z.string().trim().min(1).optional() }),
+    result: ActionResultSchema,
+  },
   "session.decideReviewItem": {
     params: z.strictObject({ item: ItemNumberSchema, decision: z.enum(["accept", "reject"]) }),
     result: ActionResultSchema,
@@ -129,7 +184,7 @@ export const RPC_METHODS = {
 } as const satisfies Record<string, MethodSpec>;
 
 /** A command chosen from the host's menu or keyboard shortcut, for the client to carry out. */
-export const MenuCommandSchema = z.enum(["openProject", "approve", "reject", "back", "next", "cancel"]);
+export const MenuCommandSchema = z.enum(["openProject", "approve", "reject", "back", "next", "reexplain", "cancel"]);
 export type MenuCommand = z.infer<typeof MenuCommandSchema>;
 
 /** Every notification the server sends to the client. */

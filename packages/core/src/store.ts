@@ -15,6 +15,8 @@ import {
   LogEventSchema,
   type Plan,
   PlanSchema,
+  type Quiz,
+  QuizSchema,
   type Replan,
   ReplanSchema,
   type Review,
@@ -151,6 +153,22 @@ export class HarnessStore {
     return this.writeJson(reviewFile(review.chunkId), ReviewSchema, review);
   }
 
+  /** Reads and validates `chunks/<id>/quiz.json`, or returns undefined when the chunk has no quiz yet. */
+  async tryReadQuiz(id: ChunkId): Promise<Quiz | undefined> {
+    try {
+      await access(this.path(quizFile(id)));
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT")) return undefined;
+      throw err;
+    }
+    return this.readJson(quizFile(id), QuizSchema);
+  }
+
+  /** Validates and atomically writes `chunks/<id>/quiz.json`. */
+  writeQuiz(quiz: Quiz): Promise<void> {
+    return this.writeJson(quizFile(quiz.chunkId), QuizSchema, quiz);
+  }
+
   /** Reads a text file such as `spec.md`. */
   readText(file: string): Promise<string> {
     return readFile(this.path(file), "utf8");
@@ -225,6 +243,11 @@ function chunkFile(id: ChunkId): string {
 /** The path of a chunk's review of the user's edits inside `.harness/`. */
 function reviewFile(id: ChunkId): string {
   return join("chunks", id, "review.json");
+}
+
+/** The path of a chunk's quiz inside `.harness/`. */
+function quizFile(id: ChunkId): string {
+  return join("chunks", id, "quiz.json");
 }
 
 /** Write to a sibling temp file, then rename, so a crash never leaves a half-written file. */

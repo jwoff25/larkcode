@@ -6,6 +6,7 @@ import { ChangesPanel } from "./panels/changes-panel.js";
 import { DescriptionPanel } from "./panels/description-panel.js";
 import { NextPanel } from "./panels/next-panel.js";
 import { PlanPanel } from "./panels/plan-panel.js";
+import { QuizPanel } from "./panels/quiz-panel.js";
 import { ReviewPanel } from "./panels/review-panel.js";
 import { SpecPanel } from "./panels/spec-panel.js";
 
@@ -15,6 +16,7 @@ const PANELS: Readonly<Record<string, FunctionComponent>> = {
   description: DescriptionPanel,
   next: NextPanel,
   plan: PlanPanel,
+  quiz: QuizPanel,
   review: ReviewPanel,
   spec: SpecPanel,
 };
@@ -41,12 +43,15 @@ export function addDefaultPanels(api: DockviewApi): void {
     position: { referencePanel: "changes", direction: "right" },
     initialWidth: 380,
   });
+  api.addPanel({ id: "quiz", component: "quiz", title: "Quiz", position: { referencePanel: "description" } });
   api.addPanel({
     id: "next",
     component: "next",
     title: "What's next",
     position: { referencePanel: "description", direction: "below" },
   });
+  // The quiz shares the description's group; the explanation comes first.
+  api.getPanel("description")?.api.setActive();
   api.getPanel("changes")?.api.setActive();
 }
 
@@ -81,6 +86,8 @@ export function focusPanelFor(phase: Phase): string {
       return "spec";
     case "RECONCILE":
       return "review";
+    case "QUIZ":
+      return "quiz";
     case "ANSWER_KEY":
     case "PLAN":
     case "PLAN_REVIEW":

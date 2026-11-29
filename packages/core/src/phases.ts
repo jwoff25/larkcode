@@ -68,6 +68,7 @@ export function nextStepHint(phase: Phase): string {
     case "REPLAN_REVIEW":
       return 'Look over the plan changes with "stepwise replan", then run "stepwise approve" to take them or "stepwise reject" to keep the old plan, or ask for changes with "stepwise replan --feedback <changes>".';
     case "QUIZ":
+      return 'The chunk is in your files. Take its quiz with "stepwise quiz" ("stepwise reexplain" explains the chunk again). Where quizzes are optional, "stepwise quiz skip" or "stepwise approve" skips it; you can also "stepwise reject" the chunk or go "stepwise back".';
     case "CHECKPOINT":
     case "REWIND":
       return "This step isn't available in this version of LarkCode yet.";

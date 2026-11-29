@@ -235,8 +235,8 @@ undoes one step.
   Core saves `chunks/NNN/chunk.json` with per-file diffs, then writes the files into the working tree. A file is
   only overwritten if it still matches the base snapshot; if the user changed it while the chunk was being written,
   nothing is written and the session returns to GENERATE_CHUNK. Paths must be project files (no `.harness/`, `.git/`,
-  `.env` or `..`), and no path may go through a symbolic link. QUIZ is skipped until M7, so the session moves to
-  AWAIT_DECISION.
+  `.env` or `..`), and no path may go through a symbolic link. The session then moves to QUIZ when quizzes are on
+  (see "Quiz mode (M7)"), otherwise to AWAIT_DECISION.
 - **approve → CHECKPOINT.** Approval snapshots the working tree as it is, user edits included, as
   `refs/stepwise/checkpoints/chunk-NNN`, marks the chunk approved and moves to the next chunk's GENERATE_CHUNK, or to
   DONE after the last one. Edits are kept but not classified yet (M4); the next chunk sees them because it is
@@ -396,6 +396,46 @@ Diff the expected state against the working tree, and have the reconciler classi
 - **Experienced devs** can use `optional` mode as a quick sanity check.
 - Results are stored in `chunks/NNN/quiz.json` for progress tracking.
 
+### Quiz mode (M7)
+
+With `quiz.mode` `optional` or `gated` in `config.json` (`learn` mode starts gated, `custom` optional, `pro` off), a
+presented chunk waits at QUIZ instead of AWAIT_DECISION. The CLI drives it with `stepwise quiz` (on a terminal it asks
+each question and grades the answers), `stepwise quiz answer <answer>...` and `stepwise quiz skip`; the desktop app
+with the Quiz panel.
+
+- **Writing a round.** `startQuiz` has the quizmaster write a round from the chunk's files as they read with it
+  applied (numbered), its explanation (summary, annotations, why-notes) and the user's edits to it, if any (a diff
+  from `appliedSha` to a `chunk-NNN-quiz` snapshot). Learn depth asks 3 to 5 questions, brief 2 or 3, at most 6. Each
+  question names the concept it checks. The schema refuses questions that can't be answered (a right choice that
+  doesn't exist, repeated choices, bug lines outside the excerpt, explain-line ranges outside the file, files the
+  chunk didn't change), a spot-the-bug excerpt that is the real code, and any question asked in an earlier round;
+  problems go back to the model through the usual retry. While a round waits for answers, asking again shows it
+  without a model call.
+- **Grading.** `submitQuiz` takes one answer per question and checks them all before grading anything: a choice by
+  letter or number (stored as the letter), a line number inside the excerpt, non-empty text. Multiple choice, predict
+  the output (whitespace-insensitive, against the answer and `alsoAccept`) and spot the bug (any of `bugLines`) are
+  graded by code. Explain-line and what-would-break answers go to the quizmaster in one call with their rubrics (and,
+  for explain-line, the lines), which returns correct, partial or incorrect with feedback for each. Correct is worth
+  1, partial 0.5, incorrect 0; the score is the mean, and the round passes at `passThreshold` or above. The result is
+  saved in the round with the threshold used, and a `quiz` event (passed or failed, round, score) goes to the log.
+- **Gating.** Passing moves the session to AWAIT_DECISION. After a failure the session stays at QUIZ, and the next
+  `startQuiz` writes a new round: it is shown every earlier question (never to be repeated) and the missed ones with
+  their concepts, and starts with `reexplanation`, the missed concepts explained another way. `approve` at QUIZ is
+  refused while quizzes are gated; where they are optional it skips the quiz (as `skipQuiz` does), logging a `quiz`
+  event with outcome `skipped`, and approves the chunk. `reject` and `back` work at QUIZ as at AWAIT_DECISION.
+- **`quiz.json`** keeps the rounds for one presentation of a chunk, keyed by its `appliedSha`: when the chunk is
+  presented again with other code (after a rejection, say), it starts a new quiz. Every round but the last is graded
+  and failed.
+- **Re-explain.** `reexplainChunk` (`stepwise reexplain [--focus <what>]`, the Re-explain action, or the Description
+  panel's "Explain it differently") has the explainer explain the presented chunk again at QUIZ or AWAIT_DECISION,
+  shown the explanation the user already read and asked for another angle, aimed at the focus when given. The new
+  summary, annotations and why-notes replace the old ones in `chunk.json`; the code and any open quiz round stay.
+- **In the app.** The view carries the quiz with the settings; an open round's questions travel without their
+  answers, explanations or rubrics (the RPC schema refuses them), which arrive once the round is graded. The Quiz
+  panel shares the Description panel's group and comes to the front at QUIZ. The actions bar at QUIZ offers Take the
+  quiz, Skip the quiz (only when optional), Re-explain, Reject… and Back; Re-explain is also on the chunk's decision
+  and in the Session menu (Cmd/Ctrl+Shift+E).
+
 ## 7. The Stepwise desktop app
 
 An Electron app for macOS, Windows, and Linux. You can open it from the dock or Start menu, or with `stepwise open [path]` from a terminal. Desktop features:
@@ -467,7 +507,7 @@ review of your edits and take or decline a re-plan.
   local storage. Native menus carry the actions with shortcuts (Approve ⌘/Ctrl+Enter, Reject ⌘/Ctrl+Shift+Backspace,
   Back ⌘/Ctrl+Shift+B, Next ⌘/Ctrl+Shift+Enter, Cancel ⌘/Ctrl+., Open Project ⌘/Ctrl+O, New Window ⌘/Ctrl+Shift+N);
   light and dark follow the system, and `prefers-contrast: more` strengthens borders and focus rings.
-- **Not yet (later milestones):** the Quiz and History panels, re-explain and pause (M7); `stepwise open`, OS
+- **Not yet (later milestones):** the History panel and pause (after M7); `stepwise open`, OS
   notifications, the dock badge, "Open in editor", a working-tree watcher ("edits detected"), API keys in the OS
   keychain (keys still come from the environment the app was started from), layout presets in `config.json`,
   packaging, signing and auto-update (M9).

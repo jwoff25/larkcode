@@ -7,5 +7,6 @@ export * from "./cursor.js";
 export * from "./json-schema.js";
 export * from "./log.js";
 export * from "./plan.js";
+export * from "./quiz.js";
 export * from "./replan.js";
 export * from "./review.js";

@@ -98,15 +98,23 @@ function start(root: string, replies: Partial<Record<Role, unknown[]>>, onSent: 
   return { handlers: service.handlers, sent, service };
 }
 
-/** Runs init, spec, approve, plan and approve, so chunk 001 is presented. */
-async function presentFirstChunk(root: string, extra: Partial<Record<Role, unknown[]>> = {}) {
+/**
+ * Runs init, spec, approve, plan and approve, so chunk 001 is presented. In `pro` mode (the default) quizzes are off,
+ * so it waits at AWAIT_DECISION; in `learn` mode it waits at QUIZ.
+ */
+async function presentFirstChunk(
+  root: string,
+  extra: Partial<Record<Role, unknown[]>> = {},
+  mode: "learn" | "pro" = "pro",
+) {
   const session = start(root, {
     planner: [NO_QUESTIONS, SPEC_DRAFT, ANSWER_KEY],
     chunker: [PLAN, ...(extra.chunker ?? [])],
     explainer: [explanation("src/a.mjs", 1, true), ...(extra.explainer ?? [])],
+    quizmaster: extra.quizmaster ?? [],
   });
   const { handlers } = session;
-  await handlers["session.init"]({ mode: "learn" });
+  await handlers["session.init"]({ mode });
   await handlers["session.writeSpec"]({ request: "export two constants" });
   await handlers["session.approve"]({});
   await handlers["session.plan"]({});
@@ -234,6 +242,71 @@ describe("the desktop session service", () => {
     expect(result.notices[0]).toBe("Approved chunk 001.");
     expect(result.notices.at(-1)).toBe("Your approval is saved. Use Next to try again.");
     expect(result.view.harness?.plan.chunks[0]?.status).toBe("approved");
+  });
+
+  it("gates a chunk on its quiz, keeping the open round's answers out of the view until it is graded", async () => {
+    const root = await repo();
+    const question = {
+      kind: "multiple-choice",
+      prompt: "What is a?",
+      concept: "constants",
+      choices: ["1", "2"],
+      correct: 0,
+      explanation: "a is 1.",
+    };
+    const retry = { ...question, prompt: "What does a hold?", choices: ["2", "1"], correct: 1 };
+    const { handlers, presented, sent } = await presentFirstChunk(
+      root,
+      {
+        quizmaster: [
+          { reexplanation: null, questions: [question] },
+          { reexplanation: "a is a name for the number 1.", questions: [retry] },
+        ],
+      },
+      "learn",
+    );
+    expect(presented.view.harness).toMatchObject({
+      phase: "QUIZ",
+      presented: { chunk: { id: "001" } },
+      quiz: { mode: "gated", passThreshold: 0.8, rounds: [] },
+    });
+    await expect(handlers["session.skipQuiz"]({})).rejects.toThrow(/quiz to pass/);
+
+    const started = await handlers["session.startQuiz"]({});
+    expect(started.notices).toEqual(["Answer the questions in the Quiz panel."]);
+    expect(started.view.harness?.quiz?.rounds).toEqual([
+      {
+        graded: false,
+        reexplanation: null,
+        questions: [{ kind: "multiple-choice", prompt: "What is a?", concept: "constants", choices: ["1", "2"] }],
+      },
+    ]);
+    expect(sent.map((s) => s.params)).toContainEqual({ message: "Writing the quiz..." });
+
+    const failed = await handlers["session.submitQuiz"]({ answers: ["B"] });
+    expect(failed.notices).toEqual(["Not passed yet: 0%, and 80% passes. Ask for new questions in the Quiz panel."]);
+    expect(failed.view.harness?.quiz?.rounds[0]).toMatchObject({
+      graded: true,
+      questions: [question],
+      result: { passed: false },
+    });
+
+    await handlers["session.startQuiz"]({});
+    const passed = await handlers["session.submitQuiz"]({ answers: ["B"] });
+    expect(passed.notices).toEqual(["You passed the quiz (100%). Approve the chunk when you're ready."]);
+    expect(passed.view.harness).toMatchObject({ phase: "AWAIT_DECISION", quiz: { rounds: [{}, { graded: true }] } });
+    expect(passed.view.harness?.quiz?.rounds[1]?.reexplanation).toBe("a is a name for the number 1.");
+  });
+
+  it("explains the presented chunk again", async () => {
+    const root = await repo();
+    const again = { ...explanation("src/a.mjs", 1, true), summary: "Another way to see src/a.mjs." };
+    const { handlers } = await presentFirstChunk(root, { explainer: [again] });
+
+    const result = await handlers["session.reexplain"]({ focus: "why a constant" });
+
+    expect(result.notices).toEqual(["Explained the chunk again: see the Description panel."]);
+    expect(result.view.harness?.presented?.chunk.summary).toBe("Another way to see src/a.mjs.");
   });
 
   it("runs one action at a time", async () => {

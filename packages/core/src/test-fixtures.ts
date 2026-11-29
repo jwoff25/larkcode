@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ModelProvider } from "@stepwise/providers";
 import { scriptedProvider } from "@stepwise/providers/testing";
-import type { Role } from "@stepwise/schema";
+import type { QuizMode, Role } from "@stepwise/schema";
 import type { PlannedChunk } from "./chunk-plan.js";
 import { type NextChunkOptions, nextChunk, type PresentedChunk } from "./delivery.js";
 import { initHarness } from "./init.js";
@@ -52,8 +52,8 @@ export const CHECKS = { build: [process.execPath, "build.mjs"], test: [process.e
 
 /**
  * A repository with one commit whose plan is approved: the session is at GENERATE_CHUNK for chunk 001. By default the
- * answer key is `ANSWER_KEY_FILES` in three chunks; `setup` swaps in another answer key and plan. `dir` must be an
- * empty temporary folder.
+ * answer key is `ANSWER_KEY_FILES` in three chunks; `setup` swaps in another answer key and plan. Quizzes are off
+ * unless `quizMode` turns them on. `dir` must be an empty temporary folder.
  */
 export async function deliveringProject(
   dir: string,
@@ -61,9 +61,12 @@ export async function deliveringProject(
     answerKey: ANSWER_KEY_FILES,
     plan: PLAN,
   },
+  quizMode: QuizMode = "off",
 ): Promise<{ root: string; store: HarnessStore }> {
   await makeRepoWithCommit(dir);
-  await initHarness(dir);
+  const { config } = await initHarness(dir);
+  const store = new HarnessStore(dir);
+  await store.writeConfig({ ...config, quiz: { ...config.quiz, mode: quizMode } });
   await writeFile(join(dir, "build.mjs"), BUILD_SCRIPT);
   const spec = scriptedProvider([JSON.stringify(specDraftFixture(CHECKS))]);
   await writeSpec(dir, { kind: "request", request: "sum numbers" }, { providerFor: () => spec.provider });
@@ -77,7 +80,7 @@ export async function deliveringProject(
     env: process.env,
   });
   await approve(dir);
-  return { root: dir, store: new HarnessStore(dir) };
+  return { root: dir, store };
 }
 
 /** An explainer reply with one annotation on `file` ending at `endLine`, and a `next` exactly when `hasNext`. */

@@ -10,6 +10,7 @@ export type Mode = z.infer<typeof ModeSchema>;
 export const DepthSchema = z.enum(["teach", "brief"]);
 /** Whether quizzes are skipped, offered, or must be passed before the next chunk. */
 export const QuizModeSchema = z.enum(["off", "optional", "gated"]);
+export type QuizMode = z.infer<typeof QuizModeSchema>;
 
 /** The model roles; each can run on a different model. */
 export const RoleSchema = z.enum(["planner", "chunker", "explainer", "reconciler", "quizmaster"]);

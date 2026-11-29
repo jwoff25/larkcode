@@ -153,6 +153,7 @@ function buildMenu(): Menu {
         { label: "Reject…", accelerator: "CmdOrCtrl+Shift+Backspace", click: () => sendCommand("reject") },
         { label: "Back", accelerator: "CmdOrCtrl+Shift+B", click: () => sendCommand("back") },
         { label: "Show Next Chunk", accelerator: "CmdOrCtrl+Shift+Enter", click: () => sendCommand("next") },
+        { label: "Re-explain", accelerator: "CmdOrCtrl+Shift+E", click: () => sendCommand("reexplain") },
         { type: "separator" },
         { label: "Cancel", accelerator: "CmdOrCtrl+.", click: () => sendCommand("cancel") },
       ],

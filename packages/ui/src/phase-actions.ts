@@ -7,7 +7,10 @@ export type SessionAction =
   | { id: "back"; label: string }
   | { id: "next"; label: string }
   | { id: "plan"; label: string }
-  | { id: "replan"; label: string };
+  | { id: "replan"; label: string }
+  | { id: "startQuiz"; label: string }
+  | { id: "skipQuiz"; label: string }
+  | { id: "reexplain"; label: string };
 
 export type SessionActionId = SessionAction["id"];
 
@@ -19,6 +22,7 @@ export interface PhaseGuide {
 }
 
 const BACK: SessionAction = { id: "back", label: "Back" };
+const REEXPLAIN: SessionAction = { id: "reexplain", label: "Re-explain" };
 
 /** The actions bar for `phase`: a short title, a hint and the buttons, primary first. */
 export function guideFor(phase: Phase): PhaseGuide {
@@ -66,7 +70,24 @@ export function guideFor(phase: Phase): PhaseGuide {
       return {
         title: "Your decision",
         hint: "The chunk is in your files. Edit it in your editor if you like, then approve it, reject it for a different approach, or go back.",
-        actions: [{ id: "approve", label: "Approve" }, { id: "reject", label: "Reject…", asksReason: true }, BACK],
+        actions: [
+          { id: "approve", label: "Approve" },
+          { id: "reject", label: "Reject…", asksReason: true },
+          REEXPLAIN,
+          BACK,
+        ],
+      };
+    case "QUIZ":
+      return {
+        title: "Quiz",
+        hint: "The chunk is in your files. Check you understand it with a short quiz in the Quiz panel, or ask for it to be explained again.",
+        actions: [
+          { id: "startQuiz", label: "Take the quiz" },
+          { id: "skipQuiz", label: "Skip the quiz" },
+          REEXPLAIN,
+          { id: "reject", label: "Reject…", asksReason: true },
+          BACK,
+        ],
       };
     case "RECONCILE":
       return {
@@ -96,7 +117,6 @@ export function guideFor(phase: Phase): PhaseGuide {
         hint: "Every chunk is approved: the whole plan is built. Go back to reopen the last chunk.",
         actions: [BACK],
       };
-    case "QUIZ":
     case "CHECKPOINT":
     case "REWIND":
       return { title: phase, hint: "This step isn't available in this version of LarkCode yet.", actions: [] };

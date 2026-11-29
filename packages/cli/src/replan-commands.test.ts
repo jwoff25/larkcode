@@ -132,6 +132,7 @@ async function presentedProject(): Promise<{ io: Io; out: string[]; err: string[
   const model = { provider: "openai-compatible" as const, model: "fake", baseUrl: "http://localhost:1/v1" };
   await store.writeConfig({
     ...(await store.readConfig()),
+    quiz: { mode: "off", passThreshold: 0.8 },
     models: { planner: model, chunker: model, explainer: model, reconciler: model },
   });
   await writeFile(join(cwd, "build.mjs"), BUILD);

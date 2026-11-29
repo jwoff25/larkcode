@@ -24,6 +24,9 @@ const BUSY_LABELS: Readonly<Record<SessionActionId, string>> = {
   next: "Preparing the next chunk",
   plan: "Writing the plan",
   replan: "Updating the plan",
+  startQuiz: "Writing the quiz",
+  skipQuiz: "Skipping the quiz",
+  reexplain: "Explaining the chunk again",
 };
 
 /** The LarkCode UI for one window: the project picker, then the session in that project. */
@@ -50,6 +53,12 @@ export function App({ client, highlighter }: Props) {
         return controls.run(label, "session.plan", {});
       case "replan":
         return controls.run(label, "session.replan", {});
+      case "startQuiz":
+        return controls.run(label, "session.startQuiz", {});
+      case "skipQuiz":
+        return controls.run(label, "session.skipQuiz", {});
+      case "reexplain":
+        return controls.run(label, "session.reexplain", {});
     }
   };
 
@@ -64,7 +73,7 @@ export function App({ client, highlighter }: Props) {
       return;
     }
     if (!phase || state.busy || !canRun(phase, command)) return;
-    if (command === "reject" && phase === "AWAIT_DECISION") setRejecting(true);
+    if (command === "reject" && (phase === "AWAIT_DECISION" || phase === "QUIZ")) setRejecting(true);
     else void runAction(command);
   };
 

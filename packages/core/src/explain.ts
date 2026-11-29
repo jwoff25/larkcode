@@ -66,6 +66,10 @@ export interface ExplainPromptInput {
   position: { index: number; total: number };
   files: readonly ExplainedFile[];
   nextChunk: PlanChunk | undefined;
+  /** Set when the user asked for the chunk to be explained again: the explanation they already read. */
+  previous?: Pick<Explanation, "summary" | "annotations" | "whyNotes">;
+  /** What the user found unclear, when they said. */
+  focus?: string;
 }
 
 /** The explainer's prompt for one chunk. */
@@ -93,7 +97,7 @@ export function explainPrompt(
 }
 
 function renderExplainInput(input: ExplainPromptInput): string {
-  const { spec, depth, chunk, position, files, nextChunk } = input;
+  const { spec, depth, chunk, position, files, nextChunk, previous, focus } = input;
   const style =
     depth === "teach"
       ? "Depth: teach. The reader is learning: explain concepts, name the language features used, and be thorough."
@@ -111,7 +115,23 @@ function renderExplainInput(input: ExplainPromptInput): string {
       ? "This is the last chunk."
       : `The next chunk (${nextChunk.id}): ${nextChunk.title}\nIntent: ${nextChunk.intent}`,
   ];
+  if (previous) {
+    parts.push(
+      `The user read this explanation and asked for the chunk to be explained again, differently:\n${renderPrevious(previous)}\n\n` +
+        "Write a fresh explanation from another angle: different wording, a worked example or an analogy. Don't " +
+        "repeat the earlier one.",
+    );
+  }
+  if (focus) parts.push(`What the user found unclear: ${focus}`);
   return parts.join("\n\n");
+}
+
+function renderPrevious(previous: NonNullable<ExplainPromptInput["previous"]>): string {
+  return [
+    previous.summary,
+    ...previous.annotations.map((a) => `- ${a.file} lines ${a.range.startLine}-${a.range.endLine}: ${a.text}`),
+    ...previous.whyNotes.map((n) => `- Why ${n.decision}, not ${n.alternative}: ${n.reason}`),
+  ].join("\n");
 }
 
 /** Lines in a file as an editor numbers them: a final newline doesn't start another line. */
@@ -120,7 +140,8 @@ export function countLines(content: string): number {
   return content.split("\n").length - (content.endsWith("\n") ? 1 : 0);
 }
 
-function numberLines(content: string): string {
+/** A file's lines with right-aligned line numbers, as models are shown code. */
+export function numberLines(content: string): string {
   const lines = content.split("\n");
   if (content.endsWith("\n")) lines.pop();
   const width = String(lines.length).length;

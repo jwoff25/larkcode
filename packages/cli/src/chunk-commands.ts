@@ -67,7 +67,7 @@ async function presentNext(root: string, io: Io): Promise<void> {
     return;
   }
   printChunk(presented, io);
-  io.out(`Next: ${nextStepHint("AWAIT_DECISION")}`);
+  io.out(`Next: ${nextStepHint(presented.phase)}`);
 }
 
 function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
@@ -126,7 +126,8 @@ function printChunk(presented: PresentedChunk, io: Io): void {
   }
 }
 
-function printNotes(chunk: Chunk, io: Io): void {
+/** Prints the chunk's hover notes and why-notes. */
+export function printNotes(chunk: Chunk, io: Io): void {
   io.out("");
   io.out("Notes:");
   for (const { file, range, kind, text } of chunk.annotations) {

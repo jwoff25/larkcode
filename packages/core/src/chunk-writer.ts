@@ -266,7 +266,7 @@ async function alternativeForChunk(
 }
 
 /** Each file that differs between the two commits, with its contents afterwards and its diff. */
-async function explainedFiles(git: GitHelper, baseSha: string, appliedSha: string): Promise<ExplainedFile[]> {
+export async function explainedFiles(git: GitHelper, baseSha: string, appliedSha: string): Promise<ExplainedFile[]> {
   const paths = await git.changedFiles(baseSha, appliedSha, PROJECT_PATHSPEC);
   return Promise.all(
     paths.map(async (path) => ({

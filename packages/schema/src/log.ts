@@ -44,11 +44,29 @@ export const ReplanEventSchema = z.strictObject({
   drift: DriftSchema,
 });
 
+/**
+ * A chunk's quiz was settled for now: a round passed or failed (with its score), or the user skipped the quiz where
+ * quizzes are optional.
+ */
+export const QuizEventSchema = z.discriminatedUnion("outcome", [
+  z.strictObject({
+    ...base,
+    type: z.literal("quiz"),
+    chunkId: ChunkIdSchema,
+    outcome: z.enum(["passed", "failed"]),
+    /** 1-based round number. */
+    round: z.int().positive(),
+    score: z.number().min(0).max(1),
+  }),
+  z.strictObject({ ...base, type: z.literal("quiz"), chunkId: ChunkIdSchema, outcome: z.literal("skipped") }),
+]);
+
 /** One line of `log.jsonl`, the append-only record of every transition. */
 export const LogEventSchema = z.discriminatedUnion("type", [
   InitEventSchema,
   CheckpointEventSchema,
   TransitionEventSchema,
   ReplanEventSchema,
+  QuizEventSchema,
 ]);
 export type LogEvent = z.infer<typeof LogEventSchema>;

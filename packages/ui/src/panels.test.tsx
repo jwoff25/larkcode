@@ -210,3 +210,119 @@ describe("the Plan panel", () => {
     await waitFor(() => expect(reject).toHaveBeenCalledWith({ discardEdits: false }));
   });
 });
+
+describe("the Quiz panel", () => {
+  const choice = {
+    kind: "multiple-choice" as const,
+    prompt: "What does sum(2, 3) return?",
+    concept: "addition",
+    choices: ["5", "23"],
+  };
+  const explain = {
+    kind: "explain-line" as const,
+    prompt: "Explain line 2.",
+    concept: "return",
+    file: "src/sum.js",
+    range: { startLine: 2, endLine: 2 },
+  };
+
+  it("starts a gated quiz from the actions bar, with no way to skip or approve", async () => {
+    const { handlers } = await openApp(sessionView(harnessView({ phase: "QUIZ" })));
+    const quiz = await screen.findByRole("region", { name: "Quiz" });
+
+    expect(within(quiz).getByText(/you need 80% to go on/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Skip the quiz" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    fireEvent.click(within(quiz).getByRole("button", { name: "Take the quiz" }));
+    await waitFor(() => expect(handlers["session.startQuiz"]).toHaveBeenCalledWith({}));
+  });
+
+  it("offers to skip an optional quiz", async () => {
+    const view = sessionView(
+      harnessView({ phase: "QUIZ", quiz: { mode: "optional", passThreshold: 0.8, rounds: [] } }),
+    );
+    const { handlers } = await openApp(view);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Skip the quiz" }));
+    await waitFor(() => expect(handlers["session.skipQuiz"]).toHaveBeenCalledWith({}));
+  });
+
+  it("sends the answers once every question is answered, showing the lines a question is about", async () => {
+    const view = sessionView(
+      harnessView({
+        phase: "QUIZ",
+        quiz: {
+          mode: "gated",
+          passThreshold: 0.8,
+          rounds: [{ graded: false, reexplanation: null, questions: [choice, explain] }],
+        },
+      }),
+    );
+    const { handlers } = await openApp(view);
+    const quiz = await screen.findByRole("region", { name: "Quiz" });
+    const check = within(quiz).getByRole("button", { name: "Check my answers" });
+
+    expect(screen.getByRole("button", { name: "Take the quiz" }).hasAttribute("disabled")).toBe(true);
+    expect(within(quiz).getByText("2 |   return a + b;", { normalizer: (text) => text })).toBeTruthy();
+    fireEvent.click(within(quiz).getByRole("radio", { name: "A) 5" }));
+    expect(check.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(within(quiz).getByRole("textbox", { name: "Explain line 2." }), {
+      target: { value: "Returns the total." },
+    });
+    fireEvent.click(check);
+
+    await waitFor(() =>
+      expect(handlers["session.submitQuiz"]).toHaveBeenCalledWith({ answers: ["A", "Returns the total."] }),
+    );
+  });
+
+  it("shows a failed round's results with the rubric, and asks for new questions", async () => {
+    const view = sessionView(
+      harnessView({
+        phase: "QUIZ",
+        quiz: {
+          mode: "gated",
+          passThreshold: 0.8,
+          rounds: [
+            {
+              graded: true,
+              reexplanation: null,
+              questions: [
+                { ...choice, correct: 0, explanation: "It adds." },
+                { ...explain, rubric: ["returns the sum"] },
+              ],
+              result: {
+                answers: [
+                  { response: "B", verdict: "incorrect", feedback: "The answer is A. It adds." },
+                  { response: "Something.", verdict: "partial", feedback: "Close." },
+                ],
+                score: 0.25,
+                passThreshold: 0.8,
+                passed: false,
+              },
+            },
+          ],
+        },
+      }),
+    );
+    const { handlers } = await openApp(view);
+    const quiz = await screen.findByRole("region", { name: "Quiz" });
+
+    expect(within(quiz).getByText("Not passed yet: 25%")).toBeTruthy();
+    expect(within(quiz).getByText("The answer is A. It adds.")).toBeTruthy();
+    expect(within(quiz).getByText("A good answer: returns the sum")).toBeTruthy();
+    fireEvent.click(within(quiz).getByRole("button", { name: "New questions" }));
+    await waitFor(() => expect(handlers["session.startQuiz"]).toHaveBeenCalledWith({}));
+  });
+
+  it("asks for the chunk to be explained again, aimed at what was unclear", async () => {
+    const { handlers } = await openApp(sessionView());
+    const description = await screen.findByRole("region", { name: "Description" });
+
+    fireEvent.change(within(description).getByRole("textbox"), { target: { value: "the return" } });
+    fireEvent.click(within(description).getByRole("button", { name: "Explain it differently" }));
+    await waitFor(() => expect(handlers["session.reexplain"]).toHaveBeenCalledWith({ focus: "the return" }));
+    fireEvent.click(screen.getByRole("button", { name: "Re-explain" }));
+    await waitFor(() => expect(handlers["session.reexplain"]).toHaveBeenCalledWith({}));
+  });
+});

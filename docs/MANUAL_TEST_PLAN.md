@@ -17,6 +17,9 @@ adds a section. Run the whole plan before a release; run a milestone's section w
 
 3. Work in throwaway folders outside the repo (for example under `/tmp` or `%TEMP%`).
 4. Record the result of each case as pass / fail with a note, plus OS, Node and git versions.
+5. Since M7, `learn` mode (the default) gates every chunk on a quiz. For the M3 to M6 cases, which expect a presented
+   chunk to wait at AWAIT_DECISION, either init with `--mode pro` or set `"quiz": { "mode": "off", ... }` in
+   `.harness/config.json` before the first chunk.
 
 Useful commands while checking: `ls -a .harness`, `cat .harness/cursor.json`, `git for-each-ref refs/stepwise`,
 `git show --stat <sha>`, `git status`.
@@ -990,3 +993,126 @@ and the second window stays on its start screen. Steps 2 and 3 open project A no
 **Expected:** step 1 resolves to `"denied"`. Step 2 logs an error for id 1 (`LarkCode only opens projects you
 chose…`, code -32000) and for id 2 (`Invalid params for app.openProject`, code -32602); no project opens. Step 3
 returns `null` both times and nothing opens (only https links go to the browser).
+
+## M7: Quiz mode (`stepwise quiz`, `stepwise reexplain`, the Quiz panel)
+
+Set up a small project as in M3 (request, spec, plan), with a `quizmaster` model configured in `.harness/config.json`
+next to the other roles. Quizzes follow `quiz.mode` in the config: `learn` mode starts `gated`, `custom` starts
+`optional`, `pro` starts `off`. `quiz.passThreshold` (default 0.8) is the score needed to pass.
+
+### M7-1 A gated chunk waits for its quiz
+
+1. `stepwise init` (learn mode), configure models, then `stepwise spec ...`, `stepwise approve`, `stepwise plan`,
+   `stepwise approve`.
+2. `stepwise status`, then `stepwise approve`, then `stepwise quiz skip`.
+
+**Expected:** step 1 writes chunk 001 into your files and ends with `Next: The chunk is in your files. Take its quiz
+with "stepwise quiz" ...`. Status shows `Phase: QUIZ`. `approve` fails with `Chunk 001 has a quiz to pass before you
+can approve it: run "stepwise quiz". (To make quizzes optional, ...)`, and `quiz skip` fails the same way. Nothing
+changes in `.harness/cursor.json`.
+
+### M7-2 Taking the quiz on a terminal
+
+1. Run `stepwise quiz` in a terminal.
+2. Answer every question: a letter for multiple choice, a line number for spot the bug, your own words otherwise.
+   Get at least one wrong on purpose.
+
+**Expected:** `Writing the quiz...`, then 2 to 6 numbered questions about chunk 001 only (learn mode asks 3 to 5): a
+mix of multiple choice (lettered choices), predict the output (with a snippet), spot the bug (a numbered excerpt of a
+chunk file with a bug put in), explain a line (names the file and lines) and "what would break if...". Each prompt
+says what to type (`Answer 1 (A-C):`, `(line number)`). After the last answer: `Grading your answers...`, a score,
+and for each question `Right`, `Partly right` or `Not quite`, your answer, feedback (for multiple choice, predict the
+output and spot the bug: the right answer and why), and for free-text questions `A good answer: ...` with the rubric.
+A score under the threshold ends with `Not passed yet: ...%, and 80% passes. Run "stepwise quiz" for new questions...`
+and the session stays at QUIZ. `.harness/chunks/001/quiz.json` holds the round with your answers, and
+`.harness/log.jsonl` ends with a `quiz` event (`outcome: "failed"`, round 1, the score).
+
+### M7-3 New questions after a failure
+
+1. Run `stepwise quiz` again.
+
+**Expected:** `Writing new questions...`, then `What you missed, explained another way:` with a fresh explanation of
+the concepts you got wrong (not a copy of the chunk's explanation), then `Quiz on chunk 001 (round 2):` with
+questions that differ from round 1's. Passing it prints `You passed the quiz on chunk 001.` and `Next: Review the
+chunk ...`; status shows `AWAIT_DECISION`, and `stepwise approve` approves the chunk and shows chunk 002 at QUIZ.
+
+### M7-4 Answering without a terminal
+
+1. At a new chunk's quiz, run `stepwise quiz < /dev/null` (or pipe it), then `stepwise quiz` again.
+2. Run `stepwise quiz answer A` with too few answers, then with a letter that isn't a choice, then with one valid
+   answer per question (quote free-text answers).
+
+**Expected:** step 1 prints the round and `Answer with: stepwise quiz answer <1> <2> ...`; the second run shows the
+same questions without writing new ones (no `Writing the quiz...`). Step 2 refuses the first two with `The quiz has N
+questions; give one answer for each (you gave 1).` and `Answer 1 must be one of the choices, A to C.`, grading
+nothing; the third grades as in M7-2.
+
+### M7-5 Questions about your own edits
+
+1. At a chunk's quiz, before running `stepwise quiz`, change a line of the chunk in your editor (for example rename a
+   variable).
+2. Run `stepwise quiz`.
+
+**Expected:** at least one question asks about your change (such as "you changed X to Y; what does that affect?").
+
+### M7-6 Optional quizzes
+
+1. Set `"quiz": { "mode": "optional", "passThreshold": 0.8 }` in `.harness/config.json`, step back with
+   `stepwise back` and run `stepwise next`.
+2. Run `stepwise quiz skip`. Then `stepwise back`, `stepwise next`, and this time `stepwise approve` straight away.
+
+**Expected:** the chunk waits at QUIZ. `quiz skip` prints `Skipped the quiz.` and moves to AWAIT_DECISION;
+`approve` at QUIZ approves the chunk directly. Both add a `quiz` event with `outcome: "skipped"` to the log.
+
+### M7-7 Quizzes off
+
+1. Set `"mode": "off"` under `quiz` and present the next chunk.
+
+**Expected:** the chunk goes straight to AWAIT_DECISION, as before M7; `stepwise quiz` says `Can't take a quiz now:
+the session is at AWAIT_DECISION.`
+
+### M7-8 Re-explaining a chunk
+
+1. With a chunk waiting (at QUIZ or AWAIT_DECISION), run `stepwise reexplain`, then
+   `stepwise reexplain --focus "the reduce call"`.
+2. Run `stepwise next`.
+
+**Expected:** each run prints `Explaining the chunk again, another way...`, a new summary and notes worded
+differently from the first explanation (the second aimed at the reduce call), and the right `Next:` hint. The code in
+your files is unchanged. `stepwise next` shows the chunk with the newest explanation. An open quiz round stays as it
+was.
+
+### M7-9 Reject or go back from the quiz
+
+1. At a chunk's quiz, run `stepwise reject --reason "too clever"`.
+2. At the alternative's quiz, run `stepwise back`.
+
+**Expected:** reject takes the chunk out of your files and presents a different approach, which waits at QUIZ with
+no quiz started (a new quiz, since the code changed). Back takes it out of your files and reopens the previous chunk
+(or the plan).
+
+### M7-10 The Quiz panel (desktop app)
+
+1. Open a learn-mode project in the app (`corepack pnpm desktop`) and approve your way to the first chunk.
+2. Click `Take the quiz`, answer the questions in the Quiz panel, getting one wrong, and click `Check my answers`.
+3. Click `New questions`, answer them correctly and check them.
+
+**Expected:** step 1 brings the Quiz panel to the front; the actions bar offers Take the quiz, Re-explain, Reject…
+and Back, but no Approve and no Skip the quiz. In step 2 `Check my answers` stays disabled until every question has
+an answer; multiple choice uses radio buttons, spot the bug shows the numbered excerpt and a line-number field,
+explain a line shows the lines from the file. No answer or rubric is visible before grading (in DevTools, the view's
+open round has no `correct`, `answer`, `bugLines` or `rubric`). After grading: the score against the threshold, a
+badge per question with your answer and feedback, rubrics for free-text questions, and `New questions`. Step 3 shows
+`What you missed, explained another way`, the first round folded away under `Round 1: ...%`, and after passing the
+status line says `You passed the quiz (...)`, the actions bar shows Approve, and approving presents chunk 002 at its
+quiz.
+
+### M7-11 Optional quiz and re-explain in the app
+
+1. Set the project's quiz mode to `optional` and present a chunk. Click `Skip the quiz`.
+2. Click `Re-explain` (or press Cmd/Ctrl+Shift+E). Then type "why a constant" under `Something unclear?` in the
+   Description panel and click `Explain it differently`.
+
+**Expected:** step 1 moves to Your decision with Approve. Each re-explanation replaces the Description panel's text
+with a new explanation (the second aimed at your question) and the status line says `Explained the chunk again: see
+the Description panel.` The Changes panel's code is unchanged.

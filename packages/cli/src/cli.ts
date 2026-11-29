@@ -14,6 +14,7 @@ import { type Mode, type ModelRef, ModelRefSchema, ModeSchema, ProviderKindSchem
 import { z } from "zod";
 import { backCommand, nextCommand } from "./chunk-commands.js";
 import type { Io } from "./io.js";
+import { quizCommand, reexplainCommand } from "./quiz-commands.js";
 import { rejectCommand, replanCommand } from "./replan-commands.js";
 import { reviewCommand } from "./review-commands.js";
 import { approveCommand, planCommand, specCommand, statusCommand } from "./session-commands.js";
@@ -50,6 +51,15 @@ Commands:
   replan [path]  Update the rest of the plan after a change of direction, or show
                  the proposed plan diff
                    --feedback <text>           Revise the proposed re-plan
+  quiz           Take the quiz on the current chunk (on a terminal it asks each
+                 question, then grades your answers); after a failed round, run
+                 it again for new questions
+    answer <answer>...         Answer every question at once, in order
+                               (a letter, a line number or your own words)
+    skip                       Skip the quiz, where quizzes are optional
+  reexplain [path]
+                 Explain the current chunk again, another way
+                   --focus <what>              What you found unclear
   next [path]    Write the current chunk into your files and show it with its
                  explanation (shows it again if it is already waiting)
   back [path]    Take the current chunk out of your files and reopen the previous one
@@ -98,6 +108,10 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await reviewCommand(rest, io);
       case "reject":
         return await rejectCommand(rest, io);
+      case "quiz":
+        return await quizCommand(rest, io);
+      case "reexplain":
+        return await reexplainCommand(rest, io);
       case "replan":
         return await replanCommand(rest, io);
       case "status":

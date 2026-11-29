@@ -495,3 +495,56 @@ fieldset.segmented {
   padding: 0;
   margin: 0 0 0 auto;
 }
+
+.quiz-form ol,
+.quiz-results {
+  padding-left: 20px;
+}
+
+.quiz-form li,
+.quiz-results li {
+  margin-bottom: 14px;
+}
+
+.quiz-form fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+
+.quiz-form legend {
+  margin-bottom: 4px;
+}
+
+.quiz-form .choice {
+  display: block;
+  margin: 2px 0;
+}
+
+.quiz-form textarea,
+.quiz-form input:not([type="radio"]) {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.quiz .code {
+  font-family: var(--mono);
+  overflow-x: auto;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.reexplanation {
+  border-left: 3px solid var(--accent);
+  padding-left: 10px;
+  margin-bottom: 12px;
+}
+
+.verdict-correct {
+  color: var(--accent);
+}
+
+.verdict-incorrect {
+  color: var(--error-fg);
+}

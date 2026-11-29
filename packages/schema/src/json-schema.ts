@@ -5,6 +5,7 @@ import { ConfigSchema } from "./config.js";
 import { CursorSchema } from "./cursor.js";
 import { LogEventSchema } from "./log.js";
 import { PlanSchema } from "./plan.js";
+import { QuizSchema } from "./quiz.js";
 import { ReplanSchema } from "./replan.js";
 import { ReviewSchema } from "./review.js";
 
@@ -15,6 +16,7 @@ export const harnessFileSchemas = {
   "cursor.json": CursorSchema,
   "chunks/NNN/chunk.json": ChunkSchema,
   "chunks/NNN/review.json": ReviewSchema,
+  "chunks/NNN/quiz.json": QuizSchema,
   "log.jsonl": LogEventSchema,
   "answer-key.json": AnswerKeySchema,
   "replan.json": ReplanSchema,

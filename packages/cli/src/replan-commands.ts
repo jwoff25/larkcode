@@ -24,7 +24,8 @@ export async function rejectCommand(args: string[], io: Io): Promise<number> {
   const store = await openStore(root);
   const cursor = await store.readCursor();
   let reason = values.reason;
-  if (reason === undefined && cursor.phase === "AWAIT_DECISION" && io.ask) reason = await io.ask(REASON_QUESTION);
+  if (reason === undefined && (cursor.phase === "AWAIT_DECISION" || cursor.phase === "QUIZ") && io.ask)
+    reason = await io.ask(REASON_QUESTION);
 
   const result = await reject(root, { reason, discardEdits: values["discard-edits"], signal: io.signal });
   if (result.rejected === "replan") {

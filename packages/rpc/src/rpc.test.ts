@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createRpcClient, RpcCallError } from "./client.js";
-import type { MethodHandlers, SessionView } from "./contract.js";
+import { type MethodHandlers, QuizRoundViewSchema, type SessionView } from "./contract.js";
 import { createMemoryTransportPair } from "./memory-transport.js";
 import { RPC_ERROR_CODES, type RpcTransport } from "./protocol.js";
 import { serveRpc } from "./server.js";
@@ -25,6 +25,10 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
     "session.back": result,
     "session.reject": result,
     "session.replan": result,
+    "session.startQuiz": result,
+    "session.submitQuiz": result,
+    "session.skipQuiz": result,
+    "session.reexplain": result,
     "session.decideReviewItem": result,
     "session.answerReviewItem": result,
     "session.answerQuestion": async () => null,
@@ -191,5 +195,23 @@ describe("RPC over a memory transport", () => {
     client.close();
 
     await expect(waiting).rejects.toThrow("The connection to LarkCode was closed.");
+  });
+});
+
+describe("the quiz view", () => {
+  const prompt = { kind: "multiple-choice", prompt: "What is a?", concept: "constants", choices: ["1", "2"] };
+
+  it("accepts an open round's questions without their answers", () => {
+    const round = { graded: false, reexplanation: null, questions: [prompt] };
+    expect(QuizRoundViewSchema.parse(round)).toEqual(round);
+  });
+
+  it("refuses an open round that carries an answer, so it can't reach the UI by mistake", () => {
+    const leaky = {
+      graded: false,
+      reexplanation: null,
+      questions: [{ ...prompt, correct: 0, explanation: "a is 1." }],
+    };
+    expect(QuizRoundViewSchema.safeParse(leaky).success).toBe(false);
   });
 });
