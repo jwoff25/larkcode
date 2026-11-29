@@ -137,3 +137,87 @@ the file is still there with its contents.
 
 **Expected:** same results; on Windows the `Created ...` line uses backslashes, and the paths inside the checkpoint
 use forward slashes.
+
+---
+
+## M1: model providers and `stepwise check-models`
+
+These cases call real model APIs, so they cost a little money. You need an Anthropic key, an OpenAI key, and
+optionally [Ollama](https://ollama.com) running locally with a small model pulled (for example
+`ollama pull llama3.1`). Never paste a key into `.harness/config.json`; export it in the shell instead.
+
+### M1-1 Help lists the new command
+
+1. Run `stepwise --help`.
+
+**Expected:** a `check-models [path]` entry with `--provider <anthropic|openai|openai-compatible>`, `--model`,
+`--base-url` and `--api-key-env`.
+
+### M1-2 The same role prompt on two providers
+
+1. `mkdir m1 && cd m1 && stepwise init`.
+2. Edit `.harness/config.json` so `models` is:
+
+   ```json
+   {
+     "planner": { "provider": "anthropic", "model": "claude-sonnet-4-5" },
+     "reconciler": { "provider": "anthropic", "model": "claude-sonnet-4-5" },
+     "chunker": { "provider": "openai", "model": "gpt-4.1-mini" }
+   }
+   ```
+
+3. `export ANTHROPIC_API_KEY=... OPENAI_API_KEY=...`, then run `stepwise check-models`.
+
+**Expected:**
+
+- First line `Checking 2 models with a sample planner prompt...`.
+- One `pass anthropic:claude-sonnet-4-5 (planner, reconciler): valid output on attempt N (S steps, X tokens in / Y out)`
+  line and one `pass openai:gpt-4.1-mini (chunker): ...` line, with N usually 1, S between 2 and 6, and real token
+  counts. Exit code 0.
+- `.harness/config.json` is unchanged and contains no key; `grep -r sk- .harness` finds nothing.
+
+### M1-3 A local OpenAI-compatible server (Ollama)
+
+1. With Ollama running, run
+   `stepwise check-models --provider openai-compatible --model llama3.1 --base-url http://localhost:11434/v1`.
+
+**Expected:** `Checking 1 model ...` then a `pass openai-compatible:llama3.1: ...` line (no role list, since it came
+from flags). A weak model may need attempt 2 or 3; if it fails all three, the `FAIL` line ends with the last
+validation problem, and the command exits 1 with `1 of 1 model failed the check.` on stderr.
+
+### M1-4 Missing or wrong API key
+
+1. `unset ANTHROPIC_API_KEY`, then run `stepwise check-models --provider anthropic --model claude-sonnet-4-5`.
+2. `export ANTHROPIC_API_KEY=sk-ant-wrong` and run it again.
+3. `export MY_KEY=<a real key>` and run it with `--api-key-env MY_KEY`.
+
+**Expected:**
+
+1. `FAIL anthropic:claude-sonnet-4-5: anthropic needs an API key, but ANTHROPIC_API_KEY is not set: set it, or name
+   another variable with apiKeyEnv in .harness/config.json.`, exit 1, returned instantly (no network call).
+2. `FAIL ...: The planner model failed. anthropic:claude-sonnet-4-5: request failed: ...` mentioning an invalid key or
+   authentication; the key value itself never appears in the output.
+3. `pass ...`.
+
+### M1-5 Bad configuration
+
+1. In a folder with no `.harness/`, run `stepwise check-models`.
+2. After `stepwise init` (no models set), run `stepwise check-models` again.
+3. Set `"chunker": { "provider": "openai-compatible", "model": "x" }` (no `baseUrl`) and run it again.
+4. Run `stepwise check-models --provider acme --model x`.
+
+**Expected:** each prints one clean `stepwise: ...` line and exits 1, with no stack trace:
+
+1. `No .harness/ in <path>. Run "stepwise init" first, or pass --provider and --model.`
+2. `No models are set in <path>/config.json. Add one under "models", or pass --provider and --model.`
+3. `config.json is invalid:` followed by an issue about `baseUrl` under `models.chunker`.
+4. `Invalid model flags:` followed by the allowed provider names.
+
+### M1-6 Unreachable server
+
+1. Run `stepwise check-models --provider openai-compatible --model x --base-url http://localhost:9/v1` (nothing
+   listening).
+
+**Expected:** after a few seconds of retries, `FAIL openai-compatible:x: The planner model failed.
+openai-compatible:x: request failed: ...` naming a connection error, and exit 1. Ctrl-C during the wait exits
+promptly.

@@ -16,7 +16,23 @@ The repository and packages use the codename **Stepwise** (`@stepwise/*`, the `s
 Open source, bring your own model, and usable either as a desktop app (macOS, Windows, Linux) or via
 a `.harness/` folder from your existing agent tools.
 
-**Status:** milestone M0. `stepwise init` creates a validated `.harness/` folder and an initial git checkpoint (under `refs/stepwise/`, leaving your branch and staging area alone). Nothing talks to a model yet. See [the plan](docs/PLAN.md).
+**Status:** milestone M1. `stepwise init` creates a validated `.harness/` folder and an initial git checkpoint (under `refs/stepwise/`, leaving your branch and staging area alone). Models are configured per role in `.harness/config.json` (Anthropic, OpenAI, or any OpenAI-compatible server such as Ollama), and `stepwise check-models` confirms each one returns schema-valid output. Planning and chunk delivery come next. See [the plan](docs/PLAN.md).
+
+### Configuring models
+
+API keys are read from environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or a variable you name with
+`apiKeyEnv`); they are never written to `.harness/`. Add models under `models` in `.harness/config.json`:
+
+```json
+"models": {
+  "planner": { "provider": "anthropic", "model": "claude-sonnet-4-5" },
+  "chunker": { "provider": "openai", "model": "gpt-4.1" },
+  "explainer": { "provider": "openai-compatible", "model": "llama3.1", "baseUrl": "http://localhost:11434/v1" }
+}
+```
+
+Then run `stepwise check-models`, or check one model without editing the config:
+`stepwise check-models --provider anthropic --model claude-sonnet-4-5`.
 
 ## Development
 
@@ -28,11 +44,12 @@ pnpm install
 pnpm build && pnpm test
 ```
 
-| Package                               | Purpose (planned)                                       |
-| ------------------------------------- | ------------------------------------------------------- |
-| [`@stepwise/schema`](packages/schema) | Schemas for every `.harness/` file and the RPC protocol |
-| [`@stepwise/core`](packages/core)     | Headless engine: state machine, `.harness/` store, git  |
-| [`@stepwise/cli`](packages/cli)       | The `stepwise` command                                  |
+| Package                                     | Purpose (planned)                                                       |
+| ------------------------------------------- | ----------------------------------------------------------------------- |
+| [`@stepwise/schema`](packages/schema)       | Schemas for every `.harness/` file and the RPC protocol                 |
+| [`@stepwise/providers`](packages/providers) | `ModelProvider` interface, model adapters, structured output with retry |
+| [`@stepwise/core`](packages/core)           | Headless engine: state machine, `.harness/` store, git, model roles     |
+| [`@stepwise/cli`](packages/cli)             | The `stepwise` command                                                  |
 
 ## License
 

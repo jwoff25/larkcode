@@ -13,7 +13,7 @@ function readVersion(): string {
 try {
   process.exitCode = await run(
     process.argv.slice(2),
-    { out: (l) => console.log(l), err: (l) => console.error(l), cwd: process.cwd() },
+    { out: (l) => console.log(l), err: (l) => console.error(l), cwd: process.cwd(), env: process.env },
     readVersion(),
   );
 } catch (err) {

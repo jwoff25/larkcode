@@ -17,6 +17,8 @@
   },
   "dependencies": {
     "@stepwise/core": "workspace:*",
-    "@stepwise/schema": "workspace:*"
+    "@stepwise/providers": "workspace:*",
+    "@stepwise/schema": "workspace:*",
+    "zod": "^4.6.7"
   }
 }

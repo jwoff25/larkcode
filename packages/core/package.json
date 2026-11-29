@@ -19,6 +19,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@stepwise/providers": "workspace:*",
     "@stepwise/schema": "workspace:*",
     "zod": "^4.6.7"
   }

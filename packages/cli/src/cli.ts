@@ -1,13 +1,27 @@
 import { relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { initHarness, StepwiseError } from "@stepwise/core";
-import { type Mode, ModeSchema } from "@stepwise/schema";
+import {
+  checkModels,
+  HarnessStore,
+  initHarness,
+  type ModelCheckResult,
+  type ModelCheckTarget,
+  modelCheckTargets,
+  StepwiseError,
+} from "@stepwise/core";
+import type { TokenUsage } from "@stepwise/providers";
+import { type Mode, type ModelRef, ModelRefSchema, ModeSchema, ProviderKindSchema } from "@stepwise/schema";
+import { z } from "zod";
 
-/** Where a CLI run reads its working directory and writes its output. */
+/** Where a CLI run reads its working directory and environment, and writes its output. */
 export interface Io {
   out: (line: string) => void;
   err: (line: string) => void;
   cwd: string;
+  /** Environment variables; API keys are read from here. */
+  env: Readonly<Record<string, string | undefined>>;
+  /** Replaces the global `fetch` for model calls, for tests. */
+  fetch?: typeof globalThis.fetch;
 }
 
 const HELP = `LarkCode: build software with an AI that teaches, about 50 lines at a time.
@@ -18,6 +32,13 @@ Commands:
   init [path]    Create .harness/ in a project (default: the current directory)
                    --mode <learn|pro|custom>   Starting preset (default: learn)
                    --force                     Replace an existing .harness/
+  check-models [path]
+                 Send a sample planner prompt to each model in .harness/config.json
+                 and check that the replies pass schema validation
+                   --provider <${ProviderKindSchema.options.join("|")}>
+                   --model <id>                Check this model instead of the configured ones
+                   --base-url <url>            API endpoint (required for openai-compatible)
+                   --api-key-env <VAR>         Read the API key from this variable
 
 Options:
   -h, --help     Show this help
@@ -40,6 +61,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return 0;
       case "init":
         return await init(rest, io);
+      case "check-models":
+        return await checkModelsCommand(rest, io);
       default:
         io.err(`Unknown command: ${command}\n\n${HELP}`);
         return 1;
@@ -73,6 +96,83 @@ async function init(args: string[], io: Io): Promise<number> {
   io.out(`Created ${shown}/ (mode: ${result.config.mode})`);
   io.out(`Initial checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`);
   return 0;
+}
+
+async function checkModelsCommand(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      provider: { type: "string" },
+      model: { type: "string" },
+      "base-url": { type: "string" },
+      "api-key-env": { type: "string" },
+    },
+  });
+  if (positionals.length > 1) throw new StepwiseError("check-models takes at most one path");
+  const hasModelFlags = [values.provider, values.model, values["base-url"], values["api-key-env"]].some(
+    (v) => v !== undefined,
+  );
+  const targets = hasModelFlags
+    ? [{ ref: parseModelFlags(values), roles: [] }]
+    : await configuredTargets(resolve(io.cwd, positionals[0] ?? "."));
+
+  io.out(`Checking ${targets.length} model${targets.length === 1 ? "" : "s"} with a sample planner prompt...`);
+  const results = await checkModels(targets, { env: io.env, fetch: io.fetch });
+  for (const result of results) printCheckResult(result, io);
+  const failed = results.filter((r) => !r.ok).length;
+  if (failed === 0) return 0;
+  io.err(`${failed} of ${results.length} model${results.length === 1 ? "" : "s"} failed the check.`);
+  return 1;
+}
+
+async function configuredTargets(root: string): Promise<ModelCheckTarget[]> {
+  const store = new HarnessStore(root);
+  if (!(await store.exists())) {
+    throw new StepwiseError(`No .harness/ in ${root}. Run "stepwise init" first, or pass --provider and --model.`);
+  }
+  const targets = modelCheckTargets(await store.readConfig());
+  if (targets.length === 0) {
+    throw new StepwiseError(
+      `No models are set in ${store.path("config.json")}. Add one under "models", or pass --provider and --model.`,
+    );
+  }
+  return targets;
+}
+
+function parseModelFlags(values: {
+  provider?: string;
+  model?: string;
+  "base-url"?: string;
+  "api-key-env"?: string;
+}): ModelRef {
+  if (values.provider === undefined || values.model === undefined) {
+    throw new StepwiseError("--provider and --model are both required to check a single model");
+  }
+  const parsed = ModelRefSchema.safeParse({
+    provider: values.provider,
+    model: values.model,
+    baseUrl: values["base-url"],
+    apiKeyEnv: values["api-key-env"],
+  });
+  if (!parsed.success) throw new StepwiseError(`Invalid model flags:\n${z.prettifyError(parsed.error)}`);
+  return parsed.data;
+}
+
+function printCheckResult(result: ModelCheckResult, io: Io): void {
+  const label = `${result.ref.provider}:${result.ref.model}${result.roles.length > 0 ? ` (${result.roles.join(", ")})` : ""}`;
+  if (!result.ok) {
+    io.out(`FAIL ${label}: ${result.error}`);
+    return;
+  }
+  io.out(
+    `pass ${label}: valid output on attempt ${result.attempts} (${result.stepCount} steps, ${formatUsage(result.usage)})`,
+  );
+  for (const warning of result.warnings) io.out(`     warning: ${warning}`);
+}
+
+function formatUsage(usage: TokenUsage): string {
+  return `${usage.inputTokens ?? "?"} tokens in / ${usage.outputTokens ?? "?"} out`;
 }
 
 function parseMode(value: string | undefined): Mode | undefined {

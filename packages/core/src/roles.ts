@@ -1,0 +1,84 @@
+import {
+  type CreateProviderOptions,
+  createProvider,
+  generateObject,
+  type Message,
+  type ModelProvider,
+  type ObjectResponse,
+  ProviderConfigError,
+  ProviderRequestError,
+  StructuredOutputError,
+} from "@stepwise/providers";
+import type { Config, ModelRef, Role } from "@stepwise/schema";
+import type { z } from "zod";
+import { StepwiseError } from "./errors.js";
+
+/** One model role's prompt: its instructions, how its input becomes messages, and the schema its output must match. */
+export interface RolePrompt<TInput, TOutput> {
+  role: Role;
+  /** Short identifier for the output, such as `plan`. Some APIs show it to the model. */
+  name: string;
+  system: string;
+  schema: z.ZodType<TOutput>;
+  render(input: TInput): Message[];
+}
+
+/** Per-call options for `runRole`. */
+export interface RunRoleOptions {
+  signal?: AbortSignal;
+  /** Total attempts at valid output; see `generateObject`. */
+  maxAttempts?: number;
+}
+
+/**
+ * Runs a role prompt on a provider and returns its schema-validated output. Every role goes through this, so every
+ * provider gets the same validate-and-retry behaviour.
+ * @throws StepwiseError when the call fails or the model never produces valid output.
+ */
+export async function runRole<TInput, TOutput>(
+  provider: ModelProvider,
+  prompt: RolePrompt<TInput, TOutput>,
+  input: TInput,
+  options: RunRoleOptions = {},
+): Promise<ObjectResponse<TOutput>> {
+  try {
+    return await generateObject(provider, {
+      name: prompt.name,
+      schema: prompt.schema,
+      system: prompt.system,
+      messages: prompt.render(input),
+      maxAttempts: options.maxAttempts,
+      signal: options.signal,
+    });
+  } catch (err) {
+    if (err instanceof ProviderRequestError || err instanceof StructuredOutputError) {
+      throw new StepwiseError(`The ${prompt.role} model failed. ${err.message}`, { cause: err });
+    }
+    throw err;
+  }
+}
+
+/**
+ * The provider `.harness/config.json` assigns to `role`.
+ * @throws StepwiseError when no model is set for the role or its API key is missing.
+ */
+export function providerForRole(config: Config, role: Role, options: CreateProviderOptions): ModelProvider {
+  const ref = config.models[role];
+  if (!ref) {
+    throw new StepwiseError(
+      `No model is set for the ${role} role. Add one under "models" in .harness/config.json, for example ` +
+        `"${role}": { "provider": "anthropic", "model": "claude-sonnet-4-5" }.`,
+    );
+  }
+  return createProviderOrExplain(ref, options);
+}
+
+/** `createProvider`, with configuration problems turned into user-facing `StepwiseError`s. */
+export function createProviderOrExplain(ref: ModelRef, options: CreateProviderOptions): ModelProvider {
+  try {
+    return createProvider(ref, options);
+  } catch (err) {
+    if (err instanceof ProviderConfigError) throw new StepwiseError(err.message, { cause: err });
+    throw err;
+  }
+}

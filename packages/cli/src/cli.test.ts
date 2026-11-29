@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HarnessStore } from "@stepwise/core";
+import { fakeModelServer } from "@stepwise/providers/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Io, run } from "./cli.js";
 
@@ -15,7 +16,7 @@ async function harness(): Promise<{ io: Io; out: string[]; err: string[] }> {
   dirs.push(cwd);
   const out: string[] = [];
   const err: string[] = [];
-  return { io: { cwd, out: (l) => out.push(l), err: (l) => err.push(l) }, out, err };
+  return { io: { cwd, env: {}, out: (l) => out.push(l), err: (l) => err.push(l) }, out, err };
 }
 
 describe("stepwise CLI", () => {
@@ -78,5 +79,89 @@ describe("stepwise CLI", () => {
     expect(out).toEqual(["1.2.3"]);
     expect(await run(["frobnicate"], io)).toBe(1);
     expect(err[0]).toMatch(/^Unknown command: frobnicate/);
+  });
+});
+
+const validPlan = JSON.stringify({
+  steps: [
+    { title: "Add reverseWords", intent: "Split, reverse and join.", kind: "code", estLines: 12 },
+    { title: "Test it", intent: "Cover edge cases.", kind: "test", estLines: 20 },
+  ],
+});
+
+describe("stepwise check-models", () => {
+  it("checks every configured model and reports each role that uses it", async () => {
+    const { io, out, err } = await harness();
+    await run(["init"], io);
+    const store = new HarnessStore(io.cwd);
+    const config = await store.readConfig();
+    await store.writeConfig({
+      ...config,
+      models: {
+        planner: { provider: "anthropic", model: "claude-sonnet-4-5" },
+        chunker: { provider: "anthropic", model: "claude-sonnet-4-5" },
+        explainer: { provider: "openai-compatible", model: "llama3", baseUrl: "http://localhost:11434/v1" },
+      },
+    });
+    const server = fakeModelServer(() => validPlan);
+    out.length = 0;
+
+    const code = await run(["check-models"], { ...io, env: { ANTHROPIC_API_KEY: "sk-ant-test" }, fetch: server.fetch });
+
+    expect(code).toBe(0);
+    expect(err).toEqual([]);
+    expect(out).toEqual([
+      "Checking 2 models with a sample planner prompt...",
+      "pass anthropic:claude-sonnet-4-5 (planner, chunker): valid output on attempt 1 (2 steps, 11 tokens in / 7 out)",
+      "pass openai-compatible:llama3 (explainer): valid output on attempt 1 (2 steps, 13 tokens in / 5 out)",
+    ]);
+  });
+
+  it("checks a single model from flags and exits 1 when it fails", async () => {
+    const { io, out, err } = await harness();
+    const server = fakeModelServer(() => "I'd rather not.");
+
+    const code = await run(
+      ["check-models", "--provider", "openai-compatible", "--model", "llama3", "--base-url", "http://localhost:1/v1"],
+      { ...io, fetch: server.fetch },
+    );
+
+    expect(code).toBe(1);
+    expect(out[0]).toBe("Checking 1 model with a sample planner prompt...");
+    expect(out[1]).toMatch(/^FAIL openai-compatible:llama3: The planner model failed\. .*after 3 attempt\(s\)/);
+    expect(err).toEqual(["1 of 1 model failed the check."]);
+    expect(server.requests).toHaveLength(3);
+  });
+
+  it("names the missing key variable without calling the API", async () => {
+    const { io, out } = await harness();
+    const server = fakeModelServer(() => validPlan);
+
+    expect(await run(["check-models", "--provider", "anthropic", "--model", "x"], { ...io, fetch: server.fetch })).toBe(
+      1,
+    );
+
+    expect(out[1]).toMatch(/^FAIL anthropic:x: anthropic needs an API key, but ANTHROPIC_API_KEY is not set/);
+    expect(server.requests).toEqual([]);
+  });
+
+  it.each([
+    [[], /No \.harness\/ in .*\. Run "stepwise init" first/],
+    [["--provider", "anthropic"], /--provider and --model are both required/],
+    [["--provider", "acme", "--model", "x"], /Invalid model flags:/],
+    [["--provider", "openai-compatible", "--model", "x"], /Invalid model flags:[\s\S]*baseUrl/],
+    [["a", "b"], /check-models takes at most one path/],
+  ])("rejects check-models %j with a clean error", async (args, message) => {
+    const { io, err } = await harness();
+    expect(await run(["check-models", ...args], io)).toBe(1);
+    expect(err).toHaveLength(1);
+    expect(err[0]).toMatch(message);
+  });
+
+  it("says how to add a model when none is configured", async () => {
+    const { io, err } = await harness();
+    await run(["init"], io);
+    expect(await run(["check-models"], io)).toBe(1);
+    expect(err[0]).toMatch(/No models are set in .*config\.json\. Add one under "models"/);
   });
 });

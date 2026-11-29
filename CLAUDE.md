@@ -12,8 +12,10 @@ Instructions for coding agents (Claude Code and others) working in this repo. `A
 
 LarkCode (product name; the repo, packages and CLI keep the codename Stepwise) is a TypeScript monorepo for an AI coding harness that plans a full solution privately, then
 delivers it ~50 lines at a time with explanations. Packages: `@stepwise/schema` (zod schemas for every `.harness/` file
-and the RPC protocol), `@stepwise/core` (headless engine: state machine, `.harness/` store, git checkpoints),
-`@stepwise/cli` (the `stepwise` command).
+and the RPC protocol), `@stepwise/providers` (the `ModelProvider` interface, Anthropic and OpenAI-compatible adapters
+over the Vercel AI SDK, and `generateObject`, which validates model output with zod and retries with feedback),
+`@stepwise/core` (headless engine: state machine, `.harness/` store, git checkpoints, role prompts via `runRole`),
+`@stepwise/cli` (the `stepwise` command). Tests fake models with `@stepwise/providers/testing`; never call a real API.
 
 ## Commands
 
