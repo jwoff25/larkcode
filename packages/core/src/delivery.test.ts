@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { ModelProvider } from "@stepwise/providers";
 import { CHECKPOINT_REF_PREFIX } from "@stepwise/schema";
 import { describe, expect, it } from "vitest";
-import { type DeliveryEvent, nextChunk } from "./delivery.js";
+import type { DeliveryEvent } from "./delivery.js";
 import { StepwiseError } from "./errors.js";
 import { approve } from "./session.js";
 import {
@@ -13,8 +13,11 @@ import {
   EXPLANATIONS,
   explanationReply,
   MAIN,
+  presentChunk,
+  reconcileModels,
   SUM_FINAL,
   SUM_V1,
+  styleReply,
 } from "./test-fixtures.js";
 import { git, useTempDirs } from "./test-utils.js";
 
@@ -30,7 +33,7 @@ describe("nextChunk and approve: the approval loop", () => {
     const { explainer, chunker, providerFor } = deliveryModels(EXPLANATIONS);
     const events: DeliveryEvent[] = [];
 
-    const first = await nextChunk(root, { providerFor, env, onProgress: (e) => events.push(e) });
+    const first = await presentChunk(root, { providerFor, env, onProgress: (e) => events.push(e) });
 
     expect(first).toMatchObject({ position: 1, total: 3, isNew: true, planChunk: { id: "001" } });
     expect(first.chunk).toMatchObject({
@@ -72,9 +75,9 @@ describe("nextChunk and approve: the approval loop", () => {
       attempt: 0,
     });
 
-    expect((await nextChunk(root, { providerFor, env })).chunk.changes.map((c) => c.file)).toEqual(["src/main.mjs"]);
+    expect((await presentChunk(root, { providerFor, env })).chunk.changes.map((c) => c.file)).toEqual(["src/main.mjs"]);
     await approve(root);
-    const last = await nextChunk(root, { providerFor, env });
+    const last = await presentChunk(root, { providerFor, env });
     expect(last.chunk.changes.map((c) => c.file)).toEqual(["src/sum.mjs", "test.mjs"]);
     expect(last.chunk.next).toBeNull();
     const lastApproval = await approve(root);
@@ -98,27 +101,27 @@ describe("nextChunk and approve: the approval loop", () => {
 
   it("shows the waiting chunk again without calling a model", async () => {
     const { root } = await deliveringProject(await tempDir());
-    const first = await nextChunk(root, { ...deliveryModels(EXPLANATIONS), env });
+    const first = await presentChunk(root, { ...deliveryModels(EXPLANATIONS), env });
 
-    const again = await nextChunk(root, { ...deliveryModels([]), env });
+    const again = await presentChunk(root, { ...deliveryModels([]), env });
 
     expect(again).toEqual({ ...first, isNew: false });
   });
 
   it("rewrites a chunk to fit the user's edits, build-checks the rewrite and keeps their edits", async () => {
     const { root } = await deliveringProject(await tempDir());
-    await nextChunk(root, { ...deliveryModels(EXPLANATIONS), env });
+    await presentChunk(root, { ...deliveryModels(EXPLANATIONS), env });
     const edited = `// Adds two numbers.\n${SUM_V1}`;
     await writeFile(join(root, "src", "sum.mjs"), edited);
 
-    const approval = await approve(root);
+    const approval = await approve(root, reconcileModels([styleReply()]));
     expect(approval).toMatchObject({ approved: "chunk", hasEdits: true });
 
     const broken = { files: [{ path: "src/main.mjs", content: 'import { nope } from "./nope.mjs";\n' }] };
     const fixed = { files: [{ path: "src/main.mjs", content: MAIN }] };
     const { chunker, providerFor } = deliveryModels([EXPLANATIONS[1] ?? ""], [broken, fixed]);
     const events: DeliveryEvent[] = [];
-    const second = await nextChunk(root, { providerFor, env, onProgress: (e) => events.push(e) });
+    const second = await presentChunk(root, { providerFor, env, onProgress: (e) => events.push(e) });
 
     expect(second.chunk.source).toBe("regenerated");
     expect(events.map((e) => e.type)).toEqual([
@@ -140,11 +143,11 @@ describe("nextChunk and approve: the approval loop", () => {
 
   it("finishes an interrupted presentation without calling a model", async () => {
     const { root, store } = await deliveringProject(await tempDir());
-    await nextChunk(root, { ...deliveryModels(EXPLANATIONS), env });
+    await presentChunk(root, { ...deliveryModels(EXPLANATIONS), env });
     await rm(join(root, "src", "sum.mjs"));
     await store.writeCursor({ ...(await store.readCursor()), phase: "PRESENT" });
 
-    const resumed = await nextChunk(root, { ...deliveryModels([]), env });
+    const resumed = await presentChunk(root, { ...deliveryModels([]), env });
 
     expect(resumed.chunk.id).toBe("001");
     expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_V1);
@@ -165,7 +168,7 @@ describe("nextChunk and approve: the approval loop", () => {
       },
     };
 
-    const error = await nextChunk(root, { providerFor: () => explainer, env }).catch((e: unknown) => e);
+    const error = await presentChunk(root, { providerFor: () => explainer, env }).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(StepwiseError);
     expect(String(error)).toMatch(/src\/sum\.mjs changed while chunk 001 was being written/);
@@ -176,14 +179,14 @@ describe("nextChunk and approve: the approval loop", () => {
   it("writes a chunk over a file whose line endings git converts (core.autocrlf), without a false conflict", async () => {
     const { root, store } = await deliveringProject(await tempDir());
     git(root, "config", "core.autocrlf", "true");
-    await nextChunk(root, { ...deliveryModels(EXPLANATIONS), env });
+    await presentChunk(root, { ...deliveryModels(EXPLANATIONS), env });
     await approve(root);
     // On Windows with autocrlf, git checks text files out with CRLF; it still reads them as the LF it committed.
     await writeFile(join(root, "src", "sum.mjs"), SUM_V1.replaceAll("\n", "\r\n"));
-    await nextChunk(root, { ...deliveryModels(EXPLANATIONS.slice(1)), env });
+    await presentChunk(root, { ...deliveryModels(EXPLANATIONS.slice(1)), env });
     await approve(root);
 
-    const last = await nextChunk(root, { ...deliveryModels(EXPLANATIONS.slice(2)), env });
+    const last = await presentChunk(root, { ...deliveryModels(EXPLANATIONS.slice(2)), env });
 
     expect(last.chunk).toMatchObject({ id: "003", source: "answer-key" });
     expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_FINAL);
@@ -192,16 +195,16 @@ describe("nextChunk and approve: the approval loop", () => {
 
   it("takes back the files an interrupted run already wrote when another of the chunk's files has changed", async () => {
     const { root, store } = await deliveringProject(await tempDir());
-    await nextChunk(root, { ...deliveryModels(EXPLANATIONS), env });
+    await presentChunk(root, { ...deliveryModels(EXPLANATIONS), env });
     await approve(root);
-    await nextChunk(root, { ...deliveryModels(EXPLANATIONS.slice(1)), env });
+    await presentChunk(root, { ...deliveryModels(EXPLANATIONS.slice(1)), env });
     await approve(root);
-    await nextChunk(root, { ...deliveryModels(EXPLANATIONS.slice(2)), env });
+    await presentChunk(root, { ...deliveryModels(EXPLANATIONS.slice(2)), env });
     // As if the run stopped after writing src/sum.mjs but before test.mjs, and the user then wrote test.mjs.
     await writeFile(join(root, "test.mjs"), "// mine\n");
     await store.writeCursor({ ...(await store.readCursor()), phase: "PRESENT" });
 
-    await expect(nextChunk(root, { ...deliveryModels([]), env })).rejects.toThrow(
+    await expect(presentChunk(root, { ...deliveryModels([]), env })).rejects.toThrow(
       /test\.mjs changed while chunk 003 was being written/,
     );
 
@@ -215,7 +218,7 @@ describe("nextChunk and approve: the approval loop", () => {
     const { store } = await deliveringProject(root);
     await store.writeCursor({ ...(await store.readCursor()), phase: "PLAN_REVIEW" });
 
-    await expect(nextChunk(root, { ...deliveryModels([]), env })).rejects.toThrow(
+    await expect(presentChunk(root, { ...deliveryModels([]), env })).rejects.toThrow(
       /Can't show the next chunk now: the session is at PLAN_REVIEW\./,
     );
   });

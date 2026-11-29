@@ -16,7 +16,7 @@ The repository and packages use the codename **Stepwise** (`@stepwise/*`, the `s
 Open source, bring your own model, and usable either as a desktop app (macOS, Windows, Linux) or via
 a `.harness/` folder from your existing agent tools.
 
-**Status:** milestone M3. `stepwise init` creates a validated `.harness/` folder and an initial git checkpoint (under `refs/stepwise/`, leaving your branch and staging area alone). Models are configured per role in `.harness/config.json` (Anthropic, OpenAI, or any OpenAI-compatible server such as Ollama), and `stepwise check-models` confirms each one returns schema-valid output. From a one-sentence request, LarkCode writes a spec for you to approve, a hidden reference implementation (the answer key) that must pass your build and tests, and a chunk plan in which the project builds after every chunk. Then it writes the code into your project one chunk at a time, each explained and annotated, and checkpoints every chunk you approve. Handling your edits in detail (bug flags, learned conventions) comes next. See [the plan](docs/PLAN.md).
+**Status:** milestone M4. `stepwise init` creates a validated `.harness/` folder and an initial git checkpoint (under `refs/stepwise/`, leaving your branch and staging area alone). Models are configured per role in `.harness/config.json` (Anthropic, OpenAI, or any OpenAI-compatible server such as Ollama), and `stepwise check-models` confirms each one returns schema-valid output. From a one-sentence request, LarkCode writes a spec for you to approve, a hidden reference implementation (the answer key) that must pass your build and tests, and a chunk plan in which the project builds after every chunk. Then it writes the code into your project one chunk at a time, each explained and annotated, and checkpoints every chunk you approve. When you edit a chunk, approving it first reviews your edits: style preferences become conventions later chunks follow, likely bugs are flagged with a fix you can accept or reject (never applied silently), unfinished changes get an offered completion, and chunks you have already written are skipped. Rejecting a chunk and re-planning come next. See [the plan](docs/PLAN.md).
 
 ### From a request to working code
 
@@ -28,6 +28,8 @@ stepwise plan                                            # hidden answer key + b
 stepwise approve                                         # or: stepwise plan --feedback "fewer, larger chunks"
                                                          # approving the plan writes and shows chunk 001
 stepwise approve                                         # approve each chunk; the next one appears
+stepwise review                                          # after editing a chunk: see what LarkCode made of your edits
+stepwise review accept 1                                 # (or reject 1 / answer 1 style) then approve
 stepwise back                                            # or take the current chunk out and reopen the last one
 stepwise next                                            # show the waiting chunk again
 stepwise status                                          # where you are and what to do next

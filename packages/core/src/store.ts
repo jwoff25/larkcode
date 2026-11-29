@@ -15,6 +15,8 @@ import {
   LogEventSchema,
   type Plan,
   PlanSchema,
+  type Review,
+  ReviewSchema,
 } from "@stepwise/schema";
 import type { z } from "zod";
 import { errorMessage, HarnessValidationError, hasErrorCode, StepwiseError } from "./errors.js";
@@ -115,6 +117,16 @@ export class HarnessStore {
     return this.writeJson(chunkFile(chunk.id), ChunkSchema, chunk);
   }
 
+  /** Reads and validates `chunks/<id>/review.json`. */
+  readReview(id: ChunkId): Promise<Review> {
+    return this.readJson(reviewFile(id), ReviewSchema);
+  }
+
+  /** Validates and atomically writes `chunks/<id>/review.json`. */
+  writeReview(review: Review): Promise<void> {
+    return this.writeJson(reviewFile(review.chunkId), ReviewSchema, review);
+  }
+
   /** Reads a text file such as `spec.md`. */
   readText(file: string): Promise<string> {
     return readFile(this.path(file), "utf8");
@@ -184,6 +196,11 @@ export class HarnessStore {
 /** The path of a chunk's record inside `.harness/`. */
 function chunkFile(id: ChunkId): string {
   return join("chunks", id, "chunk.json");
+}
+
+/** The path of a chunk's review of the user's edits inside `.harness/`. */
+function reviewFile(id: ChunkId): string {
+  return join("chunks", id, "review.json");
 }
 
 /** Write to a sibling temp file, then rename, so a crash never leaves a half-written file. */

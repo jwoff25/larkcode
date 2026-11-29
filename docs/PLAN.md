@@ -129,7 +129,7 @@ docs/
   "estLines": 45,
   "dependsOn": ["002"],
   "verify": "npm test -- config", // or a plain-language check
-  "status": "pending", // pending | presented | approved | partial | superseded
+  "status": "pending", // pending | presented | approved | partial | skipped | superseded
   "attempts": [], // rejected approaches (so we don't repeat them)
   "boilerplate": false // boilerplate chunks get a bigger budget
 }
@@ -245,9 +245,42 @@ undoes one step.
   chunk's files since it was presented, unless `--discard-edits` is given; other files are never touched. At
   GENERATE_CHUNK it reopens the previous chunk without touching files; at DONE it reopens the last chunk.
 
-Known limits in M3: a chunk the user has already written entirely can't be skipped (M4 marks such chunks
-`partial` or `approved`), and the rewrite path runs setup in a fresh worktree each time, which can be slow for
-projects with large installs.
+Known limit: the rewrite path runs setup in a fresh worktree each time, which can be slow for projects with large
+installs.
+
+### Reconciling edits (M4)
+
+`stepwise approve` on a chunk the user has edited (the project differs from the chunk's `appliedSha`) reviews the
+edits before approving: AWAIT_DECISION → RECONCILE → CHECKPOINT.
+
+- **Hunks.** Core snapshots the project as `refs/stepwise/checkpoints/chunk-NNN` (the edits snapshot, `editsSha`)
+  and splits the diff from the chunk as presented into hunks `h1`, `h2`, ... (each keeps its file header).
+- **Classification.** The reconciler groups the hunks into items, each with a category from section 5 and a
+  confidence. Its output schema requires every hunk in exactly one item, early work to name a later chunk that isn't
+  done, and a bug fix to rewrite only files its hunks touch (never `.harness/`, `.git/` or `.env`); problems go back
+  to the model through the usual retry. An item below 0.7 confidence becomes a question for the user, with the
+  reconciler's guess kept so confirming it costs no model call.
+- **Proposals, never silent fixes.** A bug comes with a fix (whole files from the reconciler) and an unfinished change
+  (partial) with a completion (the chunker rewrites the chunk on top of the edits, in the user's style, within the
+  line budget). Both are committed on `editsSha` (objects only) and must pass setup and build in a temporary
+  worktree; one that doesn't is not offered, and the item says why. Nothing is written until the user runs
+  `stepwise review accept <n>`, and then only where the file still reads as it did in `editsSha`.
+- **`chunks/NNN/review.json`** holds the hunks and items. `stepwise review` shows it; `review accept|reject <n>`
+  decides a proposal; `review answer <n> <kind>` answers a question (with a kind other than the guess, the reconciler
+  redoes that item as the user said). When nothing needs the user, the approval finishes straight away.
+- **Finishing.** `stepwise approve` at RECONCILE refuses while anything is pending, then: style items add a line to
+  `conventions.md` (which every rewritten chunk follows); direction changes add an entry to the spec's decisions log;
+  early work marks that later chunk `skipped` (done in full) or `partial`; and the chunk is checkpointed again with
+  any accepted proposals and approved. `stepwise back` at RECONCILE returns to the chunk's decision without touching
+  files; approving again reviews afresh.
+- **Skipping.** GENERATE_CHUNK skips a chunk marked `skipped`, or one whose code the project already has (the stage's
+  files change nothing, or the chunker's rewrite changes nothing): it takes the `chunk-NNN` checkpoint and moves on,
+  to DONE after the last chunk. `stepwise back` passes over skipped chunks to the nearest presented one.
+
+Known limits in M4: a direction change is recorded but later chunks only adapt through the rewrite path (they are
+rewritten to fit the user's code); the minimal re-plan with a plan diff is M5. Edits made while a review is open are
+kept in the checkpoint but not classified. Classification quality is measured by the evals, not by unit tests: the
+scripted scenarios in `packages/core/src/reconcile.test.ts` check what LarkCode does with each category.
 
 Check commands run without a shell. On Windows they go through `cross-spawn`, so bare names such as `npm` resolve
 through PATHEXT and `.cmd` shims work with each argument escaped. Known limits: setup runs once per worktree, on

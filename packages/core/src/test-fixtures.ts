@@ -4,6 +4,7 @@ import type { ModelProvider } from "@stepwise/providers";
 import { scriptedProvider } from "@stepwise/providers/testing";
 import type { Role } from "@stepwise/schema";
 import type { PlannedChunk } from "./chunk-plan.js";
+import { type NextChunkOptions, nextChunk, type PresentedChunk } from "./delivery.js";
 import { initHarness } from "./init.js";
 import { planSession } from "./planning.js";
 import { approve } from "./session.js";
@@ -104,4 +105,38 @@ export function deliveryModels(
     chunker,
     providerFor: (role) => (role === "explainer" ? explainer.provider : chunker.provider),
   };
+}
+
+/** `nextChunk`, for tests that expect a chunk to be presented: fails when the session reached DONE instead. */
+export async function presentChunk(root: string, options: NextChunkOptions): Promise<PresentedChunk> {
+  const result = await nextChunk(root, options);
+  if (result.done) throw new Error("expected a chunk to be presented, but every chunk was skipped");
+  const { done: _done, ...presented } = result;
+  return presented;
+}
+
+/** Scripted reconciler (and, for completions, chunker) models for `approve`'s `reconcile` option. */
+export function reconcileModels(
+  reconcilerReplies: unknown[],
+  chunkerReplies: unknown[] = [],
+): {
+  reconciler: ReturnType<typeof scriptedProvider>;
+  chunker: ReturnType<typeof scriptedProvider>;
+  reconcile: { providerFor: (role: Role) => ModelProvider; env: NodeJS.ProcessEnv };
+} {
+  const reconciler = scriptedProvider(reconcilerReplies.map((r) => JSON.stringify(r)));
+  const chunker = scriptedProvider(chunkerReplies.map((r) => JSON.stringify(r)));
+  return {
+    reconciler,
+    chunker,
+    reconcile: {
+      providerFor: (role) => (role === "reconciler" ? reconciler.provider : chunker.provider),
+      env: process.env,
+    },
+  };
+}
+
+/** A reconciler reply with one confident style item covering `hunks`. */
+export function styleReply(hunks: string[] = ["h1"], convention = "Start each module with a comment."): unknown {
+  return { items: [{ hunks, category: "style", summary: "Adds a comment.", confidence: 0.9, convention }] };
 }

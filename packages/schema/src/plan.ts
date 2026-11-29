@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { ChunkIdSchema, ProjectPathSchema } from "./common.js";
 
-/** Where a planned chunk is in its life: offered, approved, partly done by the user, or replaced by a re-plan. */
-export const ChunkStatusSchema = z.enum(["pending", "presented", "approved", "partial", "superseded"]);
+/**
+ * Where a planned chunk is in its life: offered, approved, partly done by the user, done entirely by the user (so it
+ * is skipped rather than presented), or replaced by a re-plan.
+ */
+export const ChunkStatusSchema = z.enum(["pending", "presented", "approved", "partial", "skipped", "superseded"]);
 export type ChunkStatus = z.infer<typeof ChunkStatusSchema>;
 
 /** A rejected approach, kept so the chunker doesn't propose it again. */

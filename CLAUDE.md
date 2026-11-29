@@ -15,8 +15,8 @@ delivers it ~50 lines at a time with explanations. Packages: `@stepwise/schema` 
 and the RPC protocol), `@stepwise/providers` (the `ModelProvider` interface, Anthropic and OpenAI-compatible adapters
 over the Vercel AI SDK, and `generateObject`, which validates model output with zod and retries with feedback),
 `@stepwise/core` (headless engine: state machine, `.harness/` store, git checkpoints, role prompts via `runRole`,
-the spec / answer-key / plan phases and the check commands they run in a temporary worktree, and chunk delivery:
-`nextChunk`, chunk approval and `back`),
+the spec / answer-key / plan phases and the check commands they run in a temporary worktree, chunk delivery:
+`nextChunk`, chunk approval and `back`, and reconciliation of the user's edits: `reviewEdits`, `stepwise review`),
 `@stepwise/cli` (the `stepwise` command). Tests fake models with `@stepwise/providers/testing`; never call a real API.
 
 ## Commands

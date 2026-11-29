@@ -5,6 +5,7 @@ import { ConfigSchema } from "./config.js";
 import { CursorSchema } from "./cursor.js";
 import { LogEventSchema } from "./log.js";
 import { PlanSchema } from "./plan.js";
+import { ReviewSchema } from "./review.js";
 
 /** The JSON-backed `.harness/` files, keyed by their path inside `.harness/`. */
 export const harnessFileSchemas = {
@@ -12,6 +13,7 @@ export const harnessFileSchemas = {
   "plan.json": PlanSchema,
   "cursor.json": CursorSchema,
   "chunks/NNN/chunk.json": ChunkSchema,
+  "chunks/NNN/review.json": ReviewSchema,
   "log.jsonl": LogEventSchema,
   "answer-key.json": AnswerKeySchema,
 } as const;

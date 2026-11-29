@@ -523,3 +523,116 @@ again rewrites the chunk on top of your change.
 
 **Expected:** the answer key never contains such a file (the planner is told it can't, and its output is rejected
 and retried if it tries), so nothing is ever written inside any `.git` folder.
+
+---
+
+## M4: reconciling your edits (`stepwise approve` with edits, `stepwise review`)
+
+These cases need models for `planner`, `chunker`, `explainer` and `reconciler` (use a strong model for the
+reconciler). Start each from a project with chunk 001 (or a later chunk) waiting for a decision, as in M3-2, with a
+build command set. How well a model classifies is judged here by eye; note any case where the category was wrong.
+After every case, check that `git worktree list` shows only the main worktree and that `HEAD` and the staging area
+are unchanged.
+
+### M4-1 Help
+
+1. Run `stepwise --help`.
+
+**Expected:** an entry for `review` with `accept <n>`, `reject <n>` and `answer <n> <kind>` (kinds partial, bug,
+style, early-work, direction-change); `approve` says LarkCode reviews your edits first.
+
+### M4-2 Approving without edits is unchanged
+
+1. Approve a chunk without touching any file.
+
+**Expected:** no review: `Approved chunk NNN...` followed by the next chunk, as in M3. No `review.json` appears in
+`.harness/chunks/NNN/`.
+
+### M4-3 A style edit
+
+1. Change only the style of the presented code (rename a local variable, or add a comment at the top), then run
+   `stepwise approve`.
+
+**Expected:** `You edited the chunk. Reviewing your edits (N changes)...`, then the review lists the edit as a style
+preference with the convention it learned, and the chunk is approved without asking anything. The convention is now
+a bullet in `.harness/conventions.md`, and the next chunk is rewritten to fit (`(Rewritten to fit your changes...)`)
+following it. Approving another chunk with the same style doesn't add the same line twice.
+
+### M4-4 A bug is flagged, never fixed silently
+
+1. Introduce a clear bug in the presented code (flip `+` to `-`, or an off-by-one), then run `stepwise approve`.
+2. Run `stepwise approve` again.
+3. Run `stepwise review`, then `stepwise review accept 1` (use the bug's number).
+4. Run `stepwise approve`.
+
+**Expected:** step 1 shows `Possible bug: ...` with a proposed fix as a diff, `(builds; not applied unless you accept
+it)`, and the accept/reject commands; your file still has the bug and `stepwise status` shows `Phase: RECONCILE`.
+Step 2 refuses: `The review of your edits to chunk NNN still needs you: 1. ... (accept or reject)`. Step 3 prints
+`Applied item 1 to your files.` and the file now has the fix. Step 4 approves and shows the next chunk.
+
+### M4-5 Rejecting a fix keeps your code
+
+1. As M4-4, but run `stepwise review reject 1` at step 3.
+
+**Expected:** `Kept your code for item 1.`; the file keeps your change; `stepwise approve` then approves the chunk.
+
+### M4-6 Unfinished work gets an offered completion
+
+1. In a chunk that adds a function, replace the function's body with a `// TODO` comment, then run `stepwise approve`.
+
+**Expected:** the review calls it unfinished, says what is missing, and shows a proposed completion (`Writing a
+completion for item N...`, `Building...` while it runs) that keeps your own changes. Accepting writes it; rejecting
+leaves your TODO.
+
+### M4-7 Work from a later chunk
+
+1. Look at `stepwise plan` and, while chunk 001 is waiting, write the whole of a later chunk's file yourself (copy its
+   intent), then run `stepwise approve`.
+
+**Expected:** the review says it is work from that chunk, done in full, and `Chunk NNN will be skipped: you've
+already written it.` When delivery reaches it: `Skipping chunk NNN (...): your code already does it.` and the
+following chunk is shown. `stepwise status` counts it as skipped. Writing only part of it instead marks it partial:
+`stepwise plan` shows `[partial]` and the chunk is rewritten to build on your code when it comes.
+
+### M4-8 A change of direction
+
+1. Change the presented code to do something the spec didn't ask for (a different output format, an extra option),
+   then run `stepwise approve`.
+
+**Expected:** the review calls it a change of direction and the chunk is approved; `.harness/spec.md` ends with
+`- **Changed during chunk NNN**: ...` under `## Decisions log`. Later chunks are rewritten to fit your code. (The
+minimal re-plan with a plan diff comes in M5.)
+
+### M4-9 An edit LarkCode isn't sure about
+
+1. Make an edit that could be read two ways (swap the order of two arguments, or change a constant), then run
+   `stepwise approve`. If the model is confident, try a subtler edit.
+2. Answer with `stepwise review answer <n> <kind>`, once with the kind LarkCode guessed and once (on another run) with
+   a different one.
+
+**Expected:** the review shows `Question: ...` with the edit's diff and `Answer with: stepwise review answer N
+<partial|bug|style|early-work|direction-change>`. Answering with the guessed kind is instant; a different kind
+contacts the reconciler again. Either way the item then shows as that kind, and `stepwise approve` goes on once
+nothing else is pending. `stepwise review answer 1 nit` prints the usage with the valid kinds.
+
+### M4-10 Leaving a review
+
+1. With a review waiting (as after M4-4 step 1), run `stepwise back`.
+2. Change your edit, then run `stepwise approve`.
+
+**Expected:** step 1 prints `Left the review of your edits; your files are as they were.` and the chunk is waiting
+for a decision again (`Phase: AWAIT_DECISION`). Step 2 reviews your edits afresh (a new `review.json`).
+
+### M4-11 A file changed after the review
+
+1. With a bug fix waiting (as after M4-4 step 1), edit the same file again, then run `stepwise review accept 1`.
+
+**Expected:** `<file> has changed since your edits were reviewed, so LarkCode didn't apply item 1...`; your file is
+untouched. `stepwise review reject 1` then lets you go on.
+
+### M4-12 Review commands at the wrong time
+
+1. With no review open, run `stepwise review` and `stepwise review accept 1`.
+
+**Expected:** `There is no review open: the session is at <PHASE>. ...` and `Can't decide on a review item now: ...`,
+each with exit code 1.

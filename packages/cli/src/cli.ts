@@ -14,6 +14,7 @@ import { type Mode, type ModelRef, ModelRefSchema, ModeSchema, ProviderKindSchem
 import { z } from "zod";
 import { backCommand, nextCommand } from "./chunk-commands.js";
 import type { Io } from "./io.js";
+import { reviewCommand } from "./review-commands.js";
 import { approveCommand, planCommand, specCommand, statusCommand } from "./session-commands.js";
 
 export type { Io } from "./io.js";
@@ -30,7 +31,13 @@ Commands:
                  asking clarifying questions first
                    --feedback <text>           Revise the current spec instead
   approve [path] Approve whatever is waiting for you: the spec, the plan or the
-                 current chunk. After the plan or a chunk, shows the next chunk
+                 current chunk. If you edited the chunk, LarkCode reviews your
+                 edits first. After the plan or a chunk, shows the next chunk
+  review         Show the review of your edits to the current chunk
+    accept <n>                 Apply LarkCode's proposed fix or completion
+    reject <n>                 Keep your code as it is
+    answer <n> <kind>          Say what an edit is: partial, bug, style,
+                               early-work or direction-change
   plan [path]    Write the hidden answer key and the chunk plan, checking that the
                  project builds after every chunk; shows the plan once written
                    --feedback <text>           Rewrite the plan to address this
@@ -78,6 +85,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await nextCommand(rest, io);
       case "back":
         return await backCommand(rest, io);
+      case "review":
+        return await reviewCommand(rest, io);
       case "status":
         return await statusCommand(rest, io);
       case "check-models":

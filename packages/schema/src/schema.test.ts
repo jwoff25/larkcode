@@ -14,6 +14,7 @@ import {
   type PlanChunk,
   PlanSchema,
   ProjectPathSchema,
+  ReviewSchema,
   toJsonSchema,
 } from "./index.js";
 
@@ -221,6 +222,64 @@ describe("checkpoint log events", () => {
 
   it("rejects a timestamp that isn't ISO 8601", () => {
     expect(LogEventSchema.safeParse({ ...event, ts: "yesterday" }).success).toBe(false);
+  });
+});
+
+describe("review.json", () => {
+  const sha = "c".repeat(40);
+  const review = {
+    chunkId: "002",
+    appliedSha: "a".repeat(40),
+    editsSha: "b".repeat(40),
+    hunks: [
+      { id: "h1", file: "src/a.ts", patch: "+a\n" },
+      { id: "h2", file: "src/a.ts", patch: "+b\n" },
+    ],
+    items: [
+      { hunks: ["h1"], summary: "Renames x.", confidence: 0.9, category: "style", convention: "Short names." },
+      {
+        hunks: ["h2"],
+        summary: "Flips a sign.",
+        confidence: 0.5,
+        category: "ambiguous",
+        question: "Bug or intended?",
+        guess: {
+          hunks: ["h2"],
+          summary: "Flips a sign.",
+          confidence: 0.5,
+          category: "bug",
+          problem: "Wrong sign.",
+          fix: { sha, changes: [{ file: "src/a.ts", patch: "-b\n+c\n" }] },
+          decision: "pending",
+        },
+      },
+    ],
+  };
+
+  it("accepts items that cover every hunk exactly once", () => {
+    expect(ReviewSchema.parse(review)).toEqual(review);
+  });
+
+  it("rejects a hunk in no item, in two items, or an item naming a missing hunk", () => {
+    const [first, second] = review.items;
+    expect(ReviewSchema.safeParse({ ...review, items: [first] }).success).toBe(false);
+    expect(ReviewSchema.safeParse({ ...review, items: [{ ...first, hunks: ["h1", "h2"] }, second] }).success).toBe(
+      false,
+    );
+    expect(ReviewSchema.safeParse({ ...review, items: [{ ...first, hunks: ["h1", "h3"] }, second] }).success).toBe(
+      false,
+    );
+  });
+
+  it("rejects an unknown category, a confidence above 1 and a malformed hunk id", () => {
+    const [first, second] = review.items;
+    expect(ReviewSchema.safeParse({ ...review, items: [{ ...first, category: "nit" }, second] }).success).toBe(false);
+    expect(ReviewSchema.safeParse({ ...review, items: [{ ...first, confidence: 2 }, second] }).success).toBe(false);
+    expect(ReviewSchema.safeParse({ ...review, hunks: [{ id: "x1", file: "a", patch: "+" }] }).success).toBe(false);
+  });
+
+  it("accepts a skipped chunk in the plan", () => {
+    expect(PlanSchema.safeParse({ chunks: [{ ...chunk("001"), status: "skipped" }] }).success).toBe(true);
   });
 });
 

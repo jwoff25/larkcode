@@ -76,7 +76,8 @@ export function chunkCodePrompt(chunk: PlanChunk): RolePrompt<ChunkCodePromptInp
       "- Do what the chunk's intent says, using the planned contents as your guide, adapted to the real code.\n" +
       "- Return the full new contents of each file you change. Only change the chunk's files. Stay within the " +
       "line budget, and leave the project building.\n" +
-      "- Follow the conventions the user's edits taught.",
+      "- Follow the conventions the user's edits taught.\n" +
+      "- If the project already does everything the intent asks, return the chunk's files unchanged.",
     schema: chunkCodeOutputSchema(chunk.files),
     render: (input) => renderChunkCodeMessages(input),
   };
@@ -136,7 +137,8 @@ export interface RewriteChunkContext {
 /**
  * Has the chunker rewrite one chunk on top of the real code, commits the result on `baseSha` (objects only), and
  * checks it against the line budget and the setup and build commands. Problems go back to the chunker, up to
- * `MAX_CHUNK_CODE_ROUNDS`. Returns the commit.
+ * `MAX_CHUNK_CODE_ROUNDS`. Returns the commit, which is `baseSha`'s tree unchanged when the chunker found the
+ * project already does what the chunk asks.
  * @throws StepwiseError when the chunker fails or no rewrite passes after the last round.
  */
 export async function rewriteChunk(context: RewriteChunkContext): Promise<string> {
@@ -151,7 +153,10 @@ export async function rewriteChunk(context: RewriteChunkContext): Promise<string
       files: value.files,
       message: `LarkCode: chunk ${input.chunk.id}`,
     });
-    const issues = budgetIssues([input.chunk], [await git.changedLines(baseSha, sha)], input.budget);
+    const changedLines = await git.changedLines(baseSha, sha);
+    // No change means the project already has the chunk's code: the caller skips the chunk.
+    if (changedLines === 0) return sha;
+    const issues = budgetIssues([input.chunk], [changedLines], input.budget);
     if (issues.length === 0) {
       onProgress({ type: "chunk-building" });
       const outcome = await worktree.run(sha, ["setup", "build"]);

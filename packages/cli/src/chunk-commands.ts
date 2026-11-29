@@ -36,6 +36,9 @@ export async function backCommand(args: string[], io: Io): Promise<number> {
   const root = singlePath("back", positionals, io);
   await openStore(root);
   const result = await back(root, { discardEdits: values["discard-edits"], signal: io.signal });
+  if (result.leftReview) {
+    io.out("Left the review of your edits; your files are as they were.");
+  }
   if (result.undone) {
     io.out(`Took chunk ${result.undone.chunkId} out of your files (${result.undone.files.join(", ")}).`);
   }
@@ -58,6 +61,11 @@ async function presentNext(root: string, io: Io): Promise<void> {
     onProgress: (event) => printDeliveryProgress(event, io),
     signal: io.signal,
   });
+  if (presented.done) {
+    io.out("Every remaining chunk was already in your code: the whole plan is built.");
+    io.out(`Next: ${nextStepHint("DONE")}`);
+    return;
+  }
   printChunk(presented, io);
   io.out(`Next: ${nextStepHint("AWAIT_DECISION")}`);
 }
@@ -84,6 +92,9 @@ function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
       return;
     case "chunk-explaining":
       io.out("Explaining it...");
+      return;
+    case "chunk-skipped":
+      io.out(`Skipping chunk ${event.chunk.id} (${event.chunk.title}): your code already does it.`);
       return;
     default:
       assertNever(event);

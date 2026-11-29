@@ -1,7 +1,16 @@
-import type { Chunk } from "@stepwise/schema";
 import { StepwiseError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import { removeProjectFile, writeProjectFile } from "./project-files.js";
+
+/**
+ * A set of file changes as two commits: a chunk, or a proposal LarkCode offers during a review. `changes` lists the
+ * files that differ.
+ */
+export interface ChangeSet {
+  baseSha: string;
+  appliedSha: string;
+  changes: readonly { file: string }[];
+}
 
 /**
  * One of a chunk's files, as git blob ids: in the working tree now, before the chunk and after it (undefined:
@@ -15,7 +24,7 @@ export interface ChunkFileVersions {
 }
 
 /** Every file the chunk changes, in its three versions. */
-export function chunkFileStates(git: GitHelper, chunk: Chunk): Promise<ChunkFileVersions[]> {
+export function chunkFileStates(git: GitHelper, chunk: ChangeSet): Promise<ChunkFileVersions[]> {
   return Promise.all(
     chunk.changes.map(async ({ file }) => {
       const [current, before, after] = await Promise.all([
@@ -33,7 +42,7 @@ export function chunkFileStates(git: GitHelper, chunk: Chunk): Promise<ChunkFile
  * base snapshot (or already as the chunk has it, after an interrupted run). Returns the first file that reads as
  * neither, without writing anything, or undefined once every file is written.
  */
-export async function applyChunk(root: string, git: GitHelper, chunk: Chunk): Promise<string | undefined> {
+export async function applyChunk(root: string, git: GitHelper, chunk: ChangeSet): Promise<string | undefined> {
   const targets = await chunkFileStates(git, chunk);
   const conflict = targets.find((t) => t.current !== t.before && t.current !== t.after);
   if (conflict) return conflict.file;
@@ -54,7 +63,7 @@ export async function applyChunk(root: string, git: GitHelper, chunk: Chunk): Pr
 export async function unapplyChunk(
   root: string,
   git: GitHelper,
-  chunk: Chunk,
+  chunk: ChangeSet & { id: string },
   onEdits: "refuse" | "discard",
 ): Promise<string[]> {
   const targets = await chunkFileStates(git, chunk);
@@ -78,7 +87,7 @@ export async function unapplyChunk(
  * interrupted run), and leaves every other file alone. Used when the chunk can't be finished, so the project isn't
  * left half-changed.
  */
-export async function takeBackWrittenFiles(root: string, git: GitHelper, chunk: Chunk): Promise<void> {
+export async function takeBackWrittenFiles(root: string, git: GitHelper, chunk: ChangeSet): Promise<void> {
   const targets = await chunkFileStates(git, chunk);
   for (const target of targets) {
     if (target.current !== target.after || target.after === target.before) continue;

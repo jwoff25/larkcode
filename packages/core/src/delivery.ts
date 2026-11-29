@@ -23,7 +23,8 @@ export function chunkCheckpointLabel(chunkId: string): string {
 export type DeliveryEvent =
   | { type: "chunk-preparing"; chunk: PlanChunk; position: number; total: number; source: ChunkSource }
   | ChunkCodeEvent
-  | { type: "chunk-explaining" };
+  | { type: "chunk-explaining" }
+  | { type: "chunk-skipped"; chunk: PlanChunk };
 
 /** Options for `nextChunk`. */
 export interface NextChunkOptions extends SessionOptions {
@@ -42,40 +43,59 @@ export interface PresentedChunk {
   total: number;
   /** True when this call wrote the chunk; false when it was already waiting and is only shown again. */
   isNew: boolean;
+  /** Chunks passed over on the way because the user had already written them. */
+  skipped: PlanChunk[];
 }
+
+/** What `nextChunk` did: presented a chunk, or found every remaining chunk already written by the user. */
+export type NextChunkResult = ({ done: false } & PresentedChunk) | { done: true; skipped: PlanChunk[] };
 
 /**
  * Brings the session to AWAIT_DECISION with the current chunk applied to the working tree, and returns it.
  * At GENERATE_CHUNK it snapshots the project, takes the chunk's code from the answer key's stage (or, when the user
  * has changed the project since the plan was made, has the chunker rewrite it to fit and build-checks it), has the
- * explainer annotate it, saves `chunks/NNN/chunk.json` and writes the chunk's files. At PRESENT (an interrupted
- * run) it finishes writing the files. At AWAIT_DECISION it only returns the waiting chunk.
+ * explainer annotate it, saves `chunks/NNN/chunk.json` and writes the chunk's files. A chunk the user has already
+ * written (marked `skipped` by a review, or one whose code the project already has) is skipped: it is checkpointed as
+ * it is and the next one is prepared; after the last chunk the session is DONE. At PRESENT (an interrupted run) it
+ * finishes writing the files. At AWAIT_DECISION it only returns the waiting chunk.
  * @throws StepwiseError at the wrong phase, when a model or check fails, or when the user changed one of the
  * chunk's files while it was being written (the session then goes back to GENERATE_CHUNK, and any of the chunk's
  * files already written are put back as they were).
  */
-export async function nextChunk(projectRoot: string, options: NextChunkOptions): Promise<PresentedChunk> {
+export async function nextChunk(projectRoot: string, options: NextChunkOptions): Promise<NextChunkResult> {
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
   let cursor = await store.readCursor();
   requirePhase(cursor, ["GENERATE_CHUNK", "PRESENT", "AWAIT_DECISION"], "show the next chunk");
-  const plan = await store.readPlan();
-  const { planChunk, index } = currentChunk(plan, cursor);
+  let plan = await store.readPlan();
   const git = new GitHelper(root, { signal: options.signal });
-  const place = { planChunk, position: index + 1, total: plan.chunks.length };
+  const skipped: PlanChunk[] = [];
 
-  if (cursor.phase === "AWAIT_DECISION") return { ...place, chunk: await store.readChunk(planChunk.id), isNew: false };
-
-  let chunk: Chunk;
-  if (cursor.phase === "GENERATE_CHUNK") {
-    chunk = await writeChunk({ root, store, git, plan, index, options, now });
-    await store.writeChunk(chunk);
-    cursor = await moveTo(store, cursor, "PRESENT", { now });
-  } else {
-    chunk = await store.readChunk(planChunk.id);
+  if (cursor.phase === "AWAIT_DECISION") {
+    const { planChunk, index } = currentChunk(plan, cursor);
+    const chunk = await store.readChunk(planChunk.id);
+    return { done: false, chunk, planChunk, position: index + 1, total: plan.chunks.length, isNew: false, skipped };
   }
 
+  let chunk: Chunk | undefined;
+  while (cursor.phase === "GENERATE_CHUNK") {
+    const { planChunk, index } = currentChunk(plan, cursor);
+    chunk =
+      planChunk.status === "skipped" ? undefined : await writeChunk({ root, store, git, plan, index, options, now });
+    if (chunk) {
+      await store.writeChunk(chunk);
+      cursor = await moveTo(store, cursor, "PRESENT", { now });
+      break;
+    }
+    options.onProgress?.({ type: "chunk-skipped", chunk: planChunk });
+    ({ plan, cursor } = await skipChunk({ store, git, plan, cursor, index, now }));
+    skipped.push(planChunk);
+  }
+  if (cursor.phase === "DONE") return { done: true, skipped };
+
+  const { planChunk, index } = currentChunk(plan, cursor);
+  chunk ??= await store.readChunk(planChunk.id);
   const conflict = await applyChunk(root, git, chunk);
   if (conflict !== undefined) {
     await takeBackWrittenFiles(root, git, chunk);
@@ -89,7 +109,46 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
   await store.writePlan(presentedPlan);
   // QUIZ comes in a later milestone; until then a presented chunk goes straight to the decision.
   await moveTo(store, cursor, "AWAIT_DECISION", { now });
-  return { ...place, planChunk: presentedPlan.chunks[index] ?? planChunk, chunk, isNew: true };
+  return {
+    done: false,
+    chunk,
+    planChunk: presentedPlan.chunks[index] ?? planChunk,
+    position: index + 1,
+    total: plan.chunks.length,
+    isNew: true,
+    skipped,
+  };
+}
+
+/**
+ * Passes over a chunk the user has already written: checkpoints the project as `chunk-NNN`, marks the chunk
+ * `skipped` and moves to the next chunk, or to DONE.
+ */
+async function skipChunk(context: {
+  store: HarnessStore;
+  git: GitHelper;
+  plan: Plan;
+  cursor: Cursor;
+  index: number;
+  now: () => Date;
+}): Promise<{ plan: Plan; cursor: Cursor }> {
+  const { store, git, cursor, index, now } = context;
+  const planChunk = context.plan.chunks[index];
+  if (!planChunk) throw new Error(`skipChunk: no chunk at index ${index}`);
+  const checkpoint = await git.checkpoint(
+    chunkCheckpointLabel(planChunk.id),
+    `LarkCode: chunk ${planChunk.id} skipped (already written)`,
+  );
+  await store.appendLog({ ts: now().toISOString(), type: "checkpoint", ...checkpoint, chunkId: planChunk.id });
+  const plan = withStatus(context.plan, planChunk.id, "skipped");
+  await store.writePlan(plan);
+  const next = plan.chunks[index + 1];
+  const moved = await moveTo(store, cursor, next ? "GENERATE_CHUNK" : "DONE", {
+    now,
+    chunkId: next ? next.id : null,
+    approvedSha: checkpoint.sha,
+  });
+  return { plan, cursor: moved };
 }
 
 /** The plan entry the cursor points at. */
@@ -119,7 +178,8 @@ interface WriteChunkContext {
   now: () => Date;
 }
 
-async function writeChunk(context: WriteChunkContext): Promise<Chunk> {
+/** Writes and explains chunk `index`; undefined when the project already has all of its code. */
+async function writeChunk(context: WriteChunkContext): Promise<Chunk | undefined> {
   const { store, git, plan, index, options, now } = context;
   const onProgress = options.onProgress ?? (() => {});
   const planChunk = plan.chunks[index];
@@ -145,11 +205,7 @@ async function writeChunk(context: WriteChunkContext): Promise<Chunk> {
     : await rewriteForUserChanges({ ...context, config, spec, base, expectedSha, stageSha, planChunk, onProgress });
 
   const files = await explainedFiles(git, base.sha, appliedSha);
-  if (files.length === 0) {
-    throw new StepwiseError(
-      `Chunk ${planChunk.id} would change nothing: the project already has its code. Chunk-skipping comes in a later version of LarkCode.`,
-    );
-  }
+  if (files.length === 0) return undefined;
   onProgress({ type: "chunk-explaining" });
   const nextPlanChunk = plan.chunks[index + 1];
   const { value: explanation } = await runRole(
@@ -257,44 +313,4 @@ async function explainedFiles(git: GitHelper, baseSha: string, appliedSha: strin
       patch: await git.diff(baseSha, appliedSha, [path]),
     })),
   );
-}
-
-/** What approving a chunk did. */
-export interface ChunkApproval {
-  chunkId: string;
-  checkpoint: Checkpoint;
-  /** True when the user changed the project after the chunk was presented; the checkpoint keeps their changes. */
-  hasEdits: boolean;
-  /** The chunk the session moved to, or undefined when that was the last one and the session is DONE. */
-  nextChunk: PlanChunk | undefined;
-}
-
-/**
- * Approves the chunk at AWAIT_DECISION: takes the `chunk-NNN` checkpoint of the working tree as it is (the user's
- * edits included: they always win), marks the chunk approved, and moves to the next chunk's GENERATE_CHUNK, or to
- * DONE after the last one.
- */
-export async function approveChunk(
-  store: HarnessStore,
-  cursor: Cursor,
-  options: { git: GitHelper; now: () => Date },
-): Promise<ChunkApproval> {
-  const { git, now } = options;
-  const plan = await store.readPlan();
-  const { planChunk, index } = currentChunk(plan, cursor);
-  const chunk = await store.readChunk(planChunk.id);
-  const checkpoint = await git.checkpoint(
-    chunkCheckpointLabel(planChunk.id),
-    `LarkCode: chunk ${planChunk.id} approved`,
-  );
-  await store.appendLog({ ts: now().toISOString(), type: "checkpoint", ...checkpoint, chunkId: planChunk.id });
-  const hasEdits = await git.hasChanges(chunk.appliedSha, checkpoint.sha, PROJECT_PATHSPEC);
-  await store.writePlan(withStatus(plan, planChunk.id, "approved"));
-  const next = plan.chunks[index + 1];
-  await moveTo(store, cursor, next ? "GENERATE_CHUNK" : "DONE", {
-    now,
-    chunkId: next ? next.id : null,
-    approvedSha: checkpoint.sha,
-  });
-  return { chunkId: planChunk.id, checkpoint, hasEdits, nextChunk: next };
 }

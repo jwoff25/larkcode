@@ -59,8 +59,9 @@ export function nextStepHint(phase: Phase): string {
       return 'Run "stepwise next" to see the next chunk.';
     case "AWAIT_DECISION":
       return 'Review the chunk (it is in your files; "stepwise next" shows it again), then run "stepwise approve", or "stepwise back" to undo it.';
-    case "QUIZ":
     case "RECONCILE":
+      return 'LarkCode has reviewed your edits to the chunk and needs you: see "stepwise review", answer its questions and accept or reject its proposals, then run "stepwise approve" (or "stepwise back" to keep reviewing the chunk).';
+    case "QUIZ":
     case "REPLAN_REVIEW":
     case "ALTERNATIVE":
     case "REPLAN":

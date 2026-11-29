@@ -1,0 +1,226 @@
+import { resolve } from "node:path";
+import type { Chunk, EditCategory, Plan, PlanChunk, Proposal, Review, ReviewItem } from "@stepwise/schema";
+import { applyChunk } from "./chunk-files.js";
+import { currentChunk, PROJECT_PATHSPEC } from "./delivery.js";
+import { StepwiseError } from "./errors.js";
+import { GitHelper } from "./git.js";
+import { splitHunks } from "./hunks.js";
+import { requirePhase, type SessionOptions } from "./phases.js";
+import { CATEGORY_NAMES, type ReconcilerItem, reconcilePrompt } from "./reconcile-prompt.js";
+import { processItems, type ReconcileOptions, type ReviewContext } from "./review-items.js";
+import { runRole } from "./roles.js";
+import { HARNESS_FILES, HarnessStore } from "./store.js";
+
+/**
+ * Reviews the user's edits to the presented chunk: splits the diff from the chunk as presented to `editsSha` into
+ * hunks, has the reconciler classify them, prepares a build-checked fix for each bug and a completion for each
+ * unfinished change (both only offered, never written), and saves `chunks/NNN/review.json`.
+ * @throws StepwiseError when a model fails.
+ */
+export async function reviewEdits(options: {
+  store: HarnessStore;
+  git: GitHelper;
+  plan: Plan;
+  index: number;
+  chunk: Chunk;
+  editsSha: string;
+  reconcile: ReconcileOptions;
+}): Promise<Review> {
+  const { store, git, plan, index, chunk, editsSha } = options;
+  const planChunk = plan.chunks[index];
+  if (!planChunk) throw new Error(`reviewEdits: no chunk at index ${index}`);
+  const context = await loadContext({
+    store,
+    git,
+    plan,
+    planChunk,
+    index,
+    chunk,
+    editsSha,
+    options: options.reconcile,
+  });
+  const paths = await git.changedFiles(chunk.appliedSha, editsSha, PROJECT_PATHSPEC);
+  const diffs = await Promise.all(
+    paths.map(async (file) => ({ file, patch: await git.diff(chunk.appliedSha, editsSha, [file]) })),
+  );
+  const hunks = splitHunks(diffs);
+  if (hunks.length === 0) throw new Error("reviewEdits: the edits have no hunks");
+  context.options.onProgress?.({ type: "edits-classifying", hunkCount: hunks.length });
+  const modelItems = await classify(context, hunks, undefined);
+  const items = await processItems(context, modelItems, { trustCategory: false });
+  const review: Review = { chunkId: chunk.id, appliedSha: chunk.appliedSha, editsSha, hunks, items };
+  await store.writeReview(review);
+  return review;
+}
+
+/**
+ * Answers an open question in the review: item `itemNumber` (1-based) is the given kind of edit. Uses the
+ * reconciler's guess when it matches, and otherwise asks the reconciler to redo that item as the user said.
+ * @throws StepwiseError at the wrong phase, for an item that isn't a question, or when a model fails.
+ */
+export async function answerReviewItem(
+  projectRoot: string,
+  itemNumber: number,
+  answer: EditCategory,
+  options: ReconcileOptions,
+): Promise<Review> {
+  const { context, review, item } = await openItem(projectRoot, itemNumber, options);
+  if (item.category !== "ambiguous") {
+    throw new StepwiseError(`Item ${itemNumber} isn't a question: LarkCode already classified it as ${item.category}.`);
+  }
+  let resolved: ReviewItem;
+  if (item.guess?.category === answer) {
+    resolved = item.guess;
+  } else {
+    const hunks = review.hunks.filter((h) => item.hunks.includes(h.id));
+    const [modelItem] = await classify(context, hunks, answer);
+    if (!modelItem) throw new Error("answerReviewItem: the reconciler returned no item");
+    const [processed] = await processItems(context, [modelItem], { trustCategory: true });
+    if (!processed) throw new Error("answerReviewItem: no item was processed");
+    resolved = processed;
+  }
+  const updated = { ...review, items: review.items.map((it, i) => (i === itemNumber - 1 ? resolved : it)) };
+  await context.store.writeReview(updated);
+  return updated;
+}
+
+/**
+ * Accepts or rejects what LarkCode proposed for item `itemNumber` (1-based): a bug fix or a completion. Accepting
+ * writes the proposal's files, but only where they still read as they did when the edits were reviewed. Rejecting
+ * keeps the user's code as it is.
+ * @throws StepwiseError at the wrong phase, for an item with nothing to decide, or when a file has changed since.
+ */
+export async function decideReviewItem(
+  projectRoot: string,
+  itemNumber: number,
+  decision: "accept" | "reject",
+  options: SessionOptions = {},
+): Promise<Review> {
+  const root = resolve(projectRoot);
+  const store = new HarnessStore(root);
+  const cursor = await store.readCursor();
+  requirePhase(cursor, ["RECONCILE"], "decide on a review item");
+  const plan = await store.readPlan();
+  const { planChunk } = currentChunk(plan, cursor);
+  const review = await store.readReview(planChunk.id);
+  const item = itemAt(review, itemNumber);
+  if (item.category !== "bug" && item.category !== "partial") {
+    throw new StepwiseError(
+      `Item ${itemNumber} is ${CATEGORY_NAMES_WITH_QUESTION[item.category]}; there is nothing to accept or reject.`,
+    );
+  }
+  if (item.decision !== "pending") {
+    throw new StepwiseError(`Item ${itemNumber} is already ${item.decision}.`);
+  }
+  if (decision === "accept") {
+    const proposal = item.category === "bug" ? item.fix : item.completion;
+    if (!proposal) {
+      throw new StepwiseError(
+        `LarkCode has no change to offer for item ${itemNumber}. Fix it yourself if you like, then run "stepwise review reject ${itemNumber}" to go on.`,
+      );
+    }
+    await applyProposal(root, new GitHelper(root, { signal: options.signal }), review.editsSha, proposal, itemNumber);
+  }
+  const decided: ReviewItem = { ...item, decision: decision === "accept" ? "accepted" : "rejected" };
+  const updated = { ...review, items: review.items.map((it, i) => (i === itemNumber - 1 ? decided : it)) };
+  await store.writeReview(updated);
+  return updated;
+}
+
+const CATEGORY_NAMES_WITH_QUESTION: Readonly<Record<ReviewItem["category"], string>> = {
+  ...CATEGORY_NAMES,
+  ambiguous: "a question",
+};
+
+/** The 1-based item, or a StepwiseError naming the valid numbers. */
+function itemAt(review: Review, itemNumber: number): ReviewItem {
+  const item = Number.isInteger(itemNumber) ? review.items[itemNumber - 1] : undefined;
+  if (!item) {
+    throw new StepwiseError(
+      `There is no item ${itemNumber} in the review; items are numbered 1 to ${review.items.length}.`,
+    );
+  }
+  return item;
+}
+
+async function openItem(
+  projectRoot: string,
+  itemNumber: number,
+  options: ReconcileOptions,
+): Promise<{ context: ReviewContext; review: Review; item: ReviewItem }> {
+  const root = resolve(projectRoot);
+  const store = new HarnessStore(root);
+  const cursor = await store.readCursor();
+  requirePhase(cursor, ["RECONCILE"], "answer a review question");
+  const plan = await store.readPlan();
+  const { planChunk, index } = currentChunk(plan, cursor);
+  const [review, chunk] = await Promise.all([store.readReview(planChunk.id), store.readChunk(planChunk.id)]);
+  const item = itemAt(review, itemNumber);
+  const git = new GitHelper(root, { signal: options.signal });
+  const context = await loadContext({ store, git, plan, planChunk, index, chunk, editsSha: review.editsSha, options });
+  return { context, review, item };
+}
+
+async function loadContext(parts: Omit<ReviewContext, "config" | "spec" | "conventions">): Promise<ReviewContext> {
+  const [config, spec, conventions] = await Promise.all([
+    parts.store.readConfig(),
+    parts.store.readText(HARNESS_FILES.spec),
+    parts.store.readText(HARNESS_FILES.conventions),
+  ]);
+  return { ...parts, config, spec, conventions };
+}
+
+/** Chunks after the current one that the user hasn't already done. */
+function laterChunks(plan: Plan, index: number): PlanChunk[] {
+  return plan.chunks.slice(index + 1).filter((c) => c.status === "pending" || c.status === "partial");
+}
+
+async function classify(
+  context: ReviewContext,
+  hunks: Review["hunks"],
+  answer: EditCategory | undefined,
+): Promise<ReconcilerItem[]> {
+  const { git, plan, planChunk, index, chunk, editsSha, spec, conventions, options } = context;
+  const later = laterChunks(plan, index);
+  const files = [...new Set(hunks.map((h) => h.file))];
+  const editedFiles = await Promise.all(
+    files.map(async (path) => ({ path, content: await git.tryShowFile(editsSha, path) })),
+  );
+  const prompt = reconcilePrompt({ hunks, laterChunkIds: later.map((c) => c.id), answer });
+  const { value } = await runRole(
+    options.providerFor("reconciler"),
+    prompt,
+    {
+      spec,
+      conventions,
+      chunk: planChunk,
+      presented: chunk.changes.map((c) => c.patch),
+      laterChunks: later,
+      hunks,
+      editedFiles,
+      answer,
+    },
+    { signal: options.signal },
+  );
+  return value.items;
+}
+
+async function applyProposal(
+  root: string,
+  git: GitHelper,
+  editsSha: string,
+  proposal: Proposal,
+  itemNumber: number,
+): Promise<void> {
+  const conflict = await applyChunk(root, git, {
+    baseSha: editsSha,
+    appliedSha: proposal.sha,
+    changes: proposal.changes,
+  });
+  if (conflict !== undefined) {
+    throw new StepwiseError(
+      `${conflict} has changed since your edits were reviewed, so LarkCode didn't apply item ${itemNumber}. ` +
+        `Make the change by hand if you want it, then run "stepwise review reject ${itemNumber}".`,
+    );
+  }
+}

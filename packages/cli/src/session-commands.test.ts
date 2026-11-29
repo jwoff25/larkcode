@@ -43,6 +43,27 @@ function explanation(body: string): string {
   });
 }
 
+/** A bug with a fix when the user made sum subtract; a style preference otherwise. */
+function reconciliation(body: string): string {
+  const base = { hunks: ["h1"], confidence: 0.9 };
+  if (body.includes("a - b")) {
+    return JSON.stringify({
+      items: [
+        {
+          ...base,
+          category: "bug",
+          summary: "Makes sum subtract.",
+          problem: "sum must add.",
+          fix: { files: [{ path: "src/sum.mjs", content: SUM }] },
+        },
+      ],
+    });
+  }
+  return JSON.stringify({
+    items: [{ ...base, category: "style", summary: "Adds a comment.", convention: "Comment each module." }],
+  });
+}
+
 /** Answers each LarkCode prompt by recognising its system prompt. */
 function reply(request: RecordedRequest): string {
   const body = JSON.stringify(request.body);
@@ -68,6 +89,15 @@ function reply(request: RecordedRequest): string {
     });
   }
   if (body.includes("You are the explainer")) return explanation(body);
+  if (body.includes("You are the reconciler")) return reconciliation(body);
+  if (body.includes("Write this chunk's code on top of the project as it is now")) {
+    return JSON.stringify({
+      files: [
+        { path: "src/main.mjs", content: MAIN },
+        { path: "test.mjs", content: TEST },
+      ],
+    });
+  }
   if (body.includes("Split the answer key into an ordered plan")) {
     return JSON.stringify({
       chunks: [chunk("001", ["src/sum.mjs"]), chunk("002", ["src/main.mjs", "test.mjs"], ["001"])],
@@ -94,7 +124,7 @@ async function project(): Promise<{ io: Io; out: string[]; err: string[]; reques
   const model = { provider: "openai-compatible" as const, model: "fake", baseUrl: "http://localhost:1/v1" };
   await store.writeConfig({
     ...(await store.readConfig()),
-    models: { planner: model, chunker: model, explainer: model },
+    models: { planner: model, chunker: model, explainer: model, reconciler: model },
   });
   await writeFile(join(cwd, "build.mjs"), BUILD);
   out.length = 0;
@@ -327,6 +357,60 @@ describe("next, approve and back: the approval loop", () => {
       'Your approval is saved. Run "stepwise next" to try again.',
     ]);
     expect((await store.readCursor()).phase).toBe("GENERATE_CHUNK");
+  });
+
+  it("reviews the user's edits on approval: flags a bug, applies the fix once accepted, then approves", async () => {
+    const { io, out, err } = await presentingProject();
+    await writeFile(join(io.cwd, "src", "sum.mjs"), "export const sum = (a, b) => a - b;\n");
+
+    expect(await run(["approve"], io)).toBe(0);
+    expect(out).toContain("You edited the chunk. Reviewing your edits (1 change)...");
+    expect(out).toContain("1. Makes sum subtract. (src/sum.mjs)");
+    expect(out).toContain("   Possible bug: sum must add.");
+    expect(out).toContain("   stepwise review accept 1   or   stepwise review reject 1 (keep your code)");
+    expect(out.at(-1)).toMatch(/^Next: LarkCode has reviewed your edits/);
+    out.length = 0;
+
+    expect(await run(["approve"], io)).toBe(1);
+    expect(err.pop()).toMatch(/still needs you:\n {2}1\. Makes sum subtract\. \(accept or reject\)/);
+    expect(await run(["review"], io)).toBe(0);
+    expect(out).toContain("1 item needs you before the chunk can be approved.");
+    out.length = 0;
+
+    expect(await run(["review", "accept", "1"], io)).toBe(0);
+    expect(out[0]).toBe("Applied item 1 to your files.");
+    expect(out).toContain("   You accepted the fix.");
+    expect(await readProjectFile(io.cwd, "src/sum.mjs")).toBe(SUM);
+    out.length = 0;
+
+    expect(await run(["approve"], io)).toBe(0);
+    expect(out).toContainEqual(expect.stringMatching(/^Approved chunk 001\./));
+    expect(out).toContain("Chunk 002 (2 of 2): Chunk 002");
+    expect(err).toEqual([]);
+  });
+
+  it("records a style edit in the conventions and approves without asking", async () => {
+    const { io, out, err } = await presentingProject();
+    await writeFile(join(io.cwd, "src", "sum.mjs"), `// Adds.\n${SUM}`);
+
+    expect(await run(["approve"], io)).toBe(0);
+
+    expect(out).toContain("(Rewritten to fit your changes to the project.)");
+    expect(out).toContain("   Style preference. Added to .harness/conventions.md on approval: Comment each module.");
+    expect(out).toContain("Your own changes are kept in the checkpoint, and later chunks build on them.");
+    expect(await new HarnessStore(io.cwd).readText("conventions.md")).toContain("- Comment each module.");
+    expect(err).toEqual([]);
+  });
+
+  it.each([
+    [["review"], /There is no review open: the session is at SPEC\./],
+    [["review", "accept"], /review takes no arguments/],
+    [["review", "answer", "1", "nit"], /review takes no arguments/],
+    [["review", "accept", "1"], /Can't decide on a review item now: the session is at SPEC\./],
+  ])("rejects %j with one clean message", async (argv, message) => {
+    const { io, err } = await project();
+    expect(await run(argv, io)).toBe(1);
+    expect(err).toEqual([expect.stringMatching(message)]);
   });
 
   it.each([

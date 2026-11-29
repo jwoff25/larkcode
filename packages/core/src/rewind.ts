@@ -16,6 +16,8 @@ export interface BackOptions extends SessionOptions {
 /** What `back` did: which chunk it took out of the working tree, if any, and where the session is now. */
 export interface BackResult {
   undone: { chunkId: ChunkId; files: string[] } | undefined;
+  /** True when `back` left an open review of the user's edits; their files are untouched. */
+  leftReview: boolean;
   /** The chunk now waiting for a decision again, or undefined when the session went back to PLAN_REVIEW. */
   reopened: PlanChunk | undefined;
 }
@@ -24,7 +26,10 @@ export interface BackResult {
  * Steps back one chunk. When the current chunk has been presented, its files are put back as they were before it
  * (only where the user hasn't changed them since, unless `discardEdits`). The previous chunk then waits for a
  * decision again, with the checkpoint before it as the approved one; before the first chunk, the session returns to
- * PLAN_REVIEW. At DONE it reopens the last chunk. Other files the user changed are never touched.
+ * PLAN_REVIEW. Chunks the user wrote themselves (skipped) are passed over, so the reopened chunk is the nearest one
+ * that was presented. At DONE it reopens the last presented chunk. At RECONCILE it leaves the review of the user's
+ * edits and returns to the chunk's decision without touching any file. Other files the user changed are never
+ * touched.
  * @throws StepwiseError at the wrong phase, or when undoing would lose the user's changes.
  */
 export async function back(projectRoot: string, options: BackOptions = {}): Promise<BackResult> {
@@ -32,14 +37,20 @@ export async function back(projectRoot: string, options: BackOptions = {}): Prom
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
-  requirePhase(cursor, ["GENERATE_CHUNK", "PRESENT", "AWAIT_DECISION", "DONE"], "go back");
+  requirePhase(cursor, ["GENERATE_CHUNK", "PRESENT", "AWAIT_DECISION", "RECONCILE", "DONE"], "go back");
   const git = new GitHelper(root, { signal: options.signal });
   let plan = await store.readPlan();
+
+  if (cursor.phase === "RECONCILE") {
+    const { planChunk } = currentChunk(plan, cursor);
+    await moveTo(store, cursor, "AWAIT_DECISION", { now });
+    return { undone: undefined, leftReview: true, reopened: planChunk };
+  }
 
   let undone: BackResult["undone"];
   let reopenIndex: number;
   if (cursor.phase === "DONE") {
-    reopenIndex = plan.chunks.length - 1;
+    reopenIndex = plan.chunks.length;
   } else {
     const { planChunk, index } = currentChunk(plan, cursor);
     if (cursor.phase !== "GENERATE_CHUNK") {
@@ -50,20 +61,23 @@ export async function back(projectRoot: string, options: BackOptions = {}): Prom
       };
     }
     plan = withStatus(plan, planChunk.id, "pending");
-    reopenIndex = index - 1;
+    reopenIndex = index;
   }
+  // Step back to the nearest chunk before reopenIndex that was presented; skipped ones have nothing to show.
+  do reopenIndex--;
+  while (plan.chunks[reopenIndex]?.status === "skipped");
 
   const reopened = plan.chunks[reopenIndex];
   if (!reopened) {
     const answerKey = await store.readAnswerKey();
     await store.writePlan(plan);
     await moveTo(store, cursor, "PLAN_REVIEW", { now, chunkId: null, approvedSha: answerKey.baseSha });
-    return { undone, reopened: undefined };
+    return { undone, leftReview: false, reopened: undefined };
   }
   const approvedSha = await checkpointBefore(git, store, plan, reopenIndex);
   await store.writePlan(withStatus(plan, reopened.id, "presented"));
   await moveTo(store, cursor, "AWAIT_DECISION", { now, chunkId: reopened.id, approvedSha });
-  return { undone, reopened };
+  return { undone, leftReview: false, reopened };
 }
 
 /** The approved checkpoint just before chunk `index`: the previous chunk's, or the spec's for the first chunk. */

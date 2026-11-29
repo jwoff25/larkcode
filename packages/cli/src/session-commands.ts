@@ -9,10 +9,11 @@ import {
   StepwiseError,
   writeSpec,
 } from "@stepwise/core";
-import { assertNever, type CheckCommands, type Plan, type PlanChunk } from "@stepwise/schema";
+import { assertNever, type CheckCommands, type Plan, type PlanChunk, type Review } from "@stepwise/schema";
 import { continueAfterApproval } from "./chunk-commands.js";
 import { openStore, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
+import { printReconcileProgress, printReview } from "./review-commands.js";
 
 /** `stepwise spec <request>` or `stepwise spec --feedback <text>`, in the current directory. */
 export async function specCommand(args: string[], io: Io): Promise<number> {
@@ -47,8 +48,12 @@ export async function specCommand(args: string[], io: Io): Promise<number> {
 /** `stepwise approve [path]`. */
 export async function approveCommand(args: string[], io: Io): Promise<number> {
   const root = singlePath("approve", args, io);
-  await openStore(root);
-  const result = await approve(root, { signal: io.signal });
+  const store = await openStore(root);
+  const providerFor = await providersFor(store, io);
+  const result = await approve(root, {
+    signal: io.signal,
+    reconcile: { providerFor, env: io.env, onProgress: (event) => printReconcileProgress(event, io) },
+  });
   switch (result.approved) {
     case "spec":
       io.out(`Approved the spec. Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`);
@@ -62,11 +67,18 @@ export async function approveCommand(args: string[], io: Io): Promise<number> {
     case "plan":
       io.out(`Approved the plan (${result.chunkCount} chunks).`);
       return await continueAfterApproval(root, io);
+    case "review-pending":
+      printReview(result.review, io);
+      io.out(`Next: ${nextStepHint("RECONCILE")}`);
+      return 0;
     case "chunk":
+      if (result.review) printReview(result.review, io);
       io.out(
         `Approved chunk ${result.chunkId}. Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`,
       );
       if (result.hasEdits) io.out("Your own changes are kept in the checkpoint, and later chunks build on them.");
+      for (const chunk of skippedLater(result.review))
+        io.out(`Chunk ${chunk} will be skipped: you've already written it.`);
       if (result.nextChunk) return await continueAfterApproval(root, io);
       io.out("That was the last chunk: the whole plan is built.");
       io.out(`Next: ${nextStepHint("DONE")}`);
@@ -116,9 +128,11 @@ export async function statusCommand(args: string[], io: Io): Promise<number> {
   io.out(`Phase: ${cursor.phase}`);
   if (plan.chunks.length > 0) {
     const approved = plan.chunks.filter((chunk) => chunk.status === "approved").length;
+    const skipped = plan.chunks.filter((chunk) => chunk.status === "skipped").length;
     const chunk = plan.chunks.find((c) => c.id === cursor.chunkId);
     const current = chunk ? `, at chunk ${chunk.id}: ${chunk.title}` : "";
-    io.out(`Plan: ${plan.chunks.length} chunks, ${approved} approved${current}`);
+    const skippedText = skipped > 0 ? `, ${skipped} skipped (you wrote them)` : "";
+    io.out(`Plan: ${plan.chunks.length} chunks, ${approved} approved${skippedText}${current}`);
   }
   io.out(`Next: ${nextStepHint(cursor.phase)}`);
   return 0;
@@ -173,6 +187,13 @@ function printPlan(plan: Plan, isBuildChecked: boolean, io: Io): void {
 /** Shows where delivery is; a pending chunk, the only status before delivery starts, gets no tag. */
 function statusTag(chunk: PlanChunk): string {
   return chunk.status === "pending" ? "" : ` [${chunk.status}]`;
+}
+
+/** Later chunks the review found the user had written in full. */
+function skippedLater(review: Review | undefined): string[] {
+  return (review?.items ?? []).flatMap((item) =>
+    item.category === "early-work" && item.completeness === "full" ? [item.chunkId] : [],
+  );
 }
 
 function formatChecks(checks: CheckCommands): string {
