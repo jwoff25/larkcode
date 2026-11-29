@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StepwiseError } from "@stepwise/core";
+import { StepwiseError, scrubEnv } from "@stepwise/core";
 import { type Config, defaultConfig } from "@stepwise/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiKeyStore, type KeyCipher } from "./api-key-store.js";
@@ -73,6 +73,16 @@ describe("API key handlers", () => {
       OPENAI_API_KEY: "from-app",
       PATH: "/bin",
     });
+  });
+
+  it("keeps every saved key away from check commands", async () => {
+    const keys = await keyStore();
+    const names = ["ANTHROPIC_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "WORK_ANTHROPIC_KEY", "OLLAMA_PROXY_TOKEN"];
+    for (const name of names) await keys.save(name, `value-of-${name}`);
+
+    const checkEnv = scrubEnv(await modelEnv({ PATH: "/bin" }, keys));
+
+    expect(checkEnv).toEqual({ PATH: "/bin" });
   });
 });
 

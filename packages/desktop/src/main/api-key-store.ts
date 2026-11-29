@@ -15,6 +15,32 @@ export interface KeyCipher {
   decrypt(encrypted: Buffer): string;
 }
 
+/** The parts of Electron's `safeStorage` a {@link KeyCipher} is made from. */
+export interface SafeStorage {
+  isEncryptionAvailable(): boolean;
+  /** Linux only: which keyring encrypts (`gnome_libsecret`, `kwallet6`...), or `basic_text` when none does. */
+  getSelectedStorageBackend(): string;
+  encryptString(plainText: string): Buffer;
+  decryptString(encrypted: Buffer): string;
+}
+
+/**
+ * Linux backends that don't protect anything: `basic_text` encrypts with a password hard-coded in Chromium, and
+ * `unknown` means the backend isn't chosen yet (before the app is ready).
+ */
+const UNSAFE_LINUX_BACKENDS = new Set(["basic_text", "unknown"]);
+
+/** The OS keychain as a {@link KeyCipher}; unavailable on Linux when no real keyring is behind it. */
+export function safeStorageCipher(safeStorage: SafeStorage, platform: NodeJS.Platform): KeyCipher {
+  return {
+    isAvailable: () =>
+      safeStorage.isEncryptionAvailable() &&
+      (platform !== "linux" || !UNSAFE_LINUX_BACKENDS.has(safeStorage.getSelectedStorageBackend())),
+    encrypt: (text) => safeStorage.encryptString(text),
+    decrypt: (data) => safeStorage.decryptString(data),
+  };
+}
+
 const ApiKeysFileSchema = z.strictObject({
   version: z.literal(1),
   /** Each key, encrypted with the OS keychain and base64-encoded, by the variable it stands in for. */

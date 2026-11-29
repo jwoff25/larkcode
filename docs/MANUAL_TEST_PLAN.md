@@ -1413,3 +1413,23 @@ default context windows. The build writes `site/dist/` without dead-link errors.
 
 **Expected:** setup commands in CONTRIBUTING work as written on a fresh clone; the issue form offers Bug report and
 Feature request plus the private security link; a new pull request is pre-filled with the template.
+
+### M9-15 Release workflow guards (release)
+
+1. In the GitHub repository's Actions tab, start **Release** by hand on `main` (not a tag).
+2. With the Apple secrets set, push a `v*` tag and open the macOS job's log.
+3. Open the Linux and Windows jobs' logs, and the log of a CI run on a pull request.
+
+**Expected:** started on `main`, the installers job is skipped and no draft release appears. On the tag, the macOS job
+runs "Write the notarization key" (not skipped) and the build log shows notarization; `spctl` accepts the app (M9-12).
+No step's log prints a secret (GitHub shows `***`), the Linux and Windows jobs get no Apple values, and the CI run's
+token is read-only ("GITHUB_TOKEN Permissions: Contents: read" in the "Set up job" step).
+
+### M9-16 Keychain backend on Linux
+
+1. On a Linux desktop with GNOME Keyring (or KWallet), open API keys… and save a key. Quit, start the app from the
+   launcher and run a session step that calls the model.
+2. Look at `~/.config/LarkCode/api-keys.json` (`ls -l` and `cat`).
+
+**Expected:** the key saves and the session works without the key in the environment. The file is readable only by
+you (`-rw-------`) and holds the variable's name with base64 text, never the key as typed.

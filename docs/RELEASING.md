@@ -28,7 +28,10 @@ These need decisions and accounts, so they are done by a maintainer, once.
    `AZURE_TRUSTED_SIGNING_PUBLISHER`. Without them Windows shows a SmartScreen warning.
 6. **GitHub Pages.** Settings → Pages → Source: GitHub Actions. The docs workflow then publishes `site/` on every push
    to `main` that touches it.
-7. **Contacts.** Turn on private vulnerability reporting (Settings → Security) for `SECURITY.md`, and add a contact
+7. **Sign before the first public release.** An installed app only checks an update's code signature when the build
+   it was installed from was signed: an unsigned Windows build accepts any update the release feed points to, and an
+   unsigned macOS build can't update at all. Set up steps 4 and 5 before publishing a release people will install.
+8. **Contacts.** Turn on private vulnerability reporting (Settings → Security) for `SECURITY.md`, and add a contact
    for code of conduct reports.
 
 ## Each release
@@ -38,7 +41,8 @@ These need decisions and accounts, so they are done by a maintainer, once.
 2. Set the version everywhere: the `version` in each `packages/*/package.json`, `site/package.json` and
    `packages/plugin-claude-code/.claude-plugin/plugin.json`. Move the `CHANGELOG.md` entry from "unreleased" to
    today's date.
-3. Commit, tag and push: `git tag v0.1.0 && git push origin main v0.1.0`.
+3. Commit, tag and push: `git tag v0.1.0 && git push origin main v0.1.0`. (The workflow can also be started by hand
+   from the Actions tab, but only on a `v*` tag: it does nothing on a branch.)
 4. The **Release** workflow builds, signs and notarizes the installers on each OS and uploads them, with the update
    feeds (`latest.yml`, `latest-mac.yml`, `latest-linux.yml`), to a **draft** release for the tag.
 5. Download the installers from the draft and smoke-test them. Then publish the release: installed apps see the update
@@ -59,3 +63,16 @@ These need decisions and accounts, so they are done by a maintainer, once.
 `pnpm dist` builds an unsigned installer for the OS you are on into `packages/desktop/release/` (on Linux, the
 AppImage; set `LARKCODE_RELEASE_REPOSITORY=owner/repo` to also get the .deb and an update feed). A local build without
 a release repository doesn't update itself, and says so under Check for Updates….
+
+## Workflow security
+
+The workflows are checked by `packages/desktop/src/build/workflows.test.ts`; keep them passing when you edit them.
+
+- Every action is pinned to a full commit SHA, with the tag in a comment. To update one, look up the new tag's commit
+  (`git ls-remote --tags https://github.com/actions/checkout`) and replace both.
+- Checkout never keeps the token (`persist-credentials: false`), so dependency scripts and tests can't use it.
+- CI and the docs build get a read-only token; only the docs deploy job can write to Pages, and only the release
+  workflow can write releases.
+- Signing secrets and the upload token are passed only to the step that signs and uploads, on the OS that needs them,
+  never to install, lint, build or test steps. A step's `if` can't read secrets or the step's own `env`, so a flag is
+  set at the job level instead (`HAS_APPLE_API_KEY`).

@@ -16,7 +16,7 @@ import {
 } from "electron";
 import electronUpdater from "electron-updater";
 import { RPC_CHANNEL } from "../shared/ipc.js";
-import { ApiKeyStore } from "./api-key-store.js";
+import { ApiKeyStore, safeStorageCipher } from "./api-key-store.js";
 import { OpenProjects } from "./open-projects.js";
 import { RecentProjectsStore } from "./recent-projects.js";
 import { startUpdates, updatePolicy } from "./updates.js";
@@ -44,14 +44,7 @@ const openProjects = new OpenProjects();
 /** API keys saved in the app, encrypted with the OS keychain; shared by every window. */
 const apiKeys = new ApiKeyStore(
   join(app.getPath("userData"), "api-keys.json"),
-  {
-    // On Linux without a keyring, safeStorage falls back to a hard-coded password: treat that as no keychain.
-    isAvailable: () =>
-      safeStorage.isEncryptionAvailable() &&
-      (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text"),
-    encrypt: (text) => safeStorage.encryptString(text),
-    decrypt: (data) => safeStorage.decryptString(data),
-  },
+  safeStorageCipher(safeStorage, process.platform),
   (problem) => console.warn(problem),
 );
 let checkForUpdates: () => Promise<void> = async () => {};

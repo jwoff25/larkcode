@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StepwiseError } from "@stepwise/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiKeyStore, type KeyCipher } from "./api-key-store.js";
+import { ApiKeyStore, type KeyCipher, safeStorageCipher } from "./api-key-store.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -100,5 +100,39 @@ describe("ApiKeyStore", () => {
     expect(onInvalid).toHaveBeenCalledWith(expect.stringContaining("not a valid API keys file"));
     await store.save("B_KEY", "b");
     expect(await store.names()).toEqual(["B_KEY"]);
+  });
+});
+
+describe("safeStorageCipher", () => {
+  function safeStorage(backend: string, available = true) {
+    return {
+      isEncryptionAvailable: () => available,
+      getSelectedStorageBackend: vi.fn(() => backend),
+      encryptString: (text: string) => Buffer.from(`enc:${text}`, "utf8"),
+      decryptString: (data: Buffer) => data.toString("utf8").replace(/^enc:/, ""),
+    };
+  }
+
+  it("uses the keychain on macOS and Windows without asking for a Linux backend", () => {
+    for (const platform of ["darwin", "win32"] as const) {
+      const storage = safeStorage("unknown");
+      const cipher = safeStorageCipher(storage, platform);
+
+      expect(cipher.isAvailable()).toBe(true);
+      expect(cipher.decrypt(cipher.encrypt("sk-1"))).toBe("sk-1");
+      expect(storage.getSelectedStorageBackend).not.toHaveBeenCalled();
+    }
+  });
+
+  it("uses a real Linux keyring, but not the hard-coded password fallback or an unchosen backend", () => {
+    expect(safeStorageCipher(safeStorage("gnome_libsecret"), "linux").isAvailable()).toBe(true);
+    expect(safeStorageCipher(safeStorage("kwallet6"), "linux").isAvailable()).toBe(true);
+    expect(safeStorageCipher(safeStorage("basic_text"), "linux").isAvailable()).toBe(false);
+    expect(safeStorageCipher(safeStorage("unknown"), "linux").isAvailable()).toBe(false);
+  });
+
+  it("is unavailable wherever the OS says encryption is", () => {
+    expect(safeStorageCipher(safeStorage("gnome_libsecret", false), "linux").isAvailable()).toBe(false);
+    expect(safeStorageCipher(safeStorage("unknown", false), "darwin").isAvailable()).toBe(false);
   });
 });

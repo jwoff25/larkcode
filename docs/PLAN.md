@@ -534,9 +534,12 @@ by the code.
   logs background failures, and answers Check for Updates… with what it found or why this copy can't update.
 - **Release CI.** `.github/workflows/release.yml` on `v*` tags: lint/build/typecheck/test, then builds, signs and
   uploads to a draft release on each OS; signing secrets are optional. `ci.yml` gains a job that packages the app
-  unsigned on Linux. `docs.yml` publishes the docs site to GitHub Pages.
+  unsigned on Linux. `docs.yml` publishes the docs site to GitHub Pages. Hardening (checked by
+  `workflows.test.ts`): actions pinned to commit SHAs, checkout without a persisted token, read-only tokens for CI and
+  the docs build, Pages rights only on the deploy job, releases only from `v*` tags, and signing secrets only on the
+  sign-and-upload step for the OS that uses them.
 - **API keys in the OS keychain.** `ApiKeyStore` (desktop main process) saves keys under the environment variable
-  they stand in for, encrypted with Electron `safeStorage` (Linux's `basic_text` fallback counts as no keychain), in
+  they stand in for, encrypted with Electron `safeStorage` (Linux's `basic_text` fallback, or a backend not chosen yet, counts as no keychain; `safeStorageCipher`), in
   `api-keys.json` (mode 0600) in the app's data folder. Only credential-looking names (the `scrubEnv` pattern) can be
   saved, so check commands never see a saved key. The session reads the environment afresh for each action, with
   saved keys over the process's own. RPC: `app.listApiKeys` (names, whether saved, whether set in the environment;
