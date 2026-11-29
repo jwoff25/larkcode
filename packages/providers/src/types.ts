@@ -1,0 +1,70 @@
+import type { z } from "zod";
+
+/** One turn of a conversation. System instructions travel separately, in `TextRequest.system`. */
+export interface Message {
+  role: "user" | "assistant";
+  content: string;
+}
+
+/**
+ * How a model is asked for JSON. `native`: the API is given the JSON Schema (constrained decoding or a forced tool).
+ * `json-mode`: the API is told to answer with a JSON object, and the schema travels only in the prompt.
+ */
+export type StructuredOutputSupport = "native" | "json-mode";
+
+/** What a model can do, so callers can size prompts and pick a role's model. */
+export interface ModelCapabilities {
+  /** Context window in tokens (input plus output). */
+  maxContext: number;
+  structuredOutput: StructuredOutputSupport;
+}
+
+/** Asks the model for JSON matching `schema`; `name` is a short identifier some APIs show the model. */
+export interface JsonResponseFormat {
+  name: string;
+  schema: z.ZodType;
+}
+
+/** One model call. */
+export interface TextRequest {
+  system: string;
+  messages: readonly Message[];
+  /** When set, the model is asked to answer with JSON. The reply is still returned as raw text: callers validate it. */
+  json?: JsonResponseFormat;
+  maxOutputTokens?: number;
+  /** Aborts the request. The provider also applies its own timeout. */
+  signal?: AbortSignal;
+}
+
+/** Token counts for one or more calls. Some providers don't report them, so both are optional. */
+export interface TokenUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
+/** Why the model stopped: `length` means the reply was cut off at `maxOutputTokens`. */
+export type FinishReason = "stop" | "length" | "content-filter" | "tool-calls" | "error" | "interrupted" | "other";
+
+/** The model's reply to one `TextRequest`. */
+export interface TextResponse {
+  text: string;
+  usage: TokenUsage;
+  finishReason: FinishReason;
+  /** Non-fatal notes from the API layer, such as an unsupported setting or a capped output limit. */
+  warnings: readonly string[];
+}
+
+/**
+ * A model that core can call, whatever API sits behind it. Adapters do one request per call and leave
+ * schema validation to `generateObject`, so every provider gets the same parse-and-retry behaviour.
+ */
+export interface ModelProvider {
+  /** `<provider>:<model>`, for logs and error messages. Never contains credentials. */
+  readonly id: string;
+  readonly capabilities: ModelCapabilities;
+  /**
+   * Sends one request and returns the reply text.
+   * @throws ProviderRequestError when the API call fails, times out or is aborted.
+   */
+  generateText(request: TextRequest): Promise<TextResponse>;
+}

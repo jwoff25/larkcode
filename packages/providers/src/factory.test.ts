@@ -1,0 +1,180 @@
+import type { ModelRef } from "@stepwise/schema";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { ProviderConfigError, ProviderRequestError } from "./errors.js";
+import { createProvider, DEFAULT_MAX_CONTEXT } from "./factory.js";
+import { generateObject } from "./structured.js";
+import { anthropicTextReply, hangingFetch, openAiTextReply, scriptedFetch } from "./testing.js";
+import type { TextRequest } from "./types.js";
+
+const KEYS = { ANTHROPIC_API_KEY: "sk-ant-test", OPENAI_API_KEY: "sk-openai-test" };
+const AnswerSchema = z.strictObject({ answer: z.string() });
+const ask = [{ role: "user", content: "What is the answer?" }] as const;
+const textRequest: TextRequest = { system: "Be brief.", messages: [{ role: "user", content: "Hi" }] };
+const anthropic: ModelRef = { provider: "anthropic", model: "claude-sonnet-4-5" };
+const openai: ModelRef = { provider: "openai", model: "gpt-4.1" };
+const ollama: ModelRef = { provider: "openai-compatible", model: "llama3", baseUrl: "http://localhost:11434/v1" };
+
+describe("createProvider: anthropic", () => {
+  it("calls the Messages API with the key from ANTHROPIC_API_KEY and returns the reply", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: anthropicTextReply("Hello!") }]);
+    const provider = createProvider(anthropic, { env: KEYS, fetch });
+
+    const response = await provider.generateText(textRequest);
+
+    expect(response).toEqual({
+      text: "Hello!",
+      usage: { inputTokens: 11, outputTokens: 7 },
+      finishReason: "stop",
+      warnings: [],
+    });
+    expect(requests[0]?.url).toBe("https://api.anthropic.com/v1/messages");
+    expect(requests[0]?.headers.get("x-api-key")).toBe("sk-ant-test");
+    expect(requests[0]?.body).toMatchObject({
+      model: "claude-sonnet-4-5",
+      system: [{ type: "text", text: "Be brief." }],
+      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+    });
+  });
+
+  it("passes the JSON Schema natively and returns the validated object", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: anthropicTextReply('{"answer":"42"}') }]);
+    const provider = createProvider(anthropic, { env: KEYS, fetch });
+
+    const result = await generateObject(provider, { name: "answer", schema: AnswerSchema, system: "Q", messages: ask });
+
+    expect(result.value).toEqual({ answer: "42" });
+    expect(requests[0]?.body).toMatchObject({
+      output_config: { format: { type: "json_schema", schema: { properties: { answer: { type: "string" } } } } },
+    });
+  });
+
+  it("reads the JSON from a forced tool call on models without native structured output", async () => {
+    const reply = {
+      ...(anthropicTextReply("") as object),
+      content: [{ type: "tool_use", id: "toolu_1", name: "json", input: { answer: "42" } }],
+      stop_reason: "tool_use",
+    };
+    const { fetch, requests } = scriptedFetch([{ body: reply }]);
+    const provider = createProvider({ ...anthropic, model: "claude-3-5-haiku-latest" }, { env: KEYS, fetch });
+
+    const result = await generateObject(provider, { name: "answer", schema: AnswerSchema, system: "Q", messages: ask });
+
+    expect(result.value).toEqual({ answer: "42" });
+    expect(requests[0]?.body).toMatchObject({ tools: [{ name: "json" }] });
+  });
+
+  it("uses apiKeyEnv and baseUrl when they are set", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: anthropicTextReply("ok") }]);
+    const ref: ModelRef = { ...anthropic, apiKeyEnv: "WORK_KEY", baseUrl: "https://proxy.example.com/v1" };
+    const provider = createProvider(ref, { env: { WORK_KEY: "sk-work" }, fetch });
+
+    await provider.generateText(textRequest);
+
+    expect(requests[0]?.url).toBe("https://proxy.example.com/v1/messages");
+    expect(requests[0]?.headers.get("x-api-key")).toBe("sk-work");
+  });
+});
+
+describe("createProvider: openai", () => {
+  it("calls Chat Completions with a bearer token and a non-strict JSON Schema", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: openAiTextReply('{"answer":"42"}') }]);
+    const provider = createProvider(openai, { env: KEYS, fetch });
+
+    const result = await generateObject(provider, { name: "answer", schema: AnswerSchema, system: "Q", messages: ask });
+
+    expect(result).toMatchObject({ value: { answer: "42" }, usage: { inputTokens: 13, outputTokens: 5 } });
+    expect(requests[0]?.url).toBe("https://api.openai.com/v1/chat/completions");
+    expect(requests[0]?.headers.get("authorization")).toBe("Bearer sk-openai-test");
+    expect(requests[0]?.body).toMatchObject({
+      model: "gpt-4.1",
+      response_format: { type: "json_schema", json_schema: { name: "answer", strict: false } },
+    });
+  });
+});
+
+describe("createProvider: openai-compatible", () => {
+  it("calls the configured server in JSON mode without a key", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: openAiTextReply('{"answer":"42"}') }]);
+    const provider = createProvider(ollama, { env: {}, fetch });
+
+    const result = await generateObject(provider, { name: "answer", schema: AnswerSchema, system: "Q", messages: ask });
+
+    expect(result.value).toEqual({ answer: "42" });
+    expect(requests[0]?.url).toBe("http://localhost:11434/v1/chat/completions");
+    expect(requests[0]?.headers.has("authorization")).toBe(false);
+    expect(requests[0]?.body).toMatchObject({ response_format: { type: "json_object" } });
+  });
+
+  it("sends a key when apiKeyEnv names one", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: openAiTextReply("ok") }]);
+    const provider = createProvider({ ...ollama, apiKeyEnv: "ROUTER_KEY" }, { env: { ROUTER_KEY: "sk-r" }, fetch });
+
+    await provider.generateText(textRequest);
+
+    expect(requests[0]?.headers.get("authorization")).toBe("Bearer sk-r");
+  });
+});
+
+describe("createProvider: configuration", () => {
+  it("names the provider and model in its id, and reports capabilities", () => {
+    const provider = createProvider(ollama, { env: {} });
+    expect(provider.id).toBe("openai-compatible:llama3");
+    expect(provider.capabilities).toEqual({
+      maxContext: DEFAULT_MAX_CONTEXT["openai-compatible"],
+      structuredOutput: "json-mode",
+    });
+    expect(createProvider({ ...anthropic, maxContext: 1_000_000 }, { env: KEYS }).capabilities).toEqual({
+      maxContext: 1_000_000,
+      structuredOutput: "native",
+    });
+  });
+
+  it.each([
+    ["anthropic", anthropic, {}, "ANTHROPIC_API_KEY is not set"],
+    ["openai", openai, {}, "OPENAI_API_KEY is not set"],
+    ["a blank key", anthropic, { ANTHROPIC_API_KEY: "  " }, "ANTHROPIC_API_KEY is not set"],
+    ["a custom variable", { ...ollama, apiKeyEnv: "ROUTER_KEY" }, {}, "ROUTER_KEY is not set"],
+  ] as const)("fails clearly when the key is missing (%s)", (_label, ref, env, message) => {
+    expect(() => createProvider(ref, { env })).toThrow(ProviderConfigError);
+    expect(() => createProvider(ref, { env })).toThrow(message);
+  });
+});
+
+describe("request failures", () => {
+  it("wraps API errors with the provider id and never echoes the key", async () => {
+    const body = { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } };
+    const { fetch } = scriptedFetch([{ status: 401, body }]);
+    const provider = createProvider(anthropic, { env: KEYS, fetch });
+
+    const error = await provider.generateText(textRequest).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(ProviderRequestError);
+    expect(String(error)).toContain("anthropic:claude-sonnet-4-5: request failed");
+    expect(String(error)).toContain("invalid x-api-key");
+    expect(String(error)).not.toContain("sk-ant-test");
+  });
+
+  it("times out a request that never answers", async () => {
+    const provider = createProvider(openai, { env: KEYS, fetch: hangingFetch, timeoutMs: 20 });
+    await expect(provider.generateText(textRequest)).rejects.toThrow("request timed out after 0.02s");
+  });
+
+  it("stops when the caller aborts", async () => {
+    const provider = createProvider(openai, { env: KEYS, fetch: hangingFetch });
+    const controller = new AbortController();
+    const pending = provider.generateText({ ...textRequest, signal: controller.signal });
+    controller.abort();
+    await expect(pending).rejects.toThrow("request was aborted");
+  });
+
+  it("returns API-layer warnings instead of printing them", async () => {
+    const { fetch } = scriptedFetch([{ body: anthropicTextReply("ok") }]);
+    // The SDK doesn't know this model, so it caps the output limit and says so.
+    const provider = createProvider({ ...anthropic, model: "claude-unreleased" }, { env: KEYS, fetch });
+
+    const response = await provider.generateText(textRequest);
+
+    expect(response.warnings).toEqual([expect.stringContaining('compatibility feature "maxOutputTokens"')]);
+  });
+});

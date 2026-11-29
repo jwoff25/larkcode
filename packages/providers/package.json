@@ -1,0 +1,32 @@
+{
+  "name": "@stepwise/providers",
+  "version": "0.0.0",
+  "description": "ModelProvider interface, model adapters and schema-validated structured output with retry",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.111",
+    "@ai-sdk/openai-compatible": "^3.0.96",
+    "@stepwise/schema": "workspace:*",
+    "ai": "^7.0.184",
+    "zod": "^4.6.7"
+  }
+}
