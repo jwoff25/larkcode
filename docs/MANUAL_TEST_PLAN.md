@@ -1116,3 +1116,13 @@ quiz.
 **Expected:** step 1 moves to Your decision with Approve. Each re-explanation replaces the Description panel's text
 with a new explanation (the second aimed at your question) and the status line says `Explained the chunk again: see
 the Description panel.` The Changes panel's code is unchanged.
+
+### M7-12 A passed quiz left waiting at QUIZ
+
+1. In a gated project, pass a chunk's quiz (`stepwise quiz`), so the session is at AWAIT_DECISION.
+2. Simulate a run that stopped before moving on: set `"phase": "QUIZ"` in `.harness/cursor.json`.
+3. Run `stepwise quiz`, then `stepwise approve`. Repeat steps 1 and 2 in the app and look at the Quiz panel.
+
+**Expected:** `stepwise quiz` says `You already passed the quiz on chunk NNN: run "stepwise approve" to approve it.`;
+`approve` approves the chunk despite the gate, and no `skipped` quiz event is logged. In the app the Quiz panel shows
+the passed round with `Go to your decision` (not `New questions`), which moves to Your decision.

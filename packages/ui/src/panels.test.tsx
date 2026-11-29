@@ -315,6 +315,38 @@ describe("the Quiz panel", () => {
     await waitFor(() => expect(handlers["session.startQuiz"]).toHaveBeenCalledWith({}));
   });
 
+  it("moves on to the decision from a passed quiz left waiting at QUIZ", async () => {
+    const view = sessionView(
+      harnessView({
+        phase: "QUIZ",
+        quiz: {
+          mode: "gated",
+          passThreshold: 0.8,
+          rounds: [
+            {
+              graded: true,
+              reexplanation: null,
+              questions: [{ ...choice, correct: 0, explanation: "It adds." }],
+              result: {
+                answers: [{ response: "A", verdict: "correct", feedback: "It adds." }],
+                score: 1,
+                passThreshold: 0.8,
+                passed: true,
+              },
+            },
+          ],
+        },
+      }),
+    );
+    const { handlers } = await openApp(view);
+    const quiz = await screen.findByRole("region", { name: "Quiz" });
+
+    expect(within(quiz).getByText("Passed: 100%")).toBeTruthy();
+    expect(within(quiz).queryByRole("button", { name: "New questions" })).toBeNull();
+    fireEvent.click(within(quiz).getByRole("button", { name: "Go to your decision" }));
+    await waitFor(() => expect(handlers["session.skipQuiz"]).toHaveBeenCalledWith({}));
+  });
+
   it("asks for the chunk to be explained again, aimed at what was unclear", async () => {
     const { handlers } = await openApp(sessionView());
     const description = await screen.findByRole("region", { name: "Description" });

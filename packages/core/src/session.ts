@@ -4,7 +4,7 @@ import { approveChunk, type ChunkApproval, finishReview } from "./approval.js";
 import { StepwiseError } from "./errors.js";
 import { type Checkpoint, GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
-import { leaveQuizUnpassed } from "./quiz.js";
+import { leaveQuiz } from "./quiz.js";
 import { approveReplan } from "./replan.js";
 import type { ReconcileOptions } from "./review-items.js";
 import { HarnessStore } from "./store.js";
@@ -51,8 +51,8 @@ export async function approve(projectRoot: string, options: ApproveOptions = {})
     return { approved: "replan", nextChunk: await approveReplan(store, cursor, { git, now }) };
   }
   if (cursor.phase === "RECONCILE") return { approved: "chunk", ...(await finishReview(store, cursor, { git, now })) };
-  // Approving at QUIZ skips the quiz, which only an optional quiz allows.
-  if (cursor.phase === "QUIZ") cursor = await leaveQuizUnpassed(store, cursor, { now });
+  // Approving at QUIZ skips the quiz, which only an optional (or already passed) quiz allows.
+  if (cursor.phase === "QUIZ") cursor = await leaveQuiz(store, cursor, { now });
   if (cursor.phase === "AWAIT_DECISION") {
     const reconcile = options.reconcile && { ...options.reconcile, now, signal: options.signal };
     const outcome = await approveChunk(store, cursor, { git, now, reconcile });

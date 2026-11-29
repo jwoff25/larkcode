@@ -423,6 +423,8 @@ with the Quiz panel.
   their concepts, and starts with `reexplanation`, the missed concepts explained another way. `approve` at QUIZ is
   refused while quizzes are gated; where they are optional it skips the quiz (as `skipQuiz` does), logging a `quiz`
   event with outcome `skipped`, and approves the chunk. `reject` and `back` work at QUIZ as at AWAIT_DECISION.
+  If a run stopped after a passing round was saved but before the session moved on, `approve` or `skipQuiz` at
+  QUIZ just moves on, even when gated (no skip is logged); the Quiz panel offers Go to your decision.
 - **`quiz.json`** keeps the rounds for one presentation of a chunk, keyed by its `appliedSha`: when the chunk is
   presented again with other code (after a rejection, say), it starts a new quiz. Every round but the last is graded
   and failed.

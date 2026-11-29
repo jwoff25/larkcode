@@ -79,7 +79,9 @@ export async function startQuiz(projectRoot: string, options: QuizOptions): Prom
   if (status === "answering" && quiz && last) {
     return { chunkId: chunk.id, round: last, roundNumber: quiz.rounds.length, isNew: false };
   }
-  if (status === "passed") throw new StepwiseError(`You already passed the quiz on chunk ${chunk.id}.`);
+  if (status === "passed") {
+    throw new StepwiseError(`You already passed the quiz on chunk ${chunk.id}: run "stepwise approve" to approve it.`);
+  }
 
   const git = new GitHelper(root, { signal: options.signal });
   const previous = quiz?.rounds ?? [];
@@ -230,16 +232,17 @@ function excerptFor(question: RubricQuestion, contents: ReadonlyMap<string, stri
 }
 
 /**
- * Leaves QUIZ for the chunk's decision without passing the quiz, logging the skip. Returns the new cursor.
- * @throws StepwiseError when the project gates on quizzes.
+ * Leaves QUIZ for the chunk's decision. When the presented chunk's quiz is already passed (a run stopped between
+ * grading and moving on) it just moves on; otherwise it skips the quiz, logging the skip. Returns the new cursor.
+ * @throws StepwiseError when the quiz isn't passed and the project gates on quizzes.
  */
-export async function leaveQuizUnpassed(
-  store: HarnessStore,
-  cursor: Cursor,
-  options: { now: () => Date },
-): Promise<Cursor> {
+export async function leaveQuiz(store: HarnessStore, cursor: Cursor, options: { now: () => Date }): Promise<Cursor> {
   const [config, plan] = await Promise.all([store.readConfig(), store.readPlan()]);
   const { planChunk } = currentChunk(plan, cursor);
+  const chunk = await store.readChunk(planChunk.id);
+  if (quizStatus(await readCurrentQuiz(store, chunk)) === "passed") {
+    return moveTo(store, cursor, "AWAIT_DECISION", options);
+  }
   if (config.quiz.mode === "gated") {
     throw new StepwiseError(
       `Chunk ${planChunk.id} has a quiz to pass before you can approve it: run "stepwise quiz". ` +
@@ -251,12 +254,13 @@ export async function leaveQuizUnpassed(
 }
 
 /**
- * Skips the quiz on the presented chunk where quizzes are optional: the session moves to AWAIT_DECISION.
- * @throws StepwiseError at the wrong phase, or when the project gates on quizzes.
+ * Skips the quiz on the presented chunk where quizzes are optional (or moves on from one already passed): the session
+ * moves to AWAIT_DECISION.
+ * @throws StepwiseError at the wrong phase, or when the project gates on quizzes and the quiz isn't passed.
  */
 export async function skipQuiz(projectRoot: string, options: SessionOptions = {}): Promise<void> {
   const store = new HarnessStore(resolve(projectRoot));
   const cursor = await store.readCursor();
   requirePhase(cursor, ["QUIZ"], "skip a quiz");
-  await leaveQuizUnpassed(store, cursor, { now: options.now ?? (() => new Date()) });
+  await leaveQuiz(store, cursor, { now: options.now ?? (() => new Date()) });
 }

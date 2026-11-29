@@ -205,6 +205,32 @@ describe("gated quizzes", () => {
     expect(await readCurrentQuiz(store, presented.chunk)).toBeDefined();
     expect(await readCurrentQuiz(store, other)).toBeUndefined();
   });
+  it("moves on from a quiz that was passed when a stopped run left the session at QUIZ", async () => {
+    const { root, store, providerFor } = await quizProject("gated", [firstRound, grade("correct")]);
+    await startQuiz(root, { providerFor });
+    await submitQuiz(root, ["A", "1", "It exports sum, which adds."], { providerFor });
+    // As if the run stopped after saving the graded round but before moving on.
+    await store.writeCursor({ ...(await store.readCursor()), phase: "QUIZ" });
+
+    await expect(startQuiz(root, { providerFor })).rejects.toThrow(
+      /already passed the quiz on chunk 001: run "stepwise approve"/,
+    );
+    expect(await approve(root)).toMatchObject({ approved: "chunk", chunkId: "001" });
+    expect((await store.readLog()).some((e) => e.type === "quiz" && e.outcome === "skipped")).toBe(false);
+  });
+
+  it("sends grades that miss or repeat a question back to the quizmaster", async () => {
+    const twice = { grades: [...grade("correct").grades, ...grade("correct").grades] };
+    const replies = [firstRound, { grades: [] }, twice, grade("correct")];
+    const { root, quizmaster, providerFor } = await quizProject("gated", replies);
+    await startQuiz(root, { providerFor });
+
+    const graded = await submitQuiz(root, ["A", "1", "It exports sum."], { providerFor });
+
+    expect(graded.result.passed).toBe(true);
+    expect(quizmaster.requests).toHaveLength(4);
+    expect(JSON.stringify(quizmaster.requests[2]?.messages)).toContain("grade each of questions 3 exactly once");
+  });
 });
 
 describe("optional quizzes", () => {

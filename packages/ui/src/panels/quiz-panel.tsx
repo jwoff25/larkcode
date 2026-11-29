@@ -28,6 +28,8 @@ export function QuizPanel() {
   const last = rounds.at(-1);
   const earlier = rounds.slice(0, -1);
   const startQuiz = () => void controls.run("Writing the quiz", "session.startQuiz", {});
+  // Only needed when a stopped run left a passed quiz at QUIZ; skipping a passed quiz just moves on.
+  const continueToDecision = () => void controls.run("Moving on", "session.skipQuiz", {});
 
   return (
     <div className="panel quiz">
@@ -67,6 +69,7 @@ export function QuizPanel() {
           passThreshold={quiz.passThreshold}
           canRetry={phase === "QUIZ"}
           onRetry={startQuiz}
+          onContinue={continueToDecision}
         />
       )}
     </div>
@@ -78,11 +81,13 @@ type LastRoundProps = {
   number: number;
   files: readonly ChunkFile[];
   passThreshold: number;
+  /** True while the session is at QUIZ, so the round's outcome still needs acting on. */
   canRetry: boolean;
   onRetry: () => void;
+  onContinue: () => void;
 };
 
-function LastRound({ round, number, files, passThreshold, canRetry, onRetry }: LastRoundProps) {
+function LastRound({ round, number, files, passThreshold, canRetry, onRetry, onContinue }: LastRoundProps) {
   const { isBusy } = useHarness();
   return (
     <section aria-label={`Round ${number}`}>
@@ -102,10 +107,16 @@ function LastRound({ round, number, files, passThreshold, canRetry, onRetry }: L
             <span className="muted">({percent(passThreshold)} passes)</span>
           </p>
           <GradedRound questions={round.questions} result={round.result} />
-          {!round.result.passed && canRetry ? (
-            <button type="button" disabled={isBusy} onClick={onRetry}>
-              New questions
-            </button>
+          {canRetry ? (
+            round.result.passed ? (
+              <button type="button" disabled={isBusy} onClick={onContinue}>
+                Go to your decision
+              </button>
+            ) : (
+              <button type="button" disabled={isBusy} onClick={onRetry}>
+                New questions
+              </button>
+            )
           ) : null}
         </>
       ) : (
