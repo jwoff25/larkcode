@@ -3,7 +3,7 @@ import type { ModelProvider } from "@stepwise/providers";
 import type { AnswerKey, Chunk, ChunkSource, Config, Cursor, Plan, PlanChunk, Role } from "@stepwise/schema";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, rewriteChunk } from "./chunk-code.js";
-import { applyChunk } from "./chunk-files.js";
+import { applyChunk, takeBackWrittenFiles } from "./chunk-files.js";
 import { StepwiseError } from "./errors.js";
 import { type ExplainedFile, explainPrompt } from "./explain.js";
 import { type Checkpoint, GitHelper } from "./git.js";
@@ -51,7 +51,8 @@ export interface PresentedChunk {
  * explainer annotate it, saves `chunks/NNN/chunk.json` and writes the chunk's files. At PRESENT (an interrupted
  * run) it finishes writing the files. At AWAIT_DECISION it only returns the waiting chunk.
  * @throws StepwiseError at the wrong phase, when a model or check fails, or when the user changed one of the
- * chunk's files while it was being written (the session then goes back to GENERATE_CHUNK).
+ * chunk's files while it was being written (the session then goes back to GENERATE_CHUNK, and any of the chunk's
+ * files already written are put back as they were).
  */
 export async function nextChunk(projectRoot: string, options: NextChunkOptions): Promise<PresentedChunk> {
   const root = resolve(projectRoot);
@@ -77,6 +78,7 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
 
   const conflict = await applyChunk(root, git, chunk);
   if (conflict !== undefined) {
+    await takeBackWrittenFiles(root, git, chunk);
     await moveTo(store, cursor, "GENERATE_CHUNK", { now });
     throw new StepwiseError(
       `${conflict} changed while chunk ${planChunk.id} was being written, so LarkCode didn't overwrite it. ` +

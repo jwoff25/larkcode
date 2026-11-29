@@ -16,7 +16,7 @@ const ANSWER_KEY_STEPS: readonly CheckStep[] = ["setup", "build", "test"];
 /** A path a model may write: inside the project and outside LarkCode's state, git's folder and `.env` files. */
 export const WritablePathSchema = ProjectPathSchema.refine(
   (path) => !isPrivatePath(path),
-  "must not be inside .harness/ or .git/, or a .env file",
+  "must not be inside .harness/ or a .git folder, or a .env file",
 );
 
 /** One whole file, as a model writes it. */
@@ -60,7 +60,7 @@ export const answerKeyPrompt: RolePrompt<AnswerKeyPromptInput, AnswerKeyOutput> 
     "key is checked by running the project's setup, build and test commands in a fresh copy of the project, and it " +
     "must pass them. It is hidden from the user and is later delivered in small chunks, so write code a person " +
     "will read and learn from: idiomatic for the project, small focused functions, clear names, and comments that " +
-    "explain why rather than what. Never write files inside .harness/ or .git/, or .env files.",
+    "explain why rather than what. Never write files inside .harness/ or a .git folder, or .env files.",
   schema: AnswerKeyOutputSchema,
   render: ({ spec, project, checks, failure }) => {
     const parts = [`Approved spec:\n${spec}`, project, `Check commands: ${JSON.stringify(checks ?? {})}`];

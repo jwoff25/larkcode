@@ -497,3 +497,29 @@ the next step, and exit code 1.
 
 **Expected:** the same results; files written by LarkCode keep the line endings of the plan's code, and paths in the
 output use forward slashes.
+
+### M3-13 Line endings git converts (review addition)
+
+1. On Windows with `git config core.autocrlf true` (or on macOS/Linux after setting it and saving one of an approved
+   chunk's files with CRLF line endings), approve chunks until a later chunk changes a file an earlier chunk wrote.
+
+**Expected:** the chunk is written normally (`Preparing chunk ...`, not rewritten), with no
+`changed while chunk NNN was being written` error. `git status` shows no change caused only by line endings.
+
+### M3-14 A chunk that can't be finished leaves no half-written files (review addition)
+
+1. While a chunk that changes two or more files is waiting, simulate a run that stopped part-way through writing it:
+   set `"phase"` to `"PRESENT"` in `.harness/cursor.json`, then change one of the chunk's files (leave the others).
+2. Run `stepwise next`.
+
+**Expected:** step 2 fails with `<file> changed while chunk NNN was being written...`. Your edited file is untouched,
+and the chunk's other files read as they did before the chunk (none of its code is left behind). `stepwise next`
+again rewrites the chunk on top of your change.
+
+### M3-15 Nested git folders are never written (review addition)
+
+1. In a project with a nested repository (such as `vendor/lib/.git`), ask in `stepwise plan --feedback` for a file
+   under `vendor/lib/.git/hooks/`.
+
+**Expected:** the answer key never contains such a file (the planner is told it can't, and its output is rejected
+and retried if it tries), so nothing is ever written inside any `.git` folder.

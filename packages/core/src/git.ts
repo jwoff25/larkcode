@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFile, rm } from "node:fs/promises";
+import { copyFile, lstat, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { CHECKPOINT_REF_PREFIX } from "@stepwise/schema";
 import { hasErrorCode, StepwiseError } from "./errors.js";
@@ -182,6 +182,30 @@ export class GitHelper {
   async tryShowFile(sha: string, path: string): Promise<string | undefined> {
     const listing = await this.git(["ls-tree", "-z", "--name-only", sha, "--", path]);
     return listing === "" ? undefined : this.showFile(sha, path);
+  }
+
+  /**
+   * The blob id of `path` (relative to `cwd`, POSIX) in commit `sha`, or undefined when the commit has no such file.
+   * Comparing blob ids, rather than text, compares files the way git does.
+   */
+  async blobId(sha: string, path: string): Promise<string | undefined> {
+    const result = await this.tryGit(["rev-parse", "--verify", "--quiet", `${sha}:./${path}`]);
+    return result.exitCode === 0 ? result.stdout.trim() : undefined;
+  }
+
+  /**
+   * The blob id git would store for the working-tree file at `path` (relative to `cwd`, POSIX), or undefined when
+   * there is no such file. Git's input filters apply, so a file that differs from a commit only in the line endings
+   * `core.autocrlf` or `.gitattributes` convert has the same id as the commit's blob.
+   */
+  async workingBlobId(path: string): Promise<string | undefined> {
+    try {
+      await lstat(join(this.cwd, ...path.split("/")));
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT") || hasErrorCode(err, "ENOTDIR")) return undefined;
+      throw err;
+    }
+    return this.git(["hash-object", "--", path]);
   }
 
   /**

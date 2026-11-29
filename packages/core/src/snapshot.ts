@@ -18,11 +18,15 @@ export interface ProjectSnapshot {
   readonly omitted: readonly string[];
 }
 
-/** Paths that never go into a prompt: LarkCode's own state, and files that commonly hold secrets. */
+/**
+ * Paths that never go into a prompt and that core never writes: LarkCode's own state, anything inside a `.git` folder
+ * at any depth (a nested repository's hooks would run code), and files that commonly hold secrets. Compared
+ * case-insensitively, since macOS and Windows file systems are.
+ */
 export function isPrivatePath(path: string): boolean {
-  const first = path.split("/")[0]?.toLowerCase();
-  const name = path.split("/").at(-1)?.toLowerCase() ?? "";
-  return first === HARNESS_DIR || first === ".git" || name === ".env" || name.startsWith(".env.");
+  const parts = path.toLowerCase().split("/");
+  const name = parts.at(-1) ?? "";
+  return parts[0] === HARNESS_DIR || parts.includes(".git") || name === ".env" || name.startsWith(".env.");
 }
 
 /** Reads one project file's text, or returns undefined when it no longer exists. */

@@ -2,9 +2,11 @@ import type { Chunk } from "@stepwise/schema";
 import { StepwiseError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import { removeProjectFile, writeProjectFile } from "./project-files.js";
-import { workingTreeReader } from "./snapshot.js";
 
-/** One of a chunk's files: as it reads in the working tree now, before the chunk, and after it (undefined: absent). */
+/**
+ * One of a chunk's files, as git blob ids: in the working tree now, before the chunk and after it (undefined:
+ * absent). Blob ids rather than text, so line endings git converts on checkout don't count as a change.
+ */
 export interface ChunkFileVersions {
   file: string;
   current: string | undefined;
@@ -13,15 +15,16 @@ export interface ChunkFileVersions {
 }
 
 /** Every file the chunk changes, in its three versions. */
-export function chunkFileStates(root: string, git: GitHelper, chunk: Chunk): Promise<ChunkFileVersions[]> {
-  const read = workingTreeReader(root);
+export function chunkFileStates(git: GitHelper, chunk: Chunk): Promise<ChunkFileVersions[]> {
   return Promise.all(
-    chunk.changes.map(async ({ file }) => ({
-      file,
-      current: await read(file),
-      before: await git.tryShowFile(chunk.baseSha, file),
-      after: await git.tryShowFile(chunk.appliedSha, file),
-    })),
+    chunk.changes.map(async ({ file }) => {
+      const [current, before, after] = await Promise.all([
+        git.workingBlobId(file),
+        git.blobId(chunk.baseSha, file),
+        git.blobId(chunk.appliedSha, file),
+      ]);
+      return { file, current, before, after };
+    }),
   );
 }
 
@@ -31,32 +34,33 @@ export function chunkFileStates(root: string, git: GitHelper, chunk: Chunk): Pro
  * neither, without writing anything, or undefined once every file is written.
  */
 export async function applyChunk(root: string, git: GitHelper, chunk: Chunk): Promise<string | undefined> {
-  const targets = await chunkFileStates(root, git, chunk);
+  const targets = await chunkFileStates(git, chunk);
   const conflict = targets.find((t) => t.current !== t.before && t.current !== t.after);
   if (conflict) return conflict.file;
   for (const target of targets) {
     if (target.current === target.after) continue;
-    if (target.after === undefined) await removeProjectFile(root, target.file);
-    else await writeProjectFile(root, target.file, target.after);
+    await restoreFile(root, git, { file: target.file, sha: chunk.appliedSha, exists: target.after !== undefined });
   }
   return undefined;
 }
 
 /**
  * Puts the chunk's files back as they were in its base snapshot and returns their paths.
- * @throws StepwiseError, before changing anything, when a file no longer reads as the chunk left it and
- * `discardEdits` is false.
+ * `onEdits` says what to do with a file the user has changed since: refuse (the default for `stepwise back`), or
+ * discard their changes.
+ * @throws StepwiseError, before changing anything, when a file no longer reads as the chunk left it and `onEdits` is
+ * "refuse".
  */
 export async function unapplyChunk(
   root: string,
   git: GitHelper,
   chunk: Chunk,
-  discardEdits: boolean,
+  onEdits: "refuse" | "discard",
 ): Promise<string[]> {
-  const targets = await chunkFileStates(root, git, chunk);
+  const targets = await chunkFileStates(git, chunk);
   // A file still at its base contents was never written (an interrupted run), so it is safe too.
   const edited = targets.filter((t) => t.current !== t.after && t.current !== t.before).map((t) => t.file);
-  if (edited.length > 0 && !discardEdits) {
+  if (edited.length > 0 && onEdits === "refuse") {
     throw new StepwiseError(
       `You've changed ${edited.join(", ")} since chunk ${chunk.id} was presented, and going back would undo those changes. ` +
         'Approve the chunk to keep them, or run "stepwise back --discard-edits" to lose them.',
@@ -64,8 +68,30 @@ export async function unapplyChunk(
   }
   for (const target of targets) {
     if (target.current === target.before) continue;
-    if (target.before === undefined) await removeProjectFile(root, target.file);
-    else await writeProjectFile(root, target.file, target.before);
+    await restoreFile(root, git, { file: target.file, sha: chunk.baseSha, exists: target.before !== undefined });
   }
   return targets.map((t) => t.file);
+}
+
+/**
+ * Puts back, as they were before the chunk, the chunk's files that already read as the chunk has them (written by an
+ * interrupted run), and leaves every other file alone. Used when the chunk can't be finished, so the project isn't
+ * left half-changed.
+ */
+export async function takeBackWrittenFiles(root: string, git: GitHelper, chunk: Chunk): Promise<void> {
+  const targets = await chunkFileStates(git, chunk);
+  for (const target of targets) {
+    if (target.current !== target.after || target.after === target.before) continue;
+    await restoreFile(root, git, { file: target.file, sha: chunk.baseSha, exists: target.before !== undefined });
+  }
+}
+
+/** Makes the working-tree file read as it does in commit `sha`, or removes it when it doesn't exist there. */
+async function restoreFile(
+  root: string,
+  git: GitHelper,
+  target: { file: string; sha: string; exists: boolean },
+): Promise<void> {
+  if (!target.exists) await removeProjectFile(root, target.file);
+  else await writeProjectFile(root, target.file, await git.showFile(target.sha, target.file));
 }

@@ -19,14 +19,19 @@ describe("writeProjectFile and removeProjectFile", () => {
     await expect(removeProjectFile(root, "src/deep/a.ts")).resolves.toBeUndefined();
   });
 
-  it.each([["../outside.txt"], ["/etc/passwd"], [".harness/cursor.json"], [".git/config"], ["app/.env"]])(
-    "refuses %s",
-    async (path) => {
-      const root = await tempDir();
-      await expect(writeProjectFile(root, path, "x")).rejects.toThrow(StepwiseError);
-      await expect(removeProjectFile(root, path)).rejects.toThrow(StepwiseError);
-    },
-  );
+  it.each([
+    ["../outside.txt"],
+    ["/etc/passwd"],
+    [".harness/cursor.json"],
+    [".git/config"],
+    ["vendor/lib/.git/hooks/pre-commit"],
+    ["app/.GIT/config"],
+    ["app/.env"],
+  ])("refuses %s", async (path) => {
+    const root = await tempDir();
+    await expect(writeProjectFile(root, path, "x")).rejects.toThrow(StepwiseError);
+    await expect(removeProjectFile(root, path)).rejects.toThrow(StepwiseError);
+  });
 
   // Creating symbolic links on Windows needs admin rights or developer mode, which CI runners don't have.
   it.skipIf(process.platform === "win32")("refuses to write through a symbolic link", async () => {

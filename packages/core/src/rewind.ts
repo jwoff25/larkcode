@@ -44,7 +44,10 @@ export async function back(projectRoot: string, options: BackOptions = {}): Prom
     const { planChunk, index } = currentChunk(plan, cursor);
     if (cursor.phase !== "GENERATE_CHUNK") {
       const chunk = await store.readChunk(planChunk.id);
-      undone = { chunkId: chunk.id, files: await unapplyChunk(root, git, chunk, options.discardEdits ?? false) };
+      undone = {
+        chunkId: chunk.id,
+        files: await unapplyChunk(root, git, chunk, options.discardEdits ? "discard" : "refuse"),
+      };
     }
     plan = withStatus(plan, planChunk.id, "pending");
     reopenIndex = index - 1;

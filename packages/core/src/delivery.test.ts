@@ -13,6 +13,7 @@ import {
   EXPLANATIONS,
   explanationReply,
   MAIN,
+  SUM_FINAL,
   SUM_V1,
 } from "./test-fixtures.js";
 import { git, useTempDirs } from "./test-utils.js";
@@ -170,6 +171,43 @@ describe("nextChunk and approve: the approval loop", () => {
     expect(String(error)).toMatch(/src\/sum\.mjs changed while chunk 001 was being written/);
     expect(await readProjectFile(root, "src/sum.mjs")).toBe(yours);
     expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "001" });
+  });
+
+  it("writes a chunk over a file whose line endings git converts (core.autocrlf), without a false conflict", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    git(root, "config", "core.autocrlf", "true");
+    await nextChunk(root, { ...deliveryModels(EXPLANATIONS), env });
+    await approve(root);
+    // On Windows with autocrlf, git checks text files out with CRLF; it still reads them as the LF it committed.
+    await writeFile(join(root, "src", "sum.mjs"), SUM_V1.replaceAll("\n", "\r\n"));
+    await nextChunk(root, { ...deliveryModels(EXPLANATIONS.slice(1)), env });
+    await approve(root);
+
+    const last = await nextChunk(root, { ...deliveryModels(EXPLANATIONS.slice(2)), env });
+
+    expect(last.chunk).toMatchObject({ id: "003", source: "answer-key" });
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_FINAL);
+    expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "003" });
+  });
+
+  it("takes back the files an interrupted run already wrote when another of the chunk's files has changed", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    await nextChunk(root, { ...deliveryModels(EXPLANATIONS), env });
+    await approve(root);
+    await nextChunk(root, { ...deliveryModels(EXPLANATIONS.slice(1)), env });
+    await approve(root);
+    await nextChunk(root, { ...deliveryModels(EXPLANATIONS.slice(2)), env });
+    // As if the run stopped after writing src/sum.mjs but before test.mjs, and the user then wrote test.mjs.
+    await writeFile(join(root, "test.mjs"), "// mine\n");
+    await store.writeCursor({ ...(await store.readCursor()), phase: "PRESENT" });
+
+    await expect(nextChunk(root, { ...deliveryModels([]), env })).rejects.toThrow(
+      /test\.mjs changed while chunk 003 was being written/,
+    );
+
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_V1);
+    expect(await readProjectFile(root, "test.mjs")).toBe("// mine\n");
+    expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "003" });
   });
 
   it("refuses to run before the plan is approved", async () => {

@@ -148,7 +148,7 @@ describe("GitHelper diffs between commits", () => {
       message: "to",
     });
     await mkdir(join(root, "app"), { recursive: true });
-    return { app: new GitHelper(join(root, "app")), from, to };
+    return { root, app: new GitHelper(join(root, "app")), from, to };
   }
 
   const project = [".", ":(exclude).harness"];
@@ -174,6 +174,20 @@ describe("GitHelper diffs between commits", () => {
     expect(await app.hasChanges(from, to, project)).toBe(true);
     expect(await app.hasChanges(from, onlyHarness, project)).toBe(false);
     expect(await app.diff(from, onlyHarness, project)).toBe("");
+  });
+
+  it("gives blob ids for a file at a commit and in the working tree, applying git's line-ending conversion", async () => {
+    const { root, app, to } = await twoCommits();
+    git(root, "config", "core.autocrlf", "true");
+    const blob = await app.blobId(to, "b.txt");
+
+    await writeFile(join(root, "app", "b.txt"), "new\r\n");
+    expect(await app.workingBlobId("b.txt")).toBe(blob);
+    await writeFile(join(root, "app", "b.txt"), "newer\n");
+    expect(await app.workingBlobId("b.txt")).not.toBe(blob);
+    expect(await app.workingBlobId("missing.txt")).toBeUndefined();
+    expect(await app.workingBlobId("b.txt/inside")).toBeUndefined();
+    expect(await app.blobId(to, "missing.txt")).toBeUndefined();
   });
 
   it("reads a file at a commit, or undefined when the commit doesn't have it", async () => {
