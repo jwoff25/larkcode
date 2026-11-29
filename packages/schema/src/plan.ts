@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ChunkIdSchema, ProjectPathSchema } from "./common.js";
 
+/** Where a planned chunk is in its life: offered, approved, partly done by the user, or replaced by a re-plan. */
 export const ChunkStatusSchema = z.enum(["pending", "presented", "approved", "partial", "superseded"]);
 export type ChunkStatus = z.infer<typeof ChunkStatusSchema>;
 
@@ -10,6 +11,7 @@ export const AttemptSchema = z.strictObject({
   reason: z.string().optional(),
 });
 
+/** One entry of `plan.json` (PLAN.md section 3). */
 export const PlanChunkSchema = z.strictObject({
   id: ChunkIdSchema,
   title: z.string().min(1),
@@ -24,6 +26,7 @@ export const PlanChunkSchema = z.strictObject({
 });
 export type PlanChunk = z.infer<typeof PlanChunkSchema>;
 
+/** `.harness/plan.json`: ordered chunks with unique ids, each depending only on earlier chunks. */
 export const PlanSchema = z
   .strictObject({
     chunks: z.array(PlanChunkSchema),
@@ -48,6 +51,7 @@ export const PlanSchema = z
   });
 export type Plan = z.infer<typeof PlanSchema>;
 
+/** The plan `stepwise init` writes before the planner has run. */
 export function emptyPlan(): Plan {
   return { chunks: [] };
 }

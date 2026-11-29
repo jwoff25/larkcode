@@ -14,9 +14,10 @@ export const harnessFileSchemas = {
   "log.jsonl": LogEventSchema,
 } as const;
 
+/** A key of `harnessFileSchemas`. */
 export type HarnessFile = keyof typeof harnessFileSchemas;
 
 /** JSON Schema (draft 2020-12) for one `.harness/` file, for editors and non-TypeScript tools. */
-export function toJsonSchema(file: HarnessFile): Record<string, unknown> {
-  return z.toJSONSchema(harnessFileSchemas[file], { io: "input" }) as Record<string, unknown>;
+export function toJsonSchema(file: HarnessFile): z.core.JSONSchema.BaseSchema {
+  return z.toJSONSchema(harnessFileSchemas[file], { io: "input" });
 }

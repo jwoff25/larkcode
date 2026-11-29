@@ -9,7 +9,18 @@ export class HarnessValidationError extends StepwiseError {
   constructor(
     readonly file: string,
     readonly details: string,
+    options?: ErrorOptions,
   ) {
-    super(`${file} is invalid:\n${details}`);
+    super(`${file} is invalid:\n${details}`, options);
   }
+}
+
+/** The message of any thrown value, for wrapping errors whose type we don't control. */
+export function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** True when `err` is a Node system error with the given `code`, such as `ENOENT`. */
+export function hasErrorCode(err: unknown, code: string): boolean {
+  return err instanceof Error && "code" in err && err.code === code;
 }

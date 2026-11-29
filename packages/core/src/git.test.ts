@@ -1,0 +1,93 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { StepwiseError } from "./errors.js";
+import { GitHelper } from "./git.js";
+import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
+
+const tempDir = useTempDirs();
+
+describe("GitHelper", () => {
+  it("tells a repository from a plain folder", async () => {
+    const plain = await tempDir();
+    expect(await new GitHelper(plain).isRepo()).toBe(false);
+    const repo = await makeRepoWithCommit(await tempDir());
+    expect(await new GitHelper(repo).isRepo()).toBe(true);
+  });
+
+  it("reports no HEAD in a repository without commits, and undefined for missing refs", async () => {
+    const root = await tempDir();
+    const helper = new GitHelper(root);
+    await helper.init();
+    expect(await helper.headSha()).toBeUndefined();
+    expect(await helper.resolveRef("refs/stepwise/checkpoints/nope")).toBeUndefined();
+  });
+
+  it("resolves HEAD to the current commit", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    expect(await new GitHelper(root).headSha()).toBe(git(root, "rev-parse", "HEAD"));
+  });
+
+  it("includes untracked and modified files in a checkpoint without staging them", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    await writeFile(join(root, "README.md"), "# changed\n");
+    await writeFile(join(root, "new.ts"), "export {};\n");
+    const { sha } = await new GitHelper(root).checkpoint("c1", "snapshot");
+
+    expect(git(root, "show", `${sha}:README.md`)).toBe("# changed");
+    expect(git(root, "show", `${sha}:new.ts`)).toBe("export {};");
+    expect(git(root, "status", "--porcelain")).toBe(" M README.md\n?? new.ts");
+  });
+
+  it("commits as the user when they have an identity, and as LarkCode otherwise", async () => {
+    const withUser = await makeRepoWithCommit(await tempDir());
+    const userCheckpoint = await new GitHelper(withUser).checkpoint("c1", "snapshot");
+    expect(git(withUser, "log", "-1", "--format=%an <%ae>", userCheckpoint.sha)).toBe("Test User <test@example.com>");
+
+    const anonymous = await tempDir();
+    const helper = new GitHelper(anonymous);
+    await helper.init();
+    await writeFile(join(anonymous, "a.txt"), "a\n");
+    const fallback = await helper.checkpoint("c1", "snapshot");
+    expect(git(anonymous, "log", "-1", "--format=%an <%ae>", fallback.sha)).toBe("LarkCode <larkcode@localhost>");
+  });
+
+  it("does not try to sign checkpoints even when commit signing is on", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    git(root, "config", "commit.gpgSign", "true");
+    git(root, "config", "gpg.program", "false-gpg-that-does-not-exist");
+    const { sha, ref } = await new GitHelper(root).checkpoint("c1", "snapshot");
+    expect(git(root, "rev-parse", ref)).toBe(sha);
+  });
+
+  it("moves a checkpoint ref when the same label is reused", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const helper = new GitHelper(root);
+    const first = await helper.checkpoint("c1", "first");
+    await writeFile(join(root, "b.txt"), "b\n");
+    const second = await helper.checkpoint("c1", "second");
+    expect(second.sha).not.toBe(first.sha);
+    expect(await helper.resolveRef("refs/stepwise/checkpoints/c1")).toBe(second.sha);
+  });
+
+  it.each(["", "../escape", "a b", "-flag", "x/y", "a..b", "x.lock"])(
+    "rejects the checkpoint label %j",
+    async (label) => {
+      const root = await makeRepoWithCommit(await tempDir());
+      await expect(new GitHelper(root).checkpoint(label, "m")).rejects.toThrow(/Invalid checkpoint label/);
+    },
+  );
+
+  it("turns git failures into StepwiseError with git's message", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    git(root, "config", "core.bare", "maybe");
+    const err = await new GitHelper(root).headSha().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StepwiseError);
+    expect(String(err)).toMatch(/git rev-parse failed \(exit \d+\)/);
+  });
+
+  it("reports a missing folder as a StepwiseError", async () => {
+    const missing = join(await tempDir(), "missing");
+    await expect(new GitHelper(missing).isRepo()).rejects.toThrow(/Could not run git in/);
+  });
+});

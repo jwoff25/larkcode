@@ -1,12 +1,17 @@
 import { z } from "zod";
+import { assertNever } from "./assert.js";
 import { HARNESS_FORMAT_VERSION } from "./common.js";
 
+/** Starting preset: `learn` teaches and gates on quizzes, `pro` is terse, `custom` sets each option. */
 export const ModeSchema = z.enum(["learn", "pro", "custom"]);
 export type Mode = z.infer<typeof ModeSchema>;
 
+/** How much the explainer says per chunk. */
 export const DepthSchema = z.enum(["teach", "brief"]);
+/** Whether quizzes are skipped, offered, or must be passed before the next chunk. */
 export const QuizModeSchema = z.enum(["off", "optional", "gated"]);
 
+/** The model roles; each can run on a different model. */
 export const RoleSchema = z.enum(["planner", "chunker", "explainer", "reconciler", "quizmaster"]);
 export type Role = z.infer<typeof RoleSchema>;
 
@@ -16,6 +21,7 @@ export const ModelRefSchema = z.strictObject({
   model: z.string().min(1),
 });
 
+/** Changed-line budget per chunk; boilerplate chunks may go up to `boilerplateMax`. */
 export const BudgetSchema = z
   .strictObject({
     targetMin: z.int().positive(),
@@ -26,6 +32,7 @@ export const BudgetSchema = z
   .refine((b) => b.targetMax <= b.boilerplateMax, "targetMax must not exceed boilerplateMax");
 export type Budget = z.infer<typeof BudgetSchema>;
 
+/** `.harness/config.json`: mode, depth, quiz settings, budget and per-role models. */
 export const ConfigSchema = z.strictObject({
   version: z.literal(HARNESS_FORMAT_VERSION),
   mode: ModeSchema,
@@ -66,5 +73,7 @@ export function defaultConfig(mode: Mode = "learn"): Config {
       };
     case "custom":
       return base;
+    default:
+      return assertNever(mode);
   }
 }

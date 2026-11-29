@@ -1,12 +1,14 @@
 import { z } from "zod";
 import { ChunkIdSchema, ProjectPathSchema } from "./common.js";
 
+/** One file's change within a chunk. */
 export const FileChangeSchema = z.strictObject({
   file: ProjectPathSchema,
   /** A unified diff for this file. */
   patch: z.string(),
 });
 
+/** An inclusive, 1-based line range. */
 export const LineRangeSchema = z
   .strictObject({
     startLine: z.int().positive(),
@@ -14,8 +16,10 @@ export const LineRangeSchema = z
   })
   .refine((r) => r.startLine <= r.endLine, "startLine must not exceed endLine");
 
+/** How the UI renders an annotation. */
 export const AnnotationKindSchema = z.enum(["block", "line", "why", "warning"]);
 
+/** A hover note anchored to a line range in one file. */
 export const AnnotationSchema = z.strictObject({
   file: ProjectPathSchema,
   /** Post-apply line numbers. Core re-anchors them when the user edits. */
@@ -25,12 +29,14 @@ export const AnnotationSchema = z.strictObject({
 });
 export type Annotation = z.infer<typeof AnnotationSchema>;
 
+/** A design decision, the alternative that was considered, and why it lost. */
 export const WhyNoteSchema = z.strictObject({
   decision: z.string().min(1),
   alternative: z.string().min(1),
   reason: z.string().min(1),
 });
 
+/** A preview of the following chunk and how it connects to this one. */
 export const NextSchema = z.strictObject({
   title: z.string().min(1),
   summary: z.string().min(1),

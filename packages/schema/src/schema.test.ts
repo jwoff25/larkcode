@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  assertNever,
+  CHECKPOINT_REF_PREFIX,
   ChunkSchema,
   ConfigSchema,
   CursorSchema,
@@ -68,7 +70,7 @@ describe("plan", () => {
 });
 
 describe("project paths", () => {
-  it.each(["src/a.ts", "a.ts", "deep/nested/file.md"])("accepts %s", (p) => {
+  it.each(["src/a.ts", "a.ts", "deep/nested/file.md", "docs/日本語.md", "..hidden/x.ts"])("accepts %s", (p) => {
     expect(ProjectPathSchema.safeParse(p).success).toBe(true);
   });
   it.each(["/etc/passwd", "../outside.ts", "src/../../x", "C:/x.ts", "src\\a.ts", ""])("rejects %s", (p) => {
@@ -115,9 +117,41 @@ describe("log events", () => {
   });
 });
 
+describe("checkpoint log events", () => {
+  const event = {
+    ts: "2026-01-02T03:04:05.000Z",
+    type: "checkpoint",
+    sha: "a".repeat(40),
+    ref: `${CHECKPOINT_REF_PREFIX}init`,
+    chunkId: null,
+  };
+
+  it("accepts a checkpoint ref under the checkpoint prefix", () => {
+    expect(LogEventSchema.parse(event)).toEqual(event);
+  });
+
+  it("rejects a ref outside refs/stepwise/checkpoints/", () => {
+    expect(LogEventSchema.safeParse({ ...event, ref: "refs/heads/main" }).success).toBe(false);
+  });
+
+  it("rejects a timestamp that isn't ISO 8601", () => {
+    expect(LogEventSchema.safeParse({ ...event, ts: "yesterday" }).success).toBe(false);
+  });
+});
+
 describe("JSON Schema export", () => {
   it.each(Object.keys(harnessFileSchemas) as (keyof typeof harnessFileSchemas)[])("exports %s", (file) => {
     const schema = toJsonSchema(file);
-    expect(schema.$schema).toContain("json-schema.org");
+    expect(schema.$schema).toBe("https://json-schema.org/draft/2020-12/schema");
+  });
+
+  it("forbids unknown keys in config.json, so editors flag a stray apiKey", () => {
+    expect(toJsonSchema("config.json")).toMatchObject({ type: "object", additionalProperties: false });
+  });
+});
+
+describe("assertNever", () => {
+  it("throws, naming the unhandled value", () => {
+    expect(() => assertNever("surprise" as never)).toThrow('Unhandled variant: "surprise"');
   });
 });

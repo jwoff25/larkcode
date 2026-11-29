@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
@@ -14,4 +15,20 @@ export function useTempDirs(): () => Promise<string> {
     dirs.push(dir);
     return dir;
   };
+}
+
+/** Runs git synchronously in `cwd` and returns stdout without the trailing newline. Test-only. */
+export function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, { cwd, encoding: "utf8" }).trimEnd();
+}
+
+/** Turns `root` into a repository with a configured identity and one commit containing README.md. */
+export async function makeRepoWithCommit(root: string): Promise<string> {
+  git(root, "init", "--quiet");
+  git(root, "config", "user.name", "Test User");
+  git(root, "config", "user.email", "test@example.com");
+  await writeFile(join(root, "README.md"), "# demo\n");
+  git(root, "add", "README.md");
+  git(root, "commit", "--quiet", "-m", "first");
+  return root;
 }

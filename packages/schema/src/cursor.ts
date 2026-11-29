@@ -23,6 +23,7 @@ export const PhaseSchema = z.enum([
 ]);
 export type Phase = z.infer<typeof PhaseSchema>;
 
+/** `.harness/cursor.json`: where the session is right now. */
 export const CursorSchema = z.strictObject({
   /** The chunk being worked on, or null before the plan exists. */
   chunkId: ChunkIdSchema.nullable(),

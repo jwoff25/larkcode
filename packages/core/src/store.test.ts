@@ -1,57 +1,95 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { defaultConfig } from "@stepwise/schema";
+import { type Config, defaultConfig, type LogEvent } from "@stepwise/schema";
 import { describe, expect, it } from "vitest";
-import { HarnessValidationError } from "./errors.js";
+import { HarnessValidationError, StepwiseError } from "./errors.js";
 import { HarnessStore } from "./store.js";
 import { useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
 
+async function storeWithFile(file: string, contents: string): Promise<HarnessStore> {
+  const root = await tempDir();
+  await mkdir(join(root, ".harness"));
+  await writeFile(join(root, ".harness", file), contents);
+  return new HarnessStore(root);
+}
+
 describe("HarnessStore", () => {
-  it("round-trips config", async () => {
+  it("round-trips config, plan and cursor", async () => {
     const store = new HarnessStore(await tempDir());
     expect(await store.exists()).toBe(false);
-    await store.writeConfig(defaultConfig("pro"));
+    const plan = { chunks: [] };
+    const cursor = { chunkId: null, phase: "SPEC", approvedSha: null, attempt: 0 } as const;
+    await Promise.all([store.writeConfig(defaultConfig("pro")), store.writePlan(plan), store.writeCursor(cursor)]);
     expect(await store.exists()).toBe(true);
     expect(await store.readConfig()).toEqual(defaultConfig("pro"));
+    expect(await store.readPlan()).toEqual(plan);
+    expect(await store.readCursor()).toEqual(cursor);
+  });
+
+  it("writes pretty JSON with a trailing newline and leaves no temp files behind", async () => {
+    const store = new HarnessStore(await tempDir());
+    await store.writeConfig(defaultConfig());
+    await store.writeConfig(defaultConfig("pro"));
+    expect(await store.readText("config.json")).toBe(`${JSON.stringify(defaultConfig("pro"), null, 2)}\n`);
+    expect(await readdir(store.dir)).toEqual(["config.json"]);
   });
 
   it("refuses to write an invalid file", async () => {
     const store = new HarnessStore(await tempDir());
-    const bad = { ...defaultConfig(), mode: "yolo" } as unknown as ReturnType<typeof defaultConfig>;
-    await expect(store.writeConfig(bad)).rejects.toBeInstanceOf(HarnessValidationError);
+    const bad: unknown = { ...defaultConfig(), mode: "yolo" };
+    // Simulates a caller that bypassed the type system, e.g. with data from outside the process.
+    await expect(store.writeConfig(bad as Config)).rejects.toBeInstanceOf(HarnessValidationError);
     expect(await store.exists()).toBe(false);
   });
 
   it("reports which file and field is invalid on read", async () => {
-    const root = await tempDir();
-    await mkdir(join(root, ".harness"));
-    await writeFile(join(root, ".harness", "cursor.json"), JSON.stringify({ chunkId: null, phase: "NOPE" }));
-    const err = await new HarnessStore(root).readCursor().catch((e) => e);
+    const store = await storeWithFile("cursor.json", JSON.stringify({ chunkId: null, phase: "NOPE" }));
+    const err = await store.readCursor().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HarnessValidationError);
-    expect(err.message).toMatch(/cursor\.json/);
-    expect(err.message).toMatch(/phase/);
+    expect(String(err)).toMatch(/cursor\.json is invalid:\n.*phase/);
   });
 
-  it("reports a missing or unparseable file", async () => {
-    const root = await tempDir();
-    await expect(new HarnessStore(root).readPlan()).rejects.toThrow(/plan\.json.*\n.*missing/);
-    await mkdir(join(root, ".harness"));
-    await writeFile(join(root, ".harness", "plan.json"), "{not json");
-    await expect(new HarnessStore(root).readPlan()).rejects.toBeInstanceOf(HarnessValidationError);
+  it("reports a missing file", async () => {
+    const store = new HarnessStore(await tempDir());
+    await expect(store.readPlan()).rejects.toThrow(/plan\.json is invalid:\n.*file is missing/);
   });
 
-  it("appends and reads log events, pointing at the bad line", async () => {
+  it("reports unparseable JSON and keeps the parser error as the cause", async () => {
+    const store = await storeWithFile("plan.json", "{not json");
+    const err = await store.readPlan().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HarnessValidationError);
+    expect(err instanceof Error && err.cause).toBeInstanceOf(SyntaxError);
+  });
+
+  it("throws a StepwiseError when .harness is a file, not a folder", async () => {
     const root = await tempDir();
-    const store = new HarnessStore(root);
+    await writeFile(join(root, ".harness"), "");
+    await expect(new HarnessStore(root).exists()).rejects.toThrow(StepwiseError);
+  });
+
+  it("appends and reads log events", async () => {
+    const store = new HarnessStore(await tempDir());
     expect(await store.readLog()).toEqual([]);
-    const ts = new Date().toISOString();
+    const ts = "2026-01-02T03:04:05.000Z";
     await store.appendLog({ ts, type: "init", version: 1, mode: "learn" });
     await store.appendLog({ ts, type: "transition", from: "INIT", to: "SPEC", chunkId: null });
-    expect((await store.readLog()).map((e) => e.type)).toEqual(["init", "transition"]);
+    expect(await store.readLog()).toEqual([
+      { ts, type: "init", version: 1, mode: "learn" },
+      { ts, type: "transition", from: "INIT", to: "SPEC", chunkId: null },
+    ]);
+  });
 
-    await writeFile(store.path("log.jsonl"), `${await store.readText("log.jsonl")}{"type":"bogus"}\n`);
-    await expect(store.readLog()).rejects.toThrow(/line 3/);
+  it("refuses to append an invalid event", async () => {
+    const store = new HarnessStore(await tempDir());
+    const bad: unknown = { ts: "yesterday", type: "init", version: 1, mode: "learn" };
+    await expect(store.appendLog(bad as LogEvent)).rejects.toThrow(/log\.jsonl is invalid/);
+  });
+
+  it("points at the bad log line, counting blank lines and tolerating CRLF", async () => {
+    const good = JSON.stringify({ ts: "2026-01-02T03:04:05.000Z", type: "init", version: 1, mode: "learn" });
+    const store = await storeWithFile("log.jsonl", `${good}\r\n\r\n${good}\r\n{"type":"bogus"}\r\n`);
+    await expect(store.readLog()).rejects.toThrow(/log\.jsonl line 4 is invalid/);
   });
 });

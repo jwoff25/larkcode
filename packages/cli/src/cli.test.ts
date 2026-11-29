@@ -20,16 +20,25 @@ async function harness(): Promise<{ io: Io; out: string[]; err: string[] }> {
 
 describe("stepwise CLI", () => {
   it("init creates .harness/ in the current directory", async () => {
-    const { io, out } = await harness();
+    const { io, out, err } = await harness();
     expect(await run(["init", "--mode", "pro"], io)).toBe(0);
-    expect(out.join("\n")).toMatch(/Created \.harness\/ \(mode: pro\)/);
-    expect(out.join("\n")).toMatch(/Initial checkpoint [0-9a-f]{12} at refs\/stepwise\/checkpoints\/init/);
+    expect(out[0]).toBe(`Initialized a git repository in ${io.cwd}`);
+    expect(out[1]).toBe("Created .harness/ (mode: pro)");
+    expect(out[2]).toMatch(/^Initial checkpoint [0-9a-f]{12} at refs\/stepwise\/checkpoints\/init$/);
+    expect(err).toEqual([]);
     expect((await new HarnessStore(io.cwd).readConfig()).mode).toBe("pro");
   });
 
-  it("init accepts a target path", async () => {
+  it("defaults to learn mode", async () => {
     const { io } = await harness();
+    expect(await run(["init"], io)).toBe(0);
+    expect((await new HarnessStore(io.cwd).readConfig()).mode).toBe("learn");
+  });
+
+  it("init accepts a target path and shows it relative to the cwd", async () => {
+    const { io, out } = await harness();
     expect(await run(["init", "sub/project"], io)).toBe(0);
+    expect(out).toContain(`Created ${join("sub", "project", ".harness")}/ (mode: learn)`);
     expect(await new HarnessStore(join(io.cwd, "sub/project")).exists()).toBe(true);
   });
 
@@ -37,25 +46,37 @@ describe("stepwise CLI", () => {
     const { io, err } = await harness();
     await run(["init"], io);
     expect(await run(["init"], io)).toBe(1);
-    expect(err.join("\n")).toMatch(/already exists.*--force/);
+    expect(err).toHaveLength(1);
+    expect(err[0]).toMatch(/^stepwise: \.harness\/ already exists in .*\. Use --force to start over\.$/);
     expect(await run(["init", "--force"], io)).toBe(0);
   });
 
-  it("rejects a bad mode and unknown flags", async () => {
+  it.each([
+    [["init", "--mode", "yolo"], /--mode must be one of learn, pro, custom/],
+    [["init", "--nope"], /^stepwise: Unknown option '--nope'/],
+    [["init", "a", "b"], /init takes at most one path/],
+  ])("rejects %j without creating anything", async (argv, message) => {
     const { io, err } = await harness();
-    expect(await run(["init", "--mode", "yolo"], io)).toBe(1);
-    expect(await run(["init", "--nope"], io)).toBe(1);
-    expect(err).toHaveLength(2);
+    expect(await run(argv, io)).toBe(1);
+    expect(err).toHaveLength(1);
+    expect(err[0]).toMatch(message);
     expect(await new HarnessStore(io.cwd).exists()).toBe(false);
   });
 
-  it("handles help, version and unknown commands", async () => {
-    const { io, out, err } = await harness();
+  it("prints help with the product name, exiting 0 when asked and 1 with no command", async () => {
+    const { io, out } = await harness();
     expect(await run(["--help"], io)).toBe(0);
-    expect(out[0]).toMatch(/Usage: stepwise/);
+    expect(await run([], io)).toBe(1);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toMatch(/^LarkCode: .*\n\nUsage: stepwise <command>/);
+    expect(out[1]).toBe(out[0]);
+  });
+
+  it("prints the version and rejects unknown commands", async () => {
+    const { io, out, err } = await harness();
     expect(await run(["--version"], io, "1.2.3")).toBe(0);
-    expect(out[1]).toBe("1.2.3");
+    expect(out).toEqual(["1.2.3"]);
     expect(await run(["frobnicate"], io)).toBe(1);
-    expect(err[0]).toMatch(/Unknown command/);
+    expect(err[0]).toMatch(/^Unknown command: frobnicate/);
   });
 });

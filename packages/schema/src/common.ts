@@ -7,6 +7,9 @@ export const HARNESS_FORMAT_VERSION = 1;
 export const ChunkIdSchema = z.string().regex(/^\d{3}$/, "chunk id must be three digits, e.g. 003");
 export type ChunkId = z.infer<typeof ChunkIdSchema>;
 
+/** Checkpoint refs live under this prefix, outside `refs/heads/`, so they never appear as branches. */
+export const CHECKPOINT_REF_PREFIX = "refs/stepwise/checkpoints/";
+
 /** A full 40-character (SHA-1) or 64-character (SHA-256) git object id. */
 export const GitShaSchema = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/, "expected a full git object id");
 

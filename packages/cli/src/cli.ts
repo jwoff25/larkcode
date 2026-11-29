@@ -3,13 +3,16 @@ import { parseArgs } from "node:util";
 import { initHarness, StepwiseError } from "@stepwise/core";
 import { type Mode, ModeSchema } from "@stepwise/schema";
 
+/** Where a CLI run reads its working directory and writes its output. */
 export interface Io {
   out: (line: string) => void;
   err: (line: string) => void;
   cwd: string;
 }
 
-const HELP = `Usage: stepwise <command> [options]
+const HELP = `LarkCode: build software with an AI that teaches, about 50 lines at a time.
+
+Usage: stepwise <command> [options]
 
 Commands:
   init [path]    Create .harness/ in a project (default: the current directory)
@@ -42,8 +45,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return 1;
     }
   } catch (err) {
-    if (err instanceof StepwiseError || (err as { code?: string })?.code?.startsWith("ERR_PARSE_ARGS")) {
-      io.err(`stepwise: ${(err as Error).message}`);
+    if (err instanceof StepwiseError || isParseArgsError(err)) {
+      io.err(`stepwise: ${err.message}`);
       return 1;
     }
     throw err;
@@ -77,4 +80,9 @@ function parseMode(value: string | undefined): Mode | undefined {
   const parsed = ModeSchema.safeParse(value);
   if (!parsed.success) throw new StepwiseError(`--mode must be one of ${ModeSchema.options.join(", ")}`);
   return parsed.data;
+}
+
+/** `node:util` parseArgs throws plain errors tagged with ERR_PARSE_ARGS_* codes for bad flags. */
+function isParseArgsError(err: unknown): err is Error {
+  return err instanceof Error && "code" in err && typeof err.code === "string" && err.code.startsWith("ERR_PARSE_ARGS");
 }

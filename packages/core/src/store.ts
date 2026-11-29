@@ -1,4 +1,5 @@
-import { appendFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   type Config,
@@ -11,10 +12,12 @@ import {
   PlanSchema,
 } from "@stepwise/schema";
 import type { z } from "zod";
-import { HarnessValidationError } from "./errors.js";
+import { errorMessage, HarnessValidationError, hasErrorCode, StepwiseError } from "./errors.js";
 
+/** The folder, at the project root, that holds all session state. */
 export const HARNESS_DIR = ".harness";
 
+/** The fixed files inside `.harness/`, by role. */
 export const HARNESS_FILES = {
   config: "config.json",
   spec: "spec.md",
@@ -35,46 +38,67 @@ export class HarnessStore {
     this.dir = join(projectRoot, HARNESS_DIR);
   }
 
+  /** Absolute path of a file inside `.harness/`. */
   path(file: string): string {
     return join(this.dir, file);
   }
 
+  /** Whether `.harness/` exists. Throws if something that isn't a folder is in its place. */
   async exists(): Promise<boolean> {
+    let isDirectory: boolean;
     try {
-      return (await stat(this.dir)).isDirectory();
-    } catch {
-      return false;
+      isDirectory = (await stat(this.dir)).isDirectory();
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT")) return false;
+      throw err;
     }
+    if (!isDirectory) {
+      throw new StepwiseError(`${this.dir} exists but is not a folder. Move or rename it, then try again.`);
+    }
+    return true;
   }
 
+  /** Reads and validates `config.json`. */
   readConfig(): Promise<Config> {
     return this.readJson(HARNESS_FILES.config, ConfigSchema);
   }
+
+  /** Validates and atomically writes `config.json`. */
   writeConfig(config: Config): Promise<void> {
     return this.writeJson(HARNESS_FILES.config, ConfigSchema, config);
   }
 
+  /** Reads and validates `plan.json`. */
   readPlan(): Promise<Plan> {
     return this.readJson(HARNESS_FILES.plan, PlanSchema);
   }
+
+  /** Validates and atomically writes `plan.json`. */
   writePlan(plan: Plan): Promise<void> {
     return this.writeJson(HARNESS_FILES.plan, PlanSchema, plan);
   }
 
+  /** Reads and validates `cursor.json`. */
   readCursor(): Promise<Cursor> {
     return this.readJson(HARNESS_FILES.cursor, CursorSchema);
   }
+
+  /** Validates and atomically writes `cursor.json`. */
   writeCursor(cursor: Cursor): Promise<void> {
     return this.writeJson(HARNESS_FILES.cursor, CursorSchema, cursor);
   }
 
+  /** Reads a text file such as `spec.md`. */
   readText(file: string): Promise<string> {
     return readFile(this.path(file), "utf8");
   }
+
+  /** Atomically writes a text file such as `spec.md`. */
   writeText(file: string, text: string): Promise<void> {
     return atomicWrite(this.path(file), text);
   }
 
+  /** Validates one event and appends it to `log.jsonl`. */
   async appendLog(event: LogEvent): Promise<void> {
     const parsed = LogEventSchema.safeParse(event);
     if (!parsed.success) throw new HarnessValidationError(HARNESS_FILES.log, formatIssues(parsed.error));
@@ -82,29 +106,31 @@ export class HarnessStore {
     await appendFile(this.path(HARNESS_FILES.log), `${JSON.stringify(parsed.data)}\n`, "utf8");
   }
 
+  /** Reads every event in `log.jsonl`, or none if the file doesn't exist yet. Throws on the first bad line. */
   async readLog(): Promise<LogEvent[]> {
     let text: string;
     try {
       text = await this.readText(HARNESS_FILES.log);
     } catch (err) {
-      if (isNotFound(err)) return [];
+      if (hasErrorCode(err, "ENOENT")) return [];
       throw err;
     }
-    return text
-      .split("\n")
-      .filter((line) => line.trim() !== "")
-      .map((line, i) => {
-        const where = `${HARNESS_FILES.log} line ${i + 1}`;
-        let raw: unknown;
-        try {
-          raw = JSON.parse(line);
-        } catch (err) {
-          throw new HarnessValidationError(where, (err as Error).message);
-        }
-        const parsed = LogEventSchema.safeParse(raw);
-        if (!parsed.success) throw new HarnessValidationError(where, formatIssues(parsed.error));
-        return parsed.data;
-      });
+    const events: LogEvent[] = [];
+    // Number lines as an editor would, counting blank ones, so the error points at the right place.
+    for (const [i, line] of text.split("\n").entries()) {
+      if (line.trim() === "") continue;
+      const where = `${HARNESS_FILES.log} line ${i + 1}`;
+      let raw: unknown;
+      try {
+        raw = JSON.parse(line);
+      } catch (err) {
+        throw new HarnessValidationError(where, errorMessage(err), { cause: err });
+      }
+      const parsed = LogEventSchema.safeParse(raw);
+      if (!parsed.success) throw new HarnessValidationError(where, formatIssues(parsed.error));
+      events.push(parsed.data);
+    }
+    return events;
   }
 
   private async readJson<S extends z.ZodType>(file: string, schema: S): Promise<z.output<S>> {
@@ -112,8 +138,9 @@ export class HarnessStore {
     try {
       raw = JSON.parse(await this.readText(file));
     } catch (err) {
-      if (isNotFound(err)) throw new HarnessValidationError(file, "file is missing");
-      throw new HarnessValidationError(file, (err as Error).message);
+      if (hasErrorCode(err, "ENOENT")) throw new HarnessValidationError(file, "file is missing", { cause: err });
+      if (err instanceof SyntaxError) throw new HarnessValidationError(file, err.message, { cause: err });
+      throw err;
     }
     const parsed = schema.safeParse(raw);
     if (!parsed.success) throw new HarnessValidationError(file, formatIssues(parsed.error));
@@ -130,15 +157,16 @@ export class HarnessStore {
 /** Write to a sibling temp file, then rename, so a crash never leaves a half-written state file. */
 async function atomicWrite(path: string, contents: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
-  await writeFile(tmp, contents, "utf8");
-  await rename(tmp, path);
+  const tmp = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(tmp, contents, "utf8");
+    await rename(tmp, path);
+  } catch (err) {
+    await rm(tmp, { force: true });
+    throw err;
+  }
 }
 
 function formatIssues(error: z.ZodError): string {
   return error.issues.map((i) => `  - ${i.path.length ? i.path.join(".") : "(root)"}: ${i.message}`).join("\n");
-}
-
-function isNotFound(err: unknown): boolean {
-  return (err as NodeJS.ErrnoException)?.code === "ENOENT";
 }
