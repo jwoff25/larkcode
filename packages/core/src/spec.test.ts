@@ -74,7 +74,7 @@ describe("writeSpec", () => {
     );
     await store.writeText(HARNESS_FILES.spec, "# Word counter\n\nUSER EDIT: support stdin.\n");
     const config = await store.readConfig();
-    await store.writeConfig({ ...config, checks: { ...config.checks, timeoutMs: 5000 } });
+    await store.writeConfig({ ...config, checks: { build: ["node", "user-build.mjs"], timeoutMs: 5000 } });
     const revised = { ...draft, title: "Word counter v2", checks: { test: ["node", "--test"] } };
     const { provider, requests } = scriptedProvider([JSON.stringify(revised)]);
 
@@ -84,6 +84,9 @@ describe("writeSpec", () => {
     expect(prompt).toContain("Request: count words");
     expect(prompt).toContain("USER EDIT: support stdin.");
     expect(prompt).toContain("Revise it to address this feedback: also count lines");
+    expect(prompt).toContain(
+      'The current check commands (the user may have edited them too; keep them unless the feedback says otherwise): {"build":["node","user-build.mjs"]}',
+    );
     expect(await store.readText(HARNESS_FILES.spec)).toMatch(/^# Word counter v2\n/);
     expect((await store.readConfig()).checks).toEqual({ test: ["node", "--test"], timeoutMs: 5000 });
     expect((await store.readCursor()).phase).toBe("SPEC_REVIEW");

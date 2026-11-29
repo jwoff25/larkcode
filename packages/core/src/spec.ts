@@ -43,8 +43,11 @@ export interface SpecPromptInput {
   project: string;
   /** Empty when the planner had no questions or nobody was there to answer them. */
   answers: readonly QuestionAndAnswer[];
-  /** Set when revising: the current `spec.md` (possibly edited by the user) and what the user wants changed. */
-  revision?: { spec: string; feedback: string };
+  /**
+   * Set when revising: the current `spec.md` and check commands (either possibly edited by the user) and what the
+   * user wants changed.
+   */
+  revision?: { spec: string; checks: CheckCommands | undefined; feedback: string };
 }
 
 const PLANNER_INTRO =
@@ -88,7 +91,9 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     if (revision) {
       parts.push(
         `The current spec (the user may have edited it; keep their edits unless the feedback says otherwise):\n` +
-          `${revision.spec}\n\nRevise it to address this feedback: ${revision.feedback}`,
+          `${revision.spec}\n\nThe current check commands (the user may have edited them too; keep them unless the ` +
+          `feedback says otherwise): ${JSON.stringify(revision.checks ?? {})}\n\n` +
+          `Revise it to address this feedback: ${revision.feedback}`,
       );
     }
     return [{ role: "user", content: parts.join("\n\n") }];
@@ -155,7 +160,8 @@ export async function writeSpec(
       store.readText(HARNESS_FILES.spec),
     ]);
     request = savedRequest.trim();
-    revision = { spec, feedback: source.feedback };
+    const { timeoutMs: _timeoutMs, ...checks } = config.checks ?? {};
+    revision = { spec, checks, feedback: source.feedback };
   }
 
   const { value: draft } = await runRole(

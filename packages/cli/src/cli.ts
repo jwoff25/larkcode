@@ -77,6 +77,11 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return 1;
     }
   } catch (err) {
+    if (io.signal?.aborted) {
+      // Ctrl-C: whatever was interrupted threw on the way out (often an AbortError); that's not a bug.
+      io.err("stepwise: cancelled");
+      return 130;
+    }
     if (err instanceof StepwiseError || isParseArgsError(err)) {
       io.err(`stepwise: ${err.message}`);
       return 1;

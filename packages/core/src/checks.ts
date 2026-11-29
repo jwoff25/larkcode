@@ -1,8 +1,9 @@
-import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Checks, Command } from "@stepwise/schema";
+import crossSpawn from "cross-spawn";
 import { hasErrorCode, StepwiseError } from "./errors.js";
 import { GitHelper } from "./git.js";
 
@@ -13,7 +14,7 @@ export const DEFAULT_CHECK_TIMEOUT_MS = 10 * 60_000;
 export const MAX_CHECK_OUTPUT_CHARS = 8_000;
 
 /** Environment variables whose names look like credentials. Check commands run model-written code. */
-const SECRET_NAME_PATTERN = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH/i;
+const SECRET_NAME_PATTERN = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|PRIVATE|COOKIE/i;
 
 /** A check command, in the order they run. */
 export type CheckStep = "setup" | "build" | "test";
@@ -35,8 +36,9 @@ export interface RunCommandOptions {
 }
 
 /**
- * Runs a project command (no shell) and reports how it ended. A failing or timed-out command is a normal result,
- * since that is what checks are for.
+ * Runs a project command and reports how it ended. A failing or timed-out command is a normal result, since that is
+ * what checks are for. No shell is involved on macOS and Linux; on Windows, `cross-spawn` finds the program through
+ * PATHEXT and runs `.cmd` shims such as `npm` with each argument escaped, which plain `spawn` refuses to do.
  * @throws StepwiseError when the program can't be started at all, which is a config problem rather than a failure.
  */
 export function runCommand(command: Command, options: RunCommandOptions): Promise<CommandResult> {
@@ -47,31 +49,50 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
     const append = (data: Buffer) => {
       output = (output + data.toString("utf8")).slice(-MAX_CHECK_OUTPUT_CHARS);
     };
-    const child = spawn(program, args, {
-      cwd: options.cwd,
-      env: definedEntries(options.env),
-      signal: options.signal,
-      timeout: options.timeoutMs,
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    });
-    child.stdout.on("data", append);
-    child.stderr.on("data", append);
+    let child: ChildProcess;
+    try {
+      child = crossSpawn(program, args, {
+        cwd: options.cwd,
+        env: definedEntries(options.env),
+        signal: options.signal,
+        timeout: options.timeoutMs,
+        stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: true,
+      });
+    } catch (err) {
+      // spawn throws synchronously for some bad programs (EINVAL, for example).
+      reject(cannotStart(program, err));
+      return;
+    }
+    child.stdout?.on("data", append);
+    child.stderr?.on("data", append);
+    let hasFailedToStart = false;
     child.on("error", (err) => {
-      if (hasErrorCode(err, "ENOENT")) {
-        const message =
-          `Could not run "${program}". Check that it is installed and on PATH, or change ` +
-          `"checks" in .harness/config.json.`;
-        return reject(new StepwiseError(message, { cause: err }));
+      // Aborts are the caller's to handle; timeouts surface through "close" with a null code.
+      if (options.signal?.aborted) return reject(err);
+      if (child.pid === undefined) {
+        hasFailedToStart = true;
+        reject(cannotStart(program, err));
       }
-      // Timeouts surface through "close" with a signal; aborts are the caller's to handle.
-      if (options.signal?.aborted) reject(err);
     });
     child.on("close", (code) => {
-      if (options.signal?.aborted) return;
+      if (options.signal?.aborted || hasFailedToStart) return;
       resolve({ exitCode: code, timedOut: code === null, output });
     });
   });
+}
+
+function cannotStart(program: string, cause: unknown): StepwiseError {
+  const reason = hasErrorCode(cause, "ENOENT")
+    ? "it was not found"
+    : cause instanceof Error
+      ? cause.message
+      : String(cause);
+  return new StepwiseError(
+    `Could not run "${program}" (${reason}). Check that it is installed and on PATH, or change "checks" in ` +
+      ".harness/config.json.",
+    { cause },
+  );
 }
 
 /**

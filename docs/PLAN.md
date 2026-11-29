@@ -212,8 +212,11 @@ The CLI drives the first phases with `stepwise spec <request>`, `stepwise approv
   `stepwise approve` moves to GENERATE_CHUNK at chunk 001, where M3 takes over. The stage commits are the "matching
   part of the answer key" GENERATE_CHUNK uses.
 
-Known limits: setup runs once per worktree, on the answer key, so stages see its full dependencies; on Windows,
-commands must name a real executable (for example `npm.cmd`), since nothing runs through a shell.
+Check commands run without a shell. On Windows they go through `cross-spawn`, so bare names such as `npm` resolve
+through PATHEXT and `.cmd` shims work with each argument escaped. Known limits: setup runs once per worktree, on
+the answer key, so stages see its full dependencies; ignored files (installed dependencies, but also build output)
+are kept between checkouts, so a build tool that reads stale output from a later stage could pass a stage it
+shouldn't. Clean build commands (such as `tsc --noEmit`) avoid this.
 
 **Line budget:** the default target is 30–70 changed lines; boilerplate chunks may go up to about 150 and are flagged. Core counts the lines, and an oversized chunk goes back to the chunker to be split. User-authored lines don't count toward the budget.
 

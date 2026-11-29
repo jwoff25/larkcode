@@ -82,7 +82,7 @@ export async function planCommand(args: string[], io: Io): Promise<number> {
   const root = resolve(io.cwd, positionals[0] ?? ".");
   const store = await openStore(root);
   const cursor = await store.readCursor();
-  const isPlanned = !["SPEC", "SPEC_REVIEW", "ANSWER_KEY", "PLAN"].includes(cursor.phase);
+  const isPlanned = !["INIT", "SPEC", "SPEC_REVIEW", "ANSWER_KEY", "PLAN"].includes(cursor.phase);
   if (isPlanned && values.feedback === undefined) {
     const [plan, answerKey] = await Promise.all([store.readPlan(), store.readAnswerKey()]);
     printPlan(plan, answerKey.stages[0]?.build === "passed", io);

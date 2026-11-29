@@ -44,6 +44,22 @@ describe("runCommand", () => {
     );
   });
 
+  it("throws a StepwiseError when the program exists but can't be started", async () => {
+    const dir = await tempDir();
+    await expect(runCommand([dir], opts(dir))).rejects.toThrow(StepwiseError);
+  });
+
+  it.runIf(process.platform === "win32")("runs a .cmd shim by its bare name on Windows", async () => {
+    const dir = await tempDir();
+    await writeFile(join(dir, "shim.cmd"), "@echo off\r\necho shim %1\r\nexit /b 4\r\n");
+    const result = await runCommand(["shim", "a b"], {
+      ...opts(dir),
+      env: { ...process.env, PATH: `${dir};${process.env.PATH}` },
+    });
+    expect(result.exitCode).toBe(4);
+    expect(result.output).toContain("shim");
+  });
+
   it("passes only the given environment", async () => {
     const result = await runCommand([node, "-e", "process.stdout.write(String(process.env.ONLY))"], {
       ...opts(await tempDir()),
@@ -62,6 +78,8 @@ describe("scrubEnv", () => {
       OPENAI_API_KEY: "sk",
       GITHUB_TOKEN: "ghp",
       DB_PASSWORD: "pw",
+      GPG_PRIVATE_PATH: "/k",
+      SESSION_COOKIE: "c",
       MY_LLM: "named",
       EMPTY: undefined,
     };

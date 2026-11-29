@@ -11,23 +11,26 @@ function readVersion(): string {
   throw new Error("@stepwise/cli package.json has no version");
 }
 
+// The first Ctrl-C cancels cleanly (temporary worktrees are removed); a second one exits at once.
+const controller = new AbortController();
+function onInterrupt(): void {
+  if (controller.signal.aborted) process.exit(130);
+  console.error("\nstepwise: cancelling... (press Ctrl-C again to quit now)");
+  controller.abort();
+}
+process.on("SIGINT", onInterrupt);
+
 /** Asks on the terminal; only offered when stdin is one, so piped or CI runs never wait for input. */
 async function ask(question: string): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  // While readline owns the terminal, Ctrl-C reaches it rather than the process, so forward it.
+  rl.on("SIGINT", onInterrupt);
   try {
-    return await rl.question(`${question}\n> `);
+    return await rl.question(`${question}\n> `, { signal: controller.signal });
   } finally {
     rl.close();
   }
 }
-
-// The first Ctrl-C cancels cleanly (temporary worktrees are removed); a second one exits at once.
-const controller = new AbortController();
-process.once("SIGINT", () => {
-  console.error("\nstepwise: cancelling... (press Ctrl-C again to quit now)");
-  controller.abort();
-  process.once("SIGINT", () => process.exit(130));
-});
 
 try {
   process.exitCode = await run(

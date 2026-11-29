@@ -173,6 +173,27 @@ describe("spec, approve, plan and status", () => {
     expect(err[0]).toMatch(message);
   });
 
+  it("reports Ctrl-C as a cancellation with exit code 130, not as a crash", async () => {
+    const { io, err } = await project();
+    const controller = new AbortController();
+    const ask = async () => {
+      controller.abort();
+      throw new DOMException("The operation was aborted", "AbortError");
+    };
+
+    expect(await run(["spec", "sum numbers"], { ...io, ask, signal: controller.signal })).toBe(130);
+    expect(err).toEqual(["stepwise: cancelled"]);
+  });
+
+  it("explains the phase instead of crashing when plan runs before a session has started", async () => {
+    const { io, err } = await project();
+    const store = new HarnessStore(io.cwd);
+    await store.writeCursor({ ...(await store.readCursor()), phase: "INIT" });
+
+    expect(await run(["plan"], io)).toBe(1);
+    expect(err).toEqual([expect.stringMatching(/^stepwise: Can't write a plan now: the session is at INIT\./)]);
+  });
+
   it("explains a missing .harness/ and a missing model", async () => {
     const { io, err } = await project();
     const empty = await mkdtemp(join(tmpdir(), "stepwise-cli-"));

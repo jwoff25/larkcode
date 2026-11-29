@@ -326,18 +326,17 @@ plan, with no leftovers from the old one.
 2. Run `stepwise plan`.
 3. Restore the real test command and run `stepwise plan` again.
 
-**Expected:** step 2 shows three answer-key attempts, each followed by
-`The test command \`node -e process.exit(1)\` exited with code 1.`, then a `stepwise:`error saying the answer key
-still failed after 3 attempts and pointing at`checks`; exit 1; `stepwise status`still says`ANSWER_KEY`. Step 3
-succeeds.
+**Expected:** step 2 shows three answer-key attempts, each followed by a line saying the test command
+`node -e process.exit(1)` exited with code 1, then a `stepwise:` error saying the answer key still failed after 3
+attempts and pointing at `checks`; exit 1; `stepwise status` still says `ANSWER_KEY`. Step 3 succeeds.
 
 ### M2-8 Bad check commands
 
 1. At ANSWER_KEY, set `"build": ["no-such-tool"]` and run `stepwise plan`.
 2. Set `"build": "npm run build"` (a string) and run `stepwise plan` again.
 
-**Expected:** 1: `stepwise: Could not run "no-such-tool". Check that it is installed and on PATH, or change "checks"
-in .harness/config.json.` 2: `config.json is invalid:` naming `checks.build`.
+**Expected:** 1: `stepwise: Could not run "no-such-tool" (it was not found). Check that it is installed and on PATH,
+or change "checks" in .harness/config.json.` 2: `config.json is invalid:` naming `checks.build`.
 
 ### M2-9 Check commands can't see API keys
 
@@ -365,7 +364,22 @@ and the phase is unchanged. Running `stepwise plan` again works.
 
 ### M2-12 Cross-platform
 
-1. Repeat M2-2 on macOS, Linux and Windows. On Windows, use commands that name a real executable (for example
-   `["npm.cmd", "test"]`), and a project path containing a space.
+1. Repeat M2-2 on macOS, Linux and Windows. On Windows, use bare command names such as `["npm", "test"]` (they
+   run through the `npm.cmd` shim), an argument containing a space, and a project path containing a space.
 
 **Expected:** same results; paths in `plan.json` use forward slashes.
+
+### M2-13 Cancelling during a clarifying question
+
+1. Run `stepwise spec "a todo app"` in a terminal and press Ctrl-C at the first question.
+
+**Expected:** `stepwise: cancelling...` then `stepwise: cancelled`, exit code 130 (`echo $?`), no stack trace;
+the phase is still `SPEC`. A second Ctrl-C during any slow step quits at once.
+
+### M2-14 Spec feedback keeps edited check commands
+
+1. At SPEC_REVIEW, change `checks.build` in `.harness/config.json` to a different command.
+2. Run `stepwise spec --feedback "add a --verbose flag"`.
+
+**Expected:** the revised spec's Checks section and `config.json` still use your build command, unless the
+feedback asked to change it.
