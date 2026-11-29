@@ -1252,8 +1252,9 @@ Code the status shows the next chunk, which `/sw-next` presents.
 3. Reach DONE and ask Claude for any edit.
 
 **Expected:** step 1 is denied with `LarkCode couldn't check this write: .../cursor.json is invalid...`. Step 2:
-Claude Code reports a hook error and the edit goes through (documented in the plugin's README). Step 3 goes through:
-nothing is enforced once every chunk is approved.
+at startup Claude says LarkCode's `stepwise` CLI isn't on the PATH, and the edit is denied with "LarkCode's stepwise
+CLI isn't on the PATH... Writes are blocked until it works again"; in a folder without `.harness/` edits still work
+with no hook error. Step 3 goes through: nothing is enforced once every chunk is approved.
 
 ### M8-14 Installing from the marketplace, and Windows
 

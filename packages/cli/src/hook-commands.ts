@@ -62,11 +62,19 @@ export async function hookCommand(args: string[], io: Io): Promise<number> {
 
 /**
  * Denies a write the LarkCode session doesn't allow (see `checkWrite`) and stays silent otherwise, leaving the
- * decision to Claude Code's own permissions. If the check itself fails inside a LarkCode project, the write is
- * denied with the reason: a hook that errors would let it through.
+ * decision to Claude Code's own permissions. Claude Code lets a tool call through when its hook fails, so inside a
+ * LarkCode project any failure (a tool input LarkCode doesn't understand, state it can't read, a bug) denies the
+ * write with the reason instead. Outside a project, a tool input it doesn't understand is none of its business.
  */
 async function preToolUse(input: z.infer<typeof PreToolUseInputSchema>, io: Io): Promise<number> {
-  const write = await proposedWrite(input.tool_name, input.tool_input, input.cwd);
+  let write: ProposedWrite | undefined;
+  try {
+    write = await proposedWrite(input.tool_name, input.tool_input, input.cwd);
+  } catch (err) {
+    const root = await findHarnessRoot(input.cwd);
+    if (root) denyWrite(io, `LarkCode couldn't check this write: ${errorMessage(err)}`);
+    return 0;
+  }
   if (!write) return 0;
   const root = await findHarnessRoot(dirname(write.path));
   if (!root) return 0;
@@ -75,15 +83,17 @@ async function preToolUse(input: z.infer<typeof PreToolUseInputSchema>, io: Io):
     const decision = await checkWrite(root, write);
     if (!decision.allowed) reason = decision.reason;
   } catch (err) {
-    if (!(err instanceof StepwiseError)) throw err;
-    reason = `LarkCode couldn't check this write: ${err.message}`;
+    reason = `LarkCode couldn't check this write: ${errorMessage(err)}`;
   }
-  if (reason === undefined) return 0;
+  if (reason !== undefined) denyWrite(io, reason);
+  return 0;
+}
+
+function denyWrite(io: Io, reason: string): void {
   const output = {
     hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason },
   };
   io.out(JSON.stringify(output));
-  return 0;
 }
 
 /** Gives Claude LarkCode's protocol and where the session is, when the session starts in a LarkCode project. */

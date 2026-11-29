@@ -55,6 +55,9 @@ If another plugin has a command of the same name, use the full name, such as `/l
 
 ## Hooks
 
+Both hooks run `stepwise` through a small Node script in the plugin (`hooks/stepwise-hook.mjs`), so that a missing or
+broken `stepwise` blocks writes in a LarkCode project instead of silently letting them through.
+
 - **SessionStart** runs `stepwise hook session-start`: in a LarkCode project, Claude is told the protocol (the same
   text `stepwise init --agent-notes` writes into AGENTS.md) and where the session is.
 - **PreToolUse** on Edit, Write, MultiEdit and NotebookEdit runs `stepwise hook pre-tool-use`, which denies, with the
@@ -76,6 +79,7 @@ Enforcement is weaker than in the desktop app, because Claude Code, not LarkCode
   was made.
 - The budget counts lines changed in the chunk's files on top of the chunk as presented; it doesn't count edits to
   other files made outside Claude's tools.
-- If `stepwise` isn't on the `PATH` Claude Code runs hooks with, the hooks fail and Claude Code lets the write
-  through (it shows the hook's error).
+- If `stepwise` isn't on the `PATH` Claude Code runs hooks with, or fails, every Edit and Write in a LarkCode
+  project is denied with that reason until it works again (Claude is told at session start too). The hooks need
+  `node` on that `PATH`; without it Claude Code reports a hook error and lets the write through.
 - The planner's clarifying questions need a terminal, so `/sw-spec` asks Claude to ask a few itself instead.

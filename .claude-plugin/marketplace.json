@@ -1,6 +1,11 @@
 {
   "name": "larkcode",
-  "owner": { "name": "LarkCode contributors" },
+  "owner": {
+    "name": "LarkCode contributors"
+  },
+  "metadata": {
+    "description": "LarkCode's Claude Code plugin: run a LarkCode session from Claude Code."
+  },
   "plugins": [
     {
       "name": "larkcode",

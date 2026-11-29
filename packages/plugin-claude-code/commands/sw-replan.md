@@ -2,7 +2,7 @@
 
 description: Update the rest of the LarkCode plan after a change of direction, or show the proposed re-plan
 argument-hint: "[--feedback <changes>]"
-allowed-tools: Bash(stepwise:*)
+allowed-tools: Bash(stepwise *)
 ---
 
 Run `stepwise replan`, or `stepwise replan --feedback "<changes>"` if the user asked for changes: $ARGUMENTS

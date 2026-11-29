@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { devNull, tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -60,11 +60,65 @@ async function hookCommands(): Promise<Record<string, { matcher?: string; comman
   );
 }
 
-/** A hook command's arguments after the leading `stepwise`. */
-function stepwiseArgs(command: string): string[] {
-  const [program, ...args] = command.split(" ");
-  expect(program).toBe("stepwise");
-  return args;
+/**
+ * Runs a hooks.json command as Claude Code would: `${CLAUDE_PLUGIN_ROOT}` is the plugin folder, the hook's JSON input
+ * is on stdin, and `PATH` is `path` (the folders a `stepwise` is looked up in).
+ */
+function runHook(command: string, options: { cwd: string; input: string; path: string }) {
+  const match = /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/([^"]+)" ([a-z-]+)$/.exec(command);
+  if (!match) throw new Error(`unexpected hook command: ${command}`);
+  const [, script = "", event = ""] = match;
+  const result = spawnSync(process.execPath, [join(pluginRoot, script), event], {
+    cwd: options.cwd,
+    input: options.input,
+    encoding: "utf8",
+    env: { PATH: options.path, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1", CLAUDE_PLUGIN_ROOT: pluginRoot },
+  });
+  return { code: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+/** A folder holding a `stepwise` command that runs `script` (shell or batch lines), for the hook to find on PATH. */
+async function binWith(script: { sh: string; cmd: string }): Promise<string> {
+  const bin = await mkdtemp(join(tmpdir(), "stepwise-plugin-bin-"));
+  dirs.push(bin);
+  if (process.platform === "win32") {
+    await writeFile(join(bin, "stepwise.cmd"), `@echo off\r\n${script.cmd}\r\n`);
+  } else {
+    await writeFile(join(bin, "stepwise"), `#!/bin/sh\n${script.sh}\n`);
+    await chmod(join(bin, "stepwise"), 0o755);
+  }
+  return bin;
+}
+
+/** A `stepwise` on PATH that is the built CLI, followed by the test's own PATH (for git). */
+async function pathWithCli(): Promise<string> {
+  const bin = await binWith({
+    sh: `exec "${process.execPath}" "${cliEntry}" "$@"`,
+    cmd: `"${process.execPath}" "${cliEntry}" %*`,
+  });
+  return `${bin}${delimiter}${process.env.PATH ?? ""}`;
+}
+
+async function tempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "stepwise-plugin-"));
+  dirs.push(dir);
+  return dir;
+}
+
+/** A Claude Code hook input for `event`, writing `file` with Write. */
+function hookInput(event: string, cwd: string, file: string): string {
+  return JSON.stringify({
+    hook_event_name: event,
+    cwd,
+    tool_name: "Write",
+    tool_input: { file_path: file, content: "export {};\n" },
+  });
+}
+
+async function preToolUseCommand(): Promise<string> {
+  const [preToolUse] = (await hookCommands()).PreToolUse ?? [];
+  if (!preToolUse) throw new Error("no PreToolUse hook");
+  return preToolUse.command;
 }
 
 async function commandFiles(): Promise<{ name: string; frontmatter: Record<string, string>; body: string }[]> {
@@ -109,27 +163,25 @@ describe("the hooks", () => {
   it("run stepwise's hook commands on session start and before every file-writing tool", async () => {
     const hooks = await hookCommands();
 
-    expect(hooks.SessionStart).toEqual([{ matcher: undefined, command: "stepwise hook session-start" }]);
+    expect(hooks.SessionStart).toEqual([
+      { matcher: undefined, command: `node "\${CLAUDE_PLUGIN_ROOT}/hooks/stepwise-hook.mjs" session-start` },
+    ]);
     expect(hooks.PreToolUse).toEqual([
-      { matcher: "Edit|Write|MultiEdit|NotebookEdit", command: "stepwise hook pre-tool-use" },
+      {
+        matcher: "Edit|Write|MultiEdit|NotebookEdit",
+        command: `node "\${CLAUDE_PLUGIN_ROOT}/hooks/stepwise-hook.mjs" pre-tool-use`,
+      },
     ]);
   });
 
   it("deny Claude's writes to project code before a chunk is open, end to end through the CLI", async () => {
-    const project = await mkdtemp(join(tmpdir(), "stepwise-plugin-"));
-    dirs.push(project);
+    const project = await tempDir();
     expect(stepwise(["init"], { cwd: project }).code).toBe(0);
-    const [preToolUse] = (await hookCommands()).PreToolUse ?? [];
-    if (!preToolUse) throw new Error("no PreToolUse hook");
 
-    const result = stepwise(stepwiseArgs(preToolUse.command), {
+    const result = runHook(await preToolUseCommand(), {
       cwd: project,
-      input: JSON.stringify({
-        hook_event_name: "PreToolUse",
-        cwd: project,
-        tool_name: "Write",
-        tool_input: { file_path: join(project, "src", "app.ts"), content: "export {};\n" },
-      }),
+      input: hookInput("PreToolUse", project, join(project, "src", "app.ts")),
+      path: await pathWithCli(),
     });
 
     expect(result.code).toBe(0);
@@ -142,27 +194,78 @@ describe("the hooks", () => {
     });
   });
 
-  it("do nothing outside a LarkCode project", async () => {
-    const elsewhere = await mkdtemp(join(tmpdir(), "stepwise-plugin-"));
-    dirs.push(elsewhere);
+  it("do nothing outside a LarkCode project, whether or not stepwise is on PATH", async () => {
+    const elsewhere = await tempDir();
     const hooks = await hookCommands();
-    const input = (event: string) =>
-      JSON.stringify({
-        hook_event_name: event,
-        cwd: elsewhere,
-        tool_name: "Write",
-        tool_input: { file_path: join(elsewhere, "a.ts"), content: "x\n" },
-      });
+    const paths = [await pathWithCli(), await tempDir()];
 
     for (const [event, commands] of Object.entries(hooks)) {
       for (const { command } of commands) {
-        expect(stepwise(stepwiseArgs(command), { cwd: elsewhere, input: input(event) })).toEqual({
-          code: 0,
-          stdout: "",
-          stderr: "",
-        });
+        for (const path of paths) {
+          const input = hookInput(event, elsewhere, join(elsewhere, "a.ts"));
+          expect(runHook(command, { cwd: elsewhere, input, path })).toEqual({ code: 0, stdout: "", stderr: "" });
+        }
       }
     }
+  });
+
+  it("deny writes in a LarkCode project when stepwise isn't on PATH, and say so at session start", async () => {
+    const project = await tempDir();
+    expect(stepwise(["init"], { cwd: project }).code).toBe(0);
+    const emptyPath = await tempDir();
+    const hooks = await hookCommands();
+
+    const write = runHook(await preToolUseCommand(), {
+      cwd: project,
+      input: hookInput("PreToolUse", project, join(project, "src", "app.ts")),
+      path: emptyPath,
+    });
+    const [sessionStart] = hooks.SessionStart ?? [];
+    if (!sessionStart) throw new Error("no SessionStart hook");
+    const start = runHook(sessionStart.command, {
+      cwd: project,
+      input: JSON.stringify({ hook_event_name: "SessionStart", cwd: project }),
+      path: emptyPath,
+    });
+
+    expect(write.code).toBe(0);
+    expect(JSON.parse(write.stdout)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: expect.stringContaining("stepwise CLI isn't on the PATH"),
+      },
+    });
+    expect(start.code).toBe(0);
+    expect(JSON.parse(start.stdout)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "SessionStart",
+        additionalContext: expect.stringContaining("stepwise CLI isn't on the PATH"),
+      },
+    });
+  });
+
+  it("deny writes in a LarkCode project when stepwise fails, with its first error line", async () => {
+    const project = await tempDir();
+    expect(stepwise(["init"], { cwd: project }).code).toBe(0);
+    const path = await binWith({
+      sh: "echo 'stepwise: broken' >&2; exit 1",
+      cmd: "echo stepwise: broken 1>&2\r\nexit /b 1",
+    });
+
+    const result = runHook(await preToolUseCommand(), {
+      cwd: project,
+      input: hookInput("PreToolUse", project, join(project, "src", "app.ts")),
+      path,
+    });
+
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      hookSpecificOutput: {
+        permissionDecision: "deny",
+        permissionDecisionReason: expect.stringContaining("stepwise CLI failed (stepwise: broken)"),
+      },
+    });
   });
 });
 
@@ -185,7 +288,7 @@ describe("the slash commands", () => {
     ]);
     for (const { frontmatter } of files) {
       expect(frontmatter.description).toMatch(/\S/);
-      expect(frontmatter["allowed-tools"]).toBe("Bash(stepwise:*)");
+      expect(frontmatter["allowed-tools"]).toBe("Bash(stepwise *)");
     }
   });
 

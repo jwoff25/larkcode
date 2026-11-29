@@ -2,7 +2,7 @@
 
 description: Show LarkCode's review of the user's edits, and answer it
 argument-hint: "[accept <n> | reject <n> | answer <n> <partial|bug|style|early-work|direction-change>]"
-allowed-tools: Bash(stepwise:*)
+allowed-tools: Bash(stepwise *)
 ---
 
 Run `stepwise review` with the user's arguments, if any: $ARGUMENTS

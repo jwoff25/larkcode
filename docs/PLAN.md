@@ -534,10 +534,14 @@ models still plan and write every chunk; Claude drives the CLI, presents chunks 
 
 - **Commands.** `/sw-status`, `/sw-spec` (runs `stepwise init` first when needed), `/sw-plan`, `/sw-approve`,
   `/sw-next`, `/sw-reject`, `/sw-back`, `/sw-review`, `/sw-replan`, `/sw-quiz` and `/sw-reexplain`, each a prompt
-  that may run only `stepwise` (`allowed-tools: Bash(stepwise:*)`). They tell Claude to pass the user's words as one
+  that may run only `stepwise` (`allowed-tools: Bash(stepwise *)`). They tell Claude to pass the user's words as one
   quoted argument, to allow the model-calling commands a long timeout, and never to answer quiz questions for the
   user. The planner's clarifying questions need a terminal, so `/sw-spec` has Claude ask up to three itself.
-- **Hooks**, both `stepwise` subcommands reading Claude Code's hook JSON on stdin, so the logic is in core and the CLI:
+- **Hooks**, both `stepwise` subcommands reading Claude Code's hook JSON on stdin, so the logic is in core and the CLI.
+  hooks.json runs them through `hooks/stepwise-hook.mjs` (`node "${CLAUDE_PLUGIN_ROOT}/hooks/stepwise-hook.mjs" <event>`,
+  no dependencies), because Claude Code lets a tool call through when its hook fails: when `stepwise` isn't on the
+  PATH or exits non-zero, the wrapper denies the write (PreToolUse) or tells Claude (SessionStart) inside a LarkCode
+  project, and stays silent elsewhere.
   - `stepwise hook session-start` (SessionStart): in a LarkCode project, adds the protocol (`AGENT_NOTES`, the text
     `--agent-notes` writes) and `stepwise status`'s lines to Claude's context.
   - `stepwise hook pre-tool-use` (PreToolUse on Edit, Write, MultiEdit and NotebookEdit): works out the file's
@@ -548,8 +552,8 @@ models still plan and write every chunk; Claude drives the CLI, presents chunks 
     (`chunkLineLimit`: `boilerplateMax` for boilerplate, `targetMax` otherwise) unless it shrinks the count; and
     `.harness/` files other than `conventions.md` (and `spec.md` at SPEC_REVIEW). A denial is Claude Code's
     `permissionDecision: "deny"` with the reason; an allowed write prints nothing, leaving Claude Code's own
-    permissions in charge. If the check fails inside a LarkCode project (unreadable state), the write is denied with
-    the error. The project is found by walking up from the file's folder to a `.harness/`; files outside any LarkCode
+    permissions in charge. If anything fails inside a LarkCode project (unreadable state, a tool input LarkCode doesn't
+    know, a bug), the write is denied with the error; outside one, an unknown tool input is ignored. The project is found by walking up from the file's folder to a `.harness/`; files outside any LarkCode
     project are left alone. Paths are compared after resolving symbolic links.
 - **`stepwise status --json`** prints `{ phase, plan: { total, approved, skipped }, chunk: { id, title, status, files,
   lineBudget } | null, next }` for scripts and agent tools; the text status also names the chunk's files and budget
@@ -557,8 +561,8 @@ models still plan and write every chunk; Claude drives the CLI, presents chunks 
 - **Resuming in the app.** Nothing in `.harness/` is plugin-specific, so a session started in Claude Code opens in the
   desktop app where it left off, and Claude's edits are reviewed like any other at approval.
 - **Limits** (said plainly in the plugin's README): the hook sees only Claude's file tools, not Bash or the user's
-  editor; the budget counts only the chunk's files; if `stepwise` isn't on the PATH Claude Code runs hooks with, the
-  hook errors and Claude Code lets the write through. `stepwise check` and `stepwise reconcile --json` from the
+  editor; the budget counts only the chunk's files; if `stepwise` (or `node`) isn't on the PATH Claude Code runs hooks
+  with, every write in a LarkCode project is denied until it is. `stepwise check` and `stepwise reconcile --json` from the
   sketch above became `stepwise hook pre-tool-use` and the existing `stepwise review`.
 
 ## 9. Bring your own model

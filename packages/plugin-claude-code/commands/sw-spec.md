@@ -2,7 +2,7 @@
 
 description: Start a LarkCode session, or revise its spec
 argument-hint: <what to build> | --feedback <changes>
-allowed-tools: Bash(stepwise:*)
+allowed-tools: Bash(stepwise *)
 ---
 
 The user wants LarkCode to write a spec. Their words: $ARGUMENTS

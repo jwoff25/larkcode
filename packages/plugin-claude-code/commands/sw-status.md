@@ -1,7 +1,7 @@
 ---
 
 description: Show where the LarkCode session is and what to do next
-allowed-tools: Bash(stepwise:*)
+allowed-tools: Bash(stepwise *)
 ---
 
 Run `stepwise status` and tell the user, in a sentence or two, where the LarkCode session is and what the next step

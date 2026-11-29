@@ -2,7 +2,7 @@
 
 description: Reject the current LarkCode chunk and get a different approach, or decline a re-plan
 argument-hint: <why>
-allowed-tools: Bash(stepwise:*)
+allowed-tools: Bash(stepwise *)
 ---
 
 Run `stepwise reject --reason "<why>"` with the user's reason as one quoted argument: $ARGUMENTS

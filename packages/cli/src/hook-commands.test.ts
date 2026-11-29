@@ -213,10 +213,19 @@ describe("stepwise hook pre-tool-use", () => {
 
     expect(await run(["hook", "pre-tool-use"], io)).toBe(1);
     expect(io.errors[0]).toMatch(/^stepwise: hook input isn't JSON/);
+  });
 
-    io.stdin.text = JSON.stringify({ hook_event_name: "PreToolUse", cwd: io.cwd, tool_name: "Write", tool_input: {} });
-    expect(await run(["hook", "pre-tool-use"], io)).toBe(1);
-    expect(io.errors[1]).toMatch(/^stepwise: Unexpected Write tool input:/);
+  it("denies a tool call it doesn't understand inside a project, and ignores it elsewhere", async () => {
+    const io = makeIo(await tempDir());
+
+    expect(await preToolUse(io, "Write", { path: "a.mjs" })).toEqual({ code: 0, output: undefined });
+
+    expect(await run(["init"], io)).toBe(0);
+    expect(await preToolUse(io, "Write", { path: "a.mjs" })).toEqual({
+      code: 0,
+      output: denial(expect.stringMatching(/^LarkCode couldn't check this write: Unexpected Write tool input:/)),
+    });
+    expect(io.errors).toEqual([]);
   });
 
   it("refuses an unknown event", async () => {

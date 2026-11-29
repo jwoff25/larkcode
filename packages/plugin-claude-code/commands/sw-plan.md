@@ -2,7 +2,7 @@
 
 description: Write LarkCode's hidden answer key and chunk plan, or show the plan
 argument-hint: "[--feedback <changes>]"
-allowed-tools: Bash(stepwise:*)
+allowed-tools: Bash(stepwise *)
 ---
 
 Run `stepwise plan`, or `stepwise plan --feedback "<changes>"` if the user asked for changes: $ARGUMENTS

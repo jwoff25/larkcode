@@ -1,7 +1,7 @@
 ---
 
 description: Show the current LarkCode chunk with its explanation
-allowed-tools: Bash(stepwise:*)
+allowed-tools: Bash(stepwise *)
 ---
 
 Run `stepwise next` (long timeout: preparing a chunk calls LarkCode's models). It writes the current chunk into the

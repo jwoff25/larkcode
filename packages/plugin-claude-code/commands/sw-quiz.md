@@ -2,7 +2,7 @@
 
 description: Take the quiz on the current LarkCode chunk
 argument-hint: "[skip]"
-allowed-tools: Bash(stepwise:*)
+allowed-tools: Bash(stepwise *)
 ---
 
 The user's arguments: $ARGUMENTS

@@ -1,7 +1,7 @@
 ---
 
 description: Approve whatever LarkCode is waiting on (spec, plan, chunk or re-plan)
-allowed-tools: Bash(stepwise:*)
+allowed-tools: Bash(stepwise *)
 ---
 
 Run `stepwise approve` with a long timeout (10 minutes): approving a chunk reviews the user's edits and prepares the
