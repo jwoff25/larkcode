@@ -1,6 +1,7 @@
 import { fakeModelServer } from "@stepwise/providers/testing";
 import { type Config, defaultConfig, type ModelRef } from "@stepwise/schema";
 import { describe, expect, it } from "vitest";
+import { TRUST_ALL_ENDPOINTS } from "./endpoint-trust.js";
 import { checkModels, MODEL_CHECK_REQUEST, modelCheckPrompt, modelCheckTargets } from "./model-check.js";
 import { createProviderOrExplain, runRole } from "./roles.js";
 
@@ -24,7 +25,7 @@ describe("one role prompt on two providers", () => {
     const server = fakeModelServer((request) =>
       request.url.endsWith("/messages") ? validPlan : `Here is the plan:\n\`\`\`json\n${validPlan}\n\`\`\``,
     );
-    const options = { env, fetch: server.fetch };
+    const options = { env, fetch: server.fetch, trust: TRUST_ALL_ENDPOINTS };
 
     const values = [];
     for (const ref of [anthropic, compatible]) {
@@ -63,7 +64,11 @@ describe("checkModels", () => {
   it("reports success with attempts, step count and usage", async () => {
     const { fetch } = fakeModelServer(() => validPlan);
 
-    const [result] = await checkModels([{ ref: anthropic, roles: ["planner"] }], { env, fetch });
+    const [result] = await checkModels([{ ref: anthropic, roles: ["planner"] }], {
+      env,
+      fetch,
+      trust: TRUST_ALL_ENDPOINTS,
+    });
 
     expect(result).toEqual({
       ref: anthropic,
@@ -84,7 +89,7 @@ describe("checkModels", () => {
       { ref: { provider: "openai" as const, model: "gpt-x" }, roles: ["explainer" as const] },
     ];
 
-    const results = await checkModels(targets, { env, fetch });
+    const results = await checkModels(targets, { env, fetch, trust: TRUST_ALL_ENDPOINTS });
 
     expect(results.map((r) => r.ok)).toEqual([true, false, false]);
     expect(results[1]).toMatchObject({ error: expect.stringContaining("gave no valid output after 3 attempt(s)") });

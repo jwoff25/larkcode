@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { StepwiseError } from "@stepwise/core";
+import { defaultTrustFile, StepwiseError, trustQuestion } from "@stepwise/core";
 import { type MenuCommand, type RpcServer, type RpcTransport, serveRpc } from "@stepwise/rpc";
 import {
   app,
@@ -110,6 +110,19 @@ function createWindow(): BrowserWindow {
       },
     },
     setTitle: (title) => window.setTitle(title),
+    trustFile: defaultTrustFile(process.env),
+    confirmEndpoint: async (endpoint) => {
+      const { response } = await dialog.showMessageBox(window, {
+        type: "warning",
+        title: "Allow this endpoint?",
+        message: `Send your ${endpoint.apiKeyEnv} API key to ${endpoint.baseUrl}?`,
+        detail: `${trustQuestion(endpoint)}\n\nLarkCode remembers your answer for this endpoint.`,
+        buttons: ["Don't allow", "Allow"],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      return response === 1;
+    },
   });
   const server = serveRpc({
     transport,

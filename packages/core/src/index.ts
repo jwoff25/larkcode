@@ -9,6 +9,7 @@ export * from "./chunk-plan.js";
 export * from "./chunk-state.js";
 export * from "./chunk-writer.js";
 export * from "./delivery.js";
+export * from "./endpoint-trust.js";
 export * from "./errors.js";
 export * from "./explain.js";
 export * from "./git.js";

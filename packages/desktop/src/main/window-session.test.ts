@@ -43,6 +43,7 @@ async function windowSession(
     layoutDialogs: { chooseSavePath: async () => undefined, chooseOpenPath: async () => undefined },
     setTitle,
     now: () => new Date("2026-11-29T10:00:00.000Z"),
+    trustFile: join(await tempDir(), "trusted-endpoints.json"),
   });
   sessions.push(session);
   return { handlers: session.handlers, setTitle, recents, dispose: () => session.dispose() };

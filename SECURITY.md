@@ -22,7 +22,9 @@ version.
 - Updates: downloaded from GitHub Releases over HTTPS and checked against the release's SHA-512 checksums and, in
   signed macOS and Windows builds, against the code signature of the installed app's publisher. The release workflow
   hands signing secrets only to the step that signs.
-- Opening a project: a project's `.harness/config.json` chooses which server each model's requests (and its API key)
-  go to. Only open projects you trust, and check `baseUrl` in a project you didn't set up yourself.
+- Opening a project: a project's `.harness/config.json` can point a model at another server with `baseUrl`. Before an
+  API key goes to a server that isn't the provider's own, LarkCode asks you (in the CLI, or with a dialog in the app)
+  and remembers a yes in `trusted-endpoints.json` in your own config folder, outside every project. Without a terminal
+  to ask on, it refuses. `stepwise trust` allows a project's endpoints ahead of time.
 
 Code that LarkCode writes into your project is code a model wrote: read it before you run it, as you would any code.

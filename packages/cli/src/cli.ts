@@ -8,17 +8,20 @@ import {
   type ModelCheckTarget,
   modelCheckTargets,
   StepwiseError,
+  TRUST_ALL_ENDPOINTS,
 } from "@stepwise/core";
 import type { TokenUsage } from "@stepwise/providers";
 import { type Mode, type ModelRef, ModelRefSchema, ModeSchema, ProviderKindSchema } from "@stepwise/schema";
 import { z } from "zod";
 import { backCommand, nextCommand } from "./chunk-commands.js";
+import { cliEndpointTrust } from "./command-utils.js";
 import { hookCommand } from "./hook-commands.js";
 import type { Io } from "./io.js";
 import { quizCommand, reexplainCommand } from "./quiz-commands.js";
 import { rejectCommand, replanCommand } from "./replan-commands.js";
 import { reviewCommand } from "./review-commands.js";
 import { approveCommand, planCommand, specCommand, statusCommand } from "./session-commands.js";
+import { trustCommand } from "./trust-commands.js";
 
 export type { Io } from "./io.js";
 
@@ -81,6 +84,8 @@ Commands:
                    --model <id>                Check this model instead of the configured ones
                    --base-url <url>            API endpoint (required for openai-compatible; ollama defaults to localhost)
                    --api-key-env <VAR>         Read the API key from this variable
+  trust [path]   Allow the custom endpoints (baseUrl) in .harness/config.json to
+                 receive your API keys; LarkCode asks before using a new one
 
 Options:
   -h, --help     Show this help
@@ -129,6 +134,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await checkModelsCommand(rest, io);
       case "hook":
         return await hookCommand(rest, io);
+      case "trust":
+        return await trustCommand(rest, io);
       default:
         io.err(`Unknown command: ${command}\n\n${HELP}`);
         return 1;
@@ -200,7 +207,9 @@ async function checkModelsCommand(args: string[], io: Io): Promise<number> {
     : await configuredTargets(resolve(io.cwd, positionals[0] ?? "."));
 
   io.out(`Checking ${targets.length} model${targets.length === 1 ? "" : "s"} with a sample planner prompt...`);
-  const results = await checkModels(targets, { env: io.env, fetch: io.fetch, signal: io.signal });
+  // A --base-url the user typed is theirs to trust; one from a project's config.json is checked first.
+  const trust = hasModelFlags ? TRUST_ALL_ENDPOINTS : cliEndpointTrust(io);
+  const results = await checkModels(targets, { env: io.env, fetch: io.fetch, signal: io.signal, trust });
   for (const result of results) printCheckResult(result, io);
   const failed = results.filter((r) => !r.ok).length;
   if (failed === 0) return 0;

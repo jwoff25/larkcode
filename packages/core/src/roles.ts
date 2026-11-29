@@ -11,6 +11,7 @@ import {
 } from "@stepwise/providers";
 import type { Config, ModelRef, Role } from "@stepwise/schema";
 import type { z } from "zod";
+import { type EndpointTrust, gateProvider, keyedEndpoint } from "./endpoint-trust.js";
 import { StepwiseError } from "./errors.js";
 
 /** One model role's prompt: its instructions, how its input becomes messages, and the schema its output must match. */
@@ -58,11 +59,17 @@ export async function runRole<TInput, TOutput>(
   }
 }
 
+/** How providers are built from the config: where keys come from, and who allows custom endpoints. */
+export interface RoleProviderOptions extends CreateProviderOptions {
+  /** Consulted before a key is sent to a `baseUrl` other than the provider's own (see `endpointTrust`). */
+  trust: EndpointTrust;
+}
+
 /**
  * The provider `.harness/config.json` assigns to `role`.
  * @throws StepwiseError when no model is set for the role or its API key is missing.
  */
-export function providerForRole(config: Config, role: Role, options: CreateProviderOptions): ModelProvider {
+export function providerForRole(config: Config, role: Role, options: RoleProviderOptions): ModelProvider {
   const ref = config.models[role];
   if (!ref) {
     throw new StepwiseError(
@@ -73,10 +80,15 @@ export function providerForRole(config: Config, role: Role, options: CreateProvi
   return createProviderOrExplain(ref, options);
 }
 
-/** `createProvider`, with configuration problems turned into user-facing `StepwiseError`s. */
-export function createProviderOrExplain(ref: ModelRef, options: CreateProviderOptions): ModelProvider {
+/**
+ * `createProvider`, with configuration problems turned into user-facing `StepwiseError`s. A provider that would send
+ * a key to a custom endpoint first checks `options.trust`, on its first request.
+ */
+export function createProviderOrExplain(ref: ModelRef, options: RoleProviderOptions): ModelProvider {
   try {
-    return createProvider(ref, options);
+    const provider = createProvider(ref, options);
+    const endpoint = keyedEndpoint(ref, options.env);
+    return endpoint ? gateProvider(provider, endpoint, options.trust) : provider;
   } catch (err) {
     if (err instanceof ProviderConfigError) throw new StepwiseError(err.message, { cause: err });
     throw err;

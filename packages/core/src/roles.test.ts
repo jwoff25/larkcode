@@ -3,6 +3,7 @@ import { scriptedProvider } from "@stepwise/providers/testing";
 import { defaultConfig } from "@stepwise/schema";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { TRUST_ALL_ENDPOINTS } from "./endpoint-trust.js";
 import { StepwiseError } from "./errors.js";
 import { providerForRole, type RolePrompt, runRole } from "./roles.js";
 
@@ -59,18 +60,22 @@ describe("runRole", () => {
 describe("providerForRole", () => {
   it("builds the provider the config assigns to the role", () => {
     const config = { ...defaultConfig(), models: { planner: { provider: "anthropic" as const, model: "claude-x" } } };
-    expect(providerForRole(config, "planner", { env: { ANTHROPIC_API_KEY: "k" } }).id).toBe("anthropic:claude-x");
+    expect(providerForRole(config, "planner", { env: { ANTHROPIC_API_KEY: "k" }, trust: TRUST_ALL_ENDPOINTS }).id).toBe(
+      "anthropic:claude-x",
+    );
   });
 
   it("explains how to configure a role that has no model", () => {
-    expect(() => providerForRole(defaultConfig(), "planner", { env: {} })).toThrow(
+    expect(() => providerForRole(defaultConfig(), "planner", { env: {}, trust: TRUST_ALL_ENDPOINTS })).toThrow(
       /No model is set for the planner role\. Add one under "models" in \.harness\/config\.json/,
     );
   });
 
   it("reports a missing API key as a StepwiseError", () => {
     const config = { ...defaultConfig(), models: { planner: { provider: "openai" as const, model: "gpt-x" } } };
-    expect(() => providerForRole(config, "planner", { env: {} })).toThrow(StepwiseError);
-    expect(() => providerForRole(config, "planner", { env: {} })).toThrow("OPENAI_API_KEY is not set");
+    expect(() => providerForRole(config, "planner", { env: {}, trust: TRUST_ALL_ENDPOINTS })).toThrow(StepwiseError);
+    expect(() => providerForRole(config, "planner", { env: {}, trust: TRUST_ALL_ENDPOINTS })).toThrow(
+      "OPENAI_API_KEY is not set",
+    );
   });
 });

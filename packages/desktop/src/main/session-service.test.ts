@@ -88,6 +88,7 @@ function start(root: string, replies: Partial<Record<Role, unknown[]>>, onSent: 
     projectRoot: root,
     env: async () => process.env,
     providerFor: models(replies),
+    trustFile: join(root, "..", "trusted-endpoints.json"),
     notify: (name, params) => {
       // The service only ever sends a name together with that name's params.
       const notification = { name, params } as Sent;
@@ -138,10 +139,38 @@ describe("the desktop session service", () => {
     expect(config.layout).toEqual({ preset: "custom", dock: { grid: {} } });
   });
 
+  it("asks before a project's custom endpoint gets an API key, and stops when the user says no", async () => {
+    const root = await repo();
+    const confirmEndpoint = vi.fn(async () => false);
+    const service = createSessionService({
+      projectRoot: root,
+      env: async () => ({ ...process.env, MY_KEY: "sk-secret" }),
+      notify: () => {},
+      trustFile: join(root, "..", `${Date.now()}-trusted.json`),
+      confirmEndpoint,
+    });
+    services.push(service);
+    await service.handlers["session.init"]({ mode: "pro" });
+    const configPath = join(root, ".harness", "config.json");
+    const config = JSON.parse(await readFile(configPath, "utf8"));
+    const model = { provider: "openai-compatible", model: "m", baseUrl: "http://127.0.0.1:9/v1", apiKeyEnv: "MY_KEY" };
+    await writeFile(configPath, JSON.stringify({ ...config, models: { planner: model } }));
+
+    await expect(service.handlers["session.writeSpec"]({ request: "x" })).rejects.toThrow(
+      /Didn't send your MY_KEY API key/,
+    );
+    expect(confirmEndpoint).toHaveBeenCalledWith({ baseUrl: "http://127.0.0.1:9/v1", apiKeyEnv: "MY_KEY" });
+  });
+
   it("reads API keys from the environment afresh for each action", async () => {
     const root = await repo();
     const env = vi.fn(async () => ({ ...process.env }));
-    const service = createSessionService({ projectRoot: root, env, notify: () => {} });
+    const service = createSessionService({
+      projectRoot: root,
+      env,
+      notify: () => {},
+      trustFile: join(root, "..", "t.json"),
+    });
     services.push(service);
     await service.handlers["session.init"]({ mode: "pro" });
     // No model configured: the spec step fails, but only after asking for the environment.

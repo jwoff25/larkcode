@@ -1,6 +1,15 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { HarnessStore, providerForRole, StepwiseError } from "@stepwise/core";
+import {
+  defaultTrustFile,
+  type EndpointTrust,
+  EndpointTrustStore,
+  endpointTrust,
+  HarnessStore,
+  providerForRole,
+  StepwiseError,
+  trustQuestion,
+} from "@stepwise/core";
 import type { ModelProvider } from "@stepwise/providers";
 import type { Role } from "@stepwise/schema";
 import type { Io } from "./io.js";
@@ -22,5 +31,18 @@ export async function openStore(root: string): Promise<HarnessStore> {
 /** Providers are created on first use, so a role that isn't needed doesn't need a key. */
 export async function providersFor(store: HarnessStore, io: Io): Promise<(role: Role) => ModelProvider> {
   const config = await store.readConfig();
-  return (role) => providerForRole(config, role, { env: io.env, fetch: io.fetch });
+  const trust = cliEndpointTrust(io);
+  return (role) => providerForRole(config, role, { env: io.env, fetch: io.fetch, trust });
+}
+
+/** The user's allowed endpoints, asking on the terminal about a new one (and refusing it when there is none). */
+export function cliEndpointTrust(io: Io): EndpointTrust {
+  const store = new EndpointTrustStore(defaultTrustFile(io.env));
+  const ask = io.ask;
+  return endpointTrust(store, ask && ((endpoint) => askYesNo(ask, `${trustQuestion(endpoint)} Allow it? (y/N)`)));
+}
+
+/** Asks a yes/no question; only "y" or "yes" counts as yes. */
+export async function askYesNo(ask: (question: string) => Promise<string>, question: string): Promise<boolean> {
+  return /^\s*y(es)?\s*$/i.test(await ask(question));
 }

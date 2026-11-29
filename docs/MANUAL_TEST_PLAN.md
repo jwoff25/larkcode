@@ -33,7 +33,7 @@ Useful commands while checking: `ls -a .harness`, `cat .harness/cursor.json`, `g
 1. Run `stepwise --help`, then `stepwise` with no arguments, then `stepwise --version`.
 
 **Expected:** help starts with `LarkCode:` and lists `init` with `--mode` and `--force`. `--help` exits 0
-(`echo $?`), no arguments prints the same help and exits 1. `--version` prints `0.0.0`.
+(`echo $?`), no arguments prints the same help and exits 1. `--version` prints the version in `packages/cli/package.json`.
 
 ### M0-2 Init in a plain folder
 
@@ -153,7 +153,7 @@ optionally [Ollama](https://ollama.com) running locally with a small model pulle
 
 1. Run `stepwise --help`.
 
-**Expected:** a `check-models [path]` entry with `--provider <anthropic|openai|openai-compatible>`, `--model`,
+**Expected:** a `check-models [path]` entry with `--provider <anthropic|openai|google|ollama|openai-compatible>`, `--model`,
 `--base-url` and `--api-key-env`.
 
 ### M1-2 The same role prompt on two providers
@@ -1433,3 +1433,56 @@ token is read-only ("GITHUB_TOKEN Permissions: Contents: read" in the "Set up jo
 
 **Expected:** the key saves and the session works without the key in the environment. The file is readable only by
 you (`-rw-------`) and holds the variable's name with base64 text, never the key as typed.
+
+## Manual test pass fixes (endpoint trust, symlinks, pipes)
+
+Cases added after the first full run of this plan. Use a throwaway config folder so your real trust file is untouched:
+`export LARKCODE_CONFIG_DIR=$(mktemp -d)`.
+
+### MT-1 A project's custom endpoint asks before it gets your key
+
+1. In a project at SPEC, set `"planner": { "provider": "openai", "model": "gpt-4.1", "baseUrl": "https://example.com/v1" }`
+   in `.harness/config.json` and export `OPENAI_API_KEY` (any value).
+2. On a terminal, run `stepwise spec "a word counter"` and answer `n`.
+3. Run it again and answer `y`. Then run `cat "$LARKCODE_CONFIG_DIR/trusted-endpoints.json"`.
+4. Run it a third time.
+
+**Expected:** 2. A question naming `OPENAI_API_KEY` and `https://example.com/v1`, saying it isn't the provider's own
+server, then `Didn't send your OPENAI_API_KEY API key to https://example.com/v1...` and exit 1; no request reaches the
+server. 3. The trust file holds that key and endpoint pair, and the step goes on to call the server. 4. No question.
+
+### MT-2 No terminal, no key sent
+
+1. With a fresh `LARKCODE_CONFIG_DIR` and the config from MT-1, run `stepwise spec "x" < /dev/null | cat`.
+
+**Expected:** exit 1 with `.harness/config.json would send your OPENAI_API_KEY API key to https://example.com/v1, a
+server you haven't allowed` and the advice to run `stepwise trust` in a terminal. Nothing is sent. Removing
+`baseUrl`, or unsetting the key, runs without a question.
+
+### MT-3 `stepwise trust`
+
+1. With a fresh `LARKCODE_CONFIG_DIR`, run `stepwise trust` in the MT-1 project and answer `y`. Run it again.
+2. Run `stepwise trust < /dev/null`.
+3. Run `stepwise check-models --provider openai --model m --base-url http://127.0.0.1:9/v1`.
+
+**Expected:** 1. `Allowed: OPENAI_API_KEY → https://example.com/v1 (planner)`, then `Already allowed: ...` the second
+time. 2. An error saying it needs a terminal. 3. No question: an endpoint typed on the command line is the user's own.
+
+### MT-4 The desktop app asks too
+
+1. With a fresh `LARKCODE_CONFIG_DIR`, open the MT-1 project in the app and run a step that calls the planner.
+2. Click **Don't allow**; run the step again and click **Allow**.
+
+**Expected:** 1. A warning dialog with the same question as MT-1. 2. The step fails with the "Didn't send" message,
+then works after **Allow**, and the trust file is the same one the CLI uses.
+
+### MT-5 Symlinked folders, nested repos, and piped output
+
+1. In a session, replace the chunk's folder with a symbolic link (`mv src real && ln -s real src`) and run
+   `stepwise next`.
+2. In a fresh project, add an untracked nested git repo (`git init vendor/lib`) and run `stepwise spec "x"` and then
+   `stepwise plan`.
+3. Run `stepwise approve | head -1` on a chunk.
+
+**Expected:** 1. `LarkCode won't write src/...: src is a symbolic link.` and nothing written. 2. Both run; the nested
+repo is not read. 3. The approval completes (check `stepwise status`) with no EPIPE stack trace.

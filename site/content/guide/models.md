@@ -52,6 +52,11 @@ Then run `stepwise check-models` to send each model a small planner-style prompt
 API keys come from environment variables or, in the desktop app, from keys saved under **API keys…**. They are never
 written to `.harness/`, which you may commit.
 
+A `baseUrl` that would receive an API key is checked before the first request: LarkCode asks whether to allow that key
+and endpoint, and remembers a yes in `trusted-endpoints.json` in your config folder (`~/.config/larkcode` on macOS and
+Linux, `%APPDATA%\LarkCode` on Windows, or `$LARKCODE_CONFIG_DIR`). A cloned project can't allow its own endpoint.
+Run `stepwise trust` to allow a project's endpoints ahead of time, for example before running LarkCode from a script.
+
 ## Which models work for which role
 
 The plan is to publish a table of which models pass LarkCode's evaluation scenarios in each role, produced by the

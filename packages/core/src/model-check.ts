@@ -1,8 +1,8 @@
-import type { CreateProviderOptions, TokenUsage } from "@stepwise/providers";
+import type { TokenUsage } from "@stepwise/providers";
 import { type Config, type ModelRef, type Role, RoleSchema } from "@stepwise/schema";
 import { z } from "zod";
 import { StepwiseError } from "./errors.js";
-import { createProviderOrExplain, type RolePrompt, runRole } from "./roles.js";
+import { createProviderOrExplain, type RolePrompt, type RoleProviderOptions, runRole } from "./roles.js";
 
 /** What the model-check prompt must return: a short, chunk-plan-shaped breakdown of a small request. */
 export const ModelCheckOutputSchema = z.strictObject({
@@ -66,7 +66,7 @@ export function modelCheckTargets(config: Config): ModelCheckTarget[] {
 }
 
 /** Options for `checkModels`: where API keys come from, plus test seams. */
-export interface CheckModelsOptions extends CreateProviderOptions {
+export interface CheckModelsOptions extends RoleProviderOptions {
   signal?: AbortSignal;
 }
 

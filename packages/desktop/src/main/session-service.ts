@@ -4,8 +4,11 @@ import {
   approve,
   back,
   decideReviewItem,
+  EndpointTrustStore,
+  endpointTrust,
   HarnessStore,
   initHarness,
+  type KeyedEndpoint,
   nextChunk,
   planSession,
   providerForRole,
@@ -41,6 +44,13 @@ export interface SessionServiceOptions {
   env: () => Promise<Readonly<Record<string, string | undefined>>>;
   /** Replaces the configured models, for tests. */
   providerFor?: (role: Role) => ModelProvider;
+  /** The file of endpoints the user allowed to receive API keys (see `defaultTrustFile`). */
+  trustFile: string;
+  /**
+   * Asks the user whether a custom endpoint in the project's config may receive an API key. Unset: unknown endpoints
+   * are refused.
+   */
+  confirmEndpoint?: (endpoint: KeyedEndpoint) => Promise<boolean>;
 }
 
 /** The session behind one window: RPC handlers for its project, plus a way to stop work when the window closes. */
@@ -74,11 +84,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     if (message) notify("session.progress", { message });
   };
 
+  const trust = endpointTrust(new EndpointTrustStore(options.trustFile), options.confirmEndpoint);
   const providers = async (): Promise<(role: Role) => ModelProvider> => {
     if (options.providerFor) return options.providerFor;
     const config = await new HarnessStore(root).readConfig();
     const environment = await env();
-    return (role) => providerForRole(config, role, { env: environment });
+    return (role) => providerForRole(config, role, { env: environment, trust });
   };
 
   const ask = (signal: AbortSignal) => (question: string) =>

@@ -1,6 +1,6 @@
 import { realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { HarnessStore, hasErrorCode, StepwiseError } from "@stepwise/core";
+import { HarnessStore, hasErrorCode, type KeyedEndpoint, StepwiseError } from "@stepwise/core";
 import type { ModelProvider } from "@stepwise/providers";
 import type { MethodHandlers, RpcServer, SessionView } from "@stepwise/rpc";
 import type { Role } from "@stepwise/schema";
@@ -30,6 +30,10 @@ export interface WindowSessionOptions {
   now?: () => Date;
   /** Replaces the configured models, for tests. */
   providerFor?: (role: Role) => ModelProvider;
+  /** The file of endpoints the user allowed to receive API keys; shared with the CLI. */
+  trustFile: string;
+  /** Asks whether a project's custom endpoint may receive an API key (see `SessionServiceOptions`). */
+  confirmEndpoint?: (endpoint: KeyedEndpoint) => Promise<boolean>;
 }
 
 /** The handlers behind one window, and a way to stop its work when the window closes. */
@@ -77,6 +81,8 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
       notify: options.notify,
       env: () => modelEnv(options.env, options.apiKeys),
       providerFor: options.providerFor,
+      trustFile: options.trustFile,
+      confirmEndpoint: options.confirmEndpoint,
     });
     await options.recents.add(root, now());
     const view = await service.handlers["session.getView"]({});
