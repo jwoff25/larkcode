@@ -13,6 +13,7 @@ import { assertNever, type CheckCommands, type Plan, type PlanChunk, type Review
 import { continueAfterApproval } from "./chunk-commands.js";
 import { openStore, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
+import { continueAfterDirectionChange } from "./replan-commands.js";
 import { printReconcileProgress, printReview } from "./review-commands.js";
 
 /** `stepwise spec <request>` or `stepwise spec --feedback <text>`, in the current directory. */
@@ -79,8 +80,15 @@ export async function approveCommand(args: string[], io: Io): Promise<number> {
       if (result.hasEdits) io.out("Your own changes are kept in the checkpoint, and later chunks build on them.");
       for (const chunk of skippedLater(result.review))
         io.out(`Chunk ${chunk} will be skipped: you've already written it.`);
+      if (result.replanning) return await continueAfterDirectionChange(root, io);
       if (result.nextChunk) return await continueAfterApproval(root, io);
       io.out("That was the last chunk: the whole plan is built.");
+      io.out(`Next: ${nextStepHint("DONE")}`);
+      return 0;
+    case "replan":
+      io.out("Updated the plan.");
+      if (result.nextChunk) return await continueAfterApproval(root, io);
+      io.out("The re-plan left no chunks to do: the whole plan is built.");
       io.out(`Next: ${nextStepHint("DONE")}`);
       return 0;
     default:

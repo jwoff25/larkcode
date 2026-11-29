@@ -110,6 +110,7 @@ docs/
   cursor.json        # { chunkId, phase, approvedSha, attempt }
   conventions.md     # learned user style
   answer-key.json    # where the hidden reference implementation lives (git commits, see section 4)
+  replan.json        # the latest minimal re-plan: what changed, the plan diff and the drift
   chunks/
     003/
       chunk.json     # code changes + annotations (see below)
@@ -142,7 +143,7 @@ docs/
   "id": "003",
   "baseSha": "<snapshot of the project just before the chunk>",
   "appliedSha": "<baseSha with the chunk's files written over it>",
-  "source": "answer-key", // answer-key | regenerated (rewritten to fit the user's changes)
+  "source": "answer-key", // answer-key | regenerated (rewritten to fit the user's changes) | alternative (after a rejection)
   "changes": [{ "file": "src/config.ts", "patch": "<unified diff from baseSha>" }],
   "summary": "…overall description…",
   "annotations": [
@@ -279,11 +280,64 @@ edits before approving: AWAIT_DECISION → RECONCILE → CHECKPOINT.
   to DONE after the last chunk. `stepwise back` passes over skipped chunks to the nearest presented one and makes them pending again, so the
   reopened chunk's review (or the next `stepwise next`) decides afresh whether the user wrote them.
 
-Known limits in M4: a direction change is recorded but later chunks only adapt through the rewrite path (they are
-rewritten to fit the user's code); the minimal re-plan with a plan diff is M5. Edits made while a review is open are
+Known limits in M4: edits made while a review is open are
 kept in the checkpoint but not classified. Proposals are each built on `editsSha`, so after accepting one, another
 that touches the same file can't be applied (the user is told to make it by hand and reject it). Classification quality is measured by the evals, not by unit tests: the
 scripted scenarios in `packages/core/src/reconcile.test.ts` check what LarkCode does with each category.
+
+### Rejecting and re-planning (M5)
+
+`stepwise reject` at a chunk's decision asks for a different approach; a change of direction (in the user's edits, or
+an approved alternative) re-plans only the chunks it affects, and the user approves the plan diff.
+
+- **reject → ALTERNATIVE.** `stepwise reject [--reason <why>]` (on a terminal it asks why, and Enter skips) takes the
+  chunk out of the working tree, like `back`, refusing where the user has changed its files unless `--discard-edits`.
+  The rejected approach goes into the plan entry's `attempts` (the explainer's summary, the reason and the rejected
+  commit, which `refs/stepwise/rejected/NNN-k` keeps from being pruned). `stepwise next` (run straight away by
+  `reject`) has the chunker write a different approach: it sees every rejected attempt with its reason, the latest
+  ones' code, the chunk's files and the chunks still to come. It may change the chunk's title, intent and files; the
+  result must change something, differ from every rejected attempt, fit the line budget and pass setup and build, up
+  to three rounds. The plan entry is rewritten for the new approach and the chunk is presented with source
+  `alternative`. Whenever a chunk is prepared later (after `back`, say) and its planned code would repeat a rejected
+  attempt, an alternative is written instead. `back` at ALTERNATIVE reopens the previous chunk.
+- **Approving a change of direction → REPLAN.** When an approval brings a direction change (from the review) or an
+  approved alternative (which also adds a decisions-log entry naming the rejected approach and the new one), and
+  chunks remain, the session moves to REPLAN with the change recorded in `replan.json`. The CLI runs the re-plan at
+  once; `stepwise replan` retries it.
+- **Affected chunks.** The changed area is every file where the approved checkpoint departs from the answer key's
+  stage for that chunk (the change itself, but also any other edit the user made). A chunk still to do (pending or
+  partial) is affected when it changes a file in that area, depends on the changed chunk, or depends on an affected
+  chunk; an affected chunk's files join the area for the chunks after it, since their planned contents were built on
+  its old version. Done and skipped chunks are never affected. Intent is not consulted.
+- **No affected chunks.** The remaining chunks are re-staged on the approved checkpoint without a model (kept chunks
+  write their planned files; skipped ones write nothing) and build-checked. If they build, the re-plan is applied
+  without asking (`no-change`): the next chunk comes from its stage with no rewrite. If a kept chunk doesn't build
+  (it relies on the change without saying so in `dependsOn`), it counts as affected and the chunker re-plans.
+- **REPLAN.** The chunker gets the spec (with the decisions log), what changed, a diff from the planned stage to the
+  approved checkpoint, the remaining plan with each chunk marked affected or kept, the affected chunks' planned
+  contents and the current contents of the changed files. It returns every chunk after the trigger in order: kept
+  chunks as `{"kind":"keep"}` in their original order, regenerated chunks with full contents for their files and a
+  reason. A chunk that replaces one affected chunk keeps its id (modified); new work gets a new id after the plan's
+  highest (added); an affected chunk can also be listed as removed. The schema refuses re-plans that drop or reorder
+  kept chunks, cover an affected chunk other than exactly once, reuse ids, depend forwards, or change a file a later
+  kept chunk rewrites. Core then commits the stages on the approved checkpoint, holds new chunks to the line budget
+  and builds every stage, sending problems back up to three times.
+- **REPLAN_REVIEW.** `replan.json` holds the proposal: the affected chunks, the new remaining chunks and stages, the
+  plan diff (added, removed, modified, or unchanged when a regenerated chunk came out identical, each with a reason)
+  and the drift (`chunksAdded`, `chunksRemoved`, `chunksModified`, and `answerKeyLines`: lines changed between the old
+  answer key and the new one outside `.harness/`, the triggering change included). `stepwise replan` shows it,
+  `stepwise replan --feedback <text>` revises it (same affected chunks), `stepwise approve` takes it and `stepwise
+  reject` declines it. `stepwise back` drops it and reopens the approved chunk's decision.
+- **Taking it.** The plan keeps every chunk up to the trigger and gets the proposal's chunks after it. In
+  `answer-key.json` the trigger's stage becomes the approved checkpoint and the stages after it the new ones; the
+  answer key's commit is the last stage, and its refs follow. The session moves to the first chunk after the trigger.
+  Declining keeps the old plan and answer key: later chunks are rewritten to fit as in M4. Every outcome is logged in
+  `log.jsonl` as a `replan` event with its drift (zero when declined), which is the metric the evals keep low.
+
+Known limits in M5: `back` past a re-plan doesn't restore the old plan (it is recorded in the log and `replan.json`
+only keeps the latest re-plan); kept chunks' files are written as planned, so a file a kept chunk deletes can't be
+re-staged; a new chunk may not change a file that a later kept chunk changes; and affected chunks are found from
+files and `dependsOn`, not from intent.
 
 Check commands run without a shell. On Windows they go through `cross-spawn`, so bare names such as `npm` resolve
 through PATHEXT and `.cmd` shims work with each argument escaped. Known limits: setup runs once per worktree, on

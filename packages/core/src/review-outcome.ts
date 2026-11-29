@@ -1,4 +1,4 @@
-import type { ChunkId, Plan, Review, ReviewItem } from "@stepwise/schema";
+import type { Chunk, ChunkId, Plan, PlanChunk, ReplanTrigger, Review, ReviewItem } from "@stepwise/schema";
 
 /** A review item that still needs the user: an open question, or a proposal they haven't accepted or rejected. */
 export interface PendingItem {
@@ -69,4 +69,26 @@ export function withEarlyWork(plan: Plan, items: readonly ReviewItem[]): Plan {
       return mark && (c.status === "pending" || c.status === "partial") ? { ...c, status: mark } : c;
     }),
   };
+}
+
+/**
+ * What changed direction when a chunk was approved, one line each, for the spec's decisions log and the re-plan: the
+ * review's direction changes, and for an alternative the approach the user rejected (the latest attempt) and the one
+ * that replaced it. Empty when nothing changed direction.
+ */
+export function replanReasons(
+  planChunk: PlanChunk,
+  chunk: Chunk,
+  review: Review | undefined,
+): { trigger: ReplanTrigger; reason: string }[] {
+  const directionChanges = (review?.items ?? []).flatMap((item) =>
+    item.category === "direction-change"
+      ? [{ trigger: "direction-change" as const, reason: item.specChange.trim() }]
+      : [],
+  );
+  const rejected = planChunk.attempts.at(-1);
+  if (chunk.source !== "alternative" || !rejected) return directionChanges;
+  const why = rejected.reason ? ` (${rejected.reason})` : "";
+  const reason = `Rejected "${rejected.summary.trim()}"${why}; went with: ${planChunk.title}. ${planChunk.intent}`;
+  return [{ trigger: "alternative", reason }, ...directionChanges];
 }

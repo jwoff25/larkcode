@@ -72,7 +72,7 @@ export async function unapplyChunk(
   if (edited.length > 0 && onEdits === "refuse") {
     throw new StepwiseError(
       `You've changed ${edited.join(", ")} since chunk ${chunk.id} was presented, and going back would undo those changes. ` +
-        'Approve the chunk to keep them, or run "stepwise back --discard-edits" to lose them.',
+        'Approve the chunk to keep them, or add --discard-edits (as in "stepwise back --discard-edits") to lose them.',
     );
   }
   for (const target of targets) {

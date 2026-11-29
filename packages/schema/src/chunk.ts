@@ -43,8 +43,11 @@ export const NextSchema = z.strictObject({
   connectsVia: z.string().min(1),
 });
 
-/** Where a chunk's code came from: the answer key's stage as planned, or rewritten to fit the user's own changes. */
-export const ChunkSourceSchema = z.enum(["answer-key", "regenerated"]);
+/**
+ * Where a chunk's code came from: the answer key's stage as planned, rewritten to fit the user's own changes, or a
+ * different approach written after the user rejected the chunk.
+ */
+export const ChunkSourceSchema = z.enum(["answer-key", "regenerated", "alternative"]);
 export type ChunkSource = z.infer<typeof ChunkSourceSchema>;
 
 /** `chunks/NNN/chunk.json`: the code changes plus everything the UI needs to explain them. */

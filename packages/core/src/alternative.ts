@@ -1,0 +1,178 @@
+import type { ModelProvider } from "@stepwise/providers";
+import type { Attempt, Budget, PlanChunk } from "@stepwise/schema";
+import { z } from "zod";
+import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
+import { type CheckWorktree, describeFailure } from "./checks.js";
+import { type ChunkCodeEvent, type ChunkFileState, MAX_CHUNK_CODE_ROUNDS, truncateDiff } from "./chunk-code.js";
+import { budgetIssues } from "./chunk-plan.js";
+import { StepwiseError } from "./errors.js";
+import type { GitHelper } from "./git.js";
+import { type RolePrompt, runRole } from "./roles.js";
+import { renderFile } from "./snapshot.js";
+
+/** The chunker's alternative to a rejected chunk: a different approach, and the files that implement it. */
+export const AlternativeOutputSchema = z.strictObject({
+  /** One sentence on how this approach differs from the rejected ones. */
+  approach: z.string().min(1),
+  title: z.string().min(1).max(100),
+  intent: z.string().min(1),
+  files: z.array(FileContentSchema).min(1).superRefine(refineUniquePaths),
+});
+export type AlternativeOutput = z.infer<typeof AlternativeOutputSchema>;
+
+/** A rejected approach as the chunker sees it: the attempt, and its code when LarkCode still has it. */
+export interface RejectedApproach {
+  attempt: Attempt;
+  /** The rejected chunk's diff, or undefined when it is no longer known. */
+  patch: string | undefined;
+}
+
+/** Input to the alternative prompt. */
+export interface AlternativePromptInput {
+  spec: string;
+  conventions: string;
+  chunk: PlanChunk;
+  rejected: readonly RejectedApproach[];
+  /** The chunk's planned files: as they are now, and as the plan (the rejected approach) would leave them. */
+  files: readonly ChunkFileState[];
+  /** The chunks still to come, which may rely on what this chunk provides. */
+  laterChunks: readonly PlanChunk[];
+  budget: Budget;
+  /** Set on a retry: the previous attempt and what was wrong with it. */
+  problems?: { previous: AlternativeOutput; issues: readonly string[] };
+}
+
+/** The chunker's prompt for a different approach to a chunk the user rejected. */
+export const alternativePrompt: RolePrompt<AlternativePromptInput, AlternativeOutput> = {
+  role: "chunker",
+  name: "chunk_alternative",
+  system:
+    "You are the chunker in LarkCode, a coding harness that delivers a planned implementation to a human in small " +
+    "chunks, each reviewed before the next.\n\n" +
+    "The user rejected the way this chunk was written. Write it again with a genuinely different approach that " +
+    "answers their reason. Rules:\n" +
+    "- Never repeat a rejected approach.\n" +
+    "- Do what the chunk is for, so the project keeps moving towards the spec. You may change the chunk's title, " +
+    "intent and files to fit the new approach, but keep what later chunks rely on working where you can.\n" +
+    "- Return the full new contents of each file you change. Stay within the line budget, and leave the project " +
+    "building.\n" +
+    "- Follow the conventions the user's edits taught.",
+  schema: AlternativeOutputSchema,
+  render: (input) => renderAlternativeMessages(input),
+};
+
+function renderAlternativeMessages(input: AlternativePromptInput): { role: "user" | "assistant"; content: string }[] {
+  const { spec, conventions, chunk, rejected, files, laterChunks, budget, problems } = input;
+  const limit = chunk.boilerplate ? budget.boilerplateMax : budget.targetMax;
+  const parts = [
+    `Approved spec:\n${spec}`,
+    `Conventions:\n${conventions}`,
+    `This chunk (${chunk.id}): ${chunk.title}\nIntent: ${chunk.intent}\nFiles: ${chunk.files.join(", ")}\n` +
+      `Line budget: at most ${limit} lines added plus removed.`,
+    ...rejected.map(
+      ({ attempt, patch }, i) =>
+        `Rejected approach ${i + 1}: ${attempt.summary}\nThe user's reason: ${attempt.reason ?? "(none given)"}` +
+        (patch === undefined ? "" : `\nIts code:\n${truncateDiff(patch)}`),
+    ),
+    ...files.map((file) =>
+      file.current === undefined ? `${file.path} doesn't exist yet.` : `Now:\n${renderFile(file.path, file.current)}`,
+    ),
+    laterChunks.length === 0
+      ? "This is the last chunk."
+      : `Chunks still to come:\n${laterChunks.map((c) => `- ${c.id} ${c.title} (${c.files.join(", ")}; depends on ${c.dependsOn.join(", ") || "nothing"}): ${c.intent}`).join("\n")}`,
+  ];
+  const messages: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: parts.join("\n\n") }];
+  if (!problems) return messages;
+  return [
+    ...messages,
+    { role: "assistant", content: JSON.stringify(problems.previous) },
+    {
+      role: "user",
+      content: `That alternative didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\nReturn a corrected one.`,
+    },
+  ];
+}
+
+/** A checked alternative: its commit on the base snapshot and how the plan entry should now read. */
+export interface CheckedAlternative {
+  appliedSha: string;
+  /** The plan entry rewritten for the new approach: title, intent, files and line count. */
+  planChunk: PlanChunk;
+}
+
+/** What `writeAlternative` needs. */
+export interface WriteAlternativeContext {
+  chunker: ModelProvider;
+  git: GitHelper;
+  worktree: CheckWorktree;
+  /** The snapshot the alternative applies to. */
+  baseSha: string;
+  input: Omit<AlternativePromptInput, "problems">;
+  onProgress: (event: ChunkCodeEvent) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Has the chunker write a different approach to a rejected chunk, commits it on `baseSha` (objects only), and checks
+ * that it changes something, differs from every rejected attempt, fits the line budget and passes setup and build.
+ * Problems go back to the chunker, up to `MAX_CHUNK_CODE_ROUNDS`.
+ * @throws StepwiseError when the chunker fails or no alternative passes after the last round.
+ */
+export async function writeAlternative(context: WriteAlternativeContext): Promise<CheckedAlternative> {
+  const { chunker, git, worktree, baseSha, input, onProgress, signal } = context;
+  let problems: AlternativePromptInput["problems"];
+  for (let round = 1; round <= MAX_CHUNK_CODE_ROUNDS; round++) {
+    onProgress({ type: "chunk-rewriting", round });
+    const { value } = await runRole(chunker, alternativePrompt, { ...input, problems }, { signal });
+    const sha = await git.commitFiles({
+      base: baseSha,
+      files: value.files,
+      message: `LarkCode: chunk ${input.chunk.id}`,
+    });
+    const changedLines = await git.changedLines(baseSha, sha);
+    const files = value.files.map((f) => f.path);
+    const planChunk: PlanChunk = {
+      ...input.chunk,
+      title: value.title,
+      intent: value.intent,
+      files,
+      estLines: changedLines,
+    };
+    const issues = budgetIssues([planChunk], [changedLines], input.budget);
+    if (issues.length === 0 && (await repeatsRejected(git, sha, input.chunk.attempts, files))) {
+      issues.push("That is the approach the user rejected. Write a different one.");
+    }
+    if (issues.length === 0) {
+      onProgress({ type: "chunk-building" });
+      const outcome = await worktree.run(sha, ["setup", "build"]);
+      if (outcome.ok) return { appliedSha: sha, planChunk };
+      issues.push(`After this chunk the project doesn't build. ${describeFailure(outcome)}`);
+    }
+    onProgress({ type: "chunk-rewrite-failed", round, issues });
+    problems = { previous: value, issues };
+  }
+  throw new StepwiseError(
+    `No alternative to chunk ${input.chunk.id} passed LarkCode's checks after ${MAX_CHUNK_CODE_ROUNDS} attempts:\n` +
+      `${(problems?.issues ?? []).map((i) => `  - ${i}`).join("\n")}\n` +
+      'Run "stepwise next" to try again, or "stepwise back" to return to the previous chunk.',
+  );
+}
+
+/**
+ * Whether commit `sha` has, in `files`, exactly the code of one of the rejected attempts (their files plus `files`
+ * read the same in both commits). Attempts recorded without a commit can't be compared and never match.
+ */
+export async function repeatsRejected(
+  git: GitHelper,
+  sha: string,
+  attempts: readonly Attempt[],
+  files: readonly string[],
+): Promise<boolean> {
+  for (const attempt of attempts) {
+    if (attempt.sha === undefined) continue;
+    const attemptFiles = await git.changedFiles(`${attempt.sha}^`, attempt.sha, ["."]);
+    const paths = [...new Set([...files, ...attemptFiles])];
+    if (!(await git.hasChanges(attempt.sha, sha, paths))) return true;
+  }
+  return false;
+}

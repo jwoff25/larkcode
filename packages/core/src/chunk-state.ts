@@ -1,0 +1,33 @@
+import type { Cursor, Plan, PlanChunk } from "@stepwise/schema";
+import { StepwiseError } from "./errors.js";
+import { HARNESS_DIR } from "./store.js";
+
+/** The project without LarkCode's own state, as a git pathspec relative to the project root. */
+export const PROJECT_PATHSPEC: readonly string[] = [".", `:(exclude)${HARNESS_DIR}`];
+
+/** The label of the checkpoint taken when a chunk is approved, such as `chunk-003`. */
+export function chunkCheckpointLabel(chunkId: string): string {
+  return `chunk-${chunkId}`;
+}
+
+/** The ref that keeps a rejected chunk's commit, so it can still be compared with new code and shown to the chunker. */
+export function rejectedChunkRef(chunkId: string, attemptNumber: number): string {
+  return `refs/stepwise/rejected/${chunkId}-${attemptNumber}`;
+}
+
+/** The plan entry the cursor points at. */
+export function currentChunk(plan: Plan, cursor: Cursor): { planChunk: PlanChunk; index: number } {
+  const index = plan.chunks.findIndex((c) => c.id === cursor.chunkId);
+  const planChunk = plan.chunks[index];
+  if (!planChunk) {
+    throw new StepwiseError(
+      `cursor.json points at chunk ${cursor.chunkId ?? "(none)"}, which isn't in plan.json. Fix .harness/cursor.json or re-run "stepwise plan".`,
+    );
+  }
+  return { planChunk, index };
+}
+
+/** `plan` with one chunk's status changed. */
+export function withStatus(plan: Plan, chunkId: string, status: PlanChunk["status"]): Plan {
+  return { chunks: plan.chunks.map((c) => (c.id === chunkId ? { ...c, status } : c)) };
+}

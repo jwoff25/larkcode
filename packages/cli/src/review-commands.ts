@@ -94,7 +94,7 @@ function printItem(number: number, item: ReviewItem, review: Review, io: Io): vo
       return;
     case "direction-change":
       io.out(`   Change of direction. Added to the spec's decisions log on approval: ${item.specChange}`);
-      io.out("   Later chunks are rewritten to fit your code.");
+      io.out("   After approval, LarkCode re-plans the later chunks that depend on it.");
       return;
     case "early-work":
       io.out(

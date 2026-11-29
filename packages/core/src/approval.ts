@@ -1,11 +1,12 @@
-import type { Cursor, PlanChunk, Review } from "@stepwise/schema";
-import { chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC, withStatus } from "./delivery.js";
+import type { Chunk, Cursor, PlanChunk, Review } from "@stepwise/schema";
+import { chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC, withStatus } from "./chunk-state.js";
 import { StepwiseError } from "./errors.js";
 import type { Checkpoint, GitHelper } from "./git.js";
 import { moveTo } from "./phases.js";
 import { reviewEdits } from "./reconcile.js";
+import { requestReplan } from "./replan.js";
 import type { ReconcileOptions } from "./review-items.js";
-import { pendingItems, withConventions, withDecisions, withEarlyWork } from "./review-outcome.js";
+import { pendingItems, replanReasons, withConventions, withDecisions, withEarlyWork } from "./review-outcome.js";
 import { HARNESS_FILES, type HarnessStore } from "./store.js";
 
 /** What approving a chunk did. */
@@ -16,8 +17,13 @@ export interface ChunkApproval {
   hasEdits: boolean;
   /** The review of the user's edits, when there were any. */
   review: Review | undefined;
-  /** The chunk the session moved to, or undefined when that was the last one and the session is DONE. */
+  /** The next chunk in the plan, or undefined when that was the last one and the session is DONE. */
   nextChunk: PlanChunk | undefined;
+  /**
+   * True when the approval changed direction (a direction change in the edits, or an alternative to a rejected
+   * chunk) and later chunks remain: the session is at REPLAN, and `replan` updates the rest of the plan.
+   */
+  replanning: boolean;
 }
 
 /** The outcome of asking to approve a chunk: approved, or waiting at RECONCILE for the user to settle the review. */
@@ -44,7 +50,10 @@ export async function approveChunk(
   const checkpoint = await takeApprovalCheckpoint(store, git, planChunk.id, now);
   const hasEdits = await git.hasChanges(chunk.appliedSha, checkpoint.sha, PROJECT_PATHSPEC);
   if (!hasEdits)
-    return { outcome: "approved", ...(await finishApproval(store, cursor, { checkpoint, now, review: undefined })) };
+    return {
+      outcome: "approved",
+      ...(await finishApproval(store, cursor, { checkpoint, now, review: undefined, chunk })),
+    };
 
   if (!options.reconcile) throw new Error("approveChunk: the chunk has edits, so reviewing them needs models");
   const reconciling = await moveTo(store, cursor, "RECONCILE", { now });
@@ -109,7 +118,7 @@ export async function finishReview(
     store.writePlan(withEarlyWork(plan, review.items)),
   ]);
   const checkpoint = await takeApprovalCheckpoint(store, git, planChunk.id, now);
-  return finishApproval(store, cursor, { checkpoint, now, review });
+  return finishApproval(store, cursor, { checkpoint, now, review, chunk: await store.readChunk(planChunk.id) });
 }
 
 async function takeApprovalCheckpoint(
@@ -123,21 +132,40 @@ async function takeApprovalCheckpoint(
   return checkpoint;
 }
 
-/** Marks the current chunk approved and moves to the next chunk still to do, or to DONE. */
+/**
+ * Marks the current chunk approved and moves to the next chunk, or to DONE. An approved alternative is recorded in the
+ * spec's decisions log. When the approval changed direction and later chunks remain, the session moves to REPLAN
+ * instead, with the change saved for `replan`.
+ */
 async function finishApproval(
   store: HarnessStore,
   cursor: Cursor,
-  options: { checkpoint: Checkpoint; now: () => Date; review: Review | undefined },
+  options: { checkpoint: Checkpoint; now: () => Date; review: Review | undefined; chunk: Chunk },
 ): Promise<ChunkApproval> {
-  const { checkpoint, now, review } = options;
+  const { checkpoint, now, review, chunk } = options;
   const plan = await store.readPlan();
   const { planChunk, index } = currentChunk(plan, cursor);
+  const change = replanReasons(planChunk, chunk, review);
+  if (chunk.source === "alternative") {
+    const spec = await store.readText(HARNESS_FILES.spec);
+    const decisions = change.filter((c) => c.trigger === "alternative").map((c) => c.reason);
+    await store.writeText(HARNESS_FILES.spec, withDecisions(spec, planChunk.id, decisions));
+  }
   await store.writePlan(withStatus(plan, planChunk.id, "approved"));
   const next = plan.chunks[index + 1];
-  await moveTo(store, cursor, next ? "GENERATE_CHUNK" : "DONE", {
+  const replanning = next !== undefined && change.length > 0;
+  if (replanning) {
+    await requestReplan(store, {
+      chunkId: planChunk.id,
+      triggers: [...new Set(change.map((c) => c.trigger))],
+      reasons: change.map((c) => c.reason),
+      baseSha: checkpoint.sha,
+    });
+  }
+  await moveTo(store, cursor, replanning ? "REPLAN" : next ? "GENERATE_CHUNK" : "DONE", {
     now,
-    chunkId: next ? next.id : null,
+    chunkId: replanning ? planChunk.id : (next?.id ?? null),
     approvedSha: checkpoint.sha,
   });
-  return { chunkId: planChunk.id, checkpoint, hasEdits: review !== undefined, review, nextChunk: next };
+  return { chunkId: planChunk.id, checkpoint, hasEdits: review !== undefined, review, nextChunk: next, replanning };
 }

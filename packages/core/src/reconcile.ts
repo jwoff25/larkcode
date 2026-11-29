@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import type { Chunk, EditCategory, Plan, PlanChunk, Proposal, Review, ReviewItem } from "@stepwise/schema";
 import { applyChunk } from "./chunk-files.js";
-import { currentChunk, PROJECT_PATHSPEC } from "./delivery.js";
+import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { StepwiseError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { splitHunks } from "./hunks.js";

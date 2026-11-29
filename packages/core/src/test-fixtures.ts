@@ -25,7 +25,8 @@ export const TEST = 'import { total } from "./src/main.mjs";\nif (total([1, 2, 3
 /** The answer key the fixture project is planned from. */
 export const ANSWER_KEY_FILES = { "src/sum.mjs": SUM_FINAL, "src/main.mjs": MAIN, "test.mjs": TEST };
 
-const planned = (id: string, files: string[], extra: Partial<PlannedChunk> = {}): PlannedChunk => ({
+/** A chunk as the chunker plans it, with defaults for everything but its id and files. */
+export const planned = (id: string, files: string[], extra: Partial<PlannedChunk> = {}): PlannedChunk => ({
   id,
   title: `Chunk ${id}`,
   intent: `Adds piece ${id}.`,
@@ -50,10 +51,17 @@ const PLAN = {
 export const CHECKS = { build: [process.execPath, "build.mjs"], test: [process.execPath, "test.mjs"] };
 
 /**
- * A repository with one commit whose three-chunk plan is approved: the session is at GENERATE_CHUNK for chunk 001.
- * `dir` must be an empty temporary folder.
+ * A repository with one commit whose plan is approved: the session is at GENERATE_CHUNK for chunk 001. By default the
+ * answer key is `ANSWER_KEY_FILES` in three chunks; `setup` swaps in another answer key and plan. `dir` must be an
+ * empty temporary folder.
  */
-export async function deliveringProject(dir: string): Promise<{ root: string; store: HarnessStore }> {
+export async function deliveringProject(
+  dir: string,
+  setup: { answerKey: Record<string, string>; plan: { chunks: PlannedChunk[] } } = {
+    answerKey: ANSWER_KEY_FILES,
+    plan: PLAN,
+  },
+): Promise<{ root: string; store: HarnessStore }> {
   await makeRepoWithCommit(dir);
   await initHarness(dir);
   await writeFile(join(dir, "build.mjs"), BUILD_SCRIPT);
@@ -61,9 +69,9 @@ export async function deliveringProject(dir: string): Promise<{ root: string; st
   await writeSpec(dir, { kind: "request", request: "sum numbers" }, { providerFor: () => spec.provider });
   await approve(dir);
   const planner = scriptedProvider([
-    JSON.stringify({ files: Object.entries(ANSWER_KEY_FILES).map(([path, content]) => ({ path, content })) }),
+    JSON.stringify({ files: Object.entries(setup.answerKey).map(([path, content]) => ({ path, content })) }),
   ]);
-  const chunker = scriptedProvider([JSON.stringify(PLAN)]);
+  const chunker = scriptedProvider([JSON.stringify(setup.plan)]);
   await planSession(dir, {
     providerFor: (role) => (role === "planner" ? planner.provider : chunker.provider),
     env: process.env,
@@ -140,3 +148,43 @@ export function reconcileModels(
 export function styleReply(hunks: string[] = ["h1"], convention = "Start each module with a comment."): unknown {
   return { items: [{ hunks, category: "style", summary: "Adds a comment.", confidence: 0.9, convention }] };
 }
+
+export const R_A = "export const a = 1;\n";
+export const R_B = 'import { a } from "./a.mjs";\nexport const b = a + 1;\n';
+export const R_C = "export const c = 3;\n";
+export const R_D = 'import { c } from "./c.mjs";\nexport const d = c * 2;\n';
+export const R_E = 'import { b } from "./b.mjs";\nexport const e = b * 10;\n';
+export const R_TEST = 'import { e } from "./src/e.mjs";\nif (e !== 20) process.exit(1);\n';
+
+/**
+ * Five single-file chunks with two independent strands: 001 a → 002 b → 005 e (with the test), and 003 c → 004 d.
+ * A change to chunk 003 should only touch chunk 004.
+ */
+export const REPLAN_SETUP = {
+  answerKey: {
+    "src/a.mjs": R_A,
+    "src/b.mjs": R_B,
+    "src/c.mjs": R_C,
+    "src/d.mjs": R_D,
+    "src/e.mjs": R_E,
+    "test.mjs": R_TEST,
+  },
+  plan: {
+    chunks: [
+      planned("001", ["src/a.mjs"]),
+      planned("002", ["src/b.mjs"], { dependsOn: ["001"] }),
+      planned("003", ["src/c.mjs"]),
+      planned("004", ["src/d.mjs"], { dependsOn: ["003"] }),
+      planned("005", ["src/e.mjs", "test.mjs"], { dependsOn: ["002"] }),
+    ],
+  },
+};
+
+/** Explainer replies for the five chunks of `REPLAN_SETUP`, in order. */
+export const REPLAN_EXPLANATIONS = [
+  explanationReply("src/a.mjs", 1, true),
+  explanationReply("src/b.mjs", 2, true),
+  explanationReply("src/c.mjs", 1, true),
+  explanationReply("src/d.mjs", 2, true),
+  explanationReply("src/e.mjs", 2, false),
+];

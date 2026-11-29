@@ -249,9 +249,13 @@ export class GitHelper {
     return this.git(["rev-parse", "--show-prefix"]);
   }
 
-  /** Lines added plus lines removed between two commits. Binary files count as one line each. */
-  async changedLines(from: string, to: string): Promise<number> {
-    const stat = await this.git(["diff", "--numstat", "--no-renames", from, to]);
+  /**
+   * Lines added plus lines removed between two commits, within `pathspec` if given (relative to `cwd`). Binary files
+   * count as one line each.
+   */
+  async changedLines(from: string, to: string, pathspec: readonly string[] = []): Promise<number> {
+    const args = ["diff", "--numstat", "--no-renames", from, to];
+    const stat = await this.git(pathspec.length > 0 ? [...args, "--relative", "--", ...pathspec] : args);
     return stat
       .split("\n")
       .filter((line) => line !== "")

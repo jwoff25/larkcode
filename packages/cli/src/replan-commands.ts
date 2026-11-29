@@ -1,0 +1,164 @@
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { nextStepHint, type ReplanEvent, reject, replan, StepwiseError } from "@stepwise/core";
+import { assertNever, type PlanDiffEntry, type Replan, type ReplanProposal } from "@stepwise/schema";
+import { continueAfterApproval } from "./chunk-commands.js";
+import { openStore, providersFor } from "./command-utils.js";
+import type { Io } from "./io.js";
+
+const REASON_QUESTION =
+  "Why are you rejecting this chunk? (for example: too complex, wrong library; press Enter to skip) ";
+
+/**
+ * `stepwise reject [path] [--reason <why>] [--discard-edits]`: rejects the presented chunk and shows a different
+ * approach, or declines a proposed re-plan and shows the next chunk. Asks for a reason on a terminal when none is given.
+ */
+export async function rejectCommand(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { reason: { type: "string" }, "discard-edits": { type: "boolean", default: false } },
+  });
+  if (positionals.length > 1) throw new StepwiseError("reject takes at most one path");
+  const root = resolve(io.cwd, positionals[0] ?? ".");
+  const store = await openStore(root);
+  const cursor = await store.readCursor();
+  let reason = values.reason;
+  if (reason === undefined && cursor.phase === "AWAIT_DECISION" && io.ask) reason = await io.ask(REASON_QUESTION);
+
+  const result = await reject(root, { reason, discardEdits: values["discard-edits"], signal: io.signal });
+  if (result.rejected === "replan") {
+    io.out("Kept the old plan. Later chunks will be rewritten to fit your code as they come.");
+    if (result.nextChunk) return await continueAfterApproval(root, io, "Your decision is saved.");
+    io.out(`Next: ${nextStepHint("DONE")}`);
+    return 0;
+  }
+  io.out(`Rejected chunk ${result.chunkId} and took it out of your files (${result.files.join(", ")}).`);
+  io.out(
+    result.attempt.reason
+      ? `LarkCode will remember why ("${result.attempt.reason}") and won't offer that approach again.`
+      : "LarkCode won't offer that approach again.",
+  );
+  return await continueAfterApproval(root, io, "Your rejection is saved.");
+}
+
+/**
+ * `stepwise replan [path] [--feedback <text>]`: at REPLAN, updates the rest of the plan for a change of direction; at
+ * REPLAN_REVIEW, shows the proposed plan diff, or revises it from feedback.
+ */
+export async function replanCommand(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { feedback: { type: "string" } },
+  });
+  if (positionals.length > 1) throw new StepwiseError("replan takes at most one path");
+  const root = resolve(io.cwd, positionals[0] ?? ".");
+  const store = await openStore(root);
+  const cursor = await store.readCursor();
+  if (cursor.phase === "REPLAN_REVIEW" && values.feedback === undefined) {
+    const current = await store.readReplan();
+    if (!current.proposal)
+      throw new StepwiseError('The re-plan has no proposal yet. Run "stepwise replan --feedback <changes>".');
+    printReplan(current, current.proposal, io);
+    io.out(`Next: ${nextStepHint("REPLAN_REVIEW")}`);
+    return 0;
+  }
+  return runReplan(root, io, values.feedback);
+}
+
+/**
+ * After an approval that changed direction: re-plans the rest of the plan. A failure here doesn't undo the approval,
+ * so it is reported with how to retry.
+ */
+export async function continueAfterDirectionChange(root: string, io: Io): Promise<number> {
+  try {
+    return await runReplan(root, io, undefined);
+  } catch (err) {
+    if (io.signal?.aborted || !(err instanceof StepwiseError)) throw err;
+    io.err(`stepwise: ${err.message}`);
+    io.err('Your approval is saved. Run "stepwise replan" to try again.');
+    return 1;
+  }
+}
+
+async function runReplan(root: string, io: Io, feedback: string | undefined): Promise<number> {
+  const store = await openStore(root);
+  const providerFor = await providersFor(store, io);
+  io.out(
+    feedback === undefined
+      ? "You changed direction, so LarkCode is updating the rest of the plan..."
+      : "Revising the re-plan...",
+  );
+  const result = await replan(root, {
+    providerFor,
+    env: io.env,
+    feedback,
+    onProgress: (event) => printReplanProgress(event, io),
+    signal: io.signal,
+  });
+  if (result.outcome === "proposed") {
+    printReplan(result.replan, result.proposal, io);
+    io.out(`Next: ${nextStepHint("REPLAN_REVIEW")}`);
+    return 0;
+  }
+  io.out("No later chunk depends on the change, so the plan stays as it is.");
+  if (result.nextChunk) return await continueAfterApproval(root, io);
+  io.out(`Next: ${nextStepHint("DONE")}`);
+  return 0;
+}
+
+/** Prints a proposed re-plan: what changed, the plan diff and the drift. */
+export function printReplan(replan: Replan, proposal: ReplanProposal, io: Io): void {
+  io.out("");
+  io.out(`Re-plan after chunk ${replan.chunkId}. What changed:`);
+  for (const reason of replan.reasons) io.out(`  - ${reason}`);
+  io.out("");
+  io.out(`Affected chunks: ${proposal.affected.join(", ") || "none"}. Every other chunk stays as it was.`);
+  for (const entry of proposal.diff)
+    io.out(`  ${DIFF_MARKS[entry.kind]} ${entry.chunkId}  ${entry.title}: ${diffNote(entry)}`);
+  io.out("");
+  io.out(`New plan after chunk ${replan.chunkId}:`);
+  for (const chunk of proposal.chunks)
+    io.out(`  ${chunk.id}  ${chunk.title} (${chunk.estLines} lines: ${chunk.files.join(", ")})`);
+  const { chunksModified, chunksAdded, chunksRemoved, answerKeyLines } = proposal.drift;
+  io.out(
+    `Drift: ${chunksModified} modified, ${chunksAdded} added, ${chunksRemoved} removed; ${answerKeyLines} answer-key line${answerKeyLines === 1 ? "" : "s"} changed.`,
+  );
+}
+
+const DIFF_MARKS: Readonly<Record<PlanDiffEntry["kind"], string>> = {
+  added: "+",
+  removed: "-",
+  modified: "~",
+  unchanged: "=",
+};
+
+function diffNote(entry: PlanDiffEntry): string {
+  switch (entry.kind) {
+    case "added":
+    case "removed":
+    case "modified":
+      return entry.reason;
+    case "unchanged":
+      return "regenerated, no change";
+    default:
+      return assertNever(entry.kind);
+  }
+}
+
+function printReplanProgress(event: ReplanEvent, io: Io): void {
+  switch (event.type) {
+    case "replan-writing":
+      if (event.round > 1) io.out(`  Re-planning (attempt ${event.round})...`);
+      return;
+    case "replan-checking":
+      io.out(`  Building after chunk ${event.chunkId}...`);
+      return;
+    case "replan-failed":
+      for (const issue of event.issues) io.out(`  ${issue.split("\n")[0] ?? ""}`);
+      return;
+    default:
+      assertNever(event);
+  }
+}

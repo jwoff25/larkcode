@@ -16,7 +16,8 @@ and the RPC protocol), `@stepwise/providers` (the `ModelProvider` interface, Ant
 over the Vercel AI SDK, and `generateObject`, which validates model output with zod and retries with feedback),
 `@stepwise/core` (headless engine: state machine, `.harness/` store, git checkpoints, role prompts via `runRole`,
 the spec / answer-key / plan phases and the check commands they run in a temporary worktree, chunk delivery:
-`nextChunk`, chunk approval and `back`, and reconciliation of the user's edits: `reviewEdits`, `stepwise review`),
+`nextChunk`, chunk approval and `back`, reconciliation of the user's edits: `reviewEdits`, `stepwise review`, and
+rejection with alternatives and the minimal re-plan: `reject`, `replan`),
 `@stepwise/cli` (the `stepwise` command). Tests fake models with `@stepwise/providers/testing`; never call a real API.
 
 ## Commands

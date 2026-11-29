@@ -78,7 +78,7 @@ describe("back", () => {
     await writeFile(join(root, "src", "sum.mjs"), "// mine\n");
 
     await expect(back(root)).rejects.toThrow(
-      /You've changed src\/sum\.mjs since chunk 001 was presented.*"stepwise back --discard-edits"/s,
+      /You've changed src\/sum\.mjs since chunk 001 was presented.*--discard-edits/s,
     );
     expect(await readProjectFile(root, "src/sum.mjs")).toBe("// mine\n");
 

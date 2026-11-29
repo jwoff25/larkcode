@@ -600,8 +600,8 @@ following chunk is shown. `stepwise status` counts it as skipped. Writing only p
    then run `stepwise approve`.
 
 **Expected:** the review calls it a change of direction and the chunk is approved; `.harness/spec.md` ends with
-`- **Changed during chunk NNN**: ...` under `## Decisions log`. Later chunks are rewritten to fit your code. (The
-minimal re-plan with a plan diff comes in M5.)
+`- **Changed during chunk NNN**: ...` under `## Decisions log`. If chunks remain, the minimal re-plan follows (see
+M5-4).
 
 ### M4-9 An edit LarkCode isn't sure about
 
@@ -671,3 +671,118 @@ shows `No fix to offer: The proposed fix changes N lines, over the budget of 70,
 
 **Expected:** `Item <n> can't be work from a later chunk: no chunk after <id> is still to do. Answer with another kind:
 partial, bug, style, direction-change.` with exit code 1, and no model call is made.
+
+## M5: Rejection and re-planning
+
+These cases need models for every role and a build command. Use a request whose plan has two independent strands (for
+example "a CLI with an add and a multiply command, each in its own module"), so a change to one strand shouldn't touch
+the other. After every case, check that `git worktree list` shows only the main worktree and that `HEAD` and the
+staging area are unchanged.
+
+### M5-1 Help
+
+1. Run `stepwise --help`.
+
+**Expected:** entries for `reject` (with `--reason` and `--discard-edits`) and `replan` (with `--feedback`); `approve`
+mentions re-plans.
+
+### M5-2 Rejecting a chunk
+
+1. With a chunk waiting for a decision, run `stepwise reject` in a terminal, and type a reason such as `too clever`.
+
+**Expected:** a prompt `Why are you rejecting this chunk? ...`; then `Rejected chunk NNN and took it out of your files
+(...)`, `LarkCode will remember why ("too clever") ...`, `Writing a different approach to chunk NNN ...`, and the
+chunk is shown again with `(A different approach, since you rejected the last one.)` and possibly a new title. Its
+files hold the new code. `.harness/plan.json` lists the rejected approach under that chunk's `attempts`, with the
+reason, and `git for-each-ref refs/stepwise/rejected` shows its commit. `stepwise reject --reason "..."` skips the
+question; pressing Enter at the question records no reason.
+
+### M5-3 Rejecting again, and the alternative never repeats
+
+1. Reject the alternative from M5-2 too (`stepwise reject --reason "still too clever"`).
+
+**Expected:** a third approach that is different from both earlier ones; `attempts` now has two entries.
+
+### M5-4 A change of direction re-plans only what depends on it
+
+1. At a chunk in one strand, change the code's direction (rename an exported function, or change its output format),
+   then run `stepwise approve`.
+
+**Expected:** the review calls it a change of direction, the chunk is approved, then `You changed direction, so
+LarkCode is updating the rest of the plan...` and a re-plan: `What changed:` with the decisions-log entry,
+`Affected chunks: ...` naming only chunks that use the changed code (the other strand isn't listed), each change
+marked `~` (modified), `+` (added) or `-` (removed) with a reason, the new plan after the chunk, and `Drift: N
+modified, N added, N removed; N answer-key lines changed.` `stepwise status` shows `Phase: REPLAN_REVIEW` and
+`.harness/plan.json` is unchanged so far.
+
+### M5-5 Taking the re-plan
+
+1. After M5-4, run `stepwise replan`, then `stepwise approve`.
+
+**Expected:** `stepwise replan` shows the same plan diff again. `stepwise approve` prints `Updated the plan.` and shows
+the first chunk after the approved one, prepared straight from the plan (no `rewritten to fit` note). `stepwise plan`
+lists the new chunks; unaffected chunks keep their ids, titles and line counts. `.harness/log.jsonl` ends with a
+`"type":"replan"` event with `"outcome":"approved"` and the drift. Approving the remaining chunks builds the project.
+
+### M5-6 Revising the re-plan
+
+1. After M5-4, run `stepwise replan --feedback "keep the old function name as an alias"`.
+
+**Expected:** `Revising the re-plan...`, then a new plan diff that follows the feedback, still with the same affected
+chunks. `stepwise replan --feedback x` at a chunk decision refuses with the phase and the next step.
+
+### M5-7 Declining the re-plan
+
+1. After M5-4, run `stepwise reject`.
+
+**Expected:** `Kept the old plan. Later chunks will be rewritten to fit your code as they come.`, then the next chunk,
+prepared with `The project has changed since the plan was made, so the chunk is being rewritten to fit...`.
+`stepwise plan` shows the old plan; `log.jsonl` has a `replan` event with `"outcome":"declined"` and zero drift.
+
+### M5-8 Going back from a re-plan
+
+1. After M5-4, run `stepwise back`.
+
+**Expected:** `Chunk NNN (...) is waiting for your decision again.` for the chunk you approved, your edits still in its
+files, and `stepwise status` at `AWAIT_DECISION`. Approving again reviews the edits and re-plans afresh.
+
+### M5-9 An alternative that nothing depends on
+
+1. Reject a chunk that no later chunk depends on (the last chunk of one strand), then approve the alternative.
+
+**Expected:** after `Approved chunk NNN...`: `You changed direction, so LarkCode is updating the rest of the plan...`,
+build progress, then `No later chunk depends on the change, so the plan stays as it is.` and the next chunk, without
+a model call for the re-plan. The spec's decisions log has `Rejected "..." (...); went with: ...`, and `log.jsonl` a
+`replan` event with `"outcome":"no-change"`.
+
+### M5-10 An alternative that later chunks rely on
+
+1. Reject an early chunk whose code later chunks use, with a reason that forces a different interface (for example
+   `use a class instead of functions`), then approve the alternative.
+
+**Expected:** a re-plan proposal whose affected chunks are the ones that build on it, adapted to the new interface.
+After approving it, every remaining chunk builds.
+
+### M5-11 Rejecting with edits
+
+1. Edit a presented chunk's file, then run `stepwise reject`.
+2. Run `stepwise reject --discard-edits`.
+
+**Expected:** step 1 refuses: `You've changed <file> since chunk NNN was presented ... add --discard-edits ...`, and
+nothing changes. Step 2 rejects the chunk, losing the edit, and writes an alternative.
+
+### M5-12 Leaving an alternative
+
+1. Reject a chunk (not the first), then press Ctrl-C while the alternative is being written.
+2. Run `stepwise back`.
+
+**Expected:** step 1 ends with `stepwise: cancelled`; `stepwise status` shows `Phase: ALTERNATIVE` and `stepwise next`
+would retry. Step 2 reopens the previous chunk without touching any file.
+
+### M5-13 Re-plan commands at the wrong time
+
+1. With a chunk waiting for a decision, run `stepwise replan`.
+2. At PLAN_REVIEW, run `stepwise reject`.
+
+**Expected:** both refuse with exit code 1, naming the phase and the next step (`Can't re-plan now: ...`, `Can't
+reject anything now: ...`).

@@ -91,7 +91,11 @@ function renderChunkCodeMessages(input: ChunkCodePromptInput): { role: "user" | 
     `Conventions:\n${conventions}`,
     `This chunk (${chunk.id}): ${chunk.title}\nIntent: ${chunk.intent}\nFiles: ${chunk.files.join(", ")}\n` +
       `Line budget: at most ${limit} lines added plus removed.`,
-    `How the project differs from what the plan expected before this chunk (expected → actual):\n${truncate(departures)}`,
+    `How the project differs from what the plan expected before this chunk (expected → actual):\n${truncateDiff(departures)}`,
+    ...chunk.attempts.map(
+      (attempt) =>
+        `The user rejected this approach for the chunk; don't repeat it: ${attempt.summary} (${attempt.reason ?? "no reason given"})`,
+    ),
     ...files.flatMap((file) => [
       file.current === undefined ? `${file.path} doesn't exist yet.` : `Now:\n${renderFile(file.path, file.current)}`,
       file.planned === undefined
@@ -111,7 +115,8 @@ function renderChunkCodeMessages(input: ChunkCodePromptInput): { role: "user" | 
   ];
 }
 
-function truncate(text: string): string {
+/** A diff cut to `MAX_DEPARTURE_DIFF_CHARS` for a prompt, saying where it was cut. */
+export function truncateDiff(text: string): string {
   if (text.length <= MAX_DEPARTURE_DIFF_CHARS) return text;
   return `${text.slice(0, MAX_DEPARTURE_DIFF_CHARS)}\n[... diff cut at ${MAX_DEPARTURE_DIFF_CHARS} characters]`;
 }

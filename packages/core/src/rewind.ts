@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { CHECKPOINT_REF_PREFIX, type ChunkId, type Plan, type PlanChunk } from "@stepwise/schema";
 import { unapplyChunk } from "./chunk-files.js";
-import { chunkCheckpointLabel, currentChunk, withStatus } from "./delivery.js";
+import { chunkCheckpointLabel, currentChunk, withStatus } from "./chunk-state.js";
 import { StepwiseError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
@@ -28,8 +28,10 @@ export interface BackResult {
  * decision again, with the checkpoint before it as the approved one; before the first chunk, the session returns to
  * PLAN_REVIEW. Chunks the user wrote themselves (skipped) are passed over, so the reopened chunk is the nearest one
  * that was presented, and become pending again. At DONE it reopens the last presented chunk. At RECONCILE it leaves the review of the user's
- * edits and returns to the chunk's decision without touching any file. Other files the user changed are never
- * touched.
+ * edits and returns to the chunk's decision without touching any file. At ALTERNATIVE (a rejected chunk, already out
+ * of the working tree) it reopens the previous chunk. At REPLAN and REPLAN_REVIEW it drops the re-plan (the old plan
+ * stays) and reopens the approved chunk that triggered it, without touching files. Other files the user changed are
+ * never touched.
  * @throws StepwiseError at the wrong phase, or when undoing would lose the user's changes.
  */
 export async function back(projectRoot: string, options: BackOptions = {}): Promise<BackResult> {
@@ -37,7 +39,11 @@ export async function back(projectRoot: string, options: BackOptions = {}): Prom
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
-  requirePhase(cursor, ["GENERATE_CHUNK", "PRESENT", "AWAIT_DECISION", "RECONCILE", "DONE"], "go back");
+  requirePhase(
+    cursor,
+    ["GENERATE_CHUNK", "ALTERNATIVE", "PRESENT", "AWAIT_DECISION", "RECONCILE", "REPLAN", "REPLAN_REVIEW", "DONE"],
+    "go back",
+  );
   const git = new GitHelper(root, { signal: options.signal });
   let plan = await store.readPlan();
 
@@ -47,13 +53,23 @@ export async function back(projectRoot: string, options: BackOptions = {}): Prom
     return { undone: undefined, leftReview: true, reopened: planChunk };
   }
 
+  if (cursor.phase === "REPLAN" || cursor.phase === "REPLAN_REVIEW") {
+    const { planChunk, index } = currentChunk(plan, cursor);
+    const replan = await store.readReplan();
+    await store.writeReplan({ ...replan, status: "declined" });
+    const approvedSha = await checkpointBefore(git, store, plan, index);
+    await store.writePlan(withStatus(plan, planChunk.id, "presented"));
+    await moveTo(store, cursor, "AWAIT_DECISION", { now, approvedSha });
+    return { undone: undefined, leftReview: false, reopened: planChunk };
+  }
+
   let undone: BackResult["undone"];
   let reopenIndex: number;
   if (cursor.phase === "DONE") {
     reopenIndex = plan.chunks.length;
   } else {
     const { planChunk, index } = currentChunk(plan, cursor);
-    if (cursor.phase !== "GENERATE_CHUNK") {
+    if (cursor.phase !== "GENERATE_CHUNK" && cursor.phase !== "ALTERNATIVE") {
       const chunk = await store.readChunk(planChunk.id);
       undone = {
         chunkId: chunk.id,

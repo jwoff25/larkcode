@@ -1,0 +1,266 @@
+import type { ModelProvider } from "@stepwise/providers";
+import type { AnswerKey, Chunk, ChunkSource, Config, Plan, PlanChunk, Role } from "@stepwise/schema";
+import { type RejectedApproach, repeatsRejected, writeAlternative } from "./alternative.js";
+import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
+import { type ChunkCodeEvent, type ChunkFileState, rewriteChunk } from "./chunk-code.js";
+import { chunkCheckpointLabel, PROJECT_PATHSPEC } from "./chunk-state.js";
+import { StepwiseError } from "./errors.js";
+import { type ExplainedFile, explainPrompt } from "./explain.js";
+import type { Checkpoint, GitHelper } from "./git.js";
+import type { SessionOptions } from "./phases.js";
+import { runRole } from "./roles.js";
+import { HARNESS_FILES, type HarnessStore } from "./store.js";
+
+/** Progress reported while a chunk is prepared, for a client to show. */
+export type DeliveryEvent =
+  | { type: "chunk-preparing"; chunk: PlanChunk; position: number; total: number; source: ChunkSource }
+  | ChunkCodeEvent
+  | { type: "chunk-explaining" }
+  | { type: "chunk-skipped"; chunk: PlanChunk };
+
+/** The models and environment writing a chunk needs. */
+export interface ChunkWriterOptions extends SessionOptions {
+  providerFor: (role: Role) => ModelProvider;
+  /** The environment check commands run with. Anything that looks like a credential is removed first. */
+  env: Readonly<Record<string, string | undefined>>;
+  onProgress?: (event: DeliveryEvent) => void;
+}
+
+/** Everything `writeChunk` needs about the session. */
+export interface WriteChunkContext {
+  root: string;
+  store: HarnessStore;
+  git: GitHelper;
+  plan: Plan;
+  index: number;
+  options: ChunkWriterOptions;
+  now: () => Date;
+}
+
+/**
+ * Writes and explains chunk `index`, with the plan entry as it now reads; undefined when the project already has all
+ * of its code. `how` is "planned" for the chunk as planned (from the answer key, or rewritten to fit the user's
+ * changes; a different approach instead when that would repeat a rejected one), or "alternative" right after a
+ * rejection.
+ */
+export async function writeChunk(
+  context: WriteChunkContext,
+  how: "planned" | "alternative",
+): Promise<{ chunk: Chunk; planChunk: PlanChunk } | undefined> {
+  const { store, git, plan, index, options, now } = context;
+  const onProgress = options.onProgress ?? (() => {});
+  const plannedChunk = plan.chunks[index];
+  if (!plannedChunk) throw new Error(`writeChunk: no chunk at index ${index}`);
+  const [answerKey, config, spec] = await Promise.all([
+    store.readAnswerKey(),
+    store.readConfig(),
+    store.readText(HARNESS_FILES.spec),
+  ]);
+  const { expectedSha, stageSha } = stageShas(answerKey, plan, index);
+
+  const base = await git.checkpoint(
+    `${chunkCheckpointLabel(plannedChunk.id)}-base`,
+    `LarkCode: before chunk ${plannedChunk.id}`,
+  );
+  await store.appendLog({ ts: now().toISOString(), type: "checkpoint", ...base, chunkId: plannedChunk.id });
+  const preparing = (source: ChunkSource) =>
+    onProgress({
+      type: "chunk-preparing",
+      chunk: plannedChunk,
+      position: index + 1,
+      total: plan.chunks.length,
+      source,
+    });
+
+  let source: ChunkSource = "alternative";
+  let planChunk = plannedChunk;
+  let appliedSha: string | undefined;
+  if (how === "planned") {
+    const isOnPlan = !(await git.hasChanges(expectedSha, base.sha, PROJECT_PATHSPEC));
+    source = isOnPlan ? "answer-key" : "regenerated";
+    preparing(source);
+    const sha = isOnPlan
+      ? await commitStageFiles(git, base, stageSha, planChunk)
+      : await rewriteForUserChanges({ ...context, config, spec, base, expectedSha, stageSha, planChunk, onProgress });
+    if (!(await git.hasChanges(base.sha, sha, PROJECT_PATHSPEC))) return undefined;
+    // After a rejection and a step back, the planned code may be the very approach the user turned down.
+    if (!(await repeatsRejected(git, sha, planChunk.attempts, planChunk.files))) appliedSha = sha;
+    else source = "alternative";
+  }
+  if (appliedSha === undefined) {
+    if (how === "alternative") preparing(source);
+    ({ appliedSha, planChunk } = await alternativeForChunk({
+      ...context,
+      config,
+      spec,
+      base,
+      stageSha,
+      planChunk,
+      onProgress,
+    }));
+  }
+
+  const files = await explainedFiles(git, base.sha, appliedSha);
+  onProgress({ type: "chunk-explaining" });
+  const nextPlanChunk = plan.chunks[index + 1];
+  const { value: explanation } = await runRole(
+    options.providerFor("explainer"),
+    explainPrompt(files, nextPlanChunk !== undefined),
+    {
+      spec,
+      depth: config.depth,
+      chunk: planChunk,
+      position: { index: index + 1, total: plan.chunks.length },
+      files,
+      nextChunk: nextPlanChunk,
+    },
+    { signal: options.signal },
+  );
+  const chunk: Chunk = {
+    id: planChunk.id,
+    baseSha: base.sha,
+    appliedSha,
+    source,
+    changes: files.map((f) => ({ file: f.path, patch: f.patch })),
+    summary: explanation.summary,
+    annotations: explanation.annotations,
+    whyNotes: explanation.whyNotes,
+    next:
+      nextPlanChunk === undefined || explanation.next === null
+        ? null
+        : { title: nextPlanChunk.title, ...explanation.next },
+    verify: planChunk.verify,
+  };
+  return { chunk, planChunk };
+}
+
+/** The answer-key commits before and after chunk `index`. */
+function stageShas(answerKey: AnswerKey, plan: Plan, index: number): { expectedSha: string; stageSha: string } {
+  const stage = answerKey.stages[index];
+  const previous = index === 0 ? answerKey.baseSha : answerKey.stages[index - 1]?.sha;
+  if (answerKey.stages.length !== plan.chunks.length || !stage || previous === undefined) {
+    throw new StepwiseError(
+      'answer-key.json and plan.json don\'t match (one stage per chunk is expected). Run "stepwise back" to the plan, then "stepwise plan --feedback <changes>" to rewrite it.',
+    );
+  }
+  return { expectedSha: previous, stageSha: stage.sha };
+}
+
+/** The chunk as planned: its files from the answer key's stage, written over the base snapshot. */
+async function commitStageFiles(git: GitHelper, base: Checkpoint, stageSha: string, chunk: PlanChunk): Promise<string> {
+  const files = await Promise.all(
+    chunk.files.map(async (path) => ({ path, content: await git.showFile(stageSha, path) })),
+  );
+  return git.commitFiles({ base: base.sha, files, message: `LarkCode: chunk ${chunk.id}` });
+}
+
+async function rewriteForUserChanges(
+  context: WriteChunkContext & {
+    config: Config;
+    spec: string;
+    base: Checkpoint;
+    expectedSha: string;
+    stageSha: string;
+    planChunk: PlanChunk;
+    onProgress: (event: DeliveryEvent) => void;
+  },
+): Promise<string> {
+  const { store, git, options, config, spec, base, expectedSha, stageSha, planChunk, onProgress } = context;
+  const [conventions, departures, files] = await Promise.all([
+    store.readText(HARNESS_FILES.conventions),
+    git.diff(expectedSha, base.sha, PROJECT_PATHSPEC),
+    Promise.all(
+      planChunk.files.map(
+        async (path): Promise<ChunkFileState> => ({
+          path,
+          current: await git.tryShowFile(base.sha, path),
+          planned: await git.tryShowFile(stageSha, path),
+        }),
+      ),
+    ),
+  ]);
+  const worktree = new CheckWorktree(git, {
+    checks: config.checks,
+    env: scrubEnv(options.env, apiKeyEnvNames(config)),
+    signal: options.signal,
+  });
+  try {
+    return await rewriteChunk({
+      chunker: options.providerFor("chunker"),
+      git,
+      worktree,
+      baseSha: base.sha,
+      input: { spec, conventions, chunk: planChunk, files, departures, budget: config.budget },
+      onProgress,
+      signal: options.signal,
+    });
+  } finally {
+    await worktree.dispose();
+  }
+}
+
+/** Has the chunker write a different approach to a chunk the user rejected, build-checked on the base snapshot. */
+async function alternativeForChunk(
+  context: WriteChunkContext & {
+    config: Config;
+    spec: string;
+    base: Checkpoint;
+    stageSha: string;
+    planChunk: PlanChunk;
+    onProgress: (event: DeliveryEvent) => void;
+  },
+): Promise<{ appliedSha: string; planChunk: PlanChunk }> {
+  const { store, git, plan, index, options, config, spec, base, stageSha, planChunk, onProgress } = context;
+  const [conventions, rejected, files] = await Promise.all([
+    store.readText(HARNESS_FILES.conventions),
+    Promise.all(
+      planChunk.attempts.map(
+        async (attempt): Promise<RejectedApproach> => ({
+          attempt,
+          patch:
+            attempt.sha === undefined ? undefined : await git.diff(`${attempt.sha}^`, attempt.sha, PROJECT_PATHSPEC),
+        }),
+      ),
+    ),
+    Promise.all(
+      planChunk.files.map(
+        async (path): Promise<ChunkFileState> => ({
+          path,
+          current: await git.tryShowFile(base.sha, path),
+          planned: await git.tryShowFile(stageSha, path),
+        }),
+      ),
+    ),
+  ]);
+  const laterChunks = plan.chunks.slice(index + 1).filter((c) => c.status === "pending" || c.status === "partial");
+  const worktree = new CheckWorktree(git, {
+    checks: config.checks,
+    env: scrubEnv(options.env, apiKeyEnvNames(config)),
+    signal: options.signal,
+  });
+  try {
+    return await writeAlternative({
+      chunker: options.providerFor("chunker"),
+      git,
+      worktree,
+      baseSha: base.sha,
+      input: { spec, conventions, chunk: planChunk, rejected, files, laterChunks, budget: config.budget },
+      onProgress,
+      signal: options.signal,
+    });
+  } finally {
+    await worktree.dispose();
+  }
+}
+
+/** Each file that differs between the two commits, with its contents afterwards and its diff. */
+async function explainedFiles(git: GitHelper, baseSha: string, appliedSha: string): Promise<ExplainedFile[]> {
+  const paths = await git.changedFiles(baseSha, appliedSha, PROJECT_PATHSPEC);
+  return Promise.all(
+    paths.map(async (path) => ({
+      path,
+      content: await git.tryShowFile(appliedSha, path),
+      patch: await git.diff(baseSha, appliedSha, [path]),
+    })),
+  );
+}

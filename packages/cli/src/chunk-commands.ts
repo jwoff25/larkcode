@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { back, type DeliveryEvent, nextChunk, nextStepHint, type PresentedChunk, StepwiseError } from "@stepwise/core";
-import { assertNever, type Chunk } from "@stepwise/schema";
+import { assertNever, type Chunk, type ChunkSource } from "@stepwise/schema";
 import { openStore, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 
@@ -11,17 +11,17 @@ export async function nextCommand(args: string[], io: Io): Promise<number> {
 }
 
 /**
- * After an approval: shows the next chunk. A failure here doesn't undo the approval, so it is reported with how to
- * retry rather than as a failed approval.
+ * After an approval (or a rejection): shows the next chunk. A failure here doesn't undo the decision, so it is
+ * reported with how to retry rather than as a failed decision. `saved` says what was kept.
  */
-export async function continueAfterApproval(root: string, io: Io): Promise<number> {
+export async function continueAfterApproval(root: string, io: Io, saved = "Your approval is saved."): Promise<number> {
   try {
     await presentNext(root, io);
     return 0;
   } catch (err) {
     if (io.signal?.aborted || !(err instanceof StepwiseError)) throw err;
     io.err(`stepwise: ${err.message}`);
-    io.err('Your approval is saved. Run "stepwise next" to try again.');
+    io.err(`${saved} Run "stepwise next" to try again.`);
     return 1;
   }
 }
@@ -74,11 +74,7 @@ function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
   switch (event.type) {
     case "chunk-preparing": {
       const what = `chunk ${event.chunk.id} of ${event.total}: ${event.chunk.title}`;
-      io.out(
-        event.source === "answer-key"
-          ? `Preparing ${what}...`
-          : `Preparing ${what}. The project has changed since the plan was made, so the chunk is being rewritten to fit...`,
-      );
+      io.out(PREPARING[event.source](what));
       return;
     }
     case "chunk-rewriting":
@@ -101,11 +97,19 @@ function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
   }
 }
 
+const PREPARING: Readonly<Record<ChunkSource, (what: string) => string>> = {
+  "answer-key": (what) => `Preparing ${what}...`,
+  regenerated: (what) =>
+    `Preparing ${what}. The project has changed since the plan was made, so the chunk is being rewritten to fit...`,
+  alternative: (what) => `Writing a different approach to ${what}...`,
+};
+
 function printChunk(presented: PresentedChunk, io: Io): void {
   const { chunk, planChunk, position, total } = presented;
   io.out("");
   io.out(`Chunk ${chunk.id} (${position} of ${total}): ${planChunk.title}`);
   if (chunk.source === "regenerated") io.out("(Rewritten to fit your changes to the project.)");
+  if (chunk.source === "alternative") io.out("(A different approach, since you rejected the last one.)");
   io.out("");
   io.out(chunk.summary);
   for (const change of chunk.changes) {

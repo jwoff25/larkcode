@@ -1,0 +1,179 @@
+import { access, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { rejectedChunkRef } from "./chunk-state.js";
+import { StepwiseError } from "./errors.js";
+import { reject } from "./reject.js";
+import { back } from "./rewind.js";
+import { approve } from "./session.js";
+import {
+  deliveringProject,
+  deliveryModels,
+  EXPLANATIONS,
+  explanationReply,
+  MAIN,
+  presentChunk,
+  SUM_V1,
+} from "./test-fixtures.js";
+import { git, useTempDirs } from "./test-utils.js";
+
+const tempDir = useTempDirs();
+const env = { ...process.env, ANTHROPIC_API_KEY: "sk-ant-secret" };
+const readProjectFile = (root: string, path: string) => readFile(join(root, ...path.split("/")), "utf8");
+const exists = (root: string, path: string) =>
+  access(join(root, ...path.split("/"))).then(
+    () => true,
+    () => false,
+  );
+
+const SUM_FUNCTION = "export function sum(a, b) {\n  return a + b;\n}\n";
+const alternativeReply = (content = SUM_FUNCTION) => ({
+  approach: "A function declaration instead of an arrow function.",
+  title: "Add sum as a function",
+  intent: "Declares sum with the function keyword.",
+  files: [{ path: "src/sum.mjs", content }],
+});
+
+describe("reject: rejecting a chunk", () => {
+  it("takes the chunk out of the files, records the rejected approach with its reason, and moves to ALTERNATIVE", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    const { providerFor } = deliveryModels(EXPLANATIONS);
+    const presented = await presentChunk(root, { providerFor, env });
+
+    const result = await reject(root, { reason: "  too clever  " });
+
+    expect(result).toEqual({
+      rejected: "chunk",
+      chunkId: "001",
+      attempt: { summary: "Adds code to src/sum.mjs.", reason: "too clever", sha: presented.chunk.appliedSha },
+      files: ["src/sum.mjs"],
+    });
+    expect(await exists(root, "src/sum.mjs")).toBe(false);
+    expect(await store.readCursor()).toMatchObject({ phase: "ALTERNATIVE", chunkId: "001" });
+    const plan = await store.readPlan();
+    expect(plan.chunks[0]).toMatchObject({
+      status: "pending",
+      attempts: [result.rejected === "chunk" && result.attempt],
+    });
+    // The rejected code is kept by a ref, so git never prunes it.
+    expect(git(root, "rev-parse", rejectedChunkRef("001", 1))).toBe(presented.chunk.appliedSha);
+  });
+
+  it("leaves out the reason when none is given", async () => {
+    const { root } = await deliveringProject(await tempDir());
+    await presentChunk(root, { providerFor: deliveryModels(EXPLANATIONS).providerFor, env });
+    const result = await reject(root, { reason: "   " });
+    expect(result.rejected === "chunk" && result.attempt).not.toHaveProperty("reason");
+  });
+
+  it("refuses when the user has changed the chunk's files, unless told to discard the changes", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    await presentChunk(root, { providerFor: deliveryModels(EXPLANATIONS).providerFor, env });
+    await writeFile(join(root, "src", "sum.mjs"), "export const sum = (a, b) => b + a;\n");
+
+    await expect(reject(root)).rejects.toThrow(/You've changed src\/sum\.mjs.*--discard-edits/s);
+    expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION" });
+
+    await reject(root, { discardEdits: true });
+    expect(await exists(root, "src/sum.mjs")).toBe(false);
+  });
+
+  it("refuses at a phase with nothing to reject", async () => {
+    const { root } = await deliveringProject(await tempDir());
+    await expect(reject(root)).rejects.toThrow(StepwiseError);
+    await expect(reject(root)).rejects.toThrow(/Can't reject anything now: the session is at GENERATE_CHUNK/);
+  });
+});
+
+describe("nextChunk after a rejection: the alternative", () => {
+  it("writes a different approach, shows the chunker the rejected one and why, and rewrites the plan entry", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    const { providerFor } = deliveryModels(EXPLANATIONS);
+    await presentChunk(root, { providerFor, env });
+    await reject(root, { reason: "I prefer function declarations" });
+    const models = deliveryModels([explanationReply("src/sum.mjs", 3, true)], [alternativeReply()]);
+
+    const presented = await presentChunk(root, { providerFor: models.providerFor, env });
+
+    expect(presented.chunk).toMatchObject({ id: "001", source: "alternative" });
+    expect(presented.planChunk).toMatchObject({
+      title: "Add sum as a function",
+      intent: "Declares sum with the function keyword.",
+      files: ["src/sum.mjs"],
+      estLines: 3,
+      status: "presented",
+    });
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_FUNCTION);
+    expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "001" });
+    const prompt = models.chunker.requests[0]?.messages[0]?.content ?? "";
+    expect(prompt).toContain("Rejected approach 1: Adds code to src/sum.mjs.");
+    expect(prompt).toContain("The user's reason: I prefer function declarations");
+    expect(prompt).toContain("+export const sum = (a, b) => a + b;");
+    expect(prompt).toContain("Chunks still to come:\n- 002 Chunk 002");
+  });
+
+  it("sends back an alternative that repeats the rejected code", async () => {
+    const { root } = await deliveringProject(await tempDir());
+    await presentChunk(root, { providerFor: deliveryModels(EXPLANATIONS).providerFor, env });
+    await reject(root);
+    const models = deliveryModels(
+      [explanationReply("src/sum.mjs", 3, true)],
+      [alternativeReply(SUM_V1), alternativeReply()],
+    );
+
+    const presented = await presentChunk(root, { providerFor: models.providerFor, env });
+
+    expect(presented.chunk.source).toBe("alternative");
+    expect(models.chunker.requests.at(-1)?.messages.at(-1)?.content).toContain(
+      "That is the approach the user rejected. Write a different one.",
+    );
+  });
+
+  it("writes an alternative again, rather than the planned code, when the user steps back over a rejected chunk", async () => {
+    const { root } = await deliveringProject(await tempDir());
+    const { providerFor } = deliveryModels(EXPLANATIONS);
+    await presentChunk(root, { providerFor, env });
+    await approve(root);
+    await presentChunk(root, { providerFor, env });
+    await reject(root, { reason: "no reduce" });
+    const loop =
+      'import { sum } from "./sum.mjs";\nexport const total = (xs) => {\n  let t = 0;\n  for (const x of xs) t = sum(t, x);\n  return t;\n};\n';
+    const alternative = {
+      approach: "A loop.",
+      title: "Total with a loop",
+      intent: "Sums with for...of.",
+      files: [{ path: "src/main.mjs", content: loop }],
+    };
+    const first = deliveryModels([explanationReply("src/main.mjs", 6, true)], [alternative]);
+    await presentChunk(root, { providerFor: first.providerFor, env });
+
+    // back undoes the alternative and reopens chunk 001; approving it again prepares 002 from the plan, which is the
+    // rejected approach, so a new alternative is written instead.
+    await back(root);
+    await approve(root);
+    const second = deliveryModels([explanationReply("src/main.mjs", 6, true)], [alternative]);
+    const again = await presentChunk(root, { providerFor: second.providerFor, env });
+
+    expect(again.chunk.source).toBe("alternative");
+    expect(second.chunker.requests).toHaveLength(1);
+    expect(await readProjectFile(root, "src/main.mjs")).not.toBe(MAIN);
+  });
+});
+
+describe("back at ALTERNATIVE", () => {
+  it("reopens the previous chunk without touching files", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    const { providerFor } = deliveryModels(EXPLANATIONS);
+    await presentChunk(root, { providerFor, env });
+    await approve(root);
+    await presentChunk(root, { providerFor, env });
+    await reject(root);
+
+    const result = await back(root);
+
+    expect(result).toMatchObject({ undone: undefined, reopened: { id: "001" } });
+    expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "001" });
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_V1);
+    expect(await exists(root, "src/main.mjs")).toBe(false);
+  });
+});

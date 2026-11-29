@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ChunkIdSchema, ProjectPathSchema } from "./common.js";
+import { ChunkIdSchema, GitShaSchema, ProjectPathSchema } from "./common.js";
 
 /**
  * Where a planned chunk is in its life: offered, approved, partly done by the user, done entirely by the user (so it
@@ -12,7 +12,10 @@ export type ChunkStatus = z.infer<typeof ChunkStatusSchema>;
 export const AttemptSchema = z.strictObject({
   summary: z.string().min(1),
   reason: z.string().optional(),
+  /** The rejected chunk as it was presented (its `appliedSha`), so the same code is never offered again. */
+  sha: GitShaSchema.optional(),
 });
+export type Attempt = z.infer<typeof AttemptSchema>;
 
 /** One entry of `plan.json` (PLAN.md section 3). */
 export const PlanChunkSchema = z.strictObject({

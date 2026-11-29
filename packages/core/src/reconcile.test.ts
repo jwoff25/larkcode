@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Review } from "@stepwise/schema";
 import { describe, expect, it } from "vitest";
-import type { DeliveryEvent } from "./delivery.js";
+import type { DeliveryEvent } from "./chunk-writer.js";
 import { nextChunk } from "./delivery.js";
 import { StepwiseError } from "./errors.js";
 import { answerReviewItem, decideReviewItem } from "./reconcile.js";

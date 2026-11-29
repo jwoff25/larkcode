@@ -14,6 +14,7 @@ import {
   type PlanChunk,
   PlanSchema,
   ProjectPathSchema,
+  ReplanSchema,
   ReviewSchema,
   toJsonSchema,
 } from "./index.js";
@@ -145,6 +146,62 @@ describe("plan", () => {
   it("rejects malformed chunk ids", () => {
     expect(PlanSchema.safeParse({ chunks: [chunk("3")] }).success).toBe(false);
   });
+
+  it("keeps rejected attempts, with or without the rejected chunk's commit", () => {
+    const attempts = [{ summary: "Arrow function", reason: "too terse", sha: "c".repeat(40) }, { summary: "Class" }];
+    expect(PlanSchema.parse({ chunks: [{ ...chunk("001"), attempts }] }).chunks[0]?.attempts).toEqual(attempts);
+    const badSha = [{ summary: "Arrow function", sha: "abc" }];
+    expect(PlanSchema.safeParse({ chunks: [{ ...chunk("001"), attempts: badSha }] }).success).toBe(false);
+  });
+});
+
+describe("replan.json", () => {
+  const sha = (c: string) => c.repeat(40);
+  const proposal = {
+    previousAnswerKeySha: sha("a"),
+    changedFiles: ["src/c.mjs"],
+    affected: ["004"],
+    chunks: [chunk("004"), chunk("005")],
+    stages: [
+      { chunkId: "004", sha: sha("b"), changedLines: 4, build: "passed" },
+      { chunkId: "005", sha: sha("c"), changedLines: 2, build: "passed" },
+    ],
+    diff: [{ kind: "modified", chunkId: "004", title: "Double cee", reason: "Uses the renamed constant." }],
+    drift: { chunksAdded: 0, chunksRemoved: 0, chunksModified: 1, answerKeyLines: 6 },
+  };
+  const valid = {
+    chunkId: "003",
+    triggers: ["direction-change"],
+    reasons: ["The constant is called cee."],
+    baseSha: sha("d"),
+    status: "proposed",
+    proposal,
+  };
+
+  it("accepts a proposed re-plan and a requested one without a proposal", () => {
+    expect(ReplanSchema.parse(valid)).toEqual(valid);
+    expect(ReplanSchema.parse({ ...valid, status: "requested", proposal: null }).proposal).toBeNull();
+  });
+
+  it("requires a proposal once proposed or approved", () => {
+    expect(ReplanSchema.safeParse({ ...valid, proposal: null }).success).toBe(false);
+    expect(ReplanSchema.safeParse({ ...valid, status: "approved", proposal: null }).success).toBe(false);
+  });
+
+  it("requires one stage per chunk, in the chunks' order", () => {
+    const reordered = { ...proposal, stages: [...proposal.stages].reverse() };
+    expect(ReplanSchema.safeParse({ ...valid, proposal: reordered }).success).toBe(false);
+    const short = { ...proposal, stages: proposal.stages.slice(1) };
+    expect(ReplanSchema.safeParse({ ...valid, proposal: short }).success).toBe(false);
+  });
+
+  it("rejects an unknown trigger or diff kind, and a negative drift", () => {
+    expect(ReplanSchema.safeParse({ ...valid, triggers: ["whim"] }).success).toBe(false);
+    const badDiff = { ...proposal, diff: [{ ...proposal.diff[0], kind: "renamed" }] };
+    expect(ReplanSchema.safeParse({ ...valid, proposal: badDiff }).success).toBe(false);
+    const badDrift = { ...proposal, drift: { ...proposal.drift, answerKeyLines: -1 } };
+    expect(ReplanSchema.safeParse({ ...valid, proposal: badDrift }).success).toBe(false);
+  });
 });
 
 describe("project paths", () => {
@@ -183,6 +240,10 @@ describe("chunk", () => {
     expect(ChunkSchema.parse(valid).id).toBe("003");
   });
 
+  it("accepts an alternative written after a rejection", () => {
+    expect(ChunkSchema.parse({ ...valid, source: "alternative" }).source).toBe("alternative");
+  });
+
   it("rejects an unknown source and a short sha", () => {
     expect(ChunkSchema.safeParse({ ...valid, source: "model" }).success).toBe(false);
     expect(ChunkSchema.safeParse({ ...valid, baseSha: "abc123" }).success).toBe(false);
@@ -200,6 +261,17 @@ describe("log events", () => {
     expect(LogEventSchema.parse({ ts, type: "init", version: 1, mode: "pro" }).type).toBe("init");
     expect(LogEventSchema.safeParse({ ts, type: "init", version: 1 }).success).toBe(false);
     expect(LogEventSchema.safeParse({ ts, type: "nope" }).success).toBe(false);
+  });
+});
+
+describe("replan log events", () => {
+  it("records the outcome and the drift", () => {
+    const ts = new Date().toISOString();
+    const drift = { chunksAdded: 1, chunksRemoved: 0, chunksModified: 2, answerKeyLines: 30 };
+    const event = { ts, type: "replan", chunkId: "003", outcome: "approved", drift };
+    expect(LogEventSchema.parse(event)).toEqual(event);
+    expect(LogEventSchema.safeParse({ ...event, outcome: "maybe" }).success).toBe(false);
+    expect(LogEventSchema.safeParse({ ...event, drift: undefined }).success).toBe(false);
   });
 });
 

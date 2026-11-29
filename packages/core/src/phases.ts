@@ -58,13 +58,16 @@ export function nextStepHint(phase: Phase): string {
     case "PRESENT":
       return 'Run "stepwise next" to see the next chunk.';
     case "AWAIT_DECISION":
-      return 'Review the chunk (it is in your files; "stepwise next" shows it again), then run "stepwise approve", or "stepwise back" to undo it.';
+      return 'Review the chunk (it is in your files; "stepwise next" shows it again), then run "stepwise approve", "stepwise reject [--reason <why>]" for a different approach, or "stepwise back" to undo it.';
     case "RECONCILE":
       return 'LarkCode has reviewed your edits to the chunk and needs you: see "stepwise review", answer its questions and accept or reject its proposals, then run "stepwise approve" (or "stepwise back" to keep reviewing the chunk).';
-    case "QUIZ":
-    case "REPLAN_REVIEW":
     case "ALTERNATIVE":
+      return 'You rejected the chunk. Run "stepwise next" to see a different approach (or "stepwise back" to return to the previous chunk).';
     case "REPLAN":
+      return 'You changed direction, so the rest of the plan needs updating. Run "stepwise replan" (or "stepwise back" to reopen the chunk).';
+    case "REPLAN_REVIEW":
+      return 'Look over the plan changes with "stepwise replan", then run "stepwise approve" to take them or "stepwise reject" to keep the old plan, or ask for changes with "stepwise replan --feedback <changes>".';
+    case "QUIZ":
     case "CHECKPOINT":
     case "REWIND":
       return "This step isn't available in this version of LarkCode yet.";

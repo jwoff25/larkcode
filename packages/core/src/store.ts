@@ -15,6 +15,8 @@ import {
   LogEventSchema,
   type Plan,
   PlanSchema,
+  type Replan,
+  ReplanSchema,
   type Review,
   ReviewSchema,
 } from "@stepwise/schema";
@@ -34,6 +36,7 @@ export const HARNESS_FILES = {
   log: "log.jsonl",
   request: "request.md",
   answerKey: "answer-key.json",
+  replan: "replan.json",
 } as const;
 
 /**
@@ -105,6 +108,16 @@ export class HarnessStore {
   /** Validates and atomically writes `answer-key.json`. */
   writeAnswerKey(answerKey: AnswerKey): Promise<void> {
     return this.writeJson(HARNESS_FILES.answerKey, AnswerKeySchema, answerKey);
+  }
+
+  /** Reads and validates `replan.json`, the latest re-plan. */
+  readReplan(): Promise<Replan> {
+    return this.readJson(HARNESS_FILES.replan, ReplanSchema);
+  }
+
+  /** Validates and atomically writes `replan.json`. */
+  writeReplan(replan: Replan): Promise<void> {
+    return this.writeJson(HARNESS_FILES.replan, ReplanSchema, replan);
   }
 
   /** Reads and validates `chunks/<id>/chunk.json`. */

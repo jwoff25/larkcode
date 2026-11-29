@@ -14,6 +14,7 @@ import { type Mode, type ModelRef, ModelRefSchema, ModeSchema, ProviderKindSchem
 import { z } from "zod";
 import { backCommand, nextCommand } from "./chunk-commands.js";
 import type { Io } from "./io.js";
+import { rejectCommand, replanCommand } from "./replan-commands.js";
 import { reviewCommand } from "./review-commands.js";
 import { approveCommand, planCommand, specCommand, statusCommand } from "./session-commands.js";
 
@@ -30,9 +31,14 @@ Commands:
   spec <request>  Have the planner write .harness/spec.md for what you want to build,
                  asking clarifying questions first
                    --feedback <text>           Revise the current spec instead
-  approve [path] Approve whatever is waiting for you: the spec, the plan or the
-                 current chunk. If you edited the chunk, LarkCode reviews your
-                 edits first. After the plan or a chunk, shows the next chunk
+  approve [path] Approve whatever is waiting for you: the spec, the plan, the
+                 current chunk or a re-plan. If you edited the chunk, LarkCode
+                 reviews your edits first; if you changed direction, it updates
+                 the rest of the plan. Then shows the next chunk
+  reject [path]  Reject the current chunk and get a different approach, or turn
+                 down a proposed re-plan (the old plan stays)
+                   --reason <why>              Why, such as "too complex" (asked if not given)
+                   --discard-edits             Even if you have changed the chunk's files
   review         Show the review of your edits to the current chunk
     accept <n>                 Apply LarkCode's proposed fix or completion
     reject <n>                 Keep your code as it is
@@ -41,6 +47,9 @@ Commands:
   plan [path]    Write the hidden answer key and the chunk plan, checking that the
                  project builds after every chunk; shows the plan once written
                    --feedback <text>           Rewrite the plan to address this
+  replan [path]  Update the rest of the plan after a change of direction, or show
+                 the proposed plan diff
+                   --feedback <text>           Revise the proposed re-plan
   next [path]    Write the current chunk into your files and show it with its
                  explanation (shows it again if it is already waiting)
   back [path]    Take the current chunk out of your files and reopen the previous one
@@ -87,6 +96,10 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await backCommand(rest, io);
       case "review":
         return await reviewCommand(rest, io);
+      case "reject":
+        return await rejectCommand(rest, io);
+      case "replan":
+        return await replanCommand(rest, io);
       case "status":
         return await statusCommand(rest, io);
       case "check-models":

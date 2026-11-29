@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { ModelProvider } from "@stepwise/providers";
 import { CHECKPOINT_REF_PREFIX } from "@stepwise/schema";
 import { describe, expect, it } from "vitest";
-import type { DeliveryEvent } from "./delivery.js";
+import type { DeliveryEvent } from "./chunk-writer.js";
 import { StepwiseError } from "./errors.js";
 import { approve } from "./session.js";
 import {

@@ -12,7 +12,7 @@ import {
 } from "@stepwise/schema";
 import { apiKeyEnvNames, CheckWorktree, describeFailure, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, rewriteChunk } from "./chunk-code.js";
-import { PROJECT_PATHSPEC } from "./delivery.js";
+import { PROJECT_PATHSPEC } from "./chunk-state.js";
 import { StepwiseError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import type { SessionOptions } from "./phases.js";
