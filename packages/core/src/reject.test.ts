@@ -71,7 +71,9 @@ describe("reject: rejecting a chunk", () => {
     await presentChunk(root, { providerFor: deliveryModels(EXPLANATIONS).providerFor, env });
     await writeFile(join(root, "src", "sum.mjs"), "export const sum = (a, b) => b + a;\n");
 
-    await expect(reject(root)).rejects.toThrow(/You've changed src\/sum\.mjs.*--discard-edits/s);
+    await expect(reject(root)).rejects.toThrow(
+      /You.ve changed src\/sum\.mjs.*rejecting it would undo.*"stepwise reject --discard-edits"/s,
+    );
     expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION" });
 
     await reject(root, { discardEdits: true });

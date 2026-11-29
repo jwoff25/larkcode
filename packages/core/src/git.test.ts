@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { StepwiseError } from "./errors.js";
@@ -84,6 +84,48 @@ describe("GitHelper", () => {
     const err = await new GitHelper(root).headSha().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(StepwiseError);
     expect(String(err)).toMatch(/git rev-parse failed \(exit \d+\)/);
+  });
+
+  // Creating symbolic links on Windows needs admin rights or developer mode, which CI runners don't have.
+  it.skipIf(process.platform === "win32")(
+    "finds no file under a path whose parent is a symbolic link or a file, rather than failing",
+    async () => {
+      const root = await makeRepoWithCommit(await tempDir());
+      await mkdir(join(root, "real"));
+      await writeFile(join(root, "real", "a.txt"), "a\n");
+      await symlink("real", join(root, "src"));
+      const { sha } = await new GitHelper(root).checkpoint("c1", "snapshot");
+      const helper = new GitHelper(root);
+
+      expect(await helper.tryShowFile(sha, "real/a.txt")).toBe("a\n");
+      expect(await helper.tryShowFile(sha, "src/a.txt")).toBeUndefined();
+      expect(await helper.tryShowFile(sha, "README.md/x")).toBeUndefined();
+      expect(await helper.tryShowFile(sha, "real")).toBeUndefined();
+      expect(await helper.tryShowFile(sha, "missing.txt")).toBeUndefined();
+    },
+  );
+
+  it("lists project files without the folder of an untracked nested repository", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const nested = join(root, "vendor", "lib");
+    await mkdir(nested, { recursive: true });
+    git(nested, "init", "--quiet");
+    await writeFile(join(nested, "x.txt"), "x\n");
+    await writeFile(join(root, "new.txt"), "n\n");
+
+    expect((await new GitHelper(root).listFiles()).sort()).toEqual(["README.md", "new.txt"]);
+  });
+
+  it("lists a checkpoint's files without a nested repository it holds as a submodule entry", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const nested = join(root, "vendor", "lib");
+    await mkdir(nested, { recursive: true });
+    await makeRepoWithCommit(nested);
+    const helper = new GitHelper(root);
+    const { sha } = await helper.checkpoint("c1", "snapshot");
+
+    expect(git(root, "ls-tree", "-r", sha)).toMatch(/commit [0-9a-f]+\tvendor\/lib/);
+    expect(await helper.listFilesAt(sha)).toEqual(["README.md"]);
   });
 
   it("reports a missing folder as a StepwiseError", async () => {

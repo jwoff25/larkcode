@@ -27,6 +27,14 @@ export function currentChunk(plan: Plan, cursor: Cursor): { planChunk: PlanChunk
   return { planChunk, index };
 }
 
+/**
+ * The chunk delivered after the one at `index`: chunks the user already wrote (skipped) or that a re-plan replaced
+ * (superseded) are passed over, so the explanation's "next" points at code the user will actually see.
+ */
+export function nextDeliveredChunk(plan: Plan, index: number): PlanChunk | undefined {
+  return plan.chunks.slice(index + 1).find((c) => c.status !== "skipped" && c.status !== "superseded");
+}
+
 /** `plan` with one chunk's status changed. */
 export function withStatus(plan: Plan, chunkId: string, status: PlanChunk["status"]): Plan {
   return { chunks: plan.chunks.map((c) => (c.id === chunkId ? { ...c, status } : c)) };

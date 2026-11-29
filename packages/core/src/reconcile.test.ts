@@ -14,11 +14,13 @@ import {
   deliveringProject,
   deliveryModels,
   EXPLANATIONS,
+  explanationReply,
   MAIN,
   presentChunk,
   reconcileModels,
   SUM_V1,
   styleReply,
+  TEST,
 } from "./test-fixtures.js";
 import { useTempDirs } from "./test-utils.js";
 
@@ -184,6 +186,21 @@ describe("reconciling the user's edits to a presented chunk", () => {
 
     // Going back passes over the skipped chunk to the one before it, and that chunk is open to review again.
     const backResult = await back(root);
+    expect(backResult.reopened?.id).toBe("001");
+    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["presented", "pending", "pending"]);
+  });
+
+  it("going back to a chunk whose review skipped a later chunk makes that chunk pending again", async () => {
+    const { root, store } = await presentedProject();
+    await writeFile(join(root, "test.mjs"), TEST);
+    const early = item("early-work", { chunkId: "003", completeness: "full" });
+    await approve(root, reconcileModels([{ items: [early] }]));
+    const rewrite = { files: [{ path: "src/main.mjs", content: MAIN }] };
+    await nextChunk(root, { ...deliveryModels([explanationReply("src/main.mjs", 2, false)], [rewrite]), env });
+    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["approved", "presented", "skipped"]);
+
+    const backResult = await back(root);
+
     expect(backResult.reopened?.id).toBe("001");
     expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["presented", "pending", "pending"]);
   });

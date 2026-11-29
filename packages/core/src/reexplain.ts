@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import type { ModelProvider } from "@stepwise/providers";
 import type { Chunk, Role } from "@stepwise/schema";
-import { currentChunk } from "./chunk-state.js";
+import { currentChunk, nextDeliveredChunk } from "./chunk-state.js";
 import { explainedFiles } from "./chunk-writer.js";
 import { explainPrompt } from "./explain.js";
 import { GitHelper } from "./git.js";
@@ -35,7 +35,7 @@ export async function reexplainChunk(projectRoot: string, options: ReexplainOpti
     store.readText(HARNESS_FILES.spec),
   ]);
   const files = await explainedFiles(new GitHelper(root, { signal: options.signal }), chunk.baseSha, chunk.appliedSha);
-  const nextPlanChunk = plan.chunks[index + 1];
+  const nextPlanChunk = nextDeliveredChunk(plan, index);
   const focus = options.focus?.trim();
   const { value: explanation } = await runRole(
     options.providerFor("explainer"),

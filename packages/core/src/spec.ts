@@ -111,6 +111,8 @@ export interface WriteSpecOptions extends SessionOptions {
    * terminal); the planner then records its assumptions in the spec instead.
    */
   ask?: (question: string) => Promise<string>;
+  /** Called once the phase allows the step, before any model call, so a client can say what is happening. */
+  onStart?: () => void;
 }
 
 /** What `writeSpec` wrote. */
@@ -138,6 +140,7 @@ export async function writeSpec(
   const cursor = await store.readCursor();
   if (source.kind === "request") requirePhase(cursor, ["SPEC", "SPEC_REVIEW"], "write a spec");
   else requirePhase(cursor, ["SPEC_REVIEW"], "revise the spec");
+  options.onStart?.();
 
   const git = new GitHelper(root, { signal: options.signal });
   const [config, snapshot] = await Promise.all([

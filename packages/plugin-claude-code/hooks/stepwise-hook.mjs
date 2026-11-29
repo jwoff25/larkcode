@@ -93,7 +93,10 @@ if (stepwise === undefined) {
     process.stderr.write(result.stderr);
     process.exit(0);
   }
-  const detail = (result.error?.message ?? result.stderr ?? "").trim().split("\n")[0];
+  // stepwise's own error line first: when it exits before reading stdin, spawnSync also reports EPIPE, which says
+  // nothing useful.
+  const firstLine = (text) => (text ?? "").trim().split("\n")[0];
+  const detail = firstLine(result.stderr) || firstLine(result.error?.message);
   problem = `failed${detail ? ` (${detail})` : ""}`;
 }
 

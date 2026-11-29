@@ -29,6 +29,14 @@ async function writableTarget(root: string, path: string): Promise<string> {
   return join(root, ...parts);
 }
 
+/**
+ * Checks that core may write `path`, without writing it.
+ * @throws StepwiseError when the path isn't safe to write, such as one that goes through a symbolic link.
+ */
+export async function assertWritable(root: string, path: string): Promise<void> {
+  await writableTarget(root, path);
+}
+
 /** Writes one project file (creating its folders), atomically, after checking the path is safe. */
 export async function writeProjectFile(root: string, path: string, content: string): Promise<void> {
   await atomicWrite(await writableTarget(root, path), content);

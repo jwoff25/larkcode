@@ -17,3 +17,18 @@ export interface Io {
   /** Cancels long-running work, such as model calls and check commands (Ctrl-C). */
   signal?: AbortSignal;
 }
+
+/**
+ * Writes lines to stdout or stderr, and goes quiet once the reader has gone (EPIPE, as with `stepwise plan | head`),
+ * so the command still finishes what it started instead of crashing part-way through a step.
+ */
+export function lineWriter(stream: NodeJS.WritableStream): (line: string) => void {
+  let readerGone = false;
+  stream.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code !== "EPIPE") throw err;
+    readerGone = true;
+  });
+  return (line) => {
+    if (!readerGone) stream.write(`${line}\n`);
+  };
+}

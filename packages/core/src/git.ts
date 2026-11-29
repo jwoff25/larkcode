@@ -145,13 +145,18 @@ export class GitHelper {
   /** Project files git would snapshot: tracked and untracked, minus ignored ones, as POSIX paths from the top. */
   async listFiles(): Promise<string[]> {
     const listing = await this.git(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"]);
-    return listing.split("\0").filter((path) => path !== "");
+    // An untracked nested repository is listed as its folder, with a trailing slash; it holds no files of ours.
+    return listing.split("\0").filter((path) => path !== "" && !path.endsWith("/"));
   }
 
-  /** The file paths in commit `sha` below `cwd`, relative to `cwd`, as POSIX paths. */
+  /** The file paths in commit `sha` below `cwd`, relative to `cwd`, as POSIX paths. Submodules are left out. */
   async listFilesAt(sha: string): Promise<string[]> {
-    const listing = await this.git(["ls-tree", "-r", "-z", "--name-only", sha]);
-    return listing.split("\0").filter((path) => path !== "");
+    // Files only: a submodule or nested repository is a "commit" entry, with no text to read.
+    const listing = await this.git(["ls-tree", "-r", "-z", sha]);
+    return listing
+      .split("\0")
+      .filter((entry) => entry.split(" ")[1] === "blob")
+      .map((entry) => entry.slice(entry.indexOf("\t") + 1));
   }
 
   /** Points `ref` at `sha`, creating the ref if needed. */
@@ -180,8 +185,11 @@ export class GitHelper {
 
   /** The text of `path` in commit `sha`, or undefined when the commit has no such file. Paths are as for `showFile`. */
   async tryShowFile(sha: string, path: string): Promise<string | undefined> {
-    const listing = await this.git(["ls-tree", "-z", "--name-only", sha, "--", path]);
-    return listing === "" ? undefined : this.showFile(sha, path);
+    // ls-tree also lists a file or symbolic link standing where a parent folder of `path` would be, so only an exact
+    // blob entry counts.
+    const listing = await this.git(["ls-tree", "-z", sha, "--", path]);
+    const isBlob = listing.split("\0").some((entry) => entry.endsWith(`\t${path}`) && entry.split(" ")[1] === "blob");
+    return isBlob ? this.showFile(sha, path) : undefined;
   }
 
   /**

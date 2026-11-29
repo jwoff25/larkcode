@@ -86,15 +86,16 @@ export async function continueAfterDirectionChange(root: string, io: Io): Promis
 async function runReplan(root: string, io: Io, feedback: string | undefined): Promise<number> {
   const store = await openStore(root);
   const providerFor = await providersFor(store, io);
-  io.out(
-    feedback === undefined
-      ? "You changed direction, so LarkCode is updating the rest of the plan..."
-      : "Revising the re-plan...",
-  );
   const result = await replan(root, {
     providerFor,
     env: io.env,
     feedback,
+    onStart: () =>
+      io.out(
+        feedback === undefined
+          ? "You changed direction, so LarkCode is updating the rest of the plan..."
+          : "Revising the re-plan...",
+      ),
     onProgress: (event) => printReplanProgress(event, io),
     signal: io.signal,
   });

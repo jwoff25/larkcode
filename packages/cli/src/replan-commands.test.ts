@@ -223,8 +223,10 @@ describe("stepwise reject and replan", () => {
   });
 
   it("explains what to do when there is nothing to re-plan", async () => {
-    const { io, err } = await presentedProject();
+    const { io, out, err } = await presentedProject();
+    const before = out.length;
     expect(await run(["replan"], io)).toBe(1);
     expect(err).toEqual([expect.stringMatching(/^stepwise: Can't re-plan now: the session is at AWAIT_DECISION/)]);
+    expect(out.slice(before)).toEqual([]);
   });
 });

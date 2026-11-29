@@ -1,3 +1,5 @@
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   isPrivatePath,
@@ -40,6 +42,12 @@ describe("readProjectSnapshot", () => {
   it("reads the working tree, treating a missing file as absent", async () => {
     const root = await tempDir();
     expect(await workingTreeReader(root)("nope.txt")).toBeUndefined();
+  });
+
+  it("treats a folder, such as a submodule git lists as one path, as absent", async () => {
+    const root = await tempDir();
+    await mkdir(join(root, "vendor", "lib"), { recursive: true });
+    expect(await workingTreeReader(root)("vendor/lib")).toBeUndefined();
   });
 });
 

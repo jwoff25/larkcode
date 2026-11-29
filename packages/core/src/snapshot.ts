@@ -32,13 +32,13 @@ export function isPrivatePath(path: string): boolean {
 /** Reads one project file's text, or returns undefined when it no longer exists. */
 export type FileReader = (path: string) => Promise<string | undefined>;
 
-/** A `FileReader` for the working tree under `root`. */
+/** A `FileReader` for the working tree under `root`. A folder, such as a nested repository or submodule, reads as missing. */
 export function workingTreeReader(root: string): FileReader {
   return async (path) => {
     try {
       return await readFile(join(root, ...path.split("/")), "utf8");
     } catch (err) {
-      if (hasErrorCode(err, "ENOENT")) return undefined;
+      if (hasErrorCode(err, "ENOENT") || hasErrorCode(err, "EISDIR")) return undefined;
       throw err;
     }
   };

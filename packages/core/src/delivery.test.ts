@@ -99,6 +99,20 @@ describe("nextChunk and approve: the approval loop", () => {
     ]);
   });
 
+  it("tells the explainer a chunk is the last one when every later chunk will be skipped", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    const plan = await store.readPlan();
+    await store.writePlan({ chunks: plan.chunks.map((c) => (c.id === "003" ? { ...c, status: "skipped" } : c)) });
+    await presentChunk(root, { ...deliveryModels(EXPLANATIONS), env });
+    await approve(root);
+    const { explainer, providerFor } = deliveryModels([explanationReply("src/main.mjs", 2, false)]);
+
+    const second = await presentChunk(root, { providerFor, env });
+
+    expect(explainer.requests[0]?.messages[0]?.content).toContain("This is the last chunk.");
+    expect(second.chunk.next).toBeNull();
+  });
+
   it("shows the waiting chunk again without calling a model", async () => {
     const { root } = await deliveringProject(await tempDir());
     const first = await presentChunk(root, { ...deliveryModels(EXPLANATIONS), env });

@@ -224,6 +224,15 @@ describe("spec, approve, plan and status", () => {
     expect(err[0]).toMatch(message);
   });
 
+  it("prints no progress line before refusing a spec step at the wrong phase", async () => {
+    const { io, out, err } = await project();
+
+    expect(await run(["spec", "--feedback", "x"], io)).toBe(1);
+
+    expect(out).toEqual([]);
+    expect(err).toEqual([expect.stringMatching(/^stepwise: Can't revise the spec now: the session is at SPEC\./)]);
+  });
+
   it("reports Ctrl-C as a cancellation with exit code 130, not as a crash", async () => {
     const { io, err } = await project();
     const controller = new AbortController();
@@ -399,6 +408,9 @@ describe("next, approve and back: the approval loop", () => {
     expect(out).toContain("(Rewritten to fit your changes to the project.)");
     expect(out).toContain("   Style preference. Added to .harness/conventions.md on approval: Comment each module.");
     expect(out).toContain("Your own changes are kept in the checkpoint, and later chunks build on them.");
+    // Already approved, so it doesn't tell the user to approve.
+    expect(out).toContain("Nothing in the review needs you.");
+    expect(out.join("\n")).not.toContain("to approve the chunk");
     expect(await new HarnessStore(io.cwd).readText("conventions.md")).toContain("- Comment each module.");
     expect(err).toEqual([]);
   });

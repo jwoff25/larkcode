@@ -41,8 +41,13 @@ export async function specCommand(args: string[], io: Io): Promise<number> {
       ? { kind: "feedback" as const, feedback: values.feedback }
       : { kind: "request" as const, request };
 
-  io.out(source.kind === "request" ? "Asking the planner about your request..." : "Revising the spec...");
-  const result = await writeSpec(root, source, { providerFor, ask: io.ask, signal: io.signal });
+  const result = await writeSpec(root, source, {
+    providerFor,
+    ask: io.ask,
+    signal: io.signal,
+    onStart: () =>
+      io.out(source.kind === "request" ? "Asking the planner about your request..." : "Revising the spec..."),
+  });
   io.out(`Wrote .harness/${HARNESS_FILES.spec}: ${result.draft.title}`);
   io.out(`Proposed checks: ${formatChecks(result.draft.checks)}`);
   io.out(`Next: ${nextStepHint("SPEC_REVIEW")}`);
@@ -76,7 +81,7 @@ export async function approveCommand(args: string[], io: Io): Promise<number> {
       io.out(`Next: ${nextStepHint("RECONCILE")}`);
       return 0;
     case "chunk":
-      if (result.review) printReview(result.review, io);
+      if (result.review) printReview(result.review, io, { approved: true });
       io.out(
         `Approved chunk ${result.chunkId}. Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`,
       );

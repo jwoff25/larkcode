@@ -106,6 +106,8 @@ export async function back(projectRoot: string, options: BackOptions = {}): Prom
     return { undone, leftReview: false, reopened: undefined };
   }
   const approvedSha = await checkpointBefore(git, store, plan, reopenIndex);
+  // The reopened chunk is decided again, so later chunks its review marked as already written are pending again.
+  plan = await withoutReviewSkips(store, plan, reopened.id);
   await store.writePlan(withStatus(plan, reopened.id, "presented"));
   await moveTo(store, cursor, "AWAIT_DECISION", { now, chunkId: reopened.id, approvedSha });
   return { undone, leftReview: false, reopened };

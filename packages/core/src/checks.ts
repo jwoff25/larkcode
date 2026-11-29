@@ -55,7 +55,6 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
         cwd: options.cwd,
         env: definedEntries(options.env),
         signal: options.signal,
-        timeout: options.timeoutMs,
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
       });
@@ -66,8 +65,12 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
     }
     child.stdout?.on("data", append);
     child.stderr?.on("data", append);
+    // Our own timer rather than spawn's `timeout` option: Node never clears that one when the program fails to
+    // start, so it kept the process alive for the whole timeout after the error was reported.
+    const timer = setTimeout(() => child.kill("SIGTERM"), options.timeoutMs);
     let hasFailedToStart = false;
     child.on("error", (err) => {
+      clearTimeout(timer);
       // Aborts are the caller's to handle; timeouts surface through "close" with a null code.
       if (options.signal?.aborted) return reject(err);
       if (child.pid === undefined) {
@@ -76,6 +79,7 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
       }
     });
     child.on("close", (code) => {
+      clearTimeout(timer);
       if (options.signal?.aborted || hasFailedToStart) return;
       resolve({ exitCode: code, timedOut: code === null, output });
     });
@@ -180,7 +184,8 @@ export class CheckWorktree {
     this.dir = undefined;
     this.projectDir = undefined;
     try {
-      await this.git.removeWorktree(dir);
+      // Without the session's signal: after Ctrl-C the cleanup must still run, or git keeps a stale worktree entry.
+      await new GitHelper(this.git.cwd).removeWorktree(dir);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

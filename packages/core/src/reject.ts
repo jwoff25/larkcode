@@ -41,7 +41,7 @@ export async function reject(projectRoot: string, options: RejectOptions = {}): 
   const plan = await store.readPlan();
   const { planChunk } = currentChunk(plan, cursor);
   const chunk = await store.readChunk(planChunk.id);
-  const files = await unapplyChunk(root, git, chunk, options.discardEdits ? "discard" : "refuse");
+  const files = await unapplyChunk(root, git, chunk, options.discardEdits ? "discard" : "refuse", "reject");
   const reason = options.reason?.trim();
   const attempt: Attempt = {
     summary: chunk.summary,

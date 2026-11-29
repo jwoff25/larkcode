@@ -44,6 +44,15 @@ describe("runCommand", () => {
     );
   });
 
+  it("leaves no timer running after a program that isn't installed, so the CLI exits at once", async () => {
+    const timers = () => process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+    const before = timers();
+    await expect(
+      runCommand(["definitely-not-a-real-program-xyz"], { ...opts(await tempDir()), timeoutMs: 600_000 }),
+    ).rejects.toThrow(StepwiseError);
+    expect(timers()).toBe(before);
+  });
+
   it("throws a StepwiseError when the program exists but can't be started", async () => {
     const dir = await tempDir();
     await expect(runCommand([dir], opts(dir))).rejects.toThrow(StepwiseError);
@@ -133,6 +142,25 @@ describe("CheckWorktree", () => {
     }
     expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);
     expect(git(root, "status", "--porcelain")).toBe("");
+  });
+
+  it("removes the worktree from git's list when cancelled mid-command", async () => {
+    const { root, good } = await repoWithTwoCommits();
+    const controller = new AbortController();
+    const slow = { setup: [node, "-e", "setInterval(() => {}, 1000)"] };
+    const worktree = new CheckWorktree(new GitHelper(root, { signal: controller.signal }), {
+      checks: slow,
+      env: { PATH: process.env.PATH ?? "" },
+      signal: controller.signal,
+    });
+    const running = worktree.run(good, ["setup"]);
+    setTimeout(() => controller.abort(), 300);
+    try {
+      await expect(running).rejects.toThrow();
+    } finally {
+      await worktree.dispose();
+    }
+    expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);
   });
 
   it("reports which commands are configured", () => {

@@ -3,7 +3,7 @@ import type { AnswerKey, Chunk, ChunkSource, Config, Plan, PlanChunk, Role } fro
 import { type RejectedApproach, repeatsRejected, writeAlternative } from "./alternative.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, rewriteChunk } from "./chunk-code.js";
-import { chunkCheckpointLabel, PROJECT_PATHSPEC } from "./chunk-state.js";
+import { chunkCheckpointLabel, nextDeliveredChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { StepwiseError } from "./errors.js";
 import { type ExplainedFile, explainPrompt } from "./explain.js";
 import type { Checkpoint, GitHelper } from "./git.js";
@@ -102,7 +102,7 @@ export async function writeChunk(
 
   const files = await explainedFiles(git, base.sha, appliedSha);
   onProgress({ type: "chunk-explaining" });
-  const nextPlanChunk = plan.chunks[index + 1];
+  const nextPlanChunk = nextDeliveredChunk(plan, index);
   const { value: explanation } = await runRole(
     options.providerFor("explainer"),
     explainPrompt(files, nextPlanChunk !== undefined),

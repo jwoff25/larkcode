@@ -35,6 +35,8 @@ export interface ReplanOptions extends SessionOptions {
   /** Required at REPLAN_REVIEW: what the user wants changed in the proposed re-plan. */
   feedback?: string;
   onProgress?: (event: ReplanEvent) => void;
+  /** Called once the phase allows the step, before any work, so a client can say what is happening. */
+  onStart?: () => void;
 }
 
 /** What `replan` did: proposed a plan diff for the user, or found no chunk to change and moved on. */
@@ -80,6 +82,7 @@ export async function replan(projectRoot: string, options: ReplanOptions): Promi
       'There is no re-plan to give feedback on yet. Run "stepwise replan" without --feedback first.',
     );
   }
+  options.onStart?.();
   const request = await store.readReplan();
   const plan = await store.readPlan();
   const { planChunk: trigger, index } = currentChunk(plan, cursor);

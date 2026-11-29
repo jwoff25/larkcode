@@ -2,6 +2,7 @@
 import { createRequire } from "node:module";
 import { createInterface } from "node:readline/promises";
 import { run } from "./cli.js";
+import { lineWriter } from "./io.js";
 
 function readVersion(): string {
   const pkg: unknown = createRequire(import.meta.url)("../package.json");
@@ -43,8 +44,8 @@ try {
   process.exitCode = await run(
     process.argv.slice(2),
     {
-      out: (l) => console.log(l),
-      err: (l) => console.error(l),
+      out: lineWriter(process.stdout),
+      err: lineWriter(process.stderr),
       cwd: process.cwd(),
       env: process.env,
       ask: process.stdin.isTTY ? ask : undefined,

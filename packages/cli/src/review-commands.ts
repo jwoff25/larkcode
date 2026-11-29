@@ -68,8 +68,11 @@ export async function reviewCommand(args: string[], io: Io): Promise<number> {
   return 0;
 }
 
-/** Prints the review: every item, what LarkCode will do with it, and what still needs the user. */
-export function printReview(review: Review, io: Io): void {
+/**
+ * Prints the review: every item, what LarkCode will do with it, and what still needs the user. `approved` is set
+ * when the chunk was approved along with the review, so there is no approve step left to point at.
+ */
+export function printReview(review: Review, io: Io, options: { approved?: boolean } = {}): void {
   io.out("");
   io.out(`LarkCode reviewed your edits to chunk ${review.chunkId}:`);
   review.items.forEach((item, i) => {
@@ -78,7 +81,11 @@ export function printReview(review: Review, io: Io): void {
   const pending = pendingItems(review);
   io.out("");
   if (pending.length === 0) {
-    io.out('Nothing in the review needs you. Run "stepwise approve" to approve the chunk.');
+    io.out(
+      options.approved
+        ? "Nothing in the review needs you."
+        : 'Nothing in the review needs you. Run "stepwise approve" to approve the chunk.',
+    );
     return;
   }
   io.out(`${pending.length} item${pending.length === 1 ? " needs" : "s need"} you before the chunk can be approved.`);
