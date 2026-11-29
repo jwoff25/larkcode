@@ -237,6 +237,46 @@ describe("minimal re-plan after a direction change", () => {
     expect((await store.readReplan()).status).toBe("declined");
     expect(await readProjectFile(root, "src/c.mjs")).toBe(C_RENAMED);
   });
+  it("going back from REPLAN reopens chunks the review marked as already written, and re-approving logs the change once", async () => {
+    const { root, store } = await deliveringProject(await tempDir(), REPLAN_SETUP);
+    const options: NextChunkOptions = { providerFor: deliveryModels(REPLAN_EXPLANATIONS).providerFor, env };
+    for (let i = 0; i < 2; i++) {
+      await presentChunk(root, options);
+      await approve(root);
+    }
+    await presentChunk(root, options);
+    await writeFile(join(root, "src", "c.mjs"), C_RENAMED);
+    await writeFile(join(root, "src", "e.mjs"), R_E);
+    const review = {
+      items: [
+        { ...directionChange.items[0], hunks: ["h1"] },
+        {
+          hunks: ["h2"],
+          category: "early-work",
+          summary: "Writes e.mjs.",
+          confidence: 0.9,
+          chunkId: "005",
+          completeness: "full",
+        },
+      ],
+    };
+    await approve(root, reconcileModels([review]));
+    expect((await store.readPlan()).chunks[4]?.status).toBe("skipped");
+
+    await back(root);
+
+    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual([
+      "approved",
+      "approved",
+      "presented",
+      "pending",
+      "pending",
+    ]);
+    await approve(root, reconcileModels([review]));
+    expect(await store.readCursor()).toMatchObject({ phase: "REPLAN", chunkId: "003" });
+    const spec = await readFile(join(root, ".harness", "spec.md"), "utf8");
+    expect(spec.split("The constant in c.mjs is called cee.")).toHaveLength(2);
+  });
 });
 
 describe("re-plan after an approved alternative", () => {

@@ -327,7 +327,9 @@ an approved alternative) re-plans only the chunks it affects, and the user appro
   and the drift (`chunksAdded`, `chunksRemoved`, `chunksModified`, and `answerKeyLines`: lines changed between the old
   answer key and the new one outside `.harness/`, the triggering change included). `stepwise replan` shows it,
   `stepwise replan --feedback <text>` revises it (same affected chunks), `stepwise approve` takes it and `stepwise
-  reject` declines it. `stepwise back` drops it and reopens the approved chunk's decision.
+  reject` declines it. `stepwise back` drops it and reopens the approved chunk's decision; later chunks that
+  chunk's review marked as already written become pending again, and approving it again doesn't repeat its
+  decisions-log entries.
 - **Taking it.** The plan keeps every chunk up to the trigger and gets the proposal's chunks after it. In
   `answer-key.json` the trigger's stage becomes the approved checkpoint and the stages after it the new ones; the
   answer key's commit is the last stage, and its refs follow. The session moves to the first chunk after the trigger.

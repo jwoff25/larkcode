@@ -80,7 +80,7 @@ export async function writeChunk(
     source = isOnPlan ? "answer-key" : "regenerated";
     preparing(source);
     const sha = isOnPlan
-      ? await commitStageFiles(git, base, stageSha, planChunk)
+      ? await commitStageFiles(git, { base, expectedSha, stageSha, chunk: planChunk })
       : await rewriteForUserChanges({ ...context, config, spec, base, expectedSha, stageSha, planChunk, onProgress });
     if (!(await git.hasChanges(base.sha, sha, PROJECT_PATHSPEC))) return undefined;
     // After a rejection and a step back, the planned code may be the very approach the user turned down.
@@ -146,12 +146,24 @@ function stageShas(answerKey: AnswerKey, plan: Plan, index: number): { expectedS
   return { expectedSha: previous, stageSha: stage.sha };
 }
 
-/** The chunk as planned: its files from the answer key's stage, written over the base snapshot. */
-async function commitStageFiles(git: GitHelper, base: Checkpoint, stageSha: string, chunk: PlanChunk): Promise<string> {
+/**
+ * The chunk as planned: its files from the answer key's stage, written over the base snapshot. The files are the plan
+ * entry's plus every file the stage changes, so an entry an alternative rewrote (after a rejection and a step back)
+ * still gets the planned code, which `writeChunk` then recognises as the rejected approach.
+ */
+async function commitStageFiles(
+  git: GitHelper,
+  shas: { base: Checkpoint; expectedSha: string; stageSha: string; chunk: PlanChunk },
+): Promise<string> {
+  const { base, expectedSha, stageSha, chunk } = shas;
+  const staged = await git.changedFiles(expectedSha, stageSha, PROJECT_PATHSPEC);
   const files = await Promise.all(
-    chunk.files.map(async (path) => ({ path, content: await git.showFile(stageSha, path) })),
+    [...new Set([...chunk.files, ...staged])].map(async (path) => {
+      const content = await git.tryShowFile(stageSha, path);
+      return content === undefined ? [] : [{ path, content }];
+    }),
   );
-  return git.commitFiles({ base: base.sha, files, message: `LarkCode: chunk ${chunk.id}` });
+  return git.commitFiles({ base: base.sha, files: files.flat(), message: `LarkCode: chunk ${chunk.id}` });
 }
 
 async function rewriteForUserChanges(

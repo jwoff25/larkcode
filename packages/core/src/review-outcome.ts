@@ -46,8 +46,12 @@ export function withConventions(text: string, conventions: readonly string[]): s
  * LarkCode writes), or to a new one when the user removed it.
  */
 export function withDecisions(spec: string, chunkId: ChunkId, changes: readonly string[]): string {
-  if (changes.length === 0) return spec;
-  const entries = changes.map((change) => `- **Changed during chunk ${chunkId}**: ${change.trim()}`).join("\n");
+  // Approving the same chunk again (after "stepwise back") must not log the same decision twice.
+  const fresh = [...new Set(changes.map((change) => `- **Changed during chunk ${chunkId}**: ${change.trim()}`))].filter(
+    (entry) => !`${spec}\n`.includes(`${entry}\n`),
+  );
+  if (fresh.length === 0) return spec;
+  const entries = fresh.join("\n");
   const heading = /^## Decisions log\s*$/m.test(spec) ? "" : "\n\n## Decisions log";
   return `${spec.trimEnd()}${heading}\n${entries}\n`;
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   type AnswerKey,
@@ -133,6 +133,17 @@ export class HarnessStore {
   /** Reads and validates `chunks/<id>/review.json`. */
   readReview(id: ChunkId): Promise<Review> {
     return this.readJson(reviewFile(id), ReviewSchema);
+  }
+
+  /** Reads and validates `chunks/<id>/review.json`, or returns undefined when the chunk has no review. */
+  async tryReadReview(id: ChunkId): Promise<Review | undefined> {
+    try {
+      await access(this.path(reviewFile(id)));
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT")) return undefined;
+      throw err;
+    }
+    return this.readReview(id);
   }
 
   /** Validates and atomically writes `chunks/<id>/review.json`. */

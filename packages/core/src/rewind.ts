@@ -58,6 +58,7 @@ export async function back(projectRoot: string, options: BackOptions = {}): Prom
     const replan = await store.readReplan();
     await store.writeReplan({ ...replan, status: "declined" });
     const approvedSha = await checkpointBefore(git, store, plan, index);
+    plan = await withoutReviewSkips(store, plan, planChunk.id);
     await store.writePlan(withStatus(plan, planChunk.id, "presented"));
     await moveTo(store, cursor, "AWAIT_DECISION", { now, approvedSha });
     return { undone: undefined, leftReview: false, reopened: planChunk };
@@ -108,4 +109,18 @@ async function checkpointBefore(git: GitHelper, store: HarnessStore, plan: Plan,
   const sha = await git.resolveRef(ref);
   if (sha === undefined) throw new StepwiseError(`The checkpoint ${ref} for chunk ${previous.id} is missing.`);
   return sha;
+}
+
+/**
+ * The plan with the later chunks that chunk `chunkId`'s review marked skipped (the user had written them) pending
+ * again, so approving the reopened chunk decides afresh, as `back` does for skipped chunks it passes over.
+ */
+async function withoutReviewSkips(store: HarnessStore, plan: Plan, chunkId: ChunkId): Promise<Plan> {
+  const [review, chunk] = await Promise.all([store.tryReadReview(chunkId), store.readChunk(chunkId)]);
+  // A review of an earlier presentation of the chunk (another appliedSha) didn't mark anything this time.
+  if (review === undefined || review.appliedSha !== chunk.appliedSha) return plan;
+  const marked = new Set(review.items.flatMap((item) => (item.category === "early-work" ? [item.chunkId] : [])));
+  return {
+    chunks: plan.chunks.map((c) => (marked.has(c.id) && c.status === "skipped" ? { ...c, status: "pending" } : c)),
+  };
 }

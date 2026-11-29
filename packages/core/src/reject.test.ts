@@ -158,6 +158,34 @@ describe("nextChunk after a rejection: the alternative", () => {
     expect(second.chunker.requests).toHaveLength(1);
     expect(await readProjectFile(root, "src/main.mjs")).not.toBe(MAIN);
   });
+  it("still recognises the planned code as rejected after stepping back over an alternative that moved to another file", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    const { providerFor } = deliveryModels(EXPLANATIONS);
+    await presentChunk(root, { providerFor, env });
+    await approve(root);
+    await presentChunk(root, { providerFor, env });
+    await reject(root, { reason: "own module" });
+    const ownModule = {
+      approach: "A module of its own.",
+      title: "Total in its own module",
+      intent: "Adds total.mjs.",
+      files: [{ path: "src/total.mjs", content: MAIN }],
+    };
+    const first = deliveryModels([explanationReply("src/total.mjs", 2, true)], [ownModule]);
+    await presentChunk(root, { providerFor: first.providerFor, env });
+
+    // The plan entry now names src/total.mjs, which the answer key's stage doesn't have.
+    await back(root);
+    await approve(root);
+    const second = deliveryModels([explanationReply("src/total.mjs", 2, true)], [ownModule]);
+    const again = await presentChunk(root, { providerFor: second.providerFor, env });
+
+    expect(again.chunk.source).toBe("alternative");
+    expect(second.chunker.requests).toHaveLength(1);
+    expect(await readProjectFile(root, "src/total.mjs")).toBe(MAIN);
+    expect(await exists(root, "src/main.mjs")).toBe(false);
+    expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "002" });
+  });
 });
 
 describe("back at ALTERNATIVE", () => {

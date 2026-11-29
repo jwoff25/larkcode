@@ -786,3 +786,22 @@ would retry. Step 2 reopens the previous chunk without touching any file.
 
 **Expected:** both refuse with exit code 1, naming the phase and the next step (`Can't re-plan now: ...`, `Can't
 reject anything now: ...`).
+
+### M5-14 Going back from a re-plan after writing a later chunk early
+
+1. At a chunk whose change later chunks depend on, change its code in a way that changes direction, and also write a
+   later chunk's code yourself (one that nothing in between needs). Run `stepwise approve`.
+2. Once the re-plan is proposed, run `stepwise back`, then `stepwise approve` again.
+
+**Expected:** step 1 says `Chunk NNN will be skipped: you've already written it.` After `stepwise back`, `stepwise
+plan` shows that later chunk as pending again. After step 2 the skip is decided afresh, and the spec's decisions log
+has the direction change once, not twice.
+
+### M5-15 Stepping back over an alternative that moved to another file
+
+1. Reject a chunk (not the first) with a reason that makes the alternative put the code in a new file (for example
+   `put this in its own module`). Check that `stepwise next` shows the new file.
+2. Run `stepwise back`, then `stepwise approve` to approve the previous chunk again.
+
+**Expected:** the next chunk is shown as `(A different approach, since you rejected the last one.)` and is not the
+code you rejected in step 1. No `git cat-file failed` error, and the session is waiting for a decision.
