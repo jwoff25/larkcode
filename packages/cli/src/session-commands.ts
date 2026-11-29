@@ -2,14 +2,17 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   approve,
+  CHUNK_EDIT_PHASES,
+  chunkLineLimit,
   HARNESS_FILES,
+  type HarnessStore,
   nextStepHint,
   type PlanningEvent,
   planSession,
   StepwiseError,
   writeSpec,
 } from "@stepwise/core";
-import { assertNever, type CheckCommands, type Plan, type PlanChunk, type Review } from "@stepwise/schema";
+import { assertNever, type CheckCommands, type Phase, type Plan, type PlanChunk, type Review } from "@stepwise/schema";
 import { continueAfterApproval } from "./chunk-commands.js";
 import { openStore, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
@@ -128,22 +131,64 @@ export async function planCommand(args: string[], io: Io): Promise<number> {
   return 0;
 }
 
-/** `stepwise status [path]`. */
+/** `stepwise status [path] [--json]`. */
 export async function statusCommand(args: string[], io: Io): Promise<number> {
-  const root = singlePath("status", args, io);
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { json: { type: "boolean", default: false } },
+  });
+  const root = singlePath("status", positionals, io);
   const store = await openStore(root);
-  const [cursor, plan] = await Promise.all([store.readCursor(), store.readPlan()]);
-  io.out(`Phase: ${cursor.phase}`);
-  if (plan.chunks.length > 0) {
-    const approved = plan.chunks.filter((chunk) => chunk.status === "approved").length;
-    const skipped = plan.chunks.filter((chunk) => chunk.status === "skipped").length;
-    const chunk = plan.chunks.find((c) => c.id === cursor.chunkId);
-    const current = chunk ? `, at chunk ${chunk.id}: ${chunk.title}` : "";
-    const skippedText = skipped > 0 ? `, ${skipped} skipped (you wrote them)` : "";
-    io.out(`Plan: ${plan.chunks.length} chunks, ${approved} approved${skippedText}${current}`);
+  if (values.json) {
+    io.out(JSON.stringify(await sessionStatus(store), null, 2));
+    return 0;
   }
-  io.out(`Next: ${nextStepHint(cursor.phase)}`);
+  for (const line of await statusLines(store)) io.out(line);
   return 0;
+}
+
+/** Where the session is and what to do next, as `stepwise status` prints it. */
+export async function statusLines(store: HarnessStore): Promise<string[]> {
+  const status = await sessionStatus(store);
+  const lines = [`Phase: ${status.phase}`];
+  const { plan, chunk } = status;
+  if (plan.total > 0) {
+    const current = chunk ? `, at chunk ${chunk.id}: ${chunk.title}` : "";
+    const skippedText = plan.skipped > 0 ? `, ${plan.skipped} skipped (you wrote them)` : "";
+    lines.push(`Plan: ${plan.total} chunks, ${plan.approved} approved${skippedText}${current}`);
+  }
+  if (chunk && CHUNK_EDIT_PHASES.includes(status.phase)) {
+    lines.push(`Chunk ${chunk.id} changes ${chunk.files.join(", ")} (line budget ${chunk.lineBudget}).`);
+  }
+  lines.push(`Next: ${status.next}`);
+  return lines;
+}
+
+/** `stepwise status --json`: a stable shape for scripts and agent tools. */
+async function sessionStatus(store: HarnessStore): Promise<{
+  phase: Phase;
+  plan: { total: number; approved: number; skipped: number };
+  chunk: { id: string; title: string; status: PlanChunk["status"]; files: string[]; lineBudget: number } | null;
+  next: string;
+}> {
+  const [cursor, plan, config] = await Promise.all([store.readCursor(), store.readPlan(), store.readConfig()]);
+  const count = (status: PlanChunk["status"]) => plan.chunks.filter((chunk) => chunk.status === status).length;
+  const chunk = plan.chunks.find((c) => c.id === cursor.chunkId);
+  return {
+    phase: cursor.phase,
+    plan: { total: plan.chunks.length, approved: count("approved"), skipped: count("skipped") },
+    chunk: chunk
+      ? {
+          id: chunk.id,
+          title: chunk.title,
+          status: chunk.status,
+          files: chunk.files,
+          lineBudget: chunkLineLimit(chunk, config.budget),
+        }
+      : null,
+    next: nextStepHint(cursor.phase),
+  };
 }
 
 function printProgress(event: PlanningEvent, io: Io): void {

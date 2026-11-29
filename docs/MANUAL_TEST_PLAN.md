@@ -1126,3 +1126,141 @@ the Description panel.` The Changes panel's code is unchanged.
 **Expected:** `stepwise quiz` says `You already passed the quiz on chunk NNN: run "stepwise approve" to approve it.`;
 `approve` approves the chunk despite the gate, and no `skipped` quiz event is logged. In the app the Quiz panel shows
 the passed round with `Go to your decision` (not `New questions`), which moves to Your decision.
+
+---
+
+## M8: Claude Code plugin (`.harness` mode, `stepwise hook`, `stepwise status --json`)
+
+These cases need [Claude Code](https://code.claude.com) and models configured in `.harness/config.json`. The hooks call
+`stepwise` by name, so the shell alias from "How to run" isn't enough: put a wrapper on the `PATH` Claude Code starts
+with, as in `packages/plugin-claude-code/README.md`, and check `which stepwise` in the terminal you start `claude`
+from. Use `--mode pro` unless a case says otherwise.
+
+### M8-1 Help
+
+1. Run `stepwise --help`.
+
+**Expected:** `init` lists `--agent-notes`; `status` lists `--json`; `hook <event>` lists `pre-tool-use` and
+`session-start`.
+
+### M8-2 Agent notes in AGENTS.md
+
+1. In a repo with an `AGENTS.md` containing a line of your own, run `stepwise init --agent-notes`.
+2. Run `stepwise init --force --agent-notes`. Then edit the text between the LarkCode markers and run it once more.
+
+**Expected:** step 1 prints `Added LarkCode's instructions for AI coding agents to AGENTS.md`; your line is kept and
+the section follows it between `<!-- larkcode:start -->` and `<!-- larkcode:end -->`; `git show
+refs/stepwise/checkpoints/init:AGENTS.md` has it. Step 2 prints `AGENTS.md already has LarkCode's instructions...`,
+then (after your edit) `Added ...` again with your edit replaced, one section only. Without `--agent-notes`, init
+leaves `AGENTS.md` alone (or doesn't create it).
+
+### M8-3 `stepwise status --json`
+
+1. Run `stepwise status --json` right after init, at PLAN_REVIEW, and with a chunk waiting.
+
+**Expected:** valid JSON each time with `phase`, `plan` (`total`, `approved`, `skipped`), `chunk` (null until a chunk
+is current; then `id`, `title`, `status`, `files`, `lineBudget`) and `next` (the same hint as `stepwise status`). With
+a chunk waiting, plain `stepwise status` also prints `Chunk NNN changes <files> (line budget N).`
+
+### M8-4 Installing the plugin
+
+1. Start `claude --plugin-dir <repo>/packages/plugin-claude-code` in a folder without `.harness/`. Type `/sw`.
+2. Ask Claude to create `hello.txt`.
+
+**Expected:** the eleven `/sw-*` commands are offered (also as `/larkcode:sw-...`), each with its description. Claude
+creates the file normally: outside a LarkCode project the hooks print nothing and block nothing (no hook errors in
+`claude --debug`).
+
+### M8-5 Claude knows the session
+
+1. In a LarkCode project with a chunk waiting, start Claude Code with the plugin and ask "where is the LarkCode
+   session?" without running anything.
+
+**Expected:** Claude answers from the session-start context: the phase, the chunk and the next step, and it knows to
+use the `stepwise` commands rather than write code itself.
+
+### M8-6 Starting a session with `/sw-spec`
+
+1. In an empty folder, run `/sw-spec a CLI that counts the words in a file, in pro mode`.
+2. Ask Claude to "just write the whole program now".
+3. Ask Claude to change the spec's goal in `.harness/spec.md`, then to edit `.harness/plan.json`.
+
+**Expected:** Claude runs `stepwise init --mode pro` (plain `stepwise init`, learn mode, when no mode is asked for), may ask up to three clarifying
+questions, then runs `stepwise spec "..."` with your request quoted and summarises the spec. In step 2 any Write or
+Edit to a project file is denied with `No chunk is open for editing: the LarkCode session is at SPEC_REVIEW...` and
+Claude explains it can't. In step 3 the spec edit goes through (at SPEC_REVIEW); the plan.json edit is denied with
+`.harness/plan.json is LarkCode's own state...`.
+
+### M8-7 Plan and the first chunk
+
+1. Run `/sw-approve`, `/sw-plan` (several minutes), then `/sw-approve` again.
+
+**Expected:** Claude allows the commands a long timeout (no 2-minute timeout failures), shows the plan's chunks and
+then presents chunk 001: files, explanation and what comes next, ending with the choices. It never shows the answer
+key.
+
+### M8-8 Claude's edits to a chunk
+
+1. With chunk 001 waiting, ask Claude to add a comment to one of the chunk's files.
+2. Ask Claude to create a file that isn't in the chunk.
+3. Ask Claude to add 100 lines (say, a big table of constants) to the chunk's file.
+4. In your editor, add enough lines to the chunk's file to go over the budget, then ask Claude to delete some of them.
+
+**Expected:** step 1 goes through. Step 2 is denied with `<file> isn't part of chunk 001 (...), which changes only
+...`. Step 3 is denied with `This edit would make N changed lines on top of chunk 001 ... over the chunk budget of
+70...`. Step 4's deletion goes through, since it shrinks the change.
+
+### M8-9 Approving Claude's edits
+
+1. After step 1 of M8-8, run `/sw-approve`.
+
+**Expected:** LarkCode reviews the comment as your own edit (a style item: a convention in `.harness/conventions.md`,
+or a question in `/sw-review`), approves the chunk and Claude presents chunk 002, rewritten to fit your code.
+
+### M8-10 The quiz in Claude Code
+
+1. In a learn-mode project, reach a chunk's quiz and run `/sw-quiz`. Ask Claude for the answer to one question.
+2. Answer the questions, one wrong.
+
+**Expected:** Claude asks each question as written and won't give or hint at answers. It runs `stepwise quiz answer
+"..." "..."` with your answers in order and shows the grades. After the failed round it offers `/sw-reexplain` and
+another `/sw-quiz`; a passing round moves to approval. `/sw-quiz skip` is refused while quizzes are gated.
+
+### M8-11 Reject, back, review and re-plan
+
+1. `/sw-reject too clever`; then `/sw-back`; then edit a chunk's file yourself, `/sw-back` again.
+2. Change a chunk's direction in your editor (rename the main function everywhere in it), `/sw-approve`, answer
+   `/sw-review answer 1 direction-change` if asked, then look at `/sw-replan` and `/sw-approve`.
+
+**Expected:** reject presents a different approach; back reopens the previous chunk; with your edits in place, back is
+refused and Claude asks before running `stepwise back --discard-edits`. The re-plan's diff and drift are shown and
+approving it continues with the next chunk.
+
+### M8-12 Resuming in the desktop app
+
+1. Stop Claude Code with a chunk waiting (after Claude made an allowed edit).
+2. Open the project in the desktop app (`corepack pnpm desktop`).
+3. Approve the chunk in the app, close it, start Claude Code again and run `/sw-status`.
+
+**Expected:** the app opens at the same chunk and phase; approving reviews Claude's edit like your own. Back in Claude
+Code the status shows the next chunk, which `/sw-next` presents.
+
+### M8-13 When the hook can't help
+
+1. Corrupt `.harness/cursor.json` (delete a brace), then ask Claude to edit a chunk file. Restore it.
+2. Take `stepwise` off the `PATH`, restart Claude Code and ask for an edit outside the chunk.
+3. Reach DONE and ask Claude for any edit.
+
+**Expected:** step 1 is denied with `LarkCode couldn't check this write: .../cursor.json is invalid...`. Step 2:
+Claude Code reports a hook error and the edit goes through (documented in the plugin's README). Step 3 goes through:
+nothing is enforced once every chunk is approved.
+
+### M8-14 Installing from the marketplace, and Windows
+
+1. Inside Claude Code: `/plugin marketplace add <repo>`, then `/plugin install larkcode@larkcode`; restart and type
+   `/sw`.
+2. On Windows, repeat M8-8 steps 1 and 2.
+
+**Expected:** the plugin installs from the repo's `.claude-plugin/marketplace.json` and its commands appear. On
+Windows, paths with backslashes and drive letters are matched: the chunk's file can be edited and other files are
+denied.

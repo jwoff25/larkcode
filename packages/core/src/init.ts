@@ -1,6 +1,7 @@
 import { mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { type Config, defaultConfig, emptyPlan, type Mode } from "@stepwise/schema";
+import { writeAgentNotes } from "./agent-notes.js";
 import { StepwiseError } from "./errors.js";
 import { type Checkpoint, GitHelper } from "./git.js";
 import { HARNESS_DIR, HARNESS_FILES, HarnessStore } from "./store.js";
@@ -14,6 +15,8 @@ export interface InitOptions {
   mode?: Mode;
   /** Replace an existing `.harness/` folder's state files. */
   force?: boolean;
+  /** Also add LarkCode's section for AI coding agents to the project's AGENTS.md (see `writeAgentNotes`). */
+  agentNotes?: boolean;
   /** Clock override for tests. */
   now?: () => Date;
   /** Cancels the git commands init runs. */
@@ -27,6 +30,8 @@ export interface InitResult {
   /** True when `init` had to run `git init` because the project wasn't a repository. */
   createdRepo: boolean;
   checkpoint: Checkpoint;
+  /** What happened to AGENTS.md, when `agentNotes` was set. */
+  agentNotes?: "created" | "updated" | "unchanged";
 }
 
 /**
@@ -62,12 +67,14 @@ export async function initHarness(projectRoot: string, options: InitOptions = {}
     ]);
     await store.appendLog({ ts: now().toISOString(), type: "init", version: config.version, mode: config.mode });
     await store.appendLog({ ts: now().toISOString(), type: "transition", from: "INIT", to: "SPEC", chunkId: null });
+    // Written before the checkpoint, so going back to it never takes the notes away.
+    const agentNotes = options.agentNotes ? await writeAgentNotes(root) : undefined;
 
     // The snapshot can't contain its own sha, so cursor.json records it after the checkpoint is taken.
     const checkpoint = await git.checkpoint(INIT_CHECKPOINT_LABEL, "LarkCode: initial checkpoint");
     await store.writeCursor({ chunkId: null, phase: "SPEC", approvedSha: checkpoint.sha, attempt: 0 });
     await store.appendLog({ ts: now().toISOString(), type: "checkpoint", ...checkpoint, chunkId: null });
-    return { harnessDir: store.dir, config, createdRepo, checkpoint };
+    return { harnessDir: store.dir, config, createdRepo, checkpoint, ...(agentNotes ? { agentNotes } : {}) };
   } catch (err) {
     // Don't leave a half-initialized .harness/ behind that blocks the next attempt.
     if (!existed) await rm(store.dir, { recursive: true, force: true });

@@ -1,0 +1,11 @@
+{
+  "name": "larkcode",
+  "owner": { "name": "LarkCode contributors" },
+  "plugins": [
+    {
+      "name": "larkcode",
+      "source": "./packages/plugin-claude-code",
+      "description": "Run a LarkCode session in Claude Code, with the chunk budget hook."
+    }
+  ]
+}

@@ -518,12 +518,48 @@ review of your edits and take or decline a re-plan.
 
 For people who'd rather stay in Claude Code or similar tools:
 
-- `stepwise init` creates `.harness/` and an `AGENTS.md`/`CLAUDE.md` snippet that explains the protocol.
+- `stepwise init --agent-notes` creates `.harness/` and adds a marked section to the project's `AGENTS.md` (created if
+  missing, refreshed in place on later runs) that explains the protocol to agent tools.
 - `plugin-claude-code` provides:
   - slash commands: `/sw-spec`, `/sw-plan`, `/sw-next`, `/sw-review`, `/sw-reject`, `/sw-quiz`
   - a `PreToolUse` hook on Edit/Write that **blocks writes over the chunk budget** and writes outside the current chunk's `files`
   - commands that call `stepwise` CLI subcommands (`stepwise check`, `stepwise reconcile --json`), so the logic lives in core rather than in prompts
 - Enforcement is weaker than in the app, since the host agent controls the loop. The docs should say so plainly.
+
+### The Claude Code plugin (M8)
+
+`packages/plugin-claude-code` is a Claude Code plugin named `larkcode` (static files: `.claude-plugin/plugin.json`,
+`commands/`, `hooks/hooks.json`, a README); the repo root's `.claude-plugin/marketplace.json` lists it. LarkCode's own
+models still plan and write every chunk; Claude drives the CLI, presents chunks and helps the user understand them.
+
+- **Commands.** `/sw-status`, `/sw-spec` (runs `stepwise init` first when needed), `/sw-plan`, `/sw-approve`,
+  `/sw-next`, `/sw-reject`, `/sw-back`, `/sw-review`, `/sw-replan`, `/sw-quiz` and `/sw-reexplain`, each a prompt
+  that may run only `stepwise` (`allowed-tools: Bash(stepwise:*)`). They tell Claude to pass the user's words as one
+  quoted argument, to allow the model-calling commands a long timeout, and never to answer quiz questions for the
+  user. The planner's clarifying questions need a terminal, so `/sw-spec` has Claude ask up to three itself.
+- **Hooks**, both `stepwise` subcommands reading Claude Code's hook JSON on stdin, so the logic is in core and the CLI:
+  - `stepwise hook session-start` (SessionStart): in a LarkCode project, adds the protocol (`AGENT_NOTES`, the text
+    `--agent-notes` writes) and `stepwise status`'s lines to Claude's context.
+  - `stepwise hook pre-tool-use` (PreToolUse on Edit, Write, MultiEdit and NotebookEdit): works out the file's
+    contents after the call (Edit and MultiEdit applied to the file as it is) and asks core's `checkWrite`, which
+    denies: project files unless a chunk waits for the user (AWAIT_DECISION, QUIZ or RECONCILE; anything goes at
+    DONE); files that aren't the current chunk's (its plan `files` plus the files its `chunk.json` changes); an edit
+    that would take the lines changed in the chunk's files on top of `appliedSha` over the chunk's limit
+    (`chunkLineLimit`: `boilerplateMax` for boilerplate, `targetMax` otherwise) unless it shrinks the count; and
+    `.harness/` files other than `conventions.md` (and `spec.md` at SPEC_REVIEW). A denial is Claude Code's
+    `permissionDecision: "deny"` with the reason; an allowed write prints nothing, leaving Claude Code's own
+    permissions in charge. If the check fails inside a LarkCode project (unreadable state), the write is denied with
+    the error. The project is found by walking up from the file's folder to a `.harness/`; files outside any LarkCode
+    project are left alone. Paths are compared after resolving symbolic links.
+- **`stepwise status --json`** prints `{ phase, plan: { total, approved, skipped }, chunk: { id, title, status, files,
+  lineBudget } | null, next }` for scripts and agent tools; the text status also names the chunk's files and budget
+  while it is open for edits.
+- **Resuming in the app.** Nothing in `.harness/` is plugin-specific, so a session started in Claude Code opens in the
+  desktop app where it left off, and Claude's edits are reviewed like any other at approval.
+- **Limits** (said plainly in the plugin's README): the hook sees only Claude's file tools, not Bash or the user's
+  editor; the budget counts only the chunk's files; if `stepwise` isn't on the PATH Claude Code runs hooks with, the
+  hook errors and Claude Code lets the write through. `stepwise check` and `stepwise reconcile --json` from the
+  sketch above became `stepwise hook pre-tool-use` and the existing `stepwise review`.
 
 ## 9. Bring your own model
 

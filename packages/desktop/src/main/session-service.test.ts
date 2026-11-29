@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { approve, checkWrite, initHarness, nextChunk, planSession, writeSpec } from "@stepwise/core";
 import type { ModelProvider } from "@stepwise/providers";
 import { scriptedProvider } from "@stepwise/providers/testing";
 import type { NotificationName, NotificationParams } from "@stepwise/rpc";
@@ -181,6 +182,57 @@ describe("the desktop session service", () => {
 
     expect(sent.map((s) => s.params)).toContainEqual({ message: "Planning the chunks..." });
     expect(sent.map((s) => s.params)).toContainEqual({ message: "Explaining it..." });
+  });
+
+  it("resumes a session run in Claude Code, with the edits Claude was allowed to make", async () => {
+    const root = await repo();
+    // The Claude Code half: the plugin's commands run the CLI, which makes these core calls.
+    const providerFor = models({
+      planner: [NO_QUESTIONS, SPEC_DRAFT, ANSWER_KEY],
+      chunker: [PLAN],
+      explainer: [explanation("src/a.mjs", 1, true)],
+    });
+    await initHarness(root, { mode: "pro" });
+    await writeSpec(root, { kind: "request", request: "export two constants" }, { providerFor });
+    await approve(root);
+    await planSession(root, { providerFor, env: process.env });
+    await approve(root);
+    await nextChunk(root, { providerFor, env: process.env });
+    const edited = `// The first constant.\n${A}`;
+    expect(await checkWrite(root, { path: join(root, "src", "a.mjs"), content: edited })).toEqual({ allowed: true });
+    await writeFile(join(root, "src", "a.mjs"), edited);
+    expect((await checkWrite(root, { path: join(root, "src", "b.mjs"), content: B })).allowed).toBe(false);
+
+    const { handlers } = start(root, {
+      reconciler: [
+        {
+          items: [
+            {
+              hunks: ["h1"],
+              category: "style",
+              summary: "Adds a comment.",
+              confidence: 0.9,
+              convention: "Comment each constant.",
+            },
+          ],
+        },
+      ],
+      // Chunk 002 is rewritten to fit the user's edit, as it no longer matches the plan exactly.
+      chunker: [{ files: [{ path: "src/b.mjs", content: B }] }],
+      explainer: [explanation("src/b.mjs", 2, false)],
+    });
+
+    const view = await handlers["session.getView"]({});
+    expect(view.harness).toMatchObject({
+      phase: "AWAIT_DECISION",
+      chunkId: "001",
+      presented: { position: 1, total: 2, chunk: { id: "001" } },
+    });
+    const approved = await handlers["session.approve"]({});
+    expect(approved.notices[0]).toBe("Approved chunk 001.");
+    expect(await readFile(join(root, "src", "a.mjs"), "utf8")).toBe(edited);
+    expect(await readFile(join(root, ".harness", "conventions.md"), "utf8")).toContain("Comment each constant.");
+    expect(approved.view.harness?.presented?.chunk.id).toBe("002");
   });
 
   it("asks the planner's clarifying questions and waits for the answers", async () => {

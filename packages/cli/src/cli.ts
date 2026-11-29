@@ -13,6 +13,7 @@ import type { TokenUsage } from "@stepwise/providers";
 import { type Mode, type ModelRef, ModelRefSchema, ModeSchema, ProviderKindSchema } from "@stepwise/schema";
 import { z } from "zod";
 import { backCommand, nextCommand } from "./chunk-commands.js";
+import { hookCommand } from "./hook-commands.js";
 import type { Io } from "./io.js";
 import { quizCommand, reexplainCommand } from "./quiz-commands.js";
 import { rejectCommand, replanCommand } from "./replan-commands.js";
@@ -29,6 +30,8 @@ Commands:
   init [path]    Create .harness/ in a project (default: the current directory)
                    --mode <learn|pro|custom>   Starting preset (default: learn)
                    --force                     Replace an existing .harness/
+                   --agent-notes               Also add LarkCode's instructions for AI coding
+                                               agents (Cursor, Codex, ...) to AGENTS.md
   spec <request>  Have the planner write .harness/spec.md for what you want to build,
                  asking clarifying questions first
                    --feedback <text>           Revise the current spec instead
@@ -65,6 +68,12 @@ Commands:
   back [path]    Take the current chunk out of your files and reopen the previous one
                    --discard-edits             Even if you have changed its files
   status [path]  Show where the session is and what to do next
+                   --json                      As JSON, for scripts and agent tools
+  hook <event>   Claude Code plugin hooks; reads the hook's JSON on stdin
+    pre-tool-use               Deny Edit/Write calls the session doesn't allow:
+                               files outside the current chunk, more lines than
+                               its budget, or code before a chunk is open
+    session-start              Tell Claude about the LarkCode session
   check-models [path]
                  Send a sample planner prompt to each model in .harness/config.json
                  and check that the replies pass schema validation
@@ -118,6 +127,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await statusCommand(rest, io);
       case "check-models":
         return await checkModelsCommand(rest, io);
+      case "hook":
+        return await hookCommand(rest, io);
       default:
         io.err(`Unknown command: ${command}\n\n${HELP}`);
         return 1;
@@ -143,6 +154,7 @@ async function init(args: string[], io: Io): Promise<number> {
     options: {
       mode: { type: "string" },
       force: { type: "boolean", default: false },
+      "agent-notes": { type: "boolean", default: false },
     },
   });
   if (positionals.length > 1) throw new StepwiseError("init takes at most one path");
@@ -150,13 +162,20 @@ async function init(args: string[], io: Io): Promise<number> {
   const target = positionals[0] ?? ".";
   const root = resolve(io.cwd, target);
 
-  const result = await initHarness(root, { mode, force: values.force });
+  const result = await initHarness(root, { mode, force: values.force, agentNotes: values["agent-notes"] });
   const shown = relative(io.cwd, result.harnessDir) || ".harness";
   if (result.createdRepo) io.out(`Initialized a git repository in ${root}`);
   io.out(`Created ${shown}/ (mode: ${result.config.mode})`);
+  if (result.agentNotes) io.out(AGENT_NOTES_MESSAGES[result.agentNotes]);
   io.out(`Initial checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`);
   return 0;
 }
+
+const AGENT_NOTES_MESSAGES = {
+  created: "Created AGENTS.md with instructions for AI coding agents",
+  updated: "Added LarkCode's instructions for AI coding agents to AGENTS.md",
+  unchanged: "AGENTS.md already has LarkCode's instructions for AI coding agents",
+} as const;
 
 async function checkModelsCommand(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({

@@ -1,0 +1,71 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { hasErrorCode } from "./errors.js";
+import { writeProjectFile } from "./project-files.js";
+
+/** The file `writeAgentNotes` adds LarkCode's section to; Cursor, Codex and most agent tools read it. */
+export const AGENT_NOTES_FILE = "AGENTS.md";
+
+const START_MARKER = "<!-- larkcode:start -->";
+const END_MARKER = "<!-- larkcode:end -->";
+
+/**
+ * How an AI coding agent (Claude Code, Cursor, ...) should behave in a project with a LarkCode session: the protocol
+ * of PLAN.md section 8. The Claude Code plugin gives it to Claude at the start of each session; `stepwise init
+ * --agent-notes` writes it into AGENTS.md for other tools.
+ */
+export const AGENT_NOTES = `## LarkCode session
+
+This project is being built with LarkCode (the \`stepwise\` command), which delivers the code about 50 lines at a
+time so the user understands every line. LarkCode's models plan the work and write each chunk; your job is to drive
+the \`stepwise\` commands for the user and help them understand the code, not to write the solution yourself.
+
+- Run \`stepwise status\` to see where the session is and what to do next.
+- The loop: \`stepwise spec "<request>"\` → review \`.harness/spec.md\` → \`stepwise approve\` → \`stepwise plan\` →
+  \`stepwise approve\` → for each chunk, read it with the user, then \`stepwise approve\`, \`stepwise reject --reason
+  "<why>"\` or \`stepwise back\`. Quizzes: \`stepwise quiz\`, then \`stepwise quiz answer <answer>...\`.
+- Never write project code ahead of LarkCode, and never edit files in \`.harness/\` other than \`conventions.md\` (and
+  \`spec.md\` while it is being reviewed); use the commands.
+- Only change code when the user asks you to, only in the current chunk's files, and keep it small (within the
+  chunk's line budget). LarkCode reviews those edits like the user's own when they approve.
+- \`stepwise plan\` and \`stepwise approve\` can take minutes (they call models and run the project's checks); allow
+  them a long timeout. Pass the user's words to commands as single, quoted arguments.
+`;
+
+/**
+ * Adds or refreshes LarkCode's section in the project's AGENTS.md, between markers so a later run replaces it rather
+ * than adding a second copy. Returns what happened to the file.
+ */
+export async function writeAgentNotes(root: string): Promise<"created" | "updated" | "unchanged"> {
+  const section = `${START_MARKER}\n${AGENT_NOTES}${END_MARKER}\n`;
+  const existing = await readOptional(join(root, AGENT_NOTES_FILE));
+  if (existing === undefined) {
+    await writeProjectFile(root, AGENT_NOTES_FILE, section);
+    return "created";
+  }
+  const updated = withSection(existing, section);
+  if (updated === existing) return "unchanged";
+  await writeProjectFile(root, AGENT_NOTES_FILE, updated);
+  return "updated";
+}
+
+/** `text` with the marked section replaced by `section`, or with `section` appended when there is none. */
+function withSection(text: string, section: string): string {
+  const start = text.indexOf(START_MARKER);
+  const end = text.indexOf(END_MARKER, start);
+  if (start !== -1 && end !== -1) {
+    const after = text.slice(end + END_MARKER.length).replace(/^\r?\n/, "");
+    return `${text.slice(0, start)}${section}${after}`;
+  }
+  const separator = text === "" || text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n";
+  return `${text}${separator}${section}`;
+}
+
+async function readOptional(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (err) {
+    if (hasErrorCode(err, "ENOENT")) return undefined;
+    throw err;
+  }
+}

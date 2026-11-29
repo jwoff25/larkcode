@@ -12,6 +12,8 @@ export interface Io {
    * carry on without asking.
    */
   ask?: (question: string) => Promise<string>;
+  /** Reads all of stdin, for commands that take input piped to them (`stepwise hook`). */
+  readStdin?: () => Promise<string>;
   /** Cancels long-running work, such as model calls and check commands (Ctrl-C). */
   signal?: AbortSignal;
 }

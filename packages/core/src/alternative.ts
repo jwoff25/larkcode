@@ -4,7 +4,7 @@ import { z } from "zod";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
 import { type CheckWorktree, describeFailure } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, MAX_CHUNK_CODE_ROUNDS, truncateDiff } from "./chunk-code.js";
-import { budgetIssues } from "./chunk-plan.js";
+import { budgetIssues, chunkLineLimit } from "./chunk-plan.js";
 import { StepwiseError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import { type RolePrompt, runRole } from "./roles.js";
@@ -63,7 +63,7 @@ export const alternativePrompt: RolePrompt<AlternativePromptInput, AlternativeOu
 
 function renderAlternativeMessages(input: AlternativePromptInput): { role: "user" | "assistant"; content: string }[] {
   const { spec, conventions, chunk, rejected, files, laterChunks, budget, problems } = input;
-  const limit = chunk.boilerplate ? budget.boilerplateMax : budget.targetMax;
+  const limit = chunkLineLimit(chunk, budget);
   const parts = [
     `Approved spec:\n${spec}`,
     `Conventions:\n${conventions}`,

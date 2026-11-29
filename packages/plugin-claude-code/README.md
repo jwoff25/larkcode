@@ -1,0 +1,81 @@
+# LarkCode for Claude Code
+
+Run a LarkCode session from inside [Claude Code](https://code.claude.com) (`.harness` mode, PLAN.md section 8). The
+plugin adds slash commands that drive the `stepwise` CLI, and hooks that keep Claude from writing the solution
+itself. The session lives in `.harness/` as always, so you can start it in Claude Code and carry on in the LarkCode
+desktop app, or the other way round.
+
+LarkCode's own models (set in `.harness/config.json`) still plan the work and write every chunk; Claude runs the
+commands for you, presents each chunk and helps you understand it.
+
+## Install
+
+1. Build the repo (`corepack enable && pnpm install && pnpm build`) and put `stepwise` on your `PATH`, since the hooks
+   and commands call it by name. Until the CLI is published (M9), a small wrapper does it:
+
+   ```bash
+   mkdir -p ~/.local/bin
+   printf '#!/bin/sh\nexec node "%s/packages/cli/dist/index.js" "$@"\n' "$PWD" > ~/.local/bin/stepwise
+   chmod +x ~/.local/bin/stepwise   # and make sure ~/.local/bin is on PATH where you start claude
+   ```
+
+2. Load the plugin, either for one session:
+
+   ```bash
+   claude --plugin-dir /path/to/stepwise/packages/plugin-claude-code
+   ```
+
+   or install it from the repo's marketplace, inside Claude Code:
+
+   ```text
+   /plugin marketplace add /path/to/stepwise
+   /plugin install larkcode@larkcode
+   ```
+
+3. Configure the models as usual (`.harness/config.json`, API keys in environment variables), and check them with
+   `stepwise check-models`.
+
+## Commands
+
+| Command                | Runs                                                                    |
+| ---------------------- | ----------------------------------------------------------------------- |
+| `/sw-status`           | `stepwise status`                                                       |
+| `/sw-spec <request>`   | `stepwise init` if needed, then `stepwise spec` (or `--feedback`)       |
+| `/sw-plan`             | `stepwise plan` (writes the hidden answer key and plan, or shows it)    |
+| `/sw-approve`          | `stepwise approve` (the spec, the plan, a chunk or a re-plan)           |
+| `/sw-next`             | `stepwise next` (shows the current chunk again)                         |
+| `/sw-reject <why>`     | `stepwise reject --reason` (a different approach, or keep the old plan) |
+| `/sw-back`             | `stepwise back`                                                         |
+| `/sw-review [...]`     | `stepwise review` (your edits: accept, reject, answer)                  |
+| `/sw-replan`           | `stepwise replan`                                                       |
+| `/sw-quiz [skip]`      | `stepwise quiz`, asking you each question, then `stepwise quiz answer`  |
+| `/sw-reexplain [what]` | `stepwise reexplain --focus`                                            |
+
+If another plugin has a command of the same name, use the full name, such as `/larkcode:sw-approve`.
+
+## Hooks
+
+- **SessionStart** runs `stepwise hook session-start`: in a LarkCode project, Claude is told the protocol (the same
+  text `stepwise init --agent-notes` writes into AGENTS.md) and where the session is.
+- **PreToolUse** on Edit, Write, MultiEdit and NotebookEdit runs `stepwise hook pre-tool-use`, which denies, with the
+  reason shown to Claude:
+  - project files before a chunk is open (while the spec or plan is being written, between chunks);
+  - files that aren't the current chunk's;
+  - an edit that takes the changes on top of the presented chunk over the chunk's line budget (an edit that shrinks
+    an over-budget change is allowed);
+  - LarkCode's state in `.harness/`, except `conventions.md`, and `spec.md` while the spec is being reviewed.
+
+  Once every chunk is approved, nothing is blocked. Outside a LarkCode project both hooks do nothing.
+
+## Limits
+
+Enforcement is weaker than in the desktop app, because Claude Code, not LarkCode, runs the loop:
+
+- The hook sees only Claude's file tools. Claude can still change files through Bash (`sed`, `cat >`, a script), and
+  you can edit anything in your editor. LarkCode reviews every edit to the chunk when you approve, whichever way it
+  was made.
+- The budget counts lines changed in the chunk's files on top of the chunk as presented; it doesn't count edits to
+  other files made outside Claude's tools.
+- If `stepwise` isn't on the `PATH` Claude Code runs hooks with, the hooks fail and Claude Code lets the write
+  through (it shows the hook's error).
+- The planner's clarifying questions need a terminal, so `/sw-spec` asks Claude to ask a few itself instead.

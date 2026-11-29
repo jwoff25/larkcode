@@ -149,6 +149,11 @@ export function chunkContents(
   );
 }
 
+/** The most lines (added plus removed) a chunk may change: `boilerplateMax` for boilerplate, `targetMax` otherwise. */
+export function chunkLineLimit(chunk: Pick<PlannedChunk, "boilerplate">, budget: Budget): number {
+  return chunk.boilerplate ? budget.boilerplateMax : budget.targetMax;
+}
+
 /** Problems with chunk sizes: over budget, or changing nothing at all. `changedLines[i]` belongs to `chunks[i]`. */
 export function budgetIssues(
   chunks: readonly Pick<PlannedChunk, "id" | "boilerplate">[],
@@ -158,7 +163,7 @@ export function budgetIssues(
   return chunks.flatMap((chunk, i) => {
     const lines = changedLines[i] ?? 0;
     if (lines === 0) return [`Chunk ${chunk.id} changes nothing; drop it or merge it into a neighbour.`];
-    const limit = chunk.boilerplate ? budget.boilerplateMax : budget.targetMax;
+    const limit = chunkLineLimit(chunk, budget);
     if (lines <= limit) return [];
     const hint = chunk.boilerplate
       ? "Split it into smaller chunks."

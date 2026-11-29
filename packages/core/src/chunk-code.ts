@@ -3,7 +3,7 @@ import type { Budget, PlanChunk } from "@stepwise/schema";
 import { z } from "zod";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
 import { type CheckWorktree, describeFailure } from "./checks.js";
-import { budgetIssues } from "./chunk-plan.js";
+import { budgetIssues, chunkLineLimit } from "./chunk-plan.js";
 import { StepwiseError } from "./errors.js";
 import type { FileContent, GitHelper } from "./git.js";
 import { type RolePrompt, runRole } from "./roles.js";
@@ -85,7 +85,7 @@ export function chunkCodePrompt(chunk: PlanChunk): RolePrompt<ChunkCodePromptInp
 
 function renderChunkCodeMessages(input: ChunkCodePromptInput): { role: "user" | "assistant"; content: string }[] {
   const { spec, conventions, chunk, files, departures, budget, problems } = input;
-  const limit = chunk.boilerplate ? budget.boilerplateMax : budget.targetMax;
+  const limit = chunkLineLimit(chunk, budget);
   const parts = [
     `Approved spec:\n${spec}`,
     `Conventions:\n${conventions}`,

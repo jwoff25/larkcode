@@ -18,11 +18,13 @@ over the Vercel AI SDK, and `generateObject`, which validates model output with 
 the spec / answer-key / plan phases and the check commands they run in a temporary worktree, chunk delivery:
 `nextChunk`, chunk approval and `back`, reconciliation of the user's edits: `reviewEdits`, `stepwise review`,
 rejection with alternatives and the minimal re-plan: `reject`, `replan`, and quiz mode: `startQuiz`, `submitQuiz`,
-`skipQuiz`, `reexplainChunk`),
+`skipQuiz`, `reexplainChunk`, and `checkWrite`, the guard that keeps an agent's edits to the current chunk and its
+line budget),
 `@stepwise/cli` (the `stepwise` command), `@stepwise/rpc` (the JSON-RPC 2.0 contract, server and client clients use to
 drive a session; no Node imports), `@stepwise/ui` (the React UI: project picker, dockview panels, hover annotations; no
 Electron imports) and `@stepwise/desktop` (the Electron shell: the session service and window wiring in the main
-process, the sandboxed preload bridge, menus). Tests fake models with `@stepwise/providers/testing`; never call a real API.
+process, the sandboxed preload bridge, menus) and `packages/plugin-claude-code` (the Claude Code plugin: slash commands
+and hooks that call `stepwise hook`; static files plus a test). Tests fake models with `@stepwise/providers/testing`; never call a real API.
 
 ## Commands
 

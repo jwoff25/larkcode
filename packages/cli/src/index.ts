@@ -32,6 +32,13 @@ async function ask(question: string): Promise<string> {
   }
 }
 
+/** All of stdin as text; only offered when it isn't a terminal, so nothing waits for typing. */
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 try {
   process.exitCode = await run(
     process.argv.slice(2),
@@ -41,6 +48,7 @@ try {
       cwd: process.cwd(),
       env: process.env,
       ask: process.stdin.isTTY ? ask : undefined,
+      readStdin: process.stdin.isTTY ? undefined : readStdin,
       signal: controller.signal,
     },
     readVersion(),
