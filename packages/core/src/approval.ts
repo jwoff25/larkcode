@@ -30,7 +30,7 @@ export type ChunkApprovalOutcome =
  * and moves to the next chunk's GENERATE_CHUNK, or to DONE after the last one. With edits (they always win) it moves
  * to RECONCILE and reviews them first (see `reviewEdits`); when nothing in the review needs the user, it finishes the
  * approval straight away, otherwise the session waits at RECONCILE.
- * @throws StepwiseError when a model fails while reviewing edits.
+ * @throws StepwiseError when a model fails while reviewing edits; the session is then back at AWAIT_DECISION.
  */
 export async function approveChunk(
   store: HarnessStore,
@@ -48,15 +48,23 @@ export async function approveChunk(
 
   if (!options.reconcile) throw new Error("approveChunk: the chunk has edits, so reviewing them needs models");
   const reconciling = await moveTo(store, cursor, "RECONCILE", { now });
-  const review = await reviewEdits({
-    store,
-    git,
-    plan,
-    index,
-    chunk,
-    editsSha: checkpoint.sha,
-    reconcile: options.reconcile,
-  });
+  let review: Review;
+  try {
+    review = await reviewEdits({
+      store,
+      git,
+      plan,
+      index,
+      chunk,
+      editsSha: checkpoint.sha,
+      reconcile: options.reconcile,
+    });
+  } catch (err) {
+    // Without a saved review there is nothing to settle at RECONCILE (and an older review.json may be stale), so
+    // go back to the chunk's decision: the user can simply approve again.
+    await moveTo(store, reconciling, "AWAIT_DECISION", { now });
+    throw err;
+  }
   if (pendingItems(review).length > 0) return { outcome: "review-pending", chunkId: planChunk.id, review };
   return { outcome: "approved", ...(await finishReview(store, reconciling, { git, now })) };
 }

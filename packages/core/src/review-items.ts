@@ -148,16 +148,24 @@ async function classifiedItem(
 
 type ProposalResult = { proposal: Proposal; problem?: undefined } | { proposal: null; problem: string };
 
-/** Commits a proposed bug fix on the edits and checks that the project still sets up and builds with it. */
+/** Commits a proposed bug fix on the edits and checks it keeps to the line budget and still sets up and builds. */
 async function checkedFix(
   context: ReviewContext,
   files: readonly { path: string; content: string }[],
   how: { number: number; checkWorktree: () => CheckWorktree },
 ): Promise<ProposalResult> {
-  const { git, editsSha, planChunk, options } = context;
+  const { git, editsSha, planChunk, config, options } = context;
   const sha = await git.commitFiles({ base: editsSha, files, message: `LarkCode: fix for chunk ${planChunk.id}` });
   const proposal = await toProposal(git, editsSha, sha);
   if (!proposal) return { proposal: null, problem: "The proposed fix didn't change anything." };
+  // A fix is offered on top of the user's code, so it gets the same line budget as a chunk.
+  const changedLines = await git.changedLines(editsSha, sha);
+  if (changedLines > config.budget.targetMax) {
+    return {
+      proposal: null,
+      problem: `The proposed fix changes ${changedLines} lines, over the budget of ${config.budget.targetMax}, so it isn't offered.`,
+    };
+  }
   options.onProgress?.({ type: "fix-checking", item: how.number });
   const outcome = await how.checkWorktree().run(sha, ["setup", "build"]);
   if (!outcome.ok) {

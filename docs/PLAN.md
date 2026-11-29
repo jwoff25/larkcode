@@ -262,7 +262,7 @@ edits before approving: AWAIT_DECISION → RECONCILE → CHECKPOINT.
   reconciler's guess kept so confirming it costs no model call.
 - **Proposals, never silent fixes.** A bug comes with a fix (whole files from the reconciler) and an unfinished change
   (partial) with a completion (the chunker rewrites the chunk on top of the edits, in the user's style, within the
-  line budget). Both are committed on `editsSha` (objects only) and must pass setup and build in a temporary
+  line budget; a fix gets the chunk's `targetMax` budget too). Both are committed on `editsSha` (objects only) and must pass setup and build in a temporary
   worktree; one that doesn't is not offered, and the item says why. Nothing is written until the user runs
   `stepwise review accept <n>`, and then only where the file still reads as it did in `editsSha`.
 - **`chunks/NNN/review.json`** holds the hunks and items. `stepwise review` shows it; `review accept|reject <n>`
@@ -272,14 +272,17 @@ edits before approving: AWAIT_DECISION → RECONCILE → CHECKPOINT.
   `conventions.md` (which every rewritten chunk follows); direction changes add an entry to the spec's decisions log;
   early work marks that later chunk `skipped` (done in full) or `partial`; and the chunk is checkpointed again with
   any accepted proposals and approved. `stepwise back` at RECONCILE returns to the chunk's decision without touching
-  files; approving again reviews afresh.
+  files; approving again reviews afresh. If the review itself fails (a model error or Ctrl-C), the session goes
+  back to AWAIT_DECISION, so `stepwise approve` simply tries again.
 - **Skipping.** GENERATE_CHUNK skips a chunk marked `skipped`, or one whose code the project already has (the stage's
   files change nothing, or the chunker's rewrite changes nothing): it takes the `chunk-NNN` checkpoint and moves on,
-  to DONE after the last chunk. `stepwise back` passes over skipped chunks to the nearest presented one.
+  to DONE after the last chunk. `stepwise back` passes over skipped chunks to the nearest presented one and makes them pending again, so the
+  reopened chunk's review (or the next `stepwise next`) decides afresh whether the user wrote them.
 
 Known limits in M4: a direction change is recorded but later chunks only adapt through the rewrite path (they are
 rewritten to fit the user's code); the minimal re-plan with a plan diff is M5. Edits made while a review is open are
-kept in the checkpoint but not classified. Classification quality is measured by the evals, not by unit tests: the
+kept in the checkpoint but not classified. Proposals are each built on `editsSha`, so after accepting one, another
+that touches the same file can't be applied (the user is told to make it by hand and reject it). Classification quality is measured by the evals, not by unit tests: the
 scripted scenarios in `packages/core/src/reconcile.test.ts` check what LarkCode does with each category.
 
 Check commands run without a shell. On Windows they go through `cross-spawn`, so bare names such as `npm` resolve

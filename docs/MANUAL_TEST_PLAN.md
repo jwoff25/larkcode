@@ -636,3 +636,38 @@ untouched. `stepwise review reject 1` then lets you go on.
 
 **Expected:** `There is no review open: the session is at <PHASE>. ...` and `Can't decide on a review item now: ...`,
 each with exit code 1.
+
+### M4-13 A failed review goes back to the decision
+
+1. Present a chunk, edit one of its files, then make the reconciler fail: for example set an invalid API key in the
+   environment (or press Ctrl-C while `Reviewing your edits...` is shown) and run `stepwise approve`.
+2. Run `stepwise status`, restore the key, and run `stepwise approve` again.
+
+**Expected:** step 1 prints the error and exits 1; `stepwise status` shows `Phase: AWAIT_DECISION` (not RECONCILE)
+for the same chunk. Step 2 reviews the edits normally.
+
+### M4-14 Going back over a skipped chunk
+
+1. Do M4-7 (a later chunk done in full, so it is skipped) and continue until the chunk after it is presented.
+2. Run `stepwise back`, then `stepwise status`.
+3. Run `stepwise approve`.
+
+**Expected:** step 2 reopens the chunk you edited (not the skipped one), and the `Plan:` line of `stepwise status`
+no longer mentions a skipped chunk (it is pending again). Step 3 reviews your edits again, and the work
+from the later chunk can be classified as early work once more, so that chunk is skipped again.
+
+### M4-15 An oversized fix isn't offered
+
+1. Make an edit that introduces a bug in a large file (so a fix would rewrite many lines), run `stepwise approve`.
+
+**Expected:** if the reconciler's fix changes more lines than the budget (`targetMax`, 70 by default), the bug item
+shows `No fix to offer: The proposed fix changes N lines, over the budget of 70, so it isn't offered.` and
+`stepwise review reject <n>` lets you go on. Small fixes are offered as in M4-4.
+
+### M4-16 Early work when no later chunk is left
+
+1. On the last chunk still to do, make an edit LarkCode asks about (as in M4-9), then answer
+   `stepwise review answer <n> early-work`.
+
+**Expected:** `Item <n> can't be work from a later chunk: no chunk after <id> is still to do. Answer with another kind:
+partial, bug, style, direction-change.` with exit code 1, and no model call is made.

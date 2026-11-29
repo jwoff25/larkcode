@@ -27,7 +27,7 @@ export interface BackResult {
  * (only where the user hasn't changed them since, unless `discardEdits`). The previous chunk then waits for a
  * decision again, with the checkpoint before it as the approved one; before the first chunk, the session returns to
  * PLAN_REVIEW. Chunks the user wrote themselves (skipped) are passed over, so the reopened chunk is the nearest one
- * that was presented. At DONE it reopens the last presented chunk. At RECONCILE it leaves the review of the user's
+ * that was presented, and become pending again. At DONE it reopens the last presented chunk. At RECONCILE it leaves the review of the user's
  * edits and returns to the chunk's decision without touching any file. Other files the user changed are never
  * touched.
  * @throws StepwiseError at the wrong phase, or when undoing would lose the user's changes.
@@ -63,9 +63,13 @@ export async function back(projectRoot: string, options: BackOptions = {}): Prom
     plan = withStatus(plan, planChunk.id, "pending");
     reopenIndex = index;
   }
-  // Step back to the nearest chunk before reopenIndex that was presented; skipped ones have nothing to show.
-  do reopenIndex--;
-  while (plan.chunks[reopenIndex]?.status === "skipped");
+  // Step back to the nearest chunk before reopenIndex that was presented; skipped ones have nothing to show. They
+  // become pending again: the reopened chunk's review (or nextChunk) decides afresh whether the user wrote them.
+  reopenIndex--;
+  for (let skipped = plan.chunks[reopenIndex]; skipped?.status === "skipped"; skipped = plan.chunks[reopenIndex]) {
+    plan = withStatus(plan, skipped.id, "pending");
+    reopenIndex--;
+  }
 
   const reopened = plan.chunks[reopenIndex];
   if (!reopened) {

@@ -126,6 +126,19 @@ describe("reconciling the user's edits to a presented chunk", () => {
     expect(await approve(root)).toMatchObject({ approved: "chunk" });
   });
 
+  it("bug: doesn't offer a fix that changes more lines than the chunk budget", async () => {
+    const { root, store } = await presentedProject();
+    await writeFile(join(root, "src", "sum.mjs"), BUGGY);
+    const padding = Array.from({ length: 80 }, (_, i) => `// line ${i}`).join("\n");
+    const huge = { files: [{ path: "src/sum.mjs", content: `${padding}\n${SUM_V1}` }] };
+    await approve(root, reconcileModels([{ items: [item("bug", { problem: "sum subtracts.", fix: huge })] }]));
+
+    expect((await store.readReview("001")).items[0]).toMatchObject({
+      fix: null,
+      fixProblem: expect.stringMatching(/changes 82 lines, over the budget of 50/),
+    });
+  });
+
   it("partial: offers a completion in the user's style, written by the chunker and build-checked", async () => {
     const { root, store } = await presentedProject();
     await writeFile(join(root, "src", "sum.mjs"), STARTED);
@@ -169,9 +182,10 @@ describe("reconciling the user's edits to a presented chunk", () => {
     expect(events[0]).toMatchObject({ type: "chunk-skipped", chunk: { id: "002" } });
     expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["approved", "skipped", "presented"]);
 
-    // Going back passes over the skipped chunk to the one before it.
+    // Going back passes over the skipped chunk to the one before it, and that chunk is open to review again.
     const backResult = await back(root);
     expect(backResult.reopened?.id).toBe("001");
+    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["presented", "pending", "pending"]);
   });
 
   it("early work in part: marks that chunk partial so it is rewritten to build on the user's code", async () => {
@@ -273,6 +287,30 @@ describe("reconciling the user's edits to a presented chunk", () => {
     expect(await approve(root, reconcileModels([styleReply()]))).toMatchObject({ approved: "chunk" });
   });
 
+  it("goes back to the chunk's decision when reviewing the edits fails, so approving again starts afresh", async () => {
+    const { root, store } = await presentedProject();
+    await writeFile(join(root, "src", "sum.mjs"), `// Adds two numbers.\n${SUM_V1}`);
+
+    await expect(approve(root, reconcileModels([]))).rejects.toThrow(/no reply left/);
+
+    expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "001" });
+    expect(await approve(root, reconcileModels([styleReply()]))).toMatchObject({ approved: "chunk", chunkId: "001" });
+  });
+
+  it("refuses early work as an answer when no later chunk is still to do, without asking the reconciler", async () => {
+    const { root, store } = await presentedProject();
+    const plan = await store.readPlan();
+    await store.writePlan({ chunks: plan.chunks.map((c) => (c.id === "001" ? c : { ...c, status: "skipped" })) });
+    await writeFile(join(root, "src", "sum.mjs"), "export const sum = (a, b) => b + a;\n");
+    const { reconciler, reconcile } = reconcileModels([{ items: [item("ambiguous", { question: "Why swap?" })] }]);
+    await approve(root, { reconcile });
+
+    await expect(answerReviewItem(root, 1, "early-work", reconcile)).rejects.toThrow(
+      /can't be work from a later chunk: no chunk after 001 is still to do/,
+    );
+    expect(reconciler.requests).toHaveLength(1);
+  });
+
   it("refuses review commands outside a review, and numbers it doesn't have", async () => {
     const { root } = await presentedProject();
     await expect(decideReviewItem(root, 1, "accept")).rejects.toThrow(/session is at AWAIT_DECISION/);
@@ -320,5 +358,6 @@ describe("skipping chunks the user has already written", () => {
     });
     expect(await store.readCursor()).toMatchObject({ phase: "DONE", chunkId: null });
     expect((await back(root)).reopened?.id).toBe("001");
+    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["presented", "pending", "pending"]);
   });
 });

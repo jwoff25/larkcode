@@ -6,7 +6,7 @@ import { StepwiseError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { splitHunks } from "./hunks.js";
 import { requirePhase, type SessionOptions } from "./phases.js";
-import { CATEGORY_NAMES, type ReconcilerItem, reconcilePrompt } from "./reconcile-prompt.js";
+import { CATEGORY_NAMES, EDIT_CATEGORIES, type ReconcilerItem, reconcilePrompt } from "./reconcile-prompt.js";
 import { processItems, type ReconcileOptions, type ReviewContext } from "./review-items.js";
 import { runRole } from "./roles.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
@@ -67,6 +67,16 @@ export async function answerReviewItem(
   const { context, review, item } = await openItem(projectRoot, itemNumber, options);
   if (item.category !== "ambiguous") {
     throw new StepwiseError(`Item ${itemNumber} isn't a question: LarkCode already classified it as ${item.category}.`);
+  }
+  if (
+    answer === "early-work" &&
+    item.guess?.category !== "early-work" &&
+    laterChunks(context.plan, context.index).length === 0
+  ) {
+    throw new StepwiseError(
+      `Item ${itemNumber} can't be work from a later chunk: no chunk after ${context.planChunk.id} is still to do. ` +
+        `Answer with another kind: ${EDIT_CATEGORIES.filter((c) => c !== "early-work").join(", ")}.`,
+    );
   }
   let resolved: ReviewItem;
   if (item.guess?.category === answer) {
