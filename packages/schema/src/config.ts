@@ -15,11 +15,32 @@ export const QuizModeSchema = z.enum(["off", "optional", "gated"]);
 export const RoleSchema = z.enum(["planner", "chunker", "explainer", "reconciler", "quizmaster"]);
 export type Role = z.infer<typeof RoleSchema>;
 
-/** Which model a role runs on. API keys never live here: `.harness/` may be committed. */
-export const ModelRefSchema = z.strictObject({
-  provider: z.string().min(1),
+/** The model APIs LarkCode can talk to. `openai-compatible` covers Ollama, LM Studio, vLLM, OpenRouter and similar. */
+export const ProviderKindSchema = z.enum(["anthropic", "openai", "openai-compatible"]);
+export type ProviderKind = z.infer<typeof ProviderKindSchema>;
+
+/** Name of the environment variable that holds an API key, such as `ANTHROPIC_API_KEY`. */
+export const EnvVarNameSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "must be an environment variable name");
+
+const modelRefFields = {
   model: z.string().min(1),
-});
+  /** Reads the API key from this variable instead of the provider's default one. The key itself is never stored. */
+  apiKeyEnv: EnvVarNameSchema.optional(),
+  /** Overrides the provider's default context window, in tokens. */
+  maxContext: z.int().positive().optional(),
+};
+
+/**
+ * Which model a role runs on, and how to reach it. API keys never live here: `.harness/` may be committed, so only
+ * the name of the variable that holds the key is stored. `openai-compatible` has no default endpoint, so it needs
+ * `baseUrl`.
+ */
+export const ModelRefSchema = z.discriminatedUnion("provider", [
+  z.strictObject({ provider: z.literal("anthropic"), baseUrl: z.url().optional(), ...modelRefFields }),
+  z.strictObject({ provider: z.literal("openai"), baseUrl: z.url().optional(), ...modelRefFields }),
+  z.strictObject({ provider: z.literal("openai-compatible"), baseUrl: z.url(), ...modelRefFields }),
+]);
+export type ModelRef = z.infer<typeof ModelRefSchema>;
 
 /** Changed-line budget per chunk; boilerplate chunks may go up to `boilerplateMax`. */
 export const BudgetSchema = z

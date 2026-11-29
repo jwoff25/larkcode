@@ -47,6 +47,27 @@ describe("config", () => {
     expect(ConfigSchema.safeParse({ ...defaultConfig(), models }).success).toBe(false);
   });
 
+  it("accepts a model for each provider kind", () => {
+    const models = {
+      planner: { provider: "anthropic", model: "claude-x", apiKeyEnv: "MY_ANTHROPIC_KEY" },
+      chunker: { provider: "openai", model: "gpt-x", maxContext: 128_000 },
+      explainer: { provider: "openai-compatible", model: "llama3", baseUrl: "http://localhost:11434/v1" },
+    };
+    expect(ConfigSchema.parse({ ...defaultConfig(), models }).models).toEqual(models);
+  });
+
+  it("rejects an openai-compatible model without a baseUrl, and unknown providers", () => {
+    const noUrl = { planner: { provider: "openai-compatible", model: "llama3" } };
+    expect(ConfigSchema.safeParse({ ...defaultConfig(), models: noUrl }).success).toBe(false);
+    const unknown = { planner: { provider: "acme", model: "x" } };
+    expect(ConfigSchema.safeParse({ ...defaultConfig(), models: unknown }).success).toBe(false);
+  });
+
+  it("rejects an apiKeyEnv that isn't a variable name", () => {
+    const models = { planner: { provider: "anthropic", model: "x", apiKeyEnv: "sk-ant-123" } };
+    expect(ConfigSchema.safeParse({ ...defaultConfig(), models }).success).toBe(false);
+  });
+
   it("rejects an inverted budget", () => {
     const budget = { targetMin: 80, targetMax: 40, boilerplateMax: 150 };
     expect(ConfigSchema.safeParse({ ...defaultConfig(), budget }).success).toBe(false);
