@@ -1,6 +1,7 @@
 {
   "name": "@stepwise/rpc",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "private": true,
   "description": "Transport-agnostic JSON-RPC 2.0 protocol between LarkCode clients and the session",
   "license": "Apache-2.0",
   "type": "module",

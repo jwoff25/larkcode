@@ -1,0 +1,48 @@
+name: Bug report
+description: Something in LarkCode doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. stepwise init --mode learn
+        2. ...
+  - type: input
+    id: version
+    attributes:
+      label: LarkCode version
+      description: From About LarkCode in the app, or `stepwise --version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options: [Desktop app, Command line, Claude Code plugin]
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 26, Windows 11, Ubuntu 26.04...
+  - type: input
+    id: model
+    attributes:
+      label: Provider and model
+      placeholder: anthropic claude-sonnet-4-5
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output or logs
+      description: Remove API keys and anything private first. Never paste a key.
+      render: text

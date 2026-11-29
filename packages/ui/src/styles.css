@@ -548,3 +548,41 @@ fieldset.segmented {
 .verdict-incorrect {
   color: var(--error-fg);
 }
+
+.layout-menu {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.key-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.key-list form,
+.other-key {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.key-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.key-input {
+  flex: 1;
+}
+
+.other-key h3 {
+  font-size: 14px;
+  margin: 8px 0 0;
+}

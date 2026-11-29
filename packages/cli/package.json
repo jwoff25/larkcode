@@ -1,6 +1,6 @@
 {
   "name": "@stepwise/cli",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "The stepwise command-line tool",
   "license": "Apache-2.0",
   "type": "module",
@@ -20,5 +20,11 @@
     "@stepwise/providers": "workspace:*",
     "@stepwise/schema": "workspace:*",
     "zod": "^4.6.7"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

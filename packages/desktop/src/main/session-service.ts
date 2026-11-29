@@ -13,6 +13,7 @@ import {
   reject,
   replan,
   StepwiseError,
+  saveLayout,
   skipQuiz,
   startQuiz,
   submitQuiz,
@@ -33,8 +34,11 @@ export interface SessionServiceOptions {
   projectRoot: string;
   /** Sends progress and questions to the client. */
   notify: RpcServer["notify"];
-  /** Environment variables: API keys are read from here, and check commands run with it (credentials removed). */
-  env: Readonly<Record<string, string | undefined>>;
+  /**
+   * The environment, read afresh for each action (keys saved in the app join it): API keys are read from it, and
+   * check commands run with it (credentials removed).
+   */
+  env: () => Promise<Readonly<Record<string, string | undefined>>>;
   /** Replaces the configured models, for tests. */
   providerFor?: (role: Role) => ModelProvider;
 }
@@ -73,7 +77,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const providers = async (): Promise<(role: Role) => ModelProvider> => {
     if (options.providerFor) return options.providerFor;
     const config = await new HarnessStore(root).readConfig();
-    return (role) => providerForRole(config, role, { env });
+    const environment = await env();
+    return (role) => providerForRole(config, role, { env: environment });
   };
 
   const ask = (signal: AbortSignal) => (question: string) =>
@@ -132,7 +137,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const presentNext = async (ctx: ActionContext): Promise<void> => {
     const result = await nextChunk(root, {
       providerFor: await providers(),
-      env,
+      env: await env(),
       onProgress,
       signal: ctx.signal,
     });
@@ -147,7 +152,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const runReplan = async (ctx: ActionContext, feedback: string | undefined): Promise<void> => {
     const result = await replan(root, {
       providerFor: await providers(),
-      env,
+      env: await env(),
       feedback,
       onProgress,
       signal: ctx.signal,
@@ -164,7 +169,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const approveAction = async (ctx: ActionContext): Promise<void> => {
     const result = await approve(root, {
       signal: ctx.signal,
-      reconcile: { providerFor: await providers(), env, onProgress },
+      reconcile: { providerFor: await providers(), env: await env(), onProgress },
     });
     switch (result.approved) {
       case "spec":
@@ -222,7 +227,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       run(async (ctx) => {
         const result = await planSession(root, {
           providerFor: await providers(),
-          env,
+          env: await env(),
           feedback,
           onProgress,
           signal: ctx.signal,
@@ -298,11 +303,20 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       run(async (ctx) => {
         await answerReviewItem(root, item, category, {
           providerFor: await providers(),
-          env,
+          env: await env(),
           onProgress,
           signal: ctx.signal,
         });
         ctx.notices.push(`Recorded your answer for item ${item}.`);
+      }),
+    "session.saveLayout": ({ layout }) =>
+      run(async (ctx) => {
+        await saveLayout(root, layout);
+        ctx.notices.push(
+          layout.preset === "custom"
+            ? "Saved this layout to the project's .harness/config.json."
+            : `Saved the ${layout.preset} layout as the project's layout.`,
+        );
       }),
     "session.answerQuestion": async ({ questionId, answer }) => {
       const resolveAnswer = questions.get(questionId);

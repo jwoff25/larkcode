@@ -2,7 +2,10 @@ import {
   ChunkIdSchema,
   ChunkSchema,
   EditCategorySchema,
+  EnvVarNameSchema,
   ExplainLineQuestionSchema,
+  LayoutFileSchema,
+  LayoutSettingSchema,
   ModeSchema,
   MultipleChoiceQuestionSchema,
   PhaseSchema,
@@ -92,6 +95,8 @@ export const HarnessViewSchema = z.strictObject({
   pendingReviewItems: z.array(z.int().positive()),
   /** The re-plan being written or reviewed (REPLAN and REPLAN_REVIEW only). */
   replan: ReplanSchema.nullable(),
+  /** The panel layout from `config.json`, or the preset that matches the mode. */
+  layout: LayoutSettingSchema,
 });
 export type HarnessView = z.infer<typeof HarnessViewSchema>;
 
@@ -119,6 +124,33 @@ export const RecentProjectSchema = z.strictObject({
 });
 export type RecentProject = z.infer<typeof RecentProjectSchema>;
 
+/** One API key variable the app knows about. The key itself never leaves the host. */
+export const ApiKeyStatusSchema = z.strictObject({
+  /** The environment variable a model reads its key from, such as `ANTHROPIC_API_KEY`. */
+  name: EnvVarNameSchema,
+  /** Saved in the app, encrypted with the OS keychain. A saved key is used instead of the environment's. */
+  saved: z.boolean(),
+  /** Set in the environment the app was started from. */
+  inEnvironment: z.boolean(),
+});
+export type ApiKeyStatus = z.infer<typeof ApiKeyStatusSchema>;
+
+/** The API keys the app can use: the providers' default variables, the open project's, and any saved ones. */
+export const ApiKeysViewSchema = z.strictObject({
+  /** False when the OS offers no keychain encryption (some Linux desktops): keys can't be saved then. */
+  canSave: z.boolean(),
+  keys: z.array(ApiKeyStatusSchema),
+});
+export type ApiKeysView = z.infer<typeof ApiKeysViewSchema>;
+
+/** An API key as pasted: one token, no spaces. */
+export const ApiKeyValueSchema = z
+  .string()
+  .trim()
+  .min(1, "Paste the key first.")
+  .max(4096, "That is too long to be an API key.")
+  .regex(/^\S+$/, "An API key has no spaces or line breaks.");
+
 const NoParamsSchema = z.strictObject({});
 const FeedbackParamsSchema = z.strictObject({ feedback: z.string().trim().min(1).optional() });
 const ItemNumberSchema = z.int().positive();
@@ -138,6 +170,20 @@ export const RPC_METHODS = {
   /** Shows the host's folder picker and opens the chosen project; null when the user cancels. */
   "app.chooseProject": { params: NoParamsSchema, result: SessionViewSchema.nullable() },
   "app.openProject": { params: z.strictObject({ path: z.string().min(1) }), result: SessionViewSchema },
+  "app.listApiKeys": { params: NoParamsSchema, result: ApiKeysViewSchema },
+  /** Saves a key, encrypted with the OS keychain; models started after this use it. */
+  "app.saveApiKey": {
+    params: z.strictObject({ name: EnvVarNameSchema, value: ApiKeyValueSchema }),
+    result: ApiKeysViewSchema,
+  },
+  "app.removeApiKey": { params: z.strictObject({ name: EnvVarNameSchema }), result: ApiKeysViewSchema },
+  /** Shows the host's save dialog and writes the layout to a file to share; the path, or null when cancelled. */
+  "app.exportLayout": {
+    params: LayoutFileSchema.pick({ name: true, dock: true }),
+    result: z.strictObject({ path: z.string().min(1).nullable() }),
+  },
+  /** Shows the host's open dialog and reads a layout file; null when cancelled. */
+  "app.importLayout": { params: NoParamsSchema, result: LayoutFileSchema.nullable() },
   "session.getView": { params: NoParamsSchema, result: SessionViewSchema },
   "session.init": { params: z.strictObject({ mode: ModeSchema }), result: ActionResultSchema },
   "session.writeSpec": {
@@ -174,6 +220,8 @@ export const RPC_METHODS = {
     params: z.strictObject({ item: ItemNumberSchema, category: EditCategorySchema }),
     result: ActionResultSchema,
   },
+  /** Saves the panel layout to the project's `config.json`. */
+  "session.saveLayout": { params: z.strictObject({ layout: LayoutSettingSchema }), result: ActionResultSchema },
   /** Answers a `session.question` notification. */
   "session.answerQuestion": {
     params: z.strictObject({ questionId: z.string().min(1), answer: z.string() }),
@@ -184,7 +232,16 @@ export const RPC_METHODS = {
 } as const satisfies Record<string, MethodSpec>;
 
 /** A command chosen from the host's menu or keyboard shortcut, for the client to carry out. */
-export const MenuCommandSchema = z.enum(["openProject", "approve", "reject", "back", "next", "reexplain", "cancel"]);
+export const MenuCommandSchema = z.enum([
+  "openProject",
+  "apiKeys",
+  "approve",
+  "reject",
+  "back",
+  "next",
+  "reexplain",
+  "cancel",
+]);
 export type MenuCommand = z.infer<typeof MenuCommandSchema>;
 
 /** Every notification the server sends to the client. */

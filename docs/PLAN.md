@@ -514,6 +514,55 @@ review of your edits and take or decline a re-plan.
   keychain (keys still come from the environment the app was started from), layout presets in `config.json`,
   packaging, signing and auto-update (M9).
 
+### Launch: packaging, updates, layouts, keys (M9)
+
+M9 prepares the public v0.1 release. Everything that needs an account or a decision (the GitHub repository, npm names,
+Apple and Windows signing) is left to a maintainer and listed in `docs/RELEASING.md`; nothing is pushed or published
+by the code.
+
+- **Packaging.** electron-builder 26 (pinned exactly), configured by `packages/desktop/src/build/builder-config.ts`, a
+  tested pure function of the environment that `electron-builder.config.mjs` runs directly (Node's type stripping):
+  macOS dmg + zip (arm64, x64; hardened runtime; notarized when Apple credentials are set), Windows NSIS (x64,
+  arm64; Azure Trusted Signing when configured), Linux AppImage + deb (the deb only when a home page is known, since
+  it requires one). electron-vite bundles every dependency into `out/` (`externalizeDeps: false`), so the app ships
+  no `node_modules` and the desktop package lists everything under `devDependencies`. App id `dev.larkcode.desktop`,
+  executable `larkcode`. `pnpm dist` builds an unsigned installer locally.
+- **Auto-update.** electron-updater (pinned exactly) from GitHub Releases. `updatePolicy` decides whether to check:
+  only packaged builds with an update feed (`app-update.yml`, written when a release repository is known), not with
+  `LARKCODE_DISABLE_UPDATES=1`, and on Linux only the AppImage (a deb updates by installing the next one).
+  `startUpdates` checks at launch, downloads in the background, asks before restarting (or installs on quit), only
+  logs background failures, and answers Check for Updates… with what it found or why this copy can't update.
+- **Release CI.** `.github/workflows/release.yml` on `v*` tags: lint/build/typecheck/test, then builds, signs and
+  uploads to a draft release on each OS; signing secrets are optional. `ci.yml` gains a job that packages the app
+  unsigned on Linux. `docs.yml` publishes the docs site to GitHub Pages.
+- **API keys in the OS keychain.** `ApiKeyStore` (desktop main process) saves keys under the environment variable
+  they stand in for, encrypted with Electron `safeStorage` (Linux's `basic_text` fallback counts as no keychain), in
+  `api-keys.json` (mode 0600) in the app's data folder. Only credential-looking names (the `scrubEnv` pattern) can be
+  saved, so check commands never see a saved key. The session reads the environment afresh for each action, with
+  saved keys over the process's own. RPC: `app.listApiKeys` (names, whether saved, whether set in the environment;
+  never values), `app.saveApiKey`, `app.removeApiKey`; the UI's API keys dialog (start screen, header, LarkCode/File
+  menu) uses them.
+- **Layout presets.** `config.json` gains an optional `layout`: `{ preset: "learner" | "pro" | "minimal" }` or
+  `{ preset: "custom", dock }` (the dockview arrangement, kept opaque by the schema). Without one, the preset follows
+  the mode (pro → Pro, otherwise Learner). The header's Layout menu picks a preset or saves the current arrangement
+  (`session.saveLayout`, core's `saveLayout`), and exports or imports a `larkcode-layout.json` file
+  (`{ larkcodeLayout: 1, name, dock }`, at most 256 KB, read and validated in the main process through the native
+  dialogs: `app.exportLayout`, `app.importLayout`). The renderer remembers the user's dragging per project in local
+  storage, keyed to the project layout it started from, and lays the panels out again when that layout changes. A
+  saved arrangement missing a panel falls back to Learner with a notice.
+- **Providers.** `google` (official `@ai-sdk/google`, `GOOGLE_GENERATIVE_AI_API_KEY`, JSON mode because Gemini's
+  response schemas accept only part of JSON Schema) and `ollama` (the generic OpenAI-compatible adapter, default
+  `http://localhost:11434/v1`, no key unless `apiKeyEnv` names one). Ollama has no official AI SDK adapter, and the
+  community one isn't worth the extra dependency.
+- **Docs and project files.** A VitePress site in `site/` (getting started, how a session works, the app, the CLI,
+  Claude Code, models with the provider capability table, configuration, security; a test keeps the capability table
+  in step with the providers' defaults), `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `CHANGELOG.md`,
+  issue and pull request templates. Version 0.1.0 everywhere; `rpc` and `ui` are private, `schema`, `providers`,
+  `core` and `cli` are ready to publish.
+- **Not yet:** a capability tier table measured by the eval suite (there is no eval suite yet), `stepwise open`, OS
+  notifications and the dock badge, "Open in editor", the working-tree watcher, the History panel and pause.
+  Installing and updating signed builds can only be checked once signing is set up.
+
 ## 8. `.harness` mode (agent-tool integration)
 
 For people who'd rather stay in Claude Code or similar tools:
@@ -586,11 +635,12 @@ function generateObject<T>(
 ```
 
 - Adapters are thin: one request per call, behind the Vercel AI SDK. `generateObject` appends the JSON Schema to the system prompt, asks the API for JSON (natively where supported), parses the reply (tolerating code fences and surrounding prose), validates it with zod, and on failure sends the problem back to the model, up to 3 attempts. Transient API errors (429, 5xx) are retried by the SDK; every call has a timeout and accepts an `AbortSignal`.
-- Shipped in M1: `anthropic`, `openai`, and `openai-compatible` (Ollama, LM Studio, vLLM, OpenRouter, …; needs `baseUrl`). A model entry is `{ provider, model, baseUrl?, apiKeyEnv?, maxContext?, maxOutputTokens? }`; `baseUrl` may not contain credentials. `openai` uses the official OpenAI adapter on Chat Completions (so reasoning models get `max_completion_tokens` and the developer role); `openai-compatible` uses the generic adapter in JSON mode.
+- Shipped in M1: `anthropic`, `openai`, and `openai-compatible` (LM Studio, vLLM, OpenRouter, …; needs `baseUrl`); M9 added `google` and `ollama` (see "Launch (M9)"). A model entry is `{ provider, model, baseUrl?, apiKeyEnv?, maxContext?, maxOutputTokens? }`; `baseUrl` may not contain credentials. `openai` uses the official OpenAI adapter on Chat Completions (so reasoning models get `max_completion_tokens` and the developer role); `openai-compatible` uses the generic adapter in JSON mode.
 - Core runs every role through `runRole(provider, rolePrompt, input)`, where a `RolePrompt` bundles the role's system prompt, how its input becomes messages, and its output schema. `stepwise check-models` runs a small planner-style prompt on each configured model.
 - In `config.json`, each role can use a different model (for example a strong model for planner and reconciler, a cheap or local one for explainer and quizmaster).
 - API keys come from environment variables or the OS keychain, never from `.harness/` (which may be committed).
-- A **capability tier** table in the docs records which models pass the eval suite for each role.
+- A **capability tier** table in the docs records which models pass the eval suite for each role. The docs site has
+  the provider capability table (defaults, structured output mode); the per-role tiers wait for the eval suite.
 
 ## 10. Milestones
 

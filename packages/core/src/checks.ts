@@ -95,6 +95,11 @@ function cannotStart(program: string, cause: unknown): StepwiseError {
   );
 }
 
+/** Whether a variable's name looks like it holds a credential, so check commands never see it (see `scrubEnv`). */
+export function isSecretEnvName(name: string): boolean {
+  return SECRET_NAME_PATTERN.test(name);
+}
+
 /**
  * A copy of `env` without anything that looks like a credential, plus the extra `secretNames` (such as each
  * model's `apiKeyEnv`). Check commands run code a model wrote, so they must not see the user's API keys.
@@ -105,7 +110,7 @@ export function scrubEnv(
 ): Record<string, string> {
   const extra = new Set(secretNames);
   return Object.fromEntries(
-    Object.entries(definedEntries(env)).filter(([name]) => !SECRET_NAME_PATTERN.test(name) && !extra.has(name)),
+    Object.entries(definedEntries(env)).filter(([name]) => !isSecretEnvName(name) && !extra.has(name)),
   );
 }
 

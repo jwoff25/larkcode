@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiKeyStore } from "./api-key-store.js";
 import { OpenProjects } from "./open-projects.js";
 import { RecentProjectsStore } from "./recent-projects.js";
 import { createWindowSession, type WindowSession } from "./window-session.js";
@@ -20,6 +21,12 @@ async function tempDir(): Promise<string> {
   return dir;
 }
 
+const unavailableCipher = {
+  isAvailable: () => false,
+  encrypt: () => Buffer.alloc(0),
+  decrypt: () => "",
+};
+
 async function windowSession(
   chooseFolder: () => Promise<string | undefined> = async () => undefined,
   shared: { recents?: RecentProjectsStore; openProjects?: OpenProjects } = {},
@@ -29,9 +36,11 @@ async function windowSession(
   const session = createWindowSession({
     notify: vi.fn(),
     env: {},
+    apiKeys: new ApiKeyStore(join(await tempDir(), "keys.json"), unavailableCipher, vi.fn()),
     recents,
     openProjects: shared.openProjects ?? new OpenProjects(),
     chooseFolder,
+    layoutDialogs: { chooseSavePath: async () => undefined, chooseOpenPath: async () => undefined },
     setTitle,
     now: () => new Date("2026-11-29T10:00:00.000Z"),
   });

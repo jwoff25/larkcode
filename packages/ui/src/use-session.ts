@@ -3,6 +3,7 @@ import type {
   MenuCommand,
   MethodName,
   MethodParams,
+  MethodResult,
   RecentProject,
   RpcClient,
   SessionView,
@@ -15,6 +16,14 @@ export type ActionMethod = Exclude<
   Extract<MethodName, `session.${string}`>,
   "session.getView" | "session.answerQuestion" | "session.cancel"
 >;
+
+/** Host methods that answer at once and don't change the session: settings, keys, layout files. */
+export type AppRequestMethod =
+  | "app.listApiKeys"
+  | "app.saveApiKey"
+  | "app.removeApiKey"
+  | "app.exportLayout"
+  | "app.importLayout";
 
 /** A clarifying question from the planner, waiting for the user. */
 export interface PendingQuestion {
@@ -44,6 +53,10 @@ export interface SessionControls {
   run<M extends ActionMethod>(label: string, method: M, params: MethodParams<M>): Promise<void>;
   answerQuestion(answer: string): Promise<void>;
   cancel(): Promise<void>;
+  /** Calls a host method; resolves undefined (and shows the error) when it fails. */
+  request<M extends AppRequestMethod>(method: M, params: MethodParams<M>): Promise<MethodResult<M> | undefined>;
+  /** Shows `message` where the last action's notices go. */
+  showNotice(message: string): void;
   dismissError(): void;
 }
 
@@ -143,6 +156,16 @@ export function useSession(
     cancel: async () => {
       await client.call("session.cancel", {}).catch((err: unknown) => setError(messageOf(err)));
     },
+    request: async (method, params) => {
+      setError(undefined);
+      try {
+        return await client.call(method, params);
+      } catch (err) {
+        setError(messageOf(err));
+        return undefined;
+      }
+    },
+    showNotice: (message) => setNotices([message]),
     dismissError: () => setError(undefined),
   };
 

@@ -1265,3 +1265,151 @@ with no hook error. Step 3 goes through: nothing is enforced once every chunk is
 **Expected:** the plugin installs from the repo's `.claude-plugin/marketplace.json` and its commands appear. On
 Windows, paths with backslashes and drive letters are matched: the chunk's file can be edited and other files are
 denied.
+
+## M9: Launch (installers, auto-update, API keys in the app, layout presets, Google and Ollama, docs)
+
+Several cases need things only a release has: signing certificates, a GitHub repository with a published release, and
+a second, newer release to update to. Those are marked **(release)**; run them on the draft of the first real release
+(see `docs/RELEASING.md`). The rest work with a local build: `pnpm dist` (installer) or `pnpm desktop` (dev mode).
+
+### M9-1 Google and Ollama models
+
+1. Set `"planner": { "provider": "google", "model": "gemini-2.5-flash" }` and run `stepwise check-models` without
+   `GOOGLE_GENERATIVE_AI_API_KEY` set, then with it set.
+2. With Ollama running and a model pulled (`ollama pull qwen3`), set `"explainer": { "provider": "ollama", "model":
+   "qwen3" }` (no `baseUrl`) and run `stepwise check-models`.
+3. Run `stepwise check-models --provider ollama --model qwen3`, and `stepwise --help`.
+
+**Expected:** step 1 first fails with `google needs an API key, but GOOGLE_GENERATIVE_AI_API_KEY is not set...`, then
+prints `pass google:gemini-2.5-flash (planner): valid output on attempt N...`. Step 2 passes against
+`http://localhost:11434/v1` with no key. Step 3 passes too; the help lists `--provider
+<anthropic|openai|google|ollama|openai-compatible>`.
+
+### M9-2 A whole session on Gemini or Ollama
+
+1. Set every role to a Google model (or a capable Ollama model) and run a small session from spec to the last chunk.
+
+**Expected:** each step completes; replies that don't fit the schema are retried (progress shows the attempts) rather
+than failing outright. Note the model and how many retries it needed: this feeds the capability table.
+
+### M9-3 Building an installer locally
+
+1. On each OS, run `pnpm dist` from the repo root (no signing secrets set).
+2. Install the result (macOS: open the dmg and drag LarkCode to Applications; Windows: run the .exe; Linux: `chmod +x`
+   the AppImage and run it).
+
+**Expected:** `packages/desktop/release/` holds `LarkCode-0.1.0-mac-<arch>.dmg` and `.zip`, `LarkCode-0.1.0-win-<arch>.exe`
+or `LarkCode-0.1.0-linux-x86_64.AppImage`. The unsigned app needs the OS's "open anyway" step on macOS and a
+SmartScreen "Run anyway" on Windows, then starts on the project picker, named LarkCode, with the app icon (three
+stepped bars). About LarkCode shows 0.1.0.
+
+### M9-4 Check for Updates in a build that can't update
+
+1. In the app from M9-3, choose Check for Updates… (LarkCode menu on macOS, Help elsewhere). Do the same in
+   `pnpm desktop`.
+2. On Linux, build with `LARKCODE_RELEASE_REPOSITORY=<owner>/<repo> pnpm dist`, install the .deb, and check again.
+
+**Expected:** a dialog says the build wasn't made for a release channel (step 1, installed build) or that it is a
+development build (`pnpm desktop`). Step 2 also produces a `.deb`; the installed .deb says it was installed from a
+package and updates by installing the new release's package. Nothing is downloaded and no error appears.
+
+### M9-5 API keys saved in the app
+
+1. Start the installed app from the dock, Start menu or launcher (not a terminal), so no API keys are in its
+   environment. Choose API keys… on the start screen.
+2. Paste your Anthropic key into `ANTHROPIC_API_KEY` and Save. Close the dialog, open a project whose planner uses
+   Anthropic, and write a spec.
+3. Reopen API keys…, Save a new value for the same key, then Remove it, and try the spec again.
+4. Under Another variable, save `PATH` with any value; then save `WORK_ANTHROPIC_KEY`.
+
+**Expected:** step 1 lists `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `GOOGLE_GENERATIVE_AI_API_KEY` as Not set (plus
+any `apiKeyEnv` names the open project's models use). Step 2: the field clears, the row says Saved in LarkCode, and the
+spec is written. Step 3: Replace works; after Remove the spec fails with `...ANTHROPIC_API_KEY is not set...`. Step 4:
+`PATH` is refused (`doesn't look like an API key variable`); `WORK_ANTHROPIC_KEY` is saved and listed. The key never
+appears again in the dialog, in `.harness/`, in the app's console, or in plain text in `api-keys.json` in the app's
+data folder (macOS `~/Library/Application Support/LarkCode`, Windows `%APPDATA%\LarkCode`, Linux
+`~/.config/LarkCode`), which only you can read.
+
+### M9-6 Saved keys over the environment, and checks without keys
+
+1. Start `pnpm desktop` from a terminal with `OPENAI_API_KEY=wrong`, save the right key in API keys…, and run a step on
+   an OpenAI model.
+2. In a project whose `test` check prints its environment (for example `["node", "-e",
+   "console.log(Object.keys(process.env).join(' '))"]`), run `stepwise plan` from the app with a key saved.
+
+**Expected:** step 1's row says Saved in LarkCode (used instead of the environment's) and the step succeeds with the
+saved key. Step 2: the check's output lists no `*_API_KEY` variables.
+
+### M9-7 No keychain (Linux)
+
+1. On a Linux desktop without a Secret Service or KWallet (or with `--password-store=basic`), open API keys….
+
+**Expected:** the dialog says this system has no keychain LarkCode can use and offers no Save fields; keys set in the
+environment still show From the environment.
+
+### M9-8 Layout presets
+
+1. Set up a project in Learn mode, then another in Pro mode.
+2. In the first, choose Pro, then Minimal from Layout.
+3. Drag a panel somewhere else, quit, reopen the project.
+4. Choose Save to project.
+
+**Expected:** step 1: the Layout menu shows Learner (plan left, code middle, description/quiz and what's next right) and
+Pro (code wide, review/description/what's next/plan/quiz as tabs in one column). Step 2: the panels rearrange at once,
+the panel the phase needs stays in front, and `.harness/config.json` gains `"layout": { "preset": "minimal" }` (all
+panels as tabs in one group). Step 3: your arrangement comes back. Step 4: the menu shows Project layout, the notice
+says it was saved to `.harness/config.json`, and `layout` holds `"preset": "custom"` with the arrangement.
+
+### M9-9 Sharing a layout
+
+1. Choose Export… and save the file. Open it in an editor.
+2. In another project, choose Import… and pick that file. Then try Import… with a JSON file that isn't a layout, and
+   with a non-JSON file.
+3. Edit a project's `layout.dock` in `config.json` so a panel is missing (delete one panel entry), and reopen it.
+
+**Expected:** step 1 suggests `<project>-layout.larkcode-layout.json`; the file has `larkcodeLayout: 1`, the name
+`<project> layout` and `dock`. Step 2 applies the arrangement and saves it as that project's layout; the other files are
+refused with `...isn't a LarkCode layout file...` and nothing changes. Step 3 shows the Learner layout with a notice
+that the saved layout couldn't be loaded.
+
+### M9-10 Layout changed outside the window
+
+1. With a project open in the app, run `stepwise` commands in a terminal, or edit `layout` in `config.json` to
+   `{ "preset": "minimal" }` and take any action in the app.
+
+**Expected:** after the action the panels follow the new layout; changes made in the terminal to anything else don't
+rearrange your panels.
+
+### M9-11 Auto-update (release)
+
+1. Install the signed v0.1.0 from the release on macOS, Windows and Linux (AppImage). Publish a v0.1.1 release.
+2. Start each app and wait.
+3. Choose Later, quit and start again. On another machine, choose Restart Now.
+
+**Expected:** each app downloads the update in the background and asks to restart; Later installs it on quit (the next
+start shows 0.1.1 in About); Restart Now restarts into 0.1.1. With `LARKCODE_DISABLE_UPDATES=1` nothing is checked.
+Check for Updates… on the latest version says it is the latest.
+
+### M9-12 Signed installers (release)
+
+1. Download the draft release's installers on a clean macOS and Windows machine.
+
+**Expected:** macOS opens the dmg and app without a Gatekeeper warning (`spctl -a -vv /Applications/LarkCode.app`
+says accepted, source Notarized Developer ID); Windows shows the publisher in the install prompt, without SmartScreen
+"unknown publisher". The release has `latest.yml`, `latest-mac.yml` and `latest-linux.yml`.
+
+### M9-13 Documentation site
+
+1. Run `pnpm docs` and open the printed address. Run `pnpm --filter @stepwise/site build`.
+
+**Expected:** the home page and every sidebar page render, search finds "Ollama", and internal links work. The models
+page's capability table lists anthropic, openai, google, ollama and openai-compatible with their key variables and
+default context windows. The build writes `site/dist/` without dead-link errors.
+
+### M9-14 Project files
+
+1. Read `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md` and `docs/RELEASING.md`,
+   and open a new issue and pull request on the repository (release).
+
+**Expected:** setup commands in CONTRIBUTING work as written on a fresh clone; the issue form offers Bug report and
+Feature request plus the private security link; a new pull request is pre-filled with the template.

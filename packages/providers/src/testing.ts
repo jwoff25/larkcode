@@ -1,6 +1,6 @@
 /**
  * Test doubles for code that calls models: a scripted `ModelProvider` and fake `fetch` functions that speak the
- * Anthropic and OpenAI wire formats. Exported as `@stepwise/providers/testing`; never used at runtime.
+ * Anthropic, OpenAI and Gemini wire formats. Exported as `@stepwise/providers/testing`; never used at runtime.
  */
 import type { ModelProvider, TextRequest, TextResponse } from "./types.js";
 
@@ -58,6 +58,14 @@ export function openAiTextReply(text: string, finishReason = "stop"): unknown {
     model: "test-model",
     choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: finishReason }],
     usage: { prompt_tokens: 13, completion_tokens: 5, total_tokens: 18 },
+  };
+}
+
+/** A Gemini `generateContent` reply with one candidate. */
+export function geminiTextReply(text: string, finishReason = "STOP"): unknown {
+  return {
+    candidates: [{ content: { role: "model", parts: [{ text }] }, finishReason, index: 0 }],
+    usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 4, totalTokenCount: 13 },
   };
 }
 

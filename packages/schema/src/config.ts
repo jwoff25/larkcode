@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { assertNever } from "./assert.js";
 import { HARNESS_FORMAT_VERSION } from "./common.js";
+import { LayoutSettingSchema } from "./layout.js";
 
 /** Starting preset: `learn` teaches and gates on quizzes, `pro` is terse, `custom` sets each option. */
 export const ModeSchema = z.enum(["learn", "pro", "custom"]);
@@ -16,8 +17,11 @@ export type QuizMode = z.infer<typeof QuizModeSchema>;
 export const RoleSchema = z.enum(["planner", "chunker", "explainer", "reconciler", "quizmaster"]);
 export type Role = z.infer<typeof RoleSchema>;
 
-/** The model APIs LarkCode can talk to. `openai-compatible` covers Ollama, LM Studio, vLLM, OpenRouter and similar. */
-export const ProviderKindSchema = z.enum(["anthropic", "openai", "openai-compatible"]);
+/**
+ * The model APIs LarkCode can talk to. `ollama` is a local Ollama server (default `http://localhost:11434/v1`);
+ * `openai-compatible` covers LM Studio, vLLM, OpenRouter and any other server with an OpenAI-style API.
+ */
+export const ProviderKindSchema = z.enum(["anthropic", "openai", "google", "ollama", "openai-compatible"]);
 export type ProviderKind = z.infer<typeof ProviderKindSchema>;
 
 /** Name of the environment variable that holds an API key, such as `ANTHROPIC_API_KEY`. */
@@ -45,11 +49,13 @@ const modelRefFields = {
 /**
  * Which model a role runs on, and how to reach it. API keys never live here: `.harness/` may be committed, so only
  * the name of the variable that holds the key is stored. `openai-compatible` has no default endpoint, so it needs
- * `baseUrl`.
+ * `baseUrl`; the others have one and accept `baseUrl` to point at a proxy or another host.
  */
 export const ModelRefSchema = z.discriminatedUnion("provider", [
   z.strictObject({ provider: z.literal("anthropic"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("openai"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
+  z.strictObject({ provider: z.literal("google"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
+  z.strictObject({ provider: z.literal("ollama"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("openai-compatible"), baseUrl: BaseUrlSchema, ...modelRefFields }),
 ]);
 export type ModelRef = z.infer<typeof ModelRefSchema>;
@@ -100,6 +106,8 @@ export const ConfigSchema = z.strictObject({
   models: z.partialRecord(RoleSchema, ModelRefSchema),
   /** Absent until the planner writes a spec. */
   checks: ChecksSchema.optional(),
+  /** The desktop app's panel layout for this project. Absent means the preset that matches `mode`. */
+  layout: LayoutSettingSchema.optional(),
 });
 export type Config = z.infer<typeof ConfigSchema>;
 

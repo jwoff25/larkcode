@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to LarkCode. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
+project uses [semantic versioning](https://semver.org/) (before 1.0, minor versions may break things).
+
+## [0.1.0] - unreleased
+
+The first public release.
+
+### Added
+
+- The session loop: a spec you approve, a hidden answer key that must build and pass the tests, and a plan of small
+  chunks in which the project builds after every one.
+- Chunk delivery with annotations, explanations, why-notes and what's next; approve, reject (with alternatives that
+  never repeat), and back.
+- Reconciliation of your edits: completions, bug flags you accept or reject, conventions, skipped chunks, questions,
+  and a minimal re-plan with a plan diff when you change direction.
+- Quiz mode: multiple choice, predict the output, spot the bug, explain a line and what would break; optional or gated,
+  with "explain it another way".
+- The `stepwise` command line tool.
+- The desktop app for macOS, Windows and Linux: dockable panels, hover annotations, layout presets (Learner, Pro,
+  Minimal) saved to the project and shareable as files, API keys saved in the OS keychain, and auto-update from GitHub
+  Releases.
+- A Claude Code plugin with slash commands and a hook that keeps Claude's edits inside the current chunk.
+- Model providers: Anthropic, OpenAI, Google Gemini, Ollama and any OpenAI-compatible server, with a model per role.
+- A documentation site.

@@ -1,7 +1,8 @@
-import type { Phase } from "@stepwise/schema";
+import type { LayoutSetting, Phase } from "@stepwise/schema";
 import { type DockviewApi, DockviewReact, type DockviewReadyEvent, themeDark, themeLight } from "dockview-react";
-import { type FunctionComponent, useEffect, useState } from "react";
+import { type FunctionComponent, useCallback, useEffect, useRef, useState } from "react";
 import type { ColorScheme } from "./highlight.js";
+import { applyDock, applyLayout, currentDock, layoutKey, type PanelId } from "./layout-presets.js";
 import { ChangesPanel } from "./panels/changes-panel.js";
 import { DescriptionPanel } from "./panels/description-panel.js";
 import { NextPanel } from "./panels/next-panel.js";
@@ -11,7 +12,7 @@ import { ReviewPanel } from "./panels/review-panel.js";
 import { SpecPanel } from "./panels/spec-panel.js";
 
 /** The panels, by dockview component name. Each reads the session from context. */
-const PANELS: Readonly<Record<string, FunctionComponent>> = {
+const PANELS: Readonly<Record<PanelId, FunctionComponent>> = {
   changes: ChangesPanel,
   description: DescriptionPanel,
   next: NextPanel,
@@ -21,64 +22,43 @@ const PANELS: Readonly<Record<string, FunctionComponent>> = {
   spec: SpecPanel,
 };
 
-/** Where the layout is remembered between launches (per window origin; layout presets in config.json come later). */
-const LAYOUT_STORAGE_KEY = "larkcode.layout.v1";
-
-/** The default layout: the plan on the left, code in the middle, the explanation and what's next on the right. */
-export function addDefaultPanels(api: DockviewApi): void {
-  api.addPanel({ id: "changes", component: "changes", title: "Changes" });
-  api.addPanel({ id: "spec", component: "spec", title: "Spec", position: { referencePanel: "changes" } });
-  api.addPanel({ id: "review", component: "review", title: "Review", position: { referencePanel: "changes" } });
-  api.addPanel({
-    id: "plan",
-    component: "plan",
-    title: "Plan",
-    position: { referencePanel: "changes", direction: "left" },
-    initialWidth: 300,
-  });
-  api.addPanel({
-    id: "description",
-    component: "description",
-    title: "Description",
-    position: { referencePanel: "changes", direction: "right" },
-    initialWidth: 380,
-  });
-  api.addPanel({ id: "quiz", component: "quiz", title: "Quiz", position: { referencePanel: "description" } });
-  api.addPanel({
-    id: "next",
-    component: "next",
-    title: "What's next",
-    position: { referencePanel: "description", direction: "below" },
-  });
-  // The quiz shares the description's group; the explanation comes first.
-  api.getPanel("description")?.api.setActive();
-  api.getPanel("changes")?.api.setActive();
+/** Where this window remembers how the user last arranged a project's panels (dragging isn't saved to the project). */
+export function layoutStorageKey(projectRoot: string): string {
+  return `larkcode.layout.v2:${projectRoot}`;
 }
 
-function restoreLayout(api: DockviewApi): boolean {
+/** The arrangement remembered for a project, and the project layout it started from. */
+interface Remembered {
+  basis: string;
+  dock: Record<string, unknown>;
+}
+
+function recall(projectRoot: string): Remembered | undefined {
   try {
-    const saved = localStorage.getItem(LAYOUT_STORAGE_KEY);
-    if (!saved) return false;
-    api.fromJSON(JSON.parse(saved));
-    return Object.keys(PANELS).every((id) => api.getPanel(id) !== undefined);
+    const saved = localStorage.getItem(layoutStorageKey(projectRoot));
+    if (!saved) return undefined;
+    const parsed: unknown = JSON.parse(saved);
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+    const { basis, dock } = parsed as Partial<Remembered>;
+    return typeof basis === "string" && typeof dock === "object" && dock !== null ? { basis, dock } : undefined;
   } catch (err) {
-    // A layout saved by another version, or storage that's unavailable: start from the default layout.
-    console.warn("LarkCode: couldn't restore the saved layout", err);
-    return false;
+    // Storage that's unavailable or holds something else: start from the project's layout.
+    console.warn("LarkCode: couldn't read the remembered layout", err);
+    return undefined;
   }
 }
 
-function saveLayout(api: DockviewApi): void {
+function remember(projectRoot: string, remembered: Remembered): void {
   try {
-    localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(api.toJSON()));
+    localStorage.setItem(layoutStorageKey(projectRoot), JSON.stringify(remembered));
   } catch (err) {
-    // Remembering the layout is a convenience; losing it isn't worth interrupting the user.
-    console.warn("LarkCode: couldn't save the layout", err);
+    // Remembering the arrangement is a convenience; losing it isn't worth interrupting the user.
+    console.warn("LarkCode: couldn't remember the layout", err);
   }
 }
 
 /** The panel that needs the user in `phase`, brought to the front when the session gets there. */
-export function focusPanelFor(phase: Phase): string {
+export function focusPanelFor(phase: Phase): PanelId {
   switch (phase) {
     case "INIT":
     case "SPEC":
@@ -99,29 +79,92 @@ export function focusPanelFor(phase: Phase): string {
   }
 }
 
+/** The dock's state and how the Layout menu changes it. */
+export interface DockController {
+  /** Undefined until the dock has rendered. */
+  api: DockviewApi | undefined;
+  onReady(event: DockviewReadyEvent): void;
+  /**
+   * Shows `layout` now and treats it as the project's layout, so saving it to the project doesn't lay the panels
+   * out again. Returns false when a saved arrangement couldn't be loaded.
+   */
+  show(layout: LayoutSetting): boolean;
+}
+
 /**
- * Dockable, tabbable panels (drag tabs to split or regroup). The arrangement is remembered. When the session moves
- * to a phase that needs a particular panel (the spec, the review, the plan), that panel comes to the front.
+ * Keeps the dock in step with the project's layout setting (`config.json`). The user's own dragging is remembered
+ * per project in this window; when the project's setting changes (from the Layout menu, another window or a
+ * teammate's commit), the panels are laid out from it again.
  */
-export function DockLayout({ scheme, phase }: { scheme: ColorScheme; phase: Phase }) {
+export function useDockController(
+  layout: LayoutSetting,
+  projectRoot: string,
+  phase: Phase,
+  onProblem: (message: string) => void,
+): DockController {
   const [api, setApi] = useState<DockviewApi | undefined>(undefined);
+  const applied = useRef<string | undefined>(undefined);
+  const problem = useRef(onProblem);
+  problem.current = onProblem;
+  const focus = useRef(focusPanelFor(phase));
+  focus.current = focusPanelFor(phase);
+
+  const lay = useCallback((target: DockviewApi, setting: LayoutSetting): boolean => {
+    applied.current = layoutKey(setting);
+    const ok = applyLayout(target, setting);
+    if (!ok) problem.current("The project's saved layout couldn't be loaded, so the Learner layout is shown.");
+    // A fresh arrangement starts with the panel the session needs in front.
+    target.getPanel(focus.current)?.api.setActive();
+    return ok;
+  }, []);
+
+  const onReady = ({ api: readyApi }: DockviewReadyEvent) => {
+    const key = layoutKey(layout);
+    const remembered = recall(projectRoot);
+    if (remembered?.basis === key && applyDock(readyApi, remembered.dock)) {
+      applied.current = key;
+      readyApi.getPanel(focus.current)?.api.setActive();
+    } else {
+      lay(readyApi, layout);
+    }
+    readyApi.onDidLayoutChange(() => {
+      if (applied.current !== undefined) {
+        remember(projectRoot, { basis: applied.current, dock: currentDock(readyApi) });
+      }
+    });
+    setApi(readyApi);
+  };
+
+  // Re-lay only when the setting really changes (`key`), not whenever a fresh view brings an equal object.
+  const latest = useRef(layout);
+  latest.current = layout;
+  const key = layoutKey(layout);
+  useEffect(() => {
+    if (api && applied.current !== key) lay(api, latest.current);
+  }, [api, key, lay]);
+
+  return {
+    api,
+    onReady,
+    show: (setting) => (api ? lay(api, setting) : false),
+  };
+}
+
+/**
+ * Dockable, tabbable panels (drag tabs to split or regroup). When the session moves to a phase that needs a
+ * particular panel (the spec, the review, the plan), that panel comes to the front.
+ */
+export function DockLayout({ scheme, phase, dock }: { scheme: ColorScheme; phase: Phase; dock: DockController }) {
   const focusId = focusPanelFor(phase);
+  const { api } = dock;
 
   useEffect(() => {
     api?.getPanel(focusId)?.api.setActive();
   }, [api, focusId]);
 
-  const onReady = ({ api: readyApi }: DockviewReadyEvent) => {
-    if (!restoreLayout(readyApi)) {
-      readyApi.clear();
-      addDefaultPanels(readyApi);
-    }
-    readyApi.onDidLayoutChange(() => saveLayout(readyApi));
-    setApi(readyApi);
-  };
   return (
     <div className="dock">
-      <DockviewReact components={PANELS} onReady={onReady} theme={scheme === "dark" ? themeDark : themeLight} />
+      <DockviewReact components={PANELS} onReady={dock.onReady} theme={scheme === "dark" ? themeDark : themeLight} />
     </div>
   );
 }

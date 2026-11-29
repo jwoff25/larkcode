@@ -1,0 +1,20 @@
+{
+  "name": "@stepwise/site",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The LarkCode documentation site",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "vitepress build",
+    "dev": "vitepress dev",
+    "preview": "vitepress preview",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@stepwise/providers": "workspace:*",
+    "@stepwise/schema": "workspace:*",
+    "vitepress": "2.0.0-alpha.21"
+  }
+}

@@ -1,5 +1,6 @@
 import type { MenuCommand, RpcClient } from "@stepwise/rpc";
 import { useMemo, useRef, useState } from "react";
+import { ApiKeysDialog } from "./api-keys-dialog.js";
 import { useColorScheme } from "./color-scheme.js";
 import type { Highlighter } from "./highlight.js";
 import { canRun, type SessionActionId } from "./phase-actions.js";
@@ -34,6 +35,7 @@ export function App({ client, highlighter }: Props) {
   const scheme = useColorScheme();
   const [isRejecting, setRejecting] = useState(false);
   const [discardEdits, setDiscardEdits] = useState(false);
+  const [isShowingKeys, setShowingKeys] = useState(false);
   const menuCommand = useRef<(command: MenuCommand) => void>(() => {});
   const [state, controls] = useSession(client, (command) => menuCommand.current(command));
   const phase = state.view?.harness?.phase;
@@ -68,6 +70,10 @@ export function App({ client, highlighter }: Props) {
       if (!state.busy) void controls.chooseProject();
       return;
     }
+    if (command === "apiKeys") {
+      setShowingKeys(true);
+      return;
+    }
     if (command === "cancel") {
       void controls.cancel();
       return;
@@ -79,7 +85,7 @@ export function App({ client, highlighter }: Props) {
 
   const context: SessionContextValue = { state, controls, runAction, highlighter, scheme };
   const content = useMemo(() => {
-    if (!state.view) return <StartScreen />;
+    if (!state.view) return <StartScreen onOpenApiKeys={() => setShowingKeys(true)} />;
     if (!state.view.harness) return <SetupScreen projectName={state.view.projectName} />;
     return (
       <Workspace
@@ -90,6 +96,7 @@ export function App({ client, highlighter }: Props) {
         setRejecting={setRejecting}
         discardEdits={discardEdits}
         setDiscardEdits={setDiscardEdits}
+        onOpenApiKeys={() => setShowingKeys(true)}
       />
     );
   }, [state.view, scheme, isRejecting, discardEdits]);
@@ -106,6 +113,7 @@ export function App({ client, highlighter }: Props) {
             onAnswer={(answer) => void controls.answerQuestion(answer)}
           />
         ) : null}
+        {isShowingKeys ? <ApiKeysDialog onClose={() => setShowingKeys(false)} /> : null}
       </div>
     </SessionContext.Provider>
   );

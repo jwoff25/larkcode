@@ -79,7 +79,7 @@ Commands:
                  and check that the replies pass schema validation
                    --provider <${ProviderKindSchema.options.join("|")}>
                    --model <id>                Check this model instead of the configured ones
-                   --base-url <url>            API endpoint (required for openai-compatible)
+                   --base-url <url>            API endpoint (required for openai-compatible; ollama defaults to localhost)
                    --api-key-env <VAR>         Read the API key from this variable
 
 Options:

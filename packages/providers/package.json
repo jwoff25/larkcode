@@ -1,6 +1,6 @@
 {
   "name": "@stepwise/providers",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "ModelProvider interface, model adapters and schema-validated structured output with retry",
   "license": "Apache-2.0",
   "type": "module",
@@ -24,10 +24,17 @@
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.111",
+    "@ai-sdk/google": "^4.0.128",
     "@ai-sdk/openai": "^4.0.125",
     "@ai-sdk/openai-compatible": "^3.0.96",
     "@stepwise/schema": "workspace:*",
     "ai": "^7.0.184",
     "zod": "^4.6.7"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

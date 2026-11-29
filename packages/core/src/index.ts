@@ -14,6 +14,7 @@ export * from "./explain.js";
 export * from "./git.js";
 export * from "./hunks.js";
 export * from "./init.js";
+export * from "./layout.js";
 export * from "./model-check.js";
 export * from "./phases.js";
 export * from "./planning.js";

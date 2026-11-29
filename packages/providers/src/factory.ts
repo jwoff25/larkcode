@@ -1,4 +1,5 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { assertNever, type ModelRef, type ProviderKind } from "@stepwise/schema";
@@ -10,14 +11,22 @@ import type { ModelProvider } from "./types.js";
 export const DEFAULT_API_KEY_ENV: Readonly<Record<ProviderKind, string | undefined>> = {
   anthropic: "ANTHROPIC_API_KEY",
   openai: "OPENAI_API_KEY",
-  // Local servers such as Ollama need no key, so there is no default.
+  google: "GOOGLE_GENERATIVE_AI_API_KEY",
+  // Local servers need no key, so there is no default; `apiKeyEnv` adds one (for a remote Ollama behind a proxy).
+  ollama: undefined,
   "openai-compatible": undefined,
 };
+
+/** Where a local Ollama server serves its OpenAI-style API. */
+export const OLLAMA_DEFAULT_BASE_URL = "http://localhost:11434/v1";
 
 /** Context window assumed when `maxContext` isn't set. Unknown servers get a small, safe default. */
 export const DEFAULT_MAX_CONTEXT: Readonly<Record<ProviderKind, number>> = {
   anthropic: 200_000,
   openai: 128_000,
+  google: 1_000_000,
+  // Ollama's own default context is small; raise `maxContext` (and the model's num_ctx) for bigger models.
+  ollama: 8_192,
   "openai-compatible": 8_192,
 };
 
@@ -60,10 +69,22 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         providerOptions: { openai: { strictJsonSchema: false } },
       });
     }
+    case "google": {
+      const google = createGoogleGenerativeAI({ apiKey, baseURL: ref.baseUrl, fetch: options.fetch });
+      return createAiSdkProvider({
+        ...common,
+        model: google(ref.model),
+        // JSON mode rather than a response schema: Gemini accepts only a subset of JSON Schema and rejects some of
+        // what zod emits. The schema still goes in the prompt and generateObject validates the reply.
+        capabilities: { maxContext, structuredOutput: "json-mode" },
+      });
+    }
+    case "ollama":
     case "openai-compatible": {
+      // Ollama has no official AI SDK adapter; its OpenAI-style endpoint works with the generic one in JSON mode.
       const compatible = createOpenAICompatible({
-        name: "openai-compatible",
-        baseURL: ref.baseUrl,
+        name: ref.provider,
+        baseURL: ref.baseUrl ?? OLLAMA_DEFAULT_BASE_URL,
         apiKey,
         fetch: options.fetch,
       });

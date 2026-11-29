@@ -55,6 +55,8 @@ describe("config", () => {
       planner: { provider: "anthropic", model: "claude-x", apiKeyEnv: "MY_ANTHROPIC_KEY" },
       chunker: { provider: "openai", model: "gpt-x", maxContext: 128_000, maxOutputTokens: 16_000 },
       explainer: { provider: "openai-compatible", model: "llama3", baseUrl: "http://localhost:11434/v1" },
+      reconciler: { provider: "google", model: "gemini-2.5-pro" },
+      quizmaster: { provider: "ollama", model: "qwen3" },
     };
     expect(ConfigSchema.parse({ ...defaultConfig(), models }).models).toEqual(models);
   });

@@ -24,7 +24,11 @@ function contentSecurityPolicyPlugin(): Plugin {
 
 // Vitest and electron-vite only discover a default export here.
 export default defineConfig({
-  main: {},
+  main: {
+    // Bundle every dependency into the main process, so the packaged app ships no node_modules (electron-builder
+    // then only copies out/).
+    build: { externalizeDeps: false },
+  },
   preload: {
     build: {
       // A sandboxed preload can't be an ES module.

@@ -1,5 +1,6 @@
 import {
   type ActionResult,
+  type ApiKeysView,
   createMemoryTransportPair,
   createRpcClient,
   type HarnessView,
@@ -58,6 +59,16 @@ export const CHUNK: Chunk = {
   verify: "node test.js",
 };
 
+/** What the API keys dialog shows by default: one key from the environment, one saved, one missing. */
+export const API_KEYS: ApiKeysView = {
+  canSave: true,
+  keys: [
+    { name: "ANTHROPIC_API_KEY", saved: false, inEnvironment: true },
+    { name: "OPENAI_API_KEY", saved: true, inEnvironment: false },
+    { name: "GOOGLE_GENERATIVE_AI_API_KEY", saved: false, inEnvironment: false },
+  ],
+};
+
 /** A harness view at `phase` with a two-chunk plan; override any field. */
 export function harnessView(overrides: Partial<HarnessView> = {}): HarnessView {
   return {
@@ -72,6 +83,7 @@ export function harnessView(overrides: Partial<HarnessView> = {}): HarnessView {
     review: null,
     pendingReviewItems: [],
     replan: null,
+    layout: { preset: "learner" },
     ...overrides,
   };
 }
@@ -96,6 +108,11 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "app.listRecentProjects": vi.fn(async () => []),
     "app.chooseProject": vi.fn(async () => null),
     "app.openProject": vi.fn(async () => view),
+    "app.listApiKeys": vi.fn(async () => API_KEYS),
+    "app.saveApiKey": vi.fn(async () => API_KEYS),
+    "app.removeApiKey": vi.fn(async () => API_KEYS),
+    "app.exportLayout": vi.fn(async () => ({ path: null })),
+    "app.importLayout": vi.fn(async () => null),
     "session.getView": vi.fn(async () => view),
     "session.init": vi.fn(done),
     "session.writeSpec": vi.fn(done),
@@ -111,6 +128,7 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.reexplain": vi.fn(done),
     "session.decideReviewItem": vi.fn(done),
     "session.answerReviewItem": vi.fn(done),
+    "session.saveLayout": vi.fn(done),
     "session.answerQuestion": vi.fn(async () => null),
     "session.cancel": vi.fn(async () => null),
     ...overrides,

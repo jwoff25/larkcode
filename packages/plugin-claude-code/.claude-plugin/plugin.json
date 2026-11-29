@@ -1,6 +1,6 @@
 {
   "name": "larkcode",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Run a LarkCode session in Claude Code: slash commands for the stepwise CLI, and a hook that keeps Claude's edits inside the current chunk and its line budget.",
   "author": { "name": "LarkCode contributors" },
   "license": "Apache-2.0",

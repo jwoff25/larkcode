@@ -22,6 +22,7 @@ import {
   type Chunk,
   type Config,
   type Cursor,
+  defaultLayoutPreset,
   type Phase,
   type Plan,
   type Quiz,
@@ -68,6 +69,7 @@ async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
     review,
     pendingReviewItems: review ? pendingItems(review).map((pending) => pending.number) : [],
     replan,
+    layout: config.layout ?? { preset: defaultLayoutPreset(config.mode) },
   };
 }
 

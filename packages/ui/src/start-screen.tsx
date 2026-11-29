@@ -1,7 +1,7 @@
 import { useSessionContext } from "./session-context.js";
 
 /** The project picker: open a folder, or one of the recent projects. */
-export function StartScreen() {
+export function StartScreen({ onOpenApiKeys }: { onOpenApiKeys: () => void }) {
   const { state, controls } = useSessionContext();
   const isBusy = state.busy !== undefined;
   return (
@@ -10,6 +10,9 @@ export function StartScreen() {
       <p className="muted">Build software with an AI that teaches, about 50 lines at a time.</p>
       <button type="button" className="primary" disabled={isBusy} onClick={() => void controls.chooseProject()}>
         Open a project folder…
+      </button>
+      <button type="button" onClick={onOpenApiKeys}>
+        API keys…
       </button>
       {state.recentProjects.length > 0 ? (
         <section aria-labelledby="recent-heading">

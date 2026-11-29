@@ -1,0 +1,55 @@
+# The desktop app
+
+The app drives the same session as the CLI, in dockable panels. Open a project folder, set LarkCode up in it, and
+use the actions bar (Approve, Reject, Back, ...), the Session menu or its shortcuts.
+
+## Panels
+
+| Panel       | Shows                                                                  |
+| ----------- | ---------------------------------------------------------------------- |
+| Changes     | The chunk's diff or full files, with hover annotations                 |
+| Description | The explanation, the reasoning behind each choice and how to check it  |
+| What's next | The next chunk and how it connects                                     |
+| Quiz        | The chunk's quiz, your results, and "explain it another way"           |
+| Plan        | Every chunk and its status, and a proposed re-plan with its diff       |
+| Review      | What LarkCode made of your edits: fixes to accept or reject, questions |
+| Spec        | Your request and the spec                                              |
+
+The panel that needs you comes to the front as the session moves on.
+
+## Layouts
+
+Drag a panel's tab to move it, split the window or stack panels as tabs. The **Layout** menu in the header has three
+presets:
+
+- **Learner**: the plan on the left, code in the middle, the explanation, quiz and what's next on the right.
+- **Pro**: as much room for code as possible, with the review and notes in one column beside it.
+- **Minimal**: every panel as a tab in one group.
+
+A project starts with the preset that matches its mode. Choosing a preset, or **Save to project** for your own
+arrangement, saves it under `layout` in `.harness/config.json`, so it travels with the project. **Export…** writes the
+current arrangement to a `.larkcode-layout.json` file to share; **Import…** loads one and saves it to the project.
+How you last arranged a project's panels is also remembered on your computer until the project's layout changes.
+
+## API keys
+
+Choose **API keys…** (on the start screen, in the header, or in the LarkCode/File menu) to save the keys your models
+use. Each key is saved under the name of the environment variable it stands in for, such as `ANTHROPIC_API_KEY`,
+encrypted with your system's keychain (Keychain on macOS, DPAPI on Windows, the Secret Service or KWallet on Linux),
+in the app's own data folder. Keys are never written to the project and never shown again; a saved key is used instead
+of one in the environment.
+
+On a Linux desktop without a keyring, keys can't be saved; set them in the environment you start LarkCode from.
+
+## Keyboard shortcuts
+
+| Action          | Shortcut                   |
+| --------------- | -------------------------- |
+| Approve         | ⌘/Ctrl + Enter             |
+| Reject…         | ⌘/Ctrl + Shift + Backspace |
+| Back            | ⌘/Ctrl + Shift + B         |
+| Show next chunk | ⌘/Ctrl + Shift + Enter     |
+| Re-explain      | ⌘/Ctrl + Shift + E         |
+| Cancel          | ⌘/Ctrl + .                 |
+| Open project    | ⌘/Ctrl + O                 |
+| New window      | ⌘/Ctrl + Shift + N         |

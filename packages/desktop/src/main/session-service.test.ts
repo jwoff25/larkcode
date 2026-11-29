@@ -7,7 +7,7 @@ import type { ModelProvider } from "@stepwise/providers";
 import { scriptedProvider } from "@stepwise/providers/testing";
 import type { NotificationName, NotificationParams } from "@stepwise/rpc";
 import type { Role } from "@stepwise/schema";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSessionService, type SessionService } from "./session-service.js";
 
 const A = "export const a = 1;\n";
@@ -86,7 +86,7 @@ function start(root: string, replies: Partial<Record<Role, unknown[]>>, onSent: 
   const sent: Sent[] = [];
   const service = createSessionService({
     projectRoot: root,
-    env: process.env,
+    env: async () => process.env,
     providerFor: models(replies),
     notify: (name, params) => {
       // The service only ever sends a name together with that name's params.
@@ -124,6 +124,32 @@ async function presentFirstChunk(
 }
 
 describe("the desktop session service", () => {
+  it("shows the mode's layout preset, and saves another layout to config.json", async () => {
+    const root = await repo();
+    const { handlers } = start(root, {});
+    const setUp = await handlers["session.init"]({ mode: "pro" });
+    expect(setUp.view.harness?.layout).toEqual({ preset: "pro" });
+
+    const saved = await handlers["session.saveLayout"]({ layout: { preset: "custom", dock: { grid: {} } } });
+
+    expect(saved.view.harness?.layout).toEqual({ preset: "custom", dock: { grid: {} } });
+    expect(saved.notices).toEqual(["Saved this layout to the project's .harness/config.json."]);
+    const config = JSON.parse(await readFile(join(root, ".harness", "config.json"), "utf8"));
+    expect(config.layout).toEqual({ preset: "custom", dock: { grid: {} } });
+  });
+
+  it("reads API keys from the environment afresh for each action", async () => {
+    const root = await repo();
+    const env = vi.fn(async () => ({ ...process.env }));
+    const service = createSessionService({ projectRoot: root, env, notify: () => {} });
+    services.push(service);
+    await service.handlers["session.init"]({ mode: "pro" });
+    // No model configured: the spec step fails, but only after asking for the environment.
+    await service.handlers["session.writeSpec"]({ request: "x" }).catch(() => undefined);
+    await service.handlers["session.writeSpec"]({ request: "x" }).catch(() => undefined);
+    expect(env.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
   it("shows a folder without .harness/ as not set up", async () => {
     const root = await repo();
     const { handlers } = start(root, {});

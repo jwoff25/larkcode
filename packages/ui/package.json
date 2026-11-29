@@ -1,6 +1,7 @@
 {
   "name": "@stepwise/ui",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "private": true,
   "description": "The LarkCode React UI: project picker, dockable panels and hover annotations. No Electron imports.",
   "license": "Apache-2.0",
   "type": "module",

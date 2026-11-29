@@ -12,8 +12,8 @@ Instructions for coding agents (Claude Code and others) working in this repo. `A
 
 LarkCode (product name; the repo, packages and CLI keep the codename Stepwise) is a TypeScript monorepo for an AI coding harness that plans a full solution privately, then
 delivers it ~50 lines at a time with explanations. Packages: `@stepwise/schema` (zod schemas for every `.harness/`
-file), `@stepwise/providers` (the `ModelProvider` interface, Anthropic and OpenAI-compatible adapters
-over the Vercel AI SDK, and `generateObject`, which validates model output with zod and retries with feedback),
+file), `@stepwise/providers` (the `ModelProvider` interface, Anthropic, OpenAI, Google, Ollama and OpenAI-compatible
+adapters over the Vercel AI SDK, and `generateObject`, which validates model output with zod and retries with feedback),
 `@stepwise/core` (headless engine: state machine, `.harness/` store, git checkpoints, role prompts via `runRole`,
 the spec / answer-key / plan phases and the check commands they run in a temporary worktree, chunk delivery:
 `nextChunk`, chunk approval and `back`, reconciliation of the user's edits: `reviewEdits`, `stepwise review`,
@@ -23,8 +23,9 @@ line budget),
 `@stepwise/cli` (the `stepwise` command), `@stepwise/rpc` (the JSON-RPC 2.0 contract, server and client clients use to
 drive a session; no Node imports), `@stepwise/ui` (the React UI: project picker, dockview panels, hover annotations; no
 Electron imports) and `@stepwise/desktop` (the Electron shell: the session service and window wiring in the main
-process, the sandboxed preload bridge, menus) and `packages/plugin-claude-code` (the Claude Code plugin: slash commands
-and hooks that call `stepwise hook`; static files plus a test). Tests fake models with `@stepwise/providers/testing`; never call a real API.
+process, the sandboxed preload bridge, menus, API keys in the OS keychain, packaging with electron-builder and
+auto-update) and `packages/plugin-claude-code` (the Claude Code plugin: slash commands
+and hooks that call `stepwise hook`; static files plus a test), and `site/` (the VitePress documentation site). Tests fake models with `@stepwise/providers/testing`; never call a real API.
 
 ## Commands
 
@@ -38,6 +39,8 @@ pnpm build       # turbo: tsc per package
 pnpm typecheck
 pnpm test        # vitest per package
 pnpm desktop     # build the packages, then run the desktop app in dev mode
+pnpm dist        # build an unsigned desktop installer for this OS
+pnpm docs        # serve the documentation site
 ```
 
 All four of lint, build, typecheck and test must pass before a commit. CI runs them on Linux, macOS and Windows.

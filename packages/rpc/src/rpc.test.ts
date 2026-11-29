@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { createRpcClient, RpcCallError } from "./client.js";
-import { type MethodHandlers, QuizRoundViewSchema, type SessionView } from "./contract.js";
+import {
+  ApiKeysViewSchema,
+  type MethodHandlers,
+  QuizRoundViewSchema,
+  RPC_METHODS,
+  type SessionView,
+} from "./contract.js";
 import { createMemoryTransportPair } from "./memory-transport.js";
 import { RPC_ERROR_CODES, type RpcTransport } from "./protocol.js";
 import { serveRpc } from "./server.js";
@@ -16,6 +22,11 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
     "app.listRecentProjects": async () => [],
     "app.chooseProject": async () => null,
     "app.openProject": async () => VIEW,
+    "app.listApiKeys": async () => ({ canSave: false, keys: [] }),
+    "app.saveApiKey": async () => ({ canSave: true, keys: [] }),
+    "app.removeApiKey": async () => ({ canSave: true, keys: [] }),
+    "app.exportLayout": async () => ({ path: null }),
+    "app.importLayout": async () => null,
     "session.getView": async () => VIEW,
     "session.init": result,
     "session.writeSpec": result,
@@ -31,6 +42,7 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
     "session.reexplain": result,
     "session.decideReviewItem": result,
     "session.answerReviewItem": result,
+    "session.saveLayout": result,
     "session.answerQuestion": async () => null,
     "session.cancel": async () => null,
     ...overrides,
@@ -213,5 +225,33 @@ describe("the quiz view", () => {
       questions: [{ ...prompt, correct: 0, explanation: "a is 1." }],
     };
     expect(QuizRoundViewSchema.safeParse(leaky).success).toBe(false);
+  });
+});
+
+describe("the API key methods", () => {
+  const save = RPC_METHODS["app.saveApiKey"].params;
+
+  it("accept one pasted token under a variable name, trimmed", () => {
+    expect(save.parse({ name: "ANTHROPIC_API_KEY", value: "  sk-ant-1 \n" })).toEqual({
+      name: "ANTHROPIC_API_KEY",
+      value: "sk-ant-1",
+    });
+  });
+
+  it.each([
+    ["an empty key", { name: "A_KEY", value: "  " }],
+    ["a key with spaces", { name: "A_KEY", value: "sk ant" }],
+    ["a name that isn't a variable", { name: "my key", value: "x" }],
+    ["a huge value", { name: "A_KEY", value: "x".repeat(5000) }],
+  ])("refuse %s", (_label, params) => {
+    expect(save.safeParse(params).success).toBe(false);
+  });
+
+  it("never carry a key back to the client", async () => {
+    const statuses = ApiKeysViewSchema.safeParse({
+      canSave: true,
+      keys: [{ name: "A_KEY", saved: true, inEnvironment: false, value: "sk-leak" }],
+    });
+    expect(statuses.success).toBe(false);
   });
 });

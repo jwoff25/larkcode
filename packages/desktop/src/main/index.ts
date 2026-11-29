@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StepwiseError } from "@stepwise/core";
@@ -10,11 +11,15 @@ import {
   ipcMain,
   Menu,
   type MenuItemConstructorOptions,
+  safeStorage,
   shell,
 } from "electron";
+import electronUpdater from "electron-updater";
 import { RPC_CHANNEL } from "../shared/ipc.js";
+import { ApiKeyStore } from "./api-key-store.js";
 import { OpenProjects } from "./open-projects.js";
 import { RecentProjectsStore } from "./recent-projects.js";
+import { startUpdates, updatePolicy } from "./updates.js";
 import { isAppUrl, isExternalLink, isTrustedSender, secureWebPreferences } from "./window-security.js";
 import { APP_NAME, createWindowSession } from "./window-session.js";
 
@@ -36,6 +41,20 @@ const recents = new RecentProjectsStore(join(app.getPath("userData"), "recent-pr
   console.warn(problem),
 );
 const openProjects = new OpenProjects();
+/** API keys saved in the app, encrypted with the OS keychain; shared by every window. */
+const apiKeys = new ApiKeyStore(
+  join(app.getPath("userData"), "api-keys.json"),
+  {
+    // On Linux without a keyring, safeStorage falls back to a hard-coded password: treat that as no keychain.
+    isAvailable: () =>
+      safeStorage.isEncryptionAvailable() &&
+      (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text"),
+    encrypt: (text) => safeStorage.encryptString(text),
+    decrypt: (data) => safeStorage.decryptString(data),
+  },
+  (problem) => console.warn(problem),
+);
+let checkForUpdates: () => Promise<void> = async () => {};
 
 // Sandbox every renderer, including any Electron creates on its own, not only the windows created below. Skipped only
 // when Chromium's sandbox is switched off on the command line (root in a Linux container), where it can't start.
@@ -69,6 +88,7 @@ function createWindow(): BrowserWindow {
   const session = createWindowSession({
     notify: (name, params) => notify(name, params),
     env: process.env,
+    apiKeys,
     recents,
     openProjects,
     chooseFolder: async () => {
@@ -77,6 +97,24 @@ function createWindow(): BrowserWindow {
         properties: ["openDirectory", "createDirectory"],
       });
       return result.canceled ? undefined : result.filePaths[0];
+    },
+    layoutDialogs: {
+      chooseSavePath: async (defaultName) => {
+        const result = await dialog.showSaveDialog(window, {
+          title: "Export layout",
+          defaultPath: defaultName,
+          filters: [{ name: "LarkCode layout", extensions: ["json"] }],
+        });
+        return result.canceled ? undefined : result.filePath;
+      },
+      chooseOpenPath: async () => {
+        const result = await dialog.showOpenDialog(window, {
+          title: "Import layout",
+          properties: ["openFile"],
+          filters: [{ name: "LarkCode layout", extensions: ["json"] }],
+        });
+        return result.canceled ? undefined : result.filePaths[0];
+      },
     },
     setTitle: (title) => window.setTitle(title),
   });
@@ -134,13 +172,39 @@ function sendCommand(command: MenuCommand): void {
 
 function buildMenu(): Menu {
   const isMac = process.platform === "darwin";
+  const updatesItem: MenuItemConstructorOptions = {
+    label: "Check for Updates…",
+    click: () => void checkForUpdates(),
+  };
+  const apiKeysItem: MenuItemConstructorOptions = { label: "API Keys…", click: () => sendCommand("apiKeys") };
   const template: MenuItemConstructorOptions[] = [
-    ...(isMac ? [{ role: "appMenu" as const }] : []),
+    ...(isMac
+      ? [
+          {
+            label: APP_NAME,
+            submenu: [
+              { role: "about" as const },
+              updatesItem,
+              { type: "separator" as const },
+              apiKeysItem,
+              { type: "separator" as const },
+              { role: "services" as const },
+              { type: "separator" as const },
+              { role: "hide" as const },
+              { role: "hideOthers" as const },
+              { role: "unhide" as const },
+              { type: "separator" as const },
+              { role: "quit" as const },
+            ],
+          },
+        ]
+      : []),
     {
       label: "File",
       submenu: [
         { label: "New Window", accelerator: "CmdOrCtrl+Shift+N", click: () => createWindow() },
         { label: "Open Project…", accelerator: "CmdOrCtrl+O", click: () => sendCommand("openProject") },
+        ...(isMac ? [] : [{ type: "separator" as const }, apiKeysItem]),
         { type: "separator" },
         isMac ? { role: "close" } : { role: "quit" },
       ],
@@ -160,6 +224,7 @@ function buildMenu(): Menu {
     },
     { role: "viewMenu" },
     { role: "windowMenu" },
+    ...(isMac ? [] : [{ label: "Help", submenu: [updatesItem, { role: "about" as const }] }]),
   ];
   return Menu.buildFromTemplate(template);
 }
@@ -168,6 +233,34 @@ void app.whenReady().then(() => {
   // The app asks for no permissions (camera, notifications, clipboard reads...), so every request is refused.
   electronSession.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   electronSession.defaultSession.setPermissionCheckHandler(() => false);
+  const updates = startUpdates({
+    updater: electronUpdater.autoUpdater,
+    policy: updatePolicy({
+      isPackaged: app.isPackaged,
+      platform: process.platform,
+      env: process.env,
+      hasUpdateFeed: app.isPackaged && existsSync(join(process.resourcesPath, "app-update.yml")),
+    }),
+    currentVersion: app.getVersion(),
+    prompts: {
+      confirmRestart: async (version) => {
+        const { response } = await dialog.showMessageBox({
+          type: "info",
+          message: `LarkCode ${version} is ready to install.`,
+          detail: "Restart now to update, or it installs the next time you quit.",
+          buttons: ["Restart Now", "Later"],
+          defaultId: 0,
+          cancelId: 1,
+        });
+        return response === 0;
+      },
+      inform: async (message) => {
+        await dialog.showMessageBox({ type: "info", message });
+      },
+      log: (message) => console.warn(`LarkCode: ${message}`),
+    },
+  });
+  checkForUpdates = () => updates.checkNow();
   Menu.setApplicationMenu(buildMenu());
   createWindow();
   app.on("activate", () => {

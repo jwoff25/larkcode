@@ -2,18 +2,24 @@ import type { ModelRef } from "@stepwise/schema";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ProviderConfigError, ProviderRequestError } from "./errors.js";
-import { createProvider, DEFAULT_MAX_CONTEXT } from "./factory.js";
+import { createProvider, DEFAULT_MAX_CONTEXT, OLLAMA_DEFAULT_BASE_URL } from "./factory.js";
 import { generateObject } from "./structured.js";
-import { anthropicTextReply, hangingFetch, openAiTextReply, scriptedFetch } from "./testing.js";
+import { anthropicTextReply, geminiTextReply, hangingFetch, openAiTextReply, scriptedFetch } from "./testing.js";
 import type { TextRequest } from "./types.js";
 
-const KEYS = { ANTHROPIC_API_KEY: "sk-ant-test", OPENAI_API_KEY: "sk-openai-test" };
+const KEYS = {
+  ANTHROPIC_API_KEY: "sk-ant-test",
+  OPENAI_API_KEY: "sk-openai-test",
+  GOOGLE_GENERATIVE_AI_API_KEY: "g-test",
+};
 const AnswerSchema = z.strictObject({ answer: z.string() });
 const ask = [{ role: "user", content: "What is the answer?" }] as const;
 const textRequest: TextRequest = { system: "Be brief.", messages: [{ role: "user", content: "Hi" }] };
 const anthropic: ModelRef = { provider: "anthropic", model: "claude-sonnet-4-5" };
 const openai: ModelRef = { provider: "openai", model: "gpt-4.1" };
 const ollama: ModelRef = { provider: "openai-compatible", model: "llama3", baseUrl: "http://localhost:11434/v1" };
+const gemini: ModelRef = { provider: "google", model: "gemini-2.5-flash" };
+const localOllama: ModelRef = { provider: "ollama", model: "qwen3" };
 
 describe("createProvider: anthropic", () => {
   it("calls the Messages API with the key from ANTHROPIC_API_KEY and returns the reply", async () => {
@@ -121,6 +127,55 @@ describe("createProvider: openai", () => {
       ],
     });
     expect(requests[0]?.body).not.toHaveProperty("max_tokens");
+  });
+});
+
+describe("createProvider: google", () => {
+  it("calls generateContent with the key from GOOGLE_GENERATIVE_AI_API_KEY in JSON mode", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: geminiTextReply('{"answer":"42"}') }]);
+    const provider = createProvider(gemini, { env: KEYS, fetch });
+
+    const result = await generateObject(provider, { name: "answer", schema: AnswerSchema, system: "Q", messages: ask });
+
+    expect(result).toMatchObject({ value: { answer: "42" }, usage: { inputTokens: 9, outputTokens: 4 } });
+    expect(requests[0]?.url).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+    );
+    expect(requests[0]?.headers.get("x-goog-api-key")).toBe("g-test");
+    expect(requests[0]?.body).toMatchObject({ generationConfig: { responseMimeType: "application/json" } });
+    // The schema goes in the prompt, not in responseSchema, which accepts only part of JSON Schema.
+    expect(requests[0]?.body).not.toHaveProperty("generationConfig.responseSchema");
+  });
+
+  it("fails clearly when the key is missing", () => {
+    expect(() => createProvider(gemini, { env: {} })).toThrow("GOOGLE_GENERATIVE_AI_API_KEY is not set");
+  });
+});
+
+describe("createProvider: ollama", () => {
+  it("calls the local server by default, without a key, in JSON mode", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: openAiTextReply('{"answer":"42"}') }]);
+    const provider = createProvider(localOllama, { env: {}, fetch });
+
+    const result = await generateObject(provider, { name: "answer", schema: AnswerSchema, system: "Q", messages: ask });
+
+    expect(result.value).toEqual({ answer: "42" });
+    expect(requests[0]?.url).toBe(`${OLLAMA_DEFAULT_BASE_URL}/chat/completions`);
+    expect(requests[0]?.headers.has("authorization")).toBe(false);
+    expect(requests[0]?.body).toMatchObject({ model: "qwen3", response_format: { type: "json_object" } });
+    expect(provider.id).toBe("ollama:qwen3");
+    expect(provider.capabilities).toEqual({ maxContext: DEFAULT_MAX_CONTEXT.ollama, structuredOutput: "json-mode" });
+  });
+
+  it("uses baseUrl and apiKeyEnv for a remote server", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: openAiTextReply("ok") }]);
+    const ref: ModelRef = { ...localOllama, baseUrl: "https://gpu.example.com/v1", apiKeyEnv: "OLLAMA_KEY" };
+    const provider = createProvider(ref, { env: { OLLAMA_KEY: "k1" }, fetch });
+
+    await provider.generateText(textRequest);
+
+    expect(requests[0]?.url).toBe("https://gpu.example.com/v1/chat/completions");
+    expect(requests[0]?.headers.get("authorization")).toBe("Bearer k1");
   });
 });
 

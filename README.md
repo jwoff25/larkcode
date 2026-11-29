@@ -16,7 +16,7 @@ The repository and packages use the codename **Stepwise** (`@stepwise/*`, the `s
 Open source, bring your own model, and usable either as a desktop app (macOS, Windows, Linux) or via
 a `.harness/` folder from your existing agent tools.
 
-**Status:** milestone M8. `stepwise init` creates a validated `.harness/` folder and an initial git checkpoint (under `refs/stepwise/`, leaving your branch and staging area alone). Models are configured per role in `.harness/config.json` (Anthropic, OpenAI, or any OpenAI-compatible server such as Ollama), and `stepwise check-models` confirms each one returns schema-valid output. From a one-sentence request, LarkCode writes a spec for you to approve, a hidden reference implementation (the answer key) that must pass your build and tests, and a chunk plan in which the project builds after every chunk. Then it writes the code into your project one chunk at a time, each explained and annotated, and checkpoints every chunk you approve. When you edit a chunk, approving it first reviews your edits: style preferences become conventions later chunks follow, likely bugs are flagged with a fix you can accept or reject (never applied silently), unfinished changes get an offered completion, and chunks you have already written are skipped. Reject a chunk and LarkCode writes a different approach that never repeats one you turned down; when you change direction, it re-plans only the chunks that depend on the change and shows you the plan diff to approve. The desktop app drives the same loop in dev mode: annotated diffs with hover notes, the explanation, what comes next, the plan, the review of your edits and the spec, in dockable panels. Quizzes check your understanding of each chunk (gated in learn mode). A Claude Code plugin runs the same session from Claude Code, with a hook that keeps Claude's edits inside the current chunk and its line budget. See [the plan](docs/PLAN.md).
+**Status:** v0.1.0, ready for its first public release (milestone M9). `stepwise init` creates a validated `.harness/` folder and an initial git checkpoint (under `refs/stepwise/`, leaving your branch and staging area alone). Models are configured per role in `.harness/config.json` (Anthropic, OpenAI, Google Gemini, Ollama, or any OpenAI-compatible server), and `stepwise check-models` confirms each one returns schema-valid output. From a one-sentence request, LarkCode writes a spec for you to approve, a hidden reference implementation (the answer key) that must pass your build and tests, and a chunk plan in which the project builds after every chunk. Then it writes the code into your project one chunk at a time, each explained and annotated, and checkpoints every chunk you approve. When you edit a chunk, approving it first reviews your edits: style preferences become conventions later chunks follow, likely bugs are flagged with a fix you can accept or reject (never applied silently), unfinished changes get an offered completion, and chunks you have already written are skipped. Reject a chunk and LarkCode writes a different approach that never repeats one you turned down; when you change direction, it re-plans only the chunks that depend on the change and shows you the plan diff to approve. The desktop app (installers for macOS, Windows and Linux, with auto-update) drives the same loop: annotated diffs with hover notes, the explanation, what comes next, the plan, the review of your edits and the spec, in dockable panels with Learner, Pro and Minimal layouts you can save to the project and share, and API keys saved in your system keychain. Quizzes check your understanding of each chunk (gated in learn mode). A Claude Code plugin runs the same session from Claude Code, with a hook that keeps Claude's edits inside the current chunk and its line budget. The [documentation site](site/content/index.md) (`pnpm docs`) covers installing and using it; [the plan](docs/PLAN.md) covers the design.
 
 ### From a request to working code
 
@@ -48,16 +48,21 @@ in your working tree, and with credential-like environment variables (API keys, 
 model wrote. The answer key is stored as git commits under `refs/stepwise/answer-key/`, not as files you might read by
 accident; `git show refs/stepwise/answer-key/final --stat` reveals it if you want to look.
 
-### The desktop app (dev mode)
+### The desktop app
+
+Install it from the project's GitHub Releases (macOS dmg, Windows installer, Linux AppImage or .deb); it updates itself
+from there. To run it from source:
 
 ```bash
 pnpm desktop        # builds the packages, then starts the app with live reload of the UI
+pnpm dist           # or build an unsigned installer for your OS into packages/desktop/release/
 ```
 
 Open a project folder (or a recent one), set LarkCode up in it if needed, and use the buttons, the Session menu or its
-shortcuts (Approve ⌘/Ctrl+Enter) in place of the commands above. The app reads API keys from the environment it was
-started from, so start it from a terminal where they are set. The CLI and the app share `.harness/`, so you can switch
-between them at any point.
+shortcuts (Approve ⌘/Ctrl+Enter) in place of the commands above. Save your API keys under **API keys…**: they are
+encrypted with the system keychain and used instead of the environment's. The **Layout** menu switches between the
+Learner, Pro and Minimal layouts, saves your own arrangement to `.harness/config.json`, and exports or imports it as a
+file. The CLI and the app share `.harness/`, so you can switch between them at any point.
 
 ### In Claude Code
 
@@ -68,14 +73,17 @@ line budget, or before a chunk is open. Install steps and limits are in its READ
 
 ### Configuring models
 
-API keys are read from environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or a variable you name with
-`apiKeyEnv`); they are never written to `.harness/`. Add models under `models` in `.harness/config.json`:
+API keys are read from environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`,
+or a variable you name with `apiKeyEnv`) or, in the desktop app, from keys saved under API keys…; they are never
+written to `.harness/`. Add models under `models` in `.harness/config.json`:
 
 ```json
 "models": {
   "planner": { "provider": "anthropic", "model": "claude-sonnet-4-5" },
   "chunker": { "provider": "openai", "model": "gpt-4.1" },
-  "explainer": { "provider": "openai-compatible", "model": "llama3.1", "baseUrl": "http://localhost:11434/v1" }
+  "reconciler": { "provider": "google", "model": "gemini-2.5-pro" },
+  "explainer": { "provider": "ollama", "model": "qwen3" },
+  "quizmaster": { "provider": "openai-compatible", "model": "llama3.1", "baseUrl": "http://localhost:1234/v1" }
 }
 ```
 
@@ -96,7 +104,7 @@ pnpm install
 pnpm build && pnpm test
 ```
 
-| Package                                             | Purpose (planned)                                                       |
+| Package                                             | Purpose                                                                 |
 | --------------------------------------------------- | ----------------------------------------------------------------------- |
 | [`@stepwise/schema`](packages/schema)               | Schemas for every `.harness/` file                                      |
 | [`@stepwise/providers`](packages/providers)         | `ModelProvider` interface, model adapters, structured output with retry |
@@ -104,8 +112,12 @@ pnpm build && pnpm test
 | [`@stepwise/cli`](packages/cli)                     | The `stepwise` command                                                  |
 | [`@stepwise/rpc`](packages/rpc)                     | JSON-RPC 2.0 protocol between clients and the session                   |
 | [`@stepwise/ui`](packages/ui)                       | React UI: project picker, dockable panels, hover annotations            |
-| [`@stepwise/desktop`](packages/desktop)             | Electron shell: main process, preload bridge, menus                     |
+| [`@stepwise/desktop`](packages/desktop)             | Electron shell: main process, preload bridge, menus, packaging, updates |
 | [`plugin-claude-code`](packages/plugin-claude-code) | Claude Code plugin: slash commands and the chunk budget hook            |
+| [`site`](site)                                      | The documentation site (VitePress)                                      |
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to get involved, [SECURITY.md](SECURITY.md) to report a vulnerability, and
+[docs/RELEASING.md](docs/RELEASING.md) for how releases are made.
 
 ## License
 
