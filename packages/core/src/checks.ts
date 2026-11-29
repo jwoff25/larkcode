@@ -1,0 +1,181 @@
+import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Checks, Command } from "@stepwise/schema";
+import { hasErrorCode, StepwiseError } from "./errors.js";
+import { GitHelper } from "./git.js";
+
+/** Time limit for one check command when the config doesn't set `checks.timeoutMs`. */
+export const DEFAULT_CHECK_TIMEOUT_MS = 10 * 60_000;
+
+/** How much of a command's output is kept: the end, where the error usually is. */
+export const MAX_CHECK_OUTPUT_CHARS = 8_000;
+
+/** Environment variables whose names look like credentials. Check commands run model-written code. */
+const SECRET_NAME_PATTERN = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH/i;
+
+/** A check command, in the order they run. */
+export type CheckStep = "setup" | "build" | "test";
+
+/** How a command ended. `exitCode` is null when it was killed (timed out or aborted). */
+export interface CommandResult {
+  exitCode: number | null;
+  timedOut: boolean;
+  /** Interleaved stdout and stderr, cut to the last `MAX_CHECK_OUTPUT_CHARS` characters. */
+  output: string;
+}
+
+/** Options for `runCommand`. */
+export interface RunCommandOptions {
+  cwd: string;
+  env: Readonly<Record<string, string | undefined>>;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * Runs a project command (no shell) and reports how it ended. A failing or timed-out command is a normal result,
+ * since that is what checks are for.
+ * @throws StepwiseError when the program can't be started at all, which is a config problem rather than a failure.
+ */
+export function runCommand(command: Command, options: RunCommandOptions): Promise<CommandResult> {
+  const [program, ...args] = command;
+  if (program === undefined) throw new Error("runCommand needs a program to run");
+  return new Promise((resolve, reject) => {
+    let output = "";
+    const append = (data: Buffer) => {
+      output = (output + data.toString("utf8")).slice(-MAX_CHECK_OUTPUT_CHARS);
+    };
+    const child = spawn(program, args, {
+      cwd: options.cwd,
+      env: definedEntries(options.env),
+      signal: options.signal,
+      timeout: options.timeoutMs,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    child.stdout.on("data", append);
+    child.stderr.on("data", append);
+    child.on("error", (err) => {
+      if (hasErrorCode(err, "ENOENT")) {
+        const message =
+          `Could not run "${program}". Check that it is installed and on PATH, or change ` +
+          `"checks" in .harness/config.json.`;
+        return reject(new StepwiseError(message, { cause: err }));
+      }
+      // Timeouts surface through "close" with a signal; aborts are the caller's to handle.
+      if (options.signal?.aborted) reject(err);
+    });
+    child.on("close", (code) => {
+      if (options.signal?.aborted) return;
+      resolve({ exitCode: code, timedOut: code === null, output });
+    });
+  });
+}
+
+/**
+ * A copy of `env` without anything that looks like a credential, plus the extra `secretNames` (such as each
+ * model's `apiKeyEnv`). Check commands run code a model wrote, so they must not see the user's API keys.
+ */
+export function scrubEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  secretNames: readonly string[] = [],
+): Record<string, string> {
+  const extra = new Set(secretNames);
+  return Object.fromEntries(
+    Object.entries(definedEntries(env)).filter(([name]) => !SECRET_NAME_PATTERN.test(name) && !extra.has(name)),
+  );
+}
+
+/** The result of running some check steps on one commit. Steps without a configured command are skipped. */
+export type CheckOutcome =
+  | { ok: true; passed: CheckStep[]; skipped: CheckStep[] }
+  | { ok: false; step: CheckStep; command: Command; result: CommandResult };
+
+/** Options for `CheckWorktree`. */
+export interface CheckWorktreeOptions {
+  checks: Checks | undefined;
+  /** The environment commands run with; scrub it with `scrubEnv` first. */
+  env: Readonly<Record<string, string>>;
+  signal?: AbortSignal;
+}
+
+/**
+ * A temporary linked worktree of the project where check commands run against answer-key commits, so the user's
+ * working tree is never touched. Created on first use; always call `dispose()` (in a `finally`).
+ */
+export class CheckWorktree {
+  private dir: string | undefined;
+  private projectDir: string | undefined;
+
+  constructor(
+    private readonly git: GitHelper,
+    private readonly options: CheckWorktreeOptions,
+  ) {}
+
+  /** Whether the config has a command for `step`. */
+  hasCommand(step: CheckStep): boolean {
+    return this.options.checks?.[step] !== undefined;
+  }
+
+  /** Checks out `sha` in the worktree and runs `steps` in order, stopping at the first failure. */
+  async run(sha: string, steps: readonly CheckStep[]): Promise<CheckOutcome> {
+    const dir = await this.checkout(sha);
+    const passed: CheckStep[] = [];
+    const skipped: CheckStep[] = [];
+    for (const step of steps) {
+      const command = this.options.checks?.[step];
+      if (!command) {
+        skipped.push(step);
+        continue;
+      }
+      const result = await runCommand(command, {
+        cwd: dir,
+        env: this.options.env,
+        timeoutMs: this.options.checks?.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
+        signal: this.options.signal,
+      });
+      if (result.exitCode !== 0) return { ok: false, step, command, result };
+      passed.push(step);
+    }
+    return { ok: true, passed, skipped };
+  }
+
+  /** Removes the worktree and its folder. Safe to call more than once, or when it was never created. */
+  async dispose(): Promise<void> {
+    const dir = this.dir;
+    if (dir === undefined) return;
+    this.dir = undefined;
+    this.projectDir = undefined;
+    try {
+      await this.git.removeWorktree(dir);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  private async checkout(sha: string): Promise<string> {
+    if (this.dir !== undefined && this.projectDir !== undefined) {
+      await new GitHelper(this.dir, { signal: this.options.signal }).checkoutClean(sha);
+      return this.projectDir;
+    }
+    const dir = await mkdtemp(join(tmpdir(), "larkcode-check-"));
+    this.dir = dir;
+    await this.git.addWorktree(dir, sha);
+    // Run commands from the project's folder, which may sit below the repository's top.
+    this.projectDir = join(dir, ...(await this.git.prefix()).split("/").filter((part) => part !== ""));
+    return this.projectDir;
+  }
+}
+
+/** Describes a failed check for the user and, as retry feedback, for the model. */
+export function describeFailure(outcome: Extract<CheckOutcome, { ok: false }>): string {
+  const how = outcome.result.timedOut ? "timed out" : `exited with code ${outcome.result.exitCode}`;
+  const output = outcome.result.output.trim() || "(no output)";
+  return `The ${outcome.step} command \`${outcome.command.join(" ")}\` ${how}. Output (last part):\n${output}`;
+}
+
+function definedEntries(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+}

@@ -12,17 +12,10 @@ import {
 import type { TokenUsage } from "@stepwise/providers";
 import { type Mode, type ModelRef, ModelRefSchema, ModeSchema, ProviderKindSchema } from "@stepwise/schema";
 import { z } from "zod";
+import type { Io } from "./io.js";
+import { approveCommand, planCommand, specCommand, statusCommand } from "./session-commands.js";
 
-/** Where a CLI run reads its working directory and environment, and writes its output. */
-export interface Io {
-  out: (line: string) => void;
-  err: (line: string) => void;
-  cwd: string;
-  /** Environment variables; API keys are read from here. */
-  env: Readonly<Record<string, string | undefined>>;
-  /** Replaces the global `fetch` for model calls, for tests. */
-  fetch?: typeof globalThis.fetch;
-}
+export type { Io } from "./io.js";
 
 const HELP = `LarkCode: build software with an AI that teaches, about 50 lines at a time.
 
@@ -32,6 +25,14 @@ Commands:
   init [path]    Create .harness/ in a project (default: the current directory)
                    --mode <learn|pro|custom>   Starting preset (default: learn)
                    --force                     Replace an existing .harness/
+  spec <request>  Have the planner write .harness/spec.md for what you want to build,
+                 asking clarifying questions first
+                   --feedback <text>           Revise the current spec instead
+  approve [path] Approve the spec or the plan, whichever is waiting for you
+  plan [path]    Write the hidden answer key and the chunk plan, checking that the
+                 project builds after every chunk; shows the plan once written
+                   --feedback <text>           Rewrite the plan to address this
+  status [path]  Show where the session is and what to do next
   check-models [path]
                  Send a sample planner prompt to each model in .harness/config.json
                  and check that the replies pass schema validation
@@ -61,6 +62,14 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return 0;
       case "init":
         return await init(rest, io);
+      case "spec":
+        return await specCommand(rest, io);
+      case "approve":
+        return await approveCommand(rest, io);
+      case "plan":
+        return await planCommand(rest, io);
+      case "status":
+        return await statusCommand(rest, io);
       case "check-models":
         return await checkModelsCommand(rest, io);
       default:
@@ -121,7 +130,7 @@ async function checkModelsCommand(args: string[], io: Io): Promise<number> {
     : await configuredTargets(resolve(io.cwd, positionals[0] ?? "."));
 
   io.out(`Checking ${targets.length} model${targets.length === 1 ? "" : "s"} with a sample planner prompt...`);
-  const results = await checkModels(targets, { env: io.env, fetch: io.fetch });
+  const results = await checkModels(targets, { env: io.env, fetch: io.fetch, signal: io.signal });
   for (const result of results) printCheckResult(result, io);
   const failed = results.filter((r) => !r.ok).length;
   if (failed === 0) return 0;

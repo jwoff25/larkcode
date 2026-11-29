@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
+  type AnswerKey,
+  AnswerKeySchema,
   type Config,
   ConfigSchema,
   type Cursor,
@@ -25,6 +27,8 @@ export const HARNESS_FILES = {
   cursor: "cursor.json",
   conventions: "conventions.md",
   log: "log.jsonl",
+  request: "request.md",
+  answerKey: "answer-key.json",
 } as const;
 
 /**
@@ -86,6 +90,16 @@ export class HarnessStore {
   /** Validates and atomically writes `cursor.json`. */
   writeCursor(cursor: Cursor): Promise<void> {
     return this.writeJson(HARNESS_FILES.cursor, CursorSchema, cursor);
+  }
+
+  /** Reads and validates `answer-key.json`. */
+  readAnswerKey(): Promise<AnswerKey> {
+    return this.readJson(HARNESS_FILES.answerKey, AnswerKeySchema);
+  }
+
+  /** Validates and atomically writes `answer-key.json`. */
+  writeAnswerKey(answerKey: AnswerKey): Promise<void> {
+    return this.writeJson(HARNESS_FILES.answerKey, AnswerKeySchema, answerKey);
   }
 
   /** Reads a text file such as `spec.md`. */

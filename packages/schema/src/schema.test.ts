@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  AnswerKeySchema,
   assertNever,
   CHECKPOINT_REF_PREFIX,
   ChunkSchema,
@@ -83,6 +84,49 @@ describe("config", () => {
   it("rejects an inverted budget", () => {
     const budget = { targetMin: 80, targetMax: 40, boilerplateMax: 150 };
     expect(ConfigSchema.safeParse({ ...defaultConfig(), budget }).success).toBe(false);
+  });
+});
+
+describe("checks in config", () => {
+  it("is optional, so configs written before the spec stay valid", () => {
+    expect(ConfigSchema.parse(defaultConfig()).checks).toBeUndefined();
+  });
+
+  it("accepts commands as argument arrays with an optional timeout", () => {
+    const checks = { setup: ["npm", "ci"], build: ["npm", "run", "build"], test: ["npm", "test"], timeoutMs: 60_000 };
+    expect(ConfigSchema.parse({ ...defaultConfig(), checks }).checks).toEqual(checks);
+  });
+
+  it.each([
+    ["a shell string", { test: "npm test" }],
+    ["an empty command", { test: [] }],
+    ["an empty argument", { test: ["npm", ""] }],
+    ["an unknown step", { lint: ["npm", "run", "lint"] }],
+    ["a zero timeout", { timeoutMs: 0 }],
+  ])("rejects %s", (_name, checks) => {
+    expect(ConfigSchema.safeParse({ ...defaultConfig(), checks }).success).toBe(false);
+  });
+});
+
+describe("answer key", () => {
+  const sha = "a".repeat(40);
+  const valid = {
+    baseSha: sha,
+    sha: "b".repeat(40),
+    files: ["src/a.ts"],
+    checks: { build: "passed", test: "skipped" },
+    stages: [{ chunkId: "001", sha, changedLines: 12, build: "passed" }],
+  };
+
+  it("accepts a checked answer key with stages, and one with none yet", () => {
+    expect(AnswerKeySchema.parse(valid)).toEqual(valid);
+    expect(AnswerKeySchema.parse({ ...valid, stages: [] }).stages).toEqual([]);
+  });
+
+  it("rejects short shas, paths outside the project, and an empty file list", () => {
+    expect(AnswerKeySchema.safeParse({ ...valid, sha: "abc" }).success).toBe(false);
+    expect(AnswerKeySchema.safeParse({ ...valid, files: ["../x.ts"] }).success).toBe(false);
+    expect(AnswerKeySchema.safeParse({ ...valid, files: [] }).success).toBe(false);
   });
 });
 

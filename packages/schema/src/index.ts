@@ -1,3 +1,4 @@
+export * from "./answer-key.js";
 export * from "./assert.js";
 export * from "./chunk.js";
 export * from "./common.js";

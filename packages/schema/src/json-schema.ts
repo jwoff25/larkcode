@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AnswerKeySchema } from "./answer-key.js";
 import { ChunkSchema } from "./chunk.js";
 import { ConfigSchema } from "./config.js";
 import { CursorSchema } from "./cursor.js";
@@ -12,6 +13,7 @@ export const harnessFileSchemas = {
   "cursor.json": CursorSchema,
   "chunks/NNN/chunk.json": ChunkSchema,
   "log.jsonl": LogEventSchema,
+  "answer-key.json": AnswerKeySchema,
 } as const;
 
 /** A key of `harnessFileSchemas`. */

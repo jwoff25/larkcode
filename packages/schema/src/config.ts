@@ -64,6 +64,28 @@ export const BudgetSchema = z
   .refine((b) => b.targetMax <= b.boilerplateMax, "targetMax must not exceed boilerplateMax");
 export type Budget = z.infer<typeof BudgetSchema>;
 
+/** A program and its arguments, run without a shell, such as `["npm", "test"]`. */
+export const CommandSchema = z.array(z.string().min(1)).min(1);
+export type Command = z.infer<typeof CommandSchema>;
+
+/** The project's own commands, as the planner proposed them in the spec. Each is optional. */
+export const CheckCommandsSchema = z.strictObject({
+  /** Installs dependencies in a fresh copy of the project, such as `["npm", "install"]`. */
+  setup: CommandSchema.optional(),
+  /** Compiles or type-checks the project. Every chunk must leave this passing. */
+  build: CommandSchema.optional(),
+  /** Runs the tests. The answer key must pass them. */
+  test: CommandSchema.optional(),
+});
+export type CheckCommands = z.infer<typeof CheckCommandsSchema>;
+
+/** How core checks the answer key and the plan: the commands plus a per-command time limit. */
+export const ChecksSchema = CheckCommandsSchema.extend({
+  /** Time limit for each command, in milliseconds. */
+  timeoutMs: z.int().positive().optional(),
+});
+export type Checks = z.infer<typeof ChecksSchema>;
+
 /** `.harness/config.json`: mode, depth, quiz settings, budget and per-role models. */
 export const ConfigSchema = z.strictObject({
   version: z.literal(HARNESS_FORMAT_VERSION),
@@ -75,6 +97,8 @@ export const ConfigSchema = z.strictObject({
   }),
   budget: BudgetSchema,
   models: z.partialRecord(RoleSchema, ModelRefSchema),
+  /** Absent until the planner writes a spec. */
+  checks: ChecksSchema.optional(),
 });
 export type Config = z.infer<typeof ConfigSchema>;
 

@@ -1,0 +1,126 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { CheckWorktree, describeFailure, MAX_CHECK_OUTPUT_CHARS, runCommand, scrubEnv } from "./checks.js";
+import { StepwiseError } from "./errors.js";
+import { GitHelper } from "./git.js";
+import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
+
+const tempDir = useTempDirs();
+const node = process.execPath;
+const opts = (cwd: string) => ({ cwd, env: { PATH: process.env.PATH }, timeoutMs: 30_000 });
+
+describe("runCommand", () => {
+  it("reports the exit code and interleaved output", async () => {
+    const result = await runCommand(
+      [node, "-e", "console.log('out'); console.error('err'); process.exit(3)"],
+      opts(await tempDir()),
+    );
+    expect(result).toEqual({ exitCode: 3, timedOut: false, output: "out\nerr\n" });
+  });
+
+  it("keeps only the end of long output", async () => {
+    const script = `process.stdout.write("a".repeat(${MAX_CHECK_OUTPUT_CHARS}) + "END")`;
+    const result = await runCommand([node, "-e", script], opts(await tempDir()));
+    expect(result.output).toHaveLength(MAX_CHECK_OUTPUT_CHARS);
+    expect(result.output.endsWith("END")).toBe(true);
+  });
+
+  it("kills a command that runs past its time limit", async () => {
+    const result = await runCommand([node, "-e", "setInterval(() => {}, 1000)"], {
+      ...opts(await tempDir()),
+      timeoutMs: 200,
+    });
+    expect(result.timedOut).toBe(true);
+    expect(result.exitCode).toBeNull();
+  });
+
+  it("throws a StepwiseError naming a program that isn't installed", async () => {
+    await expect(runCommand(["definitely-not-a-real-program-xyz"], opts(await tempDir()))).rejects.toThrow(
+      StepwiseError,
+    );
+    await expect(runCommand(["definitely-not-a-real-program-xyz"], opts(await tempDir()))).rejects.toThrow(
+      /Could not run "definitely-not-a-real-program-xyz"/,
+    );
+  });
+
+  it("passes only the given environment", async () => {
+    const result = await runCommand([node, "-e", "process.stdout.write(String(process.env.ONLY))"], {
+      ...opts(await tempDir()),
+      env: { ONLY: "yes" },
+    });
+    expect(result.output).toBe("yes");
+  });
+});
+
+describe("scrubEnv", () => {
+  it("drops credential-like variables and the named ones, keeping the rest", () => {
+    const env = {
+      PATH: "/bin",
+      HOME: "/home/me",
+      ANTHROPIC_API_KEY: "sk-ant",
+      OPENAI_API_KEY: "sk",
+      GITHUB_TOKEN: "ghp",
+      DB_PASSWORD: "pw",
+      MY_LLM: "named",
+      EMPTY: undefined,
+    };
+    expect(scrubEnv(env, ["MY_LLM"])).toEqual({ PATH: "/bin", HOME: "/home/me" });
+  });
+});
+
+describe("CheckWorktree", () => {
+  async function repoWithTwoCommits(): Promise<{ root: string; good: string; bad: string }> {
+    const root = await makeRepoWithCommit(await tempDir());
+    await writeFile(join(root, ".gitignore"), "deps/\n");
+    git(root, "add", ".gitignore");
+    git(root, "commit", "--quiet", "-m", "ignore");
+    const helper = new GitHelper(root);
+    const good = await helper.commitFiles({
+      base: "HEAD",
+      files: [{ path: "ok.txt", content: "ok" }],
+      message: "good",
+    });
+    const bad = await helper.commitFiles({ base: "HEAD", files: [{ path: "nope.txt", content: "" }], message: "bad" });
+    return { root, good, bad };
+  }
+
+  const checks = {
+    setup: [node, "-e", "require('fs').mkdirSync('deps'); require('fs').writeFileSync('deps/installed', '')"],
+    build: [node, "-e", "require('fs').accessSync('deps/installed'); require('fs').accessSync('ok.txt')"],
+  };
+
+  it("runs the steps in a temporary worktree, skips unset ones, and cleans up", async () => {
+    const { root, good, bad } = await repoWithTwoCommits();
+    const worktree = new CheckWorktree(new GitHelper(root), { checks, env: { PATH: process.env.PATH ?? "" } });
+    try {
+      expect(await worktree.run(good, ["setup", "build", "test"])).toEqual({
+        ok: true,
+        passed: ["setup", "build"],
+        skipped: ["test"],
+      });
+      // Ignored files (installed dependencies) survive the switch; ok.txt doesn't exist in `bad`.
+      const outcome = await worktree.run(bad, ["build"]);
+      expect(outcome.ok).toBe(false);
+      if (outcome.ok) return;
+      expect(outcome.step).toBe("build");
+      expect(describeFailure(outcome)).toMatch(
+        /^The build command `.*` exited with code 1\. Output \(last part\):\n.*ENOENT/s,
+      );
+      // Back to `good`, with deps still installed from the first run.
+      expect((await worktree.run(good, ["build"])).ok).toBe(true);
+    } finally {
+      await worktree.dispose();
+      await worktree.dispose();
+    }
+    expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);
+    expect(git(root, "status", "--porcelain")).toBe("");
+  });
+
+  it("reports which commands are configured", () => {
+    const worktree = new CheckWorktree(new GitHelper("."), { checks: { build: ["x"] }, env: {} });
+    expect(worktree.hasCommand("build")).toBe(true);
+    expect(worktree.hasCommand("test")).toBe(false);
+    expect(new CheckWorktree(new GitHelper("."), { checks: undefined, env: {} }).hasCommand("build")).toBe(false);
+  });
+});

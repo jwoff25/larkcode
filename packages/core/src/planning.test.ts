@@ -1,0 +1,231 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { scriptedProvider } from "@stepwise/providers/testing";
+import { ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX, type Role } from "@stepwise/schema";
+import { describe, expect, it } from "vitest";
+import type { PlannedChunk } from "./chunk-plan.js";
+import { StepwiseError } from "./errors.js";
+import { initHarness } from "./init.js";
+import { type PlanningEvent, planSession } from "./planning.js";
+import { approve } from "./session.js";
+import { writeSpec } from "./spec.js";
+import { HarnessStore } from "./store.js";
+import { git, specDraftFixture, useTempDirs } from "./test-utils.js";
+
+const tempDir = useTempDirs();
+const node = process.execPath;
+
+/** Imports every module in src/, so a missing import fails the build. */
+const BUILD_SCRIPT = `import { existsSync, readdirSync } from "node:fs";
+if (existsSync("src")) for (const f of readdirSync("src")) await import(\`./src/\${f}\`);
+`;
+
+const SUM_V1 = "export const sum = (a, b) => a + b;\n";
+const SUM_FINAL = `${SUM_V1}export const double = (a) => sum(a, a);\n`;
+const MAIN = 'import { sum } from "./sum.mjs";\nexport const total = (xs) => xs.reduce(sum, 0);\n';
+const TEST = `import { total } from "./src/main.mjs";
+if (process.env.ANTHROPIC_API_KEY !== undefined) { console.error("API key leaked"); process.exit(2); }
+if (total([1, 2, 3]) !== 6) { console.error("total is wrong"); process.exit(1); }
+`;
+
+const goodKey = {
+  files: [
+    { path: "src/sum.mjs", content: SUM_FINAL },
+    { path: "src/main.mjs", content: MAIN },
+    { path: "test.mjs", content: TEST },
+  ],
+};
+const brokenKey = {
+  ...goodKey,
+  files: [{ path: "src/sum.mjs", content: SUM_FINAL.replace("a + b", "a - b") }, ...goodKey.files.slice(1)],
+};
+
+const planned = (id: string, files: string[], extra: Partial<PlannedChunk> = {}): PlannedChunk => ({
+  id,
+  title: `Chunk ${id}`,
+  intent: "Adds a piece.",
+  files,
+  dependsOn: [],
+  verify: "node test.mjs",
+  boilerplate: false,
+  intermediate: [],
+  ...extra,
+});
+
+const goodPlan = {
+  chunks: [
+    planned("001", ["src/sum.mjs"], { intermediate: [{ path: "src/sum.mjs", content: SUM_V1 }] }),
+    planned("002", ["src/main.mjs"], { dependsOn: ["001"] }),
+    planned("003", ["src/sum.mjs", "test.mjs"], { dependsOn: ["002"] }),
+  ],
+};
+/** main.mjs before the sum.mjs it imports: the project doesn't build after chunk 001. */
+const misorderedPlan = { chunks: [planned("001", ["src/main.mjs"]), planned("002", ["src/sum.mjs", "test.mjs"])] };
+
+/** A project at ANSWER_KEY: spec written with the given checks and approved. */
+async function approvedProject(checks: Record<string, string[]>): Promise<{ root: string; store: HarnessStore }> {
+  const root = await tempDir();
+  await initHarness(root);
+  await writeFile(join(root, "build.mjs"), BUILD_SCRIPT);
+  const { provider } = scriptedProvider([JSON.stringify(specDraftFixture(checks))]);
+  await writeSpec(root, { kind: "request", request: "sum numbers" }, { providerFor: () => provider });
+  await approve(root);
+  return { root, store: new HarnessStore(root) };
+}
+
+function models(plannerReplies: unknown[], chunkerReplies: unknown[]) {
+  const planner = scriptedProvider(plannerReplies.map((r) => JSON.stringify(r)));
+  const chunker = scriptedProvider(chunkerReplies.map((r) => JSON.stringify(r)));
+  const providerFor = (role: Role) => (role === "planner" ? planner.provider : chunker.provider);
+  return { planner, chunker, providerFor };
+}
+
+const env = { ...process.env, ANTHROPIC_API_KEY: "sk-ant-secret" };
+const fullChecks = { build: [node, "build.mjs"], test: [node, "test.mjs"] };
+
+describe("planSession", () => {
+  it("writes a checked answer key and a plan whose every chunk builds, fixing failures along the way", async () => {
+    const { root, store } = await approvedProject(fullChecks);
+    const statusBefore = git(root, "status", "--porcelain");
+    const { planner, chunker, providerFor } = models([brokenKey, goodKey], [misorderedPlan, goodPlan]);
+    const events: PlanningEvent[] = [];
+
+    const result = await planSession(root, { providerFor, env, onProgress: (e) => events.push(e) });
+
+    // The failed test went back to the planner, and the build failure after chunk 001 back to the chunker.
+    expect(planner.requests[1]?.messages.at(-1)?.content).toMatch(
+      /^Those files failed a check\.\nThe test command .* exited with code 1\..*total is wrong/s,
+    );
+    expect(chunker.requests[1]?.messages.at(-1)?.content).toMatch(/After chunk 001 the project doesn't build\./);
+    expect(events.map((e) => e.type)).toEqual([
+      "answer-key-writing",
+      "answer-key-failed",
+      "answer-key-writing",
+      "answer-key-passed",
+      "plan-writing",
+      "plan-checking",
+      "plan-failed",
+      "plan-writing",
+      "plan-checking",
+      "plan-checking",
+      "plan-checking",
+    ]);
+
+    expect(result.plan.chunks.map((c) => [c.id, c.files, c.estLines, c.status])).toEqual([
+      ["001", ["src/sum.mjs"], 1, "pending"],
+      ["002", ["src/main.mjs"], 2, "pending"],
+      ["003", ["src/sum.mjs", "test.mjs"], 4, "pending"],
+    ]);
+    expect(await store.readPlan()).toEqual(result.plan);
+    expect(await store.readAnswerKey()).toEqual(result.answerKey);
+    expect(result.answerKey).toMatchObject({
+      baseSha: (await store.readCursor()).approvedSha,
+      files: ["src/sum.mjs", "src/main.mjs", "test.mjs"],
+      checks: { build: "passed", test: "passed" },
+    });
+    expect(result.answerKey.stages.map((s) => [s.chunkId, s.changedLines, s.build])).toEqual([
+      ["001", 1, "passed"],
+      ["002", 2, "passed"],
+      ["003", 4, "passed"],
+    ]);
+
+    // Refs: the answer key, and a chain of stages ending at the same tree.
+    expect(git(root, "rev-parse", ANSWER_KEY_REF)).toBe(result.answerKey.sha);
+    const stage = (id: string) => `${ANSWER_KEY_STAGE_REF_PREFIX}${id}`;
+    expect(git(root, "rev-parse", `${stage("003")}^{tree}`)).toBe(git(root, "rev-parse", `${ANSWER_KEY_REF}^{tree}`));
+    expect(git(root, "rev-parse", `${stage("002")}^`)).toBe(git(root, "rev-parse", stage("001")));
+    expect(git(root, "show", `${stage("001")}:src/sum.mjs`)).toBe(SUM_V1.trimEnd());
+
+    // Nothing reached the user's working tree, and the temporary worktree is gone.
+    expect(git(root, "status", "--porcelain")).toBe(statusBefore);
+    await expect(readFile(join(root, "src", "sum.mjs"))).rejects.toThrow();
+    expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);
+    expect((await store.readCursor()).phase).toBe("PLAN_REVIEW");
+    expect(
+      (await store.readLog()).filter((e) => e.type === "transition").map((e) => e.type === "transition" && e.to),
+    ).toEqual(["SPEC", "SPEC_REVIEW", "ANSWER_KEY", "PLAN", "PLAN_REVIEW"]);
+  });
+
+  it("keeps the answer key when planning fails, and plans from it on the next run", async () => {
+    const { root, store } = await approvedProject(fullChecks);
+    const first = models([goodKey], [misorderedPlan, misorderedPlan, misorderedPlan]);
+
+    const error = await planSession(root, { providerFor: first.providerFor, env }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(StepwiseError);
+    expect(String(error)).toMatch(/No plan passed LarkCode's checks after 3 attempts:\n {2}- After chunk 001/);
+    expect((await store.readCursor()).phase).toBe("PLAN");
+    expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);
+
+    const second = models([], [goodPlan]);
+    const result = await planSession(root, { providerFor: second.providerFor, env });
+
+    expect(second.chunker.requests[0]?.messages[0]?.content).toContain(
+      `<file path="src/sum.mjs">\n${SUM_FINAL}\n</file>`,
+    );
+    expect(result.plan.chunks).toHaveLength(3);
+    expect((await store.readCursor()).phase).toBe("PLAN_REVIEW");
+  });
+
+  it("gives up on an answer key that keeps failing, staying at ANSWER_KEY", async () => {
+    const { root, store } = await approvedProject(fullChecks);
+    const { providerFor } = models([brokenKey, brokenKey, brokenKey], []);
+
+    await expect(planSession(root, { providerFor, env })).rejects.toThrow(
+      /The answer key still failed its checks after 3 attempts, so no plan was written\. The test command/,
+    );
+    expect((await store.readCursor()).phase).toBe("ANSWER_KEY");
+  });
+
+  it("rewrites the plan from feedback at PLAN_REVIEW and replaces the stage refs", async () => {
+    const { root, store } = await approvedProject(fullChecks);
+    await planSession(root, { providerFor: models([goodKey], [goodPlan]).providerFor, env });
+    const twoChunks = {
+      chunks: [planned("001", ["src/sum.mjs"]), planned("002", ["src/main.mjs", "test.mjs"], { dependsOn: ["001"] })],
+    };
+    const { chunker, providerFor } = models([], [twoChunks]);
+
+    const result = await planSession(root, { providerFor, env, feedback: "fewer chunks" });
+
+    const prompt = chunker.requests[0]?.messages[0]?.content ?? "";
+    expect(prompt).toContain('The current plan:\n{"chunks":[{"id":"001"');
+    expect(prompt).toContain("Revise it to address this feedback from the user: fewer chunks");
+    expect(result.plan.chunks.map((c) => c.id)).toEqual(["001", "002"]);
+    expect(git(root, "for-each-ref", "--format=%(refname:lstrip=-1)", ANSWER_KEY_STAGE_REF_PREFIX)).toBe("001\n002");
+    expect((await store.readCursor()).phase).toBe("PLAN_REVIEW");
+  });
+
+  it("marks checks skipped when the spec set no commands", async () => {
+    const { root } = await approvedProject({});
+    const { providerFor } = models([brokenKey], [misorderedPlan]);
+
+    const result = await planSession(root, { providerFor, env });
+
+    expect(result.answerKey.checks).toEqual({ build: "skipped", test: "skipped" });
+    expect(result.answerKey.stages.map((s) => s.build)).toEqual(["skipped", "skipped"]);
+  });
+
+  it("refuses feedback before a plan exists", async () => {
+    const { root } = await approvedProject(fullChecks);
+    const { planner, providerFor } = models([], []);
+    await expect(planSession(root, { providerFor, env, feedback: "x" })).rejects.toThrow(
+      /There is no plan to give feedback on yet/,
+    );
+    expect(planner.requests).toEqual([]);
+  });
+
+  it("refuses at the wrong phase, and at PLAN_REVIEW without feedback", async () => {
+    const root = await tempDir();
+    await initHarness(root);
+    const { providerFor } = models([], []);
+    await expect(planSession(root, { providerFor, env })).rejects.toThrow(
+      /Can't write a plan now: the session is at SPEC\./,
+    );
+
+    const project = await approvedProject(fullChecks);
+    await planSession(project.root, { providerFor: models([goodKey], [goodPlan]).providerFor, env });
+    await expect(planSession(project.root, { providerFor, env })).rejects.toThrow(
+      /The plan is already written\. Pass --feedback/,
+    );
+  });
+});

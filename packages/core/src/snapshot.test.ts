@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import {
+  isPrivatePath,
+  MAX_SNAPSHOT_FILE_BYTES,
+  readProjectSnapshot,
+  renderSnapshot,
+  workingTreeReader,
+} from "./snapshot.js";
+import { useTempDirs } from "./test-utils.js";
+
+const tempDir = useTempDirs();
+
+const reader =
+  (files: Record<string, string>) =>
+  async (path: string): Promise<string | undefined> =>
+    files[path];
+
+describe("readProjectSnapshot", () => {
+  it("keeps text files, lists but omits binary and oversized ones, and skips missing ones", async () => {
+    const files = { "b.ts": "b", "a.ts": "a", "img.png": "\0PNG", "big.txt": "x".repeat(MAX_SNAPSHOT_FILE_BYTES + 1) };
+
+    const snapshot = await readProjectSnapshot([...Object.keys(files), "deleted.ts"], reader(files));
+
+    expect(snapshot.paths).toEqual(["a.ts", "b.ts", "big.txt", "img.png"]);
+    expect(snapshot.files).toEqual([
+      { path: "a.ts", content: "a" },
+      { path: "b.ts", content: "b" },
+    ]);
+    expect(snapshot.omitted).toEqual(["big.txt", "img.png"]);
+  });
+
+  it("never includes LarkCode state, git internals or .env files", async () => {
+    const files = { ".harness/spec.md": "s", ".env": "KEY=1", "config/.env.local": "KEY=2", "src/env.ts": "ok" };
+
+    const snapshot = await readProjectSnapshot(Object.keys(files), reader(files));
+
+    expect(snapshot.paths).toEqual(["src/env.ts"]);
+  });
+
+  it("reads the working tree, treating a missing file as absent", async () => {
+    const root = await tempDir();
+    expect(await workingTreeReader(root)("nope.txt")).toBeUndefined();
+  });
+});
+
+describe("isPrivatePath", () => {
+  it.each([".harness/plan.json", ".HARNESS/x", ".git/config", ".env", "a/.env.production"])("%s is private", (p) => {
+    expect(isPrivatePath(p)).toBe(true);
+  });
+  it.each(["src/a.ts", "harness/x", ".github/workflows/ci.yml", "envfile", "a/.envrc"])("%s is not", (p) => {
+    expect(isPrivatePath(p)).toBe(false);
+  });
+});
+
+describe("renderSnapshot", () => {
+  it("says so when the project is empty", () => {
+    expect(renderSnapshot({ paths: [], files: [], omitted: [] })).toBe("The project is empty: no files yet.");
+  });
+
+  it("lists paths, then each file between markers, then what was left out", () => {
+    const text = renderSnapshot({
+      paths: ["a.ts", "b.png"],
+      files: [{ path: "a.ts", content: "x" }],
+      omitted: ["b.png"],
+    });
+    expect(text).toBe(
+      'Project files (2):\na.ts\nb.png\n\n<file path="a.ts">\nx\n</file>\n\nContents not shown (binary or too large): b.png',
+    );
+  });
+});

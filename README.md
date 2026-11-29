@@ -16,7 +16,24 @@ The repository and packages use the codename **Stepwise** (`@stepwise/*`, the `s
 Open source, bring your own model, and usable either as a desktop app (macOS, Windows, Linux) or via
 a `.harness/` folder from your existing agent tools.
 
-**Status:** milestone M1. `stepwise init` creates a validated `.harness/` folder and an initial git checkpoint (under `refs/stepwise/`, leaving your branch and staging area alone). Models are configured per role in `.harness/config.json` (Anthropic, OpenAI, or any OpenAI-compatible server such as Ollama), and `stepwise check-models` confirms each one returns schema-valid output. Planning and chunk delivery come next. See [the plan](docs/PLAN.md).
+**Status:** milestone M2. `stepwise init` creates a validated `.harness/` folder and an initial git checkpoint (under `refs/stepwise/`, leaving your branch and staging area alone). Models are configured per role in `.harness/config.json` (Anthropic, OpenAI, or any OpenAI-compatible server such as Ollama), and `stepwise check-models` confirms each one returns schema-valid output. From a one-sentence request, LarkCode writes a spec for you to approve, a hidden reference implementation (the answer key) that must pass your build and tests, and a chunk plan in which the project builds after every chunk. Chunk-by-chunk delivery comes next. See [the plan](docs/PLAN.md).
+
+### From a request to a plan
+
+```bash
+stepwise init
+stepwise spec "a CLI that counts the words in a file"   # answers a few questions, writes .harness/spec.md
+stepwise approve                                         # after reading (and editing) the spec
+stepwise plan                                            # hidden answer key + build-checked chunk plan
+stepwise approve                                         # or: stepwise plan --feedback "fewer, larger chunks"
+stepwise status                                          # where you are and what to do next
+```
+
+`stepwise spec --feedback "..."` revises the spec. The spec proposes the project's `setup`, `build` and `test`
+commands, saved under `checks` in `.harness/config.json`; `stepwise plan` runs them in a temporary git worktree, never
+in your working tree, and with credential-like environment variables (API keys, tokens) removed, since they run code a
+model wrote. The answer key is stored as git commits under `refs/stepwise/answer-key/`, not as files you might read by
+accident; `git show refs/stepwise/answer-key/final --stat` reveals it if you want to look.
 
 ### Configuring models
 

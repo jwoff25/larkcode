@@ -1,0 +1,234 @@
+import { type Budget, type ChunkId, ChunkIdSchema, type Plan } from "@stepwise/schema";
+import { z } from "zod";
+import { FileContentSchema, refineUniquePaths, WritablePathSchema } from "./answer-key.js";
+import type { FileContent } from "./git.js";
+import type { RolePrompt } from "./roles.js";
+import { renderFile } from "./snapshot.js";
+
+/** The most chunks one plan may have. A request that needs more should be split into several sessions. */
+export const MAX_PLAN_CHUNKS = 40;
+
+/** How many plans the chunker may write before LarkCode gives up: the first try plus two fixes. */
+export const MAX_PLAN_ROUNDS = 3;
+
+/** One chunk as the chunker plans it. Core fills in the line count and status. */
+export const PlannedChunkSchema = z.strictObject({
+  id: ChunkIdSchema,
+  title: z.string().min(1).max(100),
+  intent: z.string().min(1),
+  files: z
+    .array(WritablePathSchema)
+    .min(1)
+    .superRefine((files, ctx) =>
+      refineUniquePaths(
+        files.map((path) => ({ path })),
+        ctx,
+      ),
+    ),
+  dependsOn: z.array(ChunkIdSchema),
+  verify: z.string().min(1),
+  boilerplate: z.boolean(),
+  /** Full contents, after this chunk, of each of its files that a later chunk changes again. */
+  intermediate: z.array(FileContentSchema).superRefine(refineUniquePaths),
+});
+export type PlannedChunk = z.infer<typeof PlannedChunkSchema>;
+
+/** The chunker's plan. */
+export interface ChunkPlanOutput {
+  chunks: PlannedChunk[];
+}
+
+/** A problem with a plan, with the JSON path it points at (relative to the plan's root). */
+export interface PlanIssue {
+  path: (string | number)[];
+  message: string;
+}
+
+/** Formats a chunk number as a chunk id, such as 3 → "003". */
+export function chunkIdAt(index: number): ChunkId {
+  return String(index + 1).padStart(3, "0");
+}
+
+/**
+ * Structural problems that make a plan impossible to stage: ids out of sequence, dependencies on later chunks,
+ * files the answer key doesn't change (or answer-key files no chunk delivers), and missing or extra `intermediate`
+ * contents. Pure, so it runs inside schema validation and its messages go back to the model.
+ */
+export function planStructureIssues(chunks: readonly PlannedChunk[], answerKeyPaths: readonly string[]): PlanIssue[] {
+  const issues: PlanIssue[] = [];
+  const answerKey = new Set(answerKeyPaths);
+  const lastTouch = new Map<string, number>();
+  chunks.forEach((chunk, i) => {
+    for (const file of chunk.files) lastTouch.set(file, i);
+  });
+
+  chunks.forEach((chunk, i) => {
+    const at = (...rest: (string | number)[]) => ["chunks", i, ...rest];
+    const expectedId = chunkIdAt(i);
+    if (chunk.id !== expectedId) {
+      issues.push({
+        path: at("id"),
+        message: `chunk ${i + 1} must have id ${expectedId}; number chunks 001, 002, ...`,
+      });
+    }
+    for (const dep of chunk.dependsOn) {
+      if (dep >= expectedId) {
+        issues.push({
+          path: at("dependsOn"),
+          message: `chunk ${expectedId} can only depend on earlier chunks, not ${dep}`,
+        });
+      }
+    }
+    for (const file of chunk.files) {
+      if (!answerKey.has(file)) {
+        issues.push({
+          path: at("files"),
+          message: `chunk ${expectedId} lists ${file}, which the answer key doesn't change`,
+        });
+      }
+    }
+    const intermediate = new Set(chunk.intermediate.map((f) => f.path));
+    for (const path of intermediate) {
+      if (!chunk.files.includes(path)) {
+        issues.push({
+          path: at("intermediate"),
+          message: `chunk ${expectedId} gives contents for ${path}, which isn't in its files`,
+        });
+      }
+    }
+    for (const file of chunk.files) {
+      const changedLater = (lastTouch.get(file) ?? i) > i;
+      if (changedLater && !intermediate.has(file)) {
+        issues.push({
+          path: at("intermediate"),
+          message: `a later chunk changes ${file} again, so chunk ${expectedId} must give its full contents after this chunk in intermediate`,
+        });
+      }
+      if (!changedLater && intermediate.has(file)) {
+        issues.push({
+          path: at("intermediate"),
+          message: `chunk ${expectedId} is the last to change ${file}, so its contents are the answer key's; remove it from intermediate`,
+        });
+      }
+    }
+  });
+
+  for (const path of answerKeyPaths) {
+    if (!lastTouch.has(path))
+      issues.push({ path: ["chunks"], message: `no chunk delivers ${path} from the answer key` });
+  }
+  return issues;
+}
+
+/** The plan output schema for one answer key: shape plus `planStructureIssues`. */
+export function chunkPlanOutputSchema(answerKeyPaths: readonly string[]): z.ZodType<ChunkPlanOutput> {
+  return z
+    .strictObject({ chunks: z.array(PlannedChunkSchema).min(1).max(MAX_PLAN_CHUNKS) })
+    .superRefine((plan, ctx) => {
+      for (const issue of planStructureIssues(plan.chunks, answerKeyPaths)) {
+        ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
+      }
+    });
+}
+
+/**
+ * What each chunk writes, in plan order: every file it lists, with its `intermediate` contents or, for the last
+ * chunk to touch a file, the answer key's. Applying these in order turns the base into the answer key.
+ * Assumes the plan passed `planStructureIssues`.
+ */
+export function chunkContents(
+  chunks: readonly PlannedChunk[],
+  answerKey: ReadonlyMap<string, string>,
+): FileContent[][] {
+  return chunks.map((chunk) =>
+    chunk.files.map((path) => {
+      const content = chunk.intermediate.find((f) => f.path === path)?.content ?? answerKey.get(path);
+      if (content === undefined) throw new Error(`chunkContents: no contents for ${path} in chunk ${chunk.id}`);
+      return { path, content };
+    }),
+  );
+}
+
+/** Problems with chunk sizes: over budget, or changing nothing at all. `changedLines[i]` belongs to `chunks[i]`. */
+export function budgetIssues(
+  chunks: readonly PlannedChunk[],
+  changedLines: readonly number[],
+  budget: Budget,
+): string[] {
+  return chunks.flatMap((chunk, i) => {
+    const lines = changedLines[i] ?? 0;
+    if (lines === 0) return [`Chunk ${chunk.id} changes nothing; drop it or merge it into a neighbour.`];
+    const limit = chunk.boilerplate ? budget.boilerplateMax : budget.targetMax;
+    if (lines <= limit) return [];
+    const hint = chunk.boilerplate
+      ? "Split it into smaller chunks."
+      : `Split it into smaller chunks, or mark it boilerplate if it is only scaffolding, config or data (limit ${budget.boilerplateMax}).`;
+    return [`Chunk ${chunk.id} changes ${lines} lines, over its budget of ${limit}. ${hint}`];
+  });
+}
+
+/** Input to the chunk-plan prompt. */
+export interface ChunkPlanPromptInput {
+  spec: string;
+  /** The project before the answer key, as prompt text (see `renderSnapshot`). */
+  project: string;
+  answerKey: readonly FileContent[];
+  budget: Budget;
+  /** Set when the user asked for changes at PLAN_REVIEW. */
+  revision?: { plan: Plan; feedback: string };
+  /** Set on a retry: the previous plan and what was wrong with it. */
+  problems?: { previous: ChunkPlanOutput; issues: readonly string[] };
+}
+
+/** The chunker's prompt for one answer key. */
+export function chunkPlanPrompt(answerKeyPaths: readonly string[]): RolePrompt<ChunkPlanPromptInput, ChunkPlanOutput> {
+  return {
+    role: "chunker",
+    name: "chunk_plan",
+    system:
+      "You are the chunker in LarkCode, a coding harness that delivers a finished reference implementation (the " +
+      "answer key) to a human in small chunks, each reviewed and explained before the next.\n\n" +
+      "Split the answer key into an ordered plan of chunks. Rules:\n" +
+      "- Applying the chunks in order must turn the project into exactly the answer key, and the project must " +
+      "build after every chunk. Each chunk's result is checked with the build command.\n" +
+      "- Types and helpers come before the code that uses them. One concept per chunk. Tests go in the same " +
+      "chunk as the code they test, or the chunk right after it. Prefer chunks that touch one file.\n" +
+      "- Size chunks to the line budget; a small feature is usually 6 to 10 chunks. Number them 001, 002, ... in " +
+      "order. dependsOn lists the earlier chunks a chunk builds on.\n" +
+      "- files lists every file the chunk changes. Every answer-key file must be delivered by some chunk.\n" +
+      "- When several chunks build up one file, every chunk except the last one to touch it gives that file's " +
+      "full contents after the chunk in intermediate. Leave intermediate empty otherwise. Intermediate contents " +
+      "must build.\n" +
+      "- intent says what the chunk adds and why, in one or two sentences; verify is a command or a plain check " +
+      "the user can run after the chunk.",
+    schema: chunkPlanOutputSchema(answerKeyPaths),
+    render: (input) => renderPlanMessages(input),
+  };
+}
+
+function renderPlanMessages(input: ChunkPlanPromptInput): { role: "user" | "assistant"; content: string }[] {
+  const { spec, project, answerKey, budget, revision, problems } = input;
+  const parts = [
+    `Approved spec:\n${spec}`,
+    `The project before the answer key:\n${project}`,
+    `The answer key (files it adds or changes):\n${answerKey.map((f) => renderFile(f.path, f.content)).join("\n\n")}`,
+    `Line budget per chunk (lines added plus removed): aim for ${budget.targetMin} to ${budget.targetMax}. A chunk ` +
+      `marked boilerplate (scaffolding, config or data only) may go up to ${budget.boilerplateMax}.`,
+  ];
+  if (revision) {
+    parts.push(
+      `The current plan:\n${JSON.stringify(revision.plan)}\n\nRevise it to address this feedback from the user: ` +
+        `${revision.feedback}\nKeep chunks the feedback doesn't affect as they are.`,
+    );
+  }
+  const messages: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: parts.join("\n\n") }];
+  if (!problems) return messages;
+  return [
+    ...messages,
+    { role: "assistant", content: JSON.stringify(problems.previous) },
+    {
+      role: "user",
+      content: `That plan didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\nReturn a corrected plan.`,
+    },
+  ];
+}

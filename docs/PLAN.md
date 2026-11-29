@@ -103,12 +103,13 @@ docs/
 
 ```
 .harness/
-  config.json        # models per role, mode, depth, quiz settings, budgets
+  config.json        # models per role, mode, depth, quiz settings, budgets, check commands
+  request.md         # the user's original request
   spec.md            # design spec + decisions log (human-readable)
   plan.json          # ordered chunks (see below)
   cursor.json        # { chunkId, phase, approvedSha, attempt }
   conventions.md     # learned user style
-  answer-key/        # git worktree with the full reference implementation (hidden by default)
+  answer-key.json    # where the hidden reference implementation lives (git commits, see section 4)
   chunks/
     003/
       chunk.json     # code changes + annotations (see below)
@@ -172,13 +173,47 @@ INIT → SPEC → SPEC_REVIEW → ANSWER_KEY → PLAN → PLAN_REVIEW
 | Phase          | Role       | Output                                                                                                                                                                       |
 | -------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | SPEC           | planner    | Asks clarifying questions, then writes `spec.md`. **The user must approve it.**                                                                                              |
-| ANSWER_KEY     | planner    | Full implementation in a shadow worktree. It must build and pass tests there.                                                                                                |
+| ANSWER_KEY     | planner    | Full implementation, committed under `refs/stepwise/answer-key/`. It must build and pass tests in a temporary worktree.                                                      |
 | PLAN           | chunker    | `plan.json`, ordered so that every chunk leaves the project building. Types come before their uses, one concept per chunk, tests next to code, single-file chunks preferred. |
 | GENERATE_CHUNK | chunker    | Writes chunk N fresh from the spec, the plan entry, the **current real code**, the conventions, and the matching part of the answer key                                      |
 | PRESENT        | explainer  | `chunk.json` annotations, summary, why-notes, next, verify                                                                                                                   |
 | QUIZ           | quizmaster | See section 6                                                                                                                                                                |
 | RECONCILE      | reconciler | See section 5                                                                                                                                                                |
 | CHECKPOINT     | core       | Git commit (or a ref under `refs/stepwise/`), then update `cursor.json` and `log.jsonl`                                                                                      |
+
+### From request to plan (M2)
+
+The CLI drives the first phases with `stepwise spec <request>`, `stepwise approve`, `stepwise plan` and
+`stepwise status`.
+
+- **SPEC.** The planner sees the request and a snapshot of the project (git's file list without ignored files,
+  `.harness/`, `.git/` or `.env` files; text contents up to a size budget). On a terminal it asks up to five
+  clarifying questions; otherwise it records its assumptions instead. The structured spec is rendered into `spec.md`,
+  and the request is saved in `request.md`. The spec also proposes the project's `setup`, `build` and `test`
+  commands (argument arrays, never shell strings), stored as `checks` in `config.json` where the user can change
+  them. `stepwise spec --feedback` revises the spec from the current `spec.md`, including the user's own edits.
+- **Approval** of the spec takes the `spec` checkpoint. The answer key and every stage build on that commit.
+- **ANSWER_KEY.** The planner writes every file it adds or changes, in full. Core commits them on top of the
+  checkpoint with a throwaway index (objects only: the working tree, HEAD and index are untouched) and points
+  `refs/stepwise/answer-key/final` at the commit. Instead of a worktree inside `.harness/` (which git would treat as
+  an embedded repository inside checkpoints), checks run in a temporary linked worktree under the system temp folder:
+  setup, build and test, with credential-like environment variables removed because the code is model-written. A
+  failure goes back to the planner with the command's output, up to three rounds. `answer-key.json` records the
+  base, the commit, the files and which checks passed or were skipped (no command configured).
+- **PLAN.** The chunker splits the answer key into chunks. Where several chunks build up one file, every chunk but
+  the last gives that file's full contents after it (`intermediate`); the last one's contents are the answer key's.
+  Core rejects plans that don't add up (ids out of order, forward dependencies, files the answer key doesn't change
+  or doesn't deliver, missing or extra intermediate contents) inside schema validation, so the model gets the
+  problems back. It then commits each chunk's result as a chained stage commit
+  (`refs/stepwise/answer-key/stages/NNN`), counts the changed lines per stage (`estLines` is that real count),
+  enforces the line budget, and runs the build command on every stage in order. Problems go back to the chunker, up
+  to three rounds. The last stage's tree is the answer key's tree.
+- **PLAN_REVIEW.** `stepwise plan` shows the plan; `stepwise plan --feedback` rewrites it (the answer key is kept);
+  `stepwise approve` moves to GENERATE_CHUNK at chunk 001, where M3 takes over. The stage commits are the "matching
+  part of the answer key" GENERATE_CHUNK uses.
+
+Known limits: setup runs once per worktree, on the answer key, so stages see its full dependencies; on Windows,
+commands must name a real executable (for example `npm.cmd`), since nothing runs through a shell.
 
 **Line budget:** the default target is 30–70 changed lines; boilerplate chunks may go up to about 150 and are flagged. Core counts the lines, and an oversized chunk goes back to the chunker to be split. User-authored lines don't count toward the budget.
 
@@ -335,7 +370,7 @@ The same suite also produces the provider capability table.
 | Weak BYO models                                                            | Schema validation and retries, per-role model choice, published capability table                                                                |
 | Cost and latency (answer key plus per-chunk generation)                    | Cheap models for explanation and quiz roles, prompt caching where providers support it, pre-generating chunk N+1 while the user reviews chunk N |
 | Annotations losing their place after edits                                 | Re-anchor via diff mapping; fall back to block-level annotations                                                                                |
-| Answer key leaking into "teaching" mode                                    | Hidden by default; `--reveal` flag                                                                                                              |
+| Answer key leaking into "teaching" mode                                    | Stored as git commits under `refs/stepwise/answer-key/`, never in the working tree; only file counts are printed                                |
 | Code-signing cost and complexity (Apple Developer ID, Windows certificate) | Set up signing in CI early (M6). Start with unsigned dev builds, and look at Azure Trusted Signing or SignPath (free for OSS) for Windows.      |
 | Electron download size (~100MB+)                                           | Acceptable for a desktop tool. Keep the renderer lean, and use differential updates via electron-updater.                                       |
 | Renderer security (model output shown as rich text)                        | Sandboxed renderer, strict CSP, render annotations as sanitized Markdown, never `eval` or inject model HTML                                     |

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { copyFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { CHECKPOINT_REF_PREFIX } from "@stepwise/schema";
@@ -27,6 +28,18 @@ export interface GitHelperOptions {
 }
 
 type GitResult = { exitCode: number; stdout: string; stderr: string };
+
+/** Extra settings for one git call. */
+type GitCallOptions = { cwd?: string; env?: Record<string, string>; input?: string };
+
+/** A file to write into a commit: a project-relative POSIX path and its full text. */
+export interface FileContent {
+  readonly path: string;
+  readonly content: string;
+}
+
+/** Mode for files new to the tree: a regular, non-executable file. */
+const REGULAR_FILE_MODE = "100644";
 
 /**
  * Thin wrapper over the system git. Checkpoints are snapshot commits stored under `refs/stepwise/`,
@@ -97,6 +110,124 @@ export class GitHelper {
     }
   }
 
+  /**
+   * Builds a commit whose tree is `base`'s tree with `files` written over it, and whose parent is `base`. Uses a
+   * throwaway index and writes objects only, so the working tree, HEAD and staging area are untouched. Files that
+   * already exist keep their mode. Paths are relative to `cwd`, which may be below the repository's top. Returns
+   * the new commit's sha; point a ref at it to keep it.
+   */
+  async commitFiles(options: { base: string; files: readonly FileContent[]; message: string }): Promise<string> {
+    const { base, files, message } = options;
+    const [gitDir, identity, modes, prefix] = await Promise.all([
+      this.git(["rev-parse", "--absolute-git-dir"]),
+      this.identityEnv(),
+      this.treeModes(base),
+      this.prefix(),
+    ]);
+    const tmpIndex = join(gitDir, `stepwise-index-${process.pid}-${randomUUID()}`);
+    try {
+      const env = { ...identity, GIT_INDEX_FILE: tmpIndex };
+      await this.git(["read-tree", base], { env });
+      const entries: string[] = [];
+      for (const file of files) {
+        const blob = await this.git(["hash-object", "-w", "--stdin"], { input: file.content });
+        const path = prefix + file.path;
+        entries.push(`${modes.get(path) ?? REGULAR_FILE_MODE} ${blob}\t${path}`);
+      }
+      await this.git(["update-index", "--index-info"], { env, input: `${entries.join("\n")}\n` });
+      const tree = await this.git(["write-tree"], { env });
+      return await this.git(["commit-tree", "--no-gpg-sign", tree, "-p", base, "-m", message], { env });
+    } finally {
+      await rm(tmpIndex, { force: true });
+    }
+  }
+
+  /** Project files git would snapshot: tracked and untracked, minus ignored ones, as POSIX paths from the top. */
+  async listFiles(): Promise<string[]> {
+    const listing = await this.git(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"]);
+    return listing.split("\0").filter((path) => path !== "");
+  }
+
+  /** The file paths in commit `sha` below `cwd`, relative to `cwd`, as POSIX paths. */
+  async listFilesAt(sha: string): Promise<string[]> {
+    const listing = await this.git(["ls-tree", "-r", "-z", "--name-only", sha]);
+    return listing.split("\0").filter((path) => path !== "");
+  }
+
+  /** Points `ref` at `sha`, creating the ref if needed. */
+  async updateRef(ref: string, sha: string): Promise<void> {
+    await this.git(["update-ref", ref, sha]);
+  }
+
+  /** Deletes every ref whose name starts with `prefix`, such as `refs/stepwise/answer-key/stages/`. */
+  async deleteRefs(prefix: string): Promise<void> {
+    const refs = await this.git(["for-each-ref", "--format=%(refname)", prefix]);
+    const lines = refs
+      .split("\n")
+      .filter((ref) => ref !== "")
+      .map((ref) => `delete ${ref}`);
+    if (lines.length > 0) await this.git(["update-ref", "--stdin"], { input: `${lines.join("\n")}\n` });
+  }
+
+  /** The text of `path` (relative to `cwd`, POSIX) as committed in `sha`. */
+  async showFile(sha: string, path: string): Promise<string> {
+    // "<rev>:./<path>" resolves the path relative to cwd rather than to the repository's top.
+    const args = ["cat-file", "blob", `${sha}:./${path}`];
+    const result = await this.tryGit(args);
+    if (result.exitCode !== 0) throw gitFailure(args, result);
+    return result.stdout;
+  }
+
+  /** Where `cwd` sits below the repository's top, with a trailing slash, or "" at the top itself. */
+  prefix(): Promise<string> {
+    return this.git(["rev-parse", "--show-prefix"]);
+  }
+
+  /** Lines added plus lines removed between two commits. Binary files count as one line each. */
+  async changedLines(from: string, to: string): Promise<number> {
+    const stat = await this.git(["diff", "--numstat", "--no-renames", from, to]);
+    return stat
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => {
+        const [added = "", deleted = ""] = line.split("\t");
+        return added === "-" ? 1 : Number(added) + Number(deleted);
+      })
+      .reduce((sum, n) => sum + n, 0);
+  }
+
+  /** Checks out `sha` (detached) in a new linked worktree at `path`, which must be missing or empty. */
+  async addWorktree(path: string, sha: string): Promise<void> {
+    await this.git(["worktree", "add", "--detach", path, sha]);
+  }
+
+  /** Removes a worktree made by `addWorktree`, even with changes in it, and forgets it. */
+  async removeWorktree(path: string): Promise<void> {
+    await this.git(["worktree", "remove", "--force", path]);
+  }
+
+  /**
+   * In a worktree, switches to `sha` and removes untracked files left from the last checkout. Ignored files, such as
+   * installed dependencies, are kept so setup doesn't need to run again.
+   */
+  async checkoutClean(sha: string): Promise<void> {
+    await this.git(["checkout", "--quiet", "--detach", "--force", sha]);
+    await this.git(["clean", "-fdq"]);
+  }
+
+  /** Each blob path in `sha`'s tree mapped to its mode, such as `100755` for executables. */
+  private async treeModes(sha: string): Promise<Map<string, string>> {
+    const listing = await this.git(["ls-tree", "-r", "-z", sha]);
+    const modes = new Map<string, string>();
+    for (const entry of listing.split("\0")) {
+      // Each entry is "<mode> <type> <object>\t<path>".
+      const tab = entry.indexOf("\t");
+      if (tab === -1) continue;
+      modes.set(entry.slice(tab + 1), entry.slice(0, entry.indexOf(" ")));
+    }
+    return modes;
+  }
+
   /** Use the user's git identity when they have one; otherwise commit as LarkCode rather than fail. */
   private async identityEnv(): Promise<Record<string, string>> {
     const [name, email] = await Promise.all([this.configValue("user.name"), this.configValue("user.email")]);
@@ -119,19 +250,20 @@ export class GitHelper {
   }
 
   /** Runs git and returns trimmed stdout, throwing on a non-zero exit. */
-  private async git(args: string[], extra: { cwd?: string; env?: Record<string, string> } = {}): Promise<string> {
+  private async git(args: string[], extra: GitCallOptions = {}): Promise<string> {
     const result = await this.tryGit(args, extra);
     if (result.exitCode !== 0) throw gitFailure(args, result);
     return result.stdout.trim();
   }
 
   /** Runs git and reports its exit code instead of throwing on failure. */
-  private tryGit(args: string[], extra: { cwd?: string; env?: Record<string, string> } = {}): Promise<GitResult> {
+  private tryGit(args: string[], extra: GitCallOptions = {}): Promise<GitResult> {
     return runGit(args, {
       cwd: extra.cwd ?? this.cwd,
       env: { ...process.env, ...extra.env },
       signal: this.options.signal,
       timeoutMs: this.options.timeoutMs ?? DEFAULT_GIT_TIMEOUT_MS,
+      input: extra.input,
     });
   }
 }
@@ -156,11 +288,17 @@ function gitFailure(args: string[], result: GitResult): StepwiseError {
  */
 function runGit(
   args: string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal | undefined; timeoutMs: number },
+  options: {
+    cwd: string;
+    env: NodeJS.ProcessEnv;
+    signal: AbortSignal | undefined;
+    timeoutMs: number;
+    input: string | undefined;
+  },
 ): Promise<GitResult> {
-  const { cwd, env, signal, timeoutMs } = options;
+  const { cwd, env, signal, timeoutMs, input } = options;
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       "git",
       args,
       { cwd, env, signal, timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true },
@@ -177,5 +315,7 @@ function runGit(
         reject(err);
       },
     );
+    // Always close stdin, so a command that reads it never waits for input that isn't coming.
+    child.stdin?.end(input);
   });
 }

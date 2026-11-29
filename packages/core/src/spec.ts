@@ -1,0 +1,231 @@
+import { resolve } from "node:path";
+import type { ModelProvider } from "@stepwise/providers";
+import { type CheckCommands, CheckCommandsSchema, type Role } from "@stepwise/schema";
+import { z } from "zod";
+import { GitHelper } from "./git.js";
+import { type RolePrompt, runRole } from "./roles.js";
+import { moveTo, requirePhase, type SessionOptions } from "./session.js";
+import { readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
+import { HARNESS_FILES, HarnessStore } from "./store.js";
+
+/** At most this many clarifying questions are asked before the spec is written. */
+export const MAX_SPEC_QUESTIONS = 5;
+
+/** The planner's clarifying questions about a request. An empty list means the request is clear enough. */
+export const SpecQuestionsSchema = z.strictObject({
+  questions: z.array(z.string().min(1)).max(MAX_SPEC_QUESTIONS),
+});
+export type SpecQuestions = z.infer<typeof SpecQuestionsSchema>;
+
+/** The planner's spec, which core renders into `spec.md`. */
+export const SpecDraftSchema = z.strictObject({
+  title: z.string().min(1).max(100),
+  goal: z.string().min(1),
+  /** Markdown: components, data shapes, interfaces, error handling, testing approach. */
+  design: z.string().min(1),
+  assumptions: z.array(z.string().min(1)),
+  outOfScope: z.array(z.string().min(1)),
+  decisions: z.array(z.strictObject({ decision: z.string().min(1), reason: z.string().min(1) })),
+  checks: CheckCommandsSchema,
+});
+export type SpecDraft = z.infer<typeof SpecDraftSchema>;
+
+/** A clarifying question and the user's answer. */
+export interface QuestionAndAnswer {
+  question: string;
+  answer: string;
+}
+
+/** Input to the spec prompts. */
+export interface SpecPromptInput {
+  request: string;
+  /** The project as prompt text (see `renderSnapshot`). */
+  project: string;
+  /** Empty when the planner had no questions or nobody was there to answer them. */
+  answers: readonly QuestionAndAnswer[];
+  /** Set when revising: the current `spec.md` (possibly edited by the user) and what the user wants changed. */
+  revision?: { spec: string; feedback: string };
+}
+
+const PLANNER_INTRO =
+  "You are the planner in LarkCode, a coding harness that does the opposite of vibe coding: it designs the whole " +
+  "solution first, then delivers it to a human in small, reviewed chunks of about 50 lines, with explanations.";
+
+/** Asks the planner what it needs to know before writing a spec. */
+export const specQuestionsPrompt: RolePrompt<Omit<SpecPromptInput, "answers" | "revision">, SpecQuestions> = {
+  role: "planner",
+  name: "spec_questions",
+  system:
+    `${PLANNER_INTRO}\n\nBefore writing a spec, list the clarifying questions whose answers would change the design ` +
+    `(at most ${MAX_SPEC_QUESTIONS}). Ask about scope, interfaces, inputs and outputs, and constraints, not about ` +
+    "details you can sensibly decide yourself. Each question should be answerable in a sentence. If the request is " +
+    "already clear, return an empty list.",
+  schema: SpecQuestionsSchema,
+  render: ({ request, project }) => [{ role: "user", content: `Request: ${request}\n\n${project}` }],
+};
+
+/** Asks the planner for the spec, or for a revised spec when `revision` is set. */
+export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
+  role: "planner",
+  name: "spec",
+  system:
+    `${PLANNER_INTRO}\n\nWrite the design spec for the request. The human approves it before any code is written, ` +
+    "and every later step (the reference implementation, the chunk plan and each chunk) follows it, so be concrete: " +
+    "name the files, modules, functions and data shapes, say how errors are handled, and say how it is tested. Fit " +
+    "the existing project's language, layout and style. Keep the scope to what was asked; list sensible extras " +
+    "under outOfScope rather than building them. Record each assumption you made and each real design choice " +
+    "(with the reason) in decisions.\n\n" +
+    "checks are the project's own commands, each a program and its arguments with no shell (for example " +
+    '["npm", "test"]): setup installs dependencies in a fresh copy of the project, build compiles or type-checks ' +
+    "it, test runs the tests. Use the commands the project already has where they exist. Leave one out only when " +
+    "the project has no such step.",
+  schema: SpecDraftSchema,
+  render: ({ request, project, answers, revision }) => {
+    const parts = [`Request: ${request}`, project];
+    if (answers.length > 0) {
+      parts.push(`Clarifying questions and the user's answers:\n${answers.map(formatAnswer).join("\n")}`);
+    }
+    if (revision) {
+      parts.push(
+        `The current spec (the user may have edited it; keep their edits unless the feedback says otherwise):\n` +
+          `${revision.spec}\n\nRevise it to address this feedback: ${revision.feedback}`,
+      );
+    }
+    return [{ role: "user", content: parts.join("\n\n") }];
+  },
+};
+
+/** What to write the spec from: a new request, or feedback on the current spec. */
+export type SpecSource = { kind: "request"; request: string } | { kind: "feedback"; feedback: string };
+
+/** Options for `writeSpec`. */
+export interface WriteSpecOptions extends SessionOptions {
+  providerFor: (role: Role) => ModelProvider;
+  /**
+   * Asks the user one clarifying question and returns the answer. Leave unset when nobody can answer (not a
+   * terminal); the planner then records its assumptions in the spec instead.
+   */
+  ask?: (question: string) => Promise<string>;
+}
+
+/** What `writeSpec` wrote. */
+export interface WriteSpecResult {
+  draft: SpecDraft;
+  /** The questions the user answered; empty when there were none or nobody could answer. */
+  answers: QuestionAndAnswer[];
+  specPath: string;
+}
+
+/**
+ * Runs the SPEC phase: asks the planner's clarifying questions (new requests only), writes `spec.md`,
+ * `request.md` and the proposed `checks` in `config.json`, then moves to SPEC_REVIEW. A new request is allowed at
+ * SPEC or SPEC_REVIEW (starting the spec over); feedback only at SPEC_REVIEW.
+ * @throws StepwiseError at the wrong phase, or when the planner model fails.
+ */
+export async function writeSpec(
+  projectRoot: string,
+  source: SpecSource,
+  options: WriteSpecOptions,
+): Promise<WriteSpecResult> {
+  const root = resolve(projectRoot);
+  const now = options.now ?? (() => new Date());
+  const store = new HarnessStore(root);
+  const cursor = await store.readCursor();
+  if (source.kind === "request") requirePhase(cursor, ["SPEC", "SPEC_REVIEW"], "write a spec");
+  else requirePhase(cursor, ["SPEC_REVIEW"], "revise the spec");
+
+  const git = new GitHelper(root, { signal: options.signal });
+  const [config, snapshot] = await Promise.all([
+    store.readConfig(),
+    git.listFiles().then((paths) => readProjectSnapshot(paths, workingTreeReader(root))),
+  ]);
+  const planner = options.providerFor("planner");
+  const roleOptions = { signal: options.signal };
+  const project = renderSnapshot(snapshot);
+
+  let request: string;
+  let answers: QuestionAndAnswer[] = [];
+  let revision: SpecPromptInput["revision"];
+  if (source.kind === "request") {
+    request = source.request;
+    answers = await askQuestions(planner, { request, project }, options);
+  } else {
+    const [savedRequest, spec] = await Promise.all([
+      store.readText(HARNESS_FILES.request),
+      store.readText(HARNESS_FILES.spec),
+    ]);
+    request = savedRequest.trim();
+    revision = { spec, feedback: source.feedback };
+  }
+
+  const { value: draft } = await runRole(
+    planner,
+    specDraftPrompt,
+    { request, project, answers, revision },
+    roleOptions,
+  );
+  await Promise.all([
+    store.writeText(HARNESS_FILES.request, `${request}\n`),
+    store.writeText(HARNESS_FILES.spec, renderSpec(draft, request)),
+    // Keep a timeout the user set; the commands come from the new spec.
+    store.writeConfig({ ...config, checks: { ...draft.checks, timeoutMs: config.checks?.timeoutMs } }),
+  ]);
+  if (cursor.phase === "SPEC") await moveTo(store, cursor, "SPEC_REVIEW", { now });
+  return { draft, answers, specPath: store.path(HARNESS_FILES.spec) };
+}
+
+async function askQuestions(
+  planner: ModelProvider,
+  input: { request: string; project: string },
+  options: WriteSpecOptions,
+): Promise<QuestionAndAnswer[]> {
+  const { ask } = options;
+  if (!ask) return [];
+  const { value } = await runRole(planner, specQuestionsPrompt, input, { signal: options.signal });
+  const answers: QuestionAndAnswer[] = [];
+  // One at a time: each question waits for the user.
+  for (const question of value.questions) {
+    const answer = (await ask(question)).trim();
+    answers.push({ question, answer: answer || "(no answer: use your judgement and record it as an assumption)" });
+  }
+  return answers;
+}
+
+/** Renders a spec draft as the Markdown in `spec.md`. */
+export function renderSpec(draft: SpecDraft, request: string): string {
+  const quoted = request
+    .trim()
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n");
+  return [
+    `# ${draft.title}`,
+    `> **Request**\n>\n${quoted}`,
+    `## Goal\n\n${draft.goal.trim()}`,
+    `## Design\n\n${draft.design.trim()}`,
+    `## Assumptions\n\n${bullets(draft.assumptions)}`,
+    `## Out of scope\n\n${bullets(draft.outOfScope)}`,
+    `## Checks\n\nThese run in a temporary copy of the project to check the answer key and that every chunk builds. ` +
+      `Change them under \`checks\` in \`.harness/config.json\`.\n\n${renderChecks(draft.checks)}`,
+    `## Decisions log\n\n${bullets(draft.decisions.map((d) => `**${d.decision}**: ${d.reason}`))}`,
+  ]
+    .join("\n\n")
+    .concat("\n");
+}
+
+function renderChecks(checks: CheckCommands): string {
+  return (["setup", "build", "test"] as const)
+    .map((step) => {
+      const command = checks[step];
+      return `- ${step}: ${command ? `\`${command.join(" ")}\`` : "not set"}`;
+    })
+    .join("\n");
+}
+
+function bullets(items: readonly string[]): string {
+  return items.length === 0 ? "_None._" : items.map((item) => `- ${item}`).join("\n");
+}
+
+function formatAnswer({ question, answer }: QuestionAndAnswer): string {
+  return `Q: ${question}\nA: ${answer}`;
+}

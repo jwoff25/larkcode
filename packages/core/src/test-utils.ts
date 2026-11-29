@@ -32,3 +32,16 @@ export async function makeRepoWithCommit(root: string): Promise<string> {
   git(root, "commit", "--quiet", "-m", "first");
   return root;
 }
+
+/** A spec draft as the planner would return it, with checks that run `node` scripts from the project. */
+export function specDraftFixture(checks: Record<string, string[]> = {}): Record<string, unknown> {
+  return {
+    title: "Word counter",
+    goal: "Count the words in a file.",
+    design: "- `src/count.mjs` exports `countWords(text)`.",
+    assumptions: ["Words are separated by whitespace."],
+    outOfScope: ["Unicode word boundaries"],
+    decisions: [{ decision: "No dependencies", reason: "The task is small." }],
+    checks,
+  };
+}

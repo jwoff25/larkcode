@@ -1,0 +1,140 @@
+import type { ModelProvider } from "@stepwise/providers";
+import type { CheckStatus, ChunkId, PlanChunk, Stage } from "@stepwise/schema";
+import { type CheckWorktree, describeFailure } from "./checks.js";
+import {
+  budgetIssues,
+  type ChunkPlanPromptInput,
+  chunkContents,
+  chunkIdAt,
+  chunkPlanPrompt,
+  MAX_PLAN_ROUNDS,
+  type PlannedChunk,
+} from "./chunk-plan.js";
+import { StepwiseError } from "./errors.js";
+import type { GitHelper } from "./git.js";
+import { runRole } from "./roles.js";
+
+/** Progress reported while the plan is written and checked. */
+export type PlanEvent =
+  | { type: "plan-writing"; round: number }
+  | { type: "plan-checking"; chunkId: ChunkId; total: number }
+  | { type: "plan-failed"; round: number; issues: string[] };
+
+/** What `writePlan` needs. */
+export interface WritePlanContext {
+  chunker: ModelProvider;
+  git: GitHelper;
+  worktree: CheckWorktree;
+  baseSha: string;
+  input: Omit<ChunkPlanPromptInput, "problems">;
+  onProgress: (event: PlanEvent) => void;
+  signal?: AbortSignal;
+}
+
+/** A checked plan and the stage commit for each of its chunks. */
+export interface CheckedPlan {
+  chunks: PlanChunk[];
+  stages: Stage[];
+}
+
+/**
+ * Has the chunker split the answer key into chunks, commits each chunk's result as a stage (chained from
+ * `baseSha`), checks every stage against the line budget and the build command, and sends problems back to the
+ * chunker, up to `MAX_PLAN_ROUNDS`.
+ * @throws StepwiseError when the chunker fails or no plan passes after the last round.
+ */
+export async function writePlan(context: WritePlanContext): Promise<CheckedPlan> {
+  const { chunker, git, worktree, baseSha, input, onProgress, signal } = context;
+  const answerKeyPaths = input.answerKey.map((f) => f.path);
+  const answerKey = new Map(input.answerKey.map((f) => [f.path, f.content]));
+  const prompt = chunkPlanPrompt(answerKeyPaths);
+  let problems: ChunkPlanPromptInput["problems"];
+
+  for (let round = 1; round <= MAX_PLAN_ROUNDS; round++) {
+    onProgress({ type: "plan-writing", round });
+    const { value } = await runRole(chunker, prompt, { ...input, problems }, { signal });
+    const staged = await commitStages(git, baseSha, value.chunks, answerKey);
+    const issues = budgetIssues(
+      value.chunks,
+      staged.map((s) => s.changedLines),
+      input.budget,
+    );
+    if (issues.length === 0) {
+      const failure = await buildStages(worktree, value.chunks, staged, onProgress);
+      if (failure === undefined) return toCheckedPlan(value.chunks, staged, worktree.hasCommand("build"));
+      issues.push(failure);
+    }
+    onProgress({ type: "plan-failed", round, issues });
+    problems = { previous: value, issues };
+  }
+  throw new StepwiseError(
+    `No plan passed LarkCode's checks after ${MAX_PLAN_ROUNDS} attempts:\n${(problems?.issues ?? []).map((i) => `  - ${i}`).join("\n")}\n` +
+      `Run "stepwise plan" to try again.`,
+  );
+}
+
+async function commitStages(
+  git: GitHelper,
+  baseSha: string,
+  chunks: readonly PlannedChunk[],
+  answerKey: ReadonlyMap<string, string>,
+): Promise<{ sha: string; changedLines: number }[]> {
+  const staged: { sha: string; changedLines: number }[] = [];
+  let parent = baseSha;
+  // Sequential: each stage is committed on top of the one before.
+  for (const [i, files] of chunkContents(chunks, answerKey).entries()) {
+    const sha = await git.commitFiles({
+      base: parent,
+      files,
+      message: `LarkCode: answer key after chunk ${chunkIdAt(i)}`,
+    });
+    staged.push({ sha, changedLines: await git.changedLines(parent, sha) });
+    parent = sha;
+  }
+  return staged;
+}
+
+/** Runs the build on every stage in order; returns a description of the first failure, if any. */
+async function buildStages(
+  worktree: CheckWorktree,
+  chunks: readonly PlannedChunk[],
+  staged: readonly { sha: string }[],
+  onProgress: (event: PlanEvent) => void,
+): Promise<string | undefined> {
+  if (!worktree.hasCommand("build")) return undefined;
+  for (const [i, stage] of staged.entries()) {
+    const chunkId = chunkIdAt(i);
+    onProgress({ type: "plan-checking", chunkId, total: chunks.length });
+    const outcome = await worktree.run(stage.sha, ["build"]);
+    if (!outcome.ok) return `After chunk ${chunkId} the project doesn't build. ${describeFailure(outcome)}`;
+  }
+  return undefined;
+}
+
+function toCheckedPlan(
+  chunks: readonly PlannedChunk[],
+  staged: readonly { sha: string; changedLines: number }[],
+  hasBuild: boolean,
+): CheckedPlan {
+  const build: CheckStatus = hasBuild ? "passed" : "skipped";
+  return {
+    chunks: chunks.map((chunk, i) => ({
+      id: chunk.id,
+      title: chunk.title,
+      intent: chunk.intent,
+      files: chunk.files,
+      estLines: staged[i]?.changedLines ?? 0,
+      dependsOn: chunk.dependsOn,
+      verify: chunk.verify,
+      status: "pending",
+      attempts: [],
+      boilerplate: chunk.boilerplate,
+    })),
+    stages: staged.map((stage, i) => ({
+      chunkId: chunkIdAt(i),
+      sha: stage.sha,
+      changedLines: stage.changedLines,
+      build,
+    })),
+  };
+}

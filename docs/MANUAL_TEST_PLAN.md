@@ -241,3 +241,131 @@ promptly.
    the output limit defaulted to 4,096 tokens.
 2. The same line without that warning.
 3. `pass openai:o4-mini: ...` with no API error about `max_tokens`, the `system` role or `temperature`.
+
+---
+
+## M2: spec, answer key and plan (`stepwise spec`, `approve`, `plan`, `status`)
+
+These cases call real models (a strong model for `planner` and `chunker` is best, for example
+`claude-sonnet-4-5`). Set both in `.harness/config.json` after `stepwise init` and export the API key. Besides the
+commands below, check after every case that `git worktree list` shows only the main worktree and that no
+`larkcode-check-*` folder is left in the temp folder (`ls "${TMPDIR:-/tmp}" | grep larkcode-check`).
+
+### M2-1 Help
+
+1. Run `stepwise --help`.
+
+**Expected:** entries for `spec <request>` (with `--feedback`), `approve [path]`, `plan [path]` (with `--feedback`)
+and `status [path]`.
+
+### M2-2 One sentence to an approved plan, new project
+
+1. `mkdir m2 && cd m2 && stepwise init`, set the models, then `npm init -y`.
+2. `stepwise spec "a Node.js CLI that counts the words, lines and characters in a file, tested with node:test"`.
+   Answer the questions it asks (leave one blank).
+3. Read `.harness/spec.md`, run `stepwise status`, then `stepwise approve`.
+4. Run `stepwise plan`, then `stepwise plan` again, then `stepwise approve` and `stepwise status`.
+
+**Expected:**
+
+- Step 2 asks at most five questions, one at a time, then prints `Wrote .harness/spec.md: <title>`, the proposed
+  checks (setup, build and/or test as argument lists, such as `test \`npm test\``) and a `Next:`line.
+ `spec.md`has Request, Goal, Design, Assumptions (including what you left blank), Out of scope, Checks and
+  Decisions log sections;`config.json`has the same commands under`checks`; `request.md` holds the request.
+- Step 3: status shows `Phase: SPEC_REVIEW`; approve prints the `refs/stepwise/checkpoints/spec` checkpoint and lists
+  the commands `stepwise plan` will run.
+- Step 4: progress lines (`Writing the answer key (hidden)...`, `Answer key ready: N files, build ..., tests
+  passed.`, `Planning the chunks...`, one `Building after chunk NNN of M...` per chunk), then the plan: usually 6 to
+  10 chunks, each with a title, its files, a real line count within the budget (30 to 50 in learn mode, up to 150
+  for chunks marked `[boilerplate]`) and an intent; then `The project builds after every chunk, applied in order.`
+  No answer-key code is printed. The second `stepwise plan` shows the same plan instantly, with no model call.
+  Approve prints `Approved the plan (M chunks). First up: 001 ...`; status shows `Phase: GENERATE_CHUNK` and
+  `at chunk 001`.
+- Your working tree has no new source files: `git status` lists only `.harness/` and the files you created.
+  `git for-each-ref refs/stepwise` lists `checkpoints/init`, `checkpoints/spec`, `answer-key/final` and one
+  `answer-key/stages/NNN` per chunk. `git diff --stat refs/stepwise/answer-key/stages/001^ refs/stepwise/answer-key/stages/001`
+  matches chunk 001's files and line count, and `git diff refs/stepwise/answer-key/stages/<last> refs/stepwise/answer-key/final`
+  is empty.
+- To check a stage by hand: `git worktree add /tmp/s3 refs/stepwise/answer-key/stages/003`, run the build command
+  there (after setup), then `git worktree remove --force /tmp/s3`.
+
+### M2-3 Existing project with uncommitted work
+
+1. In a small existing project (a repo with a build and tests, plus one modified file and one untracked file), run
+   `stepwise init`, set models, `stepwise spec "<a small feature that fits the project>"`, approve, and plan.
+
+**Expected:** the spec names the project's real files and its existing commands (for example `npm run build`).
+The plan builds on your uncommitted changes (the `spec` checkpoint contains them). Afterwards `git status`,
+`git diff` and `git diff --cached` are exactly as before, apart from `.harness/`.
+
+### M2-4 No terminal to ask on
+
+1. In a fresh project: `stepwise spec "a function that slugifies titles, with tests" < /dev/null`.
+
+**Expected:** no questions and no waiting; `spec.md` lists the assumptions the planner made instead.
+
+### M2-5 Spec feedback keeps your edits
+
+1. At SPEC_REVIEW, add a sentence of your own to the Design section of `spec.md`.
+2. Run `stepwise spec --feedback "also support reading from stdin"`.
+
+**Expected:** `Revising the spec...`, no questions; the new `spec.md` covers stdin and still contains your
+sentence (or its meaning). Phase stays `SPEC_REVIEW`.
+
+### M2-6 Plan feedback
+
+1. At PLAN_REVIEW, run `stepwise plan --feedback "merge the test chunks into the chunks they test"`.
+
+**Expected:** no new answer key (`Writing the answer key` doesn't appear); a new plan that reflects the feedback,
+build-checked again. `git for-each-ref refs/stepwise/answer-key/stages` lists exactly one ref per chunk of the new
+plan, with no leftovers from the old one.
+
+### M2-7 Checks that keep failing
+
+1. At ANSWER_KEY (just after approving a spec), set `"test": ["node", "-e", "process.exit(1)"]` under `checks`.
+2. Run `stepwise plan`.
+3. Restore the real test command and run `stepwise plan` again.
+
+**Expected:** step 2 shows three answer-key attempts, each followed by
+`The test command \`node -e process.exit(1)\` exited with code 1.`, then a `stepwise:`error saying the answer key
+still failed after 3 attempts and pointing at`checks`; exit 1; `stepwise status`still says`ANSWER_KEY`. Step 3
+succeeds.
+
+### M2-8 Bad check commands
+
+1. At ANSWER_KEY, set `"build": ["no-such-tool"]` and run `stepwise plan`.
+2. Set `"build": "npm run build"` (a string) and run `stepwise plan` again.
+
+**Expected:** 1: `stepwise: Could not run "no-such-tool". Check that it is installed and on PATH, or change "checks"
+in .harness/config.json.` 2: `config.json is invalid:` naming `checks.build`.
+
+### M2-9 Check commands can't see API keys
+
+1. At ANSWER_KEY, with `ANTHROPIC_API_KEY` exported, set
+   `"test": ["node", "-e", "process.exit(Object.keys(process.env).some(k => /KEY|TOKEN/.test(k)) ? 1 : 0)"]`.
+2. Run `stepwise plan`.
+
+**Expected:** the answer key passes its tests on the first attempt (the key variables were removed).
+
+### M2-10 Commands at the wrong time
+
+1. In a fresh project: `stepwise plan`, `stepwise approve`, `stepwise spec --feedback x`.
+2. At PLAN_REVIEW: `stepwise spec "something else"`.
+
+**Expected:** each prints one `stepwise: Can't ... now: the session is at <PHASE>.` line followed by what to do
+next, and exits 1.
+
+### M2-11 Cancelling
+
+1. Run `stepwise plan` with a slow setup command (for example `["npm", "install"]` on a project with dependencies)
+   and press Ctrl-C while it runs.
+
+**Expected:** `stepwise: cancelling...`, the command stops within a few seconds, the temporary worktree is removed,
+and the phase is unchanged. Running `stepwise plan` again works.
+
+### M2-12 Cross-platform
+
+1. Repeat M2-2 on macOS, Linux and Windows. On Windows, use commands that name a real executable (for example
+   `["npm.cmd", "test"]`), and a project path containing a space.
+
+**Expected:** same results; paths in `plan.json` use forward slashes.
