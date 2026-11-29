@@ -1,0 +1,29 @@
+{
+  "name": "@stepwise/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The LarkCode desktop app: Electron main process, preload bridge and renderer entry",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "build": "electron-vite build",
+    "dev": "electron-vite dev",
+    "start": "electron-vite preview",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@stepwise/core": "workspace:*",
+    "@stepwise/providers": "workspace:*",
+    "@stepwise/rpc": "workspace:*",
+    "@stepwise/schema": "workspace:*",
+    "@stepwise/ui": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "electron": "45.2.0",
+    "electron-vite": "6.0.0",
+    "vite": "8.3.8"
+  }
+}

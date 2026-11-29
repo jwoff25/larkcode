@@ -1,0 +1,37 @@
+import { PhaseSchema } from "@stepwise/schema";
+import { describe, expect, it } from "vitest";
+import { canRun, guideFor } from "./phase-actions.js";
+
+describe("guideFor", () => {
+  it("offers approve, reject with a reason, and back while a chunk waits for a decision", () => {
+    expect(guideFor("AWAIT_DECISION").actions).toEqual([
+      { id: "approve", label: "Approve" },
+      { id: "reject", label: "Reject…", asksReason: true },
+      { id: "back", label: "Back" },
+    ]);
+  });
+
+  it("turns down a re-plan without asking for a reason", () => {
+    expect(guideFor("REPLAN_REVIEW").actions.map((a) => a.label)).toEqual([
+      "Take the new plan",
+      "Keep the old plan",
+      "Back",
+    ]);
+    expect(guideFor("REPLAN_REVIEW").actions[1]).toMatchObject({ id: "reject", asksReason: false });
+  });
+
+  it("has a title and hint for every phase", () => {
+    for (const phase of PhaseSchema.options) {
+      const guide = guideFor(phase);
+      expect(guide.title.length).toBeGreaterThan(0);
+      expect(guide.hint.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("says which phases allow an action", () => {
+    expect(canRun("PLAN_REVIEW", "approve")).toBe(true);
+    expect(canRun("SPEC", "approve")).toBe(false);
+    expect(canRun("ALTERNATIVE", "next")).toBe(true);
+    expect(canRun("DONE", "reject")).toBe(false);
+  });
+});

@@ -1,0 +1,291 @@
+import { resolve } from "node:path";
+import {
+  answerReviewItem,
+  approve,
+  back,
+  decideReviewItem,
+  HarnessStore,
+  initHarness,
+  nextChunk,
+  planSession,
+  providerForRole,
+  reject,
+  replan,
+  StepwiseError,
+  writeSpec,
+} from "@stepwise/core";
+import type { ModelProvider } from "@stepwise/providers";
+import type { ActionResult, MethodHandlers, MethodName, RpcServer } from "@stepwise/rpc";
+import { assertNever, type Role } from "@stepwise/schema";
+import { describeProgress, type ProgressEvent } from "./progress-messages.js";
+import { readSessionView } from "./session-view.js";
+
+/** The `session.*` methods of the RPC contract. */
+export type SessionMethod = Extract<MethodName, `session.${string}`>;
+export type SessionHandlers = MethodHandlers<SessionMethod>;
+
+/** Options for `createSessionService`. */
+export interface SessionServiceOptions {
+  projectRoot: string;
+  /** Sends progress and questions to the client. */
+  notify: RpcServer["notify"];
+  /** Environment variables: API keys are read from here, and check commands run with it (credentials removed). */
+  env: Readonly<Record<string, string | undefined>>;
+  /** Replaces the configured models, for tests. */
+  providerFor?: (role: Role) => ModelProvider;
+}
+
+/** The session behind one window: RPC handlers for its project, plus a way to stop work when the window closes. */
+export interface SessionService {
+  handlers: SessionHandlers;
+  /** Cancels the action in progress, if any. */
+  dispose(): void;
+}
+
+/** One action at a time: what it reports back, built up as it runs. */
+interface ActionContext {
+  signal: AbortSignal;
+  notices: string[];
+}
+
+/**
+ * Drives the session in one project for a client, the way the CLI commands do: each action runs the core step,
+ * then the step that naturally follows it (approving a chunk shows the next one, approving a change of direction
+ * re-plans). Only one action runs at a time; `session.cancel` aborts it. Progress and the planner's clarifying
+ * questions go to the client as notifications.
+ */
+export function createSessionService(options: SessionServiceOptions): SessionService {
+  const root = resolve(options.projectRoot);
+  const { env, notify } = options;
+  const questions = new Map<string, (answer: string) => void>();
+  let running: AbortController | undefined;
+  let questionCount = 0;
+
+  const onProgress = (event: ProgressEvent): void => {
+    const message = describeProgress(event);
+    if (message) notify("session.progress", { message });
+  };
+
+  const providers = async (): Promise<(role: Role) => ModelProvider> => {
+    if (options.providerFor) return options.providerFor;
+    const config = await new HarnessStore(root).readConfig();
+    return (role) => providerForRole(config, role, { env });
+  };
+
+  const ask = (signal: AbortSignal) => (question: string) =>
+    new Promise<string>((resolveAnswer, rejectAnswer) => {
+      questionCount += 1;
+      const questionId = `q${questionCount}`;
+      const onAbort = () => {
+        questions.delete(questionId);
+        rejectAnswer(signal.reason);
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      questions.set(questionId, (answer) => {
+        signal.removeEventListener("abort", onAbort);
+        resolveAnswer(answer);
+      });
+      notify("session.question", { questionId, question });
+    });
+
+  /** Runs `action` as the only action in progress and returns its notices with the session afterwards. */
+  const run = async (action: (ctx: ActionContext) => Promise<void>): Promise<ActionResult> => {
+    if (running) {
+      throw new StepwiseError("LarkCode is still working on the last step. Wait for it to finish, or cancel it.");
+    }
+    const controller = new AbortController();
+    running = controller;
+    const ctx: ActionContext = { signal: controller.signal, notices: [] };
+    try {
+      await action(ctx);
+    } catch (err) {
+      if (controller.signal.aborted) throw new StepwiseError("Cancelled.", { cause: err });
+      throw err;
+    } finally {
+      running = undefined;
+      questions.clear();
+    }
+    return { notices: ctx.notices, view: await readSessionView(root) };
+  };
+
+  /**
+   * Runs the step that follows a decision. The decision is already saved, so a failure here is reported as a notice
+   * (with how to retry) instead of failing the whole action.
+   */
+  const followUp = async (ctx: ActionContext, saved: string, step: () => Promise<void>): Promise<void> => {
+    try {
+      await step();
+    } catch (err) {
+      if (ctx.signal.aborted) {
+        ctx.notices.push(`Cancelled. ${saved}`);
+        return;
+      }
+      if (!(err instanceof StepwiseError)) throw err;
+      ctx.notices.push(err.message, `${saved} ${RETRY_HINT}`);
+    }
+  };
+
+  const presentNext = async (ctx: ActionContext): Promise<void> => {
+    const result = await nextChunk(root, {
+      providerFor: await providers(),
+      env,
+      onProgress,
+      signal: ctx.signal,
+    });
+    for (const chunk of result.skipped) {
+      ctx.notices.push(`Skipped chunk ${chunk.id} (${chunk.title}): your code already does it.`);
+    }
+    if (result.done) {
+      ctx.notices.push("Every remaining chunk was already in your code: the whole plan is built.");
+    }
+  };
+
+  const runReplan = async (ctx: ActionContext, feedback: string | undefined): Promise<void> => {
+    const result = await replan(root, {
+      providerFor: await providers(),
+      env,
+      feedback,
+      onProgress,
+      signal: ctx.signal,
+    });
+    if (result.outcome === "proposed") {
+      ctx.notices.push("LarkCode proposes changes to the rest of the plan. Look them over in the Plan panel.");
+      return;
+    }
+    ctx.notices.push("No later chunk depends on the change, so the plan stays as it is.");
+    if (result.nextChunk) await presentNext(ctx);
+    else ctx.notices.push(LAST_CHUNK);
+  };
+
+  const approveAction = async (ctx: ActionContext): Promise<void> => {
+    const result = await approve(root, {
+      signal: ctx.signal,
+      reconcile: { providerFor: await providers(), env, onProgress },
+    });
+    switch (result.approved) {
+      case "spec":
+        ctx.notices.push("Approved the spec. Next, LarkCode writes the hidden answer key and the chunk plan.");
+        return;
+      case "plan":
+        ctx.notices.push(`Approved the plan (${result.chunkCount} chunks).`);
+        return followUp(ctx, "Your approval is saved.", () => presentNext(ctx));
+      case "review-pending":
+        ctx.notices.push("LarkCode reviewed your edits and needs you: see the Review panel.");
+        return;
+      case "chunk":
+        ctx.notices.push(`Approved chunk ${result.chunkId}.`);
+        if (result.hasEdits) ctx.notices.push("Your own changes are kept, and later chunks build on them.");
+        if (result.replanning) return followUp(ctx, "Your approval is saved.", () => runReplan(ctx, undefined));
+        if (result.nextChunk) return followUp(ctx, "Your approval is saved.", () => presentNext(ctx));
+        ctx.notices.push(LAST_CHUNK);
+        return;
+      case "replan":
+        ctx.notices.push("Updated the plan.");
+        if (result.nextChunk) return followUp(ctx, "Your approval is saved.", () => presentNext(ctx));
+        ctx.notices.push(LAST_CHUNK);
+        return;
+      default:
+        return assertNever(result);
+    }
+  };
+
+  const handlers: SessionHandlers = {
+    "session.getView": () => readSessionView(root),
+    "session.init": ({ mode }) =>
+      run(async (ctx) => {
+        const result = await initHarness(root, { mode, signal: ctx.signal });
+        if (result.createdRepo) ctx.notices.push("Created a git repository for the project.");
+        ctx.notices.push(`Set up LarkCode in this project (mode: ${result.config.mode}).`);
+      }),
+    "session.writeSpec": (params) =>
+      run(async (ctx) => {
+        const source =
+          "request" in params
+            ? { kind: "request" as const, request: params.request }
+            : { kind: "feedback" as const, feedback: params.feedback };
+        notify("session.progress", {
+          message: source.kind === "request" ? "Asking the planner about your request..." : "Revising the spec...",
+        });
+        const result = await writeSpec(root, source, {
+          providerFor: await providers(),
+          ask: ask(ctx.signal),
+          signal: ctx.signal,
+        });
+        ctx.notices.push(`Wrote the spec: ${result.draft.title}. Read it in the Spec panel, then approve it.`);
+      }),
+    "session.approve": () => run(approveAction),
+    "session.plan": ({ feedback }) =>
+      run(async (ctx) => {
+        const result = await planSession(root, {
+          providerFor: await providers(),
+          env,
+          feedback,
+          onProgress,
+          signal: ctx.signal,
+        });
+        ctx.notices.push(`Wrote the plan: ${result.plan.chunks.length} chunks. Look it over, then approve it.`);
+      }),
+    "session.next": () => run(presentNext),
+    "session.back": ({ discardEdits }) =>
+      run(async (ctx) => {
+        const result = await back(root, { discardEdits, signal: ctx.signal });
+        if (result.leftReview) ctx.notices.push("Left the review of your edits; your files are as they were.");
+        if (result.undone) {
+          ctx.notices.push(
+            `Took chunk ${result.undone.chunkId} out of your files (${result.undone.files.join(", ")}).`,
+          );
+        }
+        ctx.notices.push(
+          result.reopened
+            ? `Chunk ${result.reopened.id} (${result.reopened.title}) is waiting for your decision again.`
+            : "Back at the plan, before the first chunk.",
+        );
+      }),
+    "session.reject": ({ reason, discardEdits }) =>
+      run(async (ctx) => {
+        const result = await reject(root, { reason, discardEdits, signal: ctx.signal });
+        if (result.rejected === "replan") {
+          ctx.notices.push("Kept the old plan. Later chunks will be rewritten to fit your code as they come.");
+          if (result.nextChunk) return followUp(ctx, "Your decision is saved.", () => presentNext(ctx));
+          ctx.notices.push(LAST_CHUNK);
+          return;
+        }
+        ctx.notices.push(`Rejected chunk ${result.chunkId} and took it out of your files.`);
+        return followUp(ctx, "Your rejection is saved.", () => presentNext(ctx));
+      }),
+    "session.replan": ({ feedback }) => run((ctx) => runReplan(ctx, feedback)),
+    "session.decideReviewItem": ({ item, decision }) =>
+      run(async (ctx) => {
+        await decideReviewItem(root, item, decision, { signal: ctx.signal });
+        ctx.notices.push(
+          decision === "accept" ? `Applied item ${item} to your files.` : `Kept your code for item ${item}.`,
+        );
+      }),
+    "session.answerReviewItem": ({ item, category }) =>
+      run(async (ctx) => {
+        await answerReviewItem(root, item, category, {
+          providerFor: await providers(),
+          env,
+          onProgress,
+          signal: ctx.signal,
+        });
+        ctx.notices.push(`Recorded your answer for item ${item}.`);
+      }),
+    "session.answerQuestion": async ({ questionId, answer }) => {
+      const resolveAnswer = questions.get(questionId);
+      if (!resolveAnswer) throw new StepwiseError("That question is no longer waiting for an answer.");
+      questions.delete(questionId);
+      resolveAnswer(answer);
+      return null;
+    },
+    "session.cancel": async () => {
+      running?.abort();
+      return null;
+    },
+  };
+
+  return { handlers, dispose: () => running?.abort() };
+}
+
+const RETRY_HINT = "Use Next to try again.";
+const LAST_CHUNK = "That was the last chunk: the whole plan is built.";

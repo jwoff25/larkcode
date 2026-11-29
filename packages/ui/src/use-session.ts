@@ -1,0 +1,155 @@
+import type {
+  ActionResult,
+  MenuCommand,
+  MethodName,
+  MethodParams,
+  RecentProject,
+  RpcClient,
+  SessionView,
+} from "@stepwise/rpc";
+import { RpcCallError } from "@stepwise/rpc";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+/** Methods that run a session step and answer with an `ActionResult`. */
+export type ActionMethod = Exclude<
+  Extract<MethodName, `session.${string}`>,
+  "session.getView" | "session.answerQuestion" | "session.cancel"
+>;
+
+/** A clarifying question from the planner, waiting for the user. */
+export interface PendingQuestion {
+  questionId: string;
+  question: string;
+}
+
+/** Everything the UI shows about the connection to the session. */
+export interface SessionState {
+  /** Undefined until a project is open in this window. */
+  view: SessionView | undefined;
+  recentProjects: RecentProject[];
+  /** What is running, such as "Approving", or undefined when idle. */
+  busy: string | undefined;
+  /** Progress lines of the action in progress (cleared when the next one starts). */
+  progress: string[];
+  /** What the last action did. */
+  notices: string[];
+  error: string | undefined;
+  question: PendingQuestion | undefined;
+}
+
+/** What the UI can ask of the session. Each call reports failures in `error`, never by throwing. */
+export interface SessionControls {
+  chooseProject(): Promise<void>;
+  openProject(path: string): Promise<void>;
+  run<M extends ActionMethod>(label: string, method: M, params: MethodParams<M>): Promise<void>;
+  answerQuestion(answer: string): Promise<void>;
+  cancel(): Promise<void>;
+  dismissError(): void;
+}
+
+/** How many progress lines to keep while an action runs. */
+const PROGRESS_LIMIT = 50;
+
+/**
+ * Connects the UI to the session through `client`: holds the latest view, runs one action at a time and collects
+ * its progress, questions and notices. `onMenuCommand` receives commands from the host's menu.
+ */
+export function useSession(
+  client: RpcClient,
+  onMenuCommand: (command: MenuCommand) => void,
+): [SessionState, SessionControls] {
+  const [view, setView] = useState<SessionView | undefined>(undefined);
+  const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]);
+  const [busy, setBusy] = useState<string | undefined>(undefined);
+  const [progress, setProgress] = useState<string[]>([]);
+  const [notices, setNotices] = useState<string[]>([]);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [question, setQuestion] = useState<PendingQuestion | undefined>(undefined);
+  const menuCommandRef = useRef(onMenuCommand);
+  menuCommandRef.current = onMenuCommand;
+
+  useEffect(() => {
+    const stops = [
+      client.on("session.progress", ({ message }) =>
+        setProgress((lines) => [...lines, message].slice(-PROGRESS_LIMIT)),
+      ),
+      client.on("session.question", (pending) => setQuestion(pending)),
+      client.on("app.menuCommand", ({ command }) => menuCommandRef.current(command)),
+    ];
+    let isCurrent = true;
+    client.call("app.listRecentProjects", {}).then(
+      (projects) => {
+        if (isCurrent) setRecentProjects(projects);
+      },
+      (err: unknown) => {
+        if (isCurrent) setError(messageOf(err));
+      },
+    );
+    return () => {
+      isCurrent = false;
+      for (const stop of stops) stop();
+    };
+  }, [client]);
+
+  /** Runs one call as the action in progress; on failure shows the error and re-reads the session. */
+  const perform = useCallback(
+    async (label: string, call: () => Promise<void>, refreshOnError: boolean) => {
+      setBusy(label);
+      setProgress([]);
+      setError(undefined);
+      try {
+        await call();
+      } catch (err) {
+        setError(messageOf(err));
+        if (refreshOnError) {
+          await client.call("session.getView", {}).then(setView, () => undefined);
+        }
+      } finally {
+        setBusy(undefined);
+        setQuestion(undefined);
+      }
+    },
+    [client],
+  );
+
+  const showProject = useCallback((opened: SessionView | null) => {
+    if (!opened) return;
+    setView(opened);
+    setNotices([]);
+  }, []);
+
+  const controls: SessionControls = {
+    chooseProject: () =>
+      perform("Opening the project", async () => showProject(await client.call("app.chooseProject", {})), false),
+    openProject: (path) =>
+      perform("Opening the project", async () => showProject(await client.call("app.openProject", { path })), false),
+    run: (label, method, params) =>
+      perform(
+        label,
+        async () => {
+          const result: ActionResult = await client.call(method, params);
+          setView(result.view);
+          setNotices(result.notices);
+        },
+        true,
+      ),
+    answerQuestion: async (answer) => {
+      if (!question) return;
+      setQuestion(undefined);
+      await client.call("session.answerQuestion", { questionId: question.questionId, answer }).catch((err: unknown) => {
+        setError(messageOf(err));
+      });
+    },
+    cancel: async () => {
+      await client.call("session.cancel", {}).catch((err: unknown) => setError(messageOf(err)));
+    },
+    dismissError: () => setError(undefined),
+  };
+
+  return [{ view, recentProjects, busy, progress, notices, error, question }, controls];
+}
+
+function messageOf(err: unknown): string {
+  if (err instanceof RpcCallError) return err.message;
+  return err instanceof Error ? err.message : String(err);
+}

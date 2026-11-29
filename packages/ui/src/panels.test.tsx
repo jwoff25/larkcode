@@ -1,0 +1,212 @@
+import type { MethodHandlers, SessionView } from "@stepwise/rpc";
+import type { Review } from "@stepwise/schema";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { App } from "./app.js";
+import type { Highlighter } from "./highlight.js";
+import { CHUNK, fakeSession, harnessView, planChunk, result, SUM, sessionView } from "./test-fixtures.js";
+
+async function openApp(view: SessionView, overrides: Partial<MethodHandlers> = {}, highlighter?: Highlighter) {
+  const session = fakeSession({ "app.chooseProject": vi.fn(async () => view), ...overrides });
+  render(<App client={session.client} highlighter={highlighter} />);
+  fireEvent.click(screen.getByRole("button", { name: "Open a project folder…" }));
+  await screen.findByText(view.projectName);
+  return session;
+}
+
+function notes(): HTMLElement {
+  return screen.getByRole("complementary", { name: "Notes for src/sum.js" });
+}
+
+describe("the Changes panel", () => {
+  it("shows a note while a marked line is hovered or focused, and pins it on click", async () => {
+    await openApp(sessionView());
+    const changes = await screen.findByRole("region", { name: "Changes" });
+    expect(within(notes()).getByText(/Hover over a marked line/)).toBeTruthy();
+
+    const firstLine = within(changes).getByText("export function sum(a, b) {").closest("tr");
+    if (!firstLine) throw new Error("no row for line 1");
+    fireEvent.mouseEnter(firstLine);
+    expect(within(notes()).getByText("Declares sum.")).toBeTruthy();
+    expect(within(notes()).queryByText("Plain addition is enough.")).toBeNull();
+    fireEvent.mouseLeave(firstLine);
+
+    const marker = within(changes).getByRole("button", { name: "Note for line 2" });
+    fireEvent.focus(marker);
+    // The narrowest note comes first: the line's why-note, then the block around it.
+    expect(
+      within(notes())
+        .getAllByRole("paragraph")
+        .map((p) => p.textContent),
+    ).toEqual(["Plain addition is enough.", "Declares sum."]);
+    fireEvent.click(marker);
+    fireEvent.blur(marker);
+    expect(within(notes()).getByText("Why, line 2 (pinned)")).toBeTruthy();
+    expect(marker.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(marker);
+    expect(within(notes()).getByText(/Hover over a marked line/)).toBeTruthy();
+  });
+
+  it("switches between the diff and the full file, and between files", async () => {
+    const second = { file: "src/main.js", patch: "--- a/src/main.js\n+++ b/src/main.js\n@@ -1 +1 @@\n-old\n+new\n" };
+    const chunk = { ...CHUNK, changes: [...CHUNK.changes, second] };
+    const view = sessionView(
+      harnessView({
+        presented: {
+          chunk,
+          position: 1,
+          total: 2,
+          files: [
+            { file: "src/sum.js", content: SUM },
+            { file: "src/main.js", content: "first\nnew\n" },
+          ],
+        },
+      }),
+    );
+    await openApp(view);
+    const changes = await screen.findByRole("region", { name: "Changes" });
+
+    expect(within(changes).getByText("2 files")).toBeTruthy();
+    fireEvent.click(within(changes).getByRole("tab", { name: "src/main.js" }));
+    expect(within(changes).getByText("old")).toBeTruthy();
+    fireEvent.click(within(changes).getByRole("button", { name: "Full file" }));
+
+    expect(within(changes).queryByText("old")).toBeNull();
+    expect(within(changes).getByText("first")).toBeTruthy();
+    expect(within(changes).getByText("new")).toBeTruthy();
+  });
+
+  it("colours code with the highlighter's tokens", async () => {
+    const highlighter: Highlighter = {
+      tokenize: async (code) =>
+        code.split("\n").map((line) => [{ content: line, color: line.includes("return") ? "#ff0000" : undefined }]),
+    };
+    await openApp(sessionView(), {}, highlighter);
+    const changes = await screen.findByRole("region", { name: "Changes" });
+
+    await waitFor(() => {
+      const token = within(changes).getByText("return a + b;");
+      expect(token.tagName).toBe("SPAN");
+      expect(token.style.color).toBe("rgb(255, 0, 0)");
+    });
+  });
+});
+
+describe("the Description and What's next panels", () => {
+  it("explain the chunk and what follows it", async () => {
+    await openApp(sessionView());
+
+    const description = await screen.findByRole("region", { name: "Description" });
+    expect(within(description).getByText("Adds a sum function.")).toBeTruthy();
+    expect(within(description).getByText("A function declaration")).toBeTruthy();
+    const next = screen.getByRole("region", { name: "What's next" });
+    expect(within(next).getByText("Chunk 1 of 2 · 0 done")).toBeTruthy();
+    expect(within(next).getByText("After this: Use sum")).toBeTruthy();
+  });
+});
+
+const REVIEW: Review = {
+  chunkId: "001",
+  appliedSha: "b".repeat(40),
+  editsSha: "c".repeat(40),
+  hunks: [
+    { id: "h1", file: "src/sum.js", patch: "@@ -2 +2 @@\n-  return a + b;\n+  return a - b;\n" },
+    { id: "h2", file: "src/sum.js", patch: "@@ -3 +3 @@\n-}\n+} // end\n" },
+  ],
+  items: [
+    {
+      category: "bug",
+      hunks: ["h1"],
+      summary: "Subtracts instead of adding.",
+      confidence: 0.9,
+      problem: "sum now subtracts.",
+      fix: {
+        sha: "d".repeat(40),
+        changes: [{ file: "src/sum.js", patch: "@@ -2 +2 @@\n-  return a - b;\n+  return a + b;\n" }],
+      },
+      decision: "pending",
+    },
+    {
+      category: "ambiguous",
+      hunks: ["h2"],
+      summary: "Adds a comment.",
+      confidence: 0.4,
+      question: "Style?",
+      guess: null,
+    },
+  ],
+};
+
+describe("the Review panel", () => {
+  it("decides on proposals and answers questions, and holds Approve until nothing is pending", async () => {
+    const view = sessionView(harnessView({ phase: "RECONCILE", review: REVIEW, pendingReviewItems: [1, 2] }));
+    const { handlers } = await openApp(view, { "session.decideReviewItem": vi.fn(async () => result(view)) });
+    const review = await screen.findByRole("region", { name: "Review" });
+
+    expect(within(review).getByText("2 items need you before the chunk can be approved.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Approve" })).toHaveProperty("disabled", true);
+    fireEvent.click(within(review).getByRole("button", { name: "Accept fix" }));
+    await waitFor(() =>
+      expect(handlers["session.decideReviewItem"]).toHaveBeenCalledWith({ item: 1, decision: "accept" }),
+    );
+
+    fireEvent.change(within(review).getByRole("combobox", { name: "This edit is" }), { target: { value: "style" } });
+    fireEvent.click(within(review).getByRole("button", { name: "Answer" }));
+    await waitFor(() =>
+      expect(handlers["session.answerReviewItem"]).toHaveBeenCalledWith({ item: 2, category: "style" }),
+    );
+  });
+});
+
+describe("the Plan panel", () => {
+  it("lists the chunks and sends plan feedback at plan review", async () => {
+    const view = sessionView(harnessView({ phase: "PLAN_REVIEW", chunkId: null, presented: null }));
+    const { handlers } = await openApp(view);
+    const plan = await screen.findByRole("region", { name: "Plan" });
+
+    expect(within(plan).getAllByRole("listitem")).toHaveLength(2);
+    fireEvent.change(within(plan).getByRole("textbox", { name: "Ask for changes to the plan" }), {
+      target: { value: "fewer chunks" },
+    });
+    fireEvent.click(within(plan).getByRole("button", { name: "Rewrite the plan" }));
+
+    await waitFor(() => expect(handlers["session.plan"]).toHaveBeenCalledWith({ feedback: "fewer chunks" }));
+  });
+
+  it("shows the proposed re-plan with its diff and drift", async () => {
+    const view = sessionView(
+      harnessView({
+        phase: "REPLAN_REVIEW",
+        presented: null,
+        plan: { chunks: [planChunk("001", "approved"), planChunk("002")] },
+        replan: {
+          chunkId: "001",
+          triggers: ["direction-change"],
+          status: "proposed",
+          reasons: ["Use subtraction instead."],
+          baseSha: "e".repeat(40),
+          proposal: {
+            previousAnswerKeySha: "f".repeat(40),
+            changedFiles: ["src/sum.js"],
+            affected: ["002"],
+            chunks: [planChunk("002")],
+            stages: [{ chunkId: "002", sha: "1".repeat(40), changedLines: 4, build: "passed" }],
+            diff: [{ kind: "modified", chunkId: "002", title: "Chunk 002 title", reason: "Now subtracts." }],
+            drift: { chunksAdded: 0, chunksRemoved: 0, chunksModified: 1, answerKeyLines: 4 },
+          },
+        },
+      }),
+    );
+    const reject = vi.fn(async () => result(sessionView()));
+    await openApp(view, { "session.reject": reject });
+    const plan = await screen.findByRole("region", { name: "Plan" });
+
+    expect(within(plan).getByText("Proposed changes after chunk 001")).toBeTruthy();
+    expect(within(plan).getByText("Use subtraction instead.")).toBeTruthy();
+    expect(within(plan).getByText(/002 Chunk 002 title: Now subtracts\./)).toBeTruthy();
+    expect(within(plan).getByText(/1 changed, 0 added, 0 removed; 4 answer-key lines changed/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep the old plan" }));
+    await waitFor(() => expect(reject).toHaveBeenCalledWith({ discardEdits: false }));
+  });
+});

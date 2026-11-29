@@ -1,0 +1,195 @@
+import { describe, expect, it, vi } from "vitest";
+import { createRpcClient, RpcCallError } from "./client.js";
+import type { MethodHandlers, SessionView } from "./contract.js";
+import { createMemoryTransportPair } from "./memory-transport.js";
+import { RPC_ERROR_CODES, type RpcTransport } from "./protocol.js";
+import { serveRpc } from "./server.js";
+
+class UserFacingError extends Error {}
+
+const VIEW: SessionView = { projectRoot: "/work/demo", projectName: "demo", harness: null };
+const done = { notices: [], view: VIEW };
+
+function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
+  const result = async () => done;
+  return {
+    "app.listRecentProjects": async () => [],
+    "app.chooseProject": async () => null,
+    "app.openProject": async () => VIEW,
+    "session.getView": async () => VIEW,
+    "session.init": result,
+    "session.writeSpec": result,
+    "session.approve": result,
+    "session.plan": result,
+    "session.next": result,
+    "session.back": result,
+    "session.reject": result,
+    "session.replan": result,
+    "session.decideReviewItem": result,
+    "session.answerReviewItem": result,
+    "session.answerQuestion": async () => null,
+    "session.cancel": async () => null,
+    ...overrides,
+  };
+}
+
+function connect(overrides: Partial<MethodHandlers> = {}, onBug = vi.fn()) {
+  const [clientEnd, serverEnd] = createMemoryTransportPair();
+  const server = serveRpc({
+    transport: serverEnd,
+    handlers: handlers(overrides),
+    isUserError: (err): err is Error => err instanceof UserFacingError,
+    onBug,
+  });
+  return { client: createRpcClient(clientEnd), server, serverEnd, clientEnd, onBug };
+}
+
+/** Sends a raw message to the server and resolves with its first reply. */
+function rawCall(clientEnd: RpcTransport, message: unknown): Promise<unknown> {
+  return new Promise((resolve) => {
+    const stop = clientEnd.onMessage((reply) => {
+      stop();
+      resolve(reply);
+    });
+    clientEnd.send(message);
+  });
+}
+
+describe("RPC over a memory transport", () => {
+  it("calls a method with parsed params and resolves with its result", async () => {
+    const approve = vi.fn(async () => done);
+    const reject = vi.fn(async () => done);
+    const { client } = connect({ "session.approve": approve, "session.reject": reject });
+
+    await expect(client.call("session.approve", {})).resolves.toEqual(done);
+    await client.call("session.reject", { reason: "  too complex ", discardEdits: false });
+
+    expect(approve).toHaveBeenCalledWith({});
+    expect(reject).toHaveBeenCalledWith({ reason: "too complex", discardEdits: false });
+  });
+
+  it("sends user errors with their message and the user-error code", async () => {
+    const { client } = connect({
+      "session.approve": async () => {
+        throw new UserFacingError("Can't approve anything now: the session is at SPEC.");
+      },
+    });
+
+    const failure = client.call("session.approve", {});
+
+    await expect(failure).rejects.toThrow(RpcCallError);
+    await expect(failure).rejects.toMatchObject({
+      code: RPC_ERROR_CODES.userError,
+      isUserError: true,
+      message: "Can't approve anything now: the session is at SPEC.",
+    });
+  });
+
+  it("hides the details of a bug from the client and reports it to the host", async () => {
+    const bug = new TypeError("cannot read properties of undefined");
+    const { client, onBug } = connect({
+      "session.next": async () => {
+        throw bug;
+      },
+    });
+
+    await expect(client.call("session.next", {})).rejects.toMatchObject({
+      code: RPC_ERROR_CODES.internalError,
+      message: "Something went wrong inside LarkCode. The details are in the app's log.",
+    });
+    expect(onBug).toHaveBeenCalledWith(bug, "session.next");
+  });
+
+  it("rejects params that don't match the contract without running the handler", async () => {
+    const back = vi.fn(async () => done);
+    const { clientEnd } = connect({ "session.back": back });
+
+    const reply = await rawCall(clientEnd, { jsonrpc: "2.0", id: 7, method: "session.back", params: {} });
+
+    expect(reply).toMatchObject({ jsonrpc: "2.0", id: 7, error: { code: RPC_ERROR_CODES.invalidParams } });
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it("answers an unknown method with method-not-found", async () => {
+    const { clientEnd } = connect();
+
+    const reply = await rawCall(clientEnd, { jsonrpc: "2.0", id: "a", method: "fs.readFile", params: {} });
+
+    expect(reply).toEqual({
+      jsonrpc: "2.0",
+      id: "a",
+      error: { code: RPC_ERROR_CODES.methodNotFound, message: "Unknown method: fs.readFile" },
+    });
+  });
+
+  it("answers a malformed message with invalid-request and a null id", async () => {
+    const { clientEnd } = connect();
+
+    const reply = await rawCall(clientEnd, { hello: "world" });
+
+    expect(reply).toEqual({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: RPC_ERROR_CODES.invalidRequest, message: "Invalid JSON-RPC request" },
+    });
+  });
+
+  it("rejects a result that doesn't match the contract", async () => {
+    const [clientEnd, serverEnd] = createMemoryTransportPair();
+    serverEnd.onMessage(() => serverEnd.send({ jsonrpc: "2.0", id: 1, result: { projectRoot: 42 } }));
+    const client = createRpcClient(clientEnd);
+
+    await expect(client.call("session.getView", {})).rejects.toMatchObject({
+      code: RPC_ERROR_CODES.internalError,
+      message: expect.stringContaining("invalid result for session.getView"),
+    });
+  });
+
+  it("delivers notifications to listeners until they stop listening", async () => {
+    const { client, server } = connect();
+    const messages: string[] = [];
+    const stop = client.on("session.progress", ({ message }) => messages.push(message));
+
+    server.notify("session.progress", { message: "Building..." });
+    await client.call("session.getView", {});
+    stop();
+    server.notify("session.progress", { message: "Explaining it..." });
+    await client.call("session.getView", {});
+
+    expect(messages).toEqual(["Building..."]);
+  });
+
+  it("reports and ignores a notification that breaks the contract", async () => {
+    const [clientEnd, serverEnd] = createMemoryTransportPair();
+    const problems: string[] = [];
+    const client = createRpcClient(clientEnd, { onProtocolError: (p) => problems.push(p) });
+    const listener = vi.fn();
+    client.on("session.question", listener);
+
+    serverEnd.send({ jsonrpc: "2.0", method: "session.question", params: { question: "" } });
+    serverEnd.send({ jsonrpc: "2.0", method: "session.explode", params: {} });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(listener).not.toHaveBeenCalled();
+    expect(problems).toEqual([
+      "invalid params for notification session.question",
+      "received an unknown notification session.explode",
+    ]);
+  });
+
+  it("refuses to send a notification that breaks the contract", () => {
+    const { server } = connect();
+
+    expect(() => server.notify("session.progress", { message: "" })).toThrow();
+  });
+
+  it("rejects calls still waiting when the client closes", async () => {
+    const [clientEnd] = createMemoryTransportPair();
+    const client = createRpcClient(clientEnd);
+
+    const waiting = client.call("session.getView", {});
+    client.close();
+
+    await expect(waiting).rejects.toThrow("The connection to LarkCode was closed.");
+  });
+});

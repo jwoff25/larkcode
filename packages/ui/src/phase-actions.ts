@@ -1,0 +1,111 @@
+import { assertNever, type Phase } from "@stepwise/schema";
+
+/** A button in the actions bar. `reject` asks for an optional reason first. */
+export type SessionAction =
+  | { id: "approve"; label: string }
+  | { id: "reject"; label: string; asksReason: boolean }
+  | { id: "back"; label: string }
+  | { id: "next"; label: string }
+  | { id: "plan"; label: string }
+  | { id: "replan"; label: string };
+
+export type SessionActionId = SessionAction["id"];
+
+/** What the user can do in a phase, and one sentence on what LarkCode is waiting for. */
+export interface PhaseGuide {
+  title: string;
+  hint: string;
+  actions: SessionAction[];
+}
+
+const BACK: SessionAction = { id: "back", label: "Back" };
+
+/** The actions bar for `phase`: a short title, a hint and the buttons, primary first. */
+export function guideFor(phase: Phase): PhaseGuide {
+  switch (phase) {
+    case "INIT":
+    case "SPEC":
+      return {
+        title: "Describe what to build",
+        hint: "Tell LarkCode what you want to build in the Spec panel. The planner may ask a few questions first.",
+        actions: [],
+      };
+    case "SPEC_REVIEW":
+      return {
+        title: "Review the spec",
+        hint: "Read the spec. Approve it, or ask for changes in the Spec panel.",
+        actions: [{ id: "approve", label: "Approve spec" }],
+      };
+    case "ANSWER_KEY":
+    case "PLAN":
+      return {
+        title: "Write the plan",
+        hint: "LarkCode writes a hidden answer key, then splits it into small chunks that each leave the project building.",
+        actions: [{ id: "plan", label: "Write the plan" }],
+      };
+    case "PLAN_REVIEW":
+      return {
+        title: "Review the plan",
+        hint: "Look over the chunks in the Plan panel. Approve the plan, or ask for changes there.",
+        actions: [{ id: "approve", label: "Approve plan" }],
+      };
+    case "GENERATE_CHUNK":
+    case "PRESENT":
+      return {
+        title: "Next chunk",
+        hint: "LarkCode writes the next chunk into your files and explains it.",
+        actions: [{ id: "next", label: "Show next chunk" }],
+      };
+    case "ALTERNATIVE":
+      return {
+        title: "Different approach",
+        hint: "You rejected the chunk. LarkCode can write a different approach, or you can go back.",
+        actions: [{ id: "next", label: "Show a different approach" }, BACK],
+      };
+    case "AWAIT_DECISION":
+      return {
+        title: "Your decision",
+        hint: "The chunk is in your files. Edit it in your editor if you like, then approve it, reject it for a different approach, or go back.",
+        actions: [{ id: "approve", label: "Approve" }, { id: "reject", label: "Reject…", asksReason: true }, BACK],
+      };
+    case "RECONCILE":
+      return {
+        title: "Review of your edits",
+        hint: "LarkCode reviewed your edits and needs you in the Review panel. When nothing is left there, approve the chunk.",
+        actions: [{ id: "approve", label: "Approve" }, BACK],
+      };
+    case "REPLAN":
+      return {
+        title: "Update the plan",
+        hint: "You changed direction, so the rest of the plan needs updating. Only the chunks that depend on the change are rewritten.",
+        actions: [{ id: "replan", label: "Update the plan" }, BACK],
+      };
+    case "REPLAN_REVIEW":
+      return {
+        title: "Review the plan changes",
+        hint: "See the proposed changes in the Plan panel. Take them, keep the old plan, or ask for changes there.",
+        actions: [
+          { id: "approve", label: "Take the new plan" },
+          { id: "reject", label: "Keep the old plan", asksReason: false },
+          BACK,
+        ],
+      };
+    case "DONE":
+      return {
+        title: "Done",
+        hint: "Every chunk is approved: the whole plan is built. Go back to reopen the last chunk.",
+        actions: [BACK],
+      };
+    case "QUIZ":
+    case "CHECKPOINT":
+    case "REWIND":
+      return { title: phase, hint: "This step isn't available in this version of LarkCode yet.", actions: [] };
+    default:
+      return assertNever(phase);
+  }
+}
+
+/** True when `phase` offers the action `id`, such as for a menu command. */
+export function canRun(phase: Phase, id: SessionActionId): boolean {
+  return guideFor(phase).actions.some((action) => action.id === id);
+}

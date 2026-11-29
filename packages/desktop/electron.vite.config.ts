@@ -1,0 +1,37 @@
+import { defineConfig } from "electron-vite";
+import type { Plugin } from "vite";
+import { contentSecurityPolicy } from "./src/main/window-security.js";
+
+/** Adds the content security policy to index.html: strict in builds, relaxed only as far as Vite's dev server needs. */
+function contentSecurityPolicyPlugin(): Plugin {
+  let mode: "development" | "production" = "production";
+  return {
+    name: "larkcode-csp",
+    configResolved(config) {
+      mode = config.command === "serve" ? "development" : "production";
+    },
+    transformIndexHtml() {
+      return [
+        {
+          tag: "meta",
+          attrs: { "http-equiv": "Content-Security-Policy", content: contentSecurityPolicy(mode) },
+          injectTo: "head-prepend",
+        },
+      ];
+    },
+  };
+}
+
+// Vitest and electron-vite only discover a default export here.
+export default defineConfig({
+  main: {},
+  preload: {
+    build: {
+      // A sandboxed preload can't be an ES module.
+      rolldownOptions: { output: { format: "cjs", entryFileNames: "[name].cjs" } },
+    },
+  },
+  renderer: {
+    plugins: [contentSecurityPolicyPlugin()],
+  },
+});

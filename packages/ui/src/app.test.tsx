@@ -1,0 +1,149 @@
+import type { ActionResult, MethodHandlers, SessionView } from "@stepwise/rpc";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { App } from "./app.js";
+import { fakeSession, harnessView, result, sessionView, userError } from "./test-fixtures.js";
+
+// Interactions use fireEvent: @testing-library/user-event had a burst of releases after a long pause (late 2026) and
+// is held back until those are reviewed.
+
+/** Renders the app with a project already open at `view`. */
+async function openApp(view: SessionView, overrides: Partial<MethodHandlers> = {}) {
+  const session = fakeSession({
+    "app.listRecentProjects": vi.fn(async () => [
+      { path: view.projectRoot, name: view.projectName, openedAt: "2026-11-29T10:00:00.000Z" },
+    ]),
+    "app.openProject": vi.fn(async () => view),
+    ...overrides,
+  });
+  render(<App client={session.client} />);
+  fireEvent.click(await screen.findByRole("button", { name: /demo/ }));
+  return session;
+}
+
+describe("the start screen", () => {
+  it("opens a recent project, then sets LarkCode up in it with the chosen mode", async () => {
+    const notSetUp = sessionView(null);
+    const init = vi.fn(async () => result(sessionView(harnessView({ phase: "SPEC", presented: null })), ["Set up."]));
+    const { handlers } = await openApp(notSetUp, { "session.init": init });
+
+    expect(await screen.findByText(/isn't set up in this folder yet/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: /Pro:/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Set up LarkCode here" }));
+
+    expect(await screen.findByText("Describe what to build")).toBeTruthy();
+    expect(init).toHaveBeenCalledWith({ mode: "pro" });
+    expect(handlers["app.openProject"]).toHaveBeenCalledWith({ path: "/work/demo" });
+  });
+
+  it("opens a folder from the picker", async () => {
+    const choose = vi.fn(async () => sessionView());
+    const { client } = fakeSession({ "app.chooseProject": choose });
+    render(<App client={client} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open a project folder…" }));
+
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeTruthy();
+  });
+});
+
+describe("the workspace", () => {
+  it("approves the chunk and shows what happened", async () => {
+    const after = sessionView(harnessView({ chunkId: "002" }));
+    const approve = vi.fn(async () => result(after, ["Approved chunk 001."]));
+    await openApp(sessionView(), { "session.approve": approve });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+
+    expect(await screen.findByText("Approved chunk 001.")).toBeTruthy();
+    expect(approve).toHaveBeenCalledWith({});
+  });
+
+  it("asks why before rejecting, and passes the discard choice", async () => {
+    const reject = vi.fn(async () => result(sessionView()));
+    await openApp(sessionView(), { "session.reject": reject });
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Discard my edits/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject…" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Why reject it/ }), { target: { value: "too clever" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reject chunk" }));
+
+    await waitFor(() => expect(reject).toHaveBeenCalledWith({ reason: "too clever", discardEdits: true }));
+  });
+
+  it("shows a user error and re-reads the session", async () => {
+    const { handlers } = await openApp(sessionView(), {
+      "session.back": vi.fn(async () => userError("Undoing chunk 001 would lose your changes to src/sum.js.")),
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Back" }));
+
+    expect(await screen.findByText("Undoing chunk 001 would lose your changes to src/sum.js.")).toBeTruthy();
+    expect(handlers["session.getView"]).toHaveBeenCalled();
+  });
+
+  it("shows progress while an action runs and offers Cancel", async () => {
+    let finish: () => void = () => {};
+    const next = vi.fn(
+      () =>
+        new Promise<ReturnType<typeof result>>((resolve) => {
+          finish = () => resolve(result(sessionView()));
+        }),
+    );
+    const view = sessionView(harnessView({ phase: "GENERATE_CHUNK", presented: null }));
+    const { server, handlers } = await openApp(view, { "session.next": next });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show next chunk" }));
+    server.notify("session.progress", { message: "Explaining it..." });
+
+    expect(await screen.findByText("Preparing the next chunk… Explaining it...")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(handlers["session.cancel"]).toHaveBeenCalled());
+    finish();
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeTruthy();
+  });
+
+  it("asks the planner's question and sends the answer", async () => {
+    const view = sessionView(harnessView({ phase: "SPEC", presented: null, request: null }));
+    const { server, handlers } = await openApp(view, {
+      "session.writeSpec": vi.fn(() => new Promise<ActionResult>(() => {})),
+    });
+
+    fireEvent.change(await screen.findByRole("textbox", { name: "What do you want to build?" }), {
+      target: { value: "sum numbers" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Write the spec" }));
+    server.notify("session.question", { questionId: "q1", question: "Which language?" });
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Which language?" }), {
+      target: { value: "JavaScript" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Answer" }));
+
+    await waitFor(() =>
+      expect(handlers["session.answerQuestion"]).toHaveBeenCalledWith({ questionId: "q1", answer: "JavaScript" }),
+    );
+    expect(handlers["session.writeSpec"]).toHaveBeenCalledWith({ request: "sum numbers" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("carries out menu commands the phase allows", async () => {
+    const { server, handlers } = await openApp(sessionView());
+    await screen.findByRole("button", { name: "Approve" });
+
+    server.notify("app.menuCommand", { command: "approve" });
+    server.notify("app.menuCommand", { command: "next" });
+
+    await waitFor(() => expect(handlers["session.approve"]).toHaveBeenCalledTimes(1));
+    expect(handlers["session.next"]).not.toHaveBeenCalled();
+  });
+
+  it("opens the reject form from the menu", async () => {
+    const { server } = await openApp(sessionView());
+    await screen.findByRole("button", { name: "Approve" });
+
+    server.notify("app.menuCommand", { command: "reject" });
+
+    expect(await screen.findByRole("textbox", { name: /Why reject it/ })).toBeTruthy();
+  });
+});

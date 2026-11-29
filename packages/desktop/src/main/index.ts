@@ -1,0 +1,154 @@
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { StepwiseError } from "@stepwise/core";
+import { type MenuCommand, type RpcServer, type RpcTransport, serveRpc } from "@stepwise/rpc";
+import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions, shell } from "electron";
+import { RPC_CHANNEL } from "../shared/ipc.js";
+import { RecentProjectsStore } from "./recent-projects.js";
+import { isAppUrl, secureWebPreferences } from "./window-security.js";
+import { APP_NAME, createWindowSession } from "./window-session.js";
+
+// Entry point of the Electron main process. Everything with logic lives in Electron-free modules next to this one;
+// this file only wires them to windows, IPC and menus.
+
+const PRELOAD_PATH = fileURLToPath(new URL("../preload/index.cjs", import.meta.url));
+const RENDERER_FILE = fileURLToPath(new URL("../renderer/index.html", import.meta.url));
+/** Set by electron-vite in development: the renderer's dev server. */
+const DEV_SERVER_URL = process.env.ELECTRON_RENDERER_URL;
+const APP_URL = DEV_SERVER_URL ?? new URL(`file://${RENDERER_FILE}`).href;
+
+/** Each open window's connection, by its webContents id: where incoming IPC goes, and how to notify its page. */
+const connections = new Map<number, { deliver: (message: unknown) => void; notify: RpcServer["notify"] }>();
+
+app.setName(APP_NAME);
+
+function createWindow(): BrowserWindow {
+  const window = new BrowserWindow({
+    title: APP_NAME,
+    width: 1400,
+    height: 900,
+    minWidth: 800,
+    minHeight: 500,
+    show: false,
+    webPreferences: secureWebPreferences(PRELOAD_PATH),
+  });
+  const contents = window.webContents;
+  const webContentsId = contents.id;
+
+  const listeners = new Set<(message: unknown) => void>();
+  const transport: RpcTransport = {
+    send(message) {
+      if (!contents.isDestroyed()) contents.send(RPC_CHANNEL, message);
+    },
+    onMessage(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+
+  const recents = new RecentProjectsStore(join(app.getPath("userData"), "recent-projects.json"), (problem) =>
+    console.warn(problem),
+  );
+  let notify: RpcServer["notify"] = () => {};
+  const session = createWindowSession({
+    notify: (name, params) => notify(name, params),
+    env: process.env,
+    recents,
+    chooseFolder: async () => {
+      const result = await dialog.showOpenDialog(window, {
+        title: "Open a project",
+        properties: ["openDirectory", "createDirectory"],
+      });
+      return result.canceled ? undefined : result.filePaths[0];
+    },
+    setTitle: (title) => window.setTitle(title),
+  });
+  const server = serveRpc({
+    transport,
+    handlers: session.handlers,
+    isUserError: (err): err is Error => err instanceof StepwiseError,
+    onBug: (err, method) => console.error(`LarkCode: ${method} failed unexpectedly`, err),
+  });
+  notify = server.notify;
+  connections.set(webContentsId, {
+    deliver: (message) => {
+      for (const listener of listeners) listener(message);
+    },
+    notify: server.notify,
+  });
+
+  // Keep the title the app sets, not the page's <title>.
+  window.on("page-title-updated", (event) => event.preventDefault());
+  window.once("ready-to-show", () => window.show());
+  window.on("closed", () => {
+    session.dispose();
+    server.close();
+    connections.delete(webContentsId);
+  });
+  contents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://")) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  contents.on("will-navigate", (event, url) => {
+    if (!isAppUrl(url, APP_URL)) event.preventDefault();
+  });
+
+  void (DEV_SERVER_URL ? window.loadURL(DEV_SERVER_URL) : window.loadFile(RENDERER_FILE));
+  return window;
+}
+
+ipcMain.on(RPC_CHANNEL, (event, message: unknown) => {
+  // Only the app's own page may talk to the session.
+  const frameUrl = event.senderFrame?.url;
+  if (!frameUrl || !isAppUrl(frameUrl, APP_URL)) return;
+  connections.get(event.sender.id)?.deliver(message);
+});
+
+/** Sends a menu command to the focused window's page, which carries it out like a button press. */
+function sendCommand(command: MenuCommand): void {
+  const window = BrowserWindow.getFocusedWindow();
+  if (window) connections.get(window.webContents.id)?.notify("app.menuCommand", { command });
+}
+
+function buildMenu(): Menu {
+  const isMac = process.platform === "darwin";
+  const template: MenuItemConstructorOptions[] = [
+    ...(isMac ? [{ role: "appMenu" as const }] : []),
+    {
+      label: "File",
+      submenu: [
+        { label: "New Window", accelerator: "CmdOrCtrl+Shift+N", click: () => createWindow() },
+        { label: "Open Project…", accelerator: "CmdOrCtrl+O", click: () => sendCommand("openProject") },
+        { type: "separator" },
+        isMac ? { role: "close" } : { role: "quit" },
+      ],
+    },
+    { role: "editMenu" },
+    {
+      label: "Session",
+      submenu: [
+        { label: "Approve", accelerator: "CmdOrCtrl+Enter", click: () => sendCommand("approve") },
+        { label: "Reject…", accelerator: "CmdOrCtrl+Shift+Backspace", click: () => sendCommand("reject") },
+        { label: "Back", accelerator: "CmdOrCtrl+Shift+B", click: () => sendCommand("back") },
+        { label: "Show Next Chunk", accelerator: "CmdOrCtrl+Shift+Enter", click: () => sendCommand("next") },
+        { type: "separator" },
+        { label: "Cancel", accelerator: "CmdOrCtrl+.", click: () => sendCommand("cancel") },
+      ],
+    },
+    { role: "viewMenu" },
+    { role: "windowMenu" },
+  ];
+  return Menu.buildFromTemplate(template);
+}
+
+void app.whenReady().then(() => {
+  Menu.setApplicationMenu(buildMenu());
+  createWindow();
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});

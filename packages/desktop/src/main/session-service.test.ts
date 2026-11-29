@@ -1,0 +1,281 @@
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ModelProvider } from "@stepwise/providers";
+import { scriptedProvider } from "@stepwise/providers/testing";
+import type { NotificationName, NotificationParams } from "@stepwise/rpc";
+import type { Role } from "@stepwise/schema";
+import { afterEach, describe, expect, it } from "vitest";
+import { createSessionService, type SessionService } from "./session-service.js";
+
+const A = "export const a = 1;\n";
+const B = 'import { a } from "./a.mjs";\nexport const b = a + 1;\n';
+const A_FUNCTION = "export function a() {\n  return 1;\n}\n";
+
+const SPEC_DRAFT = {
+  title: "Two constants",
+  goal: "Export a and b.",
+  design: "- `src/a.mjs` exports `a`; `src/b.mjs` exports `b`.",
+  assumptions: [],
+  outOfScope: [],
+  decisions: [],
+  checks: {},
+};
+const NO_QUESTIONS = { questions: [] };
+const ANSWER_KEY = {
+  files: [
+    { path: "src/a.mjs", content: A },
+    { path: "src/b.mjs", content: B },
+  ],
+};
+const planned = (id: string, file: string, dependsOn: string[]) => ({
+  id,
+  title: `Add ${file}`,
+  intent: `Adds ${file}.`,
+  files: [file],
+  dependsOn,
+  verify: "Read the file.",
+  boilerplate: false,
+  intermediate: [],
+});
+const PLAN = { chunks: [planned("001", "src/a.mjs", []), planned("002", "src/b.mjs", ["001"])] };
+const explanation = (file: string, endLine: number, hasNext: boolean) => ({
+  summary: `Adds ${file}.`,
+  annotations: [{ file, range: { startLine: 1, endLine }, kind: "block", text: "What this does." }],
+  whyNotes: [],
+  next: hasNext ? { summary: "More code.", connectsVia: "the exports" } : null,
+});
+
+/** A provider per role, each answering with its own scripted replies in order. */
+function models(replies: Partial<Record<Role, unknown[]>>): (role: Role) => ModelProvider {
+  const providers = new Map<Role, ModelProvider>();
+  return (role) => {
+    const existing = providers.get(role);
+    if (existing) return existing;
+    const { provider } = scriptedProvider((replies[role] ?? []).map((reply) => JSON.stringify(reply)));
+    providers.set(role, provider);
+    return provider;
+  };
+}
+
+const dirs: string[] = [];
+const services: SessionService[] = [];
+afterEach(async () => {
+  for (const service of services.splice(0)) service.dispose();
+  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+async function repo(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "larkcode-desktop-"));
+  dirs.push(dir);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir });
+  git("init", "--quiet");
+  git("config", "user.name", "Test User");
+  git("config", "user.email", "test@example.com");
+  await writeFile(join(dir, "README.md"), "# demo\n");
+  git("add", "README.md");
+  git("commit", "--quiet", "-m", "first");
+  return dir;
+}
+
+type Sent = { [N in NotificationName]: { name: N; params: NotificationParams<N> } }[NotificationName];
+
+function start(root: string, replies: Partial<Record<Role, unknown[]>>, onSent: (sent: Sent) => void = () => {}) {
+  const sent: Sent[] = [];
+  const service = createSessionService({
+    projectRoot: root,
+    env: process.env,
+    providerFor: models(replies),
+    notify: (name, params) => {
+      // The service only ever sends a name together with that name's params.
+      const notification = { name, params } as Sent;
+      sent.push(notification);
+      onSent(notification);
+    },
+  });
+  services.push(service);
+  return { handlers: service.handlers, sent, service };
+}
+
+/** Runs init, spec, approve, plan and approve, so chunk 001 is presented. */
+async function presentFirstChunk(root: string, extra: Partial<Record<Role, unknown[]>> = {}) {
+  const session = start(root, {
+    planner: [NO_QUESTIONS, SPEC_DRAFT, ANSWER_KEY],
+    chunker: [PLAN, ...(extra.chunker ?? [])],
+    explainer: [explanation("src/a.mjs", 1, true), ...(extra.explainer ?? [])],
+  });
+  const { handlers } = session;
+  await handlers["session.init"]({ mode: "learn" });
+  await handlers["session.writeSpec"]({ request: "export two constants" });
+  await handlers["session.approve"]({});
+  await handlers["session.plan"]({});
+  const presented = await handlers["session.approve"]({});
+  return { ...session, presented };
+}
+
+describe("the desktop session service", () => {
+  it("shows a folder without .harness/ as not set up", async () => {
+    const root = await repo();
+    const { handlers } = start(root, {});
+
+    const view = await handlers["session.getView"]({});
+
+    expect(view).toEqual({
+      projectRoot: root,
+      projectName: expect.stringMatching(/^larkcode-desktop-/),
+      harness: null,
+    });
+  });
+
+  it("drives the whole loop: init, spec, plan, every chunk, then back", async () => {
+    const root = await repo();
+    const { handlers, sent } = start(root, {
+      planner: [NO_QUESTIONS, SPEC_DRAFT, ANSWER_KEY],
+      chunker: [PLAN],
+      explainer: [explanation("src/a.mjs", 1, true), explanation("src/b.mjs", 2, false)],
+    });
+
+    const init = await handlers["session.init"]({ mode: "pro" });
+    expect(init.view.harness).toMatchObject({ phase: "SPEC", mode: "pro", request: null });
+
+    const spec = await handlers["session.writeSpec"]({ request: "export two constants" });
+    expect(spec.notices).toEqual(["Wrote the spec: Two constants. Read it in the Spec panel, then approve it."]);
+    expect(spec.view.harness).toMatchObject({ phase: "SPEC_REVIEW", spec: expect.stringContaining("Two constants") });
+
+    expect((await handlers["session.approve"]({})).view.harness?.phase).toBe("ANSWER_KEY");
+
+    const plan = await handlers["session.plan"]({});
+    expect(plan.notices).toEqual(["Wrote the plan: 2 chunks. Look it over, then approve it."]);
+    expect(plan.view.harness?.plan.chunks.map((c) => c.id)).toEqual(["001", "002"]);
+
+    const first = await handlers["session.approve"]({});
+    expect(first.notices).toEqual(["Approved the plan (2 chunks)."]);
+    expect(first.view.harness).toMatchObject({
+      phase: "AWAIT_DECISION",
+      chunkId: "001",
+      presented: { position: 1, total: 2, files: [{ file: "src/a.mjs", content: A }] },
+    });
+    expect(await readFile(join(root, "src/a.mjs"), "utf8")).toBe(A);
+
+    const second = await handlers["session.approve"]({});
+    expect(second.notices).toEqual(["Approved chunk 001."]);
+    expect(second.view.harness?.presented?.chunk.id).toBe("002");
+    expect(second.view.harness?.presented?.files).toEqual([{ file: "src/b.mjs", content: B }]);
+
+    const done = await handlers["session.approve"]({});
+    expect(done.notices).toEqual(["Approved chunk 002.", "That was the last chunk: the whole plan is built."]);
+    expect(done.view.harness).toMatchObject({ phase: "DONE", presented: null });
+
+    const back = await handlers["session.back"]({ discardEdits: false });
+    expect(back.notices).toEqual(["Chunk 002 (Add src/b.mjs) is waiting for your decision again."]);
+    expect(back.view.harness?.phase).toBe("AWAIT_DECISION");
+
+    expect(sent.map((s) => s.params)).toContainEqual({ message: "Planning the chunks..." });
+    expect(sent.map((s) => s.params)).toContainEqual({ message: "Explaining it..." });
+  });
+
+  it("asks the planner's clarifying questions and waits for the answers", async () => {
+    const root = await repo();
+    let handlersRef: SessionService["handlers"] | undefined;
+    const answered: Promise<unknown>[] = [];
+    const { handlers, sent } = start(
+      root,
+      { planner: [{ questions: ["Which language?"] }, SPEC_DRAFT] },
+      (notification) => {
+        if (notification.name !== "session.question" || !handlersRef) return;
+        const { questionId } = notification.params;
+        answered.push(handlersRef["session.answerQuestion"]({ questionId, answer: "JavaScript" }));
+      },
+    );
+    handlersRef = handlers;
+    await handlers["session.init"]({ mode: "learn" });
+
+    await handlers["session.writeSpec"]({ request: "export two constants" });
+
+    await expect(Promise.all(answered)).resolves.toEqual([null]);
+    expect(sent).toContainEqual({
+      name: "session.question",
+      params: { questionId: "q1", question: "Which language?" },
+    });
+    expect(await readFile(join(root, ".harness", "spec.md"), "utf8")).toContain("Two constants");
+  });
+
+  it("rejects a chunk and presents a different approach", async () => {
+    const root = await repo();
+    const alternative = {
+      approach: "A function instead of a constant.",
+      title: "Add a as a function",
+      intent: "Declares a with the function keyword.",
+      files: [{ path: "src/a.mjs", content: A_FUNCTION }],
+    };
+    const { handlers } = await presentFirstChunk(root, {
+      chunker: [alternative],
+      explainer: [explanation("src/a.mjs", 3, true)],
+    });
+
+    const result = await handlers["session.reject"]({ reason: "too plain", discardEdits: false });
+
+    expect(result.notices).toEqual(["Rejected chunk 001 and took it out of your files."]);
+    expect(result.view.harness).toMatchObject({
+      phase: "AWAIT_DECISION",
+      presented: { chunk: { source: "alternative" }, files: [{ file: "src/a.mjs", content: A_FUNCTION }] },
+    });
+    expect(result.view.harness?.plan.chunks[0]?.attempts).toEqual([expect.objectContaining({ reason: "too plain" })]);
+  });
+
+  it("keeps a decision and reports the failure when the step after it fails", async () => {
+    const root = await repo();
+    // The explainer never gives a valid explanation of chunk 002, so presenting it fails after chunk 001 is approved.
+    const { handlers } = await presentFirstChunk(root, { explainer: ["not an explanation", "still not", "nope"] });
+
+    const result = await handlers["session.approve"]({});
+
+    expect(result.notices[0]).toBe("Approved chunk 001.");
+    expect(result.notices.at(-1)).toBe("Your approval is saved. Use Next to try again.");
+    expect(result.view.harness?.plan.chunks[0]?.status).toBe("approved");
+  });
+
+  it("runs one action at a time", async () => {
+    const root = await repo();
+    const { handlers } = start(root, {});
+
+    const first = handlers["session.init"]({ mode: "learn" });
+    const second = handlers["session.init"]({ mode: "learn" });
+
+    await expect(second).rejects.toThrow("LarkCode is still working on the last step");
+    await expect(first).resolves.toMatchObject({ view: { harness: { phase: "SPEC" } } });
+  });
+
+  it("cancels the action in progress", async () => {
+    const root = await repo();
+    let handlersRef: SessionService["handlers"] | undefined;
+    const { handlers } = start(root, { planner: [{ questions: ["Which language?"] }] }, (notification) => {
+      if (notification.name === "session.question") void handlersRef?.["session.cancel"]({});
+    });
+    handlersRef = handlers;
+    await handlers["session.init"]({ mode: "learn" });
+
+    await expect(handlers["session.writeSpec"]({ request: "export two constants" })).rejects.toThrow("Cancelled.");
+    expect((await handlers["session.getView"]({})).harness?.phase).toBe("SPEC");
+  });
+
+  it("refuses an answer to a question that isn't waiting", async () => {
+    const root = await repo();
+    const { handlers } = start(root, {});
+
+    await expect(handlers["session.answerQuestion"]({ questionId: "q9", answer: "yes" })).rejects.toThrow(
+      "That question is no longer waiting for an answer.",
+    );
+  });
+
+  it("passes core's errors through for the user", async () => {
+    const root = await repo();
+    const { handlers } = start(root, {});
+    await handlers["session.init"]({ mode: "learn" });
+
+    await expect(handlers["session.approve"]({})).rejects.toThrow(
+      "Can't approve anything now: the session is at SPEC.",
+    );
+  });
+});

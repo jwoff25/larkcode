@@ -16,7 +16,7 @@ The repository and packages use the codename **Stepwise** (`@stepwise/*`, the `s
 Open source, bring your own model, and usable either as a desktop app (macOS, Windows, Linux) or via
 a `.harness/` folder from your existing agent tools.
 
-**Status:** milestone M5. `stepwise init` creates a validated `.harness/` folder and an initial git checkpoint (under `refs/stepwise/`, leaving your branch and staging area alone). Models are configured per role in `.harness/config.json` (Anthropic, OpenAI, or any OpenAI-compatible server such as Ollama), and `stepwise check-models` confirms each one returns schema-valid output. From a one-sentence request, LarkCode writes a spec for you to approve, a hidden reference implementation (the answer key) that must pass your build and tests, and a chunk plan in which the project builds after every chunk. Then it writes the code into your project one chunk at a time, each explained and annotated, and checkpoints every chunk you approve. When you edit a chunk, approving it first reviews your edits: style preferences become conventions later chunks follow, likely bugs are flagged with a fix you can accept or reject (never applied silently), unfinished changes get an offered completion, and chunks you have already written are skipped. Reject a chunk and LarkCode writes a different approach that never repeats one you turned down; when you change direction, it re-plans only the chunks that depend on the change and shows you the plan diff to approve. The desktop app comes next. See [the plan](docs/PLAN.md).
+**Status:** milestone M6. `stepwise init` creates a validated `.harness/` folder and an initial git checkpoint (under `refs/stepwise/`, leaving your branch and staging area alone). Models are configured per role in `.harness/config.json` (Anthropic, OpenAI, or any OpenAI-compatible server such as Ollama), and `stepwise check-models` confirms each one returns schema-valid output. From a one-sentence request, LarkCode writes a spec for you to approve, a hidden reference implementation (the answer key) that must pass your build and tests, and a chunk plan in which the project builds after every chunk. Then it writes the code into your project one chunk at a time, each explained and annotated, and checkpoints every chunk you approve. When you edit a chunk, approving it first reviews your edits: style preferences become conventions later chunks follow, likely bugs are flagged with a fix you can accept or reject (never applied silently), unfinished changes get an offered completion, and chunks you have already written are skipped. Reject a chunk and LarkCode writes a different approach that never repeats one you turned down; when you change direction, it re-plans only the chunks that depend on the change and shows you the plan diff to approve. The desktop app drives the same loop in dev mode: annotated diffs with hover notes, the explanation, what comes next, the plan, the review of your edits and the spec, in dockable panels. See [the plan](docs/PLAN.md).
 
 ### From a request to working code
 
@@ -47,6 +47,17 @@ commands, saved under `checks` in `.harness/config.json`; `stepwise plan` runs t
 in your working tree, and with credential-like environment variables (API keys, tokens) removed, since they run code a
 model wrote. The answer key is stored as git commits under `refs/stepwise/answer-key/`, not as files you might read by
 accident; `git show refs/stepwise/answer-key/final --stat` reveals it if you want to look.
+
+### The desktop app (dev mode)
+
+```bash
+pnpm desktop        # builds the packages, then starts the app with live reload of the UI
+```
+
+Open a project folder (or a recent one), set LarkCode up in it if needed, and use the buttons, the Session menu or its
+shortcuts (Approve ⌘/Ctrl+Enter) in place of the commands above. The app reads API keys from the environment it was
+started from, so start it from a terminal where they are set. The CLI and the app share `.harness/`, so you can switch
+between them at any point.
 
 ### Configuring models
 
@@ -80,10 +91,13 @@ pnpm build && pnpm test
 
 | Package                                     | Purpose (planned)                                                       |
 | ------------------------------------------- | ----------------------------------------------------------------------- |
-| [`@stepwise/schema`](packages/schema)       | Schemas for every `.harness/` file and the RPC protocol                 |
+| [`@stepwise/schema`](packages/schema)       | Schemas for every `.harness/` file                                      |
 | [`@stepwise/providers`](packages/providers) | `ModelProvider` interface, model adapters, structured output with retry |
 | [`@stepwise/core`](packages/core)           | Headless engine: state machine, `.harness/` store, git, model roles     |
 | [`@stepwise/cli`](packages/cli)             | The `stepwise` command                                                  |
+| [`@stepwise/rpc`](packages/rpc)             | JSON-RPC 2.0 protocol between clients and the session                   |
+| [`@stepwise/ui`](packages/ui)               | React UI: project picker, dockable panels, hover annotations            |
+| [`@stepwise/desktop`](packages/desktop)     | Electron shell: main process, preload bridge, menus                     |
 
 ## License
 

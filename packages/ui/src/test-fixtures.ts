@@ -1,0 +1,123 @@
+import {
+  type ActionResult,
+  createMemoryTransportPair,
+  createRpcClient,
+  type HarnessView,
+  type MethodHandlers,
+  type RpcClient,
+  type RpcServer,
+  type SessionView,
+  serveRpc,
+} from "@stepwise/rpc";
+import type { Chunk, PlanChunk } from "@stepwise/schema";
+import { vi } from "vitest";
+
+class FakeUserError extends Error {}
+
+/** Throws from a fake handler like a `StepwiseError`: the UI shows the message. */
+export function userError(message: string): never {
+  throw new FakeUserError(message);
+}
+
+const SHA_A = "a".repeat(40);
+const SHA_B = "b".repeat(40);
+
+export const SUM = "export function sum(a, b) {\n  return a + b;\n}\n";
+
+export const planChunk = (id: string, status: PlanChunk["status"] = "pending"): PlanChunk => ({
+  id,
+  title: `Chunk ${id} title`,
+  intent: `Adds piece ${id}.`,
+  files: ["src/sum.js"],
+  estLines: 3,
+  dependsOn: [],
+  verify: "node test.js",
+  status,
+  attempts: [],
+  boilerplate: false,
+});
+
+export const CHUNK: Chunk = {
+  id: "001",
+  baseSha: SHA_A,
+  appliedSha: SHA_B,
+  source: "answer-key",
+  changes: [
+    {
+      file: "src/sum.js",
+      patch: "--- /dev/null\n+++ b/src/sum.js\n@@ -0,0 +1,3 @@\n+export function sum(a, b) {\n+  return a + b;\n+}\n",
+    },
+  ],
+  summary: "Adds a sum function.",
+  annotations: [
+    { file: "src/sum.js", range: { startLine: 1, endLine: 3 }, kind: "block", text: "Declares sum." },
+    { file: "src/sum.js", range: { startLine: 2, endLine: 2 }, kind: "why", text: "Plain addition is enough." },
+  ],
+  whyNotes: [{ decision: "A function declaration", alternative: "an arrow function", reason: "It hoists." }],
+  next: { title: "Use sum", summary: "Totals a list.", connectsVia: "the sum export" },
+  verify: "node test.js",
+};
+
+/** A harness view at `phase` with a two-chunk plan; override any field. */
+export function harnessView(overrides: Partial<HarnessView> = {}): HarnessView {
+  return {
+    phase: "AWAIT_DECISION",
+    mode: "learn",
+    chunkId: "001",
+    request: "sum numbers",
+    spec: "# Spec\n\nSum numbers.",
+    plan: { chunks: [planChunk("001", "presented"), planChunk("002")] },
+    presented: { chunk: CHUNK, position: 1, total: 2, files: [{ file: "src/sum.js", content: SUM }] },
+    review: null,
+    pendingReviewItems: [],
+    replan: null,
+    ...overrides,
+  };
+}
+
+export function sessionView(harness: HarnessView | null = harnessView()): SessionView {
+  return { projectRoot: "/work/demo", projectName: "demo", harness };
+}
+
+export function result(view: SessionView, notices: string[] = []): ActionResult {
+  return { notices, view };
+}
+
+/** A client connected to fake handlers (spies), and the server, to send notifications. */
+export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
+  client: RpcClient;
+  server: RpcServer;
+  handlers: MethodHandlers;
+} {
+  const view = sessionView();
+  const done = async () => result(view);
+  const handlers: MethodHandlers = {
+    "app.listRecentProjects": vi.fn(async () => []),
+    "app.chooseProject": vi.fn(async () => null),
+    "app.openProject": vi.fn(async () => view),
+    "session.getView": vi.fn(async () => view),
+    "session.init": vi.fn(done),
+    "session.writeSpec": vi.fn(done),
+    "session.approve": vi.fn(done),
+    "session.plan": vi.fn(done),
+    "session.next": vi.fn(done),
+    "session.back": vi.fn(done),
+    "session.reject": vi.fn(done),
+    "session.replan": vi.fn(done),
+    "session.decideReviewItem": vi.fn(done),
+    "session.answerReviewItem": vi.fn(done),
+    "session.answerQuestion": vi.fn(async () => null),
+    "session.cancel": vi.fn(async () => null),
+    ...overrides,
+  };
+  const [clientEnd, serverEnd] = createMemoryTransportPair();
+  const server = serveRpc({
+    transport: serverEnd,
+    handlers,
+    isUserError: (err): err is Error => err instanceof FakeUserError,
+    onBug: (err) => {
+      throw err;
+    },
+  });
+  return { client: createRpcClient(clientEnd), server, handlers };
+}

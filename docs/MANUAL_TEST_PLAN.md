@@ -805,3 +805,155 @@ has the direction change once, not twice.
 
 **Expected:** the next chunk is shown as `(A different approach, since you rejected the last one.)` and is not the
 code you rejected in step 1. No `git cat-file failed` error, and the session is waiting for a decision.
+
+---
+
+## M6: Desktop app
+
+These cases drive the full loop from the desktop app in dev mode. Run them on macOS, Windows and Linux when the shell
+changes. Configure models in a throwaway project with `stepwise init` and `.harness/config.json` first (the app reads
+API keys from the environment it was started from), or let the app set the project up and edit the config afterwards.
+Start the app from the repo root with `corepack pnpm desktop`. Keep DevTools closed unless a case says otherwise; the
+terminal that started the app shows the main process log.
+
+### M6-1 Launch and start screen
+
+1. Run `corepack pnpm desktop`.
+
+**Expected:** a window titled `LarkCode` opens on the start screen with an `Open a project folder…` button and, the
+first time, no recent projects. The app menu (macOS) or window menu shows File, Edit, Session, View and Window. The
+terminal shows no errors.
+
+### M6-2 Opening a project that isn't set up
+
+1. Click `Open a project folder…` (or press Cmd/Ctrl+O) and choose an empty folder.
+2. Pick a mode (`learn`) and click `Set up LarkCode here`.
+
+**Expected:** step 1 shows the setup screen for that folder and the window title becomes `<folder> — LarkCode`. Step 2
+creates `.harness/` (and a git repository if there was none, with a notice saying so), then shows the workspace with
+the Spec panel in front.
+
+### M6-3 Recent projects
+
+1. Quit the app, start it again.
+2. Open the same project from the recent list. Then delete or rename that folder outside the app and click it again.
+
+**Expected:** the folder is listed with its name and path, most recent first, up to 10 entries. Opening it goes straight
+to the workspace. The missing folder shows `... doesn't exist. Choose another folder.` and the app stays usable.
+
+### M6-4 Writing the spec, with the planner's questions
+
+1. In the Spec panel, type a request (for example `a CLI that adds two numbers`) and click `Write the spec`.
+2. Answer each question the planner asks in the dialog.
+3. Type feedback under `Ask for changes to the spec` and click `Revise the spec`.
+
+**Expected:** the status bar shows progress (`Asking the planner about your request...`) and Approve, Reject and Back
+are disabled while it works. Questions appear one at a time in a dialog; the answer box has focus. The spec appears in
+the panel with a notice `Wrote the spec: ...`. Revising replaces it.
+
+### M6-5 Approving the spec and the plan
+
+1. Click `Approve spec` (or press Cmd/Ctrl+Enter).
+2. Click `Write the plan`, wait, then read the Plan panel.
+3. Type `fewer chunks` under `Ask for changes to the plan` and click `Rewrite the plan`. Then click `Approve plan`.
+
+**Expected:** progress messages for the answer key, checks and plan appear in the status bar. The Plan panel lists every
+chunk with its title, files and estimated lines. Approving the plan shows `Approved the plan (N chunks).` and the first
+chunk, with the Changes panel in front.
+
+### M6-6 Reading a chunk: hover notes, pinning, full file
+
+1. In the Changes panel, hover over a marked line, then move off it.
+2. Tab to a line's note marker; press Enter on it, then move the pointer around.
+3. Click `Full file`, then `Diff`. If the chunk touches several files, switch between their tabs.
+
+**Expected:** hovering or focusing a marked line shows its notes beside the code, narrowest first, without moving the
+code under the pointer. Pressing the marker pins the note (`(pinned)`, marker pressed) until it is pressed again.
+Code is syntax-coloured in both light and dark mode. The file badge counts the files; each tab shows that file's diff
+or full content. The Description panel shows the summary and why-notes; What's next shows `Chunk 1 of N · 0 done` and
+the next chunk's title.
+
+### M6-7 Approving, going back and finishing
+
+1. Approve each chunk in turn. After the second, press Cmd/Ctrl+Shift+B (Back).
+2. Approve until the plan is done.
+
+**Expected:** each approval shows `Approved chunk NNN.` and the next chunk. Back takes the last chunk out of the files
+and reopens the previous one. After the last chunk, a notice says `That was the last chunk: the whole plan is built.`
+and the project's files hold the full solution (`git log` shows one checkpoint per chunk).
+
+### M6-8 Rejecting a chunk
+
+1. With a chunk shown, click `Reject…`, type a reason, and click `Reject chunk`. Try `Never mind` once first.
+2. Press Cmd/Ctrl+Shift+Backspace on the next chunk and reject it without a reason.
+
+**Expected:** `Never mind` closes the form without rejecting. Rejecting shows `Rejected chunk NNN and took it out of your
+files.` followed by a different approach to the same chunk.
+
+### M6-9 Your own edits and the Review panel
+
+1. With a chunk shown, edit one of its files in an editor (introduce a bug, and add a stylistic comment). Click Approve.
+2. In the Review panel, click `Accept fix` on the bug, and answer the ambiguous item with `This edit is` → `style`.
+3. Approve again.
+
+**Expected:** step 1 shows `LarkCode reviewed your edits and needs you: see the Review panel.`, the Review panel comes to
+the front, and Approve stays disabled while items are pending. Accepting writes the fix to the file. Once nothing is
+pending, Approve works and the notice says your own changes are kept.
+
+### M6-10 Discarding edits on Reject or Back
+
+1. Edit a chunk's file, tick `Discard my edits on Reject or Back`, and click Back.
+
+**Expected:** your edit is gone from the file and the previous chunk is reopened. Without the box ticked, Back with
+edits refuses with a message explaining how to keep or discard them.
+
+### M6-11 Reviewing a re-plan
+
+1. At a chunk later chunks depend on, change its code so it changes direction, and approve.
+2. In the Plan panel, read the proposal. Click `Keep the old plan` once; repeat step 1 and click `Take the new plan` instead.
+
+**Expected:** the Plan panel shows `Proposed changes after chunk NNN`, the reasons, the changed chunks and the drift
+(`N changed, N added, N removed; N answer-key lines changed`). Keeping the old plan shows the next chunk; approving
+shows `Updated the plan.` and the next chunk.
+
+### M6-12 Cancelling
+
+1. Start a long step (writing the plan) and click `Cancel` (or press Cmd/Ctrl+.).
+2. Start writing a spec and cancel while a question is showing.
+
+**Expected:** the app shows `Cancelled.` and becomes usable again; the files and `.harness/` are as they were before the
+step. The question dialog closes.
+
+### M6-13 Errors
+
+1. Remove the API key from the environment, restart the app, and ask for a spec.
+2. Start an action, and while it runs press Cmd/Ctrl+Enter.
+
+**Expected:** step 1 shows the core's message about the missing key in the status bar with a `Dismiss` button; nothing
+crashes. Step 2 shows `LarkCode is still working on the last step. Wait for it to finish, or cancel it.` or does
+nothing (the buttons are disabled while busy).
+
+### M6-14 Several windows
+
+1. Press Cmd/Ctrl+Shift+N, open a second project in the new window.
+
+**Expected:** each window has its own project, title and session; an action in one doesn't block the other. Closing a
+window while it works cancels that window's step.
+
+### M6-15 Layout and theme
+
+1. Drag a panel to another group, resize a split, quit and restart, and open a project.
+2. Switch the OS between light and dark mode (and high contrast on Windows).
+
+**Expected:** the layout comes back as you left it. Colours, code highlighting and panel chrome follow the OS theme, and
+text stays readable in every theme.
+
+### M6-16 Security
+
+1. Open DevTools (View → Toggle Developer Tools) and run `typeof require`, `typeof process` and
+   `Object.keys(window.larkcode)` in the console.
+2. In the console, run `location.href = "https://example.com"` and `window.open("https://example.com")`.
+
+**Expected:** `undefined`, `undefined`, and `["send", "onMessage"]`. The window stays on LarkCode in step 2 (the
+navigation is blocked; `window.open` opens the page in the default browser instead of a new app window). The console
+shows no Content Security Policy violations during the whole run.

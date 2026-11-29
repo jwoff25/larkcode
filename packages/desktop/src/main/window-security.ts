@@ -1,0 +1,60 @@
+/**
+ * The Electron security baseline (PLAN.md section 2): no Node in the renderer, an isolated, sandboxed preload, a
+ * strict content security policy and no navigation away from the app. Kept free of Electron imports so it can be
+ * tested on its own.
+ */
+
+/** The `webPreferences` every LarkCode window is created with. */
+export function secureWebPreferences(preloadPath: string): {
+  preload: string;
+  contextIsolation: true;
+  nodeIntegration: false;
+  sandbox: true;
+  webSecurity: true;
+  spellcheck: false;
+} {
+  return {
+    preload: preloadPath,
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+    webSecurity: true,
+    spellcheck: false,
+  };
+}
+
+/**
+ * The content security policy for the renderer. Only the app's own scripts run and nothing is fetched from
+ * elsewhere. In development, Vite injects CSS as `<style>` tags and pushes updates over a local websocket, so those
+ * two are allowed there and nowhere else.
+ */
+export function contentSecurityPolicy(mode: "development" | "production"): string {
+  const isDev = mode === "development";
+  return [
+    "default-src 'self'",
+    "script-src 'self'",
+    `style-src 'self'${isDev ? " 'unsafe-inline'" : ""}`,
+    "img-src 'self' data:",
+    "font-src 'self'",
+    `connect-src 'self'${isDev ? " ws://localhost:* ws://127.0.0.1:*" : ""}`,
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+
+/** True when a window may load `url`: only the app's own page (the dev server, or the bundled file). */
+export function isAppUrl(url: string, appUrl: string): boolean {
+  let target: URL;
+  let app: URL;
+  try {
+    target = new URL(url);
+    app = new URL(appUrl);
+  } catch {
+    // Unparseable URLs are never the app.
+    return false;
+  }
+  if (app.protocol === "file:") return target.protocol === "file:" && target.pathname === app.pathname;
+  return target.origin === app.origin;
+}

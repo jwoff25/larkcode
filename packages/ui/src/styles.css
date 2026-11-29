@@ -1,0 +1,497 @@
+@import "dockview-react/dist/styles/dockview.css";
+
+:root {
+  --bg: #ffffff;
+  --bg-subtle: #f5f6f8;
+  --fg: #1d2129;
+  --fg-muted: #5c6370;
+  --border: #d9dce1;
+  --accent: #2f6fde;
+  --accent-fg: #ffffff;
+  --added-bg: #e6f6ea;
+  --removed-bg: #fbeaea;
+  --note-block: #f1d675;
+  --note-line: #7fb4f5;
+  --note-why: #b48ef0;
+  --note-warning: #f08a5d;
+  --active-bg: #fff5cc;
+  --error-bg: #fdecec;
+  --error-fg: #a11c1c;
+  --focus: #2f6fde;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17191d;
+    --bg-subtle: #1f2227;
+    --fg: #e3e6eb;
+    --fg-muted: #9aa1ad;
+    --border: #353a42;
+    --accent: #5b93f2;
+    --accent-fg: #0d1117;
+    --added-bg: #183324;
+    --removed-bg: #3a1d1f;
+    --note-block: #b3972f;
+    --note-line: #3f78c2;
+    --note-why: #7c58c0;
+    --note-warning: #c0643a;
+    --active-bg: #3a3420;
+    --error-bg: #3d1c1c;
+    --error-fg: #ffb4b4;
+    --focus: #8ab4ff;
+    color-scheme: dark;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --fg-muted: var(--fg);
+    --border: currentColor;
+    --focus: #ff9e00;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    14px / 1.45 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button[aria-pressed="true"],
+button[aria-selected="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+input,
+select,
+textarea {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.muted {
+  color: var(--fg-muted);
+}
+
+.badge {
+  display: inline-block;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.start {
+  max-width: 640px;
+  margin: 64px auto;
+  padding: 0 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.recent {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recent button {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+}
+
+.radio {
+  display: block;
+  margin: 4px 0;
+}
+
+.workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.header h1 {
+  font-size: 16px;
+  margin: 0;
+}
+
+.action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.guide {
+  display: flex;
+  flex-direction: column;
+  max-width: 70ch;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dock {
+  flex: 1;
+  min-height: 0;
+}
+
+.status-bar {
+  border-top: 1px solid var(--border);
+  padding: 4px 16px;
+  min-height: 28px;
+}
+
+.status-bar p,
+.status-bar ul {
+  margin: 2px 0;
+}
+
+.notices {
+  padding-left: 18px;
+}
+
+.error {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: var(--error-bg);
+  color: var(--error-fg);
+  padding: 4px 8px;
+  border-radius: 6px;
+  white-space: pre-wrap;
+}
+
+.panel {
+  height: 100%;
+  overflow: auto;
+  padding: 12px 16px;
+}
+
+.panel h2 {
+  font-size: 15px;
+}
+
+.panel h3 {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fg-muted);
+}
+
+.prose {
+  white-space: pre-wrap;
+  font-family: inherit;
+}
+
+.text-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.text-form button {
+  align-self: flex-start;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.segmented {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+/* Notes sit beside the code, never above it: a note that pushed the code down would move the line under the pointer. */
+.annotated-code {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 30%);
+  align-items: start;
+  gap: 12px;
+}
+
+.note-card {
+  grid-column: 2;
+  grid-row: 1;
+  position: sticky;
+  top: 0;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+
+.note-card p {
+  margin: 4px 0;
+}
+
+.note {
+  border-left: 4px solid var(--note-block);
+  padding-left: 8px;
+}
+
+.note.note-line {
+  border-left-color: var(--note-line);
+}
+
+.note.note-why {
+  border-left-color: var(--note-why);
+}
+
+.note.note-warning {
+  border-left-color: var(--note-warning);
+}
+
+table.code {
+  grid-column: 1;
+  grid-row: 1;
+  border-collapse: collapse;
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+table.code td {
+  padding: 0 6px;
+  vertical-align: top;
+}
+
+.line-number {
+  color: var(--fg-muted);
+  text-align: right;
+  user-select: none;
+  width: 1%;
+  white-space: nowrap;
+}
+
+table.code td.gutter {
+  width: 14px;
+  padding: 0;
+}
+
+.code-text {
+  white-space: pre;
+}
+
+.diff-marker {
+  display: inline-block;
+  width: 1.2em;
+  color: var(--fg-muted);
+  user-select: none;
+}
+
+.row-added {
+  background: var(--added-bg);
+}
+
+.row-removed {
+  background: var(--removed-bg);
+}
+
+.row-hunk {
+  color: var(--fg-muted);
+}
+
+tr.has-note .gutter {
+  border-left: 4px solid var(--note-block);
+}
+
+tr.has-note.note-line .gutter {
+  border-left-color: var(--note-line);
+}
+
+tr.has-note.note-why .gutter {
+  border-left-color: var(--note-why);
+}
+
+tr.has-note.note-warning .gutter {
+  border-left-color: var(--note-warning);
+}
+
+tr.has-note:hover,
+tr.is-active {
+  background: var(--active-bg);
+}
+
+.note-marker {
+  width: 10px;
+  height: 1.2em;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.chunk-list {
+  padding-left: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chunk-list li {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.chunk-list li.is-current {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.status {
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+
+.status-approved {
+  color: #2e8b57;
+}
+
+.plan-diff .diff-added {
+  background: var(--added-bg);
+}
+
+.plan-diff .diff-removed {
+  background: var(--removed-bg);
+}
+
+.review-items li {
+  margin-bottom: 12px;
+}
+
+.patch {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  overflow: auto;
+}
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.35);
+  display: grid;
+  place-items: center;
+  z-index: 10;
+}
+
+.dialog {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 20px;
+  width: min(560px, 90vw);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+fieldset.segmented {
+  border: none;
+  padding: 0;
+  margin: 0 0 0 auto;
+}

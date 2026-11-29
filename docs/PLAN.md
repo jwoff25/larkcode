@@ -424,6 +424,49 @@ The default panels:
 - **The editor stays external:** the app watches the working tree (chokidar) and shows "edits detected".
 - **Theming:** light and dark themes, plus an accessible high-contrast option.
 
+### The desktop shell (M6)
+
+M6 drives the whole loop from the app in dev mode (`pnpm desktop`): open a project, set LarkCode up in it, write and
+approve the spec, write and approve the plan, then approve, reject or step back through every chunk, answer the
+review of your edits and take or decline a re-plan.
+
+- **Packages.** `@stepwise/rpc` holds the JSON-RPC 2.0 protocol: envelope schemas, the method and notification
+  contract (zod schemas for every method's params and result, and for `SessionView`, everything a client renders),
+  `serveRpc` (validates every request; `StepwiseError`s go to the client with code -32000 and their message, anything
+  else is logged and reported as a generic internal error) and `createRpcClient` (validates every result and
+  notification). It has no Node or Electron imports, so the same code runs in the renderer. `@stepwise/ui` is the
+  React UI (no Electron imports). `@stepwise/desktop` is the Electron shell.
+- **Main process.** One window is one session. `createWindowSession` (Electron-free) answers `app.*` (recent
+  projects, the folder picker, opening a project) and forwards `session.*` to `createSessionService`, which runs the
+  same core steps as the CLI, and the step that follows them (approving a chunk shows the next one; approving a change
+  of direction re-plans; rejecting writes the alternative). A failure in that follow-up step keeps the decision and is
+  reported as a notice. One action runs at a time; `session.cancel` aborts it. Progress lines and the planner's
+  clarifying questions travel as notifications; the answer comes back as `session.answerQuestion`. Every action
+  returns the fresh `SessionView`, read from `.harness/` and git (the presented chunk's files at its `appliedSha`, and
+  which review items still need the user, from core's `pendingItems`).
+- **IPC and security.** One channel (`larkcode:rpc`) carries JSON-RPC both ways. The sandboxed, context-isolated
+  preload (a CommonJS bundle, as a sandboxed preload must be) exposes only `window.larkcode = { send, onMessage }`; the
+  main process accepts messages only from the app's own page and validates each one. No Node integration, a strict
+  content security policy (in builds: scripts, styles and connections from the app only; dev mode adds inline styles
+  and the local Vite websocket, never inline scripts), new windows denied (https links open in the browser) and
+  navigation away from the app blocked. Shiki uses its JavaScript regex engine, so no `wasm-unsafe-eval`.
+- **UI.** A start screen with recent projects and "Open a project folder…"; a setup screen for a folder without
+  `.harness/` (choose the mode); then the workspace: a header, the actions bar (the phase's actions, primary first:
+  Approve · Reject… with an optional reason · Back, plus Cancel while something runs and a "discard my edits"
+  choice), a status line (progress, what the last action did, errors) and dockview panels: **Changes** (one file at a
+  time, diff or full file, Shiki highlighting, a multi-file badge, hover annotations: a marked line shows its notes,
+  narrowest first, beside the code; clicking or pressing its marker pins them), **Description**, **What's next**,
+  **Plan** (statuses, plan feedback, the proposed re-plan with its diff and drift), **Review** (accept or reject
+  proposals, answer questions; Approve waits until nothing is pending) and **Spec** (the request and spec forms). The
+  panel that needs the user comes to the front as the phase changes. The layout is remembered in the renderer's
+  local storage. Native menus carry the actions with shortcuts (Approve ⌘/Ctrl+Enter, Reject ⌘/Ctrl+Shift+Backspace,
+  Back ⌘/Ctrl+Shift+B, Next ⌘/Ctrl+Shift+Enter, Cancel ⌘/Ctrl+., Open Project ⌘/Ctrl+O, New Window ⌘/Ctrl+Shift+N);
+  light and dark follow the system, and `prefers-contrast: more` strengthens borders and focus rings.
+- **Not yet (later milestones):** the Quiz and History panels, re-explain and pause (M7); `stepwise open`, OS
+  notifications, the dock badge, "Open in editor", a working-tree watcher ("edits detected"), API keys in the OS
+  keychain (keys still come from the environment the app was started from), layout presets in `config.json`,
+  packaging, signing and auto-update (M9).
+
 ## 8. `.harness` mode (agent-tool integration)
 
 For people who'd rather stay in Claude Code or similar tools:

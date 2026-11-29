@@ -11,6 +11,7 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "desktop": "turbo run build --filter=@stepwise/desktop^... && pnpm --filter @stepwise/desktop dev",
     "lint": "biome check .",
     "format": "biome check --write ."
   },

@@ -1,0 +1,102 @@
+import type { MenuCommand, RpcClient } from "@stepwise/rpc";
+import { useMemo, useRef, useState } from "react";
+import { useColorScheme } from "./color-scheme.js";
+import type { Highlighter } from "./highlight.js";
+import { canRun, type SessionActionId } from "./phase-actions.js";
+import { QuestionDialog } from "./question-dialog.js";
+import { SessionContext, type SessionContextValue } from "./session-context.js";
+import { SetupScreen } from "./setup-screen.js";
+import { StartScreen } from "./start-screen.js";
+import { StatusBar } from "./status-bar.js";
+import { useSession } from "./use-session.js";
+import { Workspace } from "./workspace.js";
+
+type Props = {
+  client: RpcClient;
+  /** Highlights code in the Changes panel; without one, code is shown as plain text. */
+  highlighter?: Highlighter;
+};
+
+const BUSY_LABELS: Readonly<Record<SessionActionId, string>> = {
+  approve: "Approving",
+  reject: "Rejecting",
+  back: "Going back",
+  next: "Preparing the next chunk",
+  plan: "Writing the plan",
+  replan: "Updating the plan",
+};
+
+/** The LarkCode UI for one window: the project picker, then the session in that project. */
+export function App({ client, highlighter }: Props) {
+  const scheme = useColorScheme();
+  const [isRejecting, setRejecting] = useState(false);
+  const [discardEdits, setDiscardEdits] = useState(false);
+  const menuCommand = useRef<(command: MenuCommand) => void>(() => {});
+  const [state, controls] = useSession(client, (command) => menuCommand.current(command));
+  const phase = state.view?.harness?.phase;
+
+  const runAction = async (id: SessionActionId, options: { reason?: string } = {}): Promise<void> => {
+    const label = BUSY_LABELS[id];
+    switch (id) {
+      case "approve":
+        return controls.run(label, "session.approve", {});
+      case "reject":
+        return controls.run(label, "session.reject", { reason: options.reason, discardEdits });
+      case "back":
+        return controls.run(label, "session.back", { discardEdits });
+      case "next":
+        return controls.run(label, "session.next", {});
+      case "plan":
+        return controls.run(label, "session.plan", {});
+      case "replan":
+        return controls.run(label, "session.replan", {});
+    }
+  };
+
+  menuCommand.current = (command) => {
+    if (command === "openProject") {
+      void controls.chooseProject();
+      return;
+    }
+    if (command === "cancel") {
+      void controls.cancel();
+      return;
+    }
+    if (!phase || state.busy || !canRun(phase, command)) return;
+    if (command === "reject" && phase === "AWAIT_DECISION") setRejecting(true);
+    else void runAction(command);
+  };
+
+  const context: SessionContextValue = { state, controls, runAction, highlighter, scheme };
+  const content = useMemo(() => {
+    if (!state.view) return <StartScreen />;
+    if (!state.view.harness) return <SetupScreen projectName={state.view.projectName} />;
+    return (
+      <Workspace
+        view={state.view}
+        harness={state.view.harness}
+        scheme={scheme}
+        isRejecting={isRejecting}
+        setRejecting={setRejecting}
+        discardEdits={discardEdits}
+        setDiscardEdits={setDiscardEdits}
+      />
+    );
+  }, [state.view, scheme, isRejecting, discardEdits]);
+
+  return (
+    <SessionContext.Provider value={context}>
+      <div className={`app scheme-${scheme}`}>
+        {content}
+        <StatusBar />
+        {state.question ? (
+          <QuestionDialog
+            key={state.question.questionId}
+            question={state.question}
+            onAnswer={(answer) => void controls.answerQuestion(answer)}
+          />
+        ) : null}
+      </div>
+    </SessionContext.Provider>
+  );
+}
