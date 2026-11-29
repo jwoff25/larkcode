@@ -2,7 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Checks, Command } from "@stepwise/schema";
+import type { Checks, Command, Config } from "@stepwise/schema";
 import crossSpawn from "cross-spawn";
 import { hasErrorCode, StepwiseError } from "./errors.js";
 import { GitHelper } from "./git.js";
@@ -107,6 +107,11 @@ export function scrubEnv(
   return Object.fromEntries(
     Object.entries(definedEntries(env)).filter(([name]) => !SECRET_NAME_PATTERN.test(name) && !extra.has(name)),
   );
+}
+
+/** The variables that hold this config's API keys, so check commands never see them (see `scrubEnv`). */
+export function apiKeyEnvNames(config: Config): string[] {
+  return Object.values(config.models).flatMap((ref) => (ref?.apiKeyEnv ? [ref.apiKeyEnv] : []));
 }
 
 /** The result of running some check steps on one commit. Steps without a configured command are skipped. */

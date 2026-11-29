@@ -3,7 +3,8 @@ import { CHECKPOINT_REF_PREFIX, PhaseSchema, type Plan } from "@stepwise/schema"
 import { describe, expect, it } from "vitest";
 import { StepwiseError } from "./errors.js";
 import { initHarness } from "./init.js";
-import { approve, moveTo, nextStepHint, requirePhase } from "./session.js";
+import { moveTo, nextStepHint, requirePhase } from "./phases.js";
+import { approve } from "./session.js";
 import { writeSpec } from "./spec.js";
 import { HarnessStore } from "./store.js";
 import { git, specDraftFixture, useTempDirs } from "./test-utils.js";

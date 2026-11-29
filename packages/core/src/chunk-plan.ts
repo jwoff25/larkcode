@@ -151,7 +151,7 @@ export function chunkContents(
 
 /** Problems with chunk sizes: over budget, or changing nothing at all. `changedLines[i]` belongs to `chunks[i]`. */
 export function budgetIssues(
-  chunks: readonly PlannedChunk[],
+  chunks: readonly Pick<PlannedChunk, "id" | "boilerplate">[],
   changedLines: readonly number[],
   budget: Budget,
 ): string[] {

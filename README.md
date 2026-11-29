@@ -16,9 +16,9 @@ The repository and packages use the codename **Stepwise** (`@stepwise/*`, the `s
 Open source, bring your own model, and usable either as a desktop app (macOS, Windows, Linux) or via
 a `.harness/` folder from your existing agent tools.
 
-**Status:** milestone M2. `stepwise init` creates a validated `.harness/` folder and an initial git checkpoint (under `refs/stepwise/`, leaving your branch and staging area alone). Models are configured per role in `.harness/config.json` (Anthropic, OpenAI, or any OpenAI-compatible server such as Ollama), and `stepwise check-models` confirms each one returns schema-valid output. From a one-sentence request, LarkCode writes a spec for you to approve, a hidden reference implementation (the answer key) that must pass your build and tests, and a chunk plan in which the project builds after every chunk. Chunk-by-chunk delivery comes next. See [the plan](docs/PLAN.md).
+**Status:** milestone M3. `stepwise init` creates a validated `.harness/` folder and an initial git checkpoint (under `refs/stepwise/`, leaving your branch and staging area alone). Models are configured per role in `.harness/config.json` (Anthropic, OpenAI, or any OpenAI-compatible server such as Ollama), and `stepwise check-models` confirms each one returns schema-valid output. From a one-sentence request, LarkCode writes a spec for you to approve, a hidden reference implementation (the answer key) that must pass your build and tests, and a chunk plan in which the project builds after every chunk. Then it writes the code into your project one chunk at a time, each explained and annotated, and checkpoints every chunk you approve. Handling your edits in detail (bug flags, learned conventions) comes next. See [the plan](docs/PLAN.md).
 
-### From a request to a plan
+### From a request to working code
 
 ```bash
 stepwise init
@@ -26,8 +26,17 @@ stepwise spec "a CLI that counts the words in a file"   # answers a few question
 stepwise approve                                         # after reading (and editing) the spec
 stepwise plan                                            # hidden answer key + build-checked chunk plan
 stepwise approve                                         # or: stepwise plan --feedback "fewer, larger chunks"
+                                                         # approving the plan writes and shows chunk 001
+stepwise approve                                         # approve each chunk; the next one appears
+stepwise back                                            # or take the current chunk out and reopen the last one
+stepwise next                                            # show the waiting chunk again
 stepwise status                                          # where you are and what to do next
 ```
+
+Each chunk is written into your files when it is shown, so you can run it, read it in your editor, and change it.
+Approving takes a checkpoint (`refs/stepwise/checkpoints/chunk-NNN`) of the project as it is, your edits included; if
+you changed the project, the next chunk is rewritten to fit your code instead of being copied from the plan.
+`stepwise back` refuses to undo a chunk whose files you have changed unless you pass `--discard-edits`.
 
 `stepwise spec --feedback "..."` revises the spec. The spec proposes the project's `setup`, `build` and `test`
 commands, saved under `checks` in `.harness/config.json`; `stepwise plan` runs them in a temporary git worktree, never

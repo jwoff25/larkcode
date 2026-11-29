@@ -123,3 +123,63 @@ describe("GitHelper refs, diffs and worktrees", () => {
     expect(git(root, "status", "--porcelain")).toBe("");
   });
 });
+
+describe("GitHelper diffs between commits", () => {
+  /** A repo with a project in `app/` (and LarkCode state in `app/.harness/`) plus two commits that differ. */
+  async function twoCommits() {
+    const root = await makeRepoWithCommit(await tempDir());
+    const top = new GitHelper(root);
+    const head = git(root, "rev-parse", "HEAD");
+    const from = await top.commitFiles({
+      base: head,
+      files: [
+        { path: "app/a.txt", content: "one\n" },
+        { path: "app/.harness/cursor.json", content: "{}\n" },
+      ],
+      message: "from",
+    });
+    const to = await top.commitFiles({
+      base: from,
+      files: [
+        { path: "app/a.txt", content: "two\n" },
+        { path: "app/b.txt", content: "new\n" },
+        { path: "app/.harness/cursor.json", content: "{ }\n" },
+      ],
+      message: "to",
+    });
+    await mkdir(join(root, "app"), { recursive: true });
+    return { app: new GitHelper(join(root, "app")), from, to };
+  }
+
+  const project = [".", ":(exclude).harness"];
+
+  it("lists and diffs changed files relative to the project folder, leaving out .harness/", async () => {
+    const { app, from, to } = await twoCommits();
+
+    expect(await app.changedFiles(from, to, project)).toEqual(["a.txt", "b.txt"]);
+    const patch = await app.diff(from, to, ["a.txt"]);
+    expect(patch).toMatch(/^diff --git a\/a\.txt b\/a\.txt\n/);
+    expect(patch).toContain("-one\n+two\n");
+    expect(patch.endsWith("\n")).toBe(true);
+  });
+
+  it("tells whether two commits differ outside .harness/", async () => {
+    const { app, from, to } = await twoCommits();
+    const onlyHarness = await app.commitFiles({
+      base: from,
+      files: [{ path: ".harness/cursor.json", content: "[]\n" }],
+      message: "state only",
+    });
+
+    expect(await app.hasChanges(from, to, project)).toBe(true);
+    expect(await app.hasChanges(from, onlyHarness, project)).toBe(false);
+    expect(await app.diff(from, onlyHarness, project)).toBe("");
+  });
+
+  it("reads a file at a commit, or undefined when the commit doesn't have it", async () => {
+    const { app, from, to } = await twoCommits();
+
+    expect(await app.tryShowFile(to, "b.txt")).toBe("new\n");
+    expect(await app.tryShowFile(from, "b.txt")).toBeUndefined();
+  });
+});

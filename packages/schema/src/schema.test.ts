@@ -167,6 +167,9 @@ describe("cursor", () => {
 describe("chunk", () => {
   const valid = {
     id: "003",
+    baseSha: "a".repeat(40),
+    appliedSha: "b".repeat(40),
+    source: "answer-key",
     changes: [{ file: "src/config.ts", patch: "@@ -0,0 +1 @@\n+export {};\n" }],
     summary: "Adds Config",
     annotations: [{ file: "src/config.ts", range: { startLine: 12, endLine: 18 }, kind: "block", text: "Defaults…" }],
@@ -177,6 +180,11 @@ describe("chunk", () => {
 
   it("accepts the example from PLAN.md", () => {
     expect(ChunkSchema.parse(valid).id).toBe("003");
+  });
+
+  it("rejects an unknown source and a short sha", () => {
+    expect(ChunkSchema.safeParse({ ...valid, source: "model" }).success).toBe(false);
+    expect(ChunkSchema.safeParse({ ...valid, baseSha: "abc123" }).success).toBe(false);
   });
 
   it("rejects an inverted annotation range", () => {

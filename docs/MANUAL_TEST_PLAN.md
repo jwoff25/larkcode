@@ -279,8 +279,8 @@ and `status [path]`.
   10 chunks, each with a title, its files, a real line count within the budget (30 to 50 in learn mode, up to 150
   for chunks marked `[boilerplate]`) and an intent; then `The project builds after every chunk, applied in order.`
   No answer-key code is printed. The second `stepwise plan` shows the same plan instantly, with no model call.
-  Approve prints `Approved the plan (M chunks). First up: 001 ...`; status shows `Phase: GENERATE_CHUNK` and
-  `at chunk 001`.
+  Approve prints `Approved the plan (M chunks).` and then prepares and shows chunk 001 (see M3); status shows
+  `Phase: AWAIT_DECISION` and `at chunk 001: <title>`. (Before M3, approve stopped at GENERATE_CHUNK.)
 - Your working tree has no new source files: `git status` lists only `.harness/` and the files you created.
   `git for-each-ref refs/stepwise` lists `checkpoints/init`, `checkpoints/spec`, `answer-key/final` and one
   `answer-key/stages/NNN` per chunk. `git diff --stat refs/stepwise/answer-key/stages/001^ refs/stepwise/answer-key/stages/001`
@@ -383,3 +383,117 @@ the phase is still `SPEC`. A second Ctrl-C during any slow step quits at once.
 
 **Expected:** the revised spec's Checks section and `config.json` still use your build command, unless the
 feedback asked to change it.
+
+## M3: the approval loop (`stepwise next`, `approve`, `back`)
+
+These cases need models for `planner`, `chunker` and `explainer` (the explainer can be a cheaper model). Start each
+from a fresh project taken to PLAN_REVIEW as in M2-2, with a build and test command set. After every case, check
+that `git worktree list` shows only the main worktree and that your branch, `HEAD` and staging area are unchanged
+(`git log -1`, `git diff --cached`): LarkCode only writes files and refs under `refs/stepwise/`.
+
+### M3-1 Help
+
+1. Run `stepwise --help`.
+
+**Expected:** entries for `next [path]` and `back [path]` (with `--discard-edits`); `approve` says it approves the
+spec, the plan or the current chunk.
+
+### M3-2 Build a whole feature by approving every chunk
+
+1. At PLAN_REVIEW, run `stepwise approve`.
+2. Read the chunk, open its files in your editor, and run its `Verify:` command.
+3. Run `stepwise approve` until it prints `That was the last chunk: the whole plan is built.`
+4. Run `stepwise status` and `stepwise plan`, then the project's build and tests.
+
+**Expected:**
+
+- Step 1 prints `Approved the plan (N chunks).`, `Preparing chunk 001 of N: <title>...`, `Explaining it...`, then
+  the chunk: `Chunk 001 (1 of N): <title>`, a summary, a unified diff per file, `Notes:` (one line per annotation,
+  as `file:lines [kind] text`, with line numbers that match the file in your editor), `Why:` notes, `Verify:`, and
+  `After this: <next title>. ...`, then a `Next:` line. Each chunk shows only its own changes, within the line budget.
+- Only the chunk's files appear or change in your working tree; `.harness/chunks/001/chunk.json` exists.
+- Each approve prints `Approved chunk NNN. Checkpoint <sha> at refs/stepwise/checkpoints/chunk-NNN`, then the next
+  chunk. The last chunk says `This is the last chunk.` instead of `After this:`.
+- Step 4: `Phase: DONE`, `Plan: N chunks, N approved`; the plan shows every chunk `[approved]`. The build and tests
+  pass, and `git diff refs/stepwise/answer-key/final refs/stepwise/checkpoints/chunk-<last> -- . ':(exclude).harness'`
+  is empty.
+
+### M3-3 Show the chunk again
+
+1. While a chunk is waiting, run `stepwise next` twice.
+
+**Expected:** the same chunk is printed both times, instantly, with no model call and no progress lines.
+
+### M3-4 Your edits are kept and later chunks fit them
+
+1. While chunk 002 (or any chunk that a later chunk builds on) is waiting, edit one of its files: rename a function
+   or add a comment, and update its callers so the project still builds.
+2. Run `stepwise approve`.
+
+**Expected:** `Your own changes are kept in the checkpoint, and later chunks build on them.`, then
+`Preparing chunk ... The project has changed since the plan was made, so the chunk is being rewritten to fit...`,
+`  Building...`, and the chunk, marked `(Rewritten to fit your changes to the project.)`. The new code uses your
+name and keeps your comment; your edit is still in the file. The project builds.
+
+### M3-5 Going back
+
+1. With chunk 003 waiting, run `stepwise back`.
+2. Run `stepwise back` until it prints `Back at the plan, before the first chunk.`
+3. Run `stepwise approve` twice.
+
+**Expected:** step 1 prints `Took chunk 003 out of your files (<files>).` and `Chunk 002 (<title>) is waiting for
+your decision again.`; chunk 003's new files are gone and files it changed read as they did before it. `stepwise
+status` shows chunk 002. Step 2 removes chunk 002's and 001's code, and status shows `Phase: PLAN_REVIEW`. Step 3
+shows chunk 001 again, then approves it and shows chunk 002.
+
+### M3-6 Going back won't lose your edits
+
+1. While a chunk is waiting, change one of its files, then run `stepwise back`.
+2. Run `stepwise back --discard-edits`.
+
+**Expected:** step 1 fails with `You've changed <file> since chunk NNN was presented...` and changes nothing.
+Step 2 undoes the chunk, your change included.
+
+### M3-7 Going back after the last chunk
+
+1. At DONE, run `stepwise back`, then `stepwise approve`.
+
+**Expected:** the last chunk is waiting again (no files change); approving it returns to DONE.
+
+### M3-8 Editing while a chunk is being written
+
+1. Right after `stepwise approve` prints `Preparing chunk ...`, save a change to one of that chunk's files (check
+   the plan for which; create it if the chunk adds it).
+
+**Expected:** `stepwise: <file> changed while chunk NNN was being written, so LarkCode didn't overwrite it. Run
+"stepwise next" ...`; your file is untouched and status shows `Phase: GENERATE_CHUNK`. `stepwise next` then writes
+the chunk on top of your change (rewritten to fit).
+
+### M3-9 A failure after approving
+
+1. While a chunk is waiting, remove `explainer` from `models` in `.harness/config.json`, then run `stepwise approve`.
+2. Put the explainer back and run `stepwise next`.
+
+**Expected:** step 1 prints `Approved chunk NNN...`, then `stepwise: No model is set for the explainer role...` and
+`Your approval is saved. Run "stepwise next" to try again.` (exit code 1). Step 2 shows the next chunk.
+
+### M3-10 Commands at the wrong time
+
+1. In a fresh project at SPEC, run `stepwise next` and `stepwise back`.
+
+**Expected:** `Can't show the next chunk now: the session is at SPEC. ...` and `Can't go back now: ...`, each with
+the next step, and exit code 1.
+
+### M3-11 Symbolic links
+
+1. (macOS/Linux) Before running `stepwise approve` on the plan, replace the folder chunk 001 writes into (such as
+   `src`) with a symbolic link to a folder outside the project.
+
+**Expected:** `LarkCode won't write src/...: src is a symbolic link.` Nothing is written outside the project.
+
+### M3-12 Cross-platform
+
+1. Run M3-2 and M3-5 on Windows (PowerShell) and macOS.
+
+**Expected:** the same results; files written by LarkCode keep the line endings of the plan's code, and paths in the
+output use forward slashes.

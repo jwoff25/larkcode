@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ChunkIdSchema, ProjectPathSchema } from "./common.js";
+import { ChunkIdSchema, GitShaSchema, ProjectPathSchema } from "./common.js";
 
 /** One file's change within a chunk. */
 export const FileChangeSchema = z.strictObject({
@@ -43,9 +43,18 @@ export const NextSchema = z.strictObject({
   connectsVia: z.string().min(1),
 });
 
+/** Where a chunk's code came from: the answer key's stage as planned, or rewritten to fit the user's own changes. */
+export const ChunkSourceSchema = z.enum(["answer-key", "regenerated"]);
+export type ChunkSource = z.infer<typeof ChunkSourceSchema>;
+
 /** `chunks/NNN/chunk.json`: the code changes plus everything the UI needs to explain them. */
 export const ChunkSchema = z.strictObject({
   id: ChunkIdSchema,
+  /** A snapshot of the project just before the chunk was applied. `changes` are diffs from it. */
+  baseSha: GitShaSchema,
+  /** `baseSha` with the chunk's files written over it (objects only): the project as the chunk was presented. */
+  appliedSha: GitShaSchema,
+  source: ChunkSourceSchema,
   changes: z.array(FileChangeSchema).min(1),
   summary: z.string().min(1),
   annotations: z.array(AnnotationSchema),

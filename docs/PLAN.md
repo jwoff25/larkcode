@@ -140,7 +140,10 @@ docs/
 ```jsonc
 {
   "id": "003",
-  "changes": [{ "file": "src/config.ts", "patch": "<unified diff>" }],
+  "baseSha": "<snapshot of the project just before the chunk>",
+  "appliedSha": "<baseSha with the chunk's files written over it>",
+  "source": "answer-key", // answer-key | regenerated (rewritten to fit the user's changes)
+  "changes": [{ "file": "src/config.ts", "patch": "<unified diff from baseSha>" }],
   "summary": "…overall description…",
   "annotations": [
     {
@@ -211,6 +214,40 @@ The CLI drives the first phases with `stepwise spec <request>`, `stepwise approv
 - **PLAN_REVIEW.** `stepwise plan` shows the plan; `stepwise plan --feedback` rewrites it (the answer key is kept);
   `stepwise approve` moves to GENERATE_CHUNK at chunk 001, where M3 takes over. The stage commits are the "matching
   part of the answer key" GENERATE_CHUNK uses.
+
+### Chunk by chunk (M3)
+
+`stepwise approve` on the plan writes and shows chunk 001; after that, each `stepwise approve` approves the current
+chunk and shows the next. `stepwise next` shows the waiting chunk again (or retries writing it), and `stepwise back`
+undoes one step.
+
+- **GENERATE_CHUNK.** Core snapshots the working tree as `refs/stepwise/checkpoints/chunk-NNN-base`. If the project
+  (outside `.harness/`) is exactly what the plan expected before this chunk (the previous stage, or the spec
+  checkpoint for chunk 001), the chunk's files come straight from its stage commit: already build-checked, no model
+  call. Otherwise the user has changed things, so the chunker rewrites the chunk on top of the real code, given the
+  intent, the planned contents and a diff of where the project departs from the plan. The rewrite may only change
+  the chunk's files, is held to the line budget and must pass setup and build in a temporary worktree; problems go
+  back to the chunker, up to three rounds. Either way the result is a commit on the base snapshot (`appliedSha`),
+  objects only.
+- **PRESENT.** The explainer annotates the chunk: a summary, hover annotations on line ranges of the changed files
+  (checked against the real line counts), why-notes and how the next chunk connects (its title comes from the plan).
+  Core saves `chunks/NNN/chunk.json` with per-file diffs, then writes the files into the working tree. A file is
+  only overwritten if it still matches the base snapshot; if the user changed it while the chunk was being written,
+  nothing is written and the session returns to GENERATE_CHUNK. Paths must be project files (no `.harness/`, `.git/`,
+  `.env` or `..`), and no path may go through a symbolic link. QUIZ is skipped until M7, so the session moves to
+  AWAIT_DECISION.
+- **approve → CHECKPOINT.** Approval snapshots the working tree as it is, user edits included, as
+  `refs/stepwise/checkpoints/chunk-NNN`, marks the chunk approved and moves to the next chunk's GENERATE_CHUNK, or to
+  DONE after the last one. Edits are kept but not classified yet (M4); the next chunk sees them because it is
+  rewritten to fit.
+- **back → REWIND.** At AWAIT_DECISION, `back` restores the chunk's files from its base snapshot and reopens the
+  previous chunk for a decision (from chunk 001 it returns to PLAN_REVIEW). It refuses if the user has changed the
+  chunk's files since it was presented, unless `--discard-edits` is given; other files are never touched. At
+  GENERATE_CHUNK it reopens the previous chunk without touching files; at DONE it reopens the last chunk.
+
+Known limits in M3: a chunk the user has already written entirely can't be skipped (M4 marks such chunks
+`partial` or `approved`), and the rewrite path runs setup in a fresh worktree each time, which can be slow for
+projects with large installs.
 
 Check commands run without a shell. On Windows they go through `cross-spawn`, so bare names such as `npm` resolve
 through PATHEXT and `.cmd` shims work with each argument escaped. Known limits: setup runs once per worktree, on

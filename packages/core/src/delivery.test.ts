@@ -1,0 +1,184 @@
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { ModelProvider } from "@stepwise/providers";
+import { CHECKPOINT_REF_PREFIX } from "@stepwise/schema";
+import { describe, expect, it } from "vitest";
+import { type DeliveryEvent, nextChunk } from "./delivery.js";
+import { StepwiseError } from "./errors.js";
+import { approve } from "./session.js";
+import {
+  ANSWER_KEY_FILES,
+  deliveringProject,
+  deliveryModels,
+  EXPLANATIONS,
+  explanationReply,
+  MAIN,
+  SUM_V1,
+} from "./test-fixtures.js";
+import { git, useTempDirs } from "./test-utils.js";
+
+const tempDir = useTempDirs();
+const env = { ...process.env, ANTHROPIC_API_KEY: "sk-ant-secret" };
+
+const readProjectFile = (root: string, path: string) => readFile(join(root, ...path.split("/")), "utf8");
+
+describe("nextChunk and approve: the approval loop", () => {
+  it("delivers every chunk from the answer key, explained and checkpointed, until the project is the answer key", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    const headBefore = git(root, "rev-parse", "HEAD");
+    const { explainer, chunker, providerFor } = deliveryModels(EXPLANATIONS);
+    const events: DeliveryEvent[] = [];
+
+    const first = await nextChunk(root, { providerFor, env, onProgress: (e) => events.push(e) });
+
+    expect(first).toMatchObject({ position: 1, total: 3, isNew: true, planChunk: { id: "001" } });
+    expect(first.chunk).toMatchObject({
+      id: "001",
+      source: "answer-key",
+      summary: "Adds code to src/sum.mjs.",
+      next: { title: "Chunk 002", summary: "More code.", connectsVia: "the exports" },
+      verify: "node test.mjs",
+    });
+    expect(first.chunk.changes).toEqual([
+      {
+        file: "src/sum.mjs",
+        patch: expect.stringMatching(/^diff --git a\/src\/sum\.mjs b\/src\/sum\.mjs\n.*\+export const sum/s),
+      },
+    ]);
+    expect(events.map((e) => e.type)).toEqual(["chunk-preparing", "chunk-explaining"]);
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_V1);
+    expect(await store.readChunk("001")).toEqual(first.chunk);
+    expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "001" });
+    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["presented", "pending", "pending"]);
+    // The explainer sees the file with line numbers, at the configured depth (learn mode teaches).
+    expect(explainer.requests[0]?.messages[0]?.content).toContain("src/sum.mjs after the chunk:\n1 | export const sum");
+    expect(explainer.requests[0]?.messages[0]?.content).toContain("Depth: teach.");
+
+    const firstApproval = await approve(root);
+    expect(firstApproval).toMatchObject({
+      approved: "chunk",
+      chunkId: "001",
+      hasEdits: false,
+      nextChunk: { id: "002" },
+      checkpoint: { ref: `${CHECKPOINT_REF_PREFIX}chunk-001` },
+    });
+    if (firstApproval.approved !== "chunk") return;
+    expect(git(root, "show", `${firstApproval.checkpoint.sha}:src/sum.mjs`)).toBe(SUM_V1.trimEnd());
+    expect(await store.readCursor()).toEqual({
+      phase: "GENERATE_CHUNK",
+      chunkId: "002",
+      approvedSha: firstApproval.checkpoint.sha,
+      attempt: 0,
+    });
+
+    expect((await nextChunk(root, { providerFor, env })).chunk.changes.map((c) => c.file)).toEqual(["src/main.mjs"]);
+    await approve(root);
+    const last = await nextChunk(root, { providerFor, env });
+    expect(last.chunk.changes.map((c) => c.file)).toEqual(["src/sum.mjs", "test.mjs"]);
+    expect(last.chunk.next).toBeNull();
+    const lastApproval = await approve(root);
+
+    expect(lastApproval).toMatchObject({ approved: "chunk", chunkId: "003", nextChunk: undefined });
+    expect(await store.readCursor()).toMatchObject({ phase: "DONE", chunkId: null });
+    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["approved", "approved", "approved"]);
+    for (const [path, content] of Object.entries(ANSWER_KEY_FILES)) {
+      expect(await readProjectFile(root, path)).toBe(content);
+    }
+    expect(chunker.requests).toEqual([]);
+    expect(git(root, "rev-parse", "HEAD")).toBe(headBefore);
+    const transitions = (await store.readLog()).flatMap((e) => (e.type === "transition" ? [`${e.from}>${e.to}`] : []));
+    expect(transitions.slice(-4)).toEqual([
+      "AWAIT_DECISION>GENERATE_CHUNK",
+      "GENERATE_CHUNK>PRESENT",
+      "PRESENT>AWAIT_DECISION",
+      "AWAIT_DECISION>DONE",
+    ]);
+  });
+
+  it("shows the waiting chunk again without calling a model", async () => {
+    const { root } = await deliveringProject(await tempDir());
+    const first = await nextChunk(root, { ...deliveryModels(EXPLANATIONS), env });
+
+    const again = await nextChunk(root, { ...deliveryModels([]), env });
+
+    expect(again).toEqual({ ...first, isNew: false });
+  });
+
+  it("rewrites a chunk to fit the user's edits, build-checks the rewrite and keeps their edits", async () => {
+    const { root } = await deliveringProject(await tempDir());
+    await nextChunk(root, { ...deliveryModels(EXPLANATIONS), env });
+    const edited = `// Adds two numbers.\n${SUM_V1}`;
+    await writeFile(join(root, "src", "sum.mjs"), edited);
+
+    const approval = await approve(root);
+    expect(approval).toMatchObject({ approved: "chunk", hasEdits: true });
+
+    const broken = { files: [{ path: "src/main.mjs", content: 'import { nope } from "./nope.mjs";\n' }] };
+    const fixed = { files: [{ path: "src/main.mjs", content: MAIN }] };
+    const { chunker, providerFor } = deliveryModels([EXPLANATIONS[1] ?? ""], [broken, fixed]);
+    const events: DeliveryEvent[] = [];
+    const second = await nextChunk(root, { providerFor, env, onProgress: (e) => events.push(e) });
+
+    expect(second.chunk.source).toBe("regenerated");
+    expect(events.map((e) => e.type)).toEqual([
+      "chunk-preparing",
+      "chunk-rewriting",
+      "chunk-building",
+      "chunk-rewrite-failed",
+      "chunk-rewriting",
+      "chunk-building",
+      "chunk-explaining",
+    ]);
+    const prompt = chunker.requests[0]?.messages[0]?.content ?? "";
+    expect(prompt).toContain("+// Adds two numbers.");
+    expect(prompt).toContain('Planned after this chunk:\n<file path="src/main.mjs">');
+    expect(chunker.requests[1]?.messages.at(-1)?.content).toMatch(/After this chunk the project doesn't build\./);
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(edited);
+    expect(await readProjectFile(root, "src/main.mjs")).toBe(MAIN);
+  });
+
+  it("finishes an interrupted presentation without calling a model", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    await nextChunk(root, { ...deliveryModels(EXPLANATIONS), env });
+    await rm(join(root, "src", "sum.mjs"));
+    await store.writeCursor({ ...(await store.readCursor()), phase: "PRESENT" });
+
+    const resumed = await nextChunk(root, { ...deliveryModels([]), env });
+
+    expect(resumed.chunk.id).toBe("001");
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_V1);
+    expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "001" });
+  });
+
+  it("doesn't overwrite a file the user changed while the chunk was being written", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    const yours = "export const sum = (a, b) => b + a;\n";
+    // An explainer that is slow enough for the user to save a file in the meantime.
+    const explainer: ModelProvider = {
+      id: "fake:slow",
+      capabilities: { maxContext: 1000, structuredOutput: "native" },
+      async generateText() {
+        await mkdir(join(root, "src"), { recursive: true });
+        await writeFile(join(root, "src", "sum.mjs"), yours);
+        return { text: explanationReply("src/sum.mjs", 1, true), usage: {}, finishReason: "stop", warnings: [] };
+      },
+    };
+
+    const error = await nextChunk(root, { providerFor: () => explainer, env }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(StepwiseError);
+    expect(String(error)).toMatch(/src\/sum\.mjs changed while chunk 001 was being written/);
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(yours);
+    expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "001" });
+  });
+
+  it("refuses to run before the plan is approved", async () => {
+    const root = await tempDir();
+    const { store } = await deliveringProject(root);
+    await store.writeCursor({ ...(await store.readCursor()), phase: "PLAN_REVIEW" });
+
+    await expect(nextChunk(root, { ...deliveryModels([]), env })).rejects.toThrow(
+      /Can't show the next chunk now: the session is at PLAN_REVIEW\./,
+    );
+  });
+});

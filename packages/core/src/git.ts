@@ -178,6 +178,48 @@ export class GitHelper {
     return result.stdout;
   }
 
+  /** The text of `path` in commit `sha`, or undefined when the commit has no such file. Paths are as for `showFile`. */
+  async tryShowFile(sha: string, path: string): Promise<string | undefined> {
+    const listing = await this.git(["ls-tree", "-z", "--name-only", sha, "--", path]);
+    return listing === "" ? undefined : this.showFile(sha, path);
+  }
+
+  /**
+   * Whether the trees of two commits differ within `pathspec` (relative to `cwd`), such as
+   * `[".", ":(exclude).harness"]` for the project without LarkCode's own state.
+   */
+  async hasChanges(from: string, to: string, pathspec: readonly string[]): Promise<boolean> {
+    const args = ["diff", "--quiet", "--no-ext-diff", "--no-renames", from, to, "--", ...pathspec];
+    const result = await this.tryGit(args);
+    if (result.exitCode === 0) return false;
+    if (result.exitCode === 1) return true;
+    throw gitFailure(args, result);
+  }
+
+  /** The files that differ between two commits within `pathspec`, as POSIX paths relative to `cwd`. */
+  async changedFiles(from: string, to: string, pathspec: readonly string[]): Promise<string[]> {
+    const listing = await this.git([
+      "diff",
+      "-z",
+      "--name-only",
+      "--no-renames",
+      "--relative",
+      from,
+      to,
+      "--",
+      ...pathspec,
+    ]);
+    return listing.split("\0").filter((path) => path !== "");
+  }
+
+  /** A unified diff between two commits within `pathspec`, with paths relative to `cwd`. Empty when nothing differs. */
+  async diff(from: string, to: string, pathspec: readonly string[]): Promise<string> {
+    const args = ["diff", "--no-color", "--no-ext-diff", "--no-renames", "--relative", from, to, "--", ...pathspec];
+    const text = await this.git(args);
+    // git() trims its output; a unified diff ends with a newline.
+    return text === "" ? "" : `${text}\n`;
+  }
+
   /** Where `cwd` sits below the repository's top, with a trailing slash, or "" at the top itself. */
   prefix(): Promise<string> {
     return this.git(["rev-parse", "--show-prefix"]);

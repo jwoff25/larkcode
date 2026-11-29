@@ -1,0 +1,75 @@
+import { assertNever, type ChunkId, type Cursor, type Phase } from "@stepwise/schema";
+import { StepwiseError } from "./errors.js";
+import type { HarnessStore } from "./store.js";
+
+/** Options shared by the session commands. */
+export interface SessionOptions {
+  /** Clock override for tests. */
+  now?: () => Date;
+  signal?: AbortSignal;
+}
+
+/**
+ * Moves the session to `to`: writes `cursor.json` and appends a transition to `log.jsonl`. Returns the new cursor.
+ * `attempt` resets, since it counts tries within one phase.
+ */
+export async function moveTo(
+  store: HarnessStore,
+  cursor: Cursor,
+  to: Phase,
+  options: { now: () => Date; chunkId?: ChunkId | null; approvedSha?: string | null },
+): Promise<Cursor> {
+  const next: Cursor = {
+    phase: to,
+    chunkId: options.chunkId === undefined ? cursor.chunkId : options.chunkId,
+    approvedSha: options.approvedSha === undefined ? cursor.approvedSha : options.approvedSha,
+    attempt: 0,
+  };
+  await store.writeCursor(next);
+  const ts = options.now().toISOString();
+  await store.appendLog({ ts, type: "transition", from: cursor.phase, to, chunkId: next.chunkId });
+  return next;
+}
+
+/**
+ * Throws a `StepwiseError` naming the current phase and the next step unless the session is in one of `allowed`.
+ * `action` completes "Can't ... now", such as "write a spec".
+ */
+export function requirePhase(cursor: Cursor, allowed: readonly Phase[], action: string): void {
+  if (allowed.includes(cursor.phase)) return;
+  throw new StepwiseError(`Can't ${action} now: the session is at ${cursor.phase}. ${nextStepHint(cursor.phase)}`);
+}
+
+/** What the user should do next in `phase`, as one sentence for the CLI. */
+export function nextStepHint(phase: Phase): string {
+  switch (phase) {
+    case "INIT":
+      return 'Run "stepwise init".';
+    case "SPEC":
+      return 'Run "stepwise spec <what you want to build>".';
+    case "SPEC_REVIEW":
+      return 'Read .harness/spec.md (edit it if you like), then run "stepwise approve", or ask for changes with "stepwise spec --feedback <changes>".';
+    case "ANSWER_KEY":
+    case "PLAN":
+      return 'Run "stepwise plan".';
+    case "PLAN_REVIEW":
+      return 'Look over the plan with "stepwise plan", then run "stepwise approve", or ask for changes with "stepwise plan --feedback <changes>".';
+    case "GENERATE_CHUNK":
+    case "PRESENT":
+      return 'Run "stepwise next" to see the next chunk.';
+    case "AWAIT_DECISION":
+      return 'Review the chunk (it is in your files; "stepwise next" shows it again), then run "stepwise approve", or "stepwise back" to undo it.';
+    case "QUIZ":
+    case "RECONCILE":
+    case "REPLAN_REVIEW":
+    case "ALTERNATIVE":
+    case "REPLAN":
+    case "CHECKPOINT":
+    case "REWIND":
+      return "This step isn't available in this version of LarkCode yet.";
+    case "DONE":
+      return 'Every chunk is approved. Run "stepwise back" to reopen the last one, or "stepwise init --force" to start another session.';
+    default:
+      return assertNever(phase);
+  }
+}

@@ -1,0 +1,40 @@
+import { lstat, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { WritablePathSchema } from "./answer-key.js";
+import { hasErrorCode, StepwiseError } from "./errors.js";
+import { atomicWrite } from "./store.js";
+
+/**
+ * The absolute path of a project file core is about to write or remove. Refuses paths outside the project, inside
+ * `.harness/` or `.git/`, `.env` files, and any path that goes through a symbolic link, which could point anywhere.
+ * @throws StepwiseError when the path isn't safe to write.
+ */
+async function writableTarget(root: string, path: string): Promise<string> {
+  const parsed = WritablePathSchema.safeParse(path);
+  if (!parsed.success)
+    throw new StepwiseError(`LarkCode won't write ${JSON.stringify(path)}: it isn't a project file.`);
+  const parts = path.split("/");
+  for (let depth = 1; depth <= parts.length; depth++) {
+    const partial = join(root, ...parts.slice(0, depth));
+    let isLink: boolean;
+    try {
+      isLink = (await lstat(partial)).isSymbolicLink();
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT")) break; // nothing exists from here down, so nothing can be a link
+      throw err;
+    }
+    if (isLink)
+      throw new StepwiseError(`LarkCode won't write ${path}: ${parts.slice(0, depth).join("/")} is a symbolic link.`);
+  }
+  return join(root, ...parts);
+}
+
+/** Writes one project file (creating its folders), atomically, after checking the path is safe. */
+export async function writeProjectFile(root: string, path: string, content: string): Promise<void> {
+  await atomicWrite(await writableTarget(root, path), content);
+}
+
+/** Removes one project file, after checking the path is safe. Missing files are fine. */
+export async function removeProjectFile(root: string, path: string): Promise<void> {
+  await rm(await writableTarget(root, path), { force: true });
+}

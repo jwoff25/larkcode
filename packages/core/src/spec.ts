@@ -3,8 +3,8 @@ import type { ModelProvider } from "@stepwise/providers";
 import { type CheckCommands, CheckCommandsSchema, type Role } from "@stepwise/schema";
 import { z } from "zod";
 import { GitHelper } from "./git.js";
+import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { type RolePrompt, runRole } from "./roles.js";
-import { moveTo, requirePhase, type SessionOptions } from "./session.js";
 import { readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 

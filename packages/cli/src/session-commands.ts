@@ -3,16 +3,15 @@ import { parseArgs } from "node:util";
 import {
   approve,
   HARNESS_FILES,
-  HarnessStore,
   nextStepHint,
   type PlanningEvent,
   planSession,
-  providerForRole,
   StepwiseError,
   writeSpec,
 } from "@stepwise/core";
-import type { ModelProvider } from "@stepwise/providers";
-import { assertNever, type CheckCommands, type Plan, type Role } from "@stepwise/schema";
+import { assertNever, type CheckCommands, type Plan, type PlanChunk } from "@stepwise/schema";
+import { continueAfterApproval } from "./chunk-commands.js";
+import { openStore, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 
 /** `stepwise spec <request>` or `stepwise spec --feedback <text>`, in the current directory. */
@@ -61,10 +60,16 @@ export async function approveCommand(args: string[], io: Io): Promise<number> {
       io.out(`Next: ${nextStepHint("ANSWER_KEY")}`);
       return 0;
     case "plan":
+      io.out(`Approved the plan (${result.chunkCount} chunks).`);
+      return await continueAfterApproval(root, io);
+    case "chunk":
       io.out(
-        `Approved the plan (${result.chunkCount} chunks). First up: ${result.firstChunk.id} ${result.firstChunk.title}`,
+        `Approved chunk ${result.chunkId}. Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`,
       );
-      io.out(`Next: ${nextStepHint("GENERATE_CHUNK")}`);
+      if (result.hasEdits) io.out("Your own changes are kept in the checkpoint, and later chunks build on them.");
+      if (result.nextChunk) return await continueAfterApproval(root, io);
+      io.out("That was the last chunk: the whole plan is built.");
+      io.out(`Next: ${nextStepHint("DONE")}`);
       return 0;
     default:
       return assertNever(result);
@@ -110,29 +115,13 @@ export async function statusCommand(args: string[], io: Io): Promise<number> {
   const [cursor, plan] = await Promise.all([store.readCursor(), store.readPlan()]);
   io.out(`Phase: ${cursor.phase}`);
   if (plan.chunks.length > 0) {
-    const current = cursor.chunkId === null ? "" : `, at chunk ${cursor.chunkId}`;
-    io.out(`Plan: ${plan.chunks.length} chunks${current}`);
+    const approved = plan.chunks.filter((chunk) => chunk.status === "approved").length;
+    const chunk = plan.chunks.find((c) => c.id === cursor.chunkId);
+    const current = chunk ? `, at chunk ${chunk.id}: ${chunk.title}` : "";
+    io.out(`Plan: ${plan.chunks.length} chunks, ${approved} approved${current}`);
   }
   io.out(`Next: ${nextStepHint(cursor.phase)}`);
   return 0;
-}
-
-function singlePath(command: string, args: string[], io: Io): string {
-  const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
-  if (positionals.length > 1) throw new StepwiseError(`${command} takes at most one path`);
-  return resolve(io.cwd, positionals[0] ?? ".");
-}
-
-async function openStore(root: string): Promise<HarnessStore> {
-  const store = new HarnessStore(root);
-  if (!(await store.exists())) throw new StepwiseError(`No .harness/ in ${root}. Run "stepwise init" first.`);
-  return store;
-}
-
-/** Providers are created on first use, so a role that isn't needed doesn't need a key. */
-async function providersFor(store: HarnessStore, io: Io): Promise<(role: Role) => ModelProvider> {
-  const config = await store.readConfig();
-  return (role) => providerForRole(config, role, { env: io.env, fetch: io.fetch });
 }
 
 function printProgress(event: PlanningEvent, io: Io): void {
@@ -170,7 +159,7 @@ function printPlan(plan: Plan, isBuildChecked: boolean, io: Io): void {
   const total = plan.chunks.reduce((sum, chunk) => sum + chunk.estLines, 0);
   io.out(`Plan: ${plan.chunks.length} chunks, ${total} changed lines`);
   for (const chunk of plan.chunks) {
-    const tag = chunk.boilerplate ? " [boilerplate]" : "";
+    const tag = `${chunk.boilerplate ? " [boilerplate]" : ""}${statusTag(chunk)}`;
     io.out(`  ${chunk.id}  ${chunk.title}${tag} (${chunk.estLines} lines: ${chunk.files.join(", ")})`);
     io.out(`       ${chunk.intent}`);
   }
@@ -179,6 +168,11 @@ function printPlan(plan: Plan, isBuildChecked: boolean, io: Io): void {
       ? "The project builds after every chunk, applied in order."
       : "No build command is set, so the chunks weren't build-checked.",
   );
+}
+
+/** Shows where delivery is; a pending chunk, the only status before delivery starts, gets no tag. */
+function statusTag(chunk: PlanChunk): string {
+  return chunk.status === "pending" ? "" : ` [${chunk.status}]`;
 }
 
 function formatChecks(checks: CheckCommands): string {

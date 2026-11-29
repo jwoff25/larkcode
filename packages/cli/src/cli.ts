@@ -12,6 +12,7 @@ import {
 import type { TokenUsage } from "@stepwise/providers";
 import { type Mode, type ModelRef, ModelRefSchema, ModeSchema, ProviderKindSchema } from "@stepwise/schema";
 import { z } from "zod";
+import { backCommand, nextCommand } from "./chunk-commands.js";
 import type { Io } from "./io.js";
 import { approveCommand, planCommand, specCommand, statusCommand } from "./session-commands.js";
 
@@ -28,10 +29,15 @@ Commands:
   spec <request>  Have the planner write .harness/spec.md for what you want to build,
                  asking clarifying questions first
                    --feedback <text>           Revise the current spec instead
-  approve [path] Approve the spec or the plan, whichever is waiting for you
+  approve [path] Approve whatever is waiting for you: the spec, the plan or the
+                 current chunk. After the plan or a chunk, shows the next chunk
   plan [path]    Write the hidden answer key and the chunk plan, checking that the
                  project builds after every chunk; shows the plan once written
                    --feedback <text>           Rewrite the plan to address this
+  next [path]    Write the current chunk into your files and show it with its
+                 explanation (shows it again if it is already waiting)
+  back [path]    Take the current chunk out of your files and reopen the previous one
+                   --discard-edits             Even if you have changed its files
   status [path]  Show where the session is and what to do next
   check-models [path]
                  Send a sample planner prompt to each model in .harness/config.json
@@ -68,6 +74,10 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await approveCommand(rest, io);
       case "plan":
         return await planCommand(rest, io);
+      case "next":
+        return await nextCommand(rest, io);
+      case "back":
+        return await backCommand(rest, io);
       case "status":
         return await statusCommand(rest, io);
       case "check-models":

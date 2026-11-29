@@ -4,6 +4,9 @@ import { dirname, join } from "node:path";
 import {
   type AnswerKey,
   AnswerKeySchema,
+  type Chunk,
+  type ChunkId,
+  ChunkSchema,
   type Config,
   ConfigSchema,
   type Cursor,
@@ -102,6 +105,16 @@ export class HarnessStore {
     return this.writeJson(HARNESS_FILES.answerKey, AnswerKeySchema, answerKey);
   }
 
+  /** Reads and validates `chunks/<id>/chunk.json`. */
+  readChunk(id: ChunkId): Promise<Chunk> {
+    return this.readJson(chunkFile(id), ChunkSchema);
+  }
+
+  /** Validates and atomically writes `chunks/<id>/chunk.json`. */
+  writeChunk(chunk: Chunk): Promise<void> {
+    return this.writeJson(chunkFile(chunk.id), ChunkSchema, chunk);
+  }
+
   /** Reads a text file such as `spec.md`. */
   readText(file: string): Promise<string> {
     return readFile(this.path(file), "utf8");
@@ -168,8 +181,13 @@ export class HarnessStore {
   }
 }
 
-/** Write to a sibling temp file, then rename, so a crash never leaves a half-written state file. */
-async function atomicWrite(path: string, contents: string): Promise<void> {
+/** The path of a chunk's record inside `.harness/`. */
+function chunkFile(id: ChunkId): string {
+  return join("chunks", id, "chunk.json");
+}
+
+/** Write to a sibling temp file, then rename, so a crash never leaves a half-written file. */
+export async function atomicWrite(path: string, contents: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.${randomUUID()}.tmp`;
   try {

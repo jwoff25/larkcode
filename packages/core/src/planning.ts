@@ -1,18 +1,11 @@
 import { resolve } from "node:path";
 import type { ModelProvider } from "@stepwise/providers";
-import {
-  ANSWER_KEY_REF,
-  ANSWER_KEY_STAGE_REF_PREFIX,
-  type AnswerKey,
-  type Config,
-  type Plan,
-  type Role,
-} from "@stepwise/schema";
+import { ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX, type AnswerKey, type Plan, type Role } from "@stepwise/schema";
 import { type AnswerKeyEvent, writeAnswerKey } from "./answer-key.js";
-import { CheckWorktree, scrubEnv } from "./checks.js";
+import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { StepwiseError } from "./errors.js";
 import { type FileContent, GitHelper } from "./git.js";
-import { moveTo, requirePhase, type SessionOptions } from "./session.js";
+import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { readProjectSnapshot, renderSnapshot } from "./snapshot.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { type PlanEvent, writePlan } from "./write-plan.js";
@@ -132,9 +125,4 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
 /** A `FileReader` for files as committed in `sha`. */
 function commitReader(git: GitHelper, sha: string): (path: string) => Promise<string> {
   return (path) => git.showFile(sha, path);
-}
-
-/** The variables that hold this config's API keys, so check commands never see them. */
-function apiKeyEnvNames(config: Config): string[] {
-  return Object.values(config.models).flatMap((ref) => (ref?.apiKeyEnv ? [ref.apiKeyEnv] : []));
 }

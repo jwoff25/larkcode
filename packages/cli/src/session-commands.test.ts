@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HarnessStore } from "@stepwise/core";
@@ -31,6 +31,18 @@ const chunk = (id: string, files: string[], dependsOn: string[] = []) => ({
   intermediate: [],
 });
 
+/** An explanation that annotates line 1 of the first file the explainer is shown. */
+function explanation(body: string): string {
+  // body is JSON, so the newline before the path shows up as the two characters "\n".
+  const file = /\\n([\w./-]+) after the chunk:/.exec(body)?.[1] ?? "unknown";
+  return JSON.stringify({
+    summary: `Adds ${file}.`,
+    annotations: [{ file, range: { startLine: 1, endLine: 1 }, kind: "block", text: `Starts ${file}.` }],
+    whyNotes: [{ decision: "No dependencies", alternative: "lodash", reason: "Too small to need one." }],
+    next: body.includes("This is the last chunk.") ? null : { summary: "Builds on it.", connectsVia: "sum()" },
+  });
+}
+
 /** Answers each LarkCode prompt by recognising its system prompt. */
 function reply(request: RecordedRequest): string {
   const body = JSON.stringify(request.body);
@@ -55,6 +67,7 @@ function reply(request: RecordedRequest): string {
       ],
     });
   }
+  if (body.includes("You are the explainer")) return explanation(body);
   if (body.includes("Split the answer key into an ordered plan")) {
     return JSON.stringify({
       chunks: [chunk("001", ["src/sum.mjs"]), chunk("002", ["src/main.mjs", "test.mjs"], ["001"])],
@@ -79,7 +92,10 @@ async function project(): Promise<{ io: Io; out: string[]; err: string[]; reques
   expect(await run(["init"], io)).toBe(0);
   const store = new HarnessStore(cwd);
   const model = { provider: "openai-compatible" as const, model: "fake", baseUrl: "http://localhost:1/v1" };
-  await store.writeConfig({ ...(await store.readConfig()), models: { planner: model, chunker: model } });
+  await store.writeConfig({
+    ...(await store.readConfig()),
+    models: { planner: model, chunker: model, explainer: model },
+  });
   await writeFile(join(cwd, "build.mjs"), BUILD);
   out.length = 0;
   return { io, out, err, requests: server.requests };
@@ -136,14 +152,18 @@ describe("spec, approve, plan and status", () => {
     expect(await run(["plan"], io)).toBe(0);
     expect(out.splice(0)).toEqual([...planOutput, expect.stringMatching(/^Next: Look over the plan/)]);
 
-    expect(await run(["approve"], io)).toBe(0);
-    expect(out.splice(0)).toEqual([
-      "Approved the plan (2 chunks). First up: 001 Chunk 001",
-      expect.stringMatching(/^Next: The plan is approved\./),
+    const code = await run(["approve"], io);
+    expect(err).toEqual([]);
+    expect(code).toBe(0);
+    expect(out.splice(0, 3)).toEqual([
+      "Approved the plan (2 chunks).",
+      "Preparing chunk 001 of 2: Chunk 001...",
+      "Explaining it...",
     ]);
+    out.length = 0;
 
     expect(await run(["status"], io)).toBe(0);
-    expect(out.splice(0, 2)).toEqual(["Phase: GENERATE_CHUNK", "Plan: 2 chunks, at chunk 001"]);
+    expect(out.splice(0, 2)).toEqual(["Phase: AWAIT_DECISION", "Plan: 2 chunks, 0 approved, at chunk 001: Chunk 001"]);
     expect(err).toEqual([]);
   });
 
@@ -205,5 +225,117 @@ describe("spec, approve, plan and status", () => {
     await store.writeConfig({ ...(await store.readConfig()), models: {} });
     expect(await run(["spec", "sum numbers"], io)).toBe(1);
     expect(err.pop()).toMatch(/^stepwise: No model is set for the planner role\./);
+  });
+});
+
+describe("next, approve and back: the approval loop", () => {
+  /** A project whose plan (two chunks) has just been approved, so chunk 001 is presented. */
+  async function presentingProject() {
+    const result = await project();
+    const { io, out } = result;
+    for (const argv of [["spec", "sum numbers"], ["approve"], ["plan"], ["approve"]])
+      expect(await run(argv, io)).toBe(0);
+    out.length = 0;
+    return result;
+  }
+
+  const readProjectFile = (cwd: string, path: string) => readFile(join(cwd, ...path.split("/")), "utf8");
+
+  it("builds the whole feature by approving every chunk", async () => {
+    const { io, out, err } = await presentingProject();
+
+    expect(await run(["next"], io)).toBe(0);
+    expect(out.splice(0)).toEqual([
+      "",
+      "Chunk 001 (1 of 2): Chunk 001",
+      "",
+      "Adds src/sum.mjs.",
+      "",
+      expect.stringMatching(
+        /^diff --git a\/src\/sum\.mjs b\/src\/sum\.mjs\n(.*\n)*\+export const sum = \(a, b\) => a \+ b;$/,
+      ),
+      "",
+      "Notes:",
+      "  src/sum.mjs:1 [block] Starts src/sum.mjs.",
+      "",
+      "Why:",
+      "  - No dependencies, not lodash: Too small to need one.",
+      "",
+      "Verify: node test.mjs",
+      "After this: Chunk 002. Builds on it. (connects via sum())",
+      expect.stringMatching(/^Next: Review the chunk/),
+    ]);
+    expect(await readProjectFile(io.cwd, "src/sum.mjs")).toBe(SUM);
+
+    expect(await run(["approve"], io)).toBe(0);
+    expect(out[0]).toMatch(/^Approved chunk 001\. Checkpoint [0-9a-f]{12} at refs\/stepwise\/checkpoints\/chunk-001$/);
+    expect(out).toContain("Chunk 002 (2 of 2): Chunk 002");
+    expect(out).toContain("This is the last chunk.");
+    out.length = 0;
+
+    expect(await run(["approve"], io)).toBe(0);
+    expect(out.splice(0)).toEqual([
+      expect.stringMatching(/^Approved chunk 002\./),
+      "That was the last chunk: the whole plan is built.",
+      expect.stringMatching(/^Next: Every chunk is approved\./),
+    ]);
+    expect(await readProjectFile(io.cwd, "src/main.mjs")).toBe(MAIN);
+    expect(await readProjectFile(io.cwd, "test.mjs")).toBe(TEST);
+
+    expect(await run(["status"], io)).toBe(0);
+    expect(out.splice(0, 2)).toEqual(["Phase: DONE", "Plan: 2 chunks, 2 approved"]);
+    expect(await run(["plan"], io)).toBe(0);
+    expect(out).toContain("  001  Chunk 001 [approved] (1 lines: src/sum.mjs)");
+    expect(err).toEqual([]);
+  });
+
+  it("goes back a chunk, refusing to lose the user's edits unless asked", async () => {
+    const { io, out, err } = await presentingProject();
+    expect(await run(["approve"], io)).toBe(0);
+    await writeFile(join(io.cwd, "test.mjs"), "// my test\n");
+    out.length = 0;
+
+    expect(await run(["back"], io)).toBe(1);
+    expect(err.pop()).toMatch(/^stepwise: You've changed test\.mjs since chunk 002 was presented/);
+
+    expect(await run(["back", "--discard-edits"], io)).toBe(0);
+    expect(out.splice(0)).toEqual([
+      "Took chunk 002 out of your files (src/main.mjs, test.mjs).",
+      "Chunk 001 (Chunk 001) is waiting for your decision again.",
+      expect.stringMatching(/^Next: Review the chunk/),
+    ]);
+    await expect(readProjectFile(io.cwd, "test.mjs")).rejects.toThrow(/ENOENT/);
+
+    expect(await run(["back"], io)).toBe(0);
+    expect(out.splice(0)).toEqual([
+      "Took chunk 001 out of your files (src/sum.mjs).",
+      "Back at the plan, before the first chunk.",
+      expect.stringMatching(/^Next: Look over the plan/),
+    ]);
+  });
+
+  it("keeps the approval when showing the next chunk fails, and says how to retry", async () => {
+    const { io, out, err } = await presentingProject();
+    const store = new HarnessStore(io.cwd);
+    const config = await store.readConfig();
+    await store.writeConfig({ ...config, models: { planner: config.models.planner, chunker: config.models.chunker } });
+
+    expect(await run(["approve"], io)).toBe(1);
+    expect(out[0]).toMatch(/^Approved chunk 001\./);
+    expect(err).toEqual([
+      expect.stringMatching(/^stepwise: No model is set for the explainer role\./),
+      'Your approval is saved. Run "stepwise next" to try again.',
+    ]);
+    expect((await store.readCursor()).phase).toBe("GENERATE_CHUNK");
+  });
+
+  it.each([
+    [["next"], /Can't show the next chunk now: the session is at SPEC\./],
+    [["back"], /Can't go back now: the session is at SPEC\./],
+    [["back", "a", "b"], /back takes at most one path/],
+  ])("rejects %j with one clean message", async (argv, message) => {
+    const { io, err } = await project();
+    expect(await run(argv, io)).toBe(1);
+    expect(err).toEqual([expect.stringMatching(message)]);
   });
 });
