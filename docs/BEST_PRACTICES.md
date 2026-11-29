@@ -326,6 +326,7 @@ Tool: **vitest**. Tests live next to the code (`*.test.ts`) and run with `pnpm t
 Copy into a PR or use when reviewing a branch.
 
 **Correctness and design**
+
 - [ ] Does what the milestone/issue asks, nothing more; edge cases handled
 - [ ] Respects architecture boundaries (headless core, schema-first `.harness/`, no Electron in UI, model never writes
       directly)
@@ -333,6 +334,7 @@ Copy into a PR or use when reviewing a branch.
 - [ ] No duplicated knowledge (constants, schemas, rules)
 
 **TypeScript**
+
 - [ ] No `any`, unjustified `as`, `!`, `@ts-ignore`, `enum`, `namespace`, or default exports
 - [ ] External data parsed with zod; types derived from schemas
 - [ ] Unions handled exhaustively (`assertNever`)
@@ -340,16 +342,19 @@ Copy into a PR or use when reviewing a branch.
 - [ ] `import type` for type-only imports; `.js` extensions on relative imports
 
 **Errors and async**
+
 - [ ] No swallowed errors; errors are `Error` subclasses with useful messages and `cause`
 - [ ] Every promise awaited/returned/handled; independent work parallelised; long operations abortable
 - [ ] Resources cleaned up in `finally`
 
 **Safety and portability**
+
 - [ ] No secrets in code, logs, fixtures or `.harness/`
 - [ ] Model output and paths validated; no shell string interpolation
 - [ ] Paths built with `node:path`; works on Windows
 
 **Tests and docs**
+
 - [ ] New behaviour tested; bug fixes have a regression test
 - [ ] Tests deterministic, behaviour-focused, with specific assertions; no skipped tests
 - [ ] Manual test plan updated for user-visible changes
