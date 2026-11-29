@@ -50,7 +50,7 @@ describe("config", () => {
   it("accepts a model for each provider kind", () => {
     const models = {
       planner: { provider: "anthropic", model: "claude-x", apiKeyEnv: "MY_ANTHROPIC_KEY" },
-      chunker: { provider: "openai", model: "gpt-x", maxContext: 128_000 },
+      chunker: { provider: "openai", model: "gpt-x", maxContext: 128_000, maxOutputTokens: 16_000 },
       explainer: { provider: "openai-compatible", model: "llama3", baseUrl: "http://localhost:11434/v1" },
     };
     expect(ConfigSchema.parse({ ...defaultConfig(), models }).models).toEqual(models);
@@ -65,6 +65,18 @@ describe("config", () => {
 
   it("rejects an apiKeyEnv that isn't a variable name", () => {
     const models = { planner: { provider: "anthropic", model: "x", apiKeyEnv: "sk-ant-123" } };
+    expect(ConfigSchema.safeParse({ ...defaultConfig(), models }).success).toBe(false);
+  });
+
+  it("rejects a non-positive maxOutputTokens", () => {
+    const models = { planner: { provider: "anthropic", model: "x", maxOutputTokens: 0 } };
+    expect(ConfigSchema.safeParse({ ...defaultConfig(), models }).success).toBe(false);
+  });
+
+  it("rejects a baseUrl with credentials in it, since config.json may be committed", () => {
+    const models = {
+      planner: { provider: "openai-compatible", model: "x", baseUrl: "https://user:sk-123@host.example/v1" },
+    };
     expect(ConfigSchema.safeParse({ ...defaultConfig(), models }).success).toBe(false);
   });
 

@@ -34,6 +34,10 @@ API keys are read from environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_K
 Then run `stepwise check-models`, or check one model without editing the config:
 `stepwise check-models --provider anthropic --model claude-sonnet-4-5`.
 
+Each entry can also set `apiKeyEnv`, `baseUrl` (no credentials in it), `maxContext` and `maxOutputTokens`. Set
+`maxOutputTokens` for Claude models newer than the bundled SDK knows about: without it their replies are capped at
+4,096 tokens, and `check-models` prints a warning saying so.
+
 ## Development
 
 Requires Node 22+ and git. pnpm is pinned via corepack:

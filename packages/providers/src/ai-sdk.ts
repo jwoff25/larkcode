@@ -19,6 +19,8 @@ export interface AiSdkProviderOptions {
   /** Passed through to the AI SDK as `providerOptions`. */
   providerOptions?: ProviderOptions;
   timeoutMs?: number;
+  /** Output limit for requests that don't set `maxOutputTokens`. Unset leaves the SDK's per-model default. */
+  defaultMaxOutputTokens?: number;
 }
 
 /**
@@ -38,7 +40,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         model,
         system: request.system,
         messages: request.messages.map((m) => ({ role: m.role, content: m.content })),
-        maxOutputTokens: request.maxOutputTokens,
+        maxOutputTokens: request.maxOutputTokens ?? options.defaultMaxOutputTokens,
         maxRetries: TRANSIENT_RETRIES,
         abortSignal: signal,
         providerOptions,

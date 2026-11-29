@@ -205,6 +205,9 @@ validation problem, and the command exits 1 with `1 of 1 model failed the check.
 2. After `stepwise init` (no models set), run `stepwise check-models` again.
 3. Set `"chunker": { "provider": "openai-compatible", "model": "x" }` (no `baseUrl`) and run it again.
 4. Run `stepwise check-models --provider acme --model x`.
+5. Set `"chunker": { "provider": "openai-compatible", "model": "x", "baseUrl": "https://me:sk-123@example.com/v1" }`
+   and run it again.
+6. Run `stepwise check-models . --provider anthropic --model claude-sonnet-4-5`.
 
 **Expected:** each prints one clean `stepwise: ...` line and exits 1, with no stack trace:
 
@@ -212,6 +215,8 @@ validation problem, and the command exits 1 with `1 of 1 model failed the check.
 2. `No models are set in <path>/config.json. Add one under "models", or pass --provider and --model.`
 3. `config.json is invalid:` followed by an issue about `baseUrl` under `models.chunker`.
 4. `Invalid model flags:` followed by the allowed provider names.
+5. `config.json is invalid:` with an issue saying `baseUrl` must not contain a username or password.
+6. `check-models takes either a path or --provider and --model, not both`.
 
 ### M1-6 Unreachable server
 
@@ -221,3 +226,18 @@ validation problem, and the command exits 1 with `1 of 1 model failed the check.
 **Expected:** after a few seconds of retries, `FAIL openai-compatible:x: The planner model failed.
 openai-compatible:x: request failed: ...` naming a connection error, and exit 1. Ctrl-C during the wait exits
 promptly.
+
+### M1-7 Output limit and OpenAI reasoning models
+
+1. In the M1-2 project, set the planner to a Claude model id the SDK doesn't list yet (for example
+   `"claude-future-1"` if Anthropic has released a newer model, or any made-up `claude-` id) and run
+   `stepwise check-models`.
+2. Add `"maxOutputTokens": 8000` to that entry and run it again.
+3. Run `stepwise check-models --provider openai --model o4-mini` (or another current OpenAI reasoning model).
+
+**Expected:**
+
+1. Either a `FAIL` for an unknown model, or, for a real new model, a `pass` line followed by a `warning:` line saying
+   the output limit defaulted to 4,096 tokens.
+2. The same line without that warning.
+3. `pass openai:o4-mini: ...` with no API error about `max_tokens`, the `system` role or `temperature`.

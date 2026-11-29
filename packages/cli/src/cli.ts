@@ -113,6 +113,9 @@ async function checkModelsCommand(args: string[], io: Io): Promise<number> {
   const hasModelFlags = [values.provider, values.model, values["base-url"], values["api-key-env"]].some(
     (v) => v !== undefined,
   );
+  if (hasModelFlags && positionals.length > 0) {
+    throw new StepwiseError("check-models takes either a path or --provider and --model, not both");
+  }
   const targets = hasModelFlags
     ? [{ ref: parseModelFlags(values), roles: [] }]
     : await configuredTargets(resolve(io.cwd, positionals[0] ?? "."));

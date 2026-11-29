@@ -289,7 +289,7 @@ function generateObject<T>(
 ```
 
 - Adapters are thin: one request per call, behind the Vercel AI SDK. `generateObject` appends the JSON Schema to the system prompt, asks the API for JSON (natively where supported), parses the reply (tolerating code fences and surrounding prose), validates it with zod, and on failure sends the problem back to the model, up to 3 attempts. Transient API errors (429, 5xx) are retried by the SDK; every call has a timeout and accepts an `AbortSignal`.
-- Shipped in M1: `anthropic`, `openai`, and `openai-compatible` (Ollama, LM Studio, vLLM, OpenRouter, …; needs `baseUrl`). A model entry is `{ provider, model, baseUrl?, apiKeyEnv?, maxContext? }`.
+- Shipped in M1: `anthropic`, `openai`, and `openai-compatible` (Ollama, LM Studio, vLLM, OpenRouter, …; needs `baseUrl`). A model entry is `{ provider, model, baseUrl?, apiKeyEnv?, maxContext?, maxOutputTokens? }`; `baseUrl` may not contain credentials. `openai` uses the official OpenAI adapter on Chat Completions (so reasoning models get `max_completion_tokens` and the developer role); `openai-compatible` uses the generic adapter in JSON mode.
 - Core runs every role through `runRole(provider, rolePrompt, input)`, where a `RolePrompt` bundles the role's system prompt, how its input becomes messages, and its output schema. `stepwise check-models` runs a small planner-style prompt on each configured model.
 - In `config.json`, each role can use a different model (for example a strong model for planner and reconciler, a cheap or local one for explainer and quizmaster).
 - API keys come from environment variables or the OS keychain, never from `.harness/` (which may be committed).

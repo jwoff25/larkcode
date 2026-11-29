@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.111",
+    "@ai-sdk/openai": "^4.0.125",
     "@ai-sdk/openai-compatible": "^3.0.96",
     "@stepwise/schema": "workspace:*",
     "ai": "^7.0.184",

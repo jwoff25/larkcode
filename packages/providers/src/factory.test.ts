@@ -74,6 +74,17 @@ describe("createProvider: anthropic", () => {
     expect(requests[0]?.url).toBe("https://proxy.example.com/v1/messages");
     expect(requests[0]?.headers.get("x-api-key")).toBe("sk-work");
   });
+
+  it("applies maxOutputTokens from the config when the request sets none, and lets the request override it", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: anthropicTextReply("ok") }, { body: anthropicTextReply("ok") }]);
+    const provider = createProvider({ ...anthropic, maxOutputTokens: 16_000 }, { env: KEYS, fetch });
+
+    await provider.generateText(textRequest);
+    await provider.generateText({ ...textRequest, maxOutputTokens: 500 });
+
+    expect(requests[0]?.body).toMatchObject({ max_tokens: 16_000 });
+    expect(requests[1]?.body).toMatchObject({ max_tokens: 500 });
+  });
 });
 
 describe("createProvider: openai", () => {
@@ -90,6 +101,26 @@ describe("createProvider: openai", () => {
       model: "gpt-4.1",
       response_format: { type: "json_schema", json_schema: { name: "answer", strict: false } },
     });
+  });
+
+  it("speaks the reasoning-model dialect: developer role and max_completion_tokens", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: openAiTextReply("ok") }]);
+    const provider = createProvider(
+      { provider: "openai", model: "o4-mini", maxOutputTokens: 2000 },
+      { env: KEYS, fetch },
+    );
+
+    await provider.generateText(textRequest);
+
+    expect(requests[0]?.body).toMatchObject({
+      model: "o4-mini",
+      max_completion_tokens: 2000,
+      messages: [
+        { role: "developer", content: "Be brief." },
+        { role: "user", content: "Hi" },
+      ],
+    });
+    expect(requests[0]?.body).not.toHaveProperty("max_tokens");
   });
 });
 

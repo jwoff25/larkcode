@@ -22,12 +22,23 @@ export type ProviderKind = z.infer<typeof ProviderKindSchema>;
 /** Name of the environment variable that holds an API key, such as `ANTHROPIC_API_KEY`. */
 export const EnvVarNameSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "must be an environment variable name");
 
+/** An API endpoint. Credentials in the URL are refused: they belong in the variable `apiKeyEnv` names. */
+const BaseUrlSchema = z.url().refine((url) => {
+  const { username, password } = new URL(url);
+  return username === "" && password === "";
+}, "must not contain a username or password; put the key in an environment variable and name it with apiKeyEnv");
+
 const modelRefFields = {
   model: z.string().min(1),
   /** Reads the API key from this variable instead of the provider's default one. The key itself is never stored. */
   apiKeyEnv: EnvVarNameSchema.optional(),
   /** Overrides the provider's default context window, in tokens. */
   maxContext: z.int().positive().optional(),
+  /**
+   * Output limit per reply, in tokens. Unset uses the SDK's default for the model; for Claude models the SDK doesn't
+   * recognise that default is 4,096, which is too small for long outputs.
+   */
+  maxOutputTokens: z.int().positive().optional(),
 };
 
 /**
@@ -36,9 +47,9 @@ const modelRefFields = {
  * `baseUrl`.
  */
 export const ModelRefSchema = z.discriminatedUnion("provider", [
-  z.strictObject({ provider: z.literal("anthropic"), baseUrl: z.url().optional(), ...modelRefFields }),
-  z.strictObject({ provider: z.literal("openai"), baseUrl: z.url().optional(), ...modelRefFields }),
-  z.strictObject({ provider: z.literal("openai-compatible"), baseUrl: z.url(), ...modelRefFields }),
+  z.strictObject({ provider: z.literal("anthropic"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
+  z.strictObject({ provider: z.literal("openai"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
+  z.strictObject({ provider: z.literal("openai-compatible"), baseUrl: BaseUrlSchema, ...modelRefFields }),
 ]);
 export type ModelRef = z.infer<typeof ModelRefSchema>;
 

@@ -151,6 +151,7 @@ describe("stepwise check-models", () => {
     [["--provider", "acme", "--model", "x"], /Invalid model flags:/],
     [["--provider", "openai-compatible", "--model", "x"], /Invalid model flags:[\s\S]*baseUrl/],
     [["a", "b"], /check-models takes at most one path/],
+    [["some/dir", "--provider", "anthropic", "--model", "x"], /either a path or --provider and --model, not both/],
   ])("rejects check-models %j with a clean error", async (args, message) => {
     const { io, err } = await harness();
     expect(await run(["check-models", ...args], io)).toBe(1);
