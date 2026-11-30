@@ -17,6 +17,8 @@ The first public release.
   and a minimal re-plan with a plan diff when you change direction.
 - Quiz mode: multiple choice, predict the output, spot the bug, explain a line and what would break; optional or gated,
   with "explain it another way".
+- Manual tests: after a chunk (and its quiz), the explainer suggests checks to try by hand, which you tick off before
+  approving; off, optional or gated, in the CLI (`stepwise verify`), the app's Manual tests panel and `/sw-verify`.
 - The `stepwise` command line tool.
 - The desktop app for macOS, Windows and Linux: dockable panels, hover annotations, layout presets (Learner, Pro,
   Minimal) saved to the project and shareable as files, API keys saved in the OS keychain, and auto-update from GitHub

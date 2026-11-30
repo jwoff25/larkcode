@@ -1,4 +1,4 @@
-import type { MethodHandlers, SessionView } from "@stepwise/rpc";
+import type { HarnessView, MethodHandlers, SessionView } from "@stepwise/rpc";
 import type { Review } from "@stepwise/schema";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -356,5 +356,64 @@ describe("the Quiz panel", () => {
     await waitFor(() => expect(handlers["session.reexplain"]).toHaveBeenCalledWith({ focus: "the return" }));
     fireEvent.click(screen.getByRole("button", { name: "Re-explain" }));
     await waitFor(() => expect(handlers["session.reexplain"]).toHaveBeenCalledWith({}));
+  });
+});
+
+describe("the Manual tests panel", () => {
+  const tests = [
+    { title: "Adds two numbers", steps: ["Open a Node REPL", "Run sum(2, 3)"], expected: "5", checked: true },
+    { title: "Adds negatives", steps: ["Run sum(-1, -2)"], expected: "-3", checked: false },
+  ];
+  const verifying = (manualTests: Partial<HarnessView["manualTests"] & object> = {}) =>
+    sessionView(
+      harnessView({
+        phase: "VERIFY",
+        manualTests: { mode: "gated", note: null, tests: [], isWritten: false, ...manualTests },
+      }),
+    );
+
+  it("gets the tests from the panel, with no way to skip gated ones or approve before they are written", async () => {
+    const { handlers } = await openApp(verifying());
+    const panel = await screen.findByRole("region", { name: "Manual tests" });
+
+    expect(within(panel).getByText(/check each one off before you approve it/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Skip manual tests" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Approve" })).toHaveProperty("disabled", true);
+    fireEvent.click(within(panel).getByRole("button", { name: "Get manual tests" }));
+    await waitFor(() => expect(handlers["session.startManualTests"]).toHaveBeenCalledWith({}));
+  });
+
+  it("checks tests off one at a time and holds Approve until every one is checked", async () => {
+    const view = verifying({ isWritten: true, note: "Start a REPL first.", tests });
+    const { handlers } = await openApp(view, { "session.checkManualTests": vi.fn(async () => result(view)) });
+    const panel = await screen.findByRole("region", { name: "Manual tests" });
+
+    expect(within(panel).getByText("1 of 2 checked off")).toBeTruthy();
+    expect(within(panel).getByText("Start a REPL first.")).toBeTruthy();
+    expect(within(panel).getByText("Run sum(2, 3)")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Get manual tests" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Approve" })).toHaveProperty("disabled", true);
+
+    fireEvent.click(within(panel).getByRole("checkbox", { name: "Adds negatives" }));
+    await waitFor(() =>
+      expect(handlers["session.checkManualTests"]).toHaveBeenCalledWith({ numbers: [2], checked: true }),
+    );
+    fireEvent.click(within(panel).getByRole("checkbox", { name: "Adds two numbers" }));
+    await waitFor(() =>
+      expect(handlers["session.checkManualTests"]).toHaveBeenCalledWith({ numbers: [1], checked: false }),
+    );
+  });
+
+  it("enables Approve once every test is checked off, and offers to skip optional ones", async () => {
+    const done = tests.map((test) => ({ ...test, checked: true }));
+    const view = verifying({ mode: "optional", isWritten: true, tests: done });
+    const { handlers } = await openApp(view, { "session.approve": vi.fn(async () => result(view)) });
+
+    const approve = await screen.findByRole("button", { name: "Approve" });
+    expect(approve).toHaveProperty("disabled", false);
+    fireEvent.click(approve);
+    await waitFor(() => expect(handlers["session.approve"]).toHaveBeenCalledWith({}));
+    fireEvent.click(screen.getByRole("button", { name: "Skip manual tests" }));
+    await waitFor(() => expect(handlers["session.skipManualTests"]).toHaveBeenCalledWith({}));
   });
 });

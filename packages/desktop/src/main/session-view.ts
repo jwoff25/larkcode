@@ -6,11 +6,13 @@ import {
   HarnessStore,
   hasErrorCode,
   pendingItems,
+  readCurrentManualTests,
   readCurrentQuiz,
 } from "@stepwise/core";
 import type {
   ChunkFile,
   HarnessView,
+  ManualTestsView,
   PresentedChunkView,
   QuizQuestionPrompt,
   QuizRoundView,
@@ -23,6 +25,8 @@ import {
   type Config,
   type Cursor,
   defaultLayoutPreset,
+  type ManualTests,
+  manualTestMode,
   type Phase,
   type Plan,
   type Quiz,
@@ -31,7 +35,7 @@ import {
 } from "@stepwise/schema";
 
 /** Phases in which the current chunk is applied to the working tree and waiting for the user. */
-const PRESENTED_PHASES: readonly Phase[] = ["QUIZ", "AWAIT_DECISION", "RECONCILE"];
+const PRESENTED_PHASES: readonly Phase[] = ["QUIZ", "VERIFY", "AWAIT_DECISION", "RECONCILE"];
 const REPLAN_PHASES: readonly Phase[] = ["REPLAN", "REPLAN_REVIEW"];
 
 /** Reads everything a client shows for the project at `projectRoot` from `.harness/` and git. Changes nothing. */
@@ -66,6 +70,7 @@ async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
     plan,
     presented,
     quiz: presented ? toQuizView(config, await readCurrentQuiz(store, presented.chunk)) : null,
+    manualTests: presented ? toManualTestsView(config, await readCurrentManualTests(store, presented.chunk)) : null,
     review,
     pendingReviewItems: review ? pendingItems(review).map((pending) => pending.number) : [],
     replan,
@@ -93,6 +98,16 @@ export function toQuizView(config: Config, quiz: Quiz | undefined): QuizView {
     mode: config.quiz.mode,
     passThreshold: config.quiz.passThreshold,
     rounds: (quiz?.rounds ?? []).map(toRoundView),
+  };
+}
+
+/** The presented chunk's manual tests with the project's setting. */
+export function toManualTestsView(config: Config, manualTests: ManualTests | undefined): ManualTestsView {
+  return {
+    mode: manualTestMode(config),
+    note: manualTests?.note ?? null,
+    tests: manualTests?.tests ?? [],
+    isWritten: manualTests !== undefined,
   };
 }
 

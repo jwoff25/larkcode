@@ -26,7 +26,7 @@ export async function reexplainChunk(projectRoot: string, options: ReexplainOpti
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
-  requirePhase(cursor, ["QUIZ", "AWAIT_DECISION"], "explain the chunk again");
+  requirePhase(cursor, ["QUIZ", "VERIFY", "AWAIT_DECISION"], "explain the chunk again");
   const plan = await store.readPlan();
   const { planChunk, index } = currentChunk(plan, cursor);
   const [chunk, config, spec] = await Promise.all([

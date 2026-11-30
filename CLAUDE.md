@@ -17,9 +17,9 @@ adapters over the Vercel AI SDK, and `generateObject`, which validates model out
 `@stepwise/core` (headless engine: state machine, `.harness/` store, git checkpoints, role prompts via `runRole`,
 the spec / answer-key / plan phases and the check commands they run in a temporary worktree, chunk delivery:
 `nextChunk`, chunk approval and `back`, reconciliation of the user's edits: `reviewEdits`, `stepwise review`,
-rejection with alternatives and the minimal re-plan: `reject`, `replan`, and quiz mode: `startQuiz`, `submitQuiz`,
-`skipQuiz`, `reexplainChunk`, and `checkWrite`, the guard that keeps an agent's edits to the current chunk and its
-line budget),
+rejection with alternatives and the minimal re-plan: `reject`, `replan`, quiz mode: `startQuiz`, `submitQuiz`,
+`skipQuiz`, `reexplainChunk`, manual tests: `startManualTests`, `checkManualTests`, `skipManualTests`, and
+`checkWrite`, the guard that keeps an agent's edits to the current chunk and its line budget),
 `@stepwise/cli` (the `stepwise` command), `@stepwise/rpc` (the JSON-RPC 2.0 contract, server and client clients use to
 drive a session; no Node imports), `@stepwise/ui` (the React UI: project picker, dockview panels, hover annotations; no
 Electron imports) and `@stepwise/desktop` (the Electron shell: the session service and window wiring in the main

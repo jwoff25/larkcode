@@ -12,6 +12,7 @@ export const PhaseSchema = z.enum([
   "GENERATE_CHUNK",
   "PRESENT",
   "QUIZ",
+  "VERIFY",
   "AWAIT_DECISION",
   "RECONCILE",
   "REPLAN_REVIEW",

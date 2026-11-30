@@ -1,0 +1,179 @@
+import { resolve } from "node:path";
+import type { ModelProvider } from "@stepwise/providers";
+import { type Chunk, type Cursor, type ManualTests, manualTestMode, type Role } from "@stepwise/schema";
+import { currentChunk } from "./chunk-state.js";
+import { explainedFiles } from "./chunk-writer.js";
+import { StepwiseError } from "./errors.js";
+import { GitHelper } from "./git.js";
+import { manualTestsPrompt } from "./manual-tests-prompt.js";
+import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
+import { runRole } from "./roles.js";
+import { HARNESS_FILES, HarnessStore } from "./store.js";
+
+/** Progress while manual tests are written, for a client to show. */
+export type ManualTestsEvent = { type: "manual-tests-writing" };
+
+/** Options for `startManualTests`, which calls the explainer. */
+export interface ManualTestsOptions extends SessionOptions {
+  providerFor: (role: Role) => ModelProvider;
+  onProgress?: (event: ManualTestsEvent) => void;
+}
+
+/** Where a chunk's manual tests stand: not written yet, some still to check off, or all checked off (or none to do). */
+export type ManualTestsStatus = "not-started" | "checking" | "done";
+
+/** The status of `manualTests` (undefined when none have been written for the presented chunk). */
+export function manualTestsStatus(manualTests: ManualTests | undefined): ManualTestsStatus {
+  if (!manualTests) return "not-started";
+  return manualTests.tests.every((test) => test.checked) ? "done" : "checking";
+}
+
+/** The manual tests on the chunk as it is presented now, or undefined when there are none (or only older ones). */
+export async function readCurrentManualTests(store: HarnessStore, chunk: Chunk): Promise<ManualTests | undefined> {
+  const manualTests = await store.tryReadManualTests(chunk.id);
+  return manualTests?.appliedSha === chunk.appliedSha ? manualTests : undefined;
+}
+
+/** The presented chunk's manual tests. */
+export interface ManualTestsState {
+  manualTests: ManualTests;
+  /** True when this call had them written; false when they were already there. */
+  isNew: boolean;
+}
+
+/**
+ * Has the explainer suggest manual tests for the presented chunk at VERIFY, or returns the ones already suggested
+ * (with what the user has checked off so far).
+ * @throws StepwiseError at the wrong phase or when the explainer fails.
+ */
+export async function startManualTests(projectRoot: string, options: ManualTestsOptions): Promise<ManualTestsState> {
+  const root = resolve(projectRoot);
+  const store = new HarnessStore(root);
+  const cursor = await store.readCursor();
+  requirePhase(cursor, ["VERIFY"], "suggest manual tests");
+  const plan = await store.readPlan();
+  const { planChunk, index } = currentChunk(plan, cursor);
+  const chunk = await store.readChunk(planChunk.id);
+  const existing = await readCurrentManualTests(store, chunk);
+  if (existing) return { manualTests: existing, isNew: false };
+
+  options.onProgress?.({ type: "manual-tests-writing" });
+  const [config, spec, files] = await Promise.all([
+    store.readConfig(),
+    store.readText(HARNESS_FILES.spec),
+    explainedFiles(new GitHelper(root, { signal: options.signal }), chunk.baseSha, chunk.appliedSha),
+  ]);
+  const builtSoFar = plan.chunks
+    .slice(0, index)
+    .filter((c) => c.status === "approved" || c.status === "partial" || c.status === "skipped");
+  const { value: draft } = await runRole(
+    options.providerFor("explainer"),
+    manualTestsPrompt,
+    { spec, depth: config.depth, checks: config.checks, planChunk, chunk, builtSoFar, files },
+    { signal: options.signal },
+  );
+  const manualTests: ManualTests = {
+    chunkId: chunk.id,
+    appliedSha: chunk.appliedSha,
+    note: draft.note,
+    tests: draft.tests.map((test) => ({ ...test, checked: false })),
+  };
+  await store.writeManualTests(manualTests);
+  return { manualTests, isNew: true };
+}
+
+/** Which tests to check off (or un-check), by 1-based number. */
+export interface CheckManualTestsInput {
+  numbers: readonly number[];
+  checked: boolean;
+}
+
+/**
+ * Checks off (or un-checks) manual tests on the presented chunk at VERIFY and returns them. Checking off the last
+ * one doesn't move the session: approving the chunk does.
+ * @throws StepwiseError at the wrong phase, before the tests are written, or for a number that isn't a test (nothing
+ * changes then).
+ */
+export async function checkManualTests(projectRoot: string, input: CheckManualTestsInput): Promise<ManualTests> {
+  const store = new HarnessStore(resolve(projectRoot));
+  const cursor = await store.readCursor();
+  requirePhase(cursor, ["VERIFY"], "check off manual tests");
+  const { planChunk } = currentChunk(await store.readPlan(), cursor);
+  const manualTests = await readCurrentManualTests(store, await store.readChunk(planChunk.id));
+  if (!manualTests) {
+    throw new StepwiseError(`Chunk ${planChunk.id} has no manual tests yet. Run "stepwise verify" to get them.`);
+  }
+  const count = manualTests.tests.length;
+  const unknown = input.numbers.filter((n) => !Number.isInteger(n) || n < 1 || n > count);
+  if (input.numbers.length === 0 || unknown.length > 0) {
+    throw new StepwiseError(
+      count === 0
+        ? `Chunk ${planChunk.id} has nothing to test by hand: run "stepwise approve".`
+        : `Give test numbers from 1 to ${count}${unknown.length > 0 ? ` (not ${unknown.join(", ")})` : ""}.`,
+    );
+  }
+  const numbers = new Set(input.numbers);
+  const updated: ManualTests = {
+    ...manualTests,
+    tests: manualTests.tests.map((test, i) => (numbers.has(i + 1) ? { ...test, checked: input.checked } : test)),
+  };
+  await store.writeManualTests(updated);
+  return updated;
+}
+
+/**
+ * Leaves VERIFY for the chunk's decision. When every manual test is checked off it logs that they passed; otherwise
+ * it skips them, logging the skip. Returns the new cursor.
+ * @throws StepwiseError when tests are still to check and the project gates on manual tests.
+ */
+export async function leaveManualTests(
+  store: HarnessStore,
+  cursor: Cursor,
+  options: { now: () => Date },
+): Promise<Cursor> {
+  const [config, plan] = await Promise.all([store.readConfig(), store.readPlan()]);
+  const { planChunk } = currentChunk(plan, cursor);
+  const manualTests = await readCurrentManualTests(store, await store.readChunk(planChunk.id));
+  const ts = options.now().toISOString();
+  if (manualTests && manualTestsStatus(manualTests) === "done") {
+    await store.appendLog({
+      ts,
+      type: "manual-tests",
+      chunkId: planChunk.id,
+      outcome: "passed",
+      count: manualTests.tests.length,
+    });
+    return moveTo(store, cursor, "AWAIT_DECISION", options);
+  }
+  if (manualTestMode(config) === "gated") throw manualTestsToDoError(planChunk.id, manualTests);
+  await store.appendLog({ ts, type: "manual-tests", chunkId: planChunk.id, outcome: "skipped" });
+  return moveTo(store, cursor, "AWAIT_DECISION", options);
+}
+
+/** What's left before a chunk with gated manual tests can be approved. */
+export function manualTestsToDoError(chunkId: string, manualTests: ManualTests | undefined): StepwiseError {
+  const howToTurnOff =
+    '(To make manual tests optional, set "manualTests": { "mode": "optional" } in .harness/config.json.)';
+  if (!manualTests) {
+    return new StepwiseError(
+      `Chunk ${chunkId} has manual tests to check off before you can approve it: run "stepwise verify". ${howToTurnOff}`,
+    );
+  }
+  const open = manualTests.tests.flatMap((test, i) => (test.checked ? [] : [i + 1]));
+  return new StepwiseError(
+    `Check off every manual test on chunk ${chunkId} before you approve it (still to do: ${open.join(", ")}). ` +
+      `Run "stepwise verify" to see them. If one fails, fix the code or "stepwise reject" the chunk. ${howToTurnOff}`,
+  );
+}
+
+/**
+ * Skips the manual tests on the presented chunk where they are optional (or moves on when every test is checked off):
+ * the session moves to AWAIT_DECISION.
+ * @throws StepwiseError at the wrong phase, or when the project gates on manual tests and some aren't checked off.
+ */
+export async function skipManualTests(projectRoot: string, options: SessionOptions = {}): Promise<void> {
+  const store = new HarnessStore(resolve(projectRoot));
+  const cursor = await store.readCursor();
+  requirePhase(cursor, ["VERIFY"], "skip manual tests");
+  await leaveManualTests(store, cursor, { now: options.now ?? (() => new Date()) });
+}

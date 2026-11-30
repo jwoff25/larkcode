@@ -10,7 +10,9 @@ import {
   emptyPlan,
   harnessFileSchemas,
   LogEventSchema,
+  ManualTestsSchema,
   ModeSchema,
+  manualTestMode,
   type PlanChunk,
   PlanSchema,
   ProjectPathSchema,
@@ -88,6 +90,23 @@ describe("config", () => {
   it("rejects an inverted budget", () => {
     const budget = { targetMin: 80, targetMax: 40, boilerplateMax: 150 };
     expect(ConfigSchema.safeParse({ ...defaultConfig(), budget }).success).toBe(false);
+  });
+});
+
+describe("manual tests", () => {
+  it("are off in every preset, and off when a config made before them has no setting", () => {
+    for (const mode of ["learn", "pro", "custom"] as const) expect(manualTestMode(defaultConfig(mode))).toBe("off");
+    const { manualTests: _manualTests, ...legacy } = defaultConfig();
+    expect(manualTestMode(ConfigSchema.parse(legacy))).toBe("off");
+    expect(ConfigSchema.safeParse({ ...defaultConfig(), manualTests: { mode: "always" } }).success).toBe(false);
+  });
+
+  it("need a note when a chunk has none", () => {
+    const base = { chunkId: "001", appliedSha: "a".repeat(40) };
+    expect(ManualTestsSchema.safeParse({ ...base, note: null, tests: [] }).success).toBe(false);
+    expect(ManualTestsSchema.safeParse({ ...base, note: "Nothing runs it yet.", tests: [] }).success).toBe(true);
+    const test = { title: "Runs", steps: ["node ."], expected: "Hello", checked: false };
+    expect(ManualTestsSchema.safeParse({ ...base, note: null, tests: [test] }).success).toBe(true);
   });
 });
 

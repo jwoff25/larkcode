@@ -1,8 +1,15 @@
-import type { DeliveryEvent, PlanningEvent, QuizEvent, ReconcileEvent, ReplanEvent } from "@stepwise/core";
+import type {
+  DeliveryEvent,
+  ManualTestsEvent,
+  PlanningEvent,
+  QuizEvent,
+  ReconcileEvent,
+  ReplanEvent,
+} from "@stepwise/core";
 import { assertNever, type ChunkSource } from "@stepwise/schema";
 
 /** Every progress event a session action can report. */
-export type ProgressEvent = PlanningEvent | DeliveryEvent | ReconcileEvent | ReplanEvent | QuizEvent;
+export type ProgressEvent = PlanningEvent | DeliveryEvent | ReconcileEvent | ReplanEvent | QuizEvent | ManualTestsEvent;
 
 /** One line for the user about a step of a long action, or undefined when the step isn't worth showing. */
 export function describeProgress(event: ProgressEvent): string | undefined {
@@ -46,6 +53,8 @@ export function describeProgress(event: ProgressEvent): string | undefined {
       return event.round === 1 ? "Updating the rest of the plan..." : `Re-planning (attempt ${event.round})...`;
     case "quiz-writing":
       return event.round === 1 ? "Writing the quiz..." : "Writing new questions...";
+    case "manual-tests-writing":
+      return "Writing manual tests...";
     case "quiz-grading":
       return "Grading your answers...";
     default:

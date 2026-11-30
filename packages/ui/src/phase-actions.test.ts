@@ -18,6 +18,18 @@ describe("guideFor", () => {
     expect(canRun("QUIZ", "reexplain")).toBe(true);
   });
 
+  it("offers manual tests, approving, skipping them, re-explaining, rejecting and going back at VERIFY", () => {
+    expect(guideFor("VERIFY").actions.map((a) => a.id)).toEqual([
+      "startManualTests",
+      "approve",
+      "skipManualTests",
+      "reexplain",
+      "reject",
+      "back",
+    ]);
+    expect(canRun("VERIFY", "approve")).toBe(true);
+  });
+
   it("turns down a re-plan without asking for a reason", () => {
     expect(guideFor("REPLAN_REVIEW").actions.map((a) => a.label)).toEqual([
       "Take the new plan",

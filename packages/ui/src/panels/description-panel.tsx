@@ -62,7 +62,7 @@ export function DescriptionPanel() {
       ) : null}
       <h3>Verify</h3>
       <p className="prose">{chunk.verify}</p>
-      {harness.phase === "QUIZ" || harness.phase === "AWAIT_DECISION" ? (
+      {harness.phase === "QUIZ" || harness.phase === "VERIFY" || harness.phase === "AWAIT_DECISION" ? (
         <TextForm
           label="Something unclear? Say what, and LarkCode explains the chunk again another way."
           submitLabel="Explain it differently"

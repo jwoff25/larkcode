@@ -21,7 +21,7 @@ export interface ProposedWrite {
 }
 
 /** Phases in which the current chunk is in the user's files and they may change it. */
-export const CHUNK_EDIT_PHASES: readonly Phase[] = ["AWAIT_DECISION", "QUIZ", "RECONCILE"];
+export const CHUNK_EDIT_PHASES: readonly Phase[] = ["AWAIT_DECISION", "QUIZ", "VERIFY", "RECONCILE"];
 
 /**
  * The project folder at or above `start` that has a `.harness/`, or undefined when there is none, so an agent tool's

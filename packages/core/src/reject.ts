@@ -32,7 +32,7 @@ export async function reject(projectRoot: string, options: RejectOptions = {}): 
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
-  requirePhase(cursor, ["QUIZ", "AWAIT_DECISION", "REPLAN_REVIEW"], "reject anything");
+  requirePhase(cursor, ["QUIZ", "VERIFY", "AWAIT_DECISION", "REPLAN_REVIEW"], "reject anything");
   if (cursor.phase === "REPLAN_REVIEW") {
     return { rejected: "replan", nextChunk: await declineReplan(store, cursor, { now }) };
   }

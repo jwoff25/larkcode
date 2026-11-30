@@ -5,7 +5,7 @@ import { chunkCheckpointLabel, currentChunk, withStatus } from "./chunk-state.js
 import { type ChunkWriterOptions, writeChunk } from "./chunk-writer.js";
 import { StepwiseError } from "./errors.js";
 import { GitHelper } from "./git.js";
-import { moveTo, requirePhase } from "./phases.js";
+import { moveTo, phaseAfterPresent, requirePhase } from "./phases.js";
 import { HarnessStore } from "./store.js";
 
 /** Options for `nextChunk`. */
@@ -22,8 +22,11 @@ export interface PresentedChunk {
   isNew: boolean;
   /** Chunks passed over on the way because the user had already written them. */
   skipped: PlanChunk[];
-  /** QUIZ when the chunk has a quiz to take first (quizzes are on), AWAIT_DECISION otherwise. */
-  phase: Extract<Phase, "QUIZ" | "AWAIT_DECISION">;
+  /**
+   * QUIZ when the chunk has a quiz to take first (quizzes are on), VERIFY when it has manual tests to do (manual
+   * tests are on), AWAIT_DECISION otherwise.
+   */
+  phase: Extract<Phase, "QUIZ" | "VERIFY" | "AWAIT_DECISION">;
 }
 
 /** What `nextChunk` did: presented a chunk, or found every remaining chunk already written by the user. */
@@ -36,8 +39,9 @@ export type NextChunkResult = ({ done: false } & PresentedChunk) | { done: true;
  * explainer annotate it, saves `chunks/NNN/chunk.json` and writes the chunk's files. A chunk the user has already
  * written (marked `skipped` by a review, or one whose code the project already has) is skipped: it is checkpointed as
  * it is and the next one is prepared; after the last chunk the session is DONE. At PRESENT (an interrupted run) it
- * finishes writing the files. The session then waits at QUIZ when quizzes are on (`optional` or `gated`), otherwise
- * at AWAIT_DECISION. At QUIZ or AWAIT_DECISION it only returns the waiting chunk.
+ * finishes writing the files. The session then waits at QUIZ when quizzes are on (`optional` or `gated`), else at
+ * VERIFY when manual tests are on, otherwise at AWAIT_DECISION. At QUIZ, VERIFY or AWAIT_DECISION it only returns the
+ * waiting chunk.
  * @throws StepwiseError at the wrong phase, when a model or check fails, or when the user changed one of the
  * chunk's files while it was being written (the session then goes back to GENERATE_CHUNK, and any of the chunk's
  * files already written are put back as they were).
@@ -47,12 +51,16 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
   let cursor = await store.readCursor();
-  requirePhase(cursor, ["GENERATE_CHUNK", "ALTERNATIVE", "PRESENT", "QUIZ", "AWAIT_DECISION"], "show the next chunk");
+  requirePhase(
+    cursor,
+    ["GENERATE_CHUNK", "ALTERNATIVE", "PRESENT", "QUIZ", "VERIFY", "AWAIT_DECISION"],
+    "show the next chunk",
+  );
   let plan = await store.readPlan();
   const git = new GitHelper(root, { signal: options.signal });
   const skipped: PlanChunk[] = [];
 
-  if (cursor.phase === "QUIZ" || cursor.phase === "AWAIT_DECISION") {
+  if (cursor.phase === "QUIZ" || cursor.phase === "VERIFY" || cursor.phase === "AWAIT_DECISION") {
     const { planChunk, index } = currentChunk(plan, cursor);
     const chunk = await store.readChunk(planChunk.id);
     const { phase } = cursor;
@@ -104,8 +112,7 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
   }
   const presentedPlan = withStatus(plan, planChunk.id, "presented");
   await store.writePlan(presentedPlan);
-  const config = await store.readConfig();
-  const phase = config.quiz.mode === "off" ? "AWAIT_DECISION" : "QUIZ";
+  const phase = phaseAfterPresent(await store.readConfig());
   await moveTo(store, cursor, phase, { now });
   return {
     done: false,

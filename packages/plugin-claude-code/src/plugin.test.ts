@@ -285,6 +285,7 @@ describe("the slash commands", () => {
       "sw-review.md",
       "sw-spec.md",
       "sw-status.md",
+      "sw-verify.md",
     ]);
     for (const { frontmatter } of files) {
       expect(frontmatter.description).toMatch(/\S/);

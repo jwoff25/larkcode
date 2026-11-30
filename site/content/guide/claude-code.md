@@ -2,7 +2,7 @@
 
 The LarkCode plugin for [Claude Code](https://code.claude.com) runs a session from inside Claude Code. Its slash
 commands call the `stepwise` CLI (`/sw-spec`, `/sw-plan`, `/sw-approve`, `/sw-next`, `/sw-review`, `/sw-reject`,
-`/sw-quiz`, ...), and a hook refuses Claude's edits to files outside the current chunk, over its line budget, or before
+`/sw-quiz`, `/sw-verify`, ...), and a hook refuses Claude's edits to files outside the current chunk, over its line budget, or before
 a chunk is open.
 
 LarkCode's own models still plan the work and write each chunk; Claude runs the commands and helps you understand

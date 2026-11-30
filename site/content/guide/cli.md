@@ -13,6 +13,7 @@
 | `stepwise review`                | Shows the review of your edits; `accept`, `reject` or `answer` an item |
 | `stepwise replan`                | Shows or revises a proposed re-plan                                    |
 | `stepwise quiz`                  | Takes the quiz on the current chunk                                    |
+| `stepwise verify`                | Manual tests for the current chunk; `verify check <n>` checks one off  |
 | `stepwise reexplain`             | Explains the current chunk again, another way                          |
 | `stepwise next`                  | Shows the current chunk again                                          |
 | `stepwise status [--json]`       | Where the session is and what to do next                               |

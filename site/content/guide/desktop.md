@@ -5,15 +5,16 @@ use the actions bar (Approve, Reject, Back, ...), the Session menu or its shortc
 
 ## Panels
 
-| Panel       | Shows                                                                  |
-| ----------- | ---------------------------------------------------------------------- |
-| Changes     | The chunk's diff or full files, with hover annotations                 |
-| Description | The explanation, the reasoning behind each choice and how to check it  |
-| What's next | The next chunk and how it connects                                     |
-| Quiz        | The chunk's quiz, your results, and "explain it another way"           |
-| Plan        | Every chunk and its status, and a proposed re-plan with its diff       |
-| Review      | What LarkCode made of your edits: fixes to accept or reject, questions |
-| Spec        | Your request and the spec                                              |
+| Panel        | Shows                                                                  |
+| ------------ | ---------------------------------------------------------------------- |
+| Changes      | The chunk's diff or full files, with hover annotations                 |
+| Description  | The explanation, the reasoning behind each choice and how to check it  |
+| What's next  | The next chunk and how it connects                                     |
+| Quiz         | The chunk's quiz, your results, and "explain it another way"           |
+| Manual tests | Things to try by hand to see the chunk working, to check off           |
+| Plan         | Every chunk and its status, and a proposed re-plan with its diff       |
+| Review       | What LarkCode made of your edits: fixes to accept or reject, questions |
+| Spec         | Your request and the spec                                              |
 
 The panel that needs you comes to the front as the session moves on.
 
@@ -22,7 +23,7 @@ The panel that needs you comes to the front as the session moves on.
 Drag a panel's tab to move it, split the window or stack panels as tabs. The **Layout** menu in the header has three
 presets:
 
-- **Learner**: the plan on the left, code in the middle, the explanation, quiz and what's next on the right.
+- **Learner**: the plan on the left, code in the middle, the explanation, quiz, manual tests and what's next on the right.
 - **Pro**: as much room for code as possible, with the review and notes in one column beside it.
 - **Minimal**: every panel as a tab in one group.
 

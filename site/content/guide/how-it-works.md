@@ -24,7 +24,9 @@ Each chunk is written into your files when it is shown, with:
 - **annotations** on its lines (hover over a marked line in the app),
 - a **description**: what it does, why it was done this way, and how to check it works,
 - **what's next**, and
-- in learn mode, a **quiz** to pass before you go on.
+- in learn mode, a **quiz** to pass before you go on, and
+- when you turn them on (`"manualTests": { "mode": "optional" }` or `"gated"` in `.harness/config.json`), **manual
+  tests**: things to try by hand to see the chunk working, which you check off before you approve it.
 
 Approving a chunk takes a checkpoint of the project (`refs/stepwise/checkpoints/`). **Back** takes the chunk out
 again. **Reject** asks for a different approach, which never repeats one you turned down.

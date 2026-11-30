@@ -27,6 +27,8 @@ const BUSY_LABELS: Readonly<Record<SessionActionId, string>> = {
   replan: "Updating the plan",
   startQuiz: "Writing the quiz",
   skipQuiz: "Skipping the quiz",
+  startManualTests: "Writing manual tests",
+  skipManualTests: "Skipping the manual tests",
   reexplain: "Explaining the chunk again",
 };
 
@@ -59,6 +61,10 @@ export function App({ client, highlighter }: Props) {
         return controls.run(label, "session.startQuiz", {});
       case "skipQuiz":
         return controls.run(label, "session.skipQuiz", {});
+      case "startManualTests":
+        return controls.run(label, "session.startManualTests", {});
+      case "skipManualTests":
+        return controls.run(label, "session.skipManualTests", {});
       case "reexplain":
         return controls.run(label, "session.reexplain", {});
     }
@@ -79,7 +85,8 @@ export function App({ client, highlighter }: Props) {
       return;
     }
     if (!phase || state.busy || !canRun(phase, command)) return;
-    if (command === "reject" && (phase === "AWAIT_DECISION" || phase === "QUIZ")) setRejecting(true);
+    if (command === "reject" && (phase === "AWAIT_DECISION" || phase === "QUIZ" || phase === "VERIFY"))
+      setRejecting(true);
     else void runAction(command);
   };
 

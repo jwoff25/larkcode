@@ -50,6 +50,7 @@ commands for you, presents each chunk and helps you understand it.
 | `/sw-replan`           | `stepwise replan`                                                       |
 | `/sw-quiz [skip]`      | `stepwise quiz`, asking you each question, then `stepwise quiz answer`  |
 | `/sw-reexplain [what]` | `stepwise reexplain --focus`                                            |
+| `/sw-verify [...]`     | `stepwise verify`: manual tests to try by hand, then `verify check <n>` |
 
 If another plugin has a command of the same name, use the full name, such as `/larkcode:sw-approve`.
 

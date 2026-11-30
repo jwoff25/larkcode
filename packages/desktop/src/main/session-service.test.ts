@@ -405,6 +405,51 @@ describe("the desktop session service", () => {
     expect(passed.view.harness?.quiz?.rounds[1]?.reexplanation).toBe("a is a name for the number 1.");
   });
 
+  it("walks the gated manual tests from the panel: written, checked off, then the chunk approved", async () => {
+    const root = await repo();
+    const tests = {
+      note: null,
+      tests: [
+        {
+          title: "a is 1",
+          steps: ["Run node -e 'import(\"./src/a.mjs\").then(m => console.log(m.a))'"],
+          expected: "1",
+        },
+      ],
+    };
+    const { handlers, sent } = start(root, {
+      planner: [NO_QUESTIONS, SPEC_DRAFT, ANSWER_KEY],
+      chunker: [PLAN],
+      explainer: [explanation("src/a.mjs", 1, true), tests, explanation("src/b.mjs", 2, false)],
+    });
+    await handlers["session.init"]({ mode: "pro" });
+    const configPath = join(root, ".harness", "config.json");
+    const config = JSON.parse(await readFile(configPath, "utf8"));
+    await writeFile(configPath, JSON.stringify({ ...config, manualTests: { mode: "gated" } }));
+    await handlers["session.writeSpec"]({ request: "export two constants" });
+    await handlers["session.approve"]({});
+    await handlers["session.plan"]({});
+    const presented = await handlers["session.approve"]({});
+    expect(presented.view.harness).toMatchObject({
+      phase: "VERIFY",
+      manualTests: { mode: "gated", note: null, tests: [], isWritten: false },
+    });
+    await expect(handlers["session.approve"]({})).rejects.toThrow(/manual tests to check off/);
+
+    const started = await handlers["session.startManualTests"]({});
+    expect(started.notices).toEqual(["Try each test in the Manual tests panel and check it off when it works."]);
+    expect(started.view.harness?.manualTests).toMatchObject({
+      isWritten: true,
+      tests: [{ title: "a is 1", checked: false }],
+    });
+    expect(sent.map((s) => s.params)).toContainEqual({ message: "Writing manual tests..." });
+
+    const checked = await handlers["session.checkManualTests"]({ numbers: [1], checked: true });
+    expect(checked.view.harness?.manualTests?.tests[0]?.checked).toBe(true);
+    const approved = await handlers["session.approve"]({});
+    expect(approved.view.harness).toMatchObject({ phase: "VERIFY", chunkId: "002" });
+  });
+
   it("explains the presented chunk again", async () => {
     const root = await repo();
     const again = { ...explanation("src/a.mjs", 1, true), summary: "Another way to see src/a.mjs." };

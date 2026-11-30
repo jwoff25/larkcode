@@ -535,6 +535,31 @@ fieldset.segmented {
   border-radius: 6px;
 }
 
+.manual-test-list {
+  padding-left: 20px;
+}
+
+.manual-test-list > li {
+  margin-bottom: 14px;
+}
+
+.manual-test-steps {
+  margin: 4px 0;
+  padding-left: 22px;
+}
+
+.manual-test-list > li.checked .manual-test-steps,
+.manual-test-list > li.checked p {
+  color: var(--fg-muted);
+}
+
+.manual-test-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
 .reexplanation {
   border-left: 3px solid var(--accent);
   padding-left: 10px;

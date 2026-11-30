@@ -10,6 +10,8 @@ export type SessionAction =
   | { id: "replan"; label: string }
   | { id: "startQuiz"; label: string }
   | { id: "skipQuiz"; label: string }
+  | { id: "startManualTests"; label: string }
+  | { id: "skipManualTests"; label: string }
   | { id: "reexplain"; label: string };
 
 export type SessionActionId = SessionAction["id"];
@@ -84,6 +86,19 @@ export function guideFor(phase: Phase): PhaseGuide {
         actions: [
           { id: "startQuiz", label: "Take the quiz" },
           { id: "skipQuiz", label: "Skip the quiz" },
+          REEXPLAIN,
+          { id: "reject", label: "Reject…", asksReason: true },
+          BACK,
+        ],
+      };
+    case "VERIFY":
+      return {
+        title: "Manual tests",
+        hint: "The chunk is in your files. Try it by hand with the tests in the Manual tests panel, check off each one that works, then approve the chunk.",
+        actions: [
+          { id: "startManualTests", label: "Get manual tests" },
+          { id: "approve", label: "Approve" },
+          { id: "skipManualTests", label: "Skip manual tests" },
           REEXPLAIN,
           { id: "reject", label: "Reject…", asksReason: true },
           BACK,

@@ -13,6 +13,8 @@ import {
   CursorSchema,
   type LogEvent,
   LogEventSchema,
+  type ManualTests,
+  ManualTestsSchema,
   type Plan,
   PlanSchema,
   type Quiz,
@@ -169,6 +171,22 @@ export class HarnessStore {
     return this.writeJson(quizFile(quiz.chunkId), QuizSchema, quiz);
   }
 
+  /** Reads and validates `chunks/<id>/manual-tests.json`, or returns undefined when the chunk has none yet. */
+  async tryReadManualTests(id: ChunkId): Promise<ManualTests | undefined> {
+    try {
+      await access(this.path(manualTestsFile(id)));
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT")) return undefined;
+      throw err;
+    }
+    return this.readJson(manualTestsFile(id), ManualTestsSchema);
+  }
+
+  /** Validates and atomically writes `chunks/<id>/manual-tests.json`. */
+  writeManualTests(manualTests: ManualTests): Promise<void> {
+    return this.writeJson(manualTestsFile(manualTests.chunkId), ManualTestsSchema, manualTests);
+  }
+
   /** Reads a text file such as `spec.md`. */
   readText(file: string): Promise<string> {
     return readFile(this.path(file), "utf8");
@@ -248,6 +266,11 @@ function reviewFile(id: ChunkId): string {
 /** The path of a chunk's quiz inside `.harness/`. */
 function quizFile(id: ChunkId): string {
   return join("chunks", id, "quiz.json");
+}
+
+/** The path of a chunk's manual tests inside `.harness/`. */
+function manualTestsFile(id: ChunkId): string {
+  return join("chunks", id, "manual-tests.json");
 }
 
 /** Write to a sibling temp file, then rename, so a crash never leaves a half-written file. */

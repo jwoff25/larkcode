@@ -103,7 +103,7 @@ docs/
 
 ```
 .harness/
-  config.json        # models per role, mode, depth, quiz settings, budgets, check commands
+  config.json        # models per role, mode, depth, quiz and manual test settings, budgets, check commands
   request.md         # the user's original request
   spec.md            # design spec + decisions log (human-readable)
   plan.json          # ordered chunks (see below)
@@ -115,6 +115,7 @@ docs/
     003/
       chunk.json     # code changes + annotations (see below)
       quiz.json      # questions, user answers, scores
+      manual-tests.json # manual tests suggested for the chunk and which are checked off
       review.json    # diff classification + reconciliation result
   log.jsonl          # append-only event log (every transition)
 ```
@@ -166,7 +167,7 @@ Annotations are anchored to post-apply line ranges, and core re-anchors them if 
 ```
 INIT → SPEC → SPEC_REVIEW → ANSWER_KEY → PLAN → PLAN_REVIEW
    → loop:
-       GENERATE_CHUNK → PRESENT → [QUIZ] → AWAIT_DECISION
+       GENERATE_CHUNK → PRESENT → [QUIZ] → [VERIFY] → AWAIT_DECISION
            approve  → CHECKPOINT → next
            edited   → RECONCILE → (REPLAN_REVIEW?) → CHECKPOINT → next
            reject   → ALTERNATIVE → REPLAN (minimal) → PRESENT
@@ -182,6 +183,7 @@ INIT → SPEC → SPEC_REVIEW → ANSWER_KEY → PLAN → PLAN_REVIEW
 | GENERATE_CHUNK | chunker    | Writes chunk N fresh from the spec, the plan entry, the **current real code**, the conventions, and the matching part of the answer key                                      |
 | PRESENT        | explainer  | `chunk.json` annotations, summary, why-notes, next, verify                                                                                                                   |
 | QUIZ           | quizmaster | See section 6                                                                                                                                                                |
+| VERIFY         | explainer  | Manual tests for the user to try by hand and check off; see "Manual tests (M10)"                                                                                             |
 | RECONCILE      | reconciler | See section 5                                                                                                                                                                |
 | CHECKPOINT     | core       | Git commit (or a ref under `refs/stepwise/`), then update `cursor.json` and `log.jsonl`                                                                                      |
 
@@ -438,6 +440,40 @@ with the Quiz panel.
   quiz, Skip the quiz (only when optional), Re-explain, Reject… and Back; Re-explain is also on the chunk's decision
   and in the Session menu (Cmd/Ctrl+Shift+E).
 
+### Manual tests (M10)
+
+Quizzes check that the user understands a chunk; manual tests check that it works. With `manualTests.mode` `optional`
+or `gated` in `config.json` (absent means `off`, and every preset starts off), a presented chunk waits at VERIFY after
+its quiz (or straight after PRESENT when quizzes are off) instead of going to AWAIT_DECISION. The CLI drives it with
+`stepwise verify` (on a terminal it asks whether each open test worked), `stepwise verify check <n>...`,
+`verify uncheck <n>...` and `verify skip`; the desktop app with the Manual tests panel; Claude Code with `/sw-verify`.
+
+- **Writing them.** `startManualTests` has the explainer (no new role, so no new model to configure) suggest tests
+  from the spec, the project's check commands, the chunks already built, the plan entry's intent and `verify` line,
+  the chunk's summary and its files as they read with it applied. Each test has a title, steps (one action each, at
+  most 8) and the expected result; teach depth asks for 2 to 4, brief 1 to 3, at most 6. The schema refuses two tests
+  with the same title. A chunk that can't be tried by hand yet (a type nothing uses) gets no tests and a `note` saying
+  why; `note` can also say what to do first, such as starting the dev server. Asking again returns the saved tests,
+  with what is checked off, without a model call.
+- **Checking off.** `checkManualTests` checks off (or un-checks) tests by number; a number that isn't a test changes
+  nothing. Checking off the last one doesn't move the session: the user approves the chunk.
+- **Gating.** `approve` at VERIFY with every test checked off (or none to do) logs a `manual-tests` event with
+  outcome `passed` and the count, then approves the chunk as at AWAIT_DECISION (reviewing the user's edits first).
+  With tests left, it is refused while manual tests are gated, naming the ones left; where they are optional it skips
+  them (as `skipManualTests` does) and logs outcome `skipped`. `approve` at QUIZ is refused when manual tests are
+  gated, since they come next and aren't written yet: the user takes or skips the quiz, then does the tests.
+  `reject`, `back` and `reexplainChunk` work at VERIFY as at QUIZ, and an agent may edit the chunk's files at VERIFY.
+  A failing test is fixed by editing the chunk (reviewed on approve) or by rejecting it with what failed.
+- **`manual-tests.json`** keeps the tests for one presentation of a chunk, keyed by its `appliedSha`: a chunk
+  presented again (after a rejection, say) gets new tests.
+- **In the app.** The view carries `manualTests` (mode, note, tests, whether they are written) whenever a chunk is
+  presented. The Manual tests panel sits with the Quiz panel and comes to the front at VERIFY; a layout saved before
+  it existed gets it beside the Quiz panel. The actions bar at VERIFY offers Get manual tests (until they are
+  written), Approve (disabled while gated tests are left), Skip manual tests (only when optional), Re-explain,
+  Reject… and Back.
+- **Limits.** The tests are written from the chunk as presented, not from the user's edits to it, and LarkCode can't
+  see whether a test really passed: checking off is the user's word.
+
 ## 7. The Stepwise desktop app
 
 An Electron app for macOS, Windows, and Linux. You can open it from the dock or Start menu, or with `stepwise open [path]` from a terminal. Desktop features:
@@ -647,18 +683,19 @@ function generateObject<T>(
 
 ## 10. Milestones
 
-| #      | Milestone                                                                                                                                                                                                | Done when                                                                                                                |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **M0** | Monorepo scaffold, schema package, `.harness` store, git helper, CI (lint/test/typecheck), license                                                                                                       | `stepwise init` creates valid state files and an initial checkpoint                                                      |
-| **M1** | Providers: interface, Anthropic and OpenAI-compatible adapters, structured output with retry                                                                                                             | The same role prompt runs against two providers and passes schema validation                                             |
-| **M2** | SPEC + ANSWER_KEY + PLAN in the CLI                                                                                                                                                                      | A one-sentence request produces an approved spec and a 6–10 chunk plan in which every chunk builds when applied in order |
-| **M3** | Approval loop in the CLI (generate, present, approve, checkpoint, back)                                                                                                                                  | A whole small feature can be built by approving every chunk                                                              |
-| **M4** | Reconciliation (all categories), conventions, bug flagging                                                                                                                                               | The scripted eval cases for each category pass                                                                           |
-| **M5** | Rejection, alternatives, minimal re-plan, plan diff                                                                                                                                                      | A direction change in chunk 3 changes only the chunks that depend on it; the drift metric is recorded                    |
-| **M6** | Desktop shell: Electron main/preload/IPC, project picker, dockview layout, Changes/Description/Next/Plan panels, hover annotations                                                                       | The full loop can be driven from the desktop app in dev mode                                                             |
-| **M7** | Quiz mode (all types, grading, gating, re-explain) + Quiz panel                                                                                                                                          | The gated flow works end to end in both the CLI and the app                                                              |
-| **M8** | `.harness` mode plugin for Claude Code with the budget-enforcement hook                                                                                                                                  | One session can be run in Claude Code and then resumed in the app                                                        |
-| **M9** | OSS launch: signed and notarized builds (macOS DMG, Windows installer, Linux AppImage/deb), auto-update, docs site, contributor guide, provider capability table, layout presets, ollama/google adapters | Public v0.1 release that installs and auto-updates on all three OSes                                                     |
+| #       | Milestone                                                                                                                                                                                                | Done when                                                                                                                |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **M0**  | Monorepo scaffold, schema package, `.harness` store, git helper, CI (lint/test/typecheck), license                                                                                                       | `stepwise init` creates valid state files and an initial checkpoint                                                      |
+| **M1**  | Providers: interface, Anthropic and OpenAI-compatible adapters, structured output with retry                                                                                                             | The same role prompt runs against two providers and passes schema validation                                             |
+| **M2**  | SPEC + ANSWER_KEY + PLAN in the CLI                                                                                                                                                                      | A one-sentence request produces an approved spec and a 6–10 chunk plan in which every chunk builds when applied in order |
+| **M3**  | Approval loop in the CLI (generate, present, approve, checkpoint, back)                                                                                                                                  | A whole small feature can be built by approving every chunk                                                              |
+| **M4**  | Reconciliation (all categories), conventions, bug flagging                                                                                                                                               | The scripted eval cases for each category pass                                                                           |
+| **M5**  | Rejection, alternatives, minimal re-plan, plan diff                                                                                                                                                      | A direction change in chunk 3 changes only the chunks that depend on it; the drift metric is recorded                    |
+| **M6**  | Desktop shell: Electron main/preload/IPC, project picker, dockview layout, Changes/Description/Next/Plan panels, hover annotations                                                                       | The full loop can be driven from the desktop app in dev mode                                                             |
+| **M7**  | Quiz mode (all types, grading, gating, re-explain) + Quiz panel                                                                                                                                          | The gated flow works end to end in both the CLI and the app                                                              |
+| **M8**  | `.harness` mode plugin for Claude Code with the budget-enforcement hook                                                                                                                                  | One session can be run in Claude Code and then resumed in the app                                                        |
+| **M9**  | OSS launch: signed and notarized builds (macOS DMG, Windows installer, Linux AppImage/deb), auto-update, docs site, contributor guide, provider capability table, layout presets, ollama/google adapters | Public v0.1 release that installs and auto-updates on all three OSes                                                     |
+| **M10** | Manual test panel: the explainer suggests manual tests per chunk, the user checks them off; off, optional or gated like quizzes                                                                          | The gated flow works end to end in the CLI, the app and Claude Code                                                      |
 
 ### Evals (start at M3, run in CI from M4)
 

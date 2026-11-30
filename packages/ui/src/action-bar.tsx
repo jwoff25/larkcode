@@ -19,12 +19,24 @@ export function ActionBar({ harness, isRejecting, setRejecting, discardEdits, se
   const hasPendingReview = harness.pendingReviewItems.length > 0;
   const hasOpenQuizRound = harness.quiz?.rounds.at(-1)?.graded === false;
   const discardId = useId();
-  // Skipping is only offered where quizzes are optional.
-  const actions = guide.actions.filter((action) => action.id !== "skipQuiz" || harness.quiz?.mode !== "gated");
+  const manualTests = harness.manualTests;
+  const hasOpenManualTests = manualTests?.tests.some((test) => !test.checked) === true;
+  const actions = guide.actions.filter((action) => {
+    // Skipping is only offered where quizzes (or manual tests) are optional.
+    if (action.id === "skipQuiz") return harness.quiz?.mode !== "gated";
+    if (action.id === "skipManualTests") return manualTests?.mode !== "gated";
+    // Once the tests are written, checking them off and approving is what's left.
+    if (action.id === "startManualTests") return manualTests?.isWritten !== true;
+    return true;
+  });
 
   const isDisabled = (action: SessionAction): boolean =>
     isBusy ||
     (action.id === "approve" && harness.phase === "RECONCILE" && hasPendingReview) ||
+    (action.id === "approve" &&
+      harness.phase === "VERIFY" &&
+      manualTests?.mode === "gated" &&
+      (manualTests.isWritten !== true || hasOpenManualTests)) ||
     (action.id === "startQuiz" && hasOpenQuizRound);
 
   return (
@@ -58,7 +70,7 @@ export function ActionBar({ harness, isRejecting, setRejecting, discardEdits, se
               {action.label}
             </button>
           ))}
-          {harness.phase === "AWAIT_DECISION" || harness.phase === "QUIZ" ? (
+          {harness.phase === "AWAIT_DECISION" || harness.phase === "QUIZ" || harness.phase === "VERIFY" ? (
             <span className="discard">
               <input
                 id={discardId}

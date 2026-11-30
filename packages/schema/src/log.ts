@@ -61,6 +61,21 @@ export const QuizEventSchema = z.discriminatedUnion("outcome", [
   z.strictObject({ ...base, type: z.literal("quiz"), chunkId: ChunkIdSchema, outcome: z.literal("skipped") }),
 ]);
 
+/**
+ * A chunk's manual tests were settled: every one checked off (`passed`, with how many there were), or skipped where
+ * manual tests are optional.
+ */
+export const ManualTestsEventSchema = z.discriminatedUnion("outcome", [
+  z.strictObject({
+    ...base,
+    type: z.literal("manual-tests"),
+    chunkId: ChunkIdSchema,
+    outcome: z.literal("passed"),
+    count: z.int().nonnegative(),
+  }),
+  z.strictObject({ ...base, type: z.literal("manual-tests"), chunkId: ChunkIdSchema, outcome: z.literal("skipped") }),
+]);
+
 /** One line of `log.jsonl`, the append-only record of every transition. */
 export const LogEventSchema = z.discriminatedUnion("type", [
   InitEventSchema,
@@ -68,5 +83,6 @@ export const LogEventSchema = z.discriminatedUnion("type", [
   TransitionEventSchema,
   ReplanEventSchema,
   QuizEventSchema,
+  ManualTestsEventSchema,
 ]);
 export type LogEvent = z.infer<typeof LogEventSchema>;

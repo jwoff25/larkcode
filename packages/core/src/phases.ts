@@ -1,4 +1,4 @@
-import { assertNever, type ChunkId, type Cursor, type Phase } from "@stepwise/schema";
+import { assertNever, type ChunkId, type Config, type Cursor, manualTestMode, type Phase } from "@stepwise/schema";
 import { StepwiseError } from "./errors.js";
 import type { HarnessStore } from "./store.js";
 
@@ -29,6 +29,16 @@ export async function moveTo(
   const ts = options.now().toISOString();
   await store.appendLog({ ts, type: "transition", from: cursor.phase, to, chunkId: next.chunkId });
   return next;
+}
+
+/** Where a freshly presented chunk waits: its quiz first, then its manual tests, then the user's decision. */
+export function phaseAfterPresent(config: Config): Extract<Phase, "QUIZ" | "VERIFY" | "AWAIT_DECISION"> {
+  return config.quiz.mode === "off" ? phaseAfterQuiz(config) : "QUIZ";
+}
+
+/** Where a chunk goes once its quiz is passed or skipped: its manual tests when they are on, else the decision. */
+export function phaseAfterQuiz(config: Config): Extract<Phase, "VERIFY" | "AWAIT_DECISION"> {
+  return manualTestMode(config) === "off" ? "AWAIT_DECISION" : "VERIFY";
 }
 
 /**
@@ -69,6 +79,8 @@ export function nextStepHint(phase: Phase): string {
       return 'Look over the plan changes with "stepwise replan", then run "stepwise approve" to take them or "stepwise reject" to keep the old plan, or ask for changes with "stepwise replan --feedback <changes>".';
     case "QUIZ":
       return 'The chunk is in your files. Take its quiz with "stepwise quiz" ("stepwise reexplain" explains the chunk again). Where quizzes are optional, "stepwise quiz skip" or "stepwise approve" skips it; you can also "stepwise reject" the chunk or go "stepwise back".';
+    case "VERIFY":
+      return 'The chunk is in your files. Get manual tests for it with "stepwise verify", try each one and check it off with "stepwise verify check <n>...", then run "stepwise approve". Where manual tests are optional, "stepwise verify skip" skips them; you can also "stepwise reject" the chunk or go "stepwise back".';
     case "CHECKPOINT":
     case "REWIND":
       return "This step isn't available in this version of LarkCode yet.";

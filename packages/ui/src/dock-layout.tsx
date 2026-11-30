@@ -5,6 +5,7 @@ import type { ColorScheme } from "./highlight.js";
 import { applyDock, applyLayout, currentDock, layoutKey, type PanelId } from "./layout-presets.js";
 import { ChangesPanel } from "./panels/changes-panel.js";
 import { DescriptionPanel } from "./panels/description-panel.js";
+import { ManualTestsPanel } from "./panels/manual-tests-panel.js";
 import { NextPanel } from "./panels/next-panel.js";
 import { PlanPanel } from "./panels/plan-panel.js";
 import { QuizPanel } from "./panels/quiz-panel.js";
@@ -18,6 +19,7 @@ const PANELS: Readonly<Record<PanelId, FunctionComponent>> = {
   next: NextPanel,
   plan: PlanPanel,
   quiz: QuizPanel,
+  tests: ManualTestsPanel,
   review: ReviewPanel,
   spec: SpecPanel,
 };
@@ -68,6 +70,8 @@ export function focusPanelFor(phase: Phase): PanelId {
       return "review";
     case "QUIZ":
       return "quiz";
+    case "VERIFY":
+      return "tests";
     case "ANSWER_KEY":
     case "PLAN":
     case "PLAN_REVIEW":

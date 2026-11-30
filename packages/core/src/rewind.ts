@@ -46,6 +46,7 @@ export async function back(projectRoot: string, options: BackOptions = {}): Prom
       "ALTERNATIVE",
       "PRESENT",
       "QUIZ",
+      "VERIFY",
       "AWAIT_DECISION",
       "RECONCILE",
       "REPLAN",

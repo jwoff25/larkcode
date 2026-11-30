@@ -16,7 +16,7 @@ import { explainedFiles } from "./chunk-writer.js";
 import { StepwiseError } from "./errors.js";
 import { numberLines } from "./explain.js";
 import { GitHelper } from "./git.js";
-import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
+import { moveTo, phaseAfterQuiz, requirePhase, type SessionOptions } from "./phases.js";
 import { gradeByCode, isCodeGraded, parseResponse, type RubricQuestion, scoreOf } from "./quiz-grading.js";
 import { type MissedQuestion, quizGradingPrompt, quizRoundPrompt, type RubricAnswer } from "./quiz-prompt.js";
 import { runRole } from "./roles.js";
@@ -124,7 +124,7 @@ function missedQuestions(round: QuizRound): MissedQuestion[] {
 /**
  * Grades the user's answers to the open round, one per question in order: multiple choice, predict the output and
  * spot the bug by code, the rest by the quizmaster against their rubrics. Passing (a score at or above the pass
- * threshold) moves the session to AWAIT_DECISION; after a failure `startQuiz` writes new questions.
+ * threshold) moves the session on, to VERIFY when manual tests are on, else AWAIT_DECISION; after a failure `startQuiz` writes new questions.
  * @throws StepwiseError at the wrong phase, with no open round, when an answer is missing or doesn't fit its question
  * (nothing is graded then), or when the quizmaster fails.
  */
@@ -178,7 +178,7 @@ export async function submitQuiz(
     round: roundNumber,
     score,
   });
-  if (result.passed) await moveTo(store, cursor, "AWAIT_DECISION", { now });
+  if (result.passed) await moveTo(store, cursor, phaseAfterQuiz(config), { now });
   return { chunkId: chunk.id, round, roundNumber, isNew: false, result };
 }
 
@@ -232,7 +232,7 @@ function excerptFor(question: RubricQuestion, contents: ReadonlyMap<string, stri
 }
 
 /**
- * Leaves QUIZ for the chunk's decision. When the presented chunk's quiz is already passed (a run stopped between
+ * Leaves QUIZ for the chunk's manual tests (when they are on) or its decision. When the presented chunk's quiz is already passed (a run stopped between
  * grading and moving on) it just moves on; otherwise it skips the quiz, logging the skip. Returns the new cursor.
  * @throws StepwiseError when the quiz isn't passed and the project gates on quizzes.
  */
@@ -241,7 +241,7 @@ export async function leaveQuiz(store: HarnessStore, cursor: Cursor, options: { 
   const { planChunk } = currentChunk(plan, cursor);
   const chunk = await store.readChunk(planChunk.id);
   if (quizStatus(await readCurrentQuiz(store, chunk)) === "passed") {
-    return moveTo(store, cursor, "AWAIT_DECISION", options);
+    return moveTo(store, cursor, phaseAfterQuiz(config), options);
   }
   if (config.quiz.mode === "gated") {
     throw new StepwiseError(
@@ -250,12 +250,12 @@ export async function leaveQuiz(store: HarnessStore, cursor: Cursor, options: { 
     );
   }
   await store.appendLog({ ts: options.now().toISOString(), type: "quiz", chunkId: planChunk.id, outcome: "skipped" });
-  return moveTo(store, cursor, "AWAIT_DECISION", options);
+  return moveTo(store, cursor, phaseAfterQuiz(config), options);
 }
 
 /**
  * Skips the quiz on the presented chunk where quizzes are optional (or moves on from one already passed): the session
- * moves to AWAIT_DECISION.
+ * moves to VERIFY when manual tests are on, else AWAIT_DECISION.
  * @throws StepwiseError at the wrong phase, or when the project gates on quizzes and the quiz isn't passed.
  */
 export async function skipQuiz(projectRoot: string, options: SessionOptions = {}): Promise<void> {

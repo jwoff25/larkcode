@@ -22,6 +22,7 @@ import { rejectCommand, replanCommand } from "./replan-commands.js";
 import { reviewCommand } from "./review-commands.js";
 import { approveCommand, planCommand, specCommand, statusCommand } from "./session-commands.js";
 import { trustCommand } from "./trust-commands.js";
+import { verifyCommand } from "./verify-commands.js";
 
 export type { Io } from "./io.js";
 
@@ -63,6 +64,11 @@ Commands:
     answer <answer>...         Answer every question at once, in order
                                (a letter, a line number or your own words)
     skip                       Skip the quiz, where quizzes are optional
+  verify         Get manual tests for the current chunk, to try by hand (on a
+                 terminal it asks about each one); check them off, then approve
+    check <n>...               Check off the tests that worked
+    uncheck <n>...             Put tests back on the list
+    skip                       Skip them, where manual tests are optional
   reexplain [path]
                  Explain the current chunk again, another way
                    --focus <what>              What you found unclear
@@ -126,6 +132,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await quizCommand(rest, io);
       case "reexplain":
         return await reexplainCommand(rest, io);
+      case "verify":
+        return await verifyCommand(rest, io);
       case "replan":
         return await replanCommand(rest, io);
       case "status":

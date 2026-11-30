@@ -3,6 +3,7 @@ import {
   answerReviewItem,
   approve,
   back,
+  checkManualTests,
   decideReviewItem,
   EndpointTrustStore,
   endpointTrust,
@@ -17,7 +18,9 @@ import {
   replan,
   StepwiseError,
   saveLayout,
+  skipManualTests,
   skipQuiz,
+  startManualTests,
   startQuiz,
   submitQuiz,
   writeSpec,
@@ -296,6 +299,29 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       run(async (ctx) => {
         await skipQuiz(root, { signal: ctx.signal });
         ctx.notices.push("Skipped the quiz.");
+      }),
+    "session.startManualTests": () =>
+      run(async (ctx) => {
+        const { manualTests, isNew } = await startManualTests(root, {
+          providerFor: await providers(),
+          onProgress,
+          signal: ctx.signal,
+        });
+        if (!isNew) return;
+        ctx.notices.push(
+          manualTests.tests.length === 0
+            ? "Nothing to test by hand in this chunk yet: approve it when you're ready."
+            : "Try each test in the Manual tests panel and check it off when it works.",
+        );
+      }),
+    "session.checkManualTests": ({ numbers, checked }) =>
+      run(async () => {
+        await checkManualTests(root, { numbers, checked });
+      }),
+    "session.skipManualTests": () =>
+      run(async (ctx) => {
+        await skipManualTests(root, { signal: ctx.signal });
+        ctx.notices.push("Skipped the manual tests.");
       }),
     "session.reexplain": ({ focus }) =>
       run(async (ctx) => {

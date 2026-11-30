@@ -1,8 +1,9 @@
 import { resolve } from "node:path";
-import type { Checks, PlanChunk, Review } from "@stepwise/schema";
+import { type Checks, manualTestMode, type PlanChunk, type Review } from "@stepwise/schema";
 import { approveChunk, type ChunkApproval, finishReview } from "./approval.js";
 import { StepwiseError } from "./errors.js";
 import { type Checkpoint, GitHelper } from "./git.js";
+import { leaveManualTests } from "./manual-tests.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { leaveQuiz } from "./quiz.js";
 import { approveReplan } from "./replan.js";
@@ -28,7 +29,9 @@ export interface ApproveOptions extends SessionOptions {
 /**
  * Approves whatever the session is waiting on. At SPEC_REVIEW it takes the `spec` checkpoint (the base the answer
  * key builds on) and moves to ANSWER_KEY. At PLAN_REVIEW it moves to GENERATE_CHUNK at the first chunk. At
- * QUIZ it skips the quiz (refused when quizzes are gated) and approves the chunk as at AWAIT_DECISION. At
+ * QUIZ it skips the quiz (refused when quizzes are gated) and approves the chunk as at AWAIT_DECISION (refused when
+ * manual tests are gated, since they come next). At VERIFY it approves the chunk once every manual test is checked
+ * off, or skips them where they are optional (refused when gated and some are left). At
  * AWAIT_DECISION it approves the presented chunk, first reviewing the user's edits if there are any (see
  * `approveChunk`); when the review needs the user, nothing is approved yet and the session waits at RECONCILE. At
  * RECONCILE it finishes the review and approves the chunk (see `finishReview`). At REPLAN_REVIEW it takes the proposed
@@ -42,7 +45,7 @@ export async function approve(projectRoot: string, options: ApproveOptions = {})
   let cursor = await store.readCursor();
   requirePhase(
     cursor,
-    ["SPEC_REVIEW", "PLAN_REVIEW", "QUIZ", "AWAIT_DECISION", "RECONCILE", "REPLAN_REVIEW"],
+    ["SPEC_REVIEW", "PLAN_REVIEW", "QUIZ", "VERIFY", "AWAIT_DECISION", "RECONCILE", "REPLAN_REVIEW"],
     "approve anything",
   );
   const git = new GitHelper(root, { signal: options.signal });
@@ -52,7 +55,19 @@ export async function approve(projectRoot: string, options: ApproveOptions = {})
   }
   if (cursor.phase === "RECONCILE") return { approved: "chunk", ...(await finishReview(store, cursor, { git, now })) };
   // Approving at QUIZ skips the quiz, which only an optional (or already passed) quiz allows.
-  if (cursor.phase === "QUIZ") cursor = await leaveQuiz(store, cursor, { now });
+  if (cursor.phase === "QUIZ") {
+    // Gated manual tests come after the quiz and aren't written yet, so approving here can't get past them: refuse
+    // before skipping the quiz rather than leave the session halfway.
+    if (manualTestMode(await store.readConfig()) === "gated") {
+      throw new StepwiseError(
+        `Chunk ${cursor.chunkId} has manual tests to check off after its quiz. Take the quiz ("stepwise quiz") or ` +
+          'skip it where quizzes are optional ("stepwise quiz skip"), then run "stepwise verify".',
+      );
+    }
+    cursor = await leaveQuiz(store, cursor, { now });
+  }
+  // Approving at VERIFY needs every manual test checked off, or skips them where they are optional.
+  if (cursor.phase === "VERIFY") cursor = await leaveManualTests(store, cursor, { now });
   if (cursor.phase === "AWAIT_DECISION") {
     const reconcile = options.reconcile && { ...options.reconcile, now, signal: options.signal };
     const outcome = await approveChunk(store, cursor, { git, now, reconcile });

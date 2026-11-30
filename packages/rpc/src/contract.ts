@@ -6,6 +6,8 @@ import {
   ExplainLineQuestionSchema,
   LayoutFileSchema,
   LayoutSettingSchema,
+  ManualTestModeSchema,
+  ManualTestSchema,
   ModeSchema,
   MultipleChoiceQuestionSchema,
   PhaseSchema,
@@ -75,6 +77,18 @@ export const QuizViewSchema = z.strictObject({
 });
 export type QuizView = z.infer<typeof QuizViewSchema>;
 
+/** The presented chunk's manual tests and the project's setting for them. */
+export const ManualTestsViewSchema = z.strictObject({
+  mode: ManualTestModeSchema,
+  /** Null until the tests are written. */
+  note: z.string().nullable(),
+  /** Empty until the tests are written (or when the chunk has nothing to try by hand). */
+  tests: z.array(ManualTestSchema),
+  /** True once they are written. */
+  isWritten: z.boolean(),
+});
+export type ManualTestsView = z.infer<typeof ManualTestsViewSchema>;
+
 /** The session in a project that has `.harness/`. */
 export const HarnessViewSchema = z.strictObject({
   phase: PhaseSchema,
@@ -85,10 +99,12 @@ export const HarnessViewSchema = z.strictObject({
   /** `spec.md` (a template until the planner writes it), or null if the file is missing. */
   spec: z.string().nullable(),
   plan: PlanSchema,
-  /** Set while a chunk is applied and waiting (QUIZ, AWAIT_DECISION or RECONCILE). */
+  /** Set while a chunk is applied and waiting (QUIZ, VERIFY, AWAIT_DECISION or RECONCILE). */
   presented: PresentedChunkViewSchema.nullable(),
   /** The presented chunk's quiz (set whenever `presented` is). */
   quiz: QuizViewSchema.nullable(),
+  /** The presented chunk's manual tests (set whenever `presented` is). */
+  manualTests: ManualTestsViewSchema.nullable(),
   /** The open review of the user's edits (RECONCILE only). */
   review: ReviewSchema.nullable(),
   /** 1-based numbers of the review items the user must answer or decide before the chunk can be approved. */
@@ -207,6 +223,14 @@ export const RPC_METHODS = {
   /** Grades the open round: one answer per question, in order. */
   "session.submitQuiz": { params: z.strictObject({ answers: z.array(z.string()).min(1) }), result: ActionResultSchema },
   "session.skipQuiz": { params: NoParamsSchema, result: ActionResultSchema },
+  /** Has the explainer suggest manual tests for the presented chunk (or keeps the ones already suggested). */
+  "session.startManualTests": { params: NoParamsSchema, result: ActionResultSchema },
+  /** Checks off (or un-checks) manual tests by 1-based number. */
+  "session.checkManualTests": {
+    params: z.strictObject({ numbers: z.array(z.int().positive()).min(1), checked: z.boolean() }),
+    result: ActionResultSchema,
+  },
+  "session.skipManualTests": { params: NoParamsSchema, result: ActionResultSchema },
   /** Explains the presented chunk again, another way, aimed at `focus` when given. */
   "session.reexplain": {
     params: z.strictObject({ focus: z.string().trim().min(1).optional() }),

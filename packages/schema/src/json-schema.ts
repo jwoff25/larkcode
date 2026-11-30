@@ -4,6 +4,7 @@ import { ChunkSchema } from "./chunk.js";
 import { ConfigSchema } from "./config.js";
 import { CursorSchema } from "./cursor.js";
 import { LogEventSchema } from "./log.js";
+import { ManualTestsSchema } from "./manual-tests.js";
 import { PlanSchema } from "./plan.js";
 import { QuizSchema } from "./quiz.js";
 import { ReplanSchema } from "./replan.js";
@@ -17,6 +18,7 @@ export const harnessFileSchemas = {
   "chunks/NNN/chunk.json": ChunkSchema,
   "chunks/NNN/review.json": ReviewSchema,
   "chunks/NNN/quiz.json": QuizSchema,
+  "chunks/NNN/manual-tests.json": ManualTestsSchema,
   "log.jsonl": LogEventSchema,
   "answer-key.json": AnswerKeySchema,
   "replan.json": ReplanSchema,

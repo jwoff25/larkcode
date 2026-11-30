@@ -13,6 +13,10 @@ export const DepthSchema = z.enum(["teach", "brief"]);
 export const QuizModeSchema = z.enum(["off", "optional", "gated"]);
 export type QuizMode = z.infer<typeof QuizModeSchema>;
 
+/** Whether manual tests are skipped, offered, or must all be checked off before the chunk can be approved. */
+export const ManualTestModeSchema = z.enum(["off", "optional", "gated"]);
+export type ManualTestMode = z.infer<typeof ManualTestModeSchema>;
+
 /** The model roles; each can run on a different model. */
 export const RoleSchema = z.enum(["planner", "chunker", "explainer", "reconciler", "quizmaster"]);
 export type Role = z.infer<typeof RoleSchema>;
@@ -93,7 +97,7 @@ export const ChecksSchema = CheckCommandsSchema.extend({
 });
 export type Checks = z.infer<typeof ChecksSchema>;
 
-/** `.harness/config.json`: mode, depth, quiz settings, budget and per-role models. */
+/** `.harness/config.json`: mode, depth, quiz and manual test settings, budget and per-role models. */
 export const ConfigSchema = z.strictObject({
   version: z.literal(HARNESS_FORMAT_VERSION),
   mode: ModeSchema,
@@ -102,6 +106,11 @@ export const ConfigSchema = z.strictObject({
     mode: QuizModeSchema,
     passThreshold: z.number().min(0).max(1),
   }),
+  /**
+   * Manual tests: after a chunk (and its quiz), the explainer suggests checks to do by hand. Absent means off, so
+   * projects made before manual tests existed keep working.
+   */
+  manualTests: z.strictObject({ mode: ManualTestModeSchema }).optional(),
   budget: BudgetSchema,
   models: z.partialRecord(RoleSchema, ModelRefSchema),
   /** Absent until the planner writes a spec. */
@@ -111,6 +120,11 @@ export const ConfigSchema = z.strictObject({
 });
 export type Config = z.infer<typeof ConfigSchema>;
 
+/** The project's manual test mode; a config without the setting has them off. */
+export function manualTestMode(config: Pick<Config, "manualTests">): ManualTestMode {
+  return config.manualTests?.mode ?? "off";
+}
+
 /** The settings each mode starts with (PLAN.md section 4). `custom` starts from the neutral defaults. */
 export function defaultConfig(mode: Mode = "learn"): Config {
   const base: Config = {
@@ -118,6 +132,7 @@ export function defaultConfig(mode: Mode = "learn"): Config {
     mode,
     depth: "teach",
     quiz: { mode: "optional", passThreshold: 0.8 },
+    manualTests: { mode: "off" },
     budget: { targetMin: 30, targetMax: 70, boilerplateMax: 150 },
     models: {},
   };
