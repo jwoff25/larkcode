@@ -21,15 +21,19 @@ const USAGE =
 export async function verifyCommand(args: string[], io: Io): Promise<number> {
   const [action, ...rest] = args;
   const root = io.cwd;
+  const store = await openStore(root);
   switch (action) {
     case undefined: {
       const { manualTests } = await startManualTests(root, {
-        providerFor: await providersFor(await openStore(root), io),
+        providerFor: await providersFor(store, io),
         onProgress: () => io.out("Writing manual tests for the chunk..."),
         signal: io.signal,
       });
       printManualTests(manualTests, io);
-      if (io.ask && manualTestsStatus(manualTests) !== "done") return askEach(root, manualTests, io);
+      if (io.ask && manualTestsStatus(manualTests) !== "done") {
+        printNextStep(await askEach(root, manualTests, io.ask), io);
+        return 0;
+      }
       printNextStep(manualTests, io);
       return 0;
     }
@@ -51,21 +55,19 @@ export async function verifyCommand(args: string[], io: Io): Promise<number> {
   }
 }
 
-/** Asks whether each open test worked and checks off the ones that did. */
-async function askEach(root: string, manualTests: ManualTests, io: Io): Promise<number> {
-  const ask = io.ask;
-  if (!ask) throw new Error("askEach: no terminal to ask on");
+/** Asks whether each open test worked, checks off the ones that did and returns the tests afterwards. */
+async function askEach(
+  root: string,
+  manualTests: ManualTests,
+  ask: (question: string) => Promise<string>,
+): Promise<ManualTests> {
   const passed: number[] = [];
-  io.out("");
   for (const [i, test] of manualTests.tests.entries()) {
     if (test.checked) continue;
     const answer = await ask(`Did test ${i + 1} (${test.title}) work? [y/N] `);
     if (/^y(es)?$/i.test(answer.trim())) passed.push(i + 1);
   }
-  const updated = passed.length > 0 ? await checkManualTests(root, { numbers: passed, checked: true }) : manualTests;
-  io.out("");
-  printNextStep(updated, io);
-  return 0;
+  return passed.length > 0 ? checkManualTests(root, { numbers: passed, checked: true }) : manualTests;
 }
 
 function printNextStep(manualTests: ManualTests, io: Io): void {
@@ -85,7 +87,7 @@ function printNextStep(manualTests: ManualTests, io: Io): void {
 }
 
 /** Prints the tests as a checklist. */
-export function printManualTests(manualTests: ManualTests, io: Io): void {
+function printManualTests(manualTests: ManualTests, io: Io): void {
   io.out("");
   io.out(`Manual tests for chunk ${manualTests.chunkId}:`);
   if (manualTests.note) io.out(manualTests.note);

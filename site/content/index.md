@@ -17,7 +17,7 @@ features:
   - title: Your edits win
     details: Change any chunk. LarkCode reviews your edits, flags likely bugs, learns your style and re-plans as little as possible.
   - title: Quizzes when you want them
-    details: Optional or gated quizzes check that you understood a chunk before you move on.
+    details: Optional or gated quizzes check that you understood a chunk before you move on, and manual tests have you try it by hand.
   - title: Bring your own model
     details: Anthropic, OpenAI, Google Gemini, Ollama or any OpenAI-compatible server, a different model per role if you like.
   - title: Desktop app, CLI or Claude Code

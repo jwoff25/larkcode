@@ -34,5 +34,9 @@ export const ManualTestsSchema = z
   .refine((manual) => manual.tests.length > 0 || manual.note !== null, {
     path: ["note"],
     message: "say why there is nothing to test by hand",
+  })
+  .refine((manual) => new Set(manual.tests.map((test) => test.title)).size === manual.tests.length, {
+    path: ["tests"],
+    message: "each test needs its own title",
   });
 export type ManualTests = z.infer<typeof ManualTestsSchema>;

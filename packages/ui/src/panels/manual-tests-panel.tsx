@@ -86,8 +86,8 @@ function Checklist({ manualTests, canCheck }: { manualTests: ManualTestsView; ca
                     <label htmlFor={id}>{test.title}</label>
                   </div>
                   <ol className="manual-test-steps">
-                    {test.steps.map((step) => (
-                      <li key={step} className="prose">
+                    {keyedSteps(test.steps).map(({ key, step }) => (
+                      <li key={key} className="prose">
                         {step}
                       </li>
                     ))}
@@ -109,4 +109,14 @@ function Checklist({ manualTests, canCheck }: { manualTests: ManualTestsView; ca
       )}
     </>
   );
+}
+
+/** A test's steps with keys that stay unique when the same step comes twice (such as "Press Enter"). */
+function keyedSteps(steps: readonly string[]): Array<{ key: string; step: string }> {
+  const seen = new Map<string, number>();
+  return steps.map((step) => {
+    const count = (seen.get(step) ?? 0) + 1;
+    seen.set(step, count);
+    return { key: `${step}#${count}`, step };
+  });
 }

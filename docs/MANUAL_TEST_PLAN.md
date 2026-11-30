@@ -1486,3 +1486,95 @@ then works after **Allow**, and the trust file is the same one the CLI uses.
 
 **Expected:** 1. `LarkCode won't write src/...: src is a symbolic link.` and nothing written. 2. Both run; the nested
 repo is not read. 3. The approval completes (check `stepwise status`) with no EPIPE stack trace.
+
+---
+
+## M10: Manual tests (`stepwise verify`, the Manual tests panel, `/sw-verify`)
+
+These cases need a project with real models (or the stub server from the first manual test pass). Turn manual tests
+on before the first chunk by adding `"manualTests": { "mode": "gated" }` (or `"optional"`) to `.harness/config.json`;
+`--mode pro` keeps quizzes out of the way unless a case says otherwise.
+
+### M10-1 Off by default, and older projects
+
+1. `stepwise init` in learn, pro and custom modes and `cat .harness/config.json` each time.
+2. In a project made before M10 (or after deleting the `manualTests` line), present a chunk.
+
+**Expected:** 1. Every preset writes `"manualTests": { "mode": "off" }`. 2. The chunk waits at QUIZ or AWAIT_DECISION
+as before; no VERIFY phase, no `manual-tests.json`, and the app's Manual tests panel says manual tests are off and how
+to turn them on.
+
+### M10-2 Gated manual tests in the CLI
+
+1. With `"manualTests": { "mode": "gated" }` and `--mode pro`, run `stepwise approve` on the plan so chunk 001 is
+   presented. Run `stepwise approve` and `stepwise verify skip`.
+2. Run `stepwise verify < /dev/null`, then `stepwise verify` again.
+3. Run `stepwise verify check 9`, then `stepwise verify check 1`, then `stepwise approve`.
+4. On a terminal, run `stepwise verify` and answer `y` to each question, then `stepwise approve`.
+
+**Expected:** 1. `Next:` names `stepwise verify`; both commands are refused (`has manual tests to check off before
+you can approve it`, with how to make them optional). 2. `Writing manual tests for the chunk...`, then a numbered
+checklist (`[ ] 1. ...`) with concrete steps and an `Expect:` line for each test; tests fit what the chunk does and
+use only what is built so far. The second run prints the same list without `Writing...` (no model call). 3. `Give
+test numbers from 1 to N (not 9).`; then `[x] 1.` and `Still to check off: ...`; approve is refused naming the tests
+left. 4. It asks `Did test N (...) work? [y/N]` only for unchecked tests, ends with `Every manual test is checked
+off.`, and approve approves the chunk and presents the next one at VERIFY. `.harness/log.jsonl` has a `manual-tests`
+event with `outcome: "passed"` and the count.
+
+### M10-3 Optional manual tests, uncheck and nothing to test
+
+1. Set the mode to `optional`. On a fresh chunk run `stepwise verify skip`; on the next, `stepwise approve` straight
+   away.
+2. On another chunk, `stepwise verify`, `verify check 1,2`, then `verify uncheck 1`.
+3. Find (or make, by editing the plan) a chunk that only adds a helper nothing uses yet, and run `stepwise verify`.
+
+**Expected:** 1. Both move on, and each logs a `manual-tests` event with `outcome: "skipped"`. 2. Test 1 goes back to
+`[ ]`. 3. No tests, a note saying why there is nothing to try by hand yet, and `Nothing to test by hand in this
+chunk. Next: run "stepwise approve".`
+
+### M10-4 Quiz first, then manual tests
+
+1. In learn mode (gated quiz) with gated manual tests, present a chunk and run `stepwise approve`.
+2. Pass the quiz (`stepwise quiz`).
+3. Set the quiz to `optional`, present the next chunk and run `stepwise approve`, then `stepwise quiz skip`.
+
+**Expected:** 1. Refused because the quiz must be passed. 2. After passing, `Next:` names `stepwise verify` (the
+session is at VERIFY, not AWAIT_DECISION). 3. Approve is refused with `has manual tests to check off after its
+quiz` and nothing is logged; `quiz skip` moves to VERIFY.
+
+### M10-5 A failing test
+
+1. At VERIFY with tests written, edit the chunk's file so a test would fail, then fix it back differently; check every
+   test off and approve.
+2. On the next chunk, run `stepwise reject --reason "test 2 printed undefined"`, then `stepwise next`.
+3. Run `stepwise back` at VERIFY.
+
+**Expected:** 1. Approving reviews your edits first (as at AWAIT_DECISION). 2. A different approach is presented at
+VERIFY, and `stepwise verify` writes new tests for it (the old ones belonged to the rejected code). 3. The chunk is
+taken out of your files and the previous chunk reopens.
+
+### M10-6 The Manual tests panel
+
+1. Open a gated project at VERIFY in the desktop app.
+2. Click `Get manual tests` (in the panel or the actions bar).
+3. Check off one test, then all of them; un-check one and check it again. Click `Approve`.
+4. Repeat on an optional project and click `Skip manual tests`.
+5. Open a project whose saved custom layout (`"layout": { "preset": "custom", ... }`) predates M10.
+
+**Expected:** 1. The Manual tests panel comes to the front (beside Quiz in Learner). The actions bar offers Get manual
+tests, a disabled Approve, Re-explain, Reject… and Back, with no Skip manual tests. 2. The status line shows `Writing
+manual tests...`; each test shows its title with a checkbox, numbered steps and `Expect:`, plus the note if any.
+`Get manual tests` disappears. 3. The count reads `N of M checked off`; checked tests are greyed; Approve enables only
+when all are checked and presents the next chunk. 4. Skip is offered and moves to Your decision. 5. The layout loads
+as saved with a Manual tests tab added beside the Quiz panel.
+
+### M10-7 Manual tests in Claude Code
+
+1. With the plugin installed and gated manual tests on, present a chunk in Claude Code and run `/sw-verify`.
+2. Tell Claude a test failed; then say the others worked.
+3. Ask Claude to fix the failing behaviour in the chunk's file.
+
+**Expected:** 1. Claude runs `stepwise verify` and shows each test, without running the tests itself or checking any
+off. 2. Claude helps with the failure and runs `stepwise verify check <n>` only for the ones you said worked. 3. The
+hook allows the edit at VERIFY (in the chunk's files, within budget), and `/sw-approve` reviews it once every test is
+checked off.

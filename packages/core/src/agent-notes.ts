@@ -23,7 +23,8 @@ the \`stepwise\` commands for the user and help them understand the code, not to
 - Run \`stepwise status\` to see where the session is and what to do next.
 - The loop: \`stepwise spec "<request>"\` → review \`.harness/spec.md\` → \`stepwise approve\` → \`stepwise plan\` →
   \`stepwise approve\` → for each chunk, read it with the user, then \`stepwise approve\`, \`stepwise reject --reason
-  "<why>"\` or \`stepwise back\`. Quizzes: \`stepwise quiz\`, then \`stepwise quiz answer <answer>...\`.
+  "<why>"\` or \`stepwise back\`. Quizzes: \`stepwise quiz\`, then \`stepwise quiz answer <answer>...\`. Manual tests: \`stepwise verify\`; the user
+  tries each one, and only once they say it worked, \`stepwise verify check <n>...\`.
 - Never write project code ahead of LarkCode, and never edit files in \`.harness/\` other than \`conventions.md\` (and
   \`spec.md\` while it is being reviewed); use the commands.
 - Only change code when the user asks you to, only in the current chunk's files, and keep it small (within the
