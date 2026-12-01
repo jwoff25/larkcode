@@ -64,7 +64,7 @@ export async function doctorChecks(root: string, env: Io["env"], probe: DoctorPr
     identityCheck(root, probe),
     pathCheck(probe),
     projectChecks(root, keyEnv),
-    claudeCheck(probe),
+    claudeCheck(root, probe),
   ]);
   return [
     nodeCheck(probe.nodeVersion),
@@ -153,7 +153,7 @@ function keysCheck(env: Io["env"], saved: Readonly<Record<string, string>>): Doc
 async function projectChecks(root: string, env: Io["env"]): Promise<DoctorCheck[]> {
   const store = new HarnessStore(root);
   if (!(await store.exists())) {
-    return [{ status: "info", message: `${root} isn't a LarkCode project yet; start one there with "stepwise init"` }];
+    return [{ status: "info", message: `no LarkCode project in ${root} (run "stepwise init" in a project folder)` }];
   }
   const config = await store.readConfig();
   const unset = RoleSchema.options.filter((role) => !config.models[role]);
@@ -187,12 +187,16 @@ async function projectChecks(root: string, env: Io["env"]): Promise<DoctorCheck[
   return checks;
 }
 
-async function claudeCheck(probe: DoctorProbe): Promise<DoctorCheck> {
+async function claudeCheck(root: string, probe: DoctorProbe): Promise<DoctorCheck> {
   const found = await probe.findOnPath("claude");
   if (!found) return { status: "info", message: "Claude Code not found (only needed for the LarkCode plugin)" };
+  const plugins = await probe.run("claude", ["plugin", "list", "--json"], root);
+  if (plugins?.includes('"larkcode@'))
+    return { status: "ok", message: "the LarkCode plugin is installed in Claude Code" };
   return {
-    status: "info",
-    message: `Claude Code found (${found}); "node scripts/install.mjs" installs the LarkCode plugin for it`,
+    status: "warn",
+    message: `Claude Code is installed (${found}), but the LarkCode plugin isn't`,
+    fix: 'run "node scripts/install.mjs --plugin" in the LarkCode folder, or "/plugin install larkcode@larkcode" in Claude Code',
   };
 }
 

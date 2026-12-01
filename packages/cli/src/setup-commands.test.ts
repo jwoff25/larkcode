@@ -253,8 +253,10 @@ describe("stepwise keys", () => {
 function probe(overrides: Partial<DoctorProbe> = {}): DoctorProbe {
   return {
     nodeVersion: "22.20.0",
-    run: async (_program, args) =>
-      args[0] === "--version" ? "git version 2.50.0" : args[1] === "user.name" ? "Ada" : "ada@example.com",
+    run: async (program, args) => {
+      if (program === "claude") return '[{"id":"larkcode@larkcode","enabled":true}]';
+      return args[0] === "--version" ? "git version 2.50.0" : args[1] === "user.name" ? "Ada" : "ada@example.com";
+    },
     findOnPath: async (program) => `/usr/local/bin/${program}`,
     ...overrides,
   };
@@ -265,7 +267,8 @@ describe("stepwise doctor", () => {
     const { io } = await harness({ ANTHROPIC_API_KEY: "sk" });
     expect(await run(["init", "--provider", "anthropic"], io)).toBe(0);
     const checks = await doctorChecks(io.cwd, io.env, probe());
-    expect(checks.map((c) => c.status)).toEqual(["ok", "ok", "ok", "ok", "ok", "ok", "info"]);
+    expect(checks.map((c) => c.status)).toEqual(["ok", "ok", "ok", "ok", "ok", "ok", "ok"]);
+    expect(checks[6]?.message).toBe("the LarkCode plugin is installed in Claude Code");
     expect(checks[4]?.message).toBe("API keys: anthropic (environment)");
     expect(checks[5]?.message).toMatch(/^project models: anthropic:/);
   });
@@ -283,9 +286,19 @@ describe("stepwise doctor", () => {
       expect.objectContaining({ status: "warn", fix: expect.stringMatching(/git config --global user\.name/) }),
       expect.objectContaining({ status: "warn", fix: expect.stringMatching(/node scripts\/install\.mjs/) }),
       expect.objectContaining({ status: "warn", fix: "stepwise keys set anthropic   (or openai, google)" }),
-      expect.objectContaining({ status: "info", message: expect.stringMatching(/isn't a LarkCode project yet/) }),
+      expect.objectContaining({ status: "info", message: expect.stringMatching(/^no LarkCode project in /) }),
       expect.objectContaining({ status: "info", message: expect.stringMatching(/^Claude Code not found/) }),
     ]);
+  });
+
+  it("suggests the plugin when Claude Code has it missing", async () => {
+    const { io } = await harness();
+    const checks = await doctorChecks(io.cwd, io.env, probe({ run: async () => "[]" }));
+    expect(checks.at(-1)).toEqual({
+      status: "warn",
+      message: "Claude Code is installed (/usr/local/bin/claude), but the LarkCode plugin isn't",
+      fix: expect.stringMatching(/node scripts\/install\.mjs --plugin/),
+    });
   });
 
   it("flags a project without models, or without their keys", async () => {

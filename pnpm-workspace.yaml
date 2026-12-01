@@ -1,6 +1,7 @@
 packages:
   - "packages/*"
   - "site"
+  - "scripts"
 
 overrides:
   # dockview-react 8.8.3 asks for ^8.8.3 of these; hold them at the same release instead of the newest.
