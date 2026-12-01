@@ -16,9 +16,12 @@ import {
   type PlanChunk,
   PlanSchema,
   ProjectPathSchema,
+  ProjectSettingsSchema,
+  projectSettings,
   ReplanSchema,
   ReviewSchema,
   toJsonSchema,
+  withProjectSettings,
 } from "./index.js";
 
 const chunk = (id: string, dependsOn: string[] = []): PlanChunk => ({
@@ -390,5 +393,34 @@ describe("JSON Schema export", () => {
 describe("assertNever", () => {
   it("throws, naming the unhandled value", () => {
     expect(() => assertNever("surprise" as never)).toThrow('Unhandled variant: "surprise"');
+  });
+});
+
+describe("project settings", () => {
+  it("are the config's tunable fields, with manual tests off when the config has none", () => {
+    const { manualTests: _absent, ...legacy } = defaultConfig("pro");
+    expect(projectSettings(legacy)).toEqual({
+      depth: "brief",
+      quiz: { mode: "off", passThreshold: 0.8 },
+      manualTests: { mode: "off" },
+      budget: { targetMin: 50, targetMax: 70, boilerplateMax: 150 },
+      models: {},
+    });
+  });
+
+  it("replace only those fields when applied to a config", () => {
+    const config = { ...defaultConfig("learn"), layout: { preset: "minimal" as const } };
+    const settings = { ...projectSettings(config), depth: "brief" as const };
+    expect(withProjectSettings(config, settings)).toEqual({ ...config, depth: "brief" });
+  });
+
+  it("refuse unknown fields and a budget out of order", () => {
+    const settings = projectSettings(defaultConfig("learn"));
+    expect(ProjectSettingsSchema.safeParse(settings).success).toBe(true);
+    expect(ProjectSettingsSchema.safeParse({ ...settings, mode: "pro" }).success).toBe(false);
+    expect(
+      ProjectSettingsSchema.safeParse({ ...settings, budget: { targetMin: 9, targetMax: 5, boilerplateMax: 10 } })
+        .success,
+    ).toBe(false);
   });
 });

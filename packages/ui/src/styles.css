@@ -611,3 +611,79 @@ fieldset.segmented {
   font-size: 14px;
   margin: 8px 0 0;
 }
+
+.dialog.settings {
+  width: min(720px, 94vw);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.dialog.settings fieldset {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+}
+
+.dialog.settings legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 12px;
+}
+
+.settings .field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings .field input,
+.settings .field select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.settings .field input[aria-invalid="true"] {
+  border-color: var(--error-fg);
+}
+
+.field-error,
+.error-text {
+  color: var(--error-fg);
+  font-size: 12px;
+}
+
+.model-row {
+  border-top: 1px solid var(--border);
+  padding: 8px 0;
+}
+
+.model-row h3 {
+  font-size: 13px;
+  margin: 0 0 6px;
+  text-transform: capitalize;
+}
+
+.model-row h3 .muted {
+  font-weight: normal;
+  text-transform: none;
+}
+
+.model-row details {
+  margin-top: 6px;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  margin-top: 6px;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}

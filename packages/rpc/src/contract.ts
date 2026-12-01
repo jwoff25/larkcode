@@ -14,6 +14,7 @@ import {
   PlanSchema,
   PredictOutputQuestionSchema,
   ProjectPathSchema,
+  ProjectSettingsSchema,
   QuizModeSchema,
   QuizQuestionSchema,
   QuizResultSchema,
@@ -113,6 +114,8 @@ export const HarnessViewSchema = z.strictObject({
   replan: ReplanSchema.nullable(),
   /** The panel layout from `config.json`, or the preset that matches the mode. */
   layout: LayoutSettingSchema,
+  /** The settings the Settings dialog edits, as `config.json` has them. */
+  settings: ProjectSettingsSchema,
 });
 export type HarnessView = z.infer<typeof HarnessViewSchema>;
 
@@ -246,6 +249,8 @@ export const RPC_METHODS = {
   },
   /** Saves the panel layout to the project's `config.json`. */
   "session.saveLayout": { params: z.strictObject({ layout: LayoutSettingSchema }), result: ActionResultSchema },
+  /** Saves the Settings dialog's settings to the project's `config.json`. */
+  "session.saveSettings": { params: z.strictObject({ settings: ProjectSettingsSchema }), result: ActionResultSchema },
   /** Answers a `session.question` notification. */
   "session.answerQuestion": {
     params: z.strictObject({ questionId: z.string().min(1), answer: z.string() }),
@@ -259,6 +264,7 @@ export const RPC_METHODS = {
 export const MenuCommandSchema = z.enum([
   "openProject",
   "apiKeys",
+  "settings",
   "approve",
   "reject",
   "back",

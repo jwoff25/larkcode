@@ -46,6 +46,7 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
     "session.decideReviewItem": result,
     "session.answerReviewItem": result,
     "session.saveLayout": result,
+    "session.saveSettings": result,
     "session.answerQuestion": async () => null,
     "session.cancel": async () => null,
     ...overrides,

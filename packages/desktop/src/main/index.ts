@@ -183,6 +183,11 @@ function buildMenu(): Menu {
     click: () => void checkForUpdates(),
   };
   const apiKeysItem: MenuItemConstructorOptions = { label: "API Keys…", click: () => sendCommand("apiKeys") };
+  const settingsItem: MenuItemConstructorOptions = {
+    label: "Settings…",
+    accelerator: "CmdOrCtrl+,",
+    click: () => sendCommand("settings"),
+  };
   const template: MenuItemConstructorOptions[] = [
     ...(isMac
       ? [
@@ -192,6 +197,7 @@ function buildMenu(): Menu {
               { role: "about" as const },
               updatesItem,
               { type: "separator" as const },
+              settingsItem,
               apiKeysItem,
               { type: "separator" as const },
               { role: "services" as const },
@@ -210,7 +216,7 @@ function buildMenu(): Menu {
       submenu: [
         { label: "New Window", accelerator: "CmdOrCtrl+Shift+N", click: () => createWindow() },
         { label: "Open Project…", accelerator: "CmdOrCtrl+O", click: () => sendCommand("openProject") },
-        ...(isMac ? [] : [{ type: "separator" as const }, apiKeysItem]),
+        ...(isMac ? [] : [{ type: "separator" as const }, settingsItem, apiKeysItem]),
         { type: "separator" },
         isMac ? { role: "close" } : { role: "quit" },
       ],

@@ -9,7 +9,7 @@ export interface SessionContextValue {
   state: SessionState;
   controls: SessionControls;
   /** Runs an actions-bar action, with the reason and discard choice the bar collected. */
-  runAction(id: SessionActionId, options?: { reason?: string }): Promise<void>;
+  runAction(id: SessionActionId, options?: { reason?: string }): Promise<boolean>;
   highlighter: Highlighter | undefined;
   scheme: ColorScheme;
 }

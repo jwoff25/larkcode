@@ -14,10 +14,11 @@ type Props = {
   discardEdits: boolean;
   setDiscardEdits: (discardEdits: boolean) => void;
   onOpenApiKeys: () => void;
+  onOpenSettings: () => void;
 };
 
 /** A set-up project: the header, the actions bar and the dockable panels. */
-export function Workspace({ view, harness, scheme, onOpenApiKeys, ...actionBar }: Props) {
+export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings, ...actionBar }: Props) {
   const { controls } = useSessionContext();
   const dock = useDockController(harness.layout, view.projectRoot, harness.phase, controls.showNotice);
   const index = harness.plan.chunks.findIndex((chunk) => chunk.id === harness.chunkId);
@@ -35,6 +36,9 @@ export function Workspace({ view, harness, scheme, onOpenApiKeys, ...actionBar }
         ) : null}
         <span className="badge">{harness.mode}</span>
         <LayoutMenu view={view} harness={harness} dock={dock} />
+        <button type="button" onClick={onOpenSettings}>
+          Settings…
+        </button>
         <button type="button" onClick={onOpenApiKeys}>
           API keys…
         </button>

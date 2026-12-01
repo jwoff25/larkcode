@@ -50,11 +50,14 @@ export interface SessionState {
 export interface SessionControls {
   chooseProject(): Promise<void>;
   openProject(path: string): Promise<void>;
-  run<M extends ActionMethod>(label: string, method: M, params: MethodParams<M>): Promise<void>;
+  /** Runs a session step; resolves true when it succeeded. */
+  run<M extends ActionMethod>(label: string, method: M, params: MethodParams<M>): Promise<boolean>;
   answerQuestion(answer: string): Promise<void>;
   cancel(): Promise<void>;
   /** Calls a host method; resolves undefined (and shows the error) when it fails. */
   request<M extends AppRequestMethod>(method: M, params: MethodParams<M>): Promise<MethodResult<M> | undefined>;
+  /** Reads the session again, for changes made outside the app (such as a hand-edited config.json). */
+  refreshView(): Promise<SessionView | undefined>;
   /** Shows `message` where the last action's notices go. */
   showNotice(message: string): void;
   dismissError(): void;
@@ -104,19 +107,24 @@ export function useSession(
     };
   }, [client]);
 
-  /** Runs one call as the action in progress; on failure shows the error and re-reads the session. */
+  /**
+   * Runs one call as the action in progress; on failure shows the error and re-reads the session. Resolves true when
+   * the call succeeded.
+   */
   const perform = useCallback(
-    async (label: string, call: () => Promise<void>, refreshOnError: boolean) => {
+    async (label: string, call: () => Promise<void>, refreshOnError: boolean): Promise<boolean> => {
       setBusy(label);
       setProgress([]);
       setError(undefined);
       try {
         await call();
+        return true;
       } catch (err) {
         setError(messageOf(err));
         if (refreshOnError) {
           await client.call("session.getView", {}).then(setView, () => undefined);
         }
+        return false;
       } finally {
         setBusy(undefined);
         setQuestion(undefined);
@@ -132,10 +140,16 @@ export function useSession(
   }, []);
 
   const controls: SessionControls = {
-    chooseProject: () =>
-      perform("Opening the project", async () => showProject(await client.call("app.chooseProject", {})), false),
-    openProject: (path) =>
-      perform("Opening the project", async () => showProject(await client.call("app.openProject", { path })), false),
+    chooseProject: async () => {
+      await perform("Opening the project", async () => showProject(await client.call("app.chooseProject", {})), false);
+    },
+    openProject: async (path) => {
+      await perform(
+        "Opening the project",
+        async () => showProject(await client.call("app.openProject", { path })),
+        false,
+      );
+    },
     run: (label, method, params) =>
       perform(
         label,
@@ -160,6 +174,16 @@ export function useSession(
       setError(undefined);
       try {
         return await client.call(method, params);
+      } catch (err) {
+        setError(messageOf(err));
+        return undefined;
+      }
+    },
+    refreshView: async () => {
+      try {
+        const fresh = await client.call("session.getView", {});
+        setView(fresh);
+        return fresh;
       } catch (err) {
         setError(messageOf(err));
         return undefined;

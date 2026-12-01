@@ -120,6 +120,36 @@ export const ConfigSchema = z.strictObject({
 });
 export type Config = z.infer<typeof ConfigSchema>;
 
+/**
+ * The settings a user tunes in the desktop app's Settings dialog: explanation depth, quiz and manual test modes, the
+ * chunk line budget and the model for each role. Everything else in `config.json` (mode, checks, layout) is left as
+ * it is when they are saved.
+ */
+export const ProjectSettingsSchema = z.strictObject({
+  depth: DepthSchema,
+  quiz: ConfigSchema.shape.quiz,
+  manualTests: z.strictObject({ mode: ManualTestModeSchema }),
+  budget: BudgetSchema,
+  models: ConfigSchema.shape.models,
+});
+export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
+
+/** The Settings dialog's view of `config`. */
+export function projectSettings(config: Config): ProjectSettings {
+  return {
+    depth: config.depth,
+    quiz: config.quiz,
+    manualTests: { mode: manualTestMode(config) },
+    budget: config.budget,
+    models: config.models,
+  };
+}
+
+/** `config` with `settings` in place of its own; the fields settings don't cover are kept. */
+export function withProjectSettings(config: Config, settings: ProjectSettings): Config {
+  return { ...config, ...settings };
+}
+
 /** The project's manual test mode; a config without the setting has them off. */
 export function manualTestMode(config: Pick<Config, "manualTests">): ManualTestMode {
   return config.manualTests?.mode ?? "off";

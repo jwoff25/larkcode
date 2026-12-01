@@ -18,6 +18,7 @@ import {
   replan,
   StepwiseError,
   saveLayout,
+  saveSettings,
   skipManualTests,
   skipQuiz,
   startManualTests,
@@ -219,6 +220,9 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         const result = await initHarness(root, { mode, signal: ctx.signal });
         if (result.createdRepo) ctx.notices.push("Created a git repository for the project.");
         ctx.notices.push(`Set up LarkCode in this project (mode: ${result.config.mode}).`);
+        if (Object.keys(result.config.models).length === 0) {
+          ctx.notices.push("Choose a model for each role in Settings… before you ask for a spec.");
+        }
       }),
     "session.writeSpec": (params) =>
       run(async (ctx) => {
@@ -353,6 +357,15 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
           layout.preset === "custom"
             ? "Saved this layout to the project's .harness/config.json."
             : `Saved the ${layout.preset} layout as the project's layout.`,
+        );
+      }),
+    "session.saveSettings": ({ settings }) =>
+      run(async (ctx) => {
+        const { changes } = await saveSettings(root, settings);
+        ctx.notices.push(
+          changes.length === 0
+            ? "Nothing changed in the settings."
+            : `Saved the settings to the project's .harness/config.json. ${changes.join(". ")}.`,
         );
       }),
     "session.answerQuestion": async ({ questionId, answer }) => {

@@ -136,6 +136,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     "session.decideReviewItem": async (params) => current()["session.decideReviewItem"](params),
     "session.answerReviewItem": async (params) => current()["session.answerReviewItem"](params),
     "session.saveLayout": async (params) => current()["session.saveLayout"](params),
+    "session.saveSettings": async (params) => current()["session.saveSettings"](params),
     "session.answerQuestion": async (params) => current()["session.answerQuestion"](params),
     "session.cancel": async (params) => current()["session.cancel"](params),
   };

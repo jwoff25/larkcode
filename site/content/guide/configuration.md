@@ -1,6 +1,7 @@
 # Configuration
 
-`.harness/config.json` holds the project's settings. It is safe to commit: it never contains API keys.
+`.harness/config.json` holds the project's settings. It is safe to commit: it never contains API keys. In the desktop
+app, **Settings…** edits depth, quizzes, manual tests, the chunk size and the models for you.
 
 ```jsonc
 {

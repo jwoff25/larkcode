@@ -602,6 +602,18 @@ by the code.
   notifications and the dock badge, "Open in editor", the working-tree watcher, the History panel and pause.
   Installing and updating signed builds can only be checked once signing is set up.
 
+### Settings dialog
+
+The desktop app edits the project's settings in a **Settings…** dialog (header button; LarkCode/File menu,
+CmdOrCtrl+,; menu command `settings`) instead of hand-editing `config.json`. Schema: `ProjectSettingsSchema` (depth,
+quiz, manualTests, budget, models), with `projectSettings(config)` and `withProjectSettings(config, settings)`; the
+harness view carries `settings`. RPC `session.saveSettings({ settings })` runs core's `saveSettings`, which re-validates,
+rewrites only those fields (mode, checks and layout stay as on disk) and returns what changed for the notice
+(`describeSettingsChanges`). It works in any phase and, like any action, is refused while another runs. The UI checks the
+fields first (`parseSettingsForm`) and marks each invalid one. Changes take effect at the next step that reads them; a
+custom base URL still asks before receiving a key. Mode isn't edited: it only picks the starting preset and default
+layout.
+
 ## 8. `.harness` mode (agent-tool integration)
 
 For people who'd rather stay in Claude Code or similar tools:

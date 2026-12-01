@@ -10,7 +10,7 @@ import {
   type SessionView,
   serveRpc,
 } from "@stepwise/rpc";
-import type { Chunk, PlanChunk } from "@stepwise/schema";
+import type { Chunk, PlanChunk, ProjectSettings } from "@stepwise/schema";
 import { vi } from "vitest";
 
 class FakeUserError extends Error {}
@@ -69,6 +69,15 @@ export const API_KEYS: ApiKeysView = {
   ],
 };
 
+/** The project's settings in the default harness view: the learn preset with a planner model. */
+export const SETTINGS: ProjectSettings = {
+  depth: "teach",
+  quiz: { mode: "gated", passThreshold: 0.8 },
+  manualTests: { mode: "off" },
+  budget: { targetMin: 30, targetMax: 50, boilerplateMax: 150 },
+  models: { planner: { provider: "anthropic", model: "claude-sonnet-4-5" } },
+};
+
 /** A harness view at `phase` with a two-chunk plan; override any field. */
 export function harnessView(overrides: Partial<HarnessView> = {}): HarnessView {
   return {
@@ -85,6 +94,7 @@ export function harnessView(overrides: Partial<HarnessView> = {}): HarnessView {
     pendingReviewItems: [],
     replan: null,
     layout: { preset: "learner" },
+    settings: SETTINGS,
     ...overrides,
   };
 }
@@ -133,6 +143,7 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.decideReviewItem": vi.fn(done),
     "session.answerReviewItem": vi.fn(done),
     "session.saveLayout": vi.fn(done),
+    "session.saveSettings": vi.fn(done),
     "session.answerQuestion": vi.fn(async () => null),
     "session.cancel": vi.fn(async () => null),
     ...overrides,

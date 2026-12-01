@@ -9,6 +9,8 @@ The first public release.
 
 ### Added
 
+- A Settings dialog in the desktop app (header, menu, ⌘/Ctrl + ,) for explanation depth, quiz and manual test modes,
+  the quiz pass mark, chunk size and the model for each role, checked before it writes `.harness/config.json`.
 - The session loop: a spec you approve, a hidden answer key that must build and pass the tests, and a plan of small
   chunks in which the project builds after every one.
 - Chunk delivery with annotations, explanations, why-notes and what's next; approve, reject (with alternatives that

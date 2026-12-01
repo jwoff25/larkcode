@@ -6,6 +6,7 @@ import type { Highlighter } from "./highlight.js";
 import { canRun, type SessionActionId } from "./phase-actions.js";
 import { QuestionDialog } from "./question-dialog.js";
 import { SessionContext, type SessionContextValue } from "./session-context.js";
+import { SettingsDialog } from "./settings-dialog.js";
 import { SetupScreen } from "./setup-screen.js";
 import { StartScreen } from "./start-screen.js";
 import { StatusBar } from "./status-bar.js";
@@ -38,11 +39,12 @@ export function App({ client, highlighter }: Props) {
   const [isRejecting, setRejecting] = useState(false);
   const [discardEdits, setDiscardEdits] = useState(false);
   const [isShowingKeys, setShowingKeys] = useState(false);
+  const [isShowingSettings, setShowingSettings] = useState(false);
   const menuCommand = useRef<(command: MenuCommand) => void>(() => {});
   const [state, controls] = useSession(client, (command) => menuCommand.current(command));
   const phase = state.view?.harness?.phase;
 
-  const runAction = async (id: SessionActionId, options: { reason?: string } = {}): Promise<void> => {
+  const runAction = async (id: SessionActionId, options: { reason?: string } = {}): Promise<boolean> => {
     const label = BUSY_LABELS[id];
     switch (id) {
       case "approve":
@@ -70,6 +72,15 @@ export function App({ client, highlighter }: Props) {
     }
   };
 
+  /** Opens the Settings dialog on the settings as they are on disk now, if a set-up project is open. */
+  const openSettings = async (): Promise<void> => {
+    const fresh = state.view ? await controls.refreshView() : undefined;
+    // Settings live in `.harness/config.json`, so they need a set-up project.
+    if (fresh?.harness) setShowingSettings(true);
+    else if (fresh || !state.view)
+      controls.showNotice("Open a project that has LarkCode set up to change its settings.");
+  };
+
   menuCommand.current = (command) => {
     if (command === "openProject") {
       // Opening another project cancels the running step, so wait until it finishes (or is cancelled).
@@ -78,6 +89,10 @@ export function App({ client, highlighter }: Props) {
     }
     if (command === "apiKeys") {
       setShowingKeys(true);
+      return;
+    }
+    if (command === "settings") {
+      void openSettings();
       return;
     }
     if (command === "cancel") {
@@ -104,6 +119,8 @@ export function App({ client, highlighter }: Props) {
         discardEdits={discardEdits}
         setDiscardEdits={setDiscardEdits}
         onOpenApiKeys={() => setShowingKeys(true)}
+        // Through the ref, so the memoised workspace always reaches the latest view and controls.
+        onOpenSettings={() => menuCommand.current("settings")}
       />
     );
   }, [state.view, scheme, isRejecting, discardEdits]);
@@ -121,6 +138,9 @@ export function App({ client, highlighter }: Props) {
           />
         ) : null}
         {isShowingKeys ? <ApiKeysDialog onClose={() => setShowingKeys(false)} /> : null}
+        {isShowingSettings && state.view?.harness ? (
+          <SettingsDialog settings={state.view.harness.settings} onClose={() => setShowingSettings(false)} />
+        ) : null}
       </div>
     </SessionContext.Provider>
   );

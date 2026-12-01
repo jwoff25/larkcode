@@ -38,6 +38,7 @@ export * from "./review-outcome.js";
 export * from "./rewind.js";
 export * from "./roles.js";
 export * from "./session.js";
+export * from "./settings.js";
 export * from "./snapshot.js";
 export * from "./spec.js";
 export * from "./store.js";

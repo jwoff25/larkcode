@@ -35,8 +35,8 @@ chmod +x ~/.local/bin/stepwise   # make sure ~/.local/bin is on your PATH
 1. Open the app and choose **Open a project folder…** (any git repository; make an empty one with `git init`).
 2. Choose a mode: **Learn** explains everything and gates each chunk on a quiz, **Pro** is terse, **Custom** starts
    from neutral settings.
-3. Add your model in `.harness/config.json` (see [Models and providers](./models)) and, in the app, your API key under
-   **API keys…**.
+3. Choose your models in **Settings…** (or in `.harness/config.json`, see [Models and providers](./models)) and add
+   your API key under **API keys…**.
 4. Describe what you want to build in the Spec panel. Answer the planner's questions, read the spec, edit it if you
    like, and approve it.
 5. LarkCode writes a hidden reference solution and a plan of small chunks. Approve the plan, then work through the

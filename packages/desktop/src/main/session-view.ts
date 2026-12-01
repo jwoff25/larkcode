@@ -29,6 +29,7 @@ import {
   manualTestMode,
   type Phase,
   type Plan,
+  projectSettings,
   type Quiz,
   type QuizQuestion,
   type QuizRound,
@@ -75,6 +76,7 @@ async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
     pendingReviewItems: review ? pendingItems(review).map((pending) => pending.number) : [],
     replan,
     layout: config.layout ?? { preset: defaultLayoutPreset(config.mode) },
+    settings: projectSettings(config),
   };
 }
 

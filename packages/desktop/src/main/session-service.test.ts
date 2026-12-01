@@ -139,6 +139,27 @@ describe("the desktop session service", () => {
     expect(config.layout).toEqual({ preset: "custom", dock: { grid: {} } });
   });
 
+  it("shows the project's settings and saves changed ones to config.json", async () => {
+    const root = await repo();
+    const { handlers } = start(root, {});
+    const setUp = await handlers["session.init"]({ mode: "pro" });
+    expect(setUp.notices).toContain("Choose a model for each role in Settings… before you ask for a spec.");
+    const settings = setUp.view.harness?.settings;
+    expect(settings).toMatchObject({ depth: "brief", quiz: { mode: "off" }, manualTests: { mode: "off" } });
+    if (!settings) throw new Error("expected settings");
+
+    const changed = { ...settings, quiz: { ...settings.quiz, mode: "gated" as const } };
+    const saved = await handlers["session.saveSettings"]({ settings: changed });
+
+    expect(saved.view.harness?.settings).toEqual(changed);
+    expect(saved.notices).toEqual(["Saved the settings to the project's .harness/config.json. Quiz: off → gated."]);
+    const config = JSON.parse(await readFile(join(root, ".harness", "config.json"), "utf8"));
+    expect(config).toMatchObject({ mode: "pro", quiz: { mode: "gated" } });
+
+    const again = await handlers["session.saveSettings"]({ settings: changed });
+    expect(again.notices).toEqual(["Nothing changed in the settings."]);
+  });
+
   it("asks before a project's custom endpoint gets an API key, and stops when the user says no", async () => {
     const root = await repo();
     const confirmEndpoint = vi.fn(async () => false);

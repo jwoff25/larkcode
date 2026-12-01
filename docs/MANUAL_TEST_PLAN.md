@@ -1578,3 +1578,62 @@ as saved with a Manual tests tab added beside the Quiz panel.
 off. 2. Claude helps with the failure and runs `stepwise verify check <n>` only for the ones you said worked. 3. The
 hook allows the edit at VERIFY (in the chunk's files, within budget), and `/sw-approve` reviews it once every test is
 checked off.
+
+## Settings dialog (desktop app)
+
+Use any set-up project in the desktop app (no models needed unless a case says so). Keep `.harness/config.json` open in
+an editor to watch what is written.
+
+### S-1 Opening the dialog
+
+1. Open a project without `.harness/`, then press ⌘/Ctrl + , (or choose Settings… from the LarkCode/File menu).
+2. Set LarkCode up in learn mode, then click **Settings…** in the header.
+3. Press Escape; open it again with ⌘/Ctrl + , and click Cancel.
+
+**Expected:** 1. No dialog; the status line says `Open a project that has LarkCode set up to change its settings.`
+2. Setting up also says `Choose a model for each role in Settings… before you ask for a spec.` The dialog shows Teach,
+Quiz Required, pass mark 80, Manual tests Off, chunk size 30 / 50 / 150, and every role's provider `Not set` with its
+fields greyed out. It scrolls if the window is short and reads well in light and dark mode. 3. Both close it and
+`config.json` is unchanged.
+
+### S-2 Saving
+
+1. Choose Brief, Quiz Off, Manual tests Optional, pass mark 70, chunk size 20 / 40 / 120. Save.
+2. Set the planner to Anthropic, model `claude-sonnet-4-5`; click **Use this model for every role**; open
+   **More options** on the explainer and set the API key variable to `WORK_ANTHROPIC_KEY`. Save.
+3. Open the dialog again and Save without changes.
+
+**Expected:** 1. The dialog closes; the status line lists each change (`Explanation depth: teach → brief. Quiz: gated
+→ off. ...`). `config.json` has the new values and still has its `mode`, `layout` and `checks`. 2. Every role has the
+model in `config.json`; only the explainer has `apiKeyEnv`. No API key is written anywhere. API keys… now lists
+`WORK_ANTHROPIC_KEY`. 3. `Nothing changed in the settings.`
+
+### S-3 Validation
+
+1. Type `abc` in the first chunk size field, `120` in the pass mark, and choose OpenAI-compatible for the chunker
+   with no model or base URL. Save.
+2. Set chunk size 60 / 40 / 150 (with the other fields fixed). Save.
+3. Set a base URL of `https://user:pw@example.com/v1` and an API key variable of `MY-KEY`. Save.
+
+**Expected:** Each time nothing is saved, the dialog stays open, a line says how many fields to fix, and each bad field
+is outlined with its message under it: 1. `Enter a whole number above 0.`, `Enter a percentage from 0 to 100.`, `Enter
+the model's name...`, `An OpenAI-compatible server needs its base URL.` 2. `The smallest size can't be above the
+largest.` 3. A message about the username or password, and `Must be an environment variable name.`
+
+### S-4 Changing settings mid-session
+
+1. With real models, present a chunk in a learn project (it waits at the quiz). Open Settings and set Quiz Off. Save.
+2. Approve the chunk; on the next one, set Manual tests Required.
+3. Start a long step (Next), and while it runs press ⌘/Ctrl + , and Save.
+4. Edit `config.json` by hand (change `depth`) while the dialog is closed, then open the dialog.
+
+**Expected:** 1. The chunk stays where it is; Approve is accepted without the quiz. 2. The next chunk waits at Manual
+tests after it is presented. 3. Save is disabled while the step runs (or, if clicked first, refused with `LarkCode is
+still working on the last step...`), and the dialog keeps your changes. 4. The dialog shows the hand-edited value.
+
+### S-5 A custom endpoint from the dialog
+
+1. Set the planner to OpenAI-compatible with base URL `http://127.0.0.1:9/v1` and API key variable `MY_KEY` (with
+   `MY_KEY` saved under API keys…). Save, then ask for a spec.
+
+**Expected:** LarkCode asks before sending `MY_KEY` to that endpoint (as in MT-1); saying no stops the step.
