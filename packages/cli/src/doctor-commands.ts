@@ -116,7 +116,7 @@ async function pathCheck(probe: DoctorProbe): Promise<DoctorCheck> {
   return {
     status: "warn",
     message: "stepwise isn't on your PATH, so the Claude Code plugin can't run it",
-    fix: 'run "node scripts/install.mjs" in the LarkCode folder, or choose Install Command Line Tool… in the app',
+    fix: 'choose Install Command Line Tool… in the LarkCode app, or run "node scripts/install.mjs" in a LarkCode clone',
   };
 }
 
@@ -196,7 +196,9 @@ async function claudeCheck(root: string, probe: DoctorProbe): Promise<DoctorChec
   return {
     status: "warn",
     message: `Claude Code is installed (${found}), but the LarkCode plugin isn't`,
-    fix: 'run "node scripts/install.mjs --plugin" in the LarkCode folder, or "/plugin install larkcode@larkcode" in Claude Code',
+    fix:
+      'in Claude Code, run "/plugin marketplace add jwoff25/larkcode" then "/plugin install larkcode@larkcode" (or ' +
+      'run "node scripts/install.mjs --plugin" in a LarkCode clone)',
   };
 }
 

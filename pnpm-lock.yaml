@@ -64,6 +64,9 @@ importers:
 
   packages/desktop:
     devDependencies:
+      '@stepwise/cli':
+        specifier: workspace:*
+        version: link:../cli
       '@stepwise/core':
         specifier: workspace:*
         version: link:../core

@@ -27,7 +27,11 @@ export default defineConfig({
   main: {
     // Bundle every dependency into the main process, so the packaged app ships no node_modules (electron-builder
     // then only copies out/).
-    build: { externalizeDeps: false },
+    build: {
+      externalizeDeps: false,
+      // The app's main process, and the `stepwise` CLI it carries (run in Node mode; see src/cli/index.ts).
+      rolldownOptions: { input: { index: "src/main/index.ts", cli: "src/cli/index.ts" } },
+    },
   },
   preload: {
     build: {

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defaultKeysFile, defaultTrustFile, StepwiseError, trustQuestion, UserKeyStore } from "@stepwise/core";
 import { type MenuCommand, type RpcServer, type RpcTransport, serveRpc } from "@stepwise/rpc";
@@ -17,6 +17,7 @@ import {
 import electronUpdater from "electron-updater";
 import { RPC_CHANNEL } from "../shared/ipc.js";
 import { ApiKeyStore, safeStorageCipher } from "./api-key-store.js";
+import { addLineOnce, cliBinDir, installCliLauncher, pathSetup } from "./cli-install.js";
 import { OpenProjects } from "./open-projects.js";
 import { RecentProjectsStore } from "./recent-projects.js";
 import { startUpdates, updatePolicy } from "./updates.js";
@@ -179,6 +180,47 @@ function sendCommand(command: MenuCommand): void {
   if (window) connections.get(window.webContents.id)?.notify("app.menuCommand", { command });
 }
 
+/**
+ * Install Command Line Tool…: writes a `stepwise` launcher that runs the CLI bundled in this app, then offers to put
+ * its folder on the PATH (the app can't see the terminal's PATH, so the user decides).
+ */
+async function installCommandLineTool(): Promise<void> {
+  const home = app.getPath("home");
+  const binDir = cliBinDir(process.platform, process.env, home);
+  const cliScript = join(app.getAppPath(), "out", "main", "cli.js");
+  try {
+    const target = await installCliLauncher(
+      { platform: process.platform, execPath: process.execPath, cliScript },
+      binDir,
+    );
+    const setup = pathSetup({ platform: process.platform, shell: process.env.SHELL, home, binDir });
+    const { response } = await dialog.showMessageBox({
+      type: "info",
+      message: `Installed the stepwise command at ${target}.`,
+      detail: setup
+        ? `If a new terminal can't find stepwise, its folder isn't on your PATH yet. ${APP_NAME} can add this line ` +
+          `to ${setup.file}:\n\n${setup.line}`
+        : `If a new terminal can't find stepwise, add ${binDir} to your Path in Settings > System > About > ` +
+          "Advanced system settings > Environment Variables.",
+      buttons: setup ? ["Done", `Add to ${basename(setup.file)}`] : ["Done"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (!setup || response !== 1) return;
+    const added = await addLineOnce(setup.file, setup.line);
+    await dialog.showMessageBox({
+      type: "info",
+      message: added ? `Added it to ${setup.file}.` : `${setup.file} already has it.`,
+      detail: "Open a new terminal window, then try: stepwise doctor",
+    });
+  } catch (err) {
+    dialog.showErrorBox(
+      "The command line tool couldn't be installed",
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+}
+
 function buildMenu(): Menu {
   const isMac = process.platform === "darwin";
   const updatesItem: MenuItemConstructorOptions = {
@@ -186,6 +228,10 @@ function buildMenu(): Menu {
     click: () => void checkForUpdates(),
   };
   const apiKeysItem: MenuItemConstructorOptions = { label: "API Keys…", click: () => sendCommand("apiKeys") };
+  const cliItem: MenuItemConstructorOptions = {
+    label: "Install Command Line Tool…",
+    click: () => void installCommandLineTool(),
+  };
   const settingsItem: MenuItemConstructorOptions = {
     label: "Settings…",
     accelerator: "CmdOrCtrl+,",
@@ -199,6 +245,7 @@ function buildMenu(): Menu {
             submenu: [
               { role: "about" as const },
               updatesItem,
+              cliItem,
               { type: "separator" as const },
               settingsItem,
               apiKeysItem,
@@ -239,7 +286,7 @@ function buildMenu(): Menu {
     },
     { role: "viewMenu" },
     { role: "windowMenu" },
-    ...(isMac ? [] : [{ label: "Help", submenu: [updatesItem, { role: "about" as const }] }]),
+    ...(isMac ? [] : [{ label: "Help", submenu: [updatesItem, cliItem, { role: "about" as const }] }]),
   ];
   return Menu.buildFromTemplate(template);
 }

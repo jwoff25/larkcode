@@ -284,7 +284,7 @@ describe("stepwise doctor", () => {
       expect.objectContaining({ status: "fail", message: expect.stringMatching(/^Node 20\.11\.0 is too old/) }),
       expect.objectContaining({ status: "fail", fix: expect.stringMatching(/xcode-select --install/) }),
       expect.objectContaining({ status: "warn", fix: expect.stringMatching(/git config --global user\.name/) }),
-      expect.objectContaining({ status: "warn", fix: expect.stringMatching(/node scripts\/install\.mjs/) }),
+      expect.objectContaining({ status: "warn", fix: expect.stringMatching(/Install Command Line Tool…/) }),
       expect.objectContaining({ status: "warn", fix: "stepwise keys set anthropic   (or openai, google)" }),
       expect.objectContaining({ status: "info", message: expect.stringMatching(/^no LarkCode project in /) }),
       expect.objectContaining({ status: "info", message: expect.stringMatching(/^Claude Code not found/) }),
@@ -297,7 +297,7 @@ describe("stepwise doctor", () => {
     expect(checks.at(-1)).toEqual({
       status: "warn",
       message: "Claude Code is installed (/usr/local/bin/claude), but the LarkCode plugin isn't",
-      fix: expect.stringMatching(/node scripts\/install\.mjs --plugin/),
+      fix: expect.stringMatching(/\/plugin marketplace add jwoff25\/larkcode.*\/plugin install larkcode@larkcode/),
     });
   });
 

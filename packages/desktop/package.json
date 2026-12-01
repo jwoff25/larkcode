@@ -17,6 +17,7 @@
     "release": "electron-vite build && electron-builder --config electron-builder.config.mjs --publish always"
   },
   "devDependencies": {
+    "@stepwise/cli": "workspace:*",
     "@stepwise/core": "workspace:*",
     "@stepwise/providers": "workspace:*",
     "@stepwise/rpc": "workspace:*",

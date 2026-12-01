@@ -4,6 +4,13 @@
   "description": "The stepwise command-line tool",
   "license": "Apache-2.0",
   "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/main.d.ts",
+      "default": "./dist/main.js"
+    },
+    "./package.json": "./package.json"
+  },
   "bin": {
     "stepwise": "./dist/index.js"
   },

@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "noEmit": true },
-  "include": ["src/main", "src/preload", "src/build", "electron.vite.config.ts"]
+  "include": ["src/main", "src/preload", "src/build", "src/cli", "electron.vite.config.ts"]
 }
