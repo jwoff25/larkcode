@@ -51,10 +51,12 @@ describe("saveSettings", () => {
     ]);
   });
 
-  it("reports no changes when the settings are the same", async () => {
+  it("reports no changes, and leaves the file alone, when the settings are the same", async () => {
     const { root, store } = await setUpProject();
+    const before = await store.readText("config.json");
     const result = await saveSettings(root, projectSettings(await store.readConfig()));
     expect(result.changes).toEqual([]);
+    expect(await store.readText("config.json")).toBe(before);
   });
 
   it("refuses invalid settings and leaves config.json as it was", async () => {

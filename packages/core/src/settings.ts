@@ -36,8 +36,10 @@ export async function saveSettings(projectRoot: string, settings: ProjectSetting
     throw new StepwiseError(`These settings can't be saved: ${problems.join("; ")}.`, { cause: parsed.error });
   }
   const config = await store.readConfig();
-  await store.writeConfig(withProjectSettings(config, parsed.data));
-  return { settings: parsed.data, changes: describeSettingsChanges(projectSettings(config), parsed.data) };
+  const changes = describeSettingsChanges(projectSettings(config), parsed.data);
+  // Leave the file alone when nothing changed, so saving an untouched dialog doesn't show up in git.
+  if (changes.length > 0) await store.writeConfig(withProjectSettings(config, parsed.data));
+  return { settings: parsed.data, changes };
 }
 
 /** The settings that differ between `before` and `after`, in words. */
@@ -52,10 +54,7 @@ export function describeSettingsChanges(before: ProjectSettings, after: ProjectS
   compare("Manual tests", before.manualTests.mode, after.manualTests.mode);
   compare("Chunk size", budgetText(before.budget), budgetText(after.budget));
   for (const role of RoleSchema.options) {
-    const from = before.models[role];
-    const to = after.models[role];
-    if (JSON.stringify(from) !== JSON.stringify(to))
-      compare(`${capitalise(role)} model`, modelText(from), modelText(to));
+    compare(`${capitalise(role)} model`, modelText(before.models[role]), modelText(after.models[role]));
   }
   return changes;
 }
@@ -72,9 +71,9 @@ function budgetText(budget: ProjectSettings["budget"]): string {
   return `${budget.targetMin}–${budget.targetMax} lines (boilerplate ${budget.boilerplateMax})`;
 }
 
+/** Every field of the model, so any change to it shows (and identical models compare equal). */
 function modelText(ref: ModelRef | undefined): string {
   if (!ref) return "not set";
-  // List the options too, so a change to one of them reads as a change.
   const options = [
     ref.baseUrl === undefined ? undefined : `at ${ref.baseUrl}`,
     ref.apiKeyEnv === undefined ? undefined : `key ${ref.apiKeyEnv}`,

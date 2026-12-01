@@ -39,7 +39,8 @@ export function App({ client, highlighter }: Props) {
   const [isRejecting, setRejecting] = useState(false);
   const [discardEdits, setDiscardEdits] = useState(false);
   const [isShowingKeys, setShowingKeys] = useState(false);
-  const [isShowingSettings, setShowingSettings] = useState(false);
+  /** The project the Settings dialog was opened for; it closes if another project is opened in the window. */
+  const [settingsProject, setSettingsProject] = useState<string | undefined>(undefined);
   const menuCommand = useRef<(command: MenuCommand) => void>(() => {});
   const [state, controls] = useSession(client, (command) => menuCommand.current(command));
   const phase = state.view?.harness?.phase;
@@ -75,8 +76,8 @@ export function App({ client, highlighter }: Props) {
   /** Opens the Settings dialog on the settings as they are on disk now, if a set-up project is open. */
   const openSettings = async (): Promise<void> => {
     const fresh = state.view ? await controls.refreshView() : undefined;
-    // Settings live in `.harness/config.json`, so they need a set-up project.
-    if (fresh?.harness) setShowingSettings(true);
+    // Settings live in `.harness/config.json`, so they need a set-up project. (A failed refresh shows its own error.)
+    if (fresh?.harness) setSettingsProject(fresh.projectRoot);
     else if (fresh || !state.view)
       controls.showNotice("Open a project that has LarkCode set up to change its settings.");
   };
@@ -138,8 +139,8 @@ export function App({ client, highlighter }: Props) {
           />
         ) : null}
         {isShowingKeys ? <ApiKeysDialog onClose={() => setShowingKeys(false)} /> : null}
-        {isShowingSettings && state.view?.harness ? (
-          <SettingsDialog settings={state.view.harness.settings} onClose={() => setShowingSettings(false)} />
+        {state.view?.harness && state.view.projectRoot === settingsProject ? (
+          <SettingsDialog settings={state.view.harness.settings} onClose={() => setSettingsProject(undefined)} />
         ) : null}
       </div>
     </SessionContext.Provider>
