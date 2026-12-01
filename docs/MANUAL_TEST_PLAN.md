@@ -4,6 +4,9 @@ Checks a person runs by hand before a release, and after each milestone merges. 
 the logic; this plan covers what only a real terminal, a real git setup and a human eye can confirm. Each milestone
 adds a section. Run the whole plan before a release; run a milestone's section when that milestone changes.
 
+For setup from a clean Mac and a practical order to run these cases in, see
+[MANUAL_TEST_GUIDE.md](MANUAL_TEST_GUIDE.md).
+
 ## How to run
 
 1. From the repo root: `corepack enable && pnpm install && pnpm build`.
