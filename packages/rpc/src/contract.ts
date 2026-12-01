@@ -20,6 +20,7 @@ import {
   QuizResultSchema,
   ReplanSchema,
   ReviewSchema,
+  SetupProviderSchema,
   SpotTheBugQuestionSchema,
   WhatWouldBreakQuestionSchema,
 } from "@stepwise/schema";
@@ -151,6 +152,8 @@ export const ApiKeyStatusSchema = z.strictObject({
   saved: z.boolean(),
   /** Set in the environment the app was started from. */
   inEnvironment: z.boolean(),
+  /** Saved from the command line with `stepwise keys set`; used when the environment doesn't set it. */
+  inKeysFile: z.boolean(),
 });
 export type ApiKeyStatus = z.infer<typeof ApiKeyStatusSchema>;
 
@@ -204,7 +207,11 @@ export const RPC_METHODS = {
   /** Shows the host's open dialog and reads a layout file; null when cancelled. */
   "app.importLayout": { params: NoParamsSchema, result: LayoutFileSchema.nullable() },
   "session.getView": { params: NoParamsSchema, result: SessionViewSchema },
-  "session.init": { params: z.strictObject({ mode: ModeSchema }), result: ActionResultSchema },
+  "session.init": {
+    // `provider` puts every role on that provider's default model; without it, models are chosen later.
+    params: z.strictObject({ mode: ModeSchema, provider: SetupProviderSchema.optional() }),
+    result: ActionResultSchema,
+  },
   "session.writeSpec": {
     params: z.union([
       z.strictObject({ request: z.string().trim().min(1) }),

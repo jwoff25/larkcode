@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { UserKeyStore } from "@stepwise/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiKeyStore } from "./api-key-store.js";
 import { OpenProjects } from "./open-projects.js";
@@ -37,6 +38,7 @@ async function windowSession(
     notify: vi.fn(),
     env: {},
     apiKeys: new ApiKeyStore(join(await tempDir(), "keys.json"), unavailableCipher, vi.fn()),
+    cliKeys: new UserKeyStore(join(await tempDir(), "cli-keys.json")),
     recents,
     openProjects: shared.openProjects ?? new OpenProjects(),
     chooseFolder,

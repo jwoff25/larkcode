@@ -8,11 +8,13 @@ import {
   EndpointTrustStore,
   endpointTrust,
   HarnessStore,
+  hasProviderKey,
   initHarness,
   type KeyedEndpoint,
   nextChunk,
   planSession,
   providerForRole,
+  providerKeyName,
   reexplainChunk,
   reject,
   replan,
@@ -28,7 +30,7 @@ import {
 } from "@stepwise/core";
 import type { ModelProvider } from "@stepwise/providers";
 import type { ActionResult, MethodHandlers, MethodName, RpcServer } from "@stepwise/rpc";
-import { assertNever, type Role } from "@stepwise/schema";
+import { assertNever, DEFAULT_SETUP_MODELS, modelsForProvider, type Role } from "@stepwise/schema";
 import { describeProgress, type ProgressEvent } from "./progress-messages.js";
 import { readSessionView } from "./session-view.js";
 
@@ -215,13 +217,20 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 
   const handlers: SessionHandlers = {
     "session.getView": () => readSessionView(root),
-    "session.init": ({ mode }) =>
+    "session.init": ({ mode, provider }) =>
       run(async (ctx) => {
-        const result = await initHarness(root, { mode, signal: ctx.signal });
+        const models = provider ? modelsForProvider(provider) : undefined;
+        const result = await initHarness(root, { mode, models, signal: ctx.signal });
         if (result.createdRepo) ctx.notices.push("Created a git repository for the project.");
         ctx.notices.push(`Set up LarkCode in this project (mode: ${result.config.mode}).`);
-        if (Object.keys(result.config.models).length === 0) {
+        if (!provider) {
           ctx.notices.push("Choose a model for each role in Settings… before you ask for a spec.");
+          return;
+        }
+        ctx.notices.push(`Every role uses ${provider}:${DEFAULT_SETUP_MODELS[provider]}; change models in Settings….`);
+        const keyName = providerKeyName(provider);
+        if (keyName && !hasProviderKey(provider, await env())) {
+          ctx.notices.push(`Add your ${keyName} under API keys… before you ask for a spec.`);
         }
       }),
     "session.writeSpec": (params) =>

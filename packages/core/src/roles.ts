@@ -73,8 +73,9 @@ export function providerForRole(config: Config, role: Role, options: RoleProvide
   const ref = config.models[role];
   if (!ref) {
     throw new StepwiseError(
-      `No model is set for the ${role} role. Add one under "models" in .harness/config.json, for example ` +
-        `"${role}": { "provider": "anthropic", "model": "claude-sonnet-4-5" }.`,
+      `No model is set for the ${role} role. Run "stepwise models anthropic" (or openai, google, ollama) to use ` +
+        `one provider for every role, choose models in the desktop app's Settings, or add one under "models" in ` +
+        `.harness/config.json.`,
     );
   }
   return createProviderOrExplain(ref, options);

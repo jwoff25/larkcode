@@ -33,6 +33,42 @@ async function ask(question: string): Promise<string> {
   }
 }
 
+/** Asks on the terminal without echoing what is typed or pasted; Enter finishes, Ctrl-C cancels. */
+async function askSecret(question: string): Promise<string> {
+  const { stdin, stdout } = process;
+  stdout.write(`${question}\n> `);
+  stdin.setRawMode(true);
+  stdin.setEncoding("utf8");
+  stdin.resume();
+  return new Promise((resolve, reject) => {
+    let value = "";
+    const finish = (): void => {
+      stdin.off("data", onData);
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdout.write("\n");
+    };
+    const onData = (chunk: string): void => {
+      for (const char of chunk) {
+        if (char === "\r" || char === "\n") {
+          finish();
+          resolve(value);
+          return;
+        }
+        if (char === "\u0003") {
+          finish();
+          onInterrupt();
+          reject(new Error("cancelled"));
+          return;
+        }
+        // Backspace or delete removes the last character; anything else (a paste arrives all at once) is kept.
+        value = char === "\u007f" || char === "\b" ? value.slice(0, -1) : value + char;
+      }
+    };
+    stdin.on("data", onData);
+  });
+}
+
 /** All of stdin as text; only offered when it isn't a terminal, so nothing waits for typing. */
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
@@ -49,6 +85,7 @@ try {
       cwd: process.cwd(),
       env: process.env,
       ask: process.stdin.isTTY ? ask : undefined,
+      askSecret: process.stdin.isTTY ? askSecret : undefined,
       readStdin: process.stdin.isTTY ? undefined : readStdin,
       signal: controller.signal,
     },

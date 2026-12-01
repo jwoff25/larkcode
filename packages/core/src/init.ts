@@ -1,6 +1,6 @@
 import { mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import { type Config, defaultConfig, emptyPlan, type Mode } from "@stepwise/schema";
+import { type Config, defaultConfig, emptyPlan, type Mode, type Models } from "@stepwise/schema";
 import { writeAgentNotes } from "./agent-notes.js";
 import { StepwiseError } from "./errors.js";
 import { type Checkpoint, GitHelper } from "./git.js";
@@ -13,6 +13,8 @@ export const INIT_CHECKPOINT_LABEL = "init";
 /** Options for `initHarness`. */
 export interface InitOptions {
   mode?: Mode;
+  /** The model for each role (see `modelsForProvider`). Unset leaves `models` empty, to be chosen later. */
+  models?: Models;
   /** Replace an existing `.harness/` folder's state files. */
   force?: boolean;
   /** Also add LarkCode's section for AI coding agents to the project's AGENTS.md (see `writeAgentNotes`). */
@@ -55,7 +57,10 @@ export async function initHarness(projectRoot: string, options: InitOptions = {}
   if (createdRepo) await git.init();
 
   try {
-    const config = defaultConfig(options.mode ?? "learn");
+    const config: Config = {
+      ...defaultConfig(options.mode ?? "learn"),
+      ...(options.models ? { models: options.models } : {}),
+    };
     await Promise.all([
       store.writeConfig(config),
       store.writePlan(emptyPlan()),

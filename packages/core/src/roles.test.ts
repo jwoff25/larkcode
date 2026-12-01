@@ -67,7 +67,7 @@ describe("providerForRole", () => {
 
   it("explains how to configure a role that has no model", () => {
     expect(() => providerForRole(defaultConfig(), "planner", { env: {}, trust: TRUST_ALL_ENDPOINTS })).toThrow(
-      /No model is set for the planner role\. Add one under "models" in \.harness\/config\.json/,
+      /No model is set for the planner role\. Run "stepwise models anthropic"/,
     );
   });
 

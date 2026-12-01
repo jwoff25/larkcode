@@ -1,0 +1,225 @@
+import { relative, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import {
+  defaultKeysFile,
+  HarnessStore,
+  hasProviderKey,
+  initHarness,
+  providerKeyName,
+  providersWithKeys,
+  StepwiseError,
+  saveSettings,
+  UserKeyStore,
+} from "@stepwise/core";
+import {
+  DEFAULT_SETUP_MODELS,
+  type Mode,
+  type Models,
+  ModeSchema,
+  modelsForProvider,
+  projectSettings,
+  RoleSchema,
+  type SetupProvider,
+  SetupProviderSchema,
+} from "@stepwise/schema";
+import { openStore } from "./command-utils.js";
+import type { Io } from "./io.js";
+
+const MODE_CHOICES: Readonly<Record<Mode, string>> = {
+  learn: "learn: deep explanations, and a quiz to pass before each next chunk",
+  pro: "pro: short why-notes and fast approvals",
+  custom: "custom: neutral defaults you tune in Settings or .harness/config.json",
+};
+
+const PROVIDER_LABELS: Readonly<Record<SetupProvider, string>> = {
+  anthropic: "Anthropic (Claude)",
+  openai: "OpenAI",
+  google: "Google (Gemini)",
+  ollama: "Ollama (local models, no key)",
+};
+
+/**
+ * `stepwise init [path]`: creates `.harness/` and sets every role to one provider's default model, so a session can
+ * start without editing `config.json`. On a terminal it asks for the mode and the provider (offering the ones with a
+ * key), and offers to save a missing key; elsewhere it uses the flags, or the first provider whose key is set.
+ */
+export async function initCommand(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      mode: { type: "string" },
+      provider: { type: "string" },
+      model: { type: "string" },
+      force: { type: "boolean", default: false },
+      "agent-notes": { type: "boolean", default: false },
+    },
+  });
+  if (positionals.length > 1) throw new StepwiseError("init takes at most one path");
+  const root = resolve(io.cwd, positionals[0] ?? ".");
+  let provider = parseProvider(values.provider, values.model);
+  const mode = parseMode(values.mode);
+  // Refuse before asking anything, rather than after the user has answered every question.
+  if (!values.force && (await new HarnessStore(root).exists())) {
+    throw new StepwiseError(`.harness/ already exists in ${root}. Use --force to start over.`);
+  }
+
+  const ask = io.ask;
+  const chosenMode = mode ?? (ask ? await askMode(ask) : undefined);
+  provider ??= ask ? await askProvider(ask, io.env) : providersWithKeys(io.env)[0];
+  const models = provider ? modelsForProvider(provider, values.model) : undefined;
+
+  const result = await initHarness(root, {
+    mode: chosenMode,
+    models,
+    force: values.force,
+    agentNotes: values["agent-notes"],
+  });
+  const shown = relative(io.cwd, result.harnessDir) || ".harness";
+  if (result.createdRepo) io.out(`Initialized a git repository in ${root}`);
+  io.out(`Created ${shown}/ (mode: ${result.config.mode})`);
+  if (result.agentNotes) io.out(AGENT_NOTES_MESSAGES[result.agentNotes]);
+  io.out(`Initial checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`);
+  if (provider && models) {
+    io.out(`Models: ${describeModels(models)} (change them with "stepwise models", or in the desktop app's Settings)`);
+    await offerMissingKey(provider, io);
+  } else {
+    io.out(
+      'No API key was found, so no models are set yet. Save one with "stepwise keys set anthropic" (or openai, ' +
+        'google), then run "stepwise models anthropic". For local models on Ollama, run "stepwise models ollama".',
+    );
+  }
+  io.out('Next: stepwise spec "what you want to build"');
+  return 0;
+}
+
+const AGENT_NOTES_MESSAGES = {
+  created: "Created AGENTS.md with instructions for AI coding agents",
+  updated: "Added LarkCode's instructions for AI coding agents to AGENTS.md",
+  unchanged: "AGENTS.md already has LarkCode's instructions for AI coding agents",
+} as const;
+
+/**
+ * `stepwise models [provider] [path]`: shows the model each role uses, or puts every role on one provider's model
+ * (its default, or `--model`). Other settings in `config.json` are kept.
+ */
+export async function modelsCommand(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { model: { type: "string" } },
+  });
+  if (positionals.length > 2) throw new StepwiseError("models takes a provider and at most one path");
+  const [first, second] = positionals;
+  const isProvider = first !== undefined && SetupProviderSchema.safeParse(first).success;
+  const provider = isProvider ? parseProvider(first, values.model) : undefined;
+  if (!isProvider && values.model !== undefined) throw new StepwiseError(providerRequiredMessage());
+  if (!isProvider && second !== undefined) throw new StepwiseError(providerRequiredMessage(first));
+  const root = resolve(io.cwd, (isProvider ? second : first) ?? ".");
+  const store = await openStore(root);
+  const config = await store.readConfig();
+
+  if (!provider) {
+    for (const role of RoleSchema.options) {
+      const ref = config.models[role];
+      io.out(`${role.padEnd(11)} ${ref ? `${ref.provider}:${ref.model}` : "not set"}`);
+    }
+    if (RoleSchema.options.some((role) => !config.models[role])) {
+      io.out('Set them all with "stepwise models anthropic" (or openai, google, ollama).');
+    }
+    return 0;
+  }
+  const models = modelsForProvider(provider, values.model);
+  const { changes } = await saveSettings(root, { ...projectSettings(config), models });
+  io.out(changes.length === 0 ? `Models unchanged: ${describeModels(models)}` : `Models: ${describeModels(models)}`);
+  await offerMissingKey(provider, io);
+  return 0;
+}
+
+/** "anthropic:claude-sonnet-5-5 for every role". */
+function describeModels(models: Models): string {
+  const ref = models.planner;
+  return ref ? `${ref.provider}:${ref.model} for every role` : "none";
+}
+
+/** Says how to add `provider`'s key when it's missing, and on a terminal offers to save it now. */
+async function offerMissingKey(provider: SetupProvider, io: Io): Promise<void> {
+  const name = providerKeyName(provider);
+  if (name === undefined || hasProviderKey(provider, io.env)) return;
+  const askSecret = io.askSecret;
+  if (askSecret) {
+    const key = await askSecret(
+      `Paste your ${name} to save it for every project (input is hidden), or press Enter to skip:`,
+    );
+    if (key.trim() !== "") {
+      const store = new UserKeyStore(defaultKeysFile(io.env));
+      await store.save(name, key);
+      io.out(`Saved ${name} in ${store.path}`);
+      return;
+    }
+  }
+  io.out(`${name} isn't set yet. Save it with "stepwise keys set ${name}" before you start.`);
+}
+
+async function askMode(ask: (question: string) => Promise<string>): Promise<Mode> {
+  const options = ModeSchema.options;
+  const answer = await askChoice(
+    ask,
+    "How should LarkCode explain things?",
+    options.map((mode) => MODE_CHOICES[mode]),
+  );
+  return options[answer] ?? "learn";
+}
+
+/** Asks which provider to use, listing first those whose key is already set; Enter picks the first. */
+async function askProvider(
+  ask: (question: string) => Promise<string>,
+  env: Io["env"],
+): Promise<SetupProvider | undefined> {
+  const withKeys = providersWithKeys(env);
+  const ordered = [...withKeys, ...SetupProviderSchema.options.filter((p) => !withKeys.includes(p))];
+  const labels = ordered.map((p) => {
+    const ready = withKeys.includes(p) ? ", key found" : "";
+    return `${PROVIDER_LABELS[p]}: ${DEFAULT_SETUP_MODELS[p]}${ready}`;
+  });
+  return ordered[await askChoice(ask, "Which models should LarkCode use? (you can change them later)", labels)];
+}
+
+/** Asks for one of `labels` by number and returns its index; Enter (or anything unrecognised) picks the first. */
+async function askChoice(
+  ask: (question: string) => Promise<string>,
+  question: string,
+  labels: readonly string[],
+): Promise<number> {
+  const listed = labels.map((label, i) => `  ${i + 1}) ${label}`).join("\n");
+  const answer = Number.parseInt(await ask(`${question}\n${listed}\nNumber [1]:`), 10);
+  return Number.isInteger(answer) && answer >= 1 && answer <= labels.length ? answer - 1 : 0;
+}
+
+function parseProvider(value: string | undefined, model: string | undefined): SetupProvider | undefined {
+  if (value === undefined) {
+    if (model !== undefined) throw new StepwiseError(providerRequiredMessage());
+    return undefined;
+  }
+  const parsed = SetupProviderSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new StepwiseError(
+      `The provider must be one of ${SetupProviderSchema.options.join(", ")}. For an OpenAI-compatible server, ` +
+        "set it up in .harness/config.json.",
+    );
+  }
+  if (model !== undefined && model.trim() === "") throw new StepwiseError("--model can't be empty");
+  return parsed.data;
+}
+
+function providerRequiredMessage(got?: string): string {
+  const prefix = got === undefined ? "" : `${got} isn't a provider. `;
+  return `${prefix}Name a provider first: ${SetupProviderSchema.options.join(", ")} (--model picks one of its models).`;
+}
+
+function parseMode(value: string | undefined): Mode | undefined {
+  if (value === undefined) return undefined;
+  const parsed = ModeSchema.safeParse(value);
+  if (!parsed.success) throw new StepwiseError(`--mode must be one of ${ModeSchema.options.join(", ")}`);
+  return parsed.data;
+}

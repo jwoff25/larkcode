@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defaultTrustFile, StepwiseError, trustQuestion } from "@stepwise/core";
+import { defaultKeysFile, defaultTrustFile, StepwiseError, trustQuestion, UserKeyStore } from "@stepwise/core";
 import { type MenuCommand, type RpcServer, type RpcTransport, serveRpc } from "@stepwise/rpc";
 import {
   app,
@@ -47,6 +47,8 @@ const apiKeys = new ApiKeyStore(
   safeStorageCipher(safeStorage, process.platform),
   (problem) => console.warn(problem),
 );
+/** API keys saved from the command line with `stepwise keys set`, which the app uses too. */
+const cliKeys = new UserKeyStore(defaultKeysFile(process.env));
 let checkForUpdates: () => Promise<void> = async () => {};
 
 // Sandbox every renderer, including any Electron creates on its own, not only the windows created below. Skipped only
@@ -82,6 +84,7 @@ function createWindow(): BrowserWindow {
     notify: (name, params) => notify(name, params),
     env: process.env,
     apiKeys,
+    cliKeys,
     recents,
     openProjects,
     chooseFolder: async () => {

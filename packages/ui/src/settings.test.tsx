@@ -96,8 +96,17 @@ describe("the API keys dialog", () => {
   });
 
   it("describes a saved key that also is in the environment", () => {
-    expect(keySource({ name: "A_KEY", saved: true, inEnvironment: true })).toContain(
+    expect(keySource({ name: "A_KEY", saved: true, inEnvironment: true, inKeysFile: false })).toContain(
       "used instead of the environment's",
+    );
+  });
+
+  it("describes a key saved from the command line", () => {
+    expect(keySource({ name: "A_KEY", saved: false, inEnvironment: false, inKeysFile: true })).toBe(
+      "Saved with stepwise keys",
+    );
+    expect(keySource({ name: "A_KEY", saved: true, inEnvironment: false, inKeysFile: true })).toMatch(
+      /used instead of the one saved with stepwise keys/,
     );
   });
 });

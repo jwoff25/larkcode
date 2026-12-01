@@ -1,9 +1,9 @@
-import { relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   checkModels,
+  envWithSavedKeys,
   HarnessStore,
-  initHarness,
   type ModelCheckResult,
   type ModelCheckTarget,
   modelCheckTargets,
@@ -11,12 +11,15 @@ import {
   TRUST_ALL_ENDPOINTS,
 } from "@stepwise/core";
 import type { TokenUsage } from "@stepwise/providers";
-import { type Mode, type ModelRef, ModelRefSchema, ModeSchema, ProviderKindSchema } from "@stepwise/schema";
+import { type ModelRef, ModelRefSchema, ProviderKindSchema } from "@stepwise/schema";
 import { z } from "zod";
 import { backCommand, nextCommand } from "./chunk-commands.js";
 import { cliEndpointTrust } from "./command-utils.js";
+import { doctorCommand } from "./doctor-commands.js";
 import { hookCommand } from "./hook-commands.js";
+import { initCommand, modelsCommand } from "./init-commands.js";
 import type { Io } from "./io.js";
+import { keysCommand } from "./keys-commands.js";
 import { quizCommand, reexplainCommand } from "./quiz-commands.js";
 import { rejectCommand, replanCommand } from "./replan-commands.js";
 import { reviewCommand } from "./review-commands.js";
@@ -30,12 +33,28 @@ const HELP = `LarkCode: build software with an AI that teaches, about 50 lines a
 
 Usage: stepwise <command> [options]
 
-Commands:
-  init [path]    Create .harness/ in a project (default: the current directory)
+Getting started:
+  init [path]    Set LarkCode up in a project (default: the current directory):
+                 creates .harness/ and picks models (on a terminal it asks)
                    --mode <learn|pro|custom>   Starting preset (default: learn)
+                   --provider <anthropic|openai|google|ollama>
+                                               Use this provider's default model for every role
+                                               (default: the first one with a key)
+                   --model <id>                Use this model instead of the provider's default
                    --force                     Replace an existing .harness/
                    --agent-notes               Also add LarkCode's instructions for AI coding
                                                agents (Cursor, Codex, ...) to AGENTS.md
+  keys           List the API keys LarkCode can use, and where each comes from
+    set <provider|VAR>         Save a key for every project (asked for, hidden;
+                               or piped on stdin), such as "keys set anthropic"
+    remove <provider|VAR>      Forget a saved key
+  models [provider] [path]
+                 Show each role's model, or put every role on a provider's model
+                   --model <id>                Instead of the provider's default
+  doctor [path]  Check that everything LarkCode needs is set up, and say how to
+                 fix what isn't
+
+Working on a project:
   spec <request>  Have the planner write .harness/spec.md for what you want to build,
                  asking clarifying questions first
                    --feedback <text>           Revise the current spec instead
@@ -113,37 +132,43 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         io.out(version);
         return 0;
       case "init":
-        return await init(rest, io);
+        return await initCommand(rest, await withKeys(io));
+      case "models":
+        return await modelsCommand(rest, await withKeys(io));
+      case "keys":
+        return await keysCommand(rest, io);
+      case "doctor":
+        return await doctorCommand(rest, io);
       case "spec":
-        return await specCommand(rest, io);
+        return await specCommand(rest, await withKeys(io));
       case "approve":
-        return await approveCommand(rest, io);
+        return await approveCommand(rest, await withKeys(io));
       case "plan":
-        return await planCommand(rest, io);
+        return await planCommand(rest, await withKeys(io));
       case "next":
-        return await nextCommand(rest, io);
+        return await nextCommand(rest, await withKeys(io));
       case "back":
-        return await backCommand(rest, io);
+        return await backCommand(rest, await withKeys(io));
       case "review":
-        return await reviewCommand(rest, io);
+        return await reviewCommand(rest, await withKeys(io));
       case "reject":
-        return await rejectCommand(rest, io);
+        return await rejectCommand(rest, await withKeys(io));
       case "quiz":
-        return await quizCommand(rest, io);
+        return await quizCommand(rest, await withKeys(io));
       case "reexplain":
-        return await reexplainCommand(rest, io);
+        return await reexplainCommand(rest, await withKeys(io));
       case "verify":
-        return await verifyCommand(rest, io);
+        return await verifyCommand(rest, await withKeys(io));
       case "replan":
-        return await replanCommand(rest, io);
+        return await replanCommand(rest, await withKeys(io));
       case "status":
         return await statusCommand(rest, io);
       case "check-models":
-        return await checkModelsCommand(rest, io);
+        return await checkModelsCommand(rest, await withKeys(io));
       case "hook":
         return await hookCommand(rest, io);
       case "trust":
-        return await trustCommand(rest, io);
+        return await trustCommand(rest, await withKeys(io));
       default:
         io.err(`Unknown command: ${command}\n\n${HELP}`);
         return 1;
@@ -161,36 +186,6 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
     throw err;
   }
 }
-
-async function init(args: string[], io: Io): Promise<number> {
-  const { values, positionals } = parseArgs({
-    args,
-    allowPositionals: true,
-    options: {
-      mode: { type: "string" },
-      force: { type: "boolean", default: false },
-      "agent-notes": { type: "boolean", default: false },
-    },
-  });
-  if (positionals.length > 1) throw new StepwiseError("init takes at most one path");
-  const mode = parseMode(values.mode);
-  const target = positionals[0] ?? ".";
-  const root = resolve(io.cwd, target);
-
-  const result = await initHarness(root, { mode, force: values.force, agentNotes: values["agent-notes"] });
-  const shown = relative(io.cwd, result.harnessDir) || ".harness";
-  if (result.createdRepo) io.out(`Initialized a git repository in ${root}`);
-  io.out(`Created ${shown}/ (mode: ${result.config.mode})`);
-  if (result.agentNotes) io.out(AGENT_NOTES_MESSAGES[result.agentNotes]);
-  io.out(`Initial checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`);
-  return 0;
-}
-
-const AGENT_NOTES_MESSAGES = {
-  created: "Created AGENTS.md with instructions for AI coding agents",
-  updated: "Added LarkCode's instructions for AI coding agents to AGENTS.md",
-  unchanged: "AGENTS.md already has LarkCode's instructions for AI coding agents",
-} as const;
 
 async function checkModelsCommand(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -274,11 +269,12 @@ function formatUsage(usage: TokenUsage): string {
   return `${usage.inputTokens ?? "?"} tokens in / ${usage.outputTokens ?? "?"} out`;
 }
 
-function parseMode(value: string | undefined): Mode | undefined {
-  if (value === undefined) return undefined;
-  const parsed = ModeSchema.safeParse(value);
-  if (!parsed.success) throw new StepwiseError(`--mode must be one of ${ModeSchema.options.join(", ")}`);
-  return parsed.data;
+/**
+ * `io` with the API keys saved by `stepwise keys` filling in the variables the environment leaves unset, for commands
+ * that call models. (`status` and `hook` never do, so a broken keys file can't get in the way of them.)
+ */
+async function withKeys(io: Io): Promise<Io> {
+  return { ...io, env: await envWithSavedKeys(io.env) };
 }
 
 /** `node:util` parseArgs throws plain errors tagged with ERR_PARSE_ARGS_* codes for bad flags. */

@@ -2,20 +2,13 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { assertNever, type ModelRef, type ProviderKind } from "@stepwise/schema";
+import { assertNever, DEFAULT_API_KEY_ENV, type ModelRef, type ProviderKind } from "@stepwise/schema";
 import { createAiSdkProvider } from "./ai-sdk.js";
 import { ProviderConfigError } from "./errors.js";
 import type { ModelProvider } from "./types.js";
 
-/** The variable each provider reads its API key from unless `apiKeyEnv` names another one. */
-export const DEFAULT_API_KEY_ENV: Readonly<Record<ProviderKind, string | undefined>> = {
-  anthropic: "ANTHROPIC_API_KEY",
-  openai: "OPENAI_API_KEY",
-  google: "GOOGLE_GENERATIVE_AI_API_KEY",
-  // Local servers need no key, so there is no default; `apiKeyEnv` adds one (for a remote Ollama behind a proxy).
-  ollama: undefined,
-  "openai-compatible": undefined,
-};
+// Defined with the schema so the UI can name key variables without importing the SDKs; re-exported for callers here.
+export { DEFAULT_API_KEY_ENV };
 
 /** Where a local Ollama server serves its OpenAI-style API. */
 export const OLLAMA_DEFAULT_BASE_URL = "http://localhost:11434/v1";
@@ -104,8 +97,9 @@ function resolveApiKey(ref: ModelRef, env: CreateProviderOptions["env"]): string
   if (variable === undefined) return undefined;
   const key = env[variable];
   if (key !== undefined && key.trim() !== "") return key.trim();
-  const hint = ref.apiKeyEnv
-    ? "set it, or change apiKeyEnv in .harness/config.json"
-    : "set it, or name another variable with apiKeyEnv in .harness/config.json";
-  throw new ProviderConfigError(`${ref.provider} needs an API key, but ${variable} is not set: ${hint}.`);
+  const other = ref.apiKeyEnv ? "change apiKeyEnv" : "name another variable with apiKeyEnv";
+  throw new ProviderConfigError(
+    `${ref.provider} needs an API key, but ${variable} is not set. Save it with "stepwise keys set ${variable}" ` +
+      `(or under API keys… in the desktop app), set it in the environment, or ${other} in .harness/config.json.`,
+  );
 }

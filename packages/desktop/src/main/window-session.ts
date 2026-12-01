@@ -1,6 +1,6 @@
 import { realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { HarnessStore, hasErrorCode, type KeyedEndpoint, StepwiseError } from "@stepwise/core";
+import { HarnessStore, hasErrorCode, type KeyedEndpoint, StepwiseError, type UserKeyStore } from "@stepwise/core";
 import type { ModelProvider } from "@stepwise/providers";
 import type { MethodHandlers, RpcServer, SessionView } from "@stepwise/rpc";
 import type { Role } from "@stepwise/schema";
@@ -17,6 +17,8 @@ export interface WindowSessionOptions {
   env: Readonly<Record<string, string | undefined>>;
   /** API keys saved in the app; shared by all windows. */
   apiKeys: ApiKeyStore;
+  /** API keys saved from the command line with `stepwise keys set`; the app uses them too. */
+  cliKeys: UserKeyStore;
   recents: RecentProjectsStore;
   /** The projects open in any window; shared by all windows. */
   openProjects: OpenProjects;
@@ -79,7 +81,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     service = createSessionService({
       projectRoot: root,
       notify: options.notify,
-      env: () => modelEnv(options.env, options.apiKeys),
+      env: () => modelEnv(options.env, options.apiKeys, options.cliKeys),
       providerFor: options.providerFor,
       trustFile: options.trustFile,
       confirmEndpoint: options.confirmEndpoint,
@@ -103,7 +105,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
   };
 
   const handlers: MethodHandlers = {
-    ...createApiKeyHandlers({ keys: options.apiKeys, baseEnv: options.env, projectConfig }),
+    ...createApiKeyHandlers({ keys: options.apiKeys, cliKeys: options.cliKeys, baseEnv: options.env, projectConfig }),
     ...createLayoutFileHandlers(options.layoutDialogs),
     "app.listRecentProjects": () => options.recents.read(),
     "app.chooseProject": async () => {

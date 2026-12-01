@@ -254,7 +254,7 @@ describe("the API key methods", () => {
   it("never carry a key back to the client", async () => {
     const statuses = ApiKeysViewSchema.safeParse({
       canSave: true,
-      keys: [{ name: "A_KEY", saved: true, inEnvironment: false, value: "sk-leak" }],
+      keys: [{ name: "A_KEY", saved: true, inEnvironment: false, inKeysFile: false, value: "sk-leak" }],
     });
     expect(statuses.success).toBe(false);
   });

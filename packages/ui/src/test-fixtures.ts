@@ -63,9 +63,9 @@ export const CHUNK: Chunk = {
 export const API_KEYS: ApiKeysView = {
   canSave: true,
   keys: [
-    { name: "ANTHROPIC_API_KEY", saved: false, inEnvironment: true },
-    { name: "OPENAI_API_KEY", saved: true, inEnvironment: false },
-    { name: "GOOGLE_GENERATIVE_AI_API_KEY", saved: false, inEnvironment: false },
+    { name: "ANTHROPIC_API_KEY", saved: false, inEnvironment: true, inKeysFile: false },
+    { name: "OPENAI_API_KEY", saved: true, inEnvironment: false, inKeysFile: false },
+    { name: "GOOGLE_GENERATIVE_AI_API_KEY", saved: false, inEnvironment: false, inKeysFile: false },
   ],
 };
 

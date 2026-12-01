@@ -6,6 +6,7 @@ import {
   ChunkSchema,
   ConfigSchema,
   CursorSchema,
+  DEFAULT_SETUP_MODELS,
   defaultConfig,
   emptyPlan,
   harnessFileSchemas,
@@ -13,6 +14,7 @@ import {
   ManualTestsSchema,
   ModeSchema,
   manualTestMode,
+  modelsForProvider,
   type PlanChunk,
   PlanSchema,
   ProjectPathSchema,
@@ -20,6 +22,7 @@ import {
   projectSettings,
   ReplanSchema,
   ReviewSchema,
+  RoleSchema,
   toJsonSchema,
   withProjectSettings,
 } from "./index.js";
@@ -422,5 +425,22 @@ describe("project settings", () => {
       ProjectSettingsSchema.safeParse({ ...settings, budget: { targetMin: 9, targetMax: 5, boilerplateMax: 10 } })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("modelsForProvider", () => {
+  it("puts every role on the provider's default model", () => {
+    const models = modelsForProvider("anthropic");
+    expect(Object.keys(models).sort()).toEqual([...RoleSchema.options].sort());
+    expect(models.planner).toEqual({ provider: "anthropic", model: DEFAULT_SETUP_MODELS.anthropic });
+    expect(ConfigSchema.shape.models.parse(models)).toEqual(models);
+  });
+
+  it("uses the model given instead", () => {
+    expect(modelsForProvider("ollama", "llama3.1").quizmaster).toEqual({ provider: "ollama", model: "llama3.1" });
+  });
+
+  it("refuses an empty model name", () => {
+    expect(() => modelsForProvider("openai", "")).toThrow();
   });
 });

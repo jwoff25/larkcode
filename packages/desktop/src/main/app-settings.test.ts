@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StepwiseError, scrubEnv } from "@stepwise/core";
+import { StepwiseError, scrubEnv, UserKeyStore } from "@stepwise/core";
 import { type Config, defaultConfig } from "@stepwise/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiKeyStore, type KeyCipher } from "./api-key-store.js";
@@ -28,16 +28,25 @@ async function keyStore(): Promise<ApiKeyStore> {
   return new ApiKeyStore(join(await tempDir(), "keys.json"), plainCipher, vi.fn());
 }
 
+/** Keys saved with `stepwise keys set`, in a folder of their own. */
+async function cliKeyStore(): Promise<UserKeyStore> {
+  return new UserKeyStore(join(await tempDir(), "keys.json"));
+}
+
 describe("API key handlers", () => {
   it("lists the default variables, the project's and the saved ones, with where each is set", async () => {
     const keys = await keyStore();
     await keys.save("OLD_PROJECT_TOKEN", "t");
+    const cliKeys = await cliKeyStore();
+    await cliKeys.save("ANTHROPIC_API_KEY", "sk-cli");
+    await cliKeys.save("CLI_ONLY_TOKEN", "t");
     const config: Config = {
       ...defaultConfig(),
       models: { planner: { provider: "anthropic", model: "claude-x", apiKeyEnv: "WORK_ANTHROPIC_KEY" } },
     };
     const handlers = createApiKeyHandlers({
       keys,
+      cliKeys,
       baseEnv: { OPENAI_API_KEY: "sk-env", ANTHROPIC_API_KEY: " " },
       projectConfig: async () => config,
     });
@@ -46,31 +55,44 @@ describe("API key handlers", () => {
 
     expect(view.canSave).toBe(true);
     expect(view.keys).toEqual([
-      { name: "ANTHROPIC_API_KEY", saved: false, inEnvironment: false },
-      { name: "OPENAI_API_KEY", saved: false, inEnvironment: true },
-      { name: "GOOGLE_GENERATIVE_AI_API_KEY", saved: false, inEnvironment: false },
-      { name: "OLD_PROJECT_TOKEN", saved: true, inEnvironment: false },
-      { name: "WORK_ANTHROPIC_KEY", saved: false, inEnvironment: false },
+      { name: "ANTHROPIC_API_KEY", saved: false, inEnvironment: false, inKeysFile: true },
+      { name: "OPENAI_API_KEY", saved: false, inEnvironment: true, inKeysFile: false },
+      { name: "GOOGLE_GENERATIVE_AI_API_KEY", saved: false, inEnvironment: false, inKeysFile: false },
+      { name: "CLI_ONLY_TOKEN", saved: false, inEnvironment: false, inKeysFile: true },
+      { name: "OLD_PROJECT_TOKEN", saved: true, inEnvironment: false, inKeysFile: false },
+      { name: "WORK_ANTHROPIC_KEY", saved: false, inEnvironment: false, inKeysFile: false },
     ]);
   });
 
   it("saves and removes keys without ever returning a value", async () => {
     const keys = await keyStore();
-    const handlers = createApiKeyHandlers({ keys, baseEnv: {}, projectConfig: async () => undefined });
+    const handlers = createApiKeyHandlers({
+      keys,
+      cliKeys: await cliKeyStore(),
+      baseEnv: {},
+      projectConfig: async () => undefined,
+    });
 
     const saved = await handlers["app.saveApiKey"]({ name: "ANTHROPIC_API_KEY", value: "sk-ant-secret" });
-    expect(saved.keys[0]).toEqual({ name: "ANTHROPIC_API_KEY", saved: true, inEnvironment: false });
+    expect(saved.keys[0]).toEqual({ name: "ANTHROPIC_API_KEY", saved: true, inEnvironment: false, inKeysFile: false });
     expect(JSON.stringify(saved)).not.toContain("sk-ant-secret");
 
     const removed = await handlers["app.removeApiKey"]({ name: "ANTHROPIC_API_KEY" });
     expect(removed.keys[0]?.saved).toBe(false);
   });
 
-  it("gives models the saved keys over the environment's", async () => {
+  it("gives models the app's saved keys first, then the environment's, then those saved with stepwise keys", async () => {
     const keys = await keyStore();
     await keys.save("OPENAI_API_KEY", "from-app");
-    expect(await modelEnv({ OPENAI_API_KEY: "from-shell", PATH: "/bin" }, keys)).toEqual({
+    const cliKeys = await cliKeyStore();
+    await cliKeys.save("OPENAI_API_KEY", "from-cli");
+    await cliKeys.save("ANTHROPIC_API_KEY", "from-cli");
+    await cliKeys.save("GOOGLE_GENERATIVE_AI_API_KEY", "from-cli");
+    const env = { OPENAI_API_KEY: "from-shell", ANTHROPIC_API_KEY: "from-shell", PATH: "/bin" };
+    expect(await modelEnv(env, keys, cliKeys)).toEqual({
       OPENAI_API_KEY: "from-app",
+      ANTHROPIC_API_KEY: "from-shell",
+      GOOGLE_GENERATIVE_AI_API_KEY: "from-cli",
       PATH: "/bin",
     });
   });
@@ -80,7 +102,9 @@ describe("API key handlers", () => {
     const names = ["ANTHROPIC_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "WORK_ANTHROPIC_KEY", "OLLAMA_PROXY_TOKEN"];
     for (const name of names) await keys.save(name, `value-of-${name}`);
 
-    const checkEnv = scrubEnv(await modelEnv({ PATH: "/bin" }, keys));
+    const cliKeys = await cliKeyStore();
+    await cliKeys.save("OPENAI_API_KEY", "from-cli");
+    const checkEnv = scrubEnv(await modelEnv({ PATH: "/bin" }, keys, cliKeys));
 
     expect(checkEnv).toEqual({ PATH: "/bin" });
   });

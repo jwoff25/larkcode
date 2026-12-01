@@ -4,9 +4,14 @@ import { useSessionContext } from "./session-context.js";
 
 /** Where a key comes from, in words. */
 export function keySource(key: ApiKeyStatus): string {
-  if (key.saved)
-    return key.inEnvironment ? "Saved in LarkCode (used instead of the environment's)" : "Saved in LarkCode";
-  return key.inEnvironment ? "From the environment" : "Not set";
+  if (key.saved) {
+    if (key.inEnvironment) return "Saved in LarkCode (used instead of the environment's)";
+    return key.inKeysFile
+      ? "Saved in LarkCode (used instead of the one saved with stepwise keys)"
+      : "Saved in LarkCode";
+  }
+  if (key.inEnvironment) return "From the environment";
+  return key.inKeysFile ? "Saved with stepwise keys" : "Not set";
 }
 
 /**

@@ -39,6 +39,8 @@ export function App({ client, highlighter }: Props) {
   const [isRejecting, setRejecting] = useState(false);
   const [discardEdits, setDiscardEdits] = useState(false);
   const [isShowingKeys, setShowingKeys] = useState(false);
+  /** Counts closes of the API keys dialog, so the setup screen reads the keys again. */
+  const [keysVersion, setKeysVersion] = useState(0);
   /** The project the Settings dialog was opened for; it closes if another project is opened in the window. */
   const [settingsProject, setSettingsProject] = useState<string | undefined>(undefined);
   const menuCommand = useRef<(command: MenuCommand) => void>(() => {});
@@ -109,7 +111,15 @@ export function App({ client, highlighter }: Props) {
   const context: SessionContextValue = { state, controls, runAction, highlighter, scheme };
   const content = useMemo(() => {
     if (!state.view) return <StartScreen onOpenApiKeys={() => setShowingKeys(true)} />;
-    if (!state.view.harness) return <SetupScreen projectName={state.view.projectName} />;
+    if (!state.view.harness) {
+      return (
+        <SetupScreen
+          projectName={state.view.projectName}
+          onOpenApiKeys={() => setShowingKeys(true)}
+          keysVersion={keysVersion}
+        />
+      );
+    }
     return (
       <Workspace
         view={state.view}
@@ -124,7 +134,7 @@ export function App({ client, highlighter }: Props) {
         onOpenSettings={() => menuCommand.current("settings")}
       />
     );
-  }, [state.view, scheme, isRejecting, discardEdits]);
+  }, [state.view, scheme, isRejecting, discardEdits, keysVersion]);
 
   return (
     <SessionContext.Provider value={context}>
@@ -138,7 +148,14 @@ export function App({ client, highlighter }: Props) {
             onAnswer={(answer) => void controls.answerQuestion(answer)}
           />
         ) : null}
-        {isShowingKeys ? <ApiKeysDialog onClose={() => setShowingKeys(false)} /> : null}
+        {isShowingKeys ? (
+          <ApiKeysDialog
+            onClose={() => {
+              setShowingKeys(false);
+              setKeysVersion((version) => version + 1);
+            }}
+          />
+        ) : null}
         {state.view?.harness && state.view.projectRoot === settingsProject ? (
           <SettingsDialog settings={state.view.harness.settings} onClose={() => setSettingsProject(undefined)} />
         ) : null}

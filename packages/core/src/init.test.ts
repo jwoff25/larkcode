@@ -19,6 +19,14 @@ async function repoWithCommit(): Promise<string> {
 }
 
 describe("initHarness", () => {
+  it("writes the given models into config.json", async () => {
+    const root = await repoWithCommit();
+    const models = { planner: { provider: "ollama", model: "qwen3" } } as const;
+    await initHarness(root, { mode: "pro", models });
+
+    expect((await new HarnessStore(root).readConfig()).models).toEqual(models);
+  });
+
   it("writes valid state files and takes the initial checkpoint", async () => {
     const root = await repoWithCommit();
     const result = await initHarness(root, { mode: "pro" });

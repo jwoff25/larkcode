@@ -28,6 +28,34 @@ export type Role = z.infer<typeof RoleSchema>;
 export const ProviderKindSchema = z.enum(["anthropic", "openai", "google", "ollama", "openai-compatible"]);
 export type ProviderKind = z.infer<typeof ProviderKindSchema>;
 
+/**
+ * The providers LarkCode can set a project up with in one step: each has a default model and needs nothing but an
+ * API key (or, for Ollama, a local server). `openai-compatible` needs an endpoint, so it is configured by hand.
+ */
+export const SetupProviderSchema = z.enum(["anthropic", "openai", "google", "ollama"]);
+export type SetupProvider = z.infer<typeof SetupProviderSchema>;
+
+/**
+ * The model each setup provider starts with, for every role. Chosen to be capable enough for the planner and known
+ * to the bundled SDK (so its output limit is right); change them per project in Settings or `config.json`.
+ */
+export const DEFAULT_SETUP_MODELS: Readonly<Record<SetupProvider, string>> = {
+  anthropic: "claude-sonnet-5-5",
+  openai: "gpt-5.5",
+  google: "gemini-3.5-flash",
+  ollama: "qwen3",
+};
+
+/** The variable each provider reads its API key from unless `apiKeyEnv` names another one. */
+export const DEFAULT_API_KEY_ENV: Readonly<Record<ProviderKind, string | undefined>> = {
+  anthropic: "ANTHROPIC_API_KEY",
+  openai: "OPENAI_API_KEY",
+  google: "GOOGLE_GENERATIVE_AI_API_KEY",
+  // Local servers need no key, so there is no default; `apiKeyEnv` adds one (for a remote Ollama behind a proxy).
+  ollama: undefined,
+  "openai-compatible": undefined,
+};
+
 /** Name of the environment variable that holds an API key, such as `ANTHROPIC_API_KEY`. */
 export const EnvVarNameSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "must be an environment variable name");
 
@@ -63,6 +91,16 @@ export const ModelRefSchema = z.discriminatedUnion("provider", [
   z.strictObject({ provider: z.literal("openai-compatible"), baseUrl: BaseUrlSchema, ...modelRefFields }),
 ]);
 export type ModelRef = z.infer<typeof ModelRefSchema>;
+
+/** Every role on `provider`'s `model` (its default model unless given): what a one-step setup writes. */
+export function modelsForProvider(provider: SetupProvider, model: string = DEFAULT_SETUP_MODELS[provider]): Models {
+  const ref = ModelRefSchema.parse({ provider, model });
+  return Object.fromEntries(RoleSchema.options.map((role) => [role, ref]));
+}
+
+/** The model for each role, as in `config.json`'s `models`. A role without one can't run. */
+export const ModelsSchema = z.partialRecord(RoleSchema, ModelRefSchema);
+export type Models = z.infer<typeof ModelsSchema>;
 
 /** Changed-line budget per chunk; boilerplate chunks may go up to `boilerplateMax`. */
 export const BudgetSchema = z
@@ -112,7 +150,7 @@ export const ConfigSchema = z.strictObject({
    */
   manualTests: z.strictObject({ mode: ManualTestModeSchema }).optional(),
   budget: BudgetSchema,
-  models: z.partialRecord(RoleSchema, ModelRefSchema),
+  models: ModelsSchema,
   /** Absent until the planner writes a spec. */
   checks: ChecksSchema.optional(),
   /** The desktop app's panel layout for this project. Absent means the preset that matches `mode`. */

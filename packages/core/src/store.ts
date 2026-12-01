@@ -274,11 +274,12 @@ function manualTestsFile(id: ChunkId): string {
 }
 
 /** Write to a sibling temp file, then rename, so a crash never leaves a half-written file. */
-export async function atomicWrite(path: string, contents: string): Promise<void> {
+export async function atomicWrite(path: string, contents: string, options: { mode?: number } = {}): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.${randomUUID()}.tmp`;
   try {
-    await writeFile(tmp, contents, "utf8");
+    // `mode` applies when the file is created, so the temp file is never readable more widely than the result.
+    await writeFile(tmp, contents, { encoding: "utf8", mode: options.mode });
     await rename(tmp, path);
   } catch (err) {
     await rm(tmp, { force: true });

@@ -32,8 +32,42 @@ describe("the start screen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Set up LarkCode here" }));
 
     expect(await screen.findByText("Describe what to build")).toBeTruthy();
-    expect(init).toHaveBeenCalledWith({ mode: "pro" });
+    expect(init).toHaveBeenCalledWith({ mode: "pro", provider: "anthropic" });
     expect(handlers["app.openProject"]).toHaveBeenCalledWith({ path: "/work/demo" });
+  });
+
+  it("picks the first provider with a key, and sets up with the one the user chooses", async () => {
+    const keys = {
+      canSave: true,
+      keys: [
+        { name: "ANTHROPIC_API_KEY", saved: false, inEnvironment: false, inKeysFile: false },
+        { name: "GOOGLE_GENERATIVE_AI_API_KEY", saved: false, inEnvironment: false, inKeysFile: true },
+      ],
+    };
+    const init = vi.fn(async () => result(sessionView(harnessView({ phase: "SPEC", presented: null }))));
+    await openApp(sessionView(null), { "session.init": init, "app.listApiKeys": vi.fn(async () => keys) });
+
+    const google = await screen.findByRole("radio", { name: /Google \(Gemini\).*\(key found\)/ });
+    await waitFor(() => expect((google as HTMLInputElement).checked).toBe(true));
+    expect(screen.queryByRole("note")).toBeNull();
+
+    fireEvent.click(screen.getByRole("radio", { name: /Ollama/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Set up LarkCode here" }));
+    await waitFor(() => expect(init).toHaveBeenCalledWith({ mode: "learn", provider: "ollama" }));
+  });
+
+  it("asks for a missing key, and notices it once saved in the API keys dialog", async () => {
+    const none = { name: "ANTHROPIC_API_KEY", saved: false, inEnvironment: false, inKeysFile: false };
+    const listApiKeys = vi.fn(async () => ({ canSave: true, keys: [none] }));
+    await openApp(sessionView(null), { "app.listApiKeys": listApiKeys });
+
+    const note = await screen.findByRole("note");
+    expect(note.textContent).toMatch(/Add your ANTHROPIC_API_KEY before you ask for a spec/);
+
+    listApiKeys.mockResolvedValue({ canSave: true, keys: [{ ...none, saved: true }] });
+    fireEvent.click(within(note).getByRole("button", { name: "API keys…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("note")).toBeNull());
   });
 
   it("opens a folder from the picker", async () => {

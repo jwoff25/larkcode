@@ -45,7 +45,7 @@ async function project(ask?: (q: string) => Promise<string>) {
     fetch: server.fetch,
     ask,
   };
-  expect(await run(["init"], io)).toBe(0);
+  expect(await run(["init", "--mode", "learn", "--provider", "ollama"], io)).toBe(0);
   const store = new HarnessStore(cwd);
   const model = {
     provider: "openai-compatible" as const,

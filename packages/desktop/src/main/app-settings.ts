@@ -1,5 +1,5 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
-import { apiKeyEnvNames, StepwiseError } from "@stepwise/core";
+import { apiKeyEnvNames, StepwiseError, type UserKeyStore, withSavedKeys } from "@stepwise/core";
 import { DEFAULT_API_KEY_ENV } from "@stepwise/providers";
 import type { ApiKeysView, MethodHandlers } from "@stepwise/rpc";
 import { type Config, LAYOUT_FILE_VERSION, LayoutFileSchema, MAX_LAYOUT_FILE_BYTES } from "@stepwise/schema";
@@ -12,14 +12,20 @@ const DEFAULT_KEY_NAMES = [...new Set(Object.values(DEFAULT_API_KEY_ENV))].filte
   (name): name is string => name !== undefined,
 );
 
-/** The environment models run with: the app's own environment, with keys saved in the app taking precedence. */
-export async function modelEnv(baseEnv: Env, keys: ApiKeyStore): Promise<Env> {
-  return { ...baseEnv, ...(await keys.env()) };
+/**
+ * The environment models run with: the app's own environment, plus keys saved with `stepwise keys set` where it has
+ * none, with keys saved in the app taking precedence over both.
+ */
+export async function modelEnv(baseEnv: Env, keys: ApiKeyStore, cliKeys: UserKeyStore): Promise<Env> {
+  const [cliSaved, appSaved] = await Promise.all([cliKeys.read(), keys.env()]);
+  return { ...withSavedKeys(baseEnv, cliSaved), ...appSaved };
 }
 
 /** What the API keys handlers need from the window. */
 export interface ApiKeyHandlerOptions {
   keys: ApiKeyStore;
+  /** Keys saved from the command line (`stepwise keys set`), which the app uses too. */
+  cliKeys: UserKeyStore;
   /** The environment the app was started from. */
   baseEnv: Env;
   /** The open project's config, if a set-up project is open, for the key variables its models name. */
@@ -33,16 +39,22 @@ export function createApiKeyHandlers(
   const { keys, baseEnv } = options;
 
   const view = async (): Promise<ApiKeysView> => {
-    const saved = await keys.names();
-    const config = await options.projectConfig();
+    const [saved, cliSaved, config] = await Promise.all([
+      keys.names(),
+      options.cliKeys.read(),
+      options.projectConfig(),
+    ]);
     const projectNames = config ? apiKeyEnvNames(config) : [];
-    const others = [...new Set([...projectNames, ...saved])].filter((name) => !DEFAULT_KEY_NAMES.includes(name)).sort();
+    const others = [...new Set([...projectNames, ...saved, ...Object.keys(cliSaved)])]
+      .filter((name) => !DEFAULT_KEY_NAMES.includes(name))
+      .sort();
     return {
       canSave: keys.canSave(),
       keys: [...DEFAULT_KEY_NAMES, ...others].map((name) => ({
         name,
         saved: saved.includes(name),
         inEnvironment: (baseEnv[name]?.trim() ?? "") !== "",
+        inKeysFile: name in cliSaved,
       })),
     };
   };

@@ -6,7 +6,7 @@ import { approve, checkWrite, initHarness, nextChunk, planSession, writeSpec } f
 import type { ModelProvider } from "@stepwise/providers";
 import { scriptedProvider } from "@stepwise/providers/testing";
 import type { NotificationName, NotificationParams } from "@stepwise/rpc";
-import type { Role } from "@stepwise/schema";
+import { DEFAULT_SETUP_MODELS, type Role } from "@stepwise/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSessionService, type SessionService } from "./session-service.js";
 
@@ -137,6 +137,30 @@ describe("the desktop session service", () => {
     expect(saved.notices).toEqual(["Saved this layout to the project's .harness/config.json."]);
     const config = JSON.parse(await readFile(join(root, ".harness", "config.json"), "utf8"));
     expect(config.layout).toEqual({ preset: "custom", dock: { grid: {} } });
+  });
+
+  it("sets every role to the chosen provider's default model, and says when its key is missing", async () => {
+    const root = await repo();
+    const service = createSessionService({
+      projectRoot: root,
+      env: async () => ({ PATH: process.env.PATH }),
+      trustFile: join(root, "..", "trusted-endpoints.json"),
+      notify: () => {},
+    });
+    services.push(service);
+
+    const setUp = await service.handlers["session.init"]({ mode: "learn", provider: "openai" });
+
+    expect(setUp.view.harness?.settings.models.planner).toEqual({
+      provider: "openai",
+      model: DEFAULT_SETUP_MODELS.openai,
+    });
+    expect(setUp.view.harness?.settings.models.quizmaster?.provider).toBe("openai");
+    expect(setUp.notices).toEqual([
+      "Set up LarkCode in this project (mode: learn).",
+      `Every role uses openai:${DEFAULT_SETUP_MODELS.openai}; change models in Settings….`,
+      "Add your OPENAI_API_KEY under API keys… before you ask for a spec.",
+    ]);
   });
 
   it("shows the project's settings and saves changed ones to config.json", async () => {

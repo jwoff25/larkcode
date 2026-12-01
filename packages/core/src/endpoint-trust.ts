@@ -6,6 +6,7 @@ import { type Config, EnvVarNameSchema, type ModelRef, type Role } from "@stepwi
 import { z } from "zod";
 import { hasErrorCode, StepwiseError } from "./errors.js";
 import { atomicWrite } from "./store.js";
+import { userConfigDir } from "./user-config.js";
 
 /**
  * A server other than the provider's own that a model entry sends an API key to: its `baseUrl` and the variable the
@@ -53,12 +54,7 @@ export function defaultTrustFile(
   platform: NodeJS.Platform = process.platform,
   home: string = homedir(),
 ): string {
-  const dir =
-    env.LARKCODE_CONFIG_DIR ??
-    (platform === "win32"
-      ? join(env.APPDATA ?? join(home, "AppData", "Roaming"), "LarkCode")
-      : join(env.XDG_CONFIG_HOME ?? join(home, ".config"), "larkcode"));
-  return join(dir, "trusted-endpoints.json");
+  return join(userConfigDir(env, platform, home), "trusted-endpoints.json");
 }
 
 const TrustFileSchema = z.strictObject({

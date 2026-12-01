@@ -1,0 +1,237 @@
+import { execFile } from "node:child_process";
+import { constants } from "node:fs";
+import { access } from "node:fs/promises";
+import { delimiter, join } from "node:path";
+import { promisify } from "node:util";
+import {
+  defaultKeysFile,
+  HarnessStore,
+  providersWithKeys,
+  StepwiseError,
+  UserKeyStore,
+  withSavedKeys,
+} from "@stepwise/core";
+import { DEFAULT_API_KEY_ENV } from "@stepwise/providers";
+import { RoleSchema } from "@stepwise/schema";
+import { singlePath } from "./command-utils.js";
+import type { Io } from "./io.js";
+
+/** One line of the report. `fail` means LarkCode can't work until it is fixed; `warn` is worth fixing. */
+export interface DoctorCheck {
+  status: "ok" | "warn" | "fail" | "info";
+  message: string;
+  fix?: string;
+}
+
+/** What the doctor looks at outside the project, so tests can stand in for the machine. */
+export interface DoctorProbe {
+  nodeVersion: string;
+  /** Runs a program and returns its trimmed stdout, or undefined when it can't be run or fails. */
+  run(program: string, args: readonly string[], cwd: string): Promise<string | undefined>;
+  /** The full path of `program` on PATH, or undefined. */
+  findOnPath(program: string): Promise<string | undefined>;
+}
+
+/** The oldest Node major version LarkCode runs on (see `engines` in package.json). */
+const MIN_NODE_MAJOR = 22;
+
+/** `stepwise doctor [path]`: checks everything LarkCode needs and says how to fix what's missing. */
+export async function doctorCommand(args: string[], io: Io): Promise<number> {
+  const root = singlePath("doctor", args, io);
+  const checks = await doctorChecks(root, io.env, systemProbe(io.env));
+  for (const check of checks) {
+    io.out(`${STATUS_LABELS[check.status]} ${check.message}`);
+    if (check.fix) io.out(`     fix: ${check.fix}`);
+  }
+  const failed = checks.filter((check) => check.status === "fail").length;
+  io.out(failed === 0 ? "LarkCode is ready." : `${failed} problem${failed === 1 ? "" : "s"} to fix first.`);
+  return failed === 0 ? 0 : 1;
+}
+
+const STATUS_LABELS: Readonly<Record<DoctorCheck["status"], string>> = {
+  ok: "ok  ",
+  warn: "warn",
+  fail: "FAIL",
+  info: "    ",
+};
+
+/** Every check, in the order a new user would fix them. */
+export async function doctorChecks(root: string, env: Io["env"], probe: DoctorProbe): Promise<DoctorCheck[]> {
+  const saved = await savedKeys(env);
+  const keyEnv = withSavedKeys(env, saved.keys);
+  const [git, identity, onPath, project, claude] = await Promise.all([
+    gitCheck(root, probe),
+    identityCheck(root, probe),
+    pathCheck(probe),
+    projectChecks(root, keyEnv),
+    claudeCheck(probe),
+  ]);
+  return [
+    nodeCheck(probe.nodeVersion),
+    git,
+    identity,
+    onPath,
+    saved.check ?? keysCheck(env, saved.keys),
+    ...project,
+    claude,
+  ];
+}
+
+function nodeCheck(version: string): DoctorCheck {
+  const major = Number.parseInt(version, 10);
+  if (major >= MIN_NODE_MAJOR) return { status: "ok", message: `Node ${version}` };
+  return {
+    status: "fail",
+    message: `Node ${version} is too old; LarkCode needs ${MIN_NODE_MAJOR} or newer`,
+    fix: `install Node ${MIN_NODE_MAJOR} from https://nodejs.org (or "nvm install ${MIN_NODE_MAJOR}")`,
+  };
+}
+
+async function gitCheck(root: string, probe: DoctorProbe): Promise<DoctorCheck> {
+  const version = await probe.run("git", ["--version"], root);
+  if (version) return { status: "ok", message: version };
+  return {
+    status: "fail",
+    message: "git isn't installed (LarkCode keeps its checkpoints in git)",
+    fix: 'on a Mac run "xcode-select --install"; elsewhere install git from https://git-scm.com',
+  };
+}
+
+async function identityCheck(root: string, probe: DoctorProbe): Promise<DoctorCheck> {
+  const [name, email] = await Promise.all([
+    probe.run("git", ["config", "user.name"], root),
+    probe.run("git", ["config", "user.email"], root),
+  ]);
+  if (name && email) return { status: "ok", message: `git identity: ${name} <${email}>` };
+  return {
+    status: "warn",
+    message: "git has no name or email set, so checkpoints don't say who made them",
+    fix: 'git config --global user.name "Your Name" && git config --global user.email you@example.com',
+  };
+}
+
+async function pathCheck(probe: DoctorProbe): Promise<DoctorCheck> {
+  const found = await probe.findOnPath("stepwise");
+  if (found) return { status: "ok", message: `stepwise is on your PATH (${found})` };
+  return {
+    status: "warn",
+    message: "stepwise isn't on your PATH, so the Claude Code plugin can't run it",
+    fix: 'run "node scripts/install.mjs" in the LarkCode folder, or choose Install Command Line Tool… in the app',
+  };
+}
+
+async function savedKeys(env: Io["env"]): Promise<{ keys: Record<string, string>; check?: DoctorCheck }> {
+  const store = new UserKeyStore(defaultKeysFile(env));
+  try {
+    return { keys: await store.read() };
+  } catch (err) {
+    if (!(err instanceof StepwiseError)) throw err;
+    return {
+      keys: {},
+      check: { status: "fail", message: err.message, fix: `delete ${store.path}, then "stepwise keys set"` },
+    };
+  }
+}
+
+function keysCheck(env: Io["env"], saved: Readonly<Record<string, string>>): DoctorCheck {
+  const ready = providersWithKeys(withSavedKeys(env, saved));
+  if (ready.length === 0) {
+    return {
+      status: "warn",
+      message: "no API key found for Anthropic, OpenAI or Google (fine if you only use Ollama)",
+      fix: "stepwise keys set anthropic   (or openai, google)",
+    };
+  }
+  const described = ready.map((provider) => {
+    const name = DEFAULT_API_KEY_ENV[provider] ?? "";
+    return `${provider} (${(env[name] ?? "").trim() !== "" ? "environment" : "saved"})`;
+  });
+  return { status: "ok", message: `API keys: ${described.join(", ")}` };
+}
+
+/** The project's models and their keys, when `root` is a LarkCode project. */
+async function projectChecks(root: string, env: Io["env"]): Promise<DoctorCheck[]> {
+  const store = new HarnessStore(root);
+  if (!(await store.exists())) {
+    return [{ status: "info", message: `${root} isn't a LarkCode project yet; start one there with "stepwise init"` }];
+  }
+  const config = await store.readConfig();
+  const unset = RoleSchema.options.filter((role) => !config.models[role]);
+  const checks: DoctorCheck[] = [];
+  if (unset.length > 0) {
+    checks.push({
+      status: "fail",
+      message: `no model is set for: ${unset.join(", ")}`,
+      fix: "stepwise models anthropic   (or openai, google, ollama; or the desktop app's Settings)",
+    });
+  }
+  const missingKeys = new Set<string>();
+  for (const ref of Object.values(config.models)) {
+    const name = ref && (ref.apiKeyEnv ?? DEFAULT_API_KEY_ENV[ref.provider]);
+    if (name && (env[name] ?? "").trim() === "") missingKeys.add(name);
+  }
+  for (const name of missingKeys) {
+    checks.push({
+      status: "fail",
+      message: `the project's models need ${name}, which isn't set`,
+      fix: `stepwise keys set ${name}`,
+    });
+  }
+  if (checks.length === 0) {
+    const models = [...new Set(Object.values(config.models).map((ref) => ref && `${ref.provider}:${ref.model}`))];
+    checks.push({
+      status: "ok",
+      message: `project models: ${models.join(", ")} (run "stepwise check-models" to try them)`,
+    });
+  }
+  return checks;
+}
+
+async function claudeCheck(probe: DoctorProbe): Promise<DoctorCheck> {
+  const found = await probe.findOnPath("claude");
+  if (!found) return { status: "info", message: "Claude Code not found (only needed for the LarkCode plugin)" };
+  return {
+    status: "info",
+    message: `Claude Code found (${found}); "node scripts/install.mjs" installs the LarkCode plugin for it`,
+  };
+}
+
+/** The real machine: runs programs with execFile and searches PATH (with PATHEXT on Windows). */
+export function systemProbe(env: Io["env"], platform: NodeJS.Platform = process.platform): DoctorProbe {
+  const execFileAsync = promisify(execFile);
+  return {
+    nodeVersion: process.versions.node,
+    run: async (program, args, cwd) => {
+      try {
+        const { stdout } = await execFileAsync(program, [...args], { cwd, timeout: 10_000, windowsHide: true });
+        return stdout.trim() || undefined;
+      } catch {
+        // Not installed, or the setting is absent (git config exits 1): either way there is nothing to report.
+        return undefined;
+      }
+    },
+    findOnPath: (program) => findOnPath(program, env, platform),
+  };
+}
+
+/** The first `program` on `env.PATH` that can be run, trying each PATHEXT extension on Windows. */
+export async function findOnPath(
+  program: string,
+  env: Io["env"],
+  platform: NodeJS.Platform = process.platform,
+): Promise<string | undefined> {
+  const dirs = (env.PATH ?? env.Path ?? "").split(platform === "win32" ? ";" : delimiter).filter((dir) => dir !== "");
+  const extensions = platform === "win32" ? (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";") : [""];
+  for (const dir of dirs) {
+    for (const extension of extensions) {
+      const candidate = join(dir, `${program}${extension}`);
+      try {
+        await access(candidate, platform === "win32" ? constants.F_OK : constants.X_OK);
+        return candidate;
+      } catch {
+        // Not here; keep looking.
+      }
+    }
+  }
+  return undefined;
+}
