@@ -4,7 +4,18 @@ LarkCode uses models in five roles: the **planner** (spec, answer key and plan),
 the **explainer**, the **reconciler** (reviews your edits and re-plans) and the **quizmaster**. Each role can use a
 different model: a strong model for the planner and reconciler, a cheaper or local one for the explainer and quiz.
 
-Set them under `models` in `.harness/config.json`. Every role needs one (the same model may appear several times).
+`stepwise init` (or the app's setup screen) starts every role on one provider's default model:
+
+| Provider    | Default model       |
+| ----------- | ------------------- |
+| `anthropic` | `claude-sonnet-5-5` |
+| `openai`    | `gpt-5.5`           |
+| `google`    | `gemini-3.5-flash`  |
+| `ollama`    | `qwen3`             |
+
+Switch every role at once with `stepwise models <provider> [--model <id>]`, or one at a time in the app's
+**Settings…**. To mix models, set them under `models` in `.harness/config.json`. Every role needs one (the same model
+may appear several times).
 
 ```json
 "models": {

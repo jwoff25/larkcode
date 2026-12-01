@@ -614,6 +614,38 @@ fields first (`parseSettingsForm`) and marks each invalid one. Changes take effe
 custom base URL still asks before receiving a key. Mode isn't edited: it only picks the starting preset and default
 layout.
 
+### Install and first run
+
+Getting from nothing to a first spec takes a few steps, none of them hand-editing JSON:
+
+- **One-command install from a clone:** `node scripts/install.mjs` (plain Node, runs before any build; logic in
+  `scripts/install-lib.mjs`, tested in the `@stepwise/scripts` workspace package). It checks Node and git, runs
+  `corepack pnpm install --frozen-lockfile` and `pnpm build`, writes a `stepwise` launcher to `~/.local/bin`
+  (`%LOCALAPPDATA%\LarkCode\bin` on Windows), adds that folder to the shell's start-up file with the user's yes, and
+  adds the Claude Code plugin (`claude plugin marketplace add <repo>` + `claude plugin install larkcode@larkcode`) when
+  `claude` is installed. Re-running it is safe.
+- **The CLI inside the desktop app:** electron-vite builds a second main entry, `out/main/cli.js` (from
+  `packages/desktop/src/cli/index.ts`, which calls `runCli` from `@stepwise/cli`). **Install Command Line Tool…**
+  (LarkCode menu on macOS, Help elsewhere) writes a launcher to the same folder that runs it with the app's executable
+  and `ELECTRON_RUN_AS_NODE=1`, then offers to add the PATH line. So the app alone gives you `stepwise` and, through it,
+  the Claude Code plugin.
+- **Models at setup:** `SetupProviderSchema` (anthropic, openai, google, ollama) and `DEFAULT_SETUP_MODELS` in the
+  schema; `modelsForProvider(provider, model?)` puts every role on one model. `stepwise init` takes `--provider` /
+  `--model`; on a terminal it asks for the mode and the provider (those with a key first) and offers to save a missing
+  key; otherwise it uses the first provider with a key, or leaves `models` empty and says what to do. The desktop setup
+  screen has the same provider choice (`session.init({ mode, provider })`). `stepwise models [provider]` shows or
+  switches them later.
+- **Keys set once:** `stepwise keys [list|set|remove]` saves keys in `keys.json` in the user's config folder
+  (`userConfigDir`: `$LARKCODE_CONFIG_DIR`, `~/.config/larkcode`, `%APPDATA%\LarkCode`), mode 0600, only for
+  credential-like names (so check commands never see them). The environment wins over a saved key; the desktop app
+  uses them too, after its own keychain-saved keys and the environment (`inKeysFile` in the API keys view). `set` reads
+  the key without echo, or from stdin, so it never lands in shell history.
+- **`stepwise doctor [path]`:** Node, git, git identity, `stepwise` on PATH, API keys, the project's models and their
+  keys, and the Claude Code plugin, each `ok` / `warn` / `FAIL` with a `fix:` line; exit 1 on any FAIL.
+
+Not done here (they need decisions outside the repo): publishing `@stepwise/cli` to npm (`npm i -g`), a Homebrew tap,
+and signed releases, which would make the app download the only step.
+
 ## 8. `.harness` mode (agent-tool integration)
 
 For people who'd rather stay in Claude Code or similar tools:

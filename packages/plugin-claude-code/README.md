@@ -10,14 +10,11 @@ commands for you, presents each chunk and helps you understand it.
 
 ## Install
 
-1. Build the repo (`corepack enable && pnpm install && pnpm build`) and put `stepwise` on your `PATH`, since the hooks
-   and commands call it by name. Until the CLI is published (M9), a small wrapper does it:
+The quickest way, from a clone of the repo: `node scripts/install.mjs` builds it, puts `stepwise` on your `PATH` and
+installs this plugin. Or step by step:
 
-   ```bash
-   mkdir -p ~/.local/bin
-   printf '#!/bin/sh\nexec node "%s/packages/cli/dist/index.js" "$@"\n' "$PWD" > ~/.local/bin/stepwise
-   chmod +x ~/.local/bin/stepwise   # and make sure ~/.local/bin is on PATH where you start claude
-   ```
+1. Put `stepwise` on your `PATH`, since the hooks and commands call it by name: run `node scripts/install.mjs
+   --no-plugin` in a clone, or choose **Install Command Line Tool…** in the LarkCode desktop app.
 
 2. Load the plugin, either for one session:
 
@@ -28,12 +25,12 @@ commands for you, presents each chunk and helps you understand it.
    or install it from the repo's marketplace, inside Claude Code:
 
    ```text
-   /plugin marketplace add /path/to/stepwise
+   /plugin marketplace add /path/to/stepwise      # or the GitHub repository: jwoff25/larkcode
    /plugin install larkcode@larkcode
    ```
 
-3. Configure the models as usual (`.harness/config.json`, API keys in environment variables), and check them with
-   `stepwise check-models`.
+3. Save your API key once with `stepwise keys set anthropic` (or openai, google); `stepwise init` (which `/sw-spec`
+   runs if needed) picks the models. `stepwise doctor` checks the whole setup.
 
 ## Commands
 

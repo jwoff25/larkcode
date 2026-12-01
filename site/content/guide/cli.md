@@ -4,7 +4,10 @@
 
 | Command                          | Does                                                                   |
 | -------------------------------- | ---------------------------------------------------------------------- |
-| `stepwise init [--mode learn]`   | Sets LarkCode up in the current project                                |
+| `stepwise init`                  | Sets LarkCode up in the current project and picks its models           |
+| `stepwise keys set <provider>`   | Saves an API key once, for every project and the app                   |
+| `stepwise models [<provider>]`   | Shows each role's model, or puts every role on one provider's model    |
+| `stepwise doctor`                | Checks the whole setup and says how to fix what's missing              |
 | `stepwise spec "<request>"`      | Has the planner write the spec (`--feedback "..."` revises it)         |
 | `stepwise plan`                  | Writes the hidden answer key and the chunk plan                        |
 | `stepwise approve`               | Approves whatever is waiting: the spec, the plan, a chunk or a re-plan |

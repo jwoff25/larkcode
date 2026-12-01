@@ -1594,9 +1594,9 @@ an editor to watch what is written.
 3. Press Escape; open it again with ⌘/Ctrl + , and click Cancel.
 
 **Expected:** 1. No dialog; the status line says `Open a project that has LarkCode set up to change its settings.`
-2. Setting up also says `Choose a model for each role in Settings… before you ask for a spec.` The dialog shows Teach,
-Quiz Required, pass mark 80, Manual tests Off, chunk size 30 / 50 / 150, and every role's provider `Not set` with its
-fields greyed out. It scrolls if the window is short and reads well in light and dark mode. 3. Both close it and
+2. The dialog shows Teach, Quiz Required, pass mark 80, Manual tests Off, chunk size 30 / 50 / 150, and every role on
+the provider chosen on the setup screen with its default model (see EI-6). (A project made with `stepwise init` and no
+key shows every role's provider `Not set` with its fields greyed out.) It scrolls if the window is short and reads well in light and dark mode. 3. Both close it and
 `config.json` is unchanged.
 
 ### S-2 Saving
@@ -1640,3 +1640,102 @@ still working on the last step...`), and the dialog keeps your changes. 4. The d
    `MY_KEY` saved under API keys…). Save, then ask for a spec.
 
 **Expected:** LarkCode asks before sending `MY_KEY` to that endpoint (as in MT-1); saying no stops the step.
+
+## Install and first run
+
+Covers the one-command installer, models picked at `stepwise init`, `stepwise keys`, `stepwise models`,
+`stepwise doctor`, the desktop setup screen's model choice and Install Command Line Tool…. Use a throwaway user config
+folder unless a case says otherwise: `export LARKCODE_CONFIG_DIR=$(mktemp -d)`.
+
+### EI-1 The installer from a fresh clone
+
+1. Clone the repo somewhere new and run `node scripts/install.mjs` (Claude Code installed; `~/.local/bin` not on PATH).
+   Answer yes to adding it to PATH and to the plugin.
+2. Open a new terminal and run `stepwise --version`, then `stepwise doctor`.
+3. Run `node scripts/install.mjs --skip-build --yes` again.
+4. Run `node scripts/install.mjs --frobnicate`, and (with an old Node, e.g. via `nvm use 20`) `node scripts/install.mjs`.
+
+**Expected:** 1. It checks Node and git, installs and builds (pnpm output shown), writes `~/.local/bin/stepwise`, adds
+`export PATH="$HOME/.local/bin:$PATH"  # added by the LarkCode installer` to `~/.zshrc` (or `.bash_profile`,
+`.bashrc`, fish's `config.fish`), installs `larkcode@larkcode` in Claude Code, prints `stepwise doctor`'s report and
+the next steps. 2. `0.1.0`; the doctor shows `ok` for Node, git, PATH and the plugin. 3. No second PATH line is added;
+the plugin step says it is already installed. 4. `Unknown option: --frobnicate` with the usage; `LarkCode needs Node 22
+or newer, and this is Node 20...`, and nothing is built.
+
+### EI-2 `stepwise init` picks the models
+
+1. With only `OPENAI_API_KEY` set, in a new folder, run `stepwise init < /dev/null` (no terminal).
+2. In another folder, on a terminal with no keys at all: `stepwise init`. Choose `2` (pro), then press Enter for the
+   provider, then paste a key (it isn't shown) and press Enter.
+3. In a third folder: `stepwise init --provider ollama --model llama3.1`.
+4. `stepwise init --model x`; `stepwise init --provider openai-compatible`.
+
+**Expected:** 1. No questions; `Models: openai:gpt-5.5 for every role (...)` and every role in `config.json` is that
+model. 2. It asks `How should LarkCode explain things?` (3 numbered modes) and `Which models should LarkCode use?` with
+the providers that have a key first, marked `key found`; then `Paste your ANTHROPIC_API_KEY ... (input is hidden)`;
+then `Saved ANTHROPIC_API_KEY in <config dir>/keys.json`. The key appears nowhere on screen or in `.harness/`.
+3. Every role is `ollama:llama3.1`; no key question. 4. `Name a provider first...`; `The provider must be one of
+anthropic, openai, google, ollama...`. Nothing is created.
+
+### EI-3 `stepwise keys`
+
+1. `stepwise keys set anthropic` (paste a key), then `echo sk-test | stepwise keys set MY_API_KEY`.
+2. `stepwise keys` (with `OPENAI_API_KEY` exported in this shell).
+3. `ls -l "$LARKCODE_CONFIG_DIR/keys.json"`.
+4. `stepwise keys set PATH`; `stepwise keys remove MY_API_KEY` twice.
+5. Open a new terminal with no keys exported and run `stepwise check-models` in a project with Anthropic models.
+
+**Expected:** 1. `Saved ...` twice. 2. A table: `ANTHROPIC_API_KEY saved`, `OPENAI_API_KEY from the environment`,
+`GOOGLE_GENERATIVE_AI_API_KEY not set`, `MY_API_KEY saved`, then where the file is; no key values. 3. `-rw-------`.
+4. `PATH doesn't look like an API key variable...`; `Removed the saved MY_API_KEY`, then `No MY_API_KEY is saved`.
+5. It passes using the saved key. Setting `ANTHROPIC_API_KEY` in the shell takes precedence over the saved one.
+
+### EI-4 `stepwise models` and the missing-model message
+
+1. In a project made with no key (models empty), run `stepwise spec "x"`.
+2. `stepwise models`, then `stepwise models google`, then `stepwise models google` again.
+
+**Expected:** 1. `No model is set for the planner role. Run "stepwise models anthropic" (or openai, google, ollama)...`.
+2. Each role and `not set`, with the hint; then `Models: google:gemini-3.5-flash for every role` (and a key prompt or
+hint if the Google key is missing); then `Models unchanged: ...`. `mode`, `quiz` and other fields are unchanged.
+
+### EI-5 `stepwise doctor`
+
+1. In a project with Anthropic models but no Anthropic key anywhere, run `stepwise doctor`.
+2. Save the key (`stepwise keys set anthropic`) and run it again. Then run it in a folder that isn't a project.
+
+**Expected:** 1. Lines marked `ok`, `warn`, `FAIL` (each problem with a `fix:` line), including `FAIL the project's
+models need ANTHROPIC_API_KEY, which isn't set` / `fix: stepwise keys set ANTHROPIC_API_KEY`; exit code 1.
+2. `ok API keys: anthropic (saved)`, `ok project models: ...`, `LarkCode is ready.`, exit 0; outside a project, a line
+saying there is no LarkCode project there.
+
+### EI-6 The desktop setup screen picks the models
+
+1. In the app, with only a key saved by `stepwise keys set google`, open a folder without `.harness/`.
+2. Choose Anthropic, look at the note, click its **API keys…**, save an Anthropic key, click Done.
+3. Click **Set up LarkCode here**, then open Settings.
+
+**Expected:** 1. A second group, `Which models should it use?`, lists the four providers with their default models;
+Google is chosen and marked `(key found)`. API keys… shows the Google key as `Saved with stepwise keys`. 2. With
+Anthropic chosen, `Add your ANTHROPIC_API_KEY before you ask for a spec.`; after saving, the note goes away.
+3. Notices `Set up LarkCode in this project (mode: learn).` and `Every role uses anthropic:claude-sonnet-5-5; change
+models in Settings….`; Settings shows that model for every role.
+
+### EI-7 Install Command Line Tool… (the app alone)
+
+1. In a built app (`corepack pnpm dist`, installed from the dmg, or `pnpm desktop`), choose **Install Command Line
+   Tool…** (LarkCode menu on macOS, Help elsewhere). Click **Add to .zshrc**.
+2. In a new terminal: `stepwise --version`, `stepwise doctor`, and a full `stepwise init` + `stepwise status` in a new
+   folder.
+3. Choose the menu item again and click Add to .zshrc again.
+
+**Expected:** 1. `Installed the stepwise command at ~/.local/bin/stepwise.` with the PATH line to add; then `Added it
+to ~/.zshrc.` 2. All work; the version is the app's; `stepwise` runs with the app's own executable (no separate Node
+needed). 3. The launcher is rewritten; `~/.zshrc already has it.`
+
+### EI-8 The plugin finds the app's CLI
+
+1. With only the app's launcher on PATH (no repo build), add the plugin inside Claude Code (`/plugin marketplace add
+   jwoff25/larkcode`, `/plugin install larkcode@larkcode`), restart it, and run `/sw-status` in a project.
+
+**Expected:** `/sw-status` prints the session's status; the write hook works (a Write outside a chunk is denied).

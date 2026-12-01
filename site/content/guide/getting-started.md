@@ -20,23 +20,35 @@ switch automatic updates off.
 
 ## Install the command line tool
 
-Until the packages are on npm, build it from source (Node 22 or later):
+**From the app:** choose **Install Command Line Tool…** (the LarkCode menu on macOS, Help elsewhere). It installs
+`stepwise` in `~/.local/bin` (`%LOCALAPPDATA%\LarkCode\bin` on Windows), run by the app itself, and offers to add that
+folder to your PATH. No separate Node is needed.
+
+**From source** (Node 22 or later):
 
 ```bash
-git clone <the LarkCode repository> larkcode && cd larkcode
-corepack enable && pnpm install && pnpm build
-mkdir -p ~/.local/bin
-printf '#!/bin/sh\nexec node "%s/packages/cli/dist/index.js" "$@"\n' "$PWD" > ~/.local/bin/stepwise
-chmod +x ~/.local/bin/stepwise   # make sure ~/.local/bin is on your PATH
+git clone https://github.com/jwoff25/larkcode.git && cd larkcode
+node scripts/install.mjs
+```
+
+The installer checks Node and git, builds LarkCode, puts `stepwise` on your PATH (asking before it edits your shell's
+start-up file) and, if Claude Code is installed, offers to add the LarkCode plugin. Run it again after pulling new
+commits. `node scripts/install.mjs --help` lists its options.
+
+Then save your API key once, for every project and the app:
+
+```bash
+stepwise keys set anthropic     # or openai, google; the key is asked for and not shown
+stepwise doctor                 # checks the setup and says how to fix anything missing
 ```
 
 ## Your first session
 
 1. Open the app and choose **Open a project folder…** (any git repository; make an empty one with `git init`).
 2. Choose a mode: **Learn** explains everything and gates each chunk on a quiz, **Pro** is terse, **Custom** starts
-   from neutral settings.
-3. Choose your models in **Settings…** (or in `.harness/config.json`, see [Models and providers](./models)) and add
-   your API key under **API keys…**.
+   from neutral settings. Choose a provider: every role starts on its default model (change them later in
+   **Settings…**, see [Models and providers](./models)).
+3. If the screen says your key is missing, add it under **API keys…**.
 4. Describe what you want to build in the Spec panel. Answer the planner's questions, read the spec, edit it if you
    like, and approve it.
 5. LarkCode writes a hidden reference solution and a plan of small chunks. Approve the plan, then work through the
@@ -45,7 +57,7 @@ chmod +x ~/.local/bin/stepwise   # make sure ~/.local/bin is on your PATH
 The same steps from a terminal:
 
 ```bash
-stepwise init --mode learn
+stepwise init                # asks for the mode and the provider, and picks the models
 stepwise spec "a CLI that counts the words in a file"
 stepwise approve        # the spec
 stepwise plan

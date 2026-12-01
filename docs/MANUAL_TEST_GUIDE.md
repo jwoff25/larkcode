@@ -11,92 +11,83 @@ Mac or a release, against a fake model server. What only you can check:
 - the desktop app by eye: panels, themes, hover notes, menu shortcuts, dialogs
 - macOS specifics: the keychain, Gatekeeper, the installer
 - the Claude Code plugin with the real `claude`
-- the endpoint trust prompt (MT-1 to MT-4), manual tests (M10) and the Settings dialog (S-1 to S-5), which are newer
-  than the first pass
+- the endpoint trust prompt (MT-1 to MT-4), manual tests (M10), the Settings dialog (S-1 to S-5) and the easier install
+  and first run (EI-1 to EI-8), which are newer than the first pass
 
 Cases are tagged **P1** (do these first; they are the ones only a person can check) or **P2** (worth doing, mostly
 covered by automated tests or the first pass). **Release** cases wait for the first real release.
 
-**Time and cost.** Setup takes about 30 minutes. Runs 1 to 7 take an afternoon. With Claude Sonnet for every role, a
+**Time and cost.** Setup takes about 10 minutes. Runs 1 to 7 take an afternoon. With Claude Sonnet for every role, a
 whole session from spec to the last chunk costs well under a few dollars.
 
 ---
 
 ## Part 1: Setup from a clean Mac
 
+Setup is now a handful of commands: one installer, one key, one `init`. If you set LarkCode up the old way (hand-made
+`~/.local/bin/stepwise` wrapper, keys exported in `~/.zshrc`, models typed into `config.json`), the installer simply
+replaces the wrapper and everything else keeps working.
+
 ### 1.1 Prerequisites
 
 - [ ] **Git and the command line tools.** Run `xcode-select --install` (skip if `git --version` already works).
-- [ ] **Node 22 or newer.** With [nvm](https://github.com/nvm-sh/nvm): `nvm install 22 && nvm use 22`. Or with
-      Homebrew: `brew install node@22`. Check with `node --version` (v22.x or later).
-- [ ] **A git identity**, so checkpoints carry your name:
-      `git config --global user.name "Your Name"` and `git config --global user.email you@example.com`.
-- [ ] **Claude Code** (for Run 7 only): install it from <https://code.claude.com> and check `claude --version`.
+- [ ] **Node 22 or newer** (for the install from source). With [nvm](https://github.com/nvm-sh/nvm):
+      `nvm install 22`, or with Homebrew: `brew install node@22`. Check with `node --version`.
+- [ ] **Claude Code** (for Run 7 only): install it from <https://code.claude.com> before the installer, so it can add
+      the plugin.
 - [ ] **Optional:** [Ollama](https://ollama.com) with a small model (`ollama pull qwen3`) to test local models, and
       OpenAI or Google keys to test those providers.
 
 Record your versions once, at the top of your results: macOS, `node --version`, `git --version`, `claude --version`.
 
-### 1.2 Get the code and build it
+### 1.2 Install LarkCode (one command)
 
 ```bash
 cd ~/Projects
 git clone https://github.com/jwoff25/larkcode.git stepwise   # or use your existing checkout
 cd stepwise
 git pull                    # make sure you're on the latest main
-corepack enable             # pnpm is pinned in package.json; corepack provides it
-corepack pnpm install
-corepack pnpm build
-corepack pnpm test          # optional: about 730 tests, all should pass
+node scripts/install.mjs
 ```
 
-- [ ] `pnpm build` finishes with every task successful.
-- [ ] (Optional) `pnpm test` passes.
+Answer **yes** to adding `~/.local/bin` to your PATH and to the Claude Code plugin. Then open a new terminal.
 
-If you pull new commits later, run `corepack pnpm install && corepack pnpm build` again before testing.
-
-### 1.3 Put `stepwise` on your PATH
-
-The plan's alias works for a single shell, but the Claude Code plugin's hooks call `stepwise` by name, so use a
-wrapper on your PATH instead. From the repo root:
-
-```bash
-mkdir -p ~/.local/bin
-printf '#!/bin/sh\nexec node "%s/packages/cli/dist/index.js" "$@"\n' "$PWD" > ~/.local/bin/stepwise
-chmod +x ~/.local/bin/stepwise
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
-source ~/.zshrc
-```
-
-- [ ] `which stepwise` prints `~/.local/bin/stepwise` (expanded).
+- [ ] **EI-1** The installer checks Node and git, installs and builds, writes `~/.local/bin/stepwise`, adds the PATH
+      line to `~/.zshrc`, installs the plugin and ends with `stepwise doctor`'s report (see EI-1 in the plan for the
+      re-run and error cases).
 - [ ] `stepwise --version` prints `0.1.0`.
+- [ ] (Optional) `corepack pnpm test` in the repo passes (about 800 tests).
 
-### 1.4 API keys
+After pulling new commits later, run `node scripts/install.mjs` again (add `--yes` to skip the questions).
 
-Keys are read from environment variables in the CLI, and from the keychain (API keys… dialog) or the environment in the
-desktop app. They are never written to `.harness/`.
-
-For the CLI and for `pnpm desktop` started from a terminal, export them in the shell you test from:
+### 1.3 API keys (once)
 
 ```bash
-export ANTHROPIC_API_KEY=sk-ant-...        # needed for almost every run
-export OPENAI_API_KEY=sk-...               # optional, for M1-2 and the OpenAI cases
-export GOOGLE_GENERATIVE_AI_API_KEY=...    # optional, for M9-1
+stepwise keys set anthropic     # paste the key; it isn't shown on screen
+stepwise keys set openai        # optional, for M1-2 and the OpenAI cases
+stepwise keys set google        # optional, for M9-1
+stepwise keys                   # shows which keys LarkCode has and where each comes from
 ```
 
-Tip: keep them in a file outside any repo (for example `~/.larkcode-keys`, `chmod 600`) and `source` it, rather than
-putting them in `~/.zshrc`. That makes it easy to start a terminal *without* keys for the "missing key" cases.
+Saved keys live in `~/.config/larkcode/keys.json` (readable only by you, never in a project). The CLI, the desktop app
+and Claude Code's `stepwise` all use them, so there is nothing to export. A key exported in the shell still wins over a
+saved one.
 
-### 1.5 Keep your real trust file clean
+- [ ] **EI-3** (P2) the rest of the keys cases in the plan.
 
-The endpoint trust prompt remembers your answers in `~/.config/larkcode/trusted-endpoints.json`. For testing, point it
-at a throwaway folder in each testing shell:
+### 1.4 Testing without keys, and keeping your trust file clean
+
+Some cases need a terminal **without** keys, and the trust prompt cases remember your answers in
+`~/.config/larkcode/trusted-endpoints.json`. Both live in LarkCode's config folder, so for those cases point it at a
+throwaway folder in that one shell:
 
 ```bash
-export LARKCODE_CONFIG_DIR=$(mktemp -d)
+export LARKCODE_CONFIG_DIR=$(mktemp -d)   # no saved keys, no allowed endpoints, in this shell only
 ```
 
-### 1.6 Create a sample project
+Export a key by hand there if the case needs one (`export ANTHROPIC_API_KEY=sk-ant-...`).
+
+### 1.5 Create a sample project
 
 All runs use small throwaway projects under one folder. This makes a word counter project with models set:
 
@@ -104,63 +95,47 @@ All runs use small throwaway projects under one folder. This makes a word counte
 mkdir -p ~/lark-tests && cd ~/lark-tests
 mkdir wc && cd wc
 npm init -y >/dev/null
-stepwise init --mode pro      # pro: no quiz in the way; Runs 4 and 6 use learn mode
+stepwise init --mode pro --provider anthropic   # pro: no quiz in the way; Runs 4 and 6 use learn mode
 ```
 
-Then set the models. Open `.harness/config.json` and replace `"models": {}` with:
+`init` puts every role on `anthropic:claude-sonnet-5-5`; there is nothing to edit in `config.json`. (Without
+`--provider` on a terminal, it asks for the mode and the provider instead; see EI-2.)
 
-```json
-"models": {
-  "planner":    { "provider": "anthropic", "model": "claude-sonnet-4-5" },
-  "chunker":    { "provider": "anthropic", "model": "claude-sonnet-4-5" },
-  "reconciler": { "provider": "anthropic", "model": "claude-sonnet-4-5" },
-  "explainer":  { "provider": "anthropic", "model": "claude-sonnet-4-5" },
-  "quizmaster": { "provider": "anthropic", "model": "claude-sonnet-4-5" }
-}
-```
+- [ ] `stepwise doctor` ends with `LarkCode is ready.`
+- [ ] `stepwise check-models` prints `pass anthropic:claude-sonnet-5-5 (planner, chunker, ...)` and exits 0.
 
-(For a newer Claude model than the bundled SDK knows, add `"maxOutputTokens": 16000` to each entry; `check-models`
-warns when it's missing.) Or set them in the desktop app's Settings dialog (Part 1.9).
-
-- [ ] `stepwise check-models` prints `pass anthropic:claude-sonnet-4-5 (planner, chunker, ...)` and exits 0.
+To try another model for every role: `stepwise models anthropic --model claude-opus-5-5` (or `openai`, `google`,
+`ollama`), or the desktop app's Settings dialog (Part 1.7). Put it back with `stepwise models anthropic`.
 
 **Save money with snapshots.** The spec and the plan are the slow, costly steps. Once a project reaches PLAN_REVIEW
 (after `stepwise plan`), copy the whole folder: `cp -R ~/lark-tests/wc ~/lark-tests/wc-plan`. The checkpoints live in
 `.git/`, so the copy is a complete session. Start each later run from a fresh copy
 (`cp -R wc-plan run3 && cd run3`) instead of planning again.
 
-### 1.7 Launch the desktop app
+### 1.6 Launch the desktop app
 
-From the repo root, in a terminal that has your keys exported:
+From the repo root:
 
 ```bash
 corepack pnpm desktop
 ```
 
 A window titled **LarkCode** opens on the start screen. The terminal shows the main process log, so keep it visible.
-The app reads keys from that terminal's environment, or from API keys… (saved in the macOS keychain).
+The app uses the keys you saved with `stepwise keys`, the terminal's environment, and keys saved under API keys… (the
+macOS keychain), in that order of precedence from last to first.
 
 To build a real installer instead (Run 8): `corepack pnpm dist` writes a dmg to `packages/desktop/release/`.
 
-### 1.8 Install the Claude Code plugin
+### 1.7 The Claude Code plugin
 
-For one session (simplest), from a test project folder:
+The installer added it (EI-1). In a test project, start `claude` and type `/sw` to see the eleven `/sw-*` commands.
+`stepwise doctor` says `ok the LarkCode plugin is installed in Claude Code`.
 
-```bash
-claude --plugin-dir ~/Projects/stepwise/packages/plugin-claude-code
-```
+If you skipped it: `node scripts/install.mjs --plugin --skip-build`, or inside Claude Code
+`/plugin marketplace add ~/Projects/stepwise` then `/plugin install larkcode@larkcode`. For a single session without
+installing: `claude --plugin-dir ~/Projects/stepwise/packages/plugin-claude-code`.
 
-Or install it from the repo's marketplace, inside Claude Code:
-
-```text
-/plugin marketplace add ~/Projects/stepwise
-/plugin install larkcode@larkcode
-```
-
-Type `/sw` to see the eleven `/sw-*` commands. The hooks need `stepwise` on the PATH of the terminal you start `claude`
-from (Part 1.3).
-
-### 1.9 Turning quizzes and manual tests on and off
+### 1.8 Turning quizzes and manual tests on and off
 
 Each project's `.harness/config.json` decides whether a chunk waits for a quiz and for manual tests. The mode you pick
 at `stepwise init` sets the starting values:
@@ -186,7 +161,7 @@ the pass mark, and **Manual tests** (Required, Optional, Off). Save writes `conf
 
 Changes apply to the next chunk presented; a chunk already waiting stays where it is (see S-4).
 
-### 1.10 Recording results
+### 1.9 Recording results
 
 Tick the boxes in this guide as you go (or copy it), and write a note for anything that fails: the case ID, what you
 did, what you saw, and the output. A failing case is most useful with the exact command, the message, and
@@ -207,23 +182,27 @@ In a scratch folder (`cd ~/lark-tests && mkdir r1 && cd r1`).
 
 - [ ] **M0-1** `stepwise --help` starts with `LarkCode:` and lists every command; `stepwise --version` prints 0.1.0;
       `stepwise` alone prints help and exits 1.
-- [ ] **M0-2** `mkdir demo && cd demo && stepwise init`: three output lines (git repo, `.harness/` in learn mode,
-      initial checkpoint). `.harness/` holds six files, `git log` says no commits yet.
+- [ ] **M0-2** `mkdir demo && cd demo && stepwise init < /dev/null`: lines for the git repo, `.harness/` in learn
+      mode and the initial checkpoint, then `Models: anthropic:claude-sonnet-5-5 for every role` (from your saved key)
+      and `Next: ...`. `.harness/` holds six files, `git log` says no commits yet.
+- [ ] **EI-2** (P1) In a new folder, `stepwise init` on the terminal: it asks for the mode and the provider (yours
+      marked `key found`); the rest of EI-2 in the plan.
+- [ ] **EI-4 / EI-5** (P1) `stepwise models` and `stepwise doctor`, as in the plan.
 - [ ] **M0-3** In a real repo of yours with a modified, a staged and an untracked file: `stepwise init` leaves HEAD,
       branch and staging exactly as they were (`git status` before and after).
-- [ ] **M0-4** `init --mode pro` and `--mode custom` in fresh folders write the values in the table in Part 1.9.
+- [ ] **M0-4** `init --mode pro` and `--mode custom` in fresh folders write the values in the table in Part 1.8.
 - [ ] **M0-5** `stepwise init` again refuses (`already exists ... Use --force`); `init --force --mode pro` works.
 - [ ] **M0-6** `stepwise init --mode yolo`, `stepwise frobnicate`: one readable error, exit 1, no stack trace.
 - [ ] **M1-5** In a folder with no `.harness/`, `stepwise check-models` says to run `stepwise init` first.
 
 ### Run 2: Real models (15 minutes, P1)
 
-In the `wc` project from Part 1.6.
+In the `wc` project from Part 1.5.
 
 - [ ] **M1-2** `stepwise check-models` passes for every configured model, with real token counts. If you have an
       OpenAI key, set the chunker to `{ "provider": "openai", "model": "gpt-4.1-mini" }` and check both providers
       pass. `grep -r sk- .harness` finds nothing.
-- [ ] **M1-4** Open a terminal without keys: `check-models --provider anthropic --model claude-sonnet-4-5` fails
+- [ ] **M1-4** Open a terminal without keys (Part 1.4): `check-models --provider anthropic --model claude-sonnet-5-5` fails
       instantly saying `ANTHROPIC_API_KEY is not set`. With `ANTHROPIC_API_KEY=sk-ant-wrong`, it fails with an
       authentication error and **the key never appears in the output**. With `MY_KEY=<real key>` and
       `--api-key-env MY_KEY`, it passes.
@@ -243,7 +222,7 @@ This is the core loop with real models. Use the `wc` project (pro mode, so chunk
 - [ ] **M2-2 (spec)** `stepwise spec "a Node.js CLI that counts the words, lines and characters in a file, tested with node:test"`.
       It asks at most five questions, one at a time (leave one blank). Then `Wrote .harness/spec.md: <title>` and
       the proposed checks. Read `.harness/spec.md`: Request, Goal, Design, Assumptions (with what you left blank),
-      Out of scope, Checks, Decisions log. *Judge it: is it a sensible spec for the request?*
+      Out of scope, Checks, Decisions log. _Judge it: is it a sensible spec for the request?_
 - [ ] **M2-5** Add a sentence of your own to the spec's Design section, then
       `stepwise spec --feedback "also support reading from stdin"`. The new spec covers stdin and keeps your sentence.
 - [ ] **M2-2 (plan)** `stepwise approve`, then `stepwise plan`. Progress lines for the hidden answer key, its checks,
@@ -259,7 +238,7 @@ This is the core loop with real models. Use the `wc` project (pro mode, so chunk
 
 - [ ] **M3-2** `stepwise approve` approves the plan and shows chunk 001: summary, a diff per file, `Notes:` (line
       numbers match your editor), `Why:`, `Verify:` and `After this:`. Open the files in your editor and run the
-      `Verify:` command. *Judge the explanation: is it clear and accurate?*
+      `Verify:` command. _Judge the explanation: is it clear and accurate?_
 - [ ] **M3-3** `stepwise next` shows the same chunk again, instantly.
 - [ ] **M3-4** While chunk 002 waits, rename one of its functions (and its callers), then `stepwise approve`. It says
       your changes are kept, and the next chunk is marked `(Rewritten to fit your changes to the project.)` and uses
@@ -282,7 +261,7 @@ This is the core loop with real models. Use the `wc` project (pro mode, so chunk
 - [ ] **M5-7** (P2) From a fresh copy of the snapshot, do the same and `stepwise reject` the re-plan: the old plan
       continues.
 - [ ] **M3-2 (finish)** Approve until `That was the last chunk: the whole plan is built.` `stepwise status` says
-      `Phase: DONE`. Run the project's tests (`npm test`): they pass. *Does the finished word counter actually work?*
+      `Phase: DONE`. Run the project's tests (`npm test`): they pass. _Does the finished word counter actually work?_
       Try `node <entry file> package.json`.
 - [ ] After the run: `git worktree list` shows only the main worktree, and `git log` shows that LarkCode never
       committed to your branch.
@@ -303,8 +282,8 @@ In `.harness/config.json`, set `"quiz": { "mode": "gated", "passThreshold": 0.8 
 - [ ] **M7-1** `stepwise approve` (approves the plan): chunk 001 is shown and `Next:` says to take its quiz.
       `stepwise approve` and `stepwise quiz skip` are both refused.
 - [ ] **M7-2** `stepwise quiz`: 3 to 5 questions about chunk 001 only, of mixed kinds. Get one wrong on purpose. You
-      see a score, a grade and feedback per question, and `Not passed yet`. *Judge the questions: fair, about this
-      chunk, not trivially guessable?*
+      see a score, a grade and feedback per question, and `Not passed yet`. _Judge the questions: fair, about this
+      chunk, not trivially guessable?_
 - [ ] **M7-3** `stepwise quiz` again: `What you missed, explained another way:` then new questions. Pass them.
 - [ ] **M7-8** (P2) `stepwise reexplain --focus "<something in the chunk>"`: a new explanation aimed at it, code
       unchanged.
@@ -313,8 +292,8 @@ In `.harness/config.json`, set `"quiz": { "mode": "gated", "passThreshold": 0.8 
 
 - [ ] **M10-4** After passing the quiz, `Next:` names `stepwise verify` (not approve).
 - [ ] **M10-2** `stepwise approve` is refused (`has manual tests to check off`). `stepwise verify` writes a numbered
-      checklist with steps and an `Expect:` line per test. *Judge them: can you actually try each one with what's built
-      so far?* Run it again: same list, no `Writing...`.
+      checklist with steps and an `Expect:` line per test. _Judge them: can you actually try each one with what's built
+      so far?_ Run it again: same list, no `Writing...`.
 - [ ] **M10-2** `stepwise verify check 9` says the valid range; `verify check 1` ticks test 1; approve is refused naming
       the rest. Then `stepwise verify` asks `Did test N ... work? [y/N]` for each open test; answer `y`. Approve now
       works and presents chunk 002.
@@ -325,7 +304,7 @@ In `.harness/config.json`, set `"quiz": { "mode": "gated", "passThreshold": 0.8 
 
 ### Run 5: The endpoint trust prompt (15 minutes, P1)
 
-Make sure `LARKCODE_CONFIG_DIR` points at a fresh temp folder (Part 1.5). In a fresh project at SPEC
+Make sure `LARKCODE_CONFIG_DIR` points at a fresh temp folder (Part 1.4). In a fresh project at SPEC
 (`stepwise init --mode pro` in a new folder), set
 `"planner": { "provider": "openai", "model": "gpt-4.1", "baseUrl": "https://example.com/v1" }` and
 `export OPENAI_API_KEY=anything`.
@@ -351,21 +330,25 @@ keep the terminal visible for errors.
       app menu). No errors in the terminal.
 - [ ] **M6-2** ⌘O, choose a new empty folder (`~/lark-tests/app1`): setup screen, title `app1 — LarkCode`. Pick learn,
       **Set up LarkCode here**: `.harness/` is created, with a notice about the new git repo.
-- [ ] **S-1** Setting up says to choose models in Settings…. Press ⌘ + ,: Teach, Quiz Required, pass mark 80, Manual
-      tests Off, chunk size 30 / 50 / 150, every role `Not set`. Escape and Cancel both close it with no change.
-- [ ] **S-2** Set the planner to Anthropic, `claude-sonnet-4-5`, click **Use this model for every role**, Save.
-      `config.json` has the model for every role and no key. Reopen and Save: `Nothing changed in the settings.`
+- [ ] **EI-6** (P1) The setup screen's **Which models should it use?** group: Anthropic is chosen and marked
+      `(key found)` (your saved key). After setup, a notice says `Every role uses anthropic:claude-sonnet-5-5`. Try the
+      missing-key note in another folder by choosing Google with no Google key (see the plan).
+- [ ] **S-1** Press ⌘ + ,: Teach, Quiz Required, pass mark 80, Manual tests Off, chunk size 30 / 50 / 150, every role
+      on Anthropic `claude-sonnet-5-5`. Escape and Cancel both close it with no change.
+- [ ] **S-2** Set the planner to Anthropic, `claude-opus-5-5`, click **Use this model for every role**, Save.
+      `config.json` has the model for every role and no key. Reopen and Save: `Nothing changed in the settings.` Set
+      them back to `claude-sonnet-5-5`.
 - [ ] **S-3** Type `abc` in a chunk size, `120` in the pass mark, choose OpenAI-compatible with no model: nothing saves,
       each bad field is outlined with its message. Fix them (or Cancel).
 - [ ] **M6-3** Quit (⌘Q) and restart: the project is in the recent list; it opens straight to the workspace.
 
 **API keys in the keychain**
 
-- [ ] **M9-5** Quit, and this time start the app from a terminal with **no** keys (`env -u ANTHROPIC_API_KEY corepack
-      pnpm desktop`), or from the installed app in Run 8. Open **API keys…**: the three standard keys show Not set. Paste
+- [ ] **M9-5** Quit, and this time start the app from a terminal with **no** keys (`LARKCODE_CONFIG_DIR=$(mktemp -d) env -u
+      ANTHROPIC_API_KEY corepack pnpm desktop`), or from the installed app in Run 8. Open **API keys…**: the three standard keys show Not set. Paste
       your Anthropic key, Save: the field clears and the row says Saved in LarkCode. Saving `PATH` is refused. The key
       never shows again, and `~/Library/Application Support/LarkCode/api-keys.json` doesn't contain it in plain text.
-      *macOS may ask for keychain access the first time; allow it.*
+      _macOS may ask for keychain access the first time; allow it._
 - [ ] **M9-6** (P2) Start with `OPENAI_API_KEY=wrong` in the environment and the right one saved: the saved one is used.
 
 **The loop**
@@ -410,7 +393,7 @@ keep the terminal visible for errors.
 
 **Windows, layouts and security**
 
-- [ ] **M6-14 / M6-17** ⌘⇧N opens a second window; open another project there. Opening the *same* project in two
+- [ ] **M6-14 / M6-17** ⌘⇧N opens a second window; open another project there. Opening the _same_ project in two
       windows is refused with `already open in another LarkCode window`.
 - [ ] **M6-18** (P2) ⌘O while a step runs does nothing.
 - [ ] **M9-8** Layout menu: switch Learner → Pro → Minimal; panels rearrange at once. Drag a panel, quit, reopen: your
@@ -427,7 +410,7 @@ keep the terminal visible for errors.
 Copy the snapshot (`cp -R wc-plan r7 && cd r7`; it is pro mode) and start
 `claude --plugin-dir ~/Projects/stepwise/packages/plugin-claude-code` there.
 
-- [ ] **M8-4** First, in a folder *without* `.harness/`: `/sw` lists the eleven commands; asking Claude to create
+- [ ] **M8-4** First, in a folder _without_ `.harness/`: `/sw` lists the eleven commands; asking Claude to create
       `hello.txt` just works (no hook errors).
 - [ ] **M8-1 / M8-3** (P2) `stepwise --help` lists `hook`, `status --json`, `init --agent-notes`;
       `stepwise status --json` is valid JSON.
@@ -451,7 +434,7 @@ Copy the snapshot (`cp -R wc-plan r7 && cd r7`; it is pro mode) and start
       Approve there, return to Claude Code, `/sw-status` shows the next chunk.
 - [ ] **M8-13** Take `stepwise` off the PATH (rename `~/.local/bin/stepwise` for a moment), restart Claude Code: it
       warns that `stepwise` isn't on the PATH and blocks writes. Put it back.
-- [ ] **M8-14** (P2) Install from the marketplace instead (Part 1.8) and check `/sw` works after a restart.
+- [ ] **M8-14** (P2) Install from the marketplace instead (Part 1.7) and check `/sw` works after a restart.
 
 ### Run 8: A local installer (20 minutes, P1)
 
@@ -463,6 +446,11 @@ Copy the snapshot (`cp -R wc-plan r7 && cd r7`; it is pro mode) and start
       `pnpm desktop` it says it's a development build.
 - [ ] **M9-5 (installed)** Started from the Dock, the app has no keys in its environment: save your key in API keys…
       and run a spec. This is the real keychain path.
+- [ ] **EI-7** (P1) In the installed app, LarkCode menu → **Install Command Line Tool…**, then **Add to .zshrc**. In a
+      new terminal `stepwise --version` and `stepwise doctor` work, run by the app (see the plan). Run the repo
+      installer again afterwards (`node scripts/install.mjs --skip-build --yes`) to point `stepwise` back at your
+      clone.
+- [ ] **EI-8** (P2) With only the app's `stepwise`, `/sw-status` works in Claude Code.
 
 ### Release cases (later)
 
@@ -498,4 +486,7 @@ cover them well. Run them if a related area changes, or before a release:
 - Saved keys: remove them in API keys…, or delete LarkCode's entries in Keychain Access.
 - The installed app: drag `/Applications/LarkCode.app` to the Trash, and delete
   `~/Library/Application Support/LarkCode` to reset recent projects, layouts and saved keys.
-- The CLI wrapper: `rm ~/.local/bin/stepwise`.
+- The CLI: `rm ~/.local/bin/stepwise`, and the `# added by the LarkCode installer` line in `~/.zshrc`.
+- Keys saved with `stepwise keys`: `stepwise keys remove anthropic` (and the others), or delete
+  `~/.config/larkcode/keys.json`.
+- The Claude Code plugin: `claude plugin uninstall larkcode@larkcode`.

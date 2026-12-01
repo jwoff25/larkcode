@@ -13,8 +13,10 @@ version.
 
 ## What LarkCode protects
 
-- API keys: read from the environment or the desktop app's keychain-encrypted store; never written to `.harness/`,
-  logs or fixtures, never sent to the app's renderer, and removed from the environment of check commands.
+- API keys: read from the environment, the desktop app's keychain-encrypted store, or `keys.json` in the user's config
+  folder (saved with `stepwise keys set`: plain text readable only by the user, like `~/.npmrc`; only credential-like
+  names); never written to `.harness/`, logs or fixtures, never sent to the app's renderer, and removed from the
+  environment of check commands.
 - Your working tree: model output is validated (paths inside the project, line budget) before it is written, and
   build and test checks run in a temporary git worktree.
 - The desktop app: sandboxed renderers without Node.js, a strict content security policy, no navigation or new windows,

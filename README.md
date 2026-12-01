@@ -19,6 +19,23 @@ a `.harness/` folder from your existing agent tools.
 
 **Status:** v0.1.0, ready for its first public release (milestone M9). `stepwise init` creates a validated `.harness/` folder and an initial git checkpoint (under `refs/stepwise/`, leaving your branch and staging area alone). Models are configured per role in `.harness/config.json` (Anthropic, OpenAI, Google Gemini, Ollama, or any OpenAI-compatible server), and `stepwise check-models` confirms each one returns schema-valid output. From a one-sentence request, LarkCode writes a spec for you to approve, a hidden reference implementation (the answer key) that must pass your build and tests, and a chunk plan in which the project builds after every chunk. Then it writes the code into your project one chunk at a time, each explained and annotated, and checkpoints every chunk you approve. When you edit a chunk, approving it first reviews your edits: style preferences become conventions later chunks follow, likely bugs are flagged with a fix you can accept or reject (never applied silently), unfinished changes get an offered completion, and chunks you have already written are skipped. Reject a chunk and LarkCode writes a different approach that never repeats one you turned down; when you change direction, it re-plans only the chunks that depend on the change and shows you the plan diff to approve. The desktop app (installers for macOS, Windows and Linux, with auto-update) drives the same loop: annotated diffs with hover notes, the explanation, what comes next, the plan, the review of your edits and the spec, in dockable panels with Learner, Pro and Minimal layouts you can save to the project and share, and API keys saved in your system keychain. Quizzes check your understanding of each chunk (gated in learn mode), and optional manual tests (`stepwise verify`, or the Manual tests panel) have you try each chunk by hand and check it off before approving it. A Claude Code plugin runs the same session from Claude Code, with a hook that keeps Claude's edits inside the current chunk and its line budget. The [documentation site](site/content/index.md) (`pnpm docs`) covers installing and using it; [the plan](docs/PLAN.md) covers the design.
 
+## Quick start
+
+You need git and an API key for Anthropic, OpenAI or Google (or a local [Ollama](https://ollama.com) server).
+
+**With the desktop app:** install it, open a project folder, pick a mode and a provider, and add your key under
+**API keys…**. Choose **Install Command Line Tool…** in its menu to get the `stepwise` command too.
+
+**From source** (Node 22+):
+
+```bash
+git clone https://github.com/jwoff25/larkcode.git && cd larkcode
+node scripts/install.mjs          # builds, puts `stepwise` on your PATH, offers the Claude Code plugin
+stepwise keys set anthropic       # paste your key once; every project (and the app) uses it
+cd ~/my-project && stepwise init  # picks the models for you
+stepwise doctor                   # if anything is missing, it says how to fix it
+```
+
 ### From a request to working code
 
 ```bash
@@ -74,9 +91,14 @@ line budget, or before a chunk is open. Install steps and limits are in its READ
 
 ### Configuring models
 
+`stepwise init` (and the app's setup screen) puts every role on one provider's default model: Anthropic
+`claude-sonnet-5-5`, OpenAI `gpt-5.5`, Google `gemini-3.5-flash` or Ollama `qwen3`. Switch later with
+`stepwise models <provider> [--model <id>]` or the app's Settings.
+
 API keys are read from environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`,
-or a variable you name with `apiKeyEnv`) or, in the desktop app, from keys saved under API keys…; they are never
-written to `.harness/`. Add models under `models` in `.harness/config.json`:
+or a variable you name with `apiKeyEnv`), from keys saved with `stepwise keys set` (in your user config folder, readable
+only by you), or, in the desktop app, from keys saved under API keys…; they are never written to `.harness/`. To mix
+models, set them per role under `models` in `.harness/config.json`:
 
 ```json
 "models": {
@@ -116,6 +138,7 @@ pnpm build && pnpm test
 | [`@stepwise/desktop`](packages/desktop)             | Electron shell: main process, preload bridge, menus, packaging, updates |
 | [`plugin-claude-code`](packages/plugin-claude-code) | Claude Code plugin: slash commands and the chunk budget hook            |
 | [`site`](site)                                      | The documentation site (VitePress)                                      |
+| [`scripts`](scripts)                                | The one-command installer (`node scripts/install.mjs`)                  |
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to get involved, [SECURITY.md](SECURITY.md) to report a vulnerability, and
 [docs/RELEASING.md](docs/RELEASING.md) for how releases are made.

@@ -25,7 +25,8 @@ drive a session; no Node imports), `@stepwise/ui` (the React UI: project picker,
 Electron imports) and `@stepwise/desktop` (the Electron shell: the session service and window wiring in the main
 process, the sandboxed preload bridge, menus, API keys in the OS keychain, packaging with electron-builder and
 auto-update) and `packages/plugin-claude-code` (the Claude Code plugin: slash commands
-and hooks that call `stepwise hook`; static files plus a test), and `site/` (the VitePress documentation site). Tests fake models with `@stepwise/providers/testing`; never call a real API.
+and hooks that call `stepwise hook`; static files plus a test), `site/` (the VitePress documentation site) and `scripts/` (the one-command installer, `node scripts/install.mjs`, plain
+JavaScript because it runs before anything is built). Tests fake models with `@stepwise/providers/testing`; never call a real API.
 
 ## Commands
 

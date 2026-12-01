@@ -11,13 +11,16 @@ them.
 ## Install
 
 1. Install the `stepwise` command ([Getting started](./getting-started#install-the-command-line-tool)) and make sure
-   it is on the `PATH` where you start Claude Code.
+   it is on the `PATH` where you start Claude Code. From source, `node scripts/install.mjs` also installs the plugin,
+   so you can skip step 2.
 2. In Claude Code:
 
    ```text
-   /plugin marketplace add <path or URL of the LarkCode repository>
+   /plugin marketplace add jwoff25/larkcode
    /plugin install larkcode@larkcode
    ```
+
+`stepwise doctor` says whether the plugin is installed.
 
 ## Limits
 
