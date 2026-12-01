@@ -119,7 +119,7 @@ describe("pathSetupFor", () => {
     );
     expect(pathSetupFor({ shell: "/usr/bin/bash", platform: "linux", home, binDir })?.file).toBe(join(home, ".bashrc"));
     expect(pathSetupFor({ shell: "/usr/bin/fish", platform: "linux", home, binDir })?.line).toBe(
-      "fish_add_path /Users/ada/.local/bin  # added by the LarkCode installer",
+      "fish_add_path '/Users/ada/.local/bin'  # added by the LarkCode installer",
     );
   });
 

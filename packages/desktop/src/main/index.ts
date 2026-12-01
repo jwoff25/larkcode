@@ -17,7 +17,7 @@ import {
 import electronUpdater from "electron-updater";
 import { RPC_CHANNEL } from "../shared/ipc.js";
 import { ApiKeyStore, safeStorageCipher } from "./api-key-store.js";
-import { addLineOnce, cliBinDir, installCliLauncher, pathSetup } from "./cli-install.js";
+import { addLineOnce, appLocationProblem, cliBinDir, installCliLauncher, pathSetup } from "./cli-install.js";
 import { OpenProjects } from "./open-projects.js";
 import { RecentProjectsStore } from "./recent-projects.js";
 import { startUpdates, updatePolicy } from "./updates.js";
@@ -188,6 +188,11 @@ async function installCommandLineTool(): Promise<void> {
   const home = app.getPath("home");
   const binDir = cliBinDir(process.platform, process.env, home);
   const cliScript = join(app.getAppPath(), "out", "main", "cli.js");
+  const locationProblem = appLocationProblem(process.platform, process.execPath);
+  if (locationProblem) {
+    dialog.showErrorBox("The command line tool can't be installed from here", locationProblem);
+    return;
+  }
   try {
     const target = await installCliLauncher(
       { platform: process.platform, execPath: process.execPath, cliScript },

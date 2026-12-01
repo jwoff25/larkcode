@@ -3,7 +3,14 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { addLineOnce, cliBinDir, cliLauncher, installCliLauncher, pathSetup } from "./cli-install.js";
+import {
+  addLineOnce,
+  appLocationProblem,
+  cliBinDir,
+  cliLauncher,
+  installCliLauncher,
+  pathSetup,
+} from "./cli-install.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -48,6 +55,22 @@ describe("cliLauncher", () => {
     expect(cliLauncher({ platform: "darwin", execPath: "/A/LarkCode", cliScript }).contents).toContain(
       `'${join(dir, "it'\\''s here", "cli.js")}'`,
     );
+  });
+});
+
+describe("appLocationProblem", () => {
+  it("refuses a Mac app that runs from its disk image or a translocated copy", () => {
+    expect(appLocationProblem("darwin", "/Volumes/LarkCode 0.1.0/LarkCode.app/Contents/MacOS/LarkCode")).toMatch(
+      /Move LarkCode to your Applications folder/,
+    );
+    expect(
+      appLocationProblem(
+        "darwin",
+        "/private/var/folders/x/T/AppTranslocation/ABC/d/LarkCode.app/Contents/MacOS/LarkCode",
+      ),
+    ).toMatch(/Applications folder/);
+    expect(appLocationProblem("darwin", "/Applications/LarkCode.app/Contents/MacOS/LarkCode")).toBeUndefined();
+    expect(appLocationProblem("linux", "/Volumes/x/larkcode")).toBeUndefined();
   });
 });
 

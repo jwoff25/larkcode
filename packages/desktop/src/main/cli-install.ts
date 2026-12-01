@@ -43,6 +43,18 @@ export function cliLauncher({ platform, execPath, cliScript }: AppPaths): { file
   };
 }
 
+/**
+ * Why the launcher can't point at where the app runs from now, or undefined when it can. A Mac app opened straight from
+ * its disk image, or from Downloads before it was moved (App Translocation), runs from a path that goes away.
+ */
+export function appLocationProblem(platform: NodeJS.Platform, execPath: string): string | undefined {
+  if (platform !== "darwin") return undefined;
+  if (execPath.startsWith("/Volumes/") || execPath.includes("/AppTranslocation/")) {
+    return "Move LarkCode to your Applications folder and open it from there, then choose Install Command Line Tool… again.";
+  }
+  return undefined;
+}
+
 /** Writes the launcher into `binDir` (made if needed) and returns its path. */
 export async function installCliLauncher(paths: AppPaths, binDir: string): Promise<string> {
   const launcher = cliLauncher(paths);
@@ -78,7 +90,7 @@ export function pathSetup(options: {
     case "fish":
       return {
         file: join(home, ".config", "fish", "config.fish"),
-        line: `fish_add_path ${binDir}  # added by the LarkCode installer`,
+        line: `fish_add_path ${shellQuote(binDir)}  # added by the LarkCode installer`,
       };
     default:
       return undefined;

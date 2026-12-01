@@ -220,6 +220,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     "session.init": ({ mode, provider }) =>
       run(async (ctx) => {
         const models = provider ? modelsForProvider(provider) : undefined;
+        // Read the keys first: a broken keys file should stop setup before anything is written.
+        const environment = await env();
         const result = await initHarness(root, { mode, models, signal: ctx.signal });
         if (result.createdRepo) ctx.notices.push("Created a git repository for the project.");
         ctx.notices.push(`Set up LarkCode in this project (mode: ${result.config.mode}).`);
@@ -229,7 +231,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         }
         ctx.notices.push(`Every role uses ${provider}:${DEFAULT_SETUP_MODELS[provider]}; change models in Settings….`);
         const keyName = providerKeyName(provider);
-        if (keyName && !hasProviderKey(provider, await env())) {
+        if (keyName && !hasProviderKey(provider, environment)) {
           ctx.notices.push(`Add your ${keyName} under API keys… before you ask for a spec.`);
         }
       }),

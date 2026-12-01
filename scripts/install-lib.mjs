@@ -158,7 +158,7 @@ export function pathSetupFor({ shell, platform, home, binDir }) {
     case "fish":
       return {
         file: join(home, ".config", "fish", "config.fish"),
-        line: `fish_add_path ${binDir}  # added by the LarkCode installer`,
+        line: `fish_add_path ${shellQuote(binDir)}  # added by the LarkCode installer`,
       };
     default:
       return undefined;

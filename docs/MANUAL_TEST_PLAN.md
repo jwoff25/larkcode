@@ -1728,10 +1728,12 @@ models in Settings….`; Settings shows that model for every role.
 2. In a new terminal: `stepwise --version`, `stepwise doctor`, and a full `stepwise init` + `stepwise status` in a new
    folder.
 3. Choose the menu item again and click Add to .zshrc again.
+4. (macOS) Open the app straight from the mounted dmg (not from Applications) and choose the menu item.
 
 **Expected:** 1. `Installed the stepwise command at ~/.local/bin/stepwise.` with the PATH line to add; then `Added it
 to ~/.zshrc.` 2. All work; the version is the app's; `stepwise` runs with the app's own executable (no separate Node
-needed). 3. The launcher is rewritten; `~/.zshrc already has it.`
+needed). 3. The launcher is rewritten; `~/.zshrc already has it.` 4. Nothing is written; an error says to move LarkCode to the
+Applications folder first.
 
 ### EI-8 The plugin finds the app's CLI
 
