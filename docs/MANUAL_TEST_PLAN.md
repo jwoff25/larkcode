@@ -1741,3 +1741,81 @@ Applications folder first.
    jwoff25/larkcode`, `/plugin install larkcode@larkcode`), restart it, and run `/sw-status` in a project.
 
 **Expected:** `/sw-status` prints the session's status; the write hook works (a Write outside a chunk is denied).
+
+## Settings parity (CLI and desktop app)
+
+Everything the desktop app's Settings dialog edits can be shown and changed with `stepwise config`, and the dialog now
+also covers the mode, the check commands, provider defaults and a model test. Use a fresh project
+(`stepwise init --mode learn`, no key needed unless a case says so) and keep `.harness/config.json` open in an editor.
+
+### SP-1 `stepwise config` shows every setting
+
+1. Run `stepwise config`.
+
+**Expected:** One aligned line per setting: `mode learn`, `depth teach`, `quiz.mode gated`, `quiz.passThreshold 0.8
+(80%)`, `manualTests.mode off`, the three `budget.*` values, `models.<role>` for each role (`not set` or
+`provider:model`, plus a line for each extra option such as `models.planner.baseUrl`), `checks.setup|build|test`
+(`not set` or the command line) and `checks.timeoutMs default`, then a hint on `config set`.
+
+### SP-2 Changing settings from the CLI
+
+1. `stepwise config set depth brief quiz.passThreshold 70% checks.build "npm run build"`
+2. `stepwise config set mode pro`
+3. `stepwise config set models.all openai-compatible:qwen3 models.all.baseUrl http://localhost:1234/v1`
+4. `stepwise config set models.planner anthropic:claude-sonnet-5-5`, then `stepwise config set
+   models.planner.maxOutputTokens 32000`, then `stepwise config unset models.quizmaster`
+5. `stepwise config unset checks.build`, then `stepwise config set depth brief` twice.
+
+**Expected:** Each prints one line per change, such as `Explanation depth: teach → brief`, `Quiz pass mark: 80% → 70%`,
+`Build command: not set → npm run build`; `config.json` matches. 2. Also prints the pro preset's changes (quiz off,
+chunk size 50–70); the pass mark stays 70%. 3. Every role has the model and `baseUrl`. 4. Only the planner changes;
+then it gains `maxOutputTokens`; the quizmaster's entry disappears. 5. `checks` disappears from `config.json`; the
+last command prints `Nothing changed.` and leaves the file untouched.
+
+### SP-3 The CLI refuses bad values and writes nothing
+
+1. `stepwise config set colour blue`; `stepwise config set depth deep`; `stepwise config set budget.targetMin 90`;
+   `stepwise config set models.reconciler openai-compatible:m` (with no base URL); `stepwise config set checks.test
+   'npm "test'`; `stepwise config unset depth`.
+
+**Expected:** Each exits with status 1, `config.json` is unchanged, and the message says what to do: the list of keys;
+`depth takes one of teach, brief`; `targetMin must not exceed targetMax`; that an OpenAI-compatible model needs its
+base URL, with a one-command example that sets both; `A double quote isn't closed.`; `depth can't be unset`.
+
+### SP-4 The desktop app sees CLI changes, and the CLI sees the app's
+
+1. With the project open in the app, run `stepwise config set depth brief checks.test "npm test"` in a terminal, then
+   open **Settings…**.
+2. In the dialog set **Preset** to Learn, the Build command to `npm run "build all"`, the time limit to `90`. Save.
+   Run `stepwise config`.
+
+**Expected:** 1. The dialog shows Brief and `npm test` under Check commands. 2. Choosing Learn fills in Teach, Quiz
+Required and 30 / 50 / 150 before you save; the status line lists the changes including `Mode: ... → learn`,
+`Build command: not set → npm run "build all"` and `Check time limit: default → 90s`. `stepwise config` shows the same
+values (`checks.timeoutMs 90000`).
+
+### SP-5 Models in the dialog
+
+1. Under **Every role**, pick OpenAI; the model field shows `gpt-5.5` greyed as its placeholder. Click **Use for every
+   role**.
+2. Change the planner's provider to Google; then type `gemini-custom` as its model and change the provider to Ollama.
+3. Change the chunker's provider to OpenAI-compatible.
+4. Cancel; open the dialog again.
+
+**Expected:** 1. Every role shows OpenAI with `gpt-5.5`. 2. Picking Google fills in `gemini-3.5-flash`; a typed model
+name is kept when the provider changes. 3. The chunker's model name is emptied and the base URL says `required`. 4.
+Nothing was saved.
+
+### SP-6 Test saved models
+
+1. With no models set, click **Test saved models**.
+2. Set every role to Anthropic with its default model (with a real `ANTHROPIC_API_KEY` saved) and the explainer to
+   OpenAI with no OpenAI key. Save, open Settings again and click **Test saved models**.
+3. Change any model field without saving.
+4. Set the planner to an OpenAI-compatible endpoint with an API key variable (as in S-5), save, and test.
+
+**Expected:** 1. An error says no models are set yet. 2. While it runs, Save and Cancel are disabled and the status
+line says `Testing the models`; then the dialog lists `Passed: anthropic:claude-sonnet-5-5 (planner, chunker,
+reconciler, quizmaster)` with the attempt and token count, and `Failed: openai:gpt-5.5 (explainer)` saying the key is
+missing. Same results as `stepwise check-models`. 3. The button is disabled with `Save first to test the models as
+changed.` 4. LarkCode asks before sending the key to that endpoint (as in MT-1); saying no fails that model's test.

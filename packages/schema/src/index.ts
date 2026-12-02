@@ -1,6 +1,7 @@
 export * from "./answer-key.js";
 export * from "./assert.js";
 export * from "./chunk.js";
+export * from "./command-line.js";
 export * from "./common.js";
 export * from "./config.js";
 export * from "./cursor.js";

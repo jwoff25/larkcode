@@ -20,6 +20,7 @@ import {
   QuizResultSchema,
   ReplanSchema,
   ReviewSchema,
+  RoleSchema,
   SetupProviderSchema,
   SpotTheBugQuestionSchema,
   WhatWouldBreakQuestionSchema,
@@ -173,6 +174,18 @@ export const ApiKeyValueSchema = z
   .max(4096, "That is too long to be an API key.")
   .regex(/^\S+$/, "An API key has no spaces or line breaks.");
 
+/** The outcome of testing one configured model with a sample planner prompt (`stepwise check-models`). */
+export const ModelCheckViewSchema = z.strictObject({
+  /** Such as `anthropic:claude-sonnet-5-5`. */
+  model: z.string().min(1),
+  /** The roles that use this model. */
+  roles: z.array(RoleSchema),
+  passed: z.boolean(),
+  /** Why it failed, or how it passed (attempts and tokens) and any warnings. */
+  details: z.array(z.string().min(1)),
+});
+export type ModelCheckView = z.infer<typeof ModelCheckViewSchema>;
+
 const NoParamsSchema = z.strictObject({});
 const FeedbackParamsSchema = z.strictObject({ feedback: z.string().trim().min(1).optional() });
 const ItemNumberSchema = z.int().positive();
@@ -258,6 +271,8 @@ export const RPC_METHODS = {
   "session.saveLayout": { params: z.strictObject({ layout: LayoutSettingSchema }), result: ActionResultSchema },
   /** Saves the Settings dialog's settings to the project's `config.json`. */
   "session.saveSettings": { params: z.strictObject({ settings: ProjectSettingsSchema }), result: ActionResultSchema },
+  /** Sends a sample planner prompt to each model in the project's saved settings and reports which ones passed. */
+  "session.checkModels": { params: NoParamsSchema, result: z.array(ModelCheckViewSchema) },
   /** Answers a `session.question` notification. */
   "session.answerQuestion": {
     params: z.strictObject({ questionId: z.string().min(1), answer: z.string() }),

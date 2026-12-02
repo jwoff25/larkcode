@@ -4,6 +4,7 @@ import {
   approve,
   back,
   checkManualTests,
+  checkModels,
   decideReviewItem,
   EndpointTrustStore,
   endpointTrust,
@@ -11,6 +12,8 @@ import {
   hasProviderKey,
   initHarness,
   type KeyedEndpoint,
+  type ModelCheckResult,
+  modelCheckTargets,
   nextChunk,
   planSession,
   providerForRole,
@@ -29,7 +32,7 @@ import {
   writeSpec,
 } from "@stepwise/core";
 import type { ModelProvider } from "@stepwise/providers";
-import type { ActionResult, MethodHandlers, MethodName, RpcServer } from "@stepwise/rpc";
+import type { ActionResult, MethodHandlers, MethodName, ModelCheckView, RpcServer } from "@stepwise/rpc";
 import { assertNever, DEFAULT_SETUP_MODELS, modelsForProvider, type Role } from "@stepwise/schema";
 import { describeProgress, type ProgressEvent } from "./progress-messages.js";
 import { readSessionView } from "./session-view.js";
@@ -57,6 +60,8 @@ export interface SessionServiceOptions {
    * are refused.
    */
   confirmEndpoint?: (endpoint: KeyedEndpoint) => Promise<boolean>;
+  /** Replaces `fetch` for the model test (`session.checkModels`), for tests. */
+  fetch?: typeof globalThis.fetch;
 }
 
 /** The session behind one window: RPC handlers for its project, plus a way to stop work when the window closes. */
@@ -116,14 +121,23 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 
   /** Runs `action` as the only action in progress and returns its notices with the session afterwards. */
   const run = async (action: (ctx: ActionContext) => Promise<void>): Promise<ActionResult> => {
+    const ctx = await exclusive(async (signal) => {
+      const context: ActionContext = { signal, notices: [] };
+      await action(context);
+      return context;
+    });
+    return { notices: ctx.notices, view: await readSessionView(root) };
+  };
+
+  /** Runs `action` as the only action in progress, with a signal that `session.cancel` aborts. */
+  async function exclusive<T>(action: (signal: AbortSignal) => Promise<T>): Promise<T> {
     if (running) {
       throw new StepwiseError("LarkCode is still working on the last step. Wait for it to finish, or cancel it.");
     }
     const controller = new AbortController();
     running = controller;
-    const ctx: ActionContext = { signal: controller.signal, notices: [] };
     try {
-      await action(ctx);
+      return await action(controller.signal);
     } catch (err) {
       if (controller.signal.aborted) throw new StepwiseError("Cancelled.", { cause: err });
       throw err;
@@ -131,8 +145,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       running = undefined;
       questions.clear();
     }
-    return { notices: ctx.notices, view: await readSessionView(root) };
-  };
+  }
 
   /**
    * Runs the step that follows a decision. The decision is already saved, so a failure here is reported as a notice
@@ -379,6 +392,20 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
             : `Saved the settings to the project's .harness/config.json. ${changes.join(". ")}.`,
         );
       }),
+    "session.checkModels": () =>
+      exclusive(async (signal) => {
+        const store = new HarnessStore(root);
+        if (!(await store.exists())) throw new StepwiseError(`No .harness/ in ${root}. Set LarkCode up first.`);
+        const targets = modelCheckTargets(await store.readConfig());
+        if (targets.length === 0) {
+          throw new StepwiseError("No models are set yet. Choose one for each role, save, then test them.");
+        }
+        notify("session.progress", {
+          message: `Testing ${targets.length} model${targets.length === 1 ? "" : "s"} with a sample planner prompt...`,
+        });
+        const results = await checkModels(targets, { env: await env(), fetch: options.fetch, trust, signal });
+        return results.map(toModelCheckView);
+      }),
     "session.answerQuestion": async ({ questionId, answer }) => {
       const resolveAnswer = questions.get(questionId);
       if (!resolveAnswer) throw new StepwiseError("That question is no longer waiting for an answer.");
@@ -393,6 +420,20 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   };
 
   return { handlers, dispose: () => running?.abort() };
+}
+
+/** One model's test result, in words for the Settings dialog. */
+function toModelCheckView(result: ModelCheckResult): ModelCheckView {
+  const model = `${result.ref.provider}:${result.ref.model}`;
+  if (!result.ok) return { model, roles: result.roles, passed: false, details: [result.error] };
+  const tokens = `${result.usage.inputTokens ?? "?"} tokens in, ${result.usage.outputTokens ?? "?"} out`;
+  const attempt = result.attempts === 1 ? "first try" : `attempt ${result.attempts}`;
+  return {
+    model,
+    roles: result.roles,
+    passed: true,
+    details: [`Valid output on the ${attempt} (${tokens}).`, ...result.warnings],
+  };
 }
 
 const RETRY_HINT = "Use Next to try again.";

@@ -1,0 +1,208 @@
+import { StepwiseError } from "@stepwise/core";
+import {
+  applyModePreset,
+  type CheckCommands,
+  DepthSchema,
+  EnvVarNameSchema,
+  formatCommandLine,
+  ManualTestModeSchema,
+  type ModelRef,
+  ModeSchema,
+  type ProjectSettings,
+  ProviderKindSchema,
+  parseCommandLine,
+  QuizModeSchema,
+  type Role,
+  RoleSchema,
+} from "@stepwise/schema";
+import type { z } from "zod";
+
+/** A model's fields that `models.<role>.<field>` sets, besides `provider` and `model`. */
+const MODEL_OPTIONS = ["baseUrl", "apiKeyEnv", "maxContext", "maxOutputTokens"] as const;
+type ModelOption = (typeof MODEL_OPTIONS)[number];
+const CHECK_COMMANDS = ["setup", "build", "test"] as const satisfies readonly (keyof CheckCommands)[];
+const BUDGET_FIELDS = ["targetMin", "targetMax", "boilerplateMax"] as const;
+
+/** The keys `stepwise config set` takes, for help and error messages. `<role>` is a role name or `all`. */
+export const SETTING_KEYS = [
+  "mode",
+  "depth",
+  "quiz.mode",
+  "quiz.passThreshold",
+  "manualTests.mode",
+  ...BUDGET_FIELDS.map((field) => `budget.${field}`),
+  "models.<role>",
+  "models.<role>.provider",
+  "models.<role>.model",
+  ...MODEL_OPTIONS.map((field) => `models.<role>.${field}`),
+  ...CHECK_COMMANDS.map((command) => `checks.${command}`),
+  "checks.timeoutMs",
+] as const;
+
+/** Every setting as `[key, value]` lines, in the order `stepwise config` shows them. Unset optional fields are left out. */
+export function settingLines(settings: ProjectSettings): [string, string][] {
+  const lines: [string, string][] = [
+    ["mode", settings.mode],
+    ["depth", settings.depth],
+    ["quiz.mode", settings.quiz.mode],
+    ["quiz.passThreshold", `${settings.quiz.passThreshold} (${Math.round(settings.quiz.passThreshold * 100)}%)`],
+    ["manualTests.mode", settings.manualTests.mode],
+    ...BUDGET_FIELDS.map((field): [string, string] => [`budget.${field}`, String(settings.budget[field])]),
+  ];
+  for (const role of RoleSchema.options) {
+    const ref = settings.models[role];
+    lines.push([`models.${role}`, ref ? `${ref.provider}:${ref.model}` : "not set"]);
+    for (const option of MODEL_OPTIONS) {
+      const value = ref?.[option];
+      if (value !== undefined) lines.push([`models.${role}.${option}`, String(value)]);
+    }
+  }
+  for (const command of CHECK_COMMANDS) {
+    const words = settings.checks?.[command];
+    lines.push([`checks.${command}`, words ? formatCommandLine(words) : "not set"]);
+  }
+  const timeoutMs = settings.checks?.timeoutMs;
+  lines.push(["checks.timeoutMs", timeoutMs === undefined ? "default" : String(timeoutMs)]);
+  return lines;
+}
+
+/**
+ * `settings` with the setting at `key` changed to `value`, or removed when `value` is undefined (`stepwise config
+ * unset`). Setting `mode` also applies that mode's preset, as choosing it in the desktop app does. Values are checked
+ * here only as far as needed to place them; `saveSettings` validates the result as a whole.
+ * @throws StepwiseError for an unknown key, a value of the wrong kind, or a key that can't be unset.
+ */
+export function applySetting(settings: ProjectSettings, key: string, value: string | undefined): ProjectSettings {
+  const [section, name, field, ...extra] = key.split(".");
+  if (extra.length > 0) throw unknownKey(key);
+  const required = (): string => {
+    if (value === undefined) throw new StepwiseError(`${key} can't be unset; set it to another value instead.`);
+    return value;
+  };
+  if (section === "mode" && name === undefined) return applyModePreset(settings, choice(ModeSchema, key, required()));
+  if (section === "depth" && name === undefined) return { ...settings, depth: choice(DepthSchema, key, required()) };
+  if (section === "quiz" && field === undefined) {
+    if (name === "mode")
+      return { ...settings, quiz: { ...settings.quiz, mode: choice(QuizModeSchema, key, required()) } };
+    if (name === "passThreshold")
+      return { ...settings, quiz: { ...settings.quiz, passThreshold: fraction(key, required()) } };
+  }
+  if (section === "manualTests" && name === "mode" && field === undefined) {
+    return { ...settings, manualTests: { mode: choice(ManualTestModeSchema, key, required()) } };
+  }
+  if (section === "budget" && field === undefined && isOneOf(BUDGET_FIELDS, name)) {
+    return { ...settings, budget: { ...settings.budget, [name]: wholeNumber(key, required()) } };
+  }
+  if (section === "models" && name !== undefined) {
+    const roles = name === "all" ? RoleSchema.options : [choice(RoleSchema, key, name, "a role name or all")];
+    let models = settings.models;
+    for (const role of roles) models = { ...models, [role]: changeModel(models[role], role, key, field, value) };
+    // Unsetting a role's model leaves `undefined` behind; drop it so the config has no such key.
+    return { ...settings, models: Object.fromEntries(Object.entries(models).filter(([, ref]) => ref !== undefined)) };
+  }
+  if (section === "checks" && field === undefined && name !== undefined) {
+    const checks = { ...settings.checks };
+    if (isOneOf(CHECK_COMMANDS, name)) checks[name] = value === undefined ? undefined : command(key, value);
+    else if (name === "timeoutMs") checks.timeoutMs = value === undefined ? undefined : wholeNumber(key, value);
+    else throw unknownKey(key);
+    const kept = Object.fromEntries(Object.entries(checks).filter(([, setting]) => setting !== undefined));
+    const { checks: _old, ...rest } = settings;
+    return Object.keys(kept).length === 0 ? rest : { ...rest, checks: kept };
+  }
+  throw unknownKey(key);
+}
+
+/** One role's model after `models.<role>[.<field>]` is set to `value` (or unset). */
+function changeModel(
+  ref: ModelRef | undefined,
+  role: Role,
+  key: string,
+  field: string | undefined,
+  value: string | undefined,
+): ModelRef | undefined {
+  if (field === undefined) return value === undefined ? undefined : modelFromText(key, value);
+  if (!ref) {
+    throw new StepwiseError(
+      `The ${role} role has no model yet. Set one first, such as "stepwise config set models.${role} anthropic:claude-sonnet-5-5".`,
+    );
+  }
+  // Built loosely: `saveSettings` checks the whole model (an OpenAI-compatible one needs its baseUrl, and so on).
+  const loose: Record<string, unknown> = { ...ref };
+  if (field === "provider" || field === "model") {
+    if (value === undefined)
+      throw new StepwiseError(`${key} can't be unset; unset models.${role} to remove the model.`);
+    loose[field] = field === "provider" ? choice(ProviderKindSchema, key, value) : value;
+  } else if (isOneOf(MODEL_OPTIONS, field)) {
+    loose[field] = value === undefined ? undefined : modelOption(field, key, value);
+  } else {
+    throw unknownKey(key);
+  }
+  return Object.fromEntries(Object.entries(loose).filter(([, setting]) => setting !== undefined)) as ModelRef;
+}
+
+/** "anthropic:claude-sonnet-5-5" as a model with no other options. */
+function modelFromText(key: string, text: string): ModelRef {
+  const colon = text.indexOf(":");
+  const model = text.slice(colon + 1).trim();
+  if (colon < 0 || model === "") {
+    throw new StepwiseError(`${key} takes provider:model, such as anthropic:claude-sonnet-5-5.`);
+  }
+  const provider = choice(ProviderKindSchema, key, text.slice(0, colon).trim());
+  // A loose object again: an OpenAI-compatible model needs a baseUrl, which `saveSettings` asks for.
+  return { provider, model } as ModelRef;
+}
+
+function modelOption(field: ModelOption, key: string, value: string): string | number {
+  switch (field) {
+    case "baseUrl":
+      return value;
+    case "apiKeyEnv":
+      return choiceOf(EnvVarNameSchema, key, value, "an environment variable name, such as WORK_ANTHROPIC_KEY");
+    case "maxContext":
+    case "maxOutputTokens":
+      return wholeNumber(key, value);
+  }
+}
+
+function command(key: string, text: string): string[] {
+  const parsed = parseCommandLine(text);
+  if (!parsed.ok) throw new StepwiseError(`${key}: ${parsed.error} Quote the whole command, such as "npm run build".`);
+  return parsed.command;
+}
+
+function wholeNumber(key: string, text: string): number {
+  if (!/^\d+$/.test(text.trim()) || Number(text) <= 0) throw new StepwiseError(`${key} takes a whole number above 0.`);
+  return Number(text);
+}
+
+/** A fraction from 0 to 1, given as one (0.8) or as a percentage (80%). */
+function fraction(key: string, text: string): number {
+  const trimmed = text.trim();
+  const isPercent = trimmed.endsWith("%");
+  const number = Number(isPercent ? trimmed.slice(0, -1) : trimmed);
+  const result = isPercent ? number / 100 : number;
+  if (trimmed === "" || trimmed === "%" || !Number.isFinite(result) || result < 0 || result > 1) {
+    throw new StepwiseError(`${key} takes a number from 0 to 1, or a percentage such as 80%.`);
+  }
+  return result;
+}
+
+function choice<T extends string>(schema: z.ZodEnum<Record<T, T>>, key: string, value: string, what?: string): T {
+  return choiceOf(schema, key, value, what ?? `one of ${schema.options.join(", ")}`);
+}
+
+function choiceOf<T>(schema: z.ZodType<T>, key: string, value: string, what: string): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new StepwiseError(`${key} takes ${what}, not "${value}".`);
+  return parsed.data;
+}
+
+function isOneOf<T extends string>(options: readonly T[], value: string | undefined): value is T {
+  return options.some((option) => option === value);
+}
+
+function unknownKey(key: string): StepwiseError {
+  return new StepwiseError(
+    `There is no setting called ${key}. The settings are: ${SETTING_KEYS.join(", ")} (<role> is ${RoleSchema.options.join(", ")} or all).`,
+  );
+}

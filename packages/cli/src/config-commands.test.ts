@@ -1,0 +1,176 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { HarnessStore } from "@stepwise/core";
+import { defaultConfig, projectSettings } from "@stepwise/schema";
+import { afterEach, describe, expect, it } from "vitest";
+import { type Io, run } from "./cli.js";
+import { applySetting, settingLines } from "./config-settings.js";
+
+const dirs: string[] = [];
+afterEach(async () => {
+  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+});
+
+async function tempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "stepwise-config-"));
+  dirs.push(dir);
+  return dir;
+}
+
+/** A project set up in learn mode with no models, and the lines the CLI printed. */
+async function project() {
+  const cwd = await tempDir();
+  const out: string[] = [];
+  const err: string[] = [];
+  const io: Io = {
+    cwd,
+    env: { PATH: process.env.PATH, LARKCODE_CONFIG_DIR: await tempDir() },
+    out: (l) => out.push(l),
+    err: (l) => err.push(l),
+  };
+  expect(await run(["init", "--mode", "learn"], io)).toBe(0);
+  out.length = 0;
+  return { io, out, err, config: () => new HarnessStore(cwd).readConfig() };
+}
+
+describe("stepwise config", () => {
+  it("shows every setting", async () => {
+    const { io, out } = await project();
+    expect(await run(["config"], io)).toBe(0);
+    const shown = out.map((line) => line.replace(/\s+/g, " "));
+    expect(shown).toContain("mode learn");
+    expect(shown).toContain("quiz.passThreshold 0.8 (80%)");
+    expect(shown).toContain("models.planner not set");
+    expect(shown).toContain("checks.build not set");
+    expect(shown).toContain("checks.timeoutMs default");
+    expect(out.at(-1)).toMatch(/Change one with "stepwise config set <key> <value>"/);
+  });
+
+  it("sets several settings at once and says what changed", async () => {
+    const { io, out, config } = await project();
+    const argv = ["config", "set", "depth", "brief", "quiz.passThreshold", "60%", "checks.build", "npm run build"];
+    expect(await run(argv, io)).toBe(0);
+    expect(out).toEqual([
+      "Explanation depth: teach → brief",
+      "Quiz pass mark: 80% → 60%",
+      "Build command: not set → npm run build",
+    ]);
+    expect(await config()).toMatchObject({
+      depth: "brief",
+      quiz: { passThreshold: 0.6 },
+      checks: { build: ["npm", "run", "build"] },
+    });
+
+    out.length = 0;
+    expect(await run(["config", "set", "depth", "brief"], io)).toBe(0);
+    expect(out).toEqual(["Nothing changed."]);
+  });
+
+  it("sets an OpenAI-compatible model with its base URL for every role, then one option for one role", async () => {
+    const { io, config } = await project();
+    const argv = [
+      "config",
+      "set",
+      "models.all",
+      "openai-compatible:qwen3",
+      "models.all.baseUrl",
+      "http://localhost:1234/v1",
+    ];
+    expect(await run(argv, io)).toBe(0);
+    expect((await config()).models.quizmaster).toEqual({
+      provider: "openai-compatible",
+      model: "qwen3",
+      baseUrl: "http://localhost:1234/v1",
+    });
+
+    expect(await run(["config", "set", "models.planner.maxOutputTokens", "32000"], io)).toBe(0);
+    expect((await config()).models.planner?.maxOutputTokens).toBe(32000);
+    expect((await config()).models.chunker?.maxOutputTokens).toBeUndefined();
+
+    expect(await run(["config", "unset", "models.planner"], io)).toBe(0);
+    expect((await config()).models.planner).toBeUndefined();
+    expect((await config()).models.chunker?.model).toBe("qwen3");
+  });
+
+  it("applies a mode's preset when the mode is set", async () => {
+    const { io, out, config } = await project();
+    expect(await run(["config", "set", "mode", "pro"], io)).toBe(0);
+    expect(out).toEqual([
+      "Mode: learn → pro",
+      "Explanation depth: teach → brief",
+      "Quiz: gated → off",
+      "Chunk size: 30–50 lines (boilerplate 150) → 50–70 lines (boilerplate 150)",
+    ]);
+    expect((await config()).mode).toBe("pro");
+  });
+
+  it("works on a project given by path, and removes checks with unset", async () => {
+    const { io, config } = await project();
+    expect(await run(["config", "set", "checks.test", "npm test", "."], io)).toBe(0);
+    expect((await config()).checks).toEqual({ test: ["npm", "test"] });
+    expect(await run(["config", "unset", "checks.test", "."], io)).toBe(0);
+    expect((await config()).checks).toBeUndefined();
+  });
+
+  it.each([
+    [["config", "set", "colour", "blue"], /There is no setting called colour/],
+    [["config", "set", "depth"], /takes a key and a value/],
+    [["config", "set", "depth", "deep"], /depth takes one of teach, brief, not "deep"/],
+    [["config", "set", "budget.targetMin", "0"], /budget.targetMin takes a whole number above 0/],
+    [["config", "set", "budget.targetMin", "90"], /targetMin must not exceed targetMax/],
+    [["config", "set", "models.planner.model", "x"], /The planner role has no model yet/],
+    [["config", "set", "models.writer", "anthropic:x"], /models.writer takes a role name or all/],
+    [["config", "set", "models.planner", "claude"], /takes provider:model/],
+    [
+      ["config", "set", "models.planner", "openai-compatible:m"],
+      /needs its server.s base URL; set both in one command/,
+    ],
+    [
+      ["config", "set", "models.planner", "openai:m", "models.planner.baseUrl", "not a url"],
+      /Not saved. models.planner.baseUrl: Invalid URL/,
+    ],
+    [["config", "set", "checks.build", 'npm "run'], /double quote isn't closed/],
+    [["config", "unset", "depth"], /depth can't be unset/],
+    [["config", "reset", "now"], /Unknown config action: reset/],
+  ])("refuses %j and leaves config.json alone", async (argv, message) => {
+    const { io, err, config } = await project();
+    const before = await config();
+    expect(await run(argv, io)).toBe(1);
+    expect(err[0]).toMatch(message);
+    expect(await config()).toEqual(before);
+  });
+});
+
+describe("applySetting", () => {
+  const settings = projectSettings(defaultConfig("custom"));
+
+  it("reads a pass mark as a fraction or a percentage", () => {
+    expect(applySetting(settings, "quiz.passThreshold", "0.75").quiz.passThreshold).toBe(0.75);
+    expect(applySetting(settings, "quiz.passThreshold", "75%").quiz.passThreshold).toBe(0.75);
+    expect(() => applySetting(settings, "quiz.passThreshold", "120%")).toThrow(/from 0 to 1/);
+  });
+
+  it("keeps a model's other fields when its provider or one option changes", () => {
+    const withModel = applySetting(settings, "models.explainer", "ollama:qwen3");
+    const withKey = applySetting(withModel, "models.explainer.apiKeyEnv", "OLLAMA_PROXY_KEY");
+    expect(applySetting(withKey, "models.explainer.provider", "openai").models.explainer).toEqual({
+      provider: "openai",
+      model: "qwen3",
+      apiKeyEnv: "OLLAMA_PROXY_KEY",
+    });
+    expect(applySetting(withKey, "models.explainer.apiKeyEnv", undefined).models.explainer).toEqual({
+      provider: "ollama",
+      model: "qwen3",
+    });
+    expect(() => applySetting(withKey, "models.explainer.apiKeyEnv", "not a name")).toThrow(
+      /environment variable name/,
+    );
+  });
+
+  it("round-trips commands through the listing", () => {
+    const changed = applySetting(settings, "checks.setup", 'node -e "console.log(1 + 1)"');
+    expect(changed.checks).toEqual({ setup: ["node", "-e", "console.log(1 + 1)"] });
+    expect(settingLines(changed)).toContainEqual(["checks.setup", 'node -e "console.log(1 + 1)"']);
+  });
+});

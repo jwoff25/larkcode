@@ -687,3 +687,28 @@ fieldset.segmented {
   text-decoration: underline;
   cursor: pointer;
 }
+
+.model-test {
+  border-top: 1px solid var(--border);
+  padding: 8px 0 4px;
+}
+
+.model-test-results {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.model-test-results li {
+  border-left: 3px solid var(--border);
+  margin-bottom: 6px;
+  padding-left: 8px;
+}
+
+.model-test-results li.passed {
+  border-left-color: var(--accent);
+}
+
+.model-test-results li.failed {
+  border-left-color: var(--error-fg);
+}

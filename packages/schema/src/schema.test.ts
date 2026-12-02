@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AnswerKeySchema,
+  applyModePreset,
   assertNever,
   CHECKPOINT_REF_PREFIX,
   ChunkSchema,
@@ -9,6 +10,7 @@ import {
   DEFAULT_SETUP_MODELS,
   defaultConfig,
   emptyPlan,
+  formatCommandLine,
   harnessFileSchemas,
   LogEventSchema,
   ManualTestsSchema,
@@ -19,6 +21,7 @@ import {
   PlanSchema,
   ProjectPathSchema,
   ProjectSettingsSchema,
+  parseCommandLine,
   projectSettings,
   ReplanSchema,
   ReviewSchema,
@@ -91,6 +94,13 @@ describe("config", () => {
       planner: { provider: "openai-compatible", model: "x", baseUrl: "https://user:sk-123@host.example/v1" },
     };
     expect(ConfigSchema.safeParse({ ...defaultConfig(), models }).success).toBe(false);
+  });
+
+  it("rejects a baseUrl that isn't a URL instead of throwing", () => {
+    const models = { planner: { provider: "openai", model: "x", baseUrl: "not a url" } };
+    const parsed = ConfigSchema.safeParse({ ...defaultConfig(), models });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.path.join("."))).toEqual(["models.planner.baseUrl"]);
   });
 
   it("rejects an inverted budget", () => {
@@ -403,6 +413,7 @@ describe("project settings", () => {
   it("are the config's tunable fields, with manual tests off when the config has none", () => {
     const { manualTests: _absent, ...legacy } = defaultConfig("pro");
     expect(projectSettings(legacy)).toEqual({
+      mode: "pro",
       depth: "brief",
       quiz: { mode: "off", passThreshold: 0.8 },
       manualTests: { mode: "off" },
@@ -417,14 +428,85 @@ describe("project settings", () => {
     expect(withProjectSettings(config, settings)).toEqual({ ...config, depth: "brief" });
   });
 
+  it("include the checks when the config has them, and remove them when settings have none", () => {
+    const checks = { build: ["npm", "run", "build"], timeoutMs: 60_000 };
+    const config = { ...defaultConfig("learn"), checks };
+    expect(projectSettings(config).checks).toEqual(checks);
+    const { checks: _removed, ...withoutChecks } = projectSettings(config);
+    expect(withProjectSettings(config, withoutChecks)).toEqual(defaultConfig("learn"));
+  });
+
   it("refuse unknown fields and a budget out of order", () => {
     const settings = projectSettings(defaultConfig("learn"));
     expect(ProjectSettingsSchema.safeParse(settings).success).toBe(true);
-    expect(ProjectSettingsSchema.safeParse({ ...settings, mode: "pro" }).success).toBe(false);
+    expect(ProjectSettingsSchema.safeParse({ ...settings, layout: { preset: "minimal" } }).success).toBe(false);
     expect(
       ProjectSettingsSchema.safeParse({ ...settings, budget: { targetMin: 9, targetMax: 5, boilerplateMax: 10 } })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("applyModePreset", () => {
+  it("switches to a mode's preset depth, quiz mode and chunk size, keeping the rest", () => {
+    const models = modelsForProvider("openai");
+    const checks = { test: ["npm", "test"] };
+    const learn = {
+      ...projectSettings(defaultConfig("learn")),
+      quiz: { mode: "gated" as const, passThreshold: 0.6 },
+      manualTests: { mode: "optional" as const },
+      models,
+      checks,
+    };
+    expect(applyModePreset(learn, "pro")).toEqual({
+      mode: "pro",
+      depth: "brief",
+      quiz: { mode: "off", passThreshold: 0.6 },
+      manualTests: { mode: "optional" },
+      budget: { targetMin: 50, targetMax: 70, boilerplateMax: 150 },
+      models,
+      checks,
+    });
+  });
+
+  it("only changes the mode for custom", () => {
+    const pro = projectSettings(defaultConfig("pro"));
+    expect(applyModePreset(pro, "custom")).toEqual({ ...pro, mode: "custom" });
+  });
+});
+
+describe("parseCommandLine", () => {
+  it("splits words and keeps quoted spaces", () => {
+    expect(parseCommandLine("  npm run \"build all\"   'two words' ")).toEqual({
+      ok: true,
+      command: ["npm", "run", "build all", "two words"],
+    });
+    expect(parseCommandLine(`node -e 'console.log("hi")'`)).toEqual({
+      ok: true,
+      command: ["node", "-e", 'console.log("hi")'],
+    });
+    expect(parseCommandLine('echo "a \\"b\\" \\\\ c"')).toEqual({ ok: true, command: ["echo", 'a "b" \\ c'] });
+  });
+
+  it("passes shell syntax through as words", () => {
+    expect(parseCommandLine("make && make test")).toEqual({ ok: true, command: ["make", "&&", "make", "test"] });
+  });
+
+  it("refuses empty text, an unclosed quote and an empty argument", () => {
+    expect(parseCommandLine("   ")).toEqual({ ok: false, error: "Enter a command." });
+    expect(parseCommandLine('npm "test')).toEqual({ ok: false, error: "A double quote isn't closed." });
+    expect(parseCommandLine("npm ''")).toEqual({ ok: false, error: "A command can't have an empty argument." });
+  });
+
+  it("reads back what formatCommandLine writes", () => {
+    for (const command of [
+      ["npm", "test"],
+      ["node", "-e", 'console.log("a b")'],
+      ["x", "it's", "back\\slash"],
+    ]) {
+      expect(parseCommandLine(formatCommandLine(command))).toEqual({ ok: true, command });
+    }
+    expect(formatCommandLine(["npm", "run", "build all"])).toBe('npm run "build all"');
   });
 });
 

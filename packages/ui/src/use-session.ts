@@ -4,6 +4,7 @@ import type {
   MethodName,
   MethodParams,
   MethodResult,
+  ModelCheckView,
   RecentProject,
   RpcClient,
   SessionView,
@@ -14,7 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /** Methods that run a session step and answer with an `ActionResult`. */
 export type ActionMethod = Exclude<
   Extract<MethodName, `session.${string}`>,
-  "session.getView" | "session.answerQuestion" | "session.cancel"
+  "session.getView" | "session.answerQuestion" | "session.cancel" | "session.checkModels"
 >;
 
 /** Host methods that answer at once and don't change the session: settings, keys, layout files. */
@@ -52,6 +53,8 @@ export interface SessionControls {
   openProject(path: string): Promise<void>;
   /** Runs a session step; resolves true when it succeeded. */
   run<M extends ActionMethod>(label: string, method: M, params: MethodParams<M>): Promise<boolean>;
+  /** Tests each saved model with a sample prompt, as the action in progress; undefined (and the error shown) on failure. */
+  checkModels(): Promise<ModelCheckView[] | undefined>;
   answerQuestion(answer: string): Promise<void>;
   cancel(): Promise<void>;
   /** Calls a host method; resolves undefined (and shows the error) when it fails. */
@@ -160,6 +163,17 @@ export function useSession(
         },
         true,
       ),
+    checkModels: async () => {
+      let results: ModelCheckView[] | undefined;
+      await perform(
+        "Testing the models",
+        async () => {
+          results = await client.call("session.checkModels", {});
+        },
+        false,
+      );
+      return results;
+    },
     answerQuestion: async (answer) => {
       if (!question) return;
       setQuestion(undefined);

@@ -13,9 +13,10 @@ different model: a strong model for the planner and reconciler, a cheaper or loc
 | `google`    | `gemini-3.5-flash`  |
 | `ollama`    | `qwen3`             |
 
-Switch every role at once with `stepwise models <provider> [--model <id>]`, or one at a time in the app's
-**Settings…**. To mix models, set them under `models` in `.harness/config.json`. Every role needs one (the same model
-may appear several times).
+Switch every role at once with `stepwise models <provider> [--model <id>]` (or **Use for every role** in the app's
+**Settings…**). To mix models, set each role with `stepwise config set models.<role> <provider>:<model>`, in
+**Settings…**, or under `models` in `.harness/config.json`. Every role needs one (the same model may appear several
+times).
 
 ```json
 "models": {
@@ -27,7 +28,8 @@ may appear several times).
 }
 ```
 
-Then run `stepwise check-models` to send each model a small planner-style prompt and check its reply.
+Then run `stepwise check-models` (or **Test saved models** in **Settings…**) to send each model a small planner-style
+prompt and check its reply.
 
 ## Provider capabilities
 

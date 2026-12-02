@@ -1,5 +1,7 @@
 import { resolve } from "node:path";
 import {
+  type Checks,
+  formatCommandLine,
   type ModelRef,
   type ProjectSettings,
   ProjectSettingsSchema,
@@ -19,9 +21,9 @@ export interface SaveSettingsResult {
 }
 
 /**
- * Saves the settings the desktop app's Settings dialog edits to `config.json`, keeping every other field (mode,
- * checks, layout) as it is on disk. Works in any phase: quiz and manual test modes take effect at the next step that
- * reads them, and models at the next model call.
+ * Saves the settings the desktop app's Settings dialog and `stepwise config` edit to `config.json`, keeping the
+ * layout as it is on disk. Works in any phase: quiz and manual test modes take effect at the next step that reads
+ * them, models at the next model call, and checks at the next check run.
  * @throws StepwiseError when the project has no `.harness/` or `settings` is invalid.
  */
 export async function saveSettings(projectRoot: string, settings: ProjectSettings): Promise<SaveSettingsResult> {
@@ -48,6 +50,7 @@ export function describeSettingsChanges(before: ProjectSettings, after: ProjectS
   const compare = (label: string, from: string, to: string) => {
     if (from !== to) changes.push(`${label}: ${from} → ${to}`);
   };
+  compare("Mode", before.mode, after.mode);
   compare("Explanation depth", before.depth, after.depth);
   compare("Quiz", before.quiz.mode, after.quiz.mode);
   compare("Quiz pass mark", percent(before.quiz.passThreshold), percent(after.quiz.passThreshold));
@@ -56,7 +59,20 @@ export function describeSettingsChanges(before: ProjectSettings, after: ProjectS
   for (const role of RoleSchema.options) {
     compare(`${capitalise(role)} model`, modelText(before.models[role]), modelText(after.models[role]));
   }
+  for (const command of ["setup", "build", "test"] as const) {
+    compare(`${capitalise(command)} command`, commandText(before.checks, command), commandText(after.checks, command));
+  }
+  compare("Check time limit", timeoutText(before.checks), timeoutText(after.checks));
   return changes;
+}
+
+function commandText(checks: Checks | undefined, command: "setup" | "build" | "test"): string {
+  const words = checks?.[command];
+  return words ? formatCommandLine(words) : "not set";
+}
+
+function timeoutText(checks: Checks | undefined): string {
+  return checks?.timeoutMs === undefined ? "default" : `${checks.timeoutMs / 1000}s`;
 }
 
 function capitalise(word: string): string {

@@ -635,6 +635,11 @@ Getting from nothing to a first spec takes a few steps, none of them hand-editin
   key; otherwise it uses the first provider with a key, or leaves `models` empty and says what to do. The desktop setup
   screen has the same provider choice (`session.init({ mode, provider })`). `stepwise models [provider]` shows or
   switches them later.
+- **Settings parity:** `ProjectSettingsSchema` covers every `config.json` field but `layout` (mode, depth, quiz,
+  manual tests, budget, models, checks) and `saveSettings` writes it. The desktop Settings dialog and `stepwise config
+  [set|unset]` both edit it: choosing a mode applies its preset (`applyModePreset`), check commands are typed as
+  command lines (`parseCommandLine` / `formatCommandLine`, no shell), and models can be put on one provider's default
+  for every role. The dialog's **Test saved models** is `stepwise check-models` (`session.checkModels`).
 - **Keys set once:** `stepwise keys [list|set|remove]` saves keys in `keys.json` in the user's config folder
   (`userConfigDir`: `$LARKCODE_CONFIG_DIR`, `~/.config/larkcode`, `%APPDATA%\LarkCode`), mode 0600, only for
   credential-like names (so check commands never see them). The environment wins over a saved key; the desktop app

@@ -61,6 +61,8 @@ export const EnvVarNameSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "mu
 
 /** An API endpoint. Credentials in the URL are refused: they belong in the variable `apiKeyEnv` names. */
 const BaseUrlSchema = z.url().refine((url) => {
+  // zod runs this even after z.url() has refused the text, and `new URL` would throw on it.
+  if (!URL.canParse(url)) return true;
   const { username, password } = new URL(url);
   return username === "" && password === "";
 }, "must not contain a username or password; put the key in an environment variable and name it with apiKeyEnv");
@@ -159,33 +161,68 @@ export const ConfigSchema = z.strictObject({
 export type Config = z.infer<typeof ConfigSchema>;
 
 /**
- * The settings a user tunes in the desktop app's Settings dialog: explanation depth, quiz and manual test modes, the
- * chunk line budget and the model for each role. Everything else in `config.json` (mode, checks, layout) is left as
- * it is when they are saved.
+ * The settings a user tunes in the desktop app's Settings dialog or with `stepwise config`: the mode, explanation
+ * depth, quiz and manual test modes, the chunk line budget, the model for each role and the check commands. Only the
+ * layout (which the desktop app saves itself) is left as it is when they are saved.
  */
 export const ProjectSettingsSchema = z.strictObject({
+  mode: ModeSchema,
   depth: DepthSchema,
   quiz: ConfigSchema.shape.quiz,
   manualTests: z.strictObject({ mode: ManualTestModeSchema }),
   budget: BudgetSchema,
   models: ConfigSchema.shape.models,
+  /** Absent means none are set, as before the planner writes a spec. */
+  checks: ChecksSchema.optional(),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
 
-/** The Settings dialog's view of `config`. */
+/** The settings view of `config`. */
 export function projectSettings(config: Config): ProjectSettings {
   return {
+    mode: config.mode,
     depth: config.depth,
     quiz: config.quiz,
     manualTests: { mode: manualTestMode(config) },
     budget: config.budget,
     models: config.models,
+    ...(config.checks === undefined ? {} : { checks: config.checks }),
   };
 }
 
-/** `config` with `settings` in place of its own; the fields settings don't cover are kept. */
+/** `config` with `settings` in place of its own; the layout is kept. Settings without checks remove them. */
 export function withProjectSettings(config: Config, settings: ProjectSettings): Config {
-  return { ...config, ...settings };
+  const { checks: _oldChecks, ...rest } = config;
+  return { ...rest, ...settings };
+}
+
+/**
+ * `settings` switched to `mode`, with that mode's preset depth, quiz mode and chunk size (PLAN.md section 4). The
+ * pass mark, manual tests, models and checks are kept; `custom` keeps everything and only changes the mode.
+ */
+export function applyModePreset(settings: ProjectSettings, mode: Mode): ProjectSettings {
+  if (mode === "custom") return { ...settings, mode };
+  const preset = modePreset(mode);
+  return {
+    ...settings,
+    mode,
+    depth: preset.depth,
+    quiz: { ...settings.quiz, mode: preset.quizMode },
+    budget: preset.budget,
+  };
+}
+
+/** What choosing a mode sets: its depth, quiz mode and chunk size. `custom` has no preset. */
+export interface ModePreset {
+  depth: Config["depth"];
+  quizMode: QuizMode;
+  budget: Budget;
+}
+
+/** The depth, quiz mode and chunk size that `mode` starts with. */
+export function modePreset(mode: Exclude<Mode, "custom">): ModePreset {
+  const config = defaultConfig(mode);
+  return { depth: config.depth, quizMode: config.quiz.mode, budget: config.budget };
 }
 
 /** The project's manual test mode; a config without the setting has them off. */

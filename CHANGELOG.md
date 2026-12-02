@@ -13,8 +13,11 @@ The first public release.
   Claude Code plugin; the desktop app carries the CLI (Install Command Line Tool…); `stepwise init` and the app's setup
   screen pick the models; `stepwise keys` saves API keys once for every project; `stepwise models` switches models;
   `stepwise doctor` checks the whole setup.
-- A Settings dialog in the desktop app (header, menu, ⌘/Ctrl + ,) for explanation depth, quiz and manual test modes,
-  the quiz pass mark, chunk size and the model for each role, checked before it writes `.harness/config.json`.
+- A Settings dialog in the desktop app (header, menu, ⌘/Ctrl + ,) for the mode preset, explanation depth, quiz and
+  manual test modes, the quiz pass mark, chunk size, the model for each role (with provider defaults, one model for
+  every role, and a test of the saved models) and the check commands, checked before it writes `.harness/config.json`.
+- `stepwise config` shows and changes the same settings from the command line (`config set <key> <value>`,
+  `config unset <key>`), so the CLI and the app can configure everything the other can.
 - The session loop: a spec you approve, a hidden answer key that must build and pass the tests, and a plan of small
   chunks in which the project builds after every one.
 - Chunk delivery with annotations, explanations, why-notes and what's next; approve, reject (with alternatives that

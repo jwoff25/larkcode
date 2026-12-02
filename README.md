@@ -93,12 +93,14 @@ line budget, or before a chunk is open. Install steps and limits are in its READ
 
 `stepwise init` (and the app's setup screen) puts every role on one provider's default model: Anthropic
 `claude-sonnet-5-5`, OpenAI `gpt-5.5`, Google `gemini-3.5-flash` or Ollama `qwen3`. Switch later with
-`stepwise models <provider> [--model <id>]` or the app's Settings.
+`stepwise models <provider> [--model <id>]` or the app's Settings. Every setting the app's Settings dialog edits can
+also be shown and changed with `stepwise config` (such as `stepwise config set models.planner anthropic:claude-opus-5-5`).
 
 API keys are read from environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`,
 or a variable you name with `apiKeyEnv`), from keys saved with `stepwise keys set` (in your user config folder, readable
 only by you), or, in the desktop app, from keys saved under API keys…; they are never written to `.harness/`. To mix
-models, set them per role under `models` in `.harness/config.json`:
+models, set them per role with `stepwise config set models.<role> <provider>:<model>`, in Settings, or under `models`
+in `.harness/config.json`:
 
 ```json
 "models": {

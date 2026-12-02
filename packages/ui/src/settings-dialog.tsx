@@ -1,22 +1,17 @@
-import {
-  DepthSchema,
-  ManualTestModeSchema,
-  type ProjectSettings,
-  ProviderKindSchema,
-  QuizModeSchema,
-  type Role,
-  RoleSchema,
-} from "@stepwise/schema";
-import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { DepthSchema, ManualTestModeSchema, ModeSchema, type ProjectSettings, QuizModeSchema } from "@stepwise/schema";
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { FieldError, SelectField, TextField } from "./form-fields.js";
 import { useSessionContext } from "./session-context.js";
 import {
+  type CheckFields,
   type FieldErrors,
-  isProviderChoice,
-  type ModelFields,
+  haveSameModels,
   parseSettingsForm,
   type SettingsForm,
   toSettingsForm,
+  withModePreset,
 } from "./settings-form.js";
+import { ModelsSection } from "./settings-models.js";
 
 const DEPTH_LABELS: Readonly<Record<SettingsForm["depth"], string>> = {
   teach: "Teach: explain each chunk in depth",
@@ -29,21 +24,10 @@ const MODE_LABELS: Readonly<Record<SettingsForm["quizMode"], string>> = {
   gated: "Required",
 };
 
-const ROLE_HINTS: Readonly<Record<Role, string>> = {
-  planner: "Writes the spec, the hidden answer key and the plan. Use your strongest model.",
-  chunker: "Writes each chunk's code.",
-  explainer: "Explains each chunk and suggests manual tests.",
-  reconciler: "Reviews your own edits.",
-  quizmaster: "Writes and grades quizzes.",
-};
-
-const PROVIDER_LABELS: Readonly<Record<ModelFields["provider"], string>> = {
-  "": "Not set",
-  anthropic: "Anthropic",
-  openai: "OpenAI",
-  google: "Google",
-  ollama: "Ollama (local)",
-  "openai-compatible": "OpenAI-compatible",
+const PRESET_LABELS: Readonly<Record<SettingsForm["mode"], string>> = {
+  learn: "Learn: deep explanations, a quiz to pass before each next chunk",
+  pro: "Pro: short notes and fast approvals",
+  custom: "Custom: keep the settings below as they are",
 };
 
 type Props = {
@@ -53,8 +37,9 @@ type Props = {
 };
 
 /**
- * Edits the project's settings in `.harness/config.json`: explanation depth, quiz and manual test modes, chunk size
- * and the model for each role. The fields are checked before saving, and the main process checks them again.
+ * Edits the project's settings in `.harness/config.json`, the same ones `stepwise config` changes: the mode, explanation
+ * depth, quiz and manual test modes, chunk size, the model for each role and the check commands. The fields are
+ * checked before saving, and the main process checks them again.
  */
 export function SettingsDialog({ settings, onClose }: Props) {
   const { state, controls } = useSessionContext();
@@ -68,19 +53,9 @@ export function SettingsDialog({ settings, onClose }: Props) {
   useEffect(() => dialogRef.current?.focus(), []);
 
   const update = (changes: Partial<SettingsForm>) => setForm((current) => ({ ...current, ...changes }));
-  const updateModel = (role: Role, changes: Partial<ModelFields>) =>
-    setForm((current) => ({
-      ...current,
-      models: { ...current.models, [role]: { ...current.models[role], ...changes } },
-    }));
-  const copyModelToEveryRole = (role: Role) =>
-    setForm((current) => {
-      const fields = current.models[role];
-      return {
-        ...current,
-        models: { planner: fields, chunker: fields, explainer: fields, reconciler: fields, quizmaster: fields },
-      };
-    });
+  const updateChecks = (changes: Partial<CheckFields>) =>
+    setForm((current) => ({ ...current, checks: { ...current.checks, ...changes } }));
+  const savedForm = toSettingsForm(settings);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -115,6 +90,23 @@ export function SettingsDialog({ settings, onClose }: Props) {
           explanation it has.
         </p>
         <form noValidate onSubmit={(event) => void submit(event)}>
+          <fieldset>
+            <legend>Mode</legend>
+            <SelectField
+              label="Preset"
+              value={form.mode}
+              options={ModeSchema.options}
+              labels={PRESET_LABELS}
+              onChange={(value) => {
+                const mode = ModeSchema.safeParse(value);
+                if (mode.success) setForm((current) => withModePreset(current, mode.data));
+              }}
+            />
+            <p className="muted">
+              Choosing Learn or Pro fills in its explanations, quiz and chunk size below; change any of them after.
+            </p>
+          </fieldset>
+
           <fieldset>
             <legend>Explanations</legend>
             {DepthSchema.options.map((depth) => (
@@ -197,21 +189,51 @@ export function SettingsDialog({ settings, onClose }: Props) {
             </p>
           </fieldset>
 
+          <ModelsSection
+            models={form.models}
+            errors={errors}
+            hasUnsavedModels={!haveSameModels(form.models, savedForm.models)}
+            onChange={(models) => update({ models })}
+          />
+
           <fieldset>
-            <legend>Models</legend>
+            <legend>Check commands</legend>
             <p className="muted">
-              API keys are set in API keys…, never here. A custom base URL asks for your OK before it receives a key.
+              Run in a temporary copy of the project to check the answer key and that every chunk builds. Typed as on a
+              command line, but run without a shell. The planner suggests them with the spec, and a new spec replaces
+              them.
             </p>
-            {RoleSchema.options.map((role) => (
-              <ModelRow
-                key={role}
-                role={role}
-                fields={form.models[role]}
-                errors={errors}
-                onChange={(changes) => updateModel(role, changes)}
-                onUseForEveryRole={() => copyModelToEveryRole(role)}
+            <div className="settings-grid">
+              <TextField
+                label="Setup command"
+                value={form.checks.setup}
+                placeholder="such as npm install"
+                error={errors["checks.setup"]}
+                onChange={(setup) => updateChecks({ setup })}
               />
-            ))}
+              <TextField
+                label="Build command"
+                value={form.checks.build}
+                placeholder="such as npm run build"
+                error={errors["checks.build"]}
+                onChange={(build) => updateChecks({ build })}
+              />
+              <TextField
+                label="Test command"
+                value={form.checks.test}
+                placeholder="such as npm test"
+                error={errors["checks.test"]}
+                onChange={(test) => updateChecks({ test })}
+              />
+              <TextField
+                label="Time limit per command (seconds)"
+                value={form.checks.timeoutSeconds}
+                inputMode="decimal"
+                placeholder="600"
+                error={errors["checks.timeoutSeconds"]}
+                onChange={(timeoutSeconds) => updateChecks({ timeoutSeconds })}
+              />
+            </div>
           </fieldset>
 
           {errorCount > 0 ? (
@@ -232,149 +254,5 @@ export function SettingsDialog({ settings, onClose }: Props) {
         </form>
       </div>
     </div>
-  );
-}
-
-type ModelRowProps = {
-  role: Role;
-  fields: ModelFields;
-  errors: FieldErrors;
-  onChange: (changes: Partial<ModelFields>) => void;
-  onUseForEveryRole: () => void;
-};
-
-function ModelRow({ role, fields, errors, onChange, onUseForEveryRole }: ModelRowProps) {
-  const key = `models.${role}`;
-  const isSet = fields.provider !== "";
-  return (
-    <section className="model-row" aria-label={`${role} model`}>
-      <h3>
-        {role} <span className="muted">{ROLE_HINTS[role]}</span>
-      </h3>
-      <div className="settings-grid">
-        <SelectField
-          label="Provider"
-          value={fields.provider}
-          options={["", ...ProviderKindSchema.options]}
-          labels={PROVIDER_LABELS}
-          onChange={(value) => {
-            if (isProviderChoice(value)) onChange({ provider: value });
-          }}
-        />
-        <TextField
-          label="Model name"
-          value={fields.model}
-          disabled={!isSet}
-          placeholder="such as claude-sonnet-4-5"
-          error={errors[`${key}.model`]}
-          onChange={(model) => onChange({ model })}
-        />
-        <TextField
-          label="Base URL"
-          value={fields.baseUrl}
-          disabled={!isSet}
-          placeholder={fields.provider === "openai-compatible" ? "required" : "optional"}
-          error={errors[`${key}.baseUrl`]}
-          onChange={(baseUrl) => onChange({ baseUrl })}
-        />
-      </div>
-      {isSet ? (
-        <details>
-          <summary>More options</summary>
-          <div className="settings-grid">
-            <TextField
-              label="API key variable"
-              value={fields.apiKeyEnv}
-              placeholder="provider's default"
-              error={errors[`${key}.apiKeyEnv`]}
-              onChange={(apiKeyEnv) => onChange({ apiKeyEnv })}
-            />
-            <TextField
-              label="Context window (tokens)"
-              value={fields.maxContext}
-              inputMode="numeric"
-              placeholder="provider's default"
-              error={errors[`${key}.maxContext`]}
-              onChange={(maxContext) => onChange({ maxContext })}
-            />
-            <TextField
-              label="Output limit (tokens)"
-              value={fields.maxOutputTokens}
-              inputMode="numeric"
-              placeholder="provider's default"
-              error={errors[`${key}.maxOutputTokens`]}
-              onChange={(maxOutputTokens) => onChange({ maxOutputTokens })}
-            />
-          </div>
-        </details>
-      ) : null}
-      <button type="button" className="link-button" onClick={onUseForEveryRole}>
-        Use this model for every role
-      </button>
-    </section>
-  );
-}
-
-type TextFieldProps = {
-  label: string;
-  value: string;
-  error?: string | undefined;
-  disabled?: boolean;
-  placeholder?: string;
-  inputMode?: "numeric" | "decimal";
-  onChange: (value: string) => void;
-};
-
-function TextField({ label, value, error, disabled, placeholder, inputMode, onChange }: TextFieldProps) {
-  const id = useId();
-  const errorId = useId();
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        value={value}
-        disabled={disabled}
-        placeholder={placeholder}
-        inputMode={inputMode}
-        spellCheck={false}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      {error ? <FieldError id={errorId}>{error}</FieldError> : null}
-    </div>
-  );
-}
-
-type SelectFieldProps<T extends string> = {
-  label: string;
-  value: T;
-  options: readonly T[];
-  labels: Readonly<Record<T, string>>;
-  onChange: (value: string) => void;
-};
-
-function SelectField<T extends string>({ label, value, options, labels, onChange }: SelectFieldProps<T>) {
-  const id = useId();
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
-        {options.map((option) => (
-          <option key={option} value={option}>
-            {labels[option]}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
-function FieldError({ id, children }: { id?: string; children: ReactNode }) {
-  return (
-    <span id={id} className="field-error">
-      {children}
-    </span>
   );
 }

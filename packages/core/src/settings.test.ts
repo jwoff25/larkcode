@@ -18,29 +18,27 @@ async function setUpProject(): Promise<{ root: string; store: HarnessStore }> {
 }
 
 describe("saveSettings", () => {
-  it("writes the settings to config.json and keeps mode, checks and layout", async () => {
+  it("writes the settings to config.json, including mode and checks, and keeps the layout", async () => {
     const { root, store } = await setUpProject();
     await saveLayout(root, { preset: "minimal" });
     const before = await store.readConfig();
     await store.writeConfig({ ...before, checks: { build: ["npm", "run", "build"] } });
     const settings: ProjectSettings = {
+      mode: "custom",
       depth: "brief",
       quiz: { mode: "off", passThreshold: 0.6 },
       manualTests: { mode: "gated" },
       budget: { targetMin: 20, targetMax: 40, boilerplateMax: 100 },
       models: { planner: PLANNER, explainer: { provider: "ollama", model: "qwen3", maxContext: 32000 } },
+      checks: { build: ["npm", "run", "build all"], test: ["npm", "test"], timeoutMs: 90_000 },
     };
 
     const result = await saveSettings(root, settings);
 
-    expect(await store.readConfig()).toEqual({
-      ...before,
-      ...settings,
-      checks: { build: ["npm", "run", "build"] },
-      layout: { preset: "minimal" },
-    });
+    expect(await store.readConfig()).toEqual({ ...before, ...settings, layout: { preset: "minimal" } });
     expect(result.settings).toEqual(settings);
     expect(result.changes).toEqual([
+      "Mode: learn → custom",
       "Explanation depth: teach → brief",
       "Quiz: gated → off",
       "Quiz pass mark: 80% → 60%",
@@ -48,7 +46,21 @@ describe("saveSettings", () => {
       "Chunk size: 30–50 lines (boilerplate 150) → 20–40 lines (boilerplate 100)",
       "Planner model: not set → anthropic claude-sonnet-4-5",
       "Explainer model: not set → ollama qwen3 (context 32000)",
+      'Build command: npm run build → npm run "build all"',
+      "Test command: not set → npm test",
+      "Check time limit: default → 90s",
     ]);
+  });
+
+  it("removes the checks when the settings have none", async () => {
+    const { root, store } = await setUpProject();
+    const before = await store.readConfig();
+    await store.writeConfig({ ...before, checks: { test: ["npm", "test"] } });
+
+    const result = await saveSettings(root, projectSettings(before));
+
+    expect(await store.readConfig()).toEqual(before);
+    expect(result.changes).toEqual(["Test command: npm test → not set"]);
   });
 
   it("reports no changes, and leaves the file alone, when the settings are the same", async () => {
@@ -84,6 +96,7 @@ describe("saveSettings", () => {
   it("refuses a folder without .harness/", async () => {
     const root = await makeRepoWithCommit(await tempDir());
     const settings: ProjectSettings = {
+      mode: "learn",
       depth: "teach",
       quiz: { mode: "optional", passThreshold: 0.8 },
       manualTests: { mode: "off" },
@@ -96,6 +109,7 @@ describe("saveSettings", () => {
 
 describe("describeSettingsChanges", () => {
   const base: ProjectSettings = {
+    mode: "learn",
     depth: "teach",
     quiz: { mode: "optional", passThreshold: 0.8 },
     manualTests: { mode: "off" },

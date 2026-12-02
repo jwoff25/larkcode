@@ -1,5 +1,14 @@
+import { DEFAULT_SETUP_MODELS } from "@stepwise/schema";
 import { describe, expect, it } from "vitest";
-import { parseSettingsForm, type SettingsForm, toSettingsForm } from "./settings-form.js";
+import {
+  haveSameModels,
+  modelsForEveryRole,
+  parseSettingsForm,
+  type SettingsForm,
+  toSettingsForm,
+  withModePreset,
+  withProvider,
+} from "./settings-form.js";
 import { SETTINGS } from "./test-fixtures.js";
 
 function form(changes: Partial<SettingsForm> = {}): SettingsForm {
@@ -92,5 +101,73 @@ describe("the settings form", () => {
     expect(parsed.errors.budget).toBe("The smallest size can't be above the largest.");
     expect(parsed.errors["models.planner.baseUrl"]).toMatch(/must not contain a username or password/i);
     expect(parsed.errors["models.planner.apiKeyEnv"]).toBe("Must be an environment variable name.");
+  });
+
+  it("shows the check commands as command lines and the time limit in seconds, and reads them back", () => {
+    const checks = { setup: ["npm", "install"], build: ["npm", "run", "build all"], timeoutMs: 90_000 };
+    const fields = toSettingsForm({ ...SETTINGS, checks });
+    expect(fields.checks).toEqual({
+      setup: "npm install",
+      build: 'npm run "build all"',
+      test: "",
+      timeoutSeconds: "90",
+    });
+    expect(parseSettingsForm(fields)).toEqual({ ok: true, settings: { ...SETTINGS, checks } });
+  });
+
+  it("leaves checks out when every field is empty, and marks bad ones", () => {
+    const empty = form({ checks: { setup: " ", build: "", test: "", timeoutSeconds: "" } });
+    expect(parseSettingsForm(empty)).toEqual({ ok: true, settings: SETTINGS });
+    const bad = form({ checks: { setup: "", build: 'npm "run', test: "npm test", timeoutSeconds: "soon" } });
+    expect(parseSettingsForm(bad)).toEqual({
+      ok: false,
+      errors: {
+        "checks.build": "A double quote isn't closed.",
+        "checks.timeoutSeconds": "Enter a number of seconds above 0.",
+      },
+    });
+  });
+});
+
+describe("withModePreset", () => {
+  it("fills in a mode's depth, quiz and chunk size, and keeps the rest", () => {
+    const fields = form({ passPercent: "65", manualTestMode: "optional" });
+    expect(withModePreset(fields, "pro")).toEqual({
+      ...fields,
+      mode: "pro",
+      depth: "brief",
+      quizMode: "off",
+      targetMin: "50",
+      targetMax: "70",
+      boilerplateMax: "150",
+    });
+  });
+
+  it("changes only the mode for custom", () => {
+    expect(withModePreset(form(), "custom")).toEqual({ ...form(), mode: "custom" });
+  });
+});
+
+describe("model helpers", () => {
+  const empty = toSettingsForm(SETTINGS).models.chunker;
+
+  it("fills in a provider's default model unless the user typed one", () => {
+    const openai = withProvider(empty, "openai");
+    expect(openai.model).toBe(DEFAULT_SETUP_MODELS.openai);
+    expect(withProvider(openai, "google").model).toBe(DEFAULT_SETUP_MODELS.google);
+    expect(withProvider(openai, "openai-compatible").model).toBe("");
+    expect(withProvider({ ...openai, model: "gpt-custom" }, "ollama").model).toBe("gpt-custom");
+  });
+
+  it("puts every role on one provider's model, its default when none is typed", () => {
+    const models = modelsForEveryRole("ollama", " ");
+    expect(models.quizmaster).toEqual({ ...empty, provider: "ollama", model: DEFAULT_SETUP_MODELS.ollama });
+    expect(modelsForEveryRole("ollama", "llama3.1").planner.model).toBe("llama3.1");
+  });
+
+  it("compares models field by field", () => {
+    const models = toSettingsForm(SETTINGS).models;
+    expect(haveSameModels(models, toSettingsForm(SETTINGS).models)).toBe(true);
+    expect(haveSameModels(models, { ...models, reconciler: { ...empty, maxContext: "1" } })).toBe(false);
   });
 });

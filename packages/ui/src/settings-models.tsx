@@ -1,0 +1,228 @@
+import type { ModelCheckView } from "@stepwise/rpc";
+import {
+  DEFAULT_SETUP_MODELS,
+  ProviderKindSchema,
+  type Role,
+  RoleSchema,
+  type SetupProvider,
+  SetupProviderSchema,
+} from "@stepwise/schema";
+import { useState } from "react";
+import { SelectField, TextField } from "./form-fields.js";
+import { useSessionContext } from "./session-context.js";
+import {
+  type FieldErrors,
+  isProviderChoice,
+  type ModelFields,
+  modelsForEveryRole,
+  withProvider,
+} from "./settings-form.js";
+
+const ROLE_HINTS: Readonly<Record<Role, string>> = {
+  planner: "Writes the spec, the hidden answer key and the plan. Use your strongest model.",
+  chunker: "Writes each chunk's code.",
+  explainer: "Explains each chunk and suggests manual tests.",
+  reconciler: "Reviews your own edits.",
+  quizmaster: "Writes and grades quizzes.",
+};
+
+const PROVIDER_LABELS: Readonly<Record<ModelFields["provider"], string>> = {
+  "": "Not set",
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+  google: "Google",
+  ollama: "Ollama (local)",
+  "openai-compatible": "OpenAI-compatible",
+};
+
+type Props = {
+  models: Record<Role, ModelFields>;
+  errors: FieldErrors;
+  /** True when the models in the form differ from the saved ones, so a test would not test what is shown. */
+  hasUnsavedModels: boolean;
+  onChange: (models: Record<Role, ModelFields>) => void;
+};
+
+/**
+ * The Models part of the Settings dialog: a quick way to put every role on one provider's model (as `stepwise models`
+ * does), each role's model, and a test of the saved models (as `stepwise check-models` does).
+ */
+export function ModelsSection({ models, errors, hasUnsavedModels, onChange }: Props) {
+  const update = (role: Role, fields: ModelFields) => onChange({ ...models, [role]: fields });
+  const copyToEveryRole = (role: Role) => onChange(sameForEveryRole(models[role]));
+  return (
+    <fieldset>
+      <legend>Models</legend>
+      <p className="muted">
+        API keys are set in API keys…, never here. A custom base URL asks for your OK before it receives a key.
+      </p>
+      <EveryRoleRow onApply={(provider, model) => onChange(modelsForEveryRole(provider, model))} />
+      {RoleSchema.options.map((role) => (
+        <ModelRow
+          key={role}
+          role={role}
+          fields={models[role]}
+          errors={errors}
+          onChange={(fields) => update(role, fields)}
+          onUseForEveryRole={() => copyToEveryRole(role)}
+        />
+      ))}
+      <ModelTest hasUnsavedModels={hasUnsavedModels} />
+    </fieldset>
+  );
+}
+
+function sameForEveryRole(fields: ModelFields): Record<Role, ModelFields> {
+  return { planner: fields, chunker: fields, explainer: fields, reconciler: fields, quizmaster: fields };
+}
+
+/** Puts every role on one setup provider's model: its default unless the user types another. */
+function EveryRoleRow({ onApply }: { onApply: (provider: SetupProvider, model: string) => void }) {
+  const [provider, setProvider] = useState<SetupProvider>("anthropic");
+  const [model, setModel] = useState("");
+  return (
+    <section className="model-row" aria-label="every role">
+      <h3>
+        Every role <span className="muted">Start every role on one provider's model, then fine-tune below.</span>
+      </h3>
+      <div className="settings-grid">
+        <SelectField
+          label="Provider for every role"
+          value={provider}
+          options={SetupProviderSchema.options}
+          labels={PROVIDER_LABELS}
+          onChange={(value) => {
+            const parsed = SetupProviderSchema.safeParse(value);
+            if (parsed.success) setProvider(parsed.data);
+          }}
+        />
+        <TextField
+          label="Model for every role"
+          value={model}
+          placeholder={DEFAULT_SETUP_MODELS[provider]}
+          onChange={setModel}
+        />
+      </div>
+      <button type="button" className="link-button" onClick={() => onApply(provider, model)}>
+        Use for every role
+      </button>
+    </section>
+  );
+}
+
+type ModelRowProps = {
+  role: Role;
+  fields: ModelFields;
+  errors: FieldErrors;
+  onChange: (fields: ModelFields) => void;
+  onUseForEveryRole: () => void;
+};
+
+function ModelRow({ role, fields, errors, onChange, onUseForEveryRole }: ModelRowProps) {
+  const key = `models.${role}`;
+  const isSet = fields.provider !== "";
+  const change = (changes: Partial<ModelFields>) => onChange({ ...fields, ...changes });
+  return (
+    <section className="model-row" aria-label={`${role} model`}>
+      <h3>
+        {role} <span className="muted">{ROLE_HINTS[role]}</span>
+      </h3>
+      <div className="settings-grid">
+        <SelectField
+          label="Provider"
+          value={fields.provider}
+          options={["", ...ProviderKindSchema.options]}
+          labels={PROVIDER_LABELS}
+          onChange={(value) => {
+            if (isProviderChoice(value)) onChange(withProvider(fields, value));
+          }}
+        />
+        <TextField
+          label="Model name"
+          value={fields.model}
+          disabled={!isSet}
+          placeholder="such as claude-sonnet-5-5"
+          error={errors[`${key}.model`]}
+          onChange={(model) => change({ model })}
+        />
+        <TextField
+          label="Base URL"
+          value={fields.baseUrl}
+          disabled={!isSet}
+          placeholder={fields.provider === "openai-compatible" ? "required" : "optional"}
+          error={errors[`${key}.baseUrl`]}
+          onChange={(baseUrl) => change({ baseUrl })}
+        />
+      </div>
+      {isSet ? (
+        <details>
+          <summary>More options</summary>
+          <div className="settings-grid">
+            <TextField
+              label="API key variable"
+              value={fields.apiKeyEnv}
+              placeholder="provider's default"
+              error={errors[`${key}.apiKeyEnv`]}
+              onChange={(apiKeyEnv) => change({ apiKeyEnv })}
+            />
+            <TextField
+              label="Context window (tokens)"
+              value={fields.maxContext}
+              inputMode="numeric"
+              placeholder="provider's default"
+              error={errors[`${key}.maxContext`]}
+              onChange={(maxContext) => change({ maxContext })}
+            />
+            <TextField
+              label="Output limit (tokens)"
+              value={fields.maxOutputTokens}
+              inputMode="numeric"
+              placeholder="provider's default"
+              error={errors[`${key}.maxOutputTokens`]}
+              onChange={(maxOutputTokens) => change({ maxOutputTokens })}
+            />
+          </div>
+        </details>
+      ) : null}
+      <button type="button" className="link-button" onClick={onUseForEveryRole}>
+        Use this model for every role
+      </button>
+    </section>
+  );
+}
+
+/** Sends a sample planner prompt to each saved model and lists which ones passed. */
+function ModelTest({ hasUnsavedModels }: { hasUnsavedModels: boolean }) {
+  const { state, controls } = useSessionContext();
+  const [results, setResults] = useState<ModelCheckView[] | undefined>(undefined);
+  const test = async () => {
+    setResults(await controls.checkModels());
+  };
+  return (
+    <section className="model-test" aria-label="model test">
+      <button type="button" onClick={() => void test()} disabled={state.busy !== undefined || hasUnsavedModels}>
+        Test saved models
+      </button>{" "}
+      <span className="muted">
+        {hasUnsavedModels
+          ? "Save first to test the models as changed."
+          : "Sends a small sample prompt to each model, using your API keys."}
+      </span>
+      {results ? (
+        <ul className="model-test-results">
+          {results.map((result) => (
+            <li key={result.model} className={result.passed ? "passed" : "failed"}>
+              <strong>
+                {result.passed ? "Passed" : "Failed"}: {result.model}
+              </strong>{" "}
+              <span className="muted">({result.roles.join(", ")})</span>
+              {result.details.map((detail) => (
+                <div key={detail}>{detail}</div>
+              ))}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { approve, checkWrite, initHarness, nextChunk, planSession, writeSpec } from "@stepwise/core";
 import type { ModelProvider } from "@stepwise/providers";
-import { scriptedProvider } from "@stepwise/providers/testing";
+import { fakeModelServer, scriptedProvider } from "@stepwise/providers/testing";
 import type { NotificationName, NotificationParams } from "@stepwise/rpc";
 import { DEFAULT_SETUP_MODELS, type Role } from "@stepwise/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -182,6 +182,57 @@ describe("the desktop session service", () => {
 
     const again = await handlers["session.saveSettings"]({ settings: changed });
     expect(again.notices).toEqual(["Nothing changed in the settings."]);
+  });
+
+  it("tests each saved model with a sample prompt and reports which passed", async () => {
+    const root = await repo();
+    const validPlan = JSON.stringify({
+      steps: [
+        { title: "Write it", intent: "Reverse the words.", kind: "code", estLines: 10 },
+        { title: "Test it", intent: "Check the reversal.", kind: "test", estLines: 12 },
+      ],
+    });
+    const server = fakeModelServer(() => validPlan);
+    const progress: string[] = [];
+    const service = createSessionService({
+      projectRoot: root,
+      env: async () => ({ ANTHROPIC_API_KEY: "sk-test" }),
+      notify: (name, params) => {
+        if (name === "session.progress" && "message" in params) progress.push(params.message);
+      },
+      trustFile: join(root, "..", `${Date.now()}-trusted.json`),
+      fetch: server.fetch,
+    });
+    services.push(service);
+    const { handlers } = service;
+
+    await expect(handlers["session.checkModels"]({})).rejects.toThrow(/No \.harness\//);
+    const setUp = await handlers["session.init"]({ mode: "pro" });
+    await expect(handlers["session.checkModels"]({})).rejects.toThrow(/No models are set yet/);
+
+    const settings = setUp.view.harness?.settings;
+    if (!settings) throw new Error("expected settings");
+    const claude = { provider: "anthropic", model: "claude-sonnet-5-5" } as const;
+    const models = { planner: claude, chunker: claude, explainer: { provider: "openai", model: "gpt-5.5" } } as const;
+    await handlers["session.saveSettings"]({ settings: { ...settings, models } });
+
+    const results = await handlers["session.checkModels"]({});
+
+    expect(progress).toEqual(["Testing 2 models with a sample planner prompt..."]);
+    expect(results).toEqual([
+      {
+        model: "anthropic:claude-sonnet-5-5",
+        roles: ["planner", "chunker"],
+        passed: true,
+        details: [expect.stringMatching(/^Valid output on the first try \(\d+ tokens in, \d+ out\)\.$/)],
+      },
+      {
+        model: "openai:gpt-5.5",
+        roles: ["explainer"],
+        passed: false,
+        details: [expect.stringMatching(/OPENAI_API_KEY/)],
+      },
+    ]);
   });
 
   it("asks before a project's custom endpoint gets an API key, and stops when the user says no", async () => {

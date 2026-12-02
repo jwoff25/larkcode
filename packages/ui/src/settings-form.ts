@@ -1,13 +1,21 @@
 import {
+  type Checks,
+  DEFAULT_SETUP_MODELS,
+  formatCommandLine,
   type ManualTestMode,
+  type Mode,
   type ModelRef,
+  modePreset,
   type ProjectSettings,
   ProjectSettingsSchema,
   type ProviderKind,
   ProviderKindSchema,
+  parseCommandLine,
   type QuizMode,
   type Role,
   RoleSchema,
+  type SetupProvider,
+  SetupProviderSchema,
 } from "@stepwise/schema";
 
 /** One role's model as the Settings dialog edits it: every field as typed. An empty provider means "not set". */
@@ -20,8 +28,17 @@ export type ModelFields = {
   maxOutputTokens: string;
 };
 
+/** The check commands as typed, one command line each, and the time limit in seconds. Empty means not set. */
+export type CheckFields = {
+  setup: string;
+  build: string;
+  test: string;
+  timeoutSeconds: string;
+};
+
 /** The Settings dialog's fields, as typed. `parseSettingsForm` turns them into settings. */
 export type SettingsForm = {
+  mode: Mode;
   depth: ProjectSettings["depth"];
   quizMode: QuizMode;
   /** The quiz pass mark, in percent. */
@@ -31,6 +48,7 @@ export type SettingsForm = {
   targetMax: string;
   boilerplateMax: string;
   models: Record<Role, ModelFields>;
+  checks: CheckFields;
 };
 
 /** A form field's key, such as `targetMin` or `models.planner.baseUrl`; `budget` is the budget as a whole. */
@@ -51,6 +69,7 @@ const EMPTY_MODEL: ModelFields = {
 /** The form's starting fields for `settings`. */
 export function toSettingsForm(settings: ProjectSettings): SettingsForm {
   return {
+    mode: settings.mode,
     depth: settings.depth,
     quizMode: settings.quiz.mode,
     passPercent: String(Math.round(settings.quiz.passThreshold * 1000) / 10),
@@ -65,7 +84,63 @@ export function toSettingsForm(settings: ProjectSettings): SettingsForm {
       reconciler: toModelFields(settings.models.reconciler),
       quizmaster: toModelFields(settings.models.quizmaster),
     },
+    checks: toCheckFields(settings.checks),
   };
+}
+
+function toCheckFields(checks: Checks | undefined): CheckFields {
+  const line = (command: readonly string[] | undefined) => (command ? formatCommandLine(command) : "");
+  return {
+    setup: line(checks?.setup),
+    build: line(checks?.build),
+    test: line(checks?.test),
+    timeoutSeconds: checks?.timeoutMs === undefined ? "" : String(checks.timeoutMs / 1000),
+  };
+}
+
+/**
+ * `form` switched to `mode`, with that mode's preset depth, quiz mode and chunk size filled in (as `stepwise config
+ * set mode` does), so the user sees what changes before saving. `custom` changes only the mode.
+ */
+export function withModePreset(form: SettingsForm, mode: Mode): SettingsForm {
+  if (mode === "custom") return { ...form, mode };
+  const preset = modePreset(mode);
+  return {
+    ...form,
+    mode,
+    depth: preset.depth,
+    quizMode: preset.quizMode,
+    targetMin: String(preset.budget.targetMin),
+    targetMax: String(preset.budget.targetMax),
+    boilerplateMax: String(preset.budget.boilerplateMax),
+  };
+}
+
+/**
+ * One role's model after its provider changes. An empty model name, or the old provider's default, becomes the new
+ * provider's default, so picking a provider gives a model that works until the user types another.
+ */
+export function withProvider(fields: ModelFields, provider: ModelFields["provider"]): ModelFields {
+  const oldDefault = isSetupProvider(fields.provider) ? DEFAULT_SETUP_MODELS[fields.provider] : undefined;
+  const isUntouched = fields.model.trim() === "" || fields.model === oldDefault;
+  const model = isUntouched ? (isSetupProvider(provider) ? DEFAULT_SETUP_MODELS[provider] : "") : fields.model;
+  return { ...fields, provider, model };
+}
+
+/** Every role on `provider`'s `model` (its default when empty), with no other options: as `stepwise models` does. */
+export function modelsForEveryRole(provider: SetupProvider, model: string): Record<Role, ModelFields> {
+  const fields: ModelFields = { ...EMPTY_MODEL, provider, model: model.trim() || DEFAULT_SETUP_MODELS[provider] };
+  return { planner: fields, chunker: fields, explainer: fields, reconciler: fields, quizmaster: fields };
+}
+
+/** True when both forms' models have the same fields for every role. */
+export function haveSameModels(a: Record<Role, ModelFields>, b: Record<Role, ModelFields>): boolean {
+  const keys = ["provider", "model", "baseUrl", "apiKeyEnv", "maxContext", "maxOutputTokens"] as const;
+  return RoleSchema.options.every((role) => keys.every((key) => a[role][key] === b[role][key]));
+}
+
+function isSetupProvider(provider: string): provider is SetupProvider {
+  return SetupProviderSchema.safeParse(provider).success;
 }
 
 function toModelFields(ref: ModelRef | undefined): ModelFields {
@@ -135,14 +210,17 @@ export function parseSettingsForm(form: SettingsForm): ParsedSettingsForm {
       ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     };
   }
+  const checks = parseCheckFields(form.checks, errors);
   if (Object.keys(errors).length > 0) return { ok: false, errors };
 
   const parsed = ProjectSettingsSchema.safeParse({
+    mode: form.mode,
     depth: form.depth,
     quiz: { mode: form.quizMode, passThreshold: percent / 100 },
     manualTests: { mode: form.manualTestMode },
     budget: { targetMin, targetMax, boilerplateMax },
     models,
+    ...(checks === undefined ? {} : { checks }),
   });
   if (parsed.success) return { ok: true, settings: parsed.data };
   for (const issue of parsed.error.issues) {
@@ -150,6 +228,24 @@ export function parseSettingsForm(form: SettingsForm): ParsedSettingsForm {
     errors[key] ??= BUDGET_MESSAGES[issue.message] ?? capitalise(issue.message);
   }
   return { ok: false, errors };
+}
+
+/** The check commands to save, or undefined when none is set; problems go into `errors` by field. */
+function parseCheckFields(fields: CheckFields, errors: Record<string, string>): Checks | undefined {
+  const checks: Checks = {};
+  for (const name of ["setup", "build", "test"] as const) {
+    if (fields[name].trim() === "") continue;
+    const parsed = parseCommandLine(fields[name]);
+    if (parsed.ok) checks[name] = parsed.command;
+    else errors[`checks.${name}`] = parsed.error;
+  }
+  const seconds = fields.timeoutSeconds.trim();
+  if (seconds !== "") {
+    const timeoutMs = Math.round(Number(seconds) * 1000);
+    if (Number.isFinite(timeoutMs) && timeoutMs > 0) checks.timeoutMs = timeoutMs;
+    else errors["checks.timeoutSeconds"] = "Enter a number of seconds above 0.";
+  }
+  return Object.keys(checks).length === 0 ? undefined : checks;
 }
 
 /** The budget's order rules, in the dialog's words. */
@@ -163,6 +259,7 @@ function fieldKey(path: readonly PropertyKey[]): string {
   const [first, ...rest] = path.map(String);
   if (first === "budget") return rest[0] ?? "budget";
   if (first === "quiz") return "passPercent";
+  if (first === "checks" && rest[0] === "timeoutMs") return "checks.timeoutSeconds";
   return [first, ...rest].join(".");
 }
 

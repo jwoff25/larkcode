@@ -15,6 +15,7 @@ import { type ModelRef, ModelRefSchema, ProviderKindSchema } from "@stepwise/sch
 import { z } from "zod";
 import { backCommand, nextCommand } from "./chunk-commands.js";
 import { cliEndpointTrust } from "./command-utils.js";
+import { configCommand } from "./config-commands.js";
 import { doctorCommand } from "./doctor-commands.js";
 import { hookCommand } from "./hook-commands.js";
 import { initCommand, modelsCommand } from "./init-commands.js";
@@ -51,6 +52,17 @@ Getting started:
   models [provider] [path]
                  Show each role's model, or put every role on a provider's model
                    --model <id>                Instead of the provider's default
+  config [path]  Show every project setting: mode, explanations, quizzes, manual
+                 tests, chunk size, each role's model and the check commands (the
+                 same settings as the desktop app's Settings)
+    set <key> <value>... [path]
+                               Change settings, saved together, such as
+                               "config set depth brief" or "config set
+                               models.all openai-compatible:qwen3
+                               models.all.baseUrl http://localhost:1234/v1".
+                               Setting mode also applies its preset
+    unset <key> [path]         Remove an optional setting, such as a role's
+                               model, models.planner.baseUrl or checks.test
   doctor [path]  Check that everything LarkCode needs is set up, and say how to
                  fix what isn't
 
@@ -137,6 +149,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await modelsCommand(rest, await withKeys(io));
       case "keys":
         return await keysCommand(rest, io);
+      case "config":
+        return await configCommand(rest, io);
       case "doctor":
         return await doctorCommand(rest, io);
       case "spec":

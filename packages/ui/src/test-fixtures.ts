@@ -71,6 +71,7 @@ export const API_KEYS: ApiKeysView = {
 
 /** The project's settings in the default harness view: the learn preset with a planner model. */
 export const SETTINGS: ProjectSettings = {
+  mode: "learn",
   depth: "teach",
   quiz: { mode: "gated", passThreshold: 0.8 },
   manualTests: { mode: "off" },
@@ -144,6 +145,7 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.answerReviewItem": vi.fn(done),
     "session.saveLayout": vi.fn(done),
     "session.saveSettings": vi.fn(done),
+    "session.checkModels": vi.fn(async () => []),
     "session.answerQuestion": vi.fn(async () => null),
     "session.cancel": vi.fn(async () => null),
     ...overrides,

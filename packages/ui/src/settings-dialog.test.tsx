@@ -1,4 +1,5 @@
 import type { SessionView } from "@stepwise/rpc";
+import { DEFAULT_SETUP_MODELS } from "@stepwise/schema";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
@@ -93,6 +94,108 @@ describe("the Settings dialog", () => {
         },
       }),
     );
+  });
+
+  it("fills in a mode's preset when it is chosen, and saves the mode", async () => {
+    const save = vi.fn(async () => result(sessionView()));
+    await openApp(sessionView(), { "session.saveSettings": save });
+    const dialog = await openSettings();
+
+    fireEvent.change(within(dialog).getByLabelText("Preset"), { target: { value: "pro" } });
+
+    expect(within(dialog).getByRole("radio", { name: /Brief/ })).toHaveProperty("checked", true);
+    expect(within(dialog).getByLabelText("Quiz after each chunk")).toHaveProperty("value", "off");
+    expect(within(dialog).getByLabelText("Aim for at least")).toHaveProperty("value", "50");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        settings: {
+          ...SETTINGS,
+          mode: "pro",
+          depth: "brief",
+          quiz: { ...SETTINGS.quiz, mode: "off" },
+          budget: { targetMin: 50, targetMax: 70, boilerplateMax: 150 },
+        },
+      }),
+    );
+  });
+
+  it("edits the check commands", async () => {
+    const save = vi.fn(async () => result(sessionView()));
+    const view = sessionView(harnessView({ settings: { ...SETTINGS, checks: { test: ["npm", "test"] } } }));
+    await openApp(view, { "session.saveSettings": save, "session.getView": vi.fn(async () => view) });
+    const dialog = await openSettings();
+
+    expect(within(dialog).getByLabelText("Test command")).toHaveProperty("value", "npm test");
+    fireEvent.change(within(dialog).getByLabelText("Build command"), { target: { value: 'npm run "build all"' } });
+    fireEvent.change(within(dialog).getByLabelText("Test command"), { target: { value: "" } });
+    fireEvent.change(within(dialog).getByLabelText("Time limit per command (seconds)"), { target: { value: "120" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        settings: { ...SETTINGS, checks: { build: ["npm", "run", "build all"], timeoutMs: 120_000 } },
+      }),
+    );
+  });
+
+  it("puts every role on a provider's default model, and fills in a default when a role's provider changes", async () => {
+    const save = vi.fn(async () => result(sessionView()));
+    await openApp(sessionView(), { "session.saveSettings": save });
+    const dialog = await openSettings();
+
+    const everyRole = within(dialog).getByRole("region", { name: "every role" });
+    fireEvent.change(within(everyRole).getByLabelText("Provider for every role"), { target: { value: "openai" } });
+    expect(within(everyRole).getByLabelText("Model for every role").getAttribute("placeholder")).toBe(
+      DEFAULT_SETUP_MODELS.openai,
+    );
+    fireEvent.click(within(everyRole).getByRole("button", { name: "Use for every role" }));
+    expect(within(modelRow(dialog, "quizmaster")).getByLabelText("Model name")).toHaveProperty(
+      "value",
+      DEFAULT_SETUP_MODELS.openai,
+    );
+
+    fireEvent.change(within(modelRow(dialog, "planner")).getByLabelText("Provider"), { target: { value: "google" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    const openai = { provider: "openai", model: DEFAULT_SETUP_MODELS.openai };
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        settings: {
+          ...SETTINGS,
+          models: {
+            planner: { provider: "google", model: DEFAULT_SETUP_MODELS.google },
+            chunker: openai,
+            explainer: openai,
+            reconciler: openai,
+            quizmaster: openai,
+          },
+        },
+      }),
+    );
+  });
+
+  it("tests the saved models and lists the results, once unsaved model changes are saved", async () => {
+    const checkModels = vi.fn(async () => [
+      { model: "anthropic:claude-sonnet-4-5", roles: ["planner" as const], passed: true, details: ["Valid output."] },
+      { model: "openai:gpt-5.5", roles: ["chunker" as const], passed: false, details: ["OPENAI_API_KEY isn't set."] },
+    ]);
+    await openApp(sessionView(), { "session.checkModels": checkModels });
+    const dialog = await openSettings();
+    const button = within(dialog).getByRole("button", { name: "Test saved models" });
+
+    fireEvent.change(within(modelRow(dialog, "planner")).getByLabelText("Model name"), { target: { value: "other" } });
+    expect(button).toHaveProperty("disabled", true);
+    expect(within(dialog).getByText("Save first to test the models as changed.")).toBeTruthy();
+    fireEvent.change(within(modelRow(dialog, "planner")).getByLabelText("Model name"), {
+      target: { value: "claude-sonnet-4-5" },
+    });
+    fireEvent.click(button);
+
+    expect(await within(dialog).findByText("Passed: anthropic:claude-sonnet-4-5")).toBeTruthy();
+    expect(within(dialog).getByText("Failed: openai:gpt-5.5")).toBeTruthy();
+    expect(within(dialog).getByText("OPENAI_API_KEY isn't set.")).toBeTruthy();
+    expect(checkModels).toHaveBeenCalledTimes(1);
   });
 
   it("marks invalid fields and doesn't save", async () => {
