@@ -195,8 +195,11 @@ function ModelRow({ role, fields, errors, onChange, onUseForEveryRole }: ModelRo
 function ModelTest({ hasUnsavedModels }: { hasUnsavedModels: boolean }) {
   const { state, controls } = useSessionContext();
   const [results, setResults] = useState<ModelCheckView[] | undefined>(undefined);
+  const [hasFailed, setFailed] = useState(false);
   const test = async () => {
-    setResults(await controls.checkModels());
+    const tested = await controls.checkModels();
+    setResults(tested);
+    setFailed(tested === undefined);
   };
   return (
     <section className="model-test" aria-label="model test">
@@ -208,6 +211,11 @@ function ModelTest({ hasUnsavedModels }: { hasUnsavedModels: boolean }) {
           ? "Save first to test the models as changed."
           : "Sends a small sample prompt to each model, using your API keys."}
       </span>
+      {hasFailed && state.error ? (
+        <p role="alert" className="error-text">
+          {state.error}
+        </p>
+      ) : null}
       {results ? (
         <ul className="model-test-results">
           {results.map((result) => (

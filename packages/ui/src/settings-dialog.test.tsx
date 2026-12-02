@@ -198,6 +198,18 @@ describe("the Settings dialog", () => {
     expect(checkModels).toHaveBeenCalledTimes(1);
   });
 
+  it("shows why the model test couldn't run inside the dialog", async () => {
+    const checkModels = vi.fn(async () =>
+      userError("No models are set yet. Choose one for each role, save, then test them."),
+    );
+    await openApp(sessionView(), { "session.checkModels": checkModels });
+    const dialog = await openSettings();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Test saved models" }));
+
+    expect(await within(dialog).findByText(/No models are set yet/)).toBeTruthy();
+  });
+
   it("marks invalid fields and doesn't save", async () => {
     const save = vi.fn(async () => result(sessionView()));
     await openApp(sessionView(), { "session.saveSettings": save });
