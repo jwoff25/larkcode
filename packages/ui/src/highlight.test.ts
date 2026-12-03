@@ -22,7 +22,11 @@ describe("createShikiHighlighter", () => {
   it("splits code into coloured tokens per line, keeping the text", async () => {
     const code = "const a = 1;\nexport { a };";
 
-    const lines = await createShikiHighlighter().tokenize(code, "a.ts", "light");
+    const highlighter = createShikiHighlighter();
+    // Warm up first: Shiki stops tokenizing a line after 500 ms, and on a slow CI runner the first line can spend that
+    // long compiling the grammar's regexes, which leaves it as one uncoloured token.
+    await highlighter.tokenize(code, "a.ts", "light");
+    const lines = await highlighter.tokenize(code, "a.ts", "light");
 
     expect(lines.map((tokens) => tokens.map((t) => t.content).join(""))).toEqual(code.split("\n"));
     expect(lines[0]?.find((t) => t.content === "const")?.color).toMatch(/^#[0-9a-f]{6}$/i);

@@ -29,7 +29,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm build
       - run: pnpm typecheck
-      - run: pnpm test
+      # --continue: run every package's tests even after one fails, so a run shows every failure at once.
+      - run: pnpm test --continue
 
   # Checks that the desktop app still packages (unsigned, nothing uploaded).
   package:

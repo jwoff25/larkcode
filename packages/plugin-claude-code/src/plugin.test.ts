@@ -1,11 +1,16 @@
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { devNull, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+
+// An empty file rather than os.devNull: Git for Windows can't read \\.\nul as a config file.
+const emptyGitConfig = join(mkdtempSync(join(tmpdir(), "larkcode-gitconfig-")), "gitconfig");
+writeFileSync(emptyGitConfig, "");
 
 const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = resolve(pluginRoot, "..", "..");
@@ -31,7 +36,7 @@ function larkcode(args: readonly string[], options: { cwd: string; input?: strin
     input: options.input ?? "",
     encoding: "utf8",
     // Tests must not depend on the developer's git setup.
-    env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1" },
+    env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: emptyGitConfig, GIT_CONFIG_NOSYSTEM: "1" },
   });
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 }
@@ -72,7 +77,12 @@ function runHook(command: string, options: { cwd: string; input: string; path: s
     cwd: options.cwd,
     input: options.input,
     encoding: "utf8",
-    env: { PATH: options.path, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1", CLAUDE_PLUGIN_ROOT: pluginRoot },
+    env: {
+      PATH: options.path,
+      GIT_CONFIG_GLOBAL: emptyGitConfig,
+      GIT_CONFIG_NOSYSTEM: "1",
+      CLAUDE_PLUGIN_ROOT: pluginRoot,
+    },
   });
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 }
