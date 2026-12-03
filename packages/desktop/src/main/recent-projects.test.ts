@@ -7,7 +7,7 @@ import { RECENT_PROJECTS_LIMIT, RecentProjectsStore, withRecentProject } from ".
 const NOW = new Date("2026-11-29T10:00:00.000Z");
 const dirs: string[] = [];
 afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 5 })));
 });
 
 async function tempFile(): Promise<string> {

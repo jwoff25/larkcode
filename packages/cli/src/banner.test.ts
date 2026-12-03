@@ -7,7 +7,7 @@ import { type Io, run } from "./cli.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true, maxRetries: 5 })));
 });
 
 async function terminalIo(env: Io["env"] = {}): Promise<{ io: Io; out: string[] }> {

@@ -41,12 +41,31 @@ export interface FileContent {
 /** Mode for files new to the tree: a regular, non-executable file. */
 const REGULAR_FILE_MODE = "100644";
 
+/** Where a repository's files live, as seen from a helper's `cwd`. */
+interface RepoPaths {
+  /** The absolute path of the `.git` folder (or of a worktree's private git folder). */
+  readonly gitDir: string;
+  /** The absolute path of the work tree's top. */
+  readonly top: string;
+  /** Where `cwd` sits below `top`, with a trailing slash, or "" at the top itself. */
+  readonly prefix: string;
+}
+
+/**
+ * Folders whose legacy refs this process has already moved. Every core operation makes its own helper, and spawning git
+ * is slow on Windows, so the move runs once per folder per process instead of once per helper.
+ */
+const legacyRefsMovedIn = new Map<string, Promise<void>>();
+
 /**
  * Thin wrapper over the system git. Checkpoints are snapshot commits stored under `refs/larkcode/`,
  * built with a throwaway index, so they never move the user's HEAD, branch, or staging area.
  */
 export class GitHelper {
-  private legacyRefsMoved: Promise<void> | undefined;
+  // A helper lives for one operation, so the repository's layout and the user's identity can't change under it.
+  // Caching them saves several git processes per commit, which matters on Windows, where each one is slow to start.
+  private repoPaths: Promise<RepoPaths> | undefined;
+  private identity: Promise<Record<string, string>> | undefined;
 
   constructor(
     readonly cwd: string,
@@ -87,12 +106,7 @@ export class GitHelper {
    */
   async checkpoint(label: string, message: string): Promise<Checkpoint> {
     if (!CHECKPOINT_LABEL_PATTERN.test(label)) throw new Error(`Invalid checkpoint label: ${JSON.stringify(label)}`);
-    const [top, gitDir, parent, identity] = await Promise.all([
-      this.git(["rev-parse", "--show-toplevel"]),
-      this.git(["rev-parse", "--absolute-git-dir"]),
-      this.headSha(),
-      this.identityEnv(),
-    ]);
+    const [{ top, gitDir }, parent, identity] = await Promise.all([this.paths(), this.headSha(), this.identityEnv()]);
     const tmpIndex = join(gitDir, `larkcode-index-${process.pid}-${Date.now()}`);
     try {
       await copyRealIndex(join(gitDir, "index"), tmpIndex);
@@ -120,11 +134,10 @@ export class GitHelper {
    */
   async commitFiles(options: { base: string; files: readonly FileContent[]; message: string }): Promise<string> {
     const { base, files, message } = options;
-    const [gitDir, identity, modes, prefix] = await Promise.all([
-      this.git(["rev-parse", "--absolute-git-dir"]),
+    const [{ gitDir, prefix }, identity, modes] = await Promise.all([
+      this.paths(),
       this.identityEnv(),
       this.treeModes(base),
-      this.prefix(),
     ]);
     const tmpIndex = join(gitDir, `larkcode-index-${process.pid}-${randomUUID()}`);
     try {
@@ -255,8 +268,24 @@ export class GitHelper {
   }
 
   /** Where `cwd` sits below the repository's top, with a trailing slash, or "" at the top itself. */
-  prefix(): Promise<string> {
-    return this.git(["rev-parse", "--show-prefix"]);
+  async prefix(): Promise<string> {
+    return (await this.paths()).prefix;
+  }
+
+  /** The repository's git folder, top and `cwd`'s prefix, from one git call made the first time they're needed. */
+  private paths(): Promise<RepoPaths> {
+    this.repoPaths ??= this.git(["rev-parse", "--absolute-git-dir", "--show-toplevel", "--show-prefix"]).then(
+      (output) => {
+        // git() trims the output, which drops the prefix's line when it is empty.
+        const [gitDir = "", top = "", prefix = ""] = output.split(/\r?\n/);
+        return { gitDir, top, prefix };
+      },
+    );
+    // Don't keep a failure: the folder may become a repository later in the helper's life (see init()).
+    this.repoPaths.catch(() => {
+      this.repoPaths = undefined;
+    });
+    return this.repoPaths;
   }
 
   /**
@@ -309,8 +338,16 @@ export class GitHelper {
   }
 
   /** Use the user's git identity when they have one; otherwise commit as LarkCode rather than fail. */
-  private async identityEnv(): Promise<Record<string, string>> {
-    const [name, email] = await Promise.all([this.configValue("user.name"), this.configValue("user.email")]);
+  private identityEnv(): Promise<Record<string, string>> {
+    this.identity ??= this.readIdentityEnv();
+    this.identity.catch(() => {
+      this.identity = undefined;
+    });
+    return this.identity;
+  }
+
+  private async readIdentityEnv(): Promise<Record<string, string>> {
+    const { name, email } = await this.configuredIdentity();
     const env: Record<string, string> = {};
     if (!process.env.GIT_AUTHOR_NAME && !process.env.GIT_COMMITTER_NAME && !name) {
       env.GIT_AUTHOR_NAME = env.GIT_COMMITTER_NAME = FALLBACK_IDENTITY.name;
@@ -321,12 +358,21 @@ export class GitHelper {
     return env;
   }
 
-  private async configValue(key: string): Promise<string | undefined> {
-    const args = ["config", "--get", key];
+  /** The user's configured `user.name` and `user.email`, read with one git call. */
+  private async configuredIdentity(): Promise<{ name?: string; email?: string }> {
+    const args = ["config", "--get-regexp", "^user\\.(name|email)$"];
     const result = await this.tryGit(args);
-    if (result.exitCode === 0) return result.stdout.trim() || undefined;
-    if (result.exitCode === 1) return undefined; // key not set
-    throw gitFailure(args, result);
+    if (result.exitCode === 1) return {}; // neither is set
+    if (result.exitCode !== 0) throw gitFailure(args, result);
+    const values = new Map<string, string>();
+    for (const line of result.stdout.split(/\r?\n/)) {
+      // Each line is "<key> <value>"; a key set more than once is listed each time, and the last one wins, as with --get.
+      const space = line.indexOf(" ");
+      const key = space === -1 ? line : line.slice(0, space);
+      const value = space === -1 ? "" : line.slice(space + 1).trim();
+      if (key !== "") values.set(key.toLowerCase(), value);
+    }
+    return { name: values.get("user.name") || undefined, email: values.get("user.email") || undefined };
   }
 
   /** Runs git and returns trimmed stdout, throwing on a non-zero exit. */
@@ -338,8 +384,14 @@ export class GitHelper {
 
   /** Runs git and reports its exit code instead of throwing on failure. */
   private async tryGit(args: string[], extra: GitCallOptions = {}): Promise<GitResult> {
-    this.legacyRefsMoved ??= this.moveLegacyRefs();
-    await this.legacyRefsMoved;
+    let moved = legacyRefsMovedIn.get(this.cwd);
+    if (!moved) {
+      moved = this.moveLegacyRefs();
+      legacyRefsMovedIn.set(this.cwd, moved);
+      // Try again next time if the move threw, rather than skip it for the rest of the process.
+      moved.catch(() => legacyRefsMovedIn.delete(this.cwd));
+    }
+    await moved;
     return this.runGit(args, extra);
   }
 
@@ -359,14 +411,14 @@ export class GitHelper {
    * old one is just removed. Outside a repository, or if git refuses, nothing changes and the old refs stay put.
    */
   private async moveLegacyRefs(): Promise<void> {
-    const list = (prefix: string) => this.runGit(["for-each-ref", "--format=%(objectname) %(refname)", prefix]);
-    const legacy = await list(LEGACY_REF_ROOT);
-    if (legacy.exitCode !== 0 || legacy.stdout.trim() === "") return;
-    const current = await list(REF_ROOT);
-    if (current.exitCode !== 0) return;
-    const existing = new Set(parseRefList(current.stdout).map(({ ref }) => ref));
+    const listing = await this.runGit(["for-each-ref", "--format=%(objectname) %(refname)", LEGACY_REF_ROOT, REF_ROOT]);
+    if (listing.exitCode !== 0) return;
+    const refs = parseRefList(listing.stdout);
+    const legacy = refs.filter(({ ref }) => ref.startsWith(LEGACY_REF_ROOT));
+    if (legacy.length === 0) return;
+    const existing = new Set(refs.filter(({ ref }) => ref.startsWith(REF_ROOT)).map(({ ref }) => ref));
     const lines: string[] = [];
-    for (const { sha, ref } of parseRefList(legacy.stdout)) {
+    for (const { sha, ref } of legacy) {
       const renamed = `${REF_ROOT}${ref.slice(LEGACY_REF_ROOT.length)}`;
       if (!existing.has(renamed)) lines.push(`create ${renamed} ${sha}`);
       lines.push(`delete ${ref} ${sha}`);

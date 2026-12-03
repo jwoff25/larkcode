@@ -73,7 +73,9 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
       clearTimeout(timer);
       // Aborts are the caller's to handle; timeouts surface through "close" with a null code.
       if (options.signal?.aborted) return reject(err);
-      if (child.pid === undefined) {
+      // On Windows, cross-spawn runs a program it can't find through cmd.exe, which starts (so there is a pid) and
+      // exits 1; cross-spawn then reports ENOENT in place of the exit. Either way the program never ran.
+      if (child.pid === undefined || hasErrorCode(err, "ENOENT")) {
         hasFailedToStart = true;
         reject(cannotStart(program, err));
       }
@@ -187,7 +189,7 @@ export class CheckWorktree {
       // Without the session's signal: after Ctrl-C the cleanup must still run, or git keeps a stale worktree entry.
       await new GitHelper(this.git.cwd).removeWorktree(dir);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 5 });
     }
   }
 

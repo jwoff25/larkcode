@@ -64,7 +64,7 @@ const dirs: string[] = [];
 const services: SessionService[] = [];
 afterEach(async () => {
   for (const service of services.splice(0)) service.dispose();
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 5 })));
 });
 
 async function repo(): Promise<string> {

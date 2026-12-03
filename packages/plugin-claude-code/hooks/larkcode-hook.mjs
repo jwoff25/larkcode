@@ -71,6 +71,11 @@ function fallback(event, root, problem) {
   return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } };
 }
 
+/** The full path of cmd.exe. */
+function windowsShell(env) {
+  return env.ComSpec || `${env.SystemRoot || "C:\\Windows"}\\System32\\cmd.exe`;
+}
+
 const event = process.argv[2];
 if (!(event in EVENTS) || process.argv.length !== 3) {
   process.stderr.write(`usage: larkcode-hook.mjs <${Object.keys(EVENTS).join("|")}>\n`);
@@ -83,10 +88,16 @@ let problem;
 if (larkcode === undefined) {
   problem = "isn't on the PATH";
 } else {
-  // Windows runs .cmd shims only through the shell; the path is quoted and the arguments are fixed words.
+  // Windows runs .cmd shims only through the shell; the path is quoted and the arguments are fixed words. The shell
+  // is named by its full path, because `shell: true` looks cmd.exe up on PATH when ComSpec isn't set, and the PATH a
+  // hook gets may hold only larkcode's folder.
   const result =
     process.platform === "win32"
-      ? spawnSync(`"${larkcode}" hook ${event}`, { input: inputText, encoding: "utf8", shell: true })
+      ? spawnSync(`"${larkcode}" hook ${event}`, {
+          input: inputText,
+          encoding: "utf8",
+          shell: windowsShell(process.env),
+        })
       : spawnSync(larkcode, ["hook", event], { input: inputText, encoding: "utf8" });
   if (result.status === 0) {
     process.stdout.write(result.stdout);

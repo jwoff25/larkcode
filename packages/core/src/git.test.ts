@@ -71,6 +71,16 @@ describe("GitHelper", () => {
     expect(git(anonymous, "log", "-1", "--format=%an <%ae>", fallback.sha)).toBe("LarkCode <larkcode@localhost>");
   });
 
+  it("takes the last name when user.name is set more than once, and falls back only for the missing email", async () => {
+    const root = await tempDir();
+    git(root, "init", "--quiet");
+    git(root, "config", "user.name", "First Name");
+    git(root, "config", "--add", "user.name", "Last Name");
+    await writeFile(join(root, "a.txt"), "a\n");
+    const { sha } = await new GitHelper(root).checkpoint("c1", "snapshot");
+    expect(git(root, "log", "-1", "--format=%an <%ae>", sha)).toBe("Last Name <larkcode@localhost>");
+  });
+
   it("does not try to sign checkpoints even when commit signing is on", async () => {
     const root = await makeRepoWithCommit(await tempDir());
     git(root, "config", "commit.gpgSign", "true");

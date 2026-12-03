@@ -82,7 +82,7 @@ export async function initHarness(projectRoot: string, options: InitOptions = {}
     return { harnessDir: store.dir, config, createdRepo, checkpoint, ...(agentNotes ? { agentNotes } : {}) };
   } catch (err) {
     // Don't leave a half-initialized .harness/ behind that blocks the next attempt.
-    if (!existed) await rm(store.dir, { recursive: true, force: true });
+    if (!existed) await rm(store.dir, { recursive: true, force: true, maxRetries: 5 });
     throw err;
   }
 }
