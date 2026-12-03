@@ -1919,5 +1919,5 @@ and the old `cmd.exe` console the bird lines up the same (it is plain ASCII).
 1. `pnpm docs` and open the site.
 
 **Expected:** the bird is in the nav bar next to "LarkCode" and on the right of the home page hero, and the browser
-tab shows the yellow app icon as its favicon. With `LARKCODE_SITE_BASE=/larkcode/` (as on GitHub Pages), the favicon
+tab shows the yellow app icon as its favicon. With `LARKCODE_SITE_BASE=/larkcode/` (a sub-path), the favicon
 still loads.

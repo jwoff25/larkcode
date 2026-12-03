@@ -1,6 +1,6 @@
 import { defineConfig } from "vitepress";
 
-// GitHub Pages serves a project site under /<repository>/; the Pages workflow sets this.
+// Set LARKCODE_SITE_BASE when serving the built site under a sub-path (such as /larkcode/).
 const base = process.env.LARKCODE_SITE_BASE ?? "/";
 
 // The documentation site. `pnpm --filter @larkcode/site dev` serves it with live reload; `build` writes dist/.

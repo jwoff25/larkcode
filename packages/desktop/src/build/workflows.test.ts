@@ -58,8 +58,8 @@ const expression = (inner: string): string => `\${{ ${inner} }}`;
 const secretRefs = (text: string): string[] => [...text.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1] ?? "");
 
 describe("the GitHub workflows", () => {
-  it("are the CI, docs and release workflows", async () => {
-    expect(Object.keys(await workflows())).toEqual(["ci.yml", "docs.yml", "release.yml"]);
+  it("are the CI and release workflows", async () => {
+    expect(Object.keys(await workflows())).toEqual(["ci.yml", "release.yml"]);
   });
 
   it("pin every action to a full commit", async () => {
@@ -79,14 +79,11 @@ describe("the GitHub workflows", () => {
     }
   });
 
-  it("give CI a read-only token, and Pages rights only to the docs deploy job", async () => {
-    const { "ci.yml": ci, "docs.yml": docs } = await workflows();
+  it("give CI a read-only token", async () => {
+    const { "ci.yml": ci } = await workflows();
 
     expect(ci?.permissions).toEqual({ contents: "read" });
     expect(Object.values(ci?.jobs ?? {}).every((job) => job.permissions === undefined)).toBe(true);
-    expect(docs?.permissions).toEqual({ contents: "read" });
-    expect(docs?.jobs.build?.permissions).toBeUndefined();
-    expect(docs?.jobs.deploy?.permissions).toEqual({ "id-token": "write", pages: "write" });
   });
 
   it("only test conditions a step can see: never its own env", async () => {

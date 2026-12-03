@@ -7,8 +7,8 @@ starts only when a `v*` tag is pushed.
 
 These need decisions and accounts, so they are done by a maintainer, once.
 
-1. **The GitHub repository.** Create it and push only `main` (no local experiment branches or refs). The release and
-   docs workflows read the repository from `GITHUB_REPOSITORY`, so nothing in the code names it.
+1. **The GitHub repository.** Create it and push only `main` (no local experiment branches or refs). The release
+   workflow reads the repository from `GITHUB_REPOSITORY`, so nothing in the code names it.
 2. **Package names.** The npm packages are `@larkcode/schema`, `@larkcode/providers`, `@larkcode/core` and
    `@larkcode/cli` (with the `larkcode` command). Check the `@larkcode` scope is available on npm, or rename them
    (PLAN.md, open questions) before the first publish: published names can't be taken back.
@@ -26,12 +26,10 @@ These need decisions and accounts, so they are done by a maintainer, once.
    Repository secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, and repository variables
    `AZURE_TRUSTED_SIGNING_ENDPOINT`, `AZURE_TRUSTED_SIGNING_ACCOUNT`, `AZURE_TRUSTED_SIGNING_PROFILE`,
    `AZURE_TRUSTED_SIGNING_PUBLISHER`. Without them Windows shows a SmartScreen warning.
-6. **GitHub Pages.** Settings → Pages → Source: GitHub Actions. The docs workflow then publishes `site/` on every push
-   to `main` that touches it.
-7. **Sign before the first public release.** An installed app only checks an update's code signature when the build
+6. **Sign before the first public release.** An installed app only checks an update's code signature when the build
    it was installed from was signed: an unsigned Windows build accepts any update the release feed points to, and an
    unsigned macOS build can't update at all. Set up steps 4 and 5 before publishing a release people will install.
-8. **Contacts.** Turn on private vulnerability reporting (Settings → Security) for `SECURITY.md`, and add a contact
+7. **Contacts.** Turn on private vulnerability reporting (Settings → Security) for `SECURITY.md`, and add a contact
    for code of conduct reports.
 
 ## Each release
@@ -71,8 +69,7 @@ The workflows are checked by `packages/desktop/src/build/workflows.test.ts`; kee
 - Every action is pinned to a full commit SHA, with the tag in a comment. To update one, look up the new tag's commit
   (`git ls-remote --tags https://github.com/actions/checkout`) and replace both.
 - Checkout never keeps the token (`persist-credentials: false`), so dependency scripts and tests can't use it.
-- CI and the docs build get a read-only token; only the docs deploy job can write to Pages, and only the release
-  workflow can write releases.
+- CI gets a read-only token, and only the release workflow can write releases.
 - Signing secrets and the upload token are passed only to the step that signs and uploads, on the OS that needs them,
   never to install, lint, build or test steps. A step's `if` can't read secrets or the step's own `env`, so a flag is
   set at the job level instead (`HAS_APPLE_API_KEY`).
