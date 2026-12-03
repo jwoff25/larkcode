@@ -39,10 +39,13 @@ Getting started:
   init [path]    Set LarkCode up in a project (default: the current directory):
                  creates .harness/ and picks models (on a terminal it asks)
                    --mode <learn|pro|custom>   Starting preset (default: learn)
-                   --provider <anthropic|openai|google|ollama>
-                                               Use this provider's default model for every role
-                                               (default: the first one with a key)
+                   --provider <name>           Use this provider's default model for every role
+                                               (default: the first one with a key): anthropic,
+                                               openai, google, deepseek, qwen, kimi, glm,
+                                               minimax or ollama
                    --model <id>                Use this model instead of the provider's default
+                   --region <global|china>     For qwen, kimi, glm and minimax: use the
+                                               mainland-China endpoint (default: global)
                    --force                     Replace an existing .harness/
                    --agent-notes               Also add LarkCode's instructions for AI coding
                                                agents (Cursor, Codex, ...) to AGENTS.md
@@ -53,6 +56,7 @@ Getting started:
   models [provider] [path]
                  Show each role's model, or put every role on a provider's model
                    --model <id>                Instead of the provider's default
+                   --region <global|china>     The provider's mainland-China endpoint
   config [path]  Show every project setting: mode, explanations, quizzes, manual
                  tests, chunk size, each role's model and the check commands (the
                  same settings as the desktop app's Settings)

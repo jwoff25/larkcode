@@ -175,6 +175,36 @@ describe("the Settings dialog", () => {
     );
   });
 
+  it("asks for the region only for providers with a China endpoint, and fills in that endpoint", async () => {
+    await openApp(sessionView());
+    const dialog = await openSettings();
+    const everyRole = within(dialog).getByRole("region", { name: "every role" });
+    expect(within(everyRole).queryByLabelText("Region")).toBeNull();
+
+    fireEvent.change(within(everyRole).getByLabelText("Provider for every role"), { target: { value: "deepseek" } });
+    expect(within(everyRole).queryByLabelText("Region")).toBeNull();
+
+    fireEvent.change(within(everyRole).getByLabelText("Provider for every role"), { target: { value: "minimax" } });
+    fireEvent.change(within(everyRole).getByLabelText("Region"), { target: { value: "china" } });
+    fireEvent.click(within(everyRole).getByRole("button", { name: "Use for every role" }));
+
+    const chunker = within(modelRow(dialog, "chunker"));
+    expect(chunker.getByLabelText("Model name")).toHaveProperty("value", DEFAULT_SETUP_MODELS.minimax);
+    expect(chunker.getByLabelText("Base URL")).toHaveProperty("value", "https://api.minimax.cn/v1");
+  });
+
+  it("shows a provider's global endpoint as what an empty base URL means", async () => {
+    await openApp(sessionView());
+    const dialog = await openSettings();
+    const planner = within(modelRow(dialog, "planner"));
+
+    fireEvent.change(planner.getByLabelText("Provider"), { target: { value: "kimi" } });
+
+    expect(planner.getByLabelText("Base URL").getAttribute("placeholder")).toBe(
+      "optional (default https://api.moonshot.ai/v1)",
+    );
+  });
+
   it("tests the saved models and lists the results, once unsaved model changes are saved", async () => {
     const checkModels = vi.fn(async () => [
       { model: "anthropic:claude-sonnet-4-5", roles: ["planner" as const], passed: true, details: ["Valid output."] },

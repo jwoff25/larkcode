@@ -56,6 +56,22 @@ describe("the start screen", () => {
     await waitFor(() => expect(init).toHaveBeenCalledWith({ mode: "learn", provider: "ollama" }));
   });
 
+  it("offers the mainland-China platform for providers that have one, and sets up with it", async () => {
+    const init = vi.fn(async () => result(sessionView(harnessView({ phase: "SPEC", presented: null }))));
+    await openApp(sessionView(null), { "session.init": init });
+
+    fireEvent.click(await screen.findByRole("radio", { name: /^DeepSeek/ }));
+    expect(screen.queryByRole("checkbox", { name: /mainland-China/ })).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /^Qwen/ }));
+    expect(screen.getByRole("note").textContent).toMatch(/Add your DASHSCOPE_API_KEY/);
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /My Qwen \(Alibaba Cloud\) account is on the mainland-China/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Set up LarkCode here" }));
+
+    await waitFor(() => expect(init).toHaveBeenCalledWith({ mode: "learn", provider: "qwen", region: "china" }));
+  });
+
   it("asks for a missing key, and notices it once saved in the API keys dialog", async () => {
     const none = { name: "ANTHROPIC_API_KEY", saved: false, inEnvironment: false, inKeysFile: false };
     const listApiKeys = vi.fn(async () => ({ canSave: true, keys: [none] }));

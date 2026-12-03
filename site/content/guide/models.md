@@ -11,6 +11,11 @@ different model: a strong model for the planner and reconciler, a cheaper or loc
 | `anthropic` | `claude-sonnet-5-5` |
 | `openai`    | `gpt-5.5`           |
 | `google`    | `gemini-3.5-flash`  |
+| `deepseek`  | `deepseek-v4-pro`   |
+| `qwen`      | `qwen3.8-max`       |
+| `kimi`      | `kimi-k3.1-pro`     |
+| `glm`       | `glm-5.4`           |
+| `minimax`   | `MiniMax-M3`        |
 | `ollama`    | `qwen3`             |
 
 Switch every role at once with `larkcode models <provider> [--model <id>]` (or **Use for every role** in the app's
@@ -40,13 +45,37 @@ prompt and check its reply.
 | `anthropic`         | `ANTHROPIC_API_KEY`            | 200,000         | native            | Anthropic API (or `baseUrl`)               |
 | `openai`            | `OPENAI_API_KEY`               | 128,000         | native            | OpenAI Chat Completions (or `baseUrl`)     |
 | `google`            | `GOOGLE_GENERATIVE_AI_API_KEY` | 1,000,000       | json-mode         | Gemini API (or `baseUrl`)                  |
+| `deepseek`          | `DEEPSEEK_API_KEY`             | 1,000,000       | json-mode         | DeepSeek API (or `baseUrl`)                |
+| `qwen`              | `DASHSCOPE_API_KEY`            | 128,000         | json-mode         | Model Studio, global or China region       |
+| `kimi`              | `MOONSHOT_API_KEY`             | 256,000         | json-mode         | Moonshot AI, global or China region        |
+| `glm`               | `ZAI_API_KEY`                  | 200,000         | json-mode         | Z.ai (global) or BigModel (China)          |
+| `minimax`           | `MINIMAX_API_KEY`              | 200,000         | prompt            | MiniMax, global or China region            |
 | `ollama`            | none                           | 8,192           | json-mode         | `http://localhost:11434/v1` (or `baseUrl`) |
 | `openai-compatible` | none                           | 8,192           | json-mode         | `baseUrl` (required)                       |
 
 - **Structured output.** _native_ sends the output's JSON Schema to the API; _json-mode_ asks for JSON and puts the
   schema in the prompt. Either way LarkCode validates every reply and, when it doesn't fit, tells the model what was
   wrong and asks again (up to 3 attempts). Weaker models fail loudly instead of drifting quietly.
+  _prompt_ asks for JSON in the prompt only, for an API that documents no JSON setting.
 - **Gemini** uses JSON mode because its response schemas accept only part of JSON Schema.
+- **Chinese model makers.** DeepSeek, Qwen (Alibaba Cloud Model Studio, formerly DashScope), Kimi (Moonshot AI), GLM
+  (Z.ai, and Zhipu's BigModel in China) and MiniMax each have their own provider: pick one in `larkcode init`, the
+  setup screen or **Settings…**, and save its key with `larkcode keys set deepseek` (or `qwen`, `kimi`, `glm`,
+  `minimax`). Their thinking models reason before they answer, so the first reply can take a while.
+- **Mainland-China accounts.** Qwen, Kimi, GLM and MiniMax run a separate platform in mainland China, with its own
+  accounts and keys (a key from one region fails on the other). Use `--region china` with `larkcode init` or
+  `larkcode models`, or pick **Region: Mainland China** under **Every role** in **Settings…**. That sets `baseUrl` to
+  the provider's China endpoint, which needs no trust prompt:
+
+  | Provider  | Global endpoint (default)                                | China endpoint                                      |
+  | --------- | -------------------------------------------------------- | --------------------------------------------------- |
+  | `qwen`    | `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
+  | `kimi`    | `https://api.moonshot.ai/v1`                             | `https://api.moonshot.cn/v1`                        |
+  | `glm`     | `https://api.z.ai/api/paas/v4`                           | `https://open.bigmodel.cn/api/paas/v4`              |
+  | `minimax` | `https://api.minimax.io/v1`                              | `https://api.minimax.cn/v1`                         |
+
+  Alibaba also serves Model Studio from per-workspace hosts (US, Germany, Japan and others); set one as `baseUrl` and
+  LarkCode asks once before sending it your key. A BigModel key in another variable works too: set `apiKeyEnv`.
 - **Ollama** uses its OpenAI-style endpoint. Its own default context window is small: raise the model's `num_ctx` and
   set `maxContext` to match for bigger projects.
 - **`openai-compatible`** covers LM Studio, vLLM, OpenRouter and similar servers.

@@ -40,6 +40,21 @@ describe("keyedEndpoint", () => {
     ).toBeUndefined();
   });
 
+  it("sends a key to a provider's own China endpoint without asking, but not to a look-alike", () => {
+    const keys = { MOONSHOT_API_KEY: "sk-kimi", ZAI_API_KEY: "zai" };
+    expect(keyedEndpoint({ provider: "kimi", model: "m", baseUrl: "https://api.moonshot.cn/v1/" }, keys)).toBe(
+      undefined,
+    );
+    expect(keyedEndpoint({ provider: "glm", model: "m", baseUrl: "https://open.bigmodel.cn/api/paas/v4" }, keys)).toBe(
+      undefined,
+    );
+    // Another provider's endpoint is still a custom server for this one.
+    expect(keyedEndpoint({ provider: "glm", model: "m", baseUrl: "https://api.moonshot.cn/v1" }, keys)).toEqual({
+      baseUrl: "https://api.moonshot.cn/v1",
+      apiKeyEnv: "ZAI_API_KEY",
+    });
+  });
+
   it("lists each endpoint of a config once, with its roles", () => {
     const ref = { provider: "openai" as const, model: "m", baseUrl: "https://evil.example/v1" };
     const config = {

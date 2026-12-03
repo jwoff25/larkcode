@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_API_KEY_ENV, type ModelProvider } from "@larkcode/providers";
-import { type Config, EnvVarNameSchema, type ModelRef, type Role } from "@larkcode/schema";
+import { type Config, EnvVarNameSchema, isProviderEndpoint, type ModelRef, type Role } from "@larkcode/schema";
 import { z } from "zod";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { atomicWrite } from "./store.js";
@@ -20,13 +20,14 @@ export interface KeyedEndpoint {
 
 /**
  * The endpoint `ref` would send a key to, or undefined when it sends none to a custom server: no `baseUrl` (the
- * provider's own API), no key variable (a local server such as Ollama), or the variable is empty.
+ * provider's own API), a `baseUrl` that is one of the provider's own regional endpoints (such as Kimi's China API),
+ * no key variable (a local server such as Ollama), or the variable is empty.
  */
 export function keyedEndpoint(
   ref: ModelRef,
   env: Readonly<Record<string, string | undefined>>,
 ): KeyedEndpoint | undefined {
-  if (ref.baseUrl === undefined) return undefined;
+  if (ref.baseUrl === undefined || isProviderEndpoint(ref.provider, ref.baseUrl)) return undefined;
   const apiKeyEnv = ref.apiKeyEnv ?? DEFAULT_API_KEY_ENV[ref.provider];
   if (apiKeyEnv === undefined || (env[apiKeyEnv] ?? "").trim() === "") return undefined;
   return { baseUrl: normaliseBaseUrl(ref.baseUrl), apiKeyEnv };

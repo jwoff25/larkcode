@@ -1,7 +1,7 @@
 # Getting started
 
-LarkCode needs **git** and a model to talk to: an API key for Anthropic, OpenAI or Google, or a local
-[Ollama](https://ollama.com) server.
+LarkCode needs **git** and a model to talk to: an API key for Anthropic, OpenAI, Google, DeepSeek, Qwen, Kimi, GLM
+or MiniMax, or a local [Ollama](https://ollama.com) server.
 
 ## Install the desktop app
 

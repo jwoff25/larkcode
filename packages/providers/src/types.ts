@@ -9,8 +9,9 @@ export interface Message {
 /**
  * How a model is asked for JSON. `native`: the API is given the JSON Schema (constrained decoding or a forced tool).
  * `json-mode`: the API is told to answer with a JSON object, and the schema travels only in the prompt.
+ * `prompt`: the API has no JSON setting (or doesn't document one), so only the prompt asks for JSON.
  */
-export type StructuredOutputSupport = "native" | "json-mode";
+export type StructuredOutputSupport = "native" | "json-mode" | "prompt";
 
 /** What a model can do, so callers can size prompts and pick a role's model. */
 export interface ModelCapabilities {

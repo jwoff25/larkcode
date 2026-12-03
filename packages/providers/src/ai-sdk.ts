@@ -71,14 +71,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
  * reply; `generateObject` instead feeds the problem back to the model and retries.
  */
 function rawJsonOutput(format: JsonResponseFormat, capabilities: ModelCapabilities): OutputInterface<string, string> {
-  const responseFormat =
-    capabilities.structuredOutput === "native"
-      ? Promise.resolve(asSchema(format.schema).jsonSchema).then((schema) => ({
-          type: "json" as const,
-          schema,
-          name: format.name,
-        }))
-      : Promise.resolve({ type: "json" as const });
+  const responseFormat = jsonResponseFormat(format, capabilities);
   return {
     name: "raw-json",
     responseFormat,
@@ -86,6 +79,26 @@ function rawJsonOutput(format: JsonResponseFormat, capabilities: ModelCapabiliti
     parsePartialOutput: async ({ text }) => ({ partial: text }),
     createElementStreamTransform: () => undefined,
   };
+}
+
+function jsonResponseFormat(
+  format: JsonResponseFormat,
+  capabilities: ModelCapabilities,
+): OutputInterface<string, string>["responseFormat"] {
+  switch (capabilities.structuredOutput) {
+    case "native":
+      return Promise.resolve(asSchema(format.schema).jsonSchema).then((schema) => ({
+        type: "json" as const,
+        schema,
+        name: format.name,
+      }));
+    case "json-mode":
+      return Promise.resolve({ type: "json" as const });
+    case "prompt":
+      return Promise.resolve({ type: "text" as const });
+    default:
+      return assertNever(capabilities.structuredOutput);
+  }
 }
 
 function formatWarning(warning: Warning): string {

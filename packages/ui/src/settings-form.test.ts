@@ -165,6 +165,16 @@ describe("model helpers", () => {
     expect(modelsForEveryRole("ollama", "llama3.1").planner.model).toBe("llama3.1");
   });
 
+  it("fills in the provider's China endpoint as the base URL for region china", () => {
+    expect(modelsForEveryRole("qwen", "", "china").explainer).toEqual({
+      ...empty,
+      provider: "qwen",
+      model: DEFAULT_SETUP_MODELS.qwen,
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    });
+    expect(modelsForEveryRole("qwen", "", "global").explainer.baseUrl).toBe("");
+  });
+
   it("compares models field by field", () => {
     const models = toSettingsForm(SETTINGS).models;
     expect(haveSameModels(models, toSettingsForm(SETTINGS).models)).toBe(true);

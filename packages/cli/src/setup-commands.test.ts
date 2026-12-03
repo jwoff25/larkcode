@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HarnessStore, UserKeyStore } from "@larkcode/core";
-import { DEFAULT_SETUP_MODELS } from "@larkcode/schema";
+import { DEFAULT_SETUP_MODELS, SetupProviderSchema } from "@larkcode/schema";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Io, run } from "./cli.js";
 import { type DoctorProbe, doctorChecks, findOnPath } from "./doctor-commands.js";
@@ -82,10 +82,48 @@ describe("larkcode init: picking models", () => {
     );
   });
 
+  it("finds a Chinese provider's key and starts every role on its default model", async () => {
+    const { io } = await harness({ DEEPSEEK_API_KEY: "sk-ds" });
+    expect(await run(["init"], io)).toBe(0);
+    expect((await models(io.cwd)).planner).toEqual({ provider: "deepseek", model: DEFAULT_SETUP_MODELS.deepseek });
+  });
+
+  it("asks for the region on a terminal when the chosen provider has a China platform", async () => {
+    const { io } = await harness();
+    const order = SetupProviderSchema.options;
+    const { asked, ask } = scripted(["1", String(order.indexOf("minimax") + 1), "2"]);
+    expect(await run(["init"], { ...io, ask })).toBe(0);
+    expect(asked[2]).toMatch(
+      /^Where is your MiniMax account\?\n {2}1\) Global.*\n {2}2\) Mainland China \(https:\/\/api\.minimax\.cn\/v1\)/,
+    );
+    expect((await models(io.cwd)).planner).toEqual({
+      provider: "minimax",
+      model: DEFAULT_SETUP_MODELS.minimax,
+      baseUrl: "https://api.minimax.cn/v1",
+    });
+  });
+
+  it("points every role at the provider's China endpoint with --region china", async () => {
+    const { io, out } = await harness({ MOONSHOT_API_KEY: "sk-kimi" });
+    expect(await run(["init", "--provider", "kimi", "--region", "china"], io)).toBe(0);
+    expect((await models(io.cwd)).reconciler).toEqual({
+      provider: "kimi",
+      model: DEFAULT_SETUP_MODELS.kimi,
+      baseUrl: "https://api.moonshot.cn/v1",
+    });
+    expect(out.join("\n")).not.toMatch(/isn't set yet/);
+  });
+
   it.each([
-    [["init", "--provider", "openai-compatible"], /The provider must be one of anthropic, openai, google, ollama/],
+    [
+      ["init", "--provider", "openai-compatible"],
+      /The provider must be one of anthropic, openai, google, deepseek, qwen, kimi, glm, minimax, ollama/,
+    ],
     [["init", "--model", "m"], /Name a provider first/],
     [["init", "--provider", "openai", "--model", ""], /--model can't be empty/],
+    [["init", "--provider", "deepseek", "--region", "china"], /deepseek has one endpoint for everyone/],
+    [["init", "--provider", "qwen", "--region", "mars"], /--region must be one of global, china/],
+    [["init", "--region", "china"], /Name a provider first/],
   ])("refuses %j without creating anything", async (argv, message) => {
     const { io, err } = await harness();
     expect(await run(argv, io)).toBe(1);
@@ -156,6 +194,19 @@ describe("larkcode models", () => {
     out.length = 0;
     expect(await run(["models", "ollama", "--model", "llama3.1"], io)).toBe(0);
     expect(out[0]).toBe("Models unchanged: ollama:llama3.1 for every role");
+  });
+
+  it("switches every role between a provider's global and China endpoints with --region", async () => {
+    const { io } = await harness();
+    expect(await run(["init"], io)).toBe(0);
+    expect(await run(["models", "glm", "--region", "china"], io)).toBe(0);
+    expect((await models(io.cwd)).planner).toEqual({
+      provider: "glm",
+      model: DEFAULT_SETUP_MODELS.glm,
+      baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+    });
+    expect(await run(["models", "glm"], io)).toBe(0);
+    expect((await models(io.cwd)).planner).toEqual({ provider: "glm", model: DEFAULT_SETUP_MODELS.glm });
   });
 
   it("works on a project given by path", async () => {
@@ -285,7 +336,10 @@ describe("larkcode doctor", () => {
       expect.objectContaining({ status: "fail", fix: expect.stringMatching(/xcode-select --install/) }),
       expect.objectContaining({ status: "warn", fix: expect.stringMatching(/git config --global user\.name/) }),
       expect.objectContaining({ status: "warn", fix: expect.stringMatching(/Install Command Line Tool…/) }),
-      expect.objectContaining({ status: "warn", fix: "larkcode keys set anthropic   (or openai, google)" }),
+      expect.objectContaining({
+        status: "warn",
+        fix: "larkcode keys set anthropic   (or openai, google, deepseek, qwen, kimi, glm, minimax)",
+      }),
       expect.objectContaining({ status: "info", message: expect.stringMatching(/^no LarkCode project in /) }),
       expect.objectContaining({ status: "info", fix: expect.stringMatching(/^corepack enable pnpm/) }),
       expect.objectContaining({ status: "info", message: expect.stringMatching(/^Claude Code not found/) }),

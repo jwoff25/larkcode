@@ -17,7 +17,11 @@ import {
   type Models,
   ModeSchema,
   modelsForProvider,
+  PROVIDER_ENDPOINTS,
   projectSettings,
+  providerRegions,
+  type Region,
+  RegionSchema,
   RoleSchema,
   type SetupProvider,
   SetupProviderSchema,
@@ -36,6 +40,11 @@ const PROVIDER_LABELS: Readonly<Record<SetupProvider, string>> = {
   anthropic: "Anthropic (Claude)",
   openai: "OpenAI",
   google: "Google (Gemini)",
+  deepseek: "DeepSeek",
+  qwen: "Qwen (Alibaba Cloud Model Studio)",
+  kimi: "Kimi (Moonshot AI)",
+  glm: "GLM (Z.ai / Zhipu)",
+  minimax: "MiniMax",
   ollama: "Ollama (local models, no key)",
 };
 
@@ -52,6 +61,7 @@ export async function initCommand(args: string[], io: Io): Promise<number> {
       mode: { type: "string" },
       provider: { type: "string" },
       model: { type: "string" },
+      region: { type: "string" },
       force: { type: "boolean", default: false },
       "agent-notes": { type: "boolean", default: false },
     },
@@ -59,6 +69,7 @@ export async function initCommand(args: string[], io: Io): Promise<number> {
   if (positionals.length > 1) throw new LarkCodeError("init takes at most one path");
   const root = resolve(io.cwd, positionals[0] ?? ".");
   let provider = parseProvider(values.provider, values.model);
+  let region = parseRegion(values.region, provider);
   const mode = parseMode(values.mode);
   // Refuse before asking anything, rather than after the user has answered every question.
   if (!values.force && (await new HarnessStore(root).exists())) {
@@ -68,8 +79,12 @@ export async function initCommand(args: string[], io: Io): Promise<number> {
   printBanner(io);
   const ask = io.ask;
   const chosenMode = mode ?? (ask ? await askMode(ask) : undefined);
-  provider ??= ask ? await askProvider(ask, io.env) : providersWithKeys(io.env)[0];
-  const models = provider ? modelsForProvider(provider, values.model) : undefined;
+  if (!provider && ask) {
+    provider = await askProvider(ask, io.env);
+    if (provider && providerRegions(provider).includes("china")) region = await askRegion(ask, provider);
+  }
+  provider ??= providersWithKeys(io.env)[0];
+  const models = provider ? modelsForProvider(provider, values.model, region) : undefined;
 
   const result = await initHarness(root, {
     mode: chosenMode,
@@ -87,8 +102,9 @@ export async function initCommand(args: string[], io: Io): Promise<number> {
     await offerMissingKey(provider, io);
   } else {
     io.out(
-      'No API key was found, so no models are set yet. Save one with "larkcode keys set anthropic" (or openai, ' +
-        'google), then run "larkcode models anthropic". For local models on Ollama, run "larkcode models ollama".',
+      'No API key was found, so no models are set yet. Save one with "larkcode keys set anthropic" (or another ' +
+        'provider, such as openai, google, deepseek or qwen), then run "larkcode models anthropic". For local ' +
+        'models on Ollama, run "larkcode models ollama".',
     );
   }
   io.out('Next: larkcode spec "what you want to build"');
@@ -109,13 +125,15 @@ export async function modelsCommand(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { model: { type: "string" } },
+    options: { model: { type: "string" }, region: { type: "string" } },
   });
   if (positionals.length > 2) throw new LarkCodeError("models takes a provider and at most one path");
   const [first, second] = positionals;
   const isProvider = first !== undefined && SetupProviderSchema.safeParse(first).success;
   const provider = isProvider ? parseProvider(first, values.model) : undefined;
-  if (!isProvider && values.model !== undefined) throw new LarkCodeError(providerRequiredMessage());
+  if (!isProvider && (values.model !== undefined || values.region !== undefined)) {
+    throw new LarkCodeError(providerRequiredMessage());
+  }
   if (!isProvider && second !== undefined) throw new LarkCodeError(providerRequiredMessage(first));
   const root = resolve(io.cwd, (isProvider ? second : first) ?? ".");
   const store = await openStore(root);
@@ -127,15 +145,20 @@ export async function modelsCommand(args: string[], io: Io): Promise<number> {
       io.out(`${role.padEnd(11)} ${ref ? `${ref.provider}:${ref.model}` : "not set"}`);
     }
     if (RoleSchema.options.some((role) => !config.models[role])) {
-      io.out('Set them all with "larkcode models anthropic" (or openai, google, ollama).');
+      io.out(`Set them all with "larkcode models anthropic" (or ${otherSetupProviders()}).`);
     }
     return 0;
   }
-  const models = modelsForProvider(provider, values.model);
+  const models = modelsForProvider(provider, values.model, parseRegion(values.region, provider));
   const { changes } = await saveSettings(root, { ...projectSettings(config), models });
   io.out(changes.length === 0 ? `Models unchanged: ${describeModels(models)}` : `Models: ${describeModels(models)}`);
   await offerMissingKey(provider, io);
   return 0;
+}
+
+/** "openai, google, …, ollama": every setup provider but Anthropic, for messages that name one as an example. */
+export function otherSetupProviders(): string {
+  return SetupProviderSchema.options.filter((p) => p !== "anthropic").join(", ");
 }
 
 /** "anthropic:claude-sonnet-5-5 for every role". */
@@ -187,6 +210,16 @@ async function askProvider(
   return ordered[await askChoice(ask, "Which models should LarkCode use? (you can change them later)", labels)];
 }
 
+/** Asks whether the account is on `provider`'s global or mainland-China platform; Enter picks global. */
+async function askRegion(ask: (question: string) => Promise<string>, provider: SetupProvider): Promise<Region> {
+  const labels = [
+    "Global (international platform)",
+    `Mainland China (${PROVIDER_ENDPOINTS[provider]?.china ?? "its China endpoint"})`,
+  ];
+  const answer = await askChoice(ask, `Where is your ${PROVIDER_LABELS[provider]} account?`, labels);
+  return answer === 1 ? "china" : "global";
+}
+
 /** Asks for one of `labels` by number and returns its index; Enter (or anything unrecognised) picks the first. */
 async function askChoice(
   ask: (question: string) => Promise<string>,
@@ -216,7 +249,26 @@ function parseProvider(value: string | undefined, model: string | undefined): Se
 
 function providerRequiredMessage(got?: string): string {
   const prefix = got === undefined ? "" : `${got} isn't a provider. `;
-  return `${prefix}Name a provider first: ${SetupProviderSchema.options.join(", ")} (--model picks one of its models).`;
+  return (
+    `${prefix}Name a provider first: ${SetupProviderSchema.options.join(", ")} (--model picks one of its models, ` +
+    "--region china its mainland-China endpoint)."
+  );
+}
+
+/** `--region`: `global` (the default) or `china`, for a provider that has a mainland-China endpoint. */
+function parseRegion(value: string | undefined, provider: SetupProvider | undefined): Region | undefined {
+  if (value === undefined) return undefined;
+  const parsed = RegionSchema.safeParse(value);
+  if (!parsed.success) throw new LarkCodeError(`--region must be one of ${RegionSchema.options.join(", ")}`);
+  if (!provider) throw new LarkCodeError(providerRequiredMessage());
+  const regions = providerRegions(provider);
+  if (parsed.data === "china" && !regions.includes("china")) {
+    const withChina = SetupProviderSchema.options.filter((p) => providerRegions(p).includes("china"));
+    throw new LarkCodeError(
+      `${provider} has one endpoint for everyone. --region china works with ${withChina.join(", ")}.`,
+    );
+  }
+  return parsed.data;
 }
 
 function parseMode(value: string | undefined): Mode | undefined {

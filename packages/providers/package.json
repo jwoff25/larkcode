@@ -23,8 +23,11 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@ai-sdk/alibaba": "2.0.92",
     "@ai-sdk/anthropic": "^4.0.111",
+    "@ai-sdk/deepseek": "3.0.88",
     "@ai-sdk/google": "^4.0.128",
+    "@ai-sdk/moonshotai": "3.0.94",
     "@ai-sdk/openai": "^4.0.125",
     "@ai-sdk/openai-compatible": "^3.0.96",
     "@larkcode/schema": "workspace:*",

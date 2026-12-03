@@ -1960,3 +1960,73 @@ installed and on PATH, or change "checks" in .harness/config.json.`, not with th
 
 **Expected:** each command's own work (checkpoints, diffs) finishes within a few seconds. Note the times in the
 results, since git is much slower to start on Windows than on macOS or Linux.
+
+## Chinese model providers
+
+LarkCode has its own providers for DeepSeek (`deepseek`), Qwen on Alibaba Cloud Model Studio (`qwen`), Kimi from
+Moonshot AI (`kimi`), GLM from Z.ai / Zhipu (`glm`) and MiniMax (`minimax`). Qwen, Kimi, GLM and MiniMax also run a
+separate mainland-China platform with its own accounts and keys. You need a key for at least one of them (keys for
+the China platform only work there, and global ones only globally). These cases call real APIs, so they cost a little.
+
+### CN-1 Set a project up on a Chinese provider
+
+1. `larkcode keys set deepseek` and paste a DeepSeek key.
+2. In a new folder: `larkcode init` on a terminal. Note the provider list, then pick DeepSeek.
+3. `larkcode doctor`, then `larkcode check-models`.
+
+**Expected:** 1. `Saved DEEPSEEK_API_KEY in ...`. 2. The list has DeepSeek, Qwen (Alibaba Cloud Model Studio), Kimi
+(Moonshot AI), GLM (Z.ai / Zhipu) and MiniMax between Google and Ollama, each with its default model; DeepSeek says
+`key found`. Every role is `deepseek:deepseek-v4-pro`. 3. Doctor lists `deepseek (saved)` under API keys and the project
+models without a failure; check-models passes (thinking models can take a minute).
+
+### CN-2 Every provider passes check-models
+
+For each provider you have a key for, run `larkcode check-models --provider <name> --model <default>` with the key
+in the environment: `deepseek` / `deepseek-v4-pro` (`DEEPSEEK_API_KEY`), `qwen` / `qwen3.8-max` (`DASHSCOPE_API_KEY`),
+`kimi` / `kimi-k3.1-pro` (`MOONSHOT_API_KEY`), `glm` / `glm-5.4` (`ZAI_API_KEY`), `minimax` / `MiniMax-M3`
+(`MINIMAX_API_KEY`). Then run one without its key set.
+
+**Expected:** each passes with valid output (MiniMax's reply may start with its thinking in `<think>` tags; it still
+passes). Without the key: `<name> needs an API key, but <VAR> is not set...`.
+
+### CN-3 A mainland-China account
+
+1. With a key from the China platform of Qwen, Kimi, GLM (open.bigmodel.cn) or MiniMax, in a new folder:
+   `larkcode init --provider kimi --region china` (or `qwen`, `glm`, `minimax`).
+2. `larkcode config`, then `larkcode check-models`.
+3. `larkcode models kimi`, then `larkcode config` again.
+4. `larkcode init --provider deepseek --region china --force`.
+5. In another new folder, `larkcode init` on a terminal and pick the same provider.
+
+**Expected:** 2. Every role shows `models.<role>.baseUrl` with the provider's China endpoint (Kimi
+`https://api.moonshot.cn/v1`, Qwen `https://dashscope.aliyuncs.com/compatible-mode/v1`, GLM
+`https://open.bigmodel.cn/api/paas/v4`, MiniMax `https://api.minimax.cn/v1`). check-models passes, and LarkCode does
+not ask whether to trust the endpoint (it is the provider's own). 3. The baseUrl lines are gone (global endpoint).
+4. Refused: `deepseek has one endpoint for everyone. --region china works with qwen, kimi, glm, minimax.` 5. After
+the provider, it asks `Where is your ... account?` with Global (Enter) and Mainland China (showing the China endpoint);
+picking 2 gives the same models as step 1. Picking DeepSeek or Anthropic asks no such question.
+
+### CN-4 The desktop app
+
+1. Open a folder that isn't set up yet. Pick Qwen, tick "My Qwen (Alibaba Cloud) account is on the mainland-China
+   platform", and set up. Then open **Settings…**.
+2. Under **Every role**, pick DeepSeek, then MiniMax, and look for a **Region** field each time. With MiniMax, pick
+   **Mainland China** and click **Use for every role**.
+3. Change the planner's provider to Kimi and look at its Base URL placeholder. Save, then **Test saved models**.
+4. Open **API keys…**.
+
+**Expected:** 1. The setup screen lists the five new providers; ticking the box is only offered for Qwen, Kimi, GLM
+and MiniMax. Every role in Settings is `qwen` / `qwen3.8-max` with the Base URL
+`https://dashscope.aliyuncs.com/compatible-mode/v1`. 2. No Region field for DeepSeek; one for MiniMax. Every role
+becomes `MiniMax-M3` with Base URL `https://api.minimax.cn/v1`. 3. The placeholder reads
+`optional (default https://api.moonshot.ai/v1)`. Saving asks no trust question; the test results show each model.
+4. The list includes `DEEPSEEK_API_KEY`, `DASHSCOPE_API_KEY`, `MOONSHOT_API_KEY`, `ZAI_API_KEY` and
+`MINIMAX_API_KEY`.
+
+### CN-5 The CLI and app agree
+
+1. After CN-4, run `larkcode config` in that project. 2. `larkcode config set models.all glm:glm-5.4
+   models.all.baseUrl https://open.bigmodel.cn/api/paas/v4`, then reopen **Settings…** in the app.
+
+**Expected:** 1. The CLI shows the MiniMax models and China base URL the app saved. 2. The app shows every role on
+`glm` / `glm-5.4` with the BigModel base URL.

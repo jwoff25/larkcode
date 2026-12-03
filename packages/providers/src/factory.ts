@@ -1,8 +1,17 @@
+import { createAlibaba } from "@ai-sdk/alibaba";
 import { createAnthropic } from "@ai-sdk/anthropic";
+import { createDeepSeek } from "@ai-sdk/deepseek";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { createMoonshotAI } from "@ai-sdk/moonshotai";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { assertNever, DEFAULT_API_KEY_ENV, type ModelRef, type ProviderKind } from "@larkcode/schema";
+import {
+  assertNever,
+  DEFAULT_API_KEY_ENV,
+  type ModelRef,
+  PROVIDER_ENDPOINTS,
+  type ProviderKind,
+} from "@larkcode/schema";
 import { createAiSdkProvider } from "./ai-sdk.js";
 import { ProviderConfigError } from "./errors.js";
 import type { ModelProvider } from "./types.js";
@@ -18,6 +27,13 @@ export const DEFAULT_MAX_CONTEXT: Readonly<Record<ProviderKind, number>> = {
   anthropic: 200_000,
   openai: 128_000,
   google: 1_000_000,
+  // DeepSeek V4 models have a 1M window; the others are the smallest window of their makers' current models, so
+  // older or smaller ones still fit. Raise `maxContext` for a model with more.
+  deepseek: 1_000_000,
+  qwen: 128_000,
+  kimi: 256_000,
+  glm: 200_000,
+  minimax: 200_000,
   // Ollama's own default context is small; raise `maxContext` (and the model's num_ctx) for bigger models.
   ollama: 8_192,
   "openai-compatible": 8_192,
@@ -70,6 +86,56 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         // JSON mode rather than a response schema: Gemini accepts only a subset of JSON Schema and rejects some of
         // what zod emits. The schema still goes in the prompt and generateObject validates the reply.
         capabilities: { maxContext, structuredOutput: "json-mode" },
+      });
+    }
+    case "deepseek": {
+      // The official adapter: DeepSeek's thinking models need their reasoning sent back on every assistant turn,
+      // which the generic adapter doesn't do (and generateObject's retries send the rejected reply back).
+      const deepseek = createDeepSeek({ apiKey, baseURL: ref.baseUrl, fetch: options.fetch });
+      return createAiSdkProvider({
+        ...common,
+        model: deepseek(ref.model),
+        capabilities: { maxContext, structuredOutput: "json-mode" },
+      });
+    }
+    case "qwen": {
+      const alibaba = createAlibaba({
+        apiKey,
+        baseURL: ref.baseUrl ?? PROVIDER_ENDPOINTS.qwen?.global,
+        fetch: options.fetch,
+      });
+      return createAiSdkProvider({
+        ...common,
+        model: alibaba.chatModel(ref.model),
+        capabilities: { maxContext, structuredOutput: "json-mode" },
+      });
+    }
+    case "kimi": {
+      const moonshot = createMoonshotAI({
+        apiKey,
+        baseURL: ref.baseUrl ?? PROVIDER_ENDPOINTS.kimi?.global,
+        fetch: options.fetch,
+      });
+      return createAiSdkProvider({
+        ...common,
+        model: moonshot(ref.model),
+        capabilities: { maxContext, structuredOutput: "json-mode" },
+      });
+    }
+    case "glm":
+    case "minimax": {
+      // No official AI SDK adapter; both serve an OpenAI-style Chat Completions API. GLM documents JSON mode;
+      // MiniMax doesn't, so its replies are asked for JSON in the prompt only.
+      const compatible = createOpenAICompatible({
+        name: ref.provider,
+        baseURL: ref.baseUrl ?? PROVIDER_ENDPOINTS[ref.provider]?.global ?? "",
+        apiKey,
+        fetch: options.fetch,
+      });
+      return createAiSdkProvider({
+        ...common,
+        model: compatible.chatModel(ref.model),
+        capabilities: { maxContext, structuredOutput: ref.provider === "glm" ? "json-mode" : "prompt" },
       });
     }
     case "ollama":

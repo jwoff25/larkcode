@@ -12,9 +12,10 @@ import {
   withSavedKeys,
 } from "@larkcode/core";
 import { DEFAULT_API_KEY_ENV } from "@larkcode/providers";
-import { RoleSchema } from "@larkcode/schema";
+import { RoleSchema, SetupProviderSchema } from "@larkcode/schema";
 import { printBanner } from "./banner.js";
 import { singlePath } from "./command-utils.js";
+import { otherSetupProviders } from "./init-commands.js";
 import type { Io } from "./io.js";
 
 /** One line of the report. `fail` means LarkCode can't work until it is fixed; `warn` is worth fixing. */
@@ -142,8 +143,8 @@ function keysCheck(env: Io["env"], saved: Readonly<Record<string, string>>): Doc
   if (ready.length === 0) {
     return {
       status: "warn",
-      message: "no API key found for Anthropic, OpenAI or Google (fine if you only use Ollama)",
-      fix: "larkcode keys set anthropic   (or openai, google)",
+      message: "no API key found for any model provider (fine if you only use Ollama)",
+      fix: `larkcode keys set anthropic   (or ${keyedSetupProviders().join(", ")})`,
     };
   }
   const described = ready.map((provider) => {
@@ -166,7 +167,7 @@ async function projectChecks(root: string, env: Io["env"]): Promise<DoctorCheck[
     checks.push({
       status: "fail",
       message: `no model is set for: ${unset.join(", ")}`,
-      fix: "larkcode models anthropic   (or openai, google, ollama; or the desktop app's Settings)",
+      fix: `larkcode models anthropic   (or ${otherSetupProviders()}; or the desktop app's Settings)`,
     });
   }
   const missingKeys = new Set<string>();
@@ -257,4 +258,9 @@ export async function findOnPath(
     }
   }
   return undefined;
+}
+
+/** The setup providers besides Anthropic that need a key, for the "save a key" hint. */
+function keyedSetupProviders(): string[] {
+  return SetupProviderSchema.options.filter((p) => p !== "anthropic" && DEFAULT_API_KEY_ENV[p] !== undefined);
 }

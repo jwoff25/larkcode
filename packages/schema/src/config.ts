@@ -22,17 +22,40 @@ export const RoleSchema = z.enum(["planner", "chunker", "explainer", "reconciler
 export type Role = z.infer<typeof RoleSchema>;
 
 /**
- * The model APIs LarkCode can talk to. `ollama` is a local Ollama server (default `http://localhost:11434/v1`);
- * `openai-compatible` covers LM Studio, vLLM, OpenRouter and any other server with an OpenAI-style API.
+ * The model APIs LarkCode can talk to. `deepseek`, `qwen` (Alibaba Cloud Model Studio), `kimi` (Moonshot AI), `glm`
+ * (Z.ai / Zhipu) and `minimax` are the Chinese model makers' own APIs. `ollama` is a local Ollama server (default
+ * `http://localhost:11434/v1`); `openai-compatible` covers LM Studio, vLLM, OpenRouter and any other server with an
+ * OpenAI-style API.
  */
-export const ProviderKindSchema = z.enum(["anthropic", "openai", "google", "ollama", "openai-compatible"]);
+export const ProviderKindSchema = z.enum([
+  "anthropic",
+  "openai",
+  "google",
+  "deepseek",
+  "qwen",
+  "kimi",
+  "glm",
+  "minimax",
+  "ollama",
+  "openai-compatible",
+]);
 export type ProviderKind = z.infer<typeof ProviderKindSchema>;
 
 /**
  * The providers LarkCode can set a project up with in one step: each has a default model and needs nothing but an
  * API key (or, for Ollama, a local server). `openai-compatible` needs an endpoint, so it is configured by hand.
  */
-export const SetupProviderSchema = z.enum(["anthropic", "openai", "google", "ollama"]);
+export const SetupProviderSchema = z.enum([
+  "anthropic",
+  "openai",
+  "google",
+  "deepseek",
+  "qwen",
+  "kimi",
+  "glm",
+  "minimax",
+  "ollama",
+]);
 export type SetupProvider = z.infer<typeof SetupProviderSchema>;
 
 /**
@@ -43,6 +66,11 @@ export const DEFAULT_SETUP_MODELS: Readonly<Record<SetupProvider, string>> = {
   anthropic: "claude-sonnet-5-5",
   openai: "gpt-5.5",
   google: "gemini-3.5-flash",
+  deepseek: "deepseek-v4-pro",
+  qwen: "qwen3.8-max",
+  kimi: "kimi-k3.1-pro",
+  glm: "glm-5.4",
+  minimax: "MiniMax-M3",
   ollama: "qwen3",
 };
 
@@ -51,10 +79,53 @@ export const DEFAULT_API_KEY_ENV: Readonly<Record<ProviderKind, string | undefin
   anthropic: "ANTHROPIC_API_KEY",
   openai: "OPENAI_API_KEY",
   google: "GOOGLE_GENERATIVE_AI_API_KEY",
+  deepseek: "DEEPSEEK_API_KEY",
+  qwen: "DASHSCOPE_API_KEY",
+  kimi: "MOONSHOT_API_KEY",
+  glm: "ZAI_API_KEY",
+  minimax: "MINIMAX_API_KEY",
   // Local servers need no key, so there is no default; `apiKeyEnv` adds one (for a remote Ollama behind a proxy).
   ollama: undefined,
   "openai-compatible": undefined,
 };
+
+/** Where a provider's API is hosted: `global` is its international service, `china` its mainland-China one. */
+export const RegionSchema = z.enum(["global", "china"]);
+export type Region = z.infer<typeof RegionSchema>;
+
+/**
+ * Each provider's own API endpoints, by region, from the providers' documentation. A provider without one here uses
+ * its SDK's default (or, for Ollama, localhost) and has no choice of region. The `global` endpoint is also what a
+ * model without `baseUrl` uses. Accounts and keys are separate per region: a key from one fails on the other.
+ */
+export const PROVIDER_ENDPOINTS: Readonly<Partial<Record<ProviderKind, Readonly<Record<Region, string>>>>> = {
+  qwen: {
+    global: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    china: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+  },
+  kimi: { global: "https://api.moonshot.ai/v1", china: "https://api.moonshot.cn/v1" },
+  glm: { global: "https://api.z.ai/api/paas/v4", china: "https://open.bigmodel.cn/api/paas/v4" },
+  minimax: { global: "https://api.minimax.io/v1", china: "https://api.minimax.cn/v1" },
+};
+
+/** The providers whose API is offered in more than one region. */
+export function providerRegions(provider: ProviderKind): Region[] {
+  const endpoints = PROVIDER_ENDPOINTS[provider];
+  return endpoints ? RegionSchema.options.filter((region) => endpoints[region] !== undefined) : [];
+}
+
+/**
+ * Whether `baseUrl` is one of `provider`'s own regional endpoints (ignoring a trailing slash and letter case), so a
+ * key sent there goes to the provider itself rather than to a server a project chose.
+ */
+export function isProviderEndpoint(provider: ProviderKind, baseUrl: string): boolean {
+  const wanted = normaliseEndpoint(baseUrl);
+  return Object.values(PROVIDER_ENDPOINTS[provider] ?? {}).some((url) => normaliseEndpoint(url) === wanted);
+}
+
+function normaliseEndpoint(url: string): string {
+  return url.trim().replace(/\/+$/, "").toLowerCase();
+}
 
 /** Name of the environment variable that holds an API key, such as `ANTHROPIC_API_KEY`. */
 export const EnvVarNameSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "must be an environment variable name");
@@ -89,14 +160,29 @@ export const ModelRefSchema = z.discriminatedUnion("provider", [
   z.strictObject({ provider: z.literal("anthropic"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("openai"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("google"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
+  z.strictObject({ provider: z.literal("deepseek"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
+  z.strictObject({ provider: z.literal("qwen"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
+  z.strictObject({ provider: z.literal("kimi"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
+  z.strictObject({ provider: z.literal("glm"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
+  z.strictObject({ provider: z.literal("minimax"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("ollama"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("openai-compatible"), baseUrl: BaseUrlSchema, ...modelRefFields }),
 ]);
 export type ModelRef = z.infer<typeof ModelRefSchema>;
 
-/** Every role on `provider`'s `model` (its default model unless given): what a one-step setup writes. */
-export function modelsForProvider(provider: SetupProvider, model: string = DEFAULT_SETUP_MODELS[provider]): Models {
-  const ref = ModelRefSchema.parse({ provider, model });
+/**
+ * Every role on `provider`'s `model` (its default model unless given): what a one-step setup writes. `region: "china"`
+ * points the models at the provider's mainland-China endpoint; `global` (the default) leaves `baseUrl` unset.
+ * @throws Error when `provider` has no endpoint in `region`.
+ */
+export function modelsForProvider(
+  provider: SetupProvider,
+  model: string = DEFAULT_SETUP_MODELS[provider],
+  region: Region = "global",
+): Models {
+  const baseUrl = region === "global" ? undefined : PROVIDER_ENDPOINTS[provider]?.[region];
+  if (region !== "global" && baseUrl === undefined) throw new Error(`${provider} has no ${region} endpoint`);
+  const ref = ModelRefSchema.parse({ provider, model, ...(baseUrl === undefined ? {} : { baseUrl }) });
   return Object.fromEntries(RoleSchema.options.map((role) => [role, ref]));
 }
 

@@ -1,0 +1,127 @@
+import type { ModelRef } from "@larkcode/schema";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { ProviderConfigError } from "./errors.js";
+import { createProvider, DEFAULT_MAX_CONTEXT } from "./factory.js";
+import { generateObject } from "./structured.js";
+import { openAiTextReply, scriptedFetch } from "./testing.js";
+
+const KEYS = {
+  DEEPSEEK_API_KEY: "sk-deepseek-test",
+  DASHSCOPE_API_KEY: "sk-dashscope-test",
+  MOONSHOT_API_KEY: "sk-moonshot-test",
+  ZAI_API_KEY: "zai-test",
+  MINIMAX_API_KEY: "minimax-test",
+};
+const AnswerSchema = z.strictObject({ answer: z.string() });
+const ask = [{ role: "user", content: "What is the answer?" }] as const;
+
+const CASES: Array<{ ref: ModelRef; url: string; key: string; jsonMode: boolean }> = [
+  {
+    ref: { provider: "deepseek", model: "deepseek-v4-pro" },
+    url: "https://api.deepseek.com/chat/completions",
+    key: "sk-deepseek-test",
+    jsonMode: true,
+  },
+  {
+    ref: { provider: "qwen", model: "qwen3.8-max" },
+    url: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+    key: "sk-dashscope-test",
+    jsonMode: true,
+  },
+  {
+    ref: { provider: "kimi", model: "kimi-k3.1-pro" },
+    url: "https://api.moonshot.ai/v1/chat/completions",
+    key: "sk-moonshot-test",
+    jsonMode: true,
+  },
+  {
+    ref: { provider: "glm", model: "glm-5.4" },
+    url: "https://api.z.ai/api/paas/v4/chat/completions",
+    key: "zai-test",
+    jsonMode: true,
+  },
+  {
+    ref: { provider: "minimax", model: "MiniMax-M3" },
+    url: "https://api.minimax.io/v1/chat/completions",
+    key: "minimax-test",
+    jsonMode: false,
+  },
+];
+
+describe("createProvider: Chinese model makers", () => {
+  it.each(CASES)(
+    "calls $ref.provider's own API with its key and validates the reply",
+    async ({ ref, url, key, jsonMode }) => {
+      const { fetch, requests } = scriptedFetch([{ body: openAiTextReply('{"answer":"42"}') }]);
+      const provider = createProvider(ref, { env: KEYS, fetch });
+
+      const result = await generateObject(provider, {
+        name: "answer",
+        schema: AnswerSchema,
+        system: "Q",
+        messages: ask,
+      });
+
+      expect(result.value).toEqual({ answer: "42" });
+      expect(provider.capabilities.maxContext).toBe(DEFAULT_MAX_CONTEXT[ref.provider]);
+      expect(requests[0]?.url).toBe(url);
+      expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${key}`);
+      expect(requests[0]?.body).toMatchObject({ model: ref.model });
+      const body = (requests[0]?.body ?? {}) as { response_format?: unknown };
+      const responseFormat = body.response_format;
+      if (jsonMode) expect(responseFormat).toEqual({ type: "json_object" });
+      else expect(responseFormat).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ["qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1"],
+    ["kimi", "https://api.moonshot.cn/v1"],
+    ["glm", "https://open.bigmodel.cn/api/paas/v4"],
+    ["minimax", "https://api.minimax.cn/v1"],
+  ] as const)("sends %s requests to the China endpoint when baseUrl names it", async (name, baseUrl) => {
+    const { fetch, requests } = scriptedFetch([{ body: openAiTextReply("ok") }]);
+    const provider = createProvider({ provider: name, model: "m", baseUrl }, { env: KEYS, fetch });
+
+    await provider.generateText({ system: "S", messages: [{ role: "user", content: "Hi" }] });
+
+    expect(requests[0]?.url).toBe(`${baseUrl}/chat/completions`);
+  });
+
+  it("sends DeepSeek's rejected reply back with its reasoning field when it retries", async () => {
+    const { fetch, requests } = scriptedFetch([
+      { body: openAiTextReply("not json") },
+      { body: openAiTextReply('{"answer":"42"}') },
+    ]);
+    const provider = createProvider({ provider: "deepseek", model: "deepseek-v4-pro" }, { env: KEYS, fetch });
+
+    const result = await generateObject(provider, { name: "answer", schema: AnswerSchema, system: "Q", messages: ask });
+
+    expect(result).toMatchObject({ value: { answer: "42" }, attempts: 2 });
+    // DeepSeek's thinking models refuse an assistant turn without reasoning_content.
+    expect(requests[1]?.body).toMatchObject({
+      messages: expect.arrayContaining([{ role: "assistant", content: "not json", reasoning_content: "" }]),
+    });
+  });
+
+  it("reads MiniMax's JSON after the thinking it puts in the reply", async () => {
+    const reply = '<think>The user wants {"answer"} as JSON.</think>\n{"answer":"42"}';
+    const { fetch } = scriptedFetch([{ body: openAiTextReply(reply) }]);
+    const provider = createProvider({ provider: "minimax", model: "MiniMax-M2.7" }, { env: KEYS, fetch });
+
+    const result = await generateObject(provider, { name: "answer", schema: AnswerSchema, system: "Q", messages: ask });
+
+    expect(result).toMatchObject({ value: { answer: "42" }, attempts: 1 });
+  });
+
+  it("names the provider's key variable when it isn't set", () => {
+    expect(() => createProvider({ provider: "kimi", model: "kimi-k3.1-pro" }, { env: {} })).toThrow(
+      new ProviderConfigError(
+        'kimi needs an API key, but MOONSHOT_API_KEY is not set. Save it with "larkcode keys set MOONSHOT_API_KEY" ' +
+          "(or under API keys… in the desktop app), set it in the environment, or name another variable with " +
+          "apiKeyEnv in .harness/config.json.",
+      ),
+    );
+  });
+});

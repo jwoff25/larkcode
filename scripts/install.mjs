@@ -152,7 +152,7 @@ async function main() {
 LarkCode is installed.${isNewOnPath ? " Open a new terminal (or run the line above) so larkcode is on your PATH." : ""}
 
 Next:
-  larkcode keys set anthropic        save your API key once (or openai, google; Ollama needs none)
+  larkcode keys set anthropic        save your API key once (or openai, deepseek, qwen, ...; Ollama needs none)
   cd ~/my-project && larkcode init   set LarkCode up in a project; it picks the models
   larkcode spec "what to build"      and off you go
 

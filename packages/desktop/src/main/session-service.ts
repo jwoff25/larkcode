@@ -33,7 +33,7 @@ import {
 } from "@larkcode/core";
 import type { ModelProvider } from "@larkcode/providers";
 import type { ActionResult, MethodHandlers, MethodName, ModelCheckView, RpcServer } from "@larkcode/rpc";
-import { assertNever, DEFAULT_SETUP_MODELS, modelsForProvider, type Role } from "@larkcode/schema";
+import { assertNever, DEFAULT_SETUP_MODELS, modelsForProvider, providerRegions, type Role } from "@larkcode/schema";
 import { describeProgress, type ProgressEvent } from "./progress-messages.js";
 import { readSessionView } from "./session-view.js";
 
@@ -230,9 +230,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 
   const handlers: SessionHandlers = {
     "session.getView": () => readSessionView(root),
-    "session.init": ({ mode, provider }) =>
+    "session.init": ({ mode, provider, region }) =>
       run(async (ctx) => {
-        const models = provider ? modelsForProvider(provider) : undefined;
+        if (provider && region === "china" && !providerRegions(provider).includes("china")) {
+          throw new LarkCodeError(`${provider} has no mainland-China endpoint; leave the region as global.`);
+        }
+        const models = provider ? modelsForProvider(provider, undefined, region) : undefined;
         // Read the keys first: a broken keys file should stop setup before anything is written.
         const environment = await env();
         const result = await initHarness(root, { mode, models, signal: ctx.signal });

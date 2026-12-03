@@ -1,7 +1,10 @@
 import type { ModelCheckView } from "@larkcode/rpc";
 import {
   DEFAULT_SETUP_MODELS,
+  PROVIDER_ENDPOINTS,
   ProviderKindSchema,
+  providerRegions,
+  type Region,
   type Role,
   RoleSchema,
   type SetupProvider,
@@ -31,6 +34,11 @@ const PROVIDER_LABELS: Readonly<Record<ModelFields["provider"], string>> = {
   anthropic: "Anthropic",
   openai: "OpenAI",
   google: "Google",
+  deepseek: "DeepSeek",
+  qwen: "Qwen (Alibaba Cloud)",
+  kimi: "Kimi (Moonshot AI)",
+  glm: "GLM (Z.ai / Zhipu)",
+  minimax: "MiniMax",
   ollama: "Ollama (local)",
   "openai-compatible": "OpenAI-compatible",
 };
@@ -56,7 +64,7 @@ export function ModelsSection({ models, errors, hasUnsavedModels, onChange }: Pr
       <p className="muted">
         API keys are set in API keys…, never here. A custom base URL asks for your OK before it receives a key.
       </p>
-      <EveryRoleRow onApply={(provider, model) => onChange(modelsForEveryRole(provider, model))} />
+      <EveryRoleRow onApply={(provider, model, region) => onChange(modelsForEveryRole(provider, model, region))} />
       {RoleSchema.options.map((role) => (
         <ModelRow
           key={role}
@@ -76,10 +84,20 @@ function sameForEveryRole(fields: ModelFields): Record<Role, ModelFields> {
   return { planner: fields, chunker: fields, explainer: fields, reconciler: fields, quizmaster: fields };
 }
 
-/** Puts every role on one setup provider's model: its default unless the user types another. */
-function EveryRoleRow({ onApply }: { onApply: (provider: SetupProvider, model: string) => void }) {
+const REGION_LABELS: Readonly<Record<Region, string>> = {
+  global: "Global (international)",
+  china: "Mainland China",
+};
+
+/**
+ * Puts every role on one setup provider's model: its default unless the user types another. Providers with a
+ * mainland-China service also ask which region the account is in.
+ */
+function EveryRoleRow({ onApply }: { onApply: (provider: SetupProvider, model: string, region: Region) => void }) {
   const [provider, setProvider] = useState<SetupProvider>("anthropic");
   const [model, setModel] = useState("");
+  const [region, setRegion] = useState<Region>("global");
+  const regions = providerRegions(provider);
   return (
     <section className="model-row" aria-label="every role">
       <h3>
@@ -102,8 +120,24 @@ function EveryRoleRow({ onApply }: { onApply: (provider: SetupProvider, model: s
           placeholder={DEFAULT_SETUP_MODELS[provider]}
           onChange={setModel}
         />
+        {regions.length > 1 ? (
+          <SelectField
+            label="Region"
+            value={region}
+            options={regions}
+            labels={REGION_LABELS}
+            onChange={(value) => {
+              const parsed = regions.find((r) => r === value);
+              if (parsed) setRegion(parsed);
+            }}
+          />
+        ) : null}
       </div>
-      <button type="button" className="link-button" onClick={() => onApply(provider, model)}>
+      <button
+        type="button"
+        className="link-button"
+        onClick={() => onApply(provider, model, regions.includes(region) ? region : "global")}
+      >
         Use for every role
       </button>
     </section>
@@ -149,7 +183,7 @@ function ModelRow({ role, fields, errors, onChange, onUseForEveryRole }: ModelRo
           label="Base URL"
           value={fields.baseUrl}
           disabled={!isSet}
-          placeholder={fields.provider === "openai-compatible" ? "required" : "optional"}
+          placeholder={baseUrlPlaceholder(fields.provider)}
           error={errors[`${key}.baseUrl`]}
           onChange={(baseUrl) => change({ baseUrl })}
         />
@@ -233,4 +267,11 @@ function ModelTest({ hasUnsavedModels }: { hasUnsavedModels: boolean }) {
       ) : null}
     </section>
   );
+}
+
+/** What an empty Base URL means for `provider`: required, its own global endpoint, or simply optional. */
+function baseUrlPlaceholder(provider: ModelFields["provider"]): string {
+  if (provider === "openai-compatible") return "required";
+  const global = provider === "" ? undefined : PROVIDER_ENDPOINTS[provider]?.global;
+  return global ? `optional (default ${global})` : "optional";
 }

@@ -140,6 +140,8 @@ describe("extractJson", () => {
     ["a json code fence", '```json\n{"a":1}\n```'],
     ["a bare code fence", '```\n{"a":1}\n```'],
     ["prose around the object", 'Here you go:\n{"a":1}\nHope that helps!'],
+    ["thinking in <think> tags before it", '<think>Maybe {"a":2}?\nNo.</think>\n\n{"a":1}'],
+    ["several thinking blocks before it", '<think>one</think> <think>two {</think>{"a":1}'],
   ])("reads %s", (_label, text) => {
     expect(extractJson(text)).toEqual({ ok: true, value: { a: 1 } });
   });

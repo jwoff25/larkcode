@@ -40,7 +40,8 @@
                          ┌───────────────▼────────────────────────┐
                          │          @larkcode/providers           │
                          │  ModelProvider interface + adapters    │
-                         │  (anthropic, openai, google, ollama,   │
+                         │  (anthropic, openai, google, deepseek, │
+                         │   qwen, kimi, glm, minimax, ollama,    │
                          │   openai-compatible)                   │
                          └────────────────────────────────────────┘
           ┌──────────────────────────────┼───────────────────────────────┐
@@ -628,7 +629,7 @@ Getting from nothing to a first spec takes a few steps, none of them hand-editin
   (LarkCode menu on macOS, Help elsewhere) writes a launcher to the same folder that runs it with the app's executable
   and `ELECTRON_RUN_AS_NODE=1`, then offers to add the PATH line. So the app alone gives you `larkcode` and, through it,
   the Claude Code plugin.
-- **Models at setup:** `SetupProviderSchema` (anthropic, openai, google, ollama) and `DEFAULT_SETUP_MODELS` in the
+- **Models at setup:** `SetupProviderSchema` (anthropic, openai, google, deepseek, qwen, kimi, glm, minimax, ollama) and `DEFAULT_SETUP_MODELS` in the
   schema; `modelsForProvider(provider, model?)` puts every role on one model. `larkcode init` takes `--provider` /
   `--model`; on a terminal it asks for the mode and the provider (those with a key first) and offers to save a missing
   key; otherwise it uses the first provider with a key, or leaves `models` empty and says what to do. The desktop setup
@@ -722,7 +723,7 @@ function generateObject<T>(
 ```
 
 - Adapters are thin: one request per call, behind the Vercel AI SDK. `generateObject` appends the JSON Schema to the system prompt, asks the API for JSON (natively where supported), parses the reply (tolerating code fences and surrounding prose), validates it with zod, and on failure sends the problem back to the model, up to 3 attempts. Transient API errors (429, 5xx) are retried by the SDK; every call has a timeout and accepts an `AbortSignal`.
-- Shipped in M1: `anthropic`, `openai`, and `openai-compatible` (LM Studio, vLLM, OpenRouter, …; needs `baseUrl`); M9 added `google` and `ollama` (see "Launch (M9)"). A model entry is `{ provider, model, baseUrl?, apiKeyEnv?, maxContext?, maxOutputTokens? }`; `baseUrl` may not contain credentials. `openai` uses the official OpenAI adapter on Chat Completions (so reasoning models get `max_completion_tokens` and the developer role); `openai-compatible` uses the generic adapter in JSON mode.
+- Shipped in M1: `anthropic`, `openai`, and `openai-compatible` (LM Studio, vLLM, OpenRouter, …; needs `baseUrl`); M9 added `google` and `ollama` (see "Launch (M9)"). A model entry is `{ provider, model, baseUrl?, apiKeyEnv?, maxContext?, maxOutputTokens? }`; `baseUrl` may not contain credentials. `openai` uses the official OpenAI adapter on Chat Completions (so reasoning models get `max_completion_tokens` and the developer role); `openai-compatible` uses the generic adapter in JSON mode. Later: `deepseek`, `qwen` and `kimi` use the official AI SDK adapters (DeepSeek's thinking models need `reasoning_content` echoed on assistant turns); `glm` and `minimax` use the generic adapter (MiniMax with the JSON request in the prompt only, as it documents no JSON mode). `PROVIDER_ENDPOINTS` in the schema lists each provider's global and mainland-China endpoints; `--region china` (CLI) or the Region field (app) sets `baseUrl` to the China one, and the provider's own endpoints skip the endpoint trust prompt.
 - Core runs every role through `runRole(provider, rolePrompt, input)`, where a `RolePrompt` bundles the role's system prompt, how its input becomes messages, and its output schema. `larkcode check-models` runs a small planner-style prompt on each configured model.
 - In `config.json`, each role can use a different model (for example a strong model for planner and reconciler, a cheap or local one for explainer and quizmaster).
 - API keys come from environment variables or the OS keychain, never from `.harness/` (which may be committed).

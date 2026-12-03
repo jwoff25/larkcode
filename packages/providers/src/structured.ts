@@ -94,10 +94,11 @@ export function parseReply<T>(response: TextResponse, schema: z.ZodType<T>): Par
 
 /**
  * Reads a JSON value from model text. Tolerates what models commonly wrap around it: surrounding whitespace, a
- * Markdown code fence, or a sentence before and after the object.
+ * Markdown code fence, a sentence before and after the object, or reasoning in `<think>` tags before it (MiniMax and
+ * some local models put their thinking in the reply itself).
  */
 export function extractJson(text: string): ParseResult<unknown> {
-  const trimmed = text.trim();
+  const trimmed = withoutThinking(text).trim();
   if (trimmed === "") return { ok: false, error: "The reply was empty. Reply with the JSON value." };
   const fenced = /^```[a-zA-Z]*\s*\n([\s\S]*?)\n?```$/.exec(trimmed)?.[1];
   const candidates = [fenced ?? trimmed, outermostObject(trimmed)];
@@ -106,6 +107,11 @@ export function extractJson(text: string): ParseResult<unknown> {
     if (parsed) return parsed;
   }
   return { ok: false, error: "The reply is not valid JSON. Reply with only the JSON value." };
+}
+
+/** `text` without leading `<think>…</think>` blocks; an unclosed one (a reply cut off mid-thought) is left as it is. */
+function withoutThinking(text: string): string {
+  return text.replace(/^(?:\s*<think>[\s\S]*?<\/think>)+/, "");
 }
 
 function tryParseJson(text: string): { ok: true; value: unknown } | undefined {

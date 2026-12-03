@@ -6,12 +6,14 @@ import {
   type Mode,
   type ModelRef,
   modePreset,
+  PROVIDER_ENDPOINTS,
   type ProjectSettings,
   ProjectSettingsSchema,
   type ProviderKind,
   ProviderKindSchema,
   parseCommandLine,
   type QuizMode,
+  type Region,
   type Role,
   RoleSchema,
   type SetupProvider,
@@ -127,9 +129,22 @@ export function withProvider(fields: ModelFields, provider: ModelFields["provide
   return { ...fields, provider, model };
 }
 
-/** Every role on `provider`'s `model` (its default when empty), with no other options: as `larkcode models` does. */
-export function modelsForEveryRole(provider: SetupProvider, model: string): Record<Role, ModelFields> {
-  const fields: ModelFields = { ...EMPTY_MODEL, provider, model: model.trim() || DEFAULT_SETUP_MODELS[provider] };
+/**
+ * Every role on `provider`'s `model` (its default when empty), with no other options: as `larkcode models` does.
+ * `region: "china"` fills in the provider's mainland-China endpoint as the base URL (`--region china`).
+ */
+export function modelsForEveryRole(
+  provider: SetupProvider,
+  model: string,
+  region: Region = "global",
+): Record<Role, ModelFields> {
+  const baseUrl = region === "global" ? "" : (PROVIDER_ENDPOINTS[provider]?.[region] ?? "");
+  const fields: ModelFields = {
+    ...EMPTY_MODEL,
+    provider,
+    model: model.trim() || DEFAULT_SETUP_MODELS[provider],
+    baseUrl,
+  };
   return { planner: fields, chunker: fields, explainer: fields, reconciler: fields, quizmaster: fields };
 }
 

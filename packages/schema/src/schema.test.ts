@@ -12,21 +12,26 @@ import {
   emptyPlan,
   formatCommandLine,
   harnessFileSchemas,
+  isProviderEndpoint,
   LEGACY_REF_ROOT,
   LogEventSchema,
   ManualTestsSchema,
+  ModelRefSchema,
   ModeSchema,
   manualTestMode,
   modelsForProvider,
   type PlanChunk,
   PlanSchema,
+  PROVIDER_ENDPOINTS,
   ProjectPathSchema,
   ProjectSettingsSchema,
   parseCommandLine,
   projectSettings,
+  providerRegions,
   ReplanSchema,
   ReviewSchema,
   RoleSchema,
+  SetupProviderSchema,
   toJsonSchema,
   withProjectSettings,
 } from "./index.js";
@@ -531,5 +536,42 @@ describe("modelsForProvider", () => {
 
   it("refuses an empty model name", () => {
     expect(() => modelsForProvider("openai", "")).toThrow();
+  });
+
+  it("points every role at the provider's China endpoint for region china, and leaves global without baseUrl", () => {
+    expect(modelsForProvider("kimi", undefined, "china").planner).toEqual({
+      provider: "kimi",
+      model: DEFAULT_SETUP_MODELS.kimi,
+      baseUrl: "https://api.moonshot.cn/v1",
+    });
+    expect(modelsForProvider("glm", "glm-4.6", "global").chunker).toEqual({ provider: "glm", model: "glm-4.6" });
+  });
+
+  it("refuses region china for a provider with one endpoint", () => {
+    expect(() => modelsForProvider("deepseek", undefined, "china")).toThrow("deepseek has no china endpoint");
+  });
+});
+
+describe("provider endpoints", () => {
+  it("offers a China region only for the providers that run one", () => {
+    const withChina = SetupProviderSchema.options.filter((p) => providerRegions(p).includes("china"));
+    expect(withChina).toEqual(["qwen", "kimi", "glm", "minimax"]);
+  });
+
+  it("recognises a provider's own endpoints, ignoring a trailing slash and case, and nobody else's", () => {
+    expect(isProviderEndpoint("glm", "https://open.bigmodel.cn/api/paas/v4/")).toBe(true);
+    expect(isProviderEndpoint("qwen", "HTTPS://DASHSCOPE.ALIYUNCS.COM/compatible-mode/v1")).toBe(true);
+    expect(isProviderEndpoint("glm", "https://api.moonshot.cn/v1")).toBe(false);
+    expect(isProviderEndpoint("openai", "https://api.moonshot.cn/v1")).toBe(false);
+    expect(isProviderEndpoint("kimi", "https://api.moonshot.cn.evil.example/v1")).toBe(false);
+  });
+
+  it("has an https endpoint the model schema accepts for every region", () => {
+    for (const [provider, endpoints] of Object.entries(PROVIDER_ENDPOINTS)) {
+      for (const baseUrl of Object.values(endpoints ?? {})) {
+        expect(baseUrl).toMatch(/^https:\/\//);
+        expect(ModelRefSchema.safeParse({ provider, model: "m", baseUrl }).success, baseUrl).toBe(true);
+      }
+    }
   });
 });

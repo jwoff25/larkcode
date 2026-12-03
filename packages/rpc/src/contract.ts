@@ -18,6 +18,7 @@ import {
   QuizModeSchema,
   QuizQuestionSchema,
   QuizResultSchema,
+  RegionSchema,
   ReplanSchema,
   ReviewSchema,
   RoleSchema,
@@ -221,8 +222,13 @@ export const RPC_METHODS = {
   "app.importLayout": { params: NoParamsSchema, result: LayoutFileSchema.nullable() },
   "session.getView": { params: NoParamsSchema, result: SessionViewSchema },
   "session.init": {
-    // `provider` puts every role on that provider's default model; without it, models are chosen later.
-    params: z.strictObject({ mode: ModeSchema, provider: SetupProviderSchema.optional() }),
+    // `provider` puts every role on that provider's default model; without it, models are chosen later. `region`
+    // picks the provider's mainland-China endpoint for the providers that have one.
+    params: z.strictObject({
+      mode: ModeSchema,
+      provider: SetupProviderSchema.optional(),
+      region: RegionSchema.optional(),
+    }),
     result: ActionResultSchema,
   },
   "session.writeSpec": {

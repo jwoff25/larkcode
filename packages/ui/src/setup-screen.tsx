@@ -4,6 +4,7 @@ import {
   DEFAULT_SETUP_MODELS,
   type Mode,
   ModeSchema,
+  providerRegions,
   type SetupProvider,
   SetupProviderSchema,
 } from "@larkcode/schema";
@@ -20,6 +21,11 @@ const PROVIDER_NAMES: Readonly<Record<SetupProvider, string>> = {
   anthropic: "Anthropic (Claude)",
   openai: "OpenAI",
   google: "Google (Gemini)",
+  deepseek: "DeepSeek",
+  qwen: "Qwen (Alibaba Cloud)",
+  kimi: "Kimi (Moonshot AI)",
+  glm: "GLM (Z.ai / Zhipu)",
+  minimax: "MiniMax",
   ollama: "Ollama (local models)",
 };
 
@@ -44,6 +50,7 @@ export function SetupScreen({ projectName, onOpenApiKeys, keysVersion }: Props) 
   const [mode, setMode] = useState<Mode>("learn");
   const [pickedProvider, setPickedProvider] = useState<SetupProvider | undefined>(undefined);
   const [keys, setKeys] = useState<ApiKeysView | undefined>(undefined);
+  const [isChina, setIsChina] = useState(false);
   const isBusy = state.busy !== undefined;
 
   // Read which keys exist when the screen opens and after the API keys dialog closes (`controls` changes every render).
@@ -61,6 +68,8 @@ export function SetupScreen({ projectName, onOpenApiKeys, keysVersion }: Props) 
   const keyed = SetupProviderSchema.options.filter((p) => DEFAULT_API_KEY_ENV[p] !== undefined && hasKeyFor(p, keys));
   const provider = pickedProvider ?? keyed[0] ?? "anthropic";
   const missingKey = hasKeyFor(provider, keys) ? undefined : DEFAULT_API_KEY_ENV[provider];
+  const hasChinaRegion = providerRegions(provider).includes("china");
+  const region = hasChinaRegion && isChina ? "china" : undefined;
 
   return (
     <main className="start">
@@ -93,6 +102,12 @@ export function SetupScreen({ projectName, onOpenApiKeys, keysVersion }: Props) 
             {keyed.includes(option) ? <span className="muted"> (key found)</span> : null}
           </label>
         ))}
+        {hasChinaRegion ? (
+          <label className="radio">
+            <input type="checkbox" checked={isChina} onChange={(event) => setIsChina(event.target.checked)} />
+            My {PROVIDER_NAMES[provider]} account is on the mainland-China platform
+          </label>
+        ) : null}
         <p className="muted">Every role starts on this model; change any of them later in Settings.</p>
       </fieldset>
       {missingKey ? (
@@ -108,7 +123,9 @@ export function SetupScreen({ projectName, onOpenApiKeys, keysVersion }: Props) 
           type="button"
           className="primary"
           disabled={isBusy}
-          onClick={() => void controls.run("Setting up LarkCode", "session.init", { mode, provider })}
+          onClick={() =>
+            void controls.run("Setting up LarkCode", "session.init", { mode, provider, ...(region ? { region } : {}) })
+          }
         >
           Set up LarkCode here
         </button>

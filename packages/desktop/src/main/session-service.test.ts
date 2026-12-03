@@ -163,6 +163,32 @@ describe("the desktop session service", () => {
     ]);
   });
 
+  it("sets every role to a provider's China endpoint for region china, and refuses it where there is none", async () => {
+    const root = await repo();
+    const service = createSessionService({
+      projectRoot: root,
+      env: async () => ({ PATH: process.env.PATH, ZAI_API_KEY: "zai" }),
+      trustFile: join(root, "..", "trusted-endpoints.json"),
+      notify: () => {},
+    });
+    services.push(service);
+
+    await expect(
+      service.handlers["session.init"]({ mode: "pro", provider: "deepseek", region: "china" }),
+    ).rejects.toThrow(/deepseek has no mainland-China endpoint/);
+    const setUp = await service.handlers["session.init"]({ mode: "pro", provider: "glm", region: "china" });
+
+    expect(setUp.view.harness?.settings.models.explainer).toEqual({
+      provider: "glm",
+      model: DEFAULT_SETUP_MODELS.glm,
+      baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+    });
+    expect(setUp.notices).toEqual([
+      "Set up LarkCode in this project (mode: pro).",
+      `Every role uses glm:${DEFAULT_SETUP_MODELS.glm}; change models in Settings….`,
+    ]);
+  });
+
   it("shows the project's settings and saves changed ones to config.json", async () => {
     const root = await repo();
     const { handlers } = start(root, {});
