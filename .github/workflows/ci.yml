@@ -12,6 +12,8 @@ permissions:
 jobs:
   check:
     strategy:
+      # Finish every OS even when one fails, so a Windows-only problem doesn't hide the state of the others.
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}

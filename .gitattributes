@@ -1,0 +1,7 @@
+# Check every text file out with LF line endings on every OS. Biome's formatter expects LF, and Windows runners (and
+# Windows clones with core.autocrlf=true) would otherwise turn them into CRLF and fail `pnpm lint`.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary
