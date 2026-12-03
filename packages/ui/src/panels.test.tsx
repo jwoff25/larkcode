@@ -1,5 +1,5 @@
-import type { HarnessView, MethodHandlers, SessionView } from "@stepwise/rpc";
-import type { Review } from "@stepwise/schema";
+import type { HarnessView, MethodHandlers, SessionView } from "@larkcode/rpc";
+import type { Review } from "@larkcode/schema";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";

@@ -7,16 +7,23 @@ project uses [semantic versioning](https://semver.org/) (before 1.0, minor versi
 
 The first public release.
 
+### Changed
+
+- Renamed from Stepwise to LarkCode throughout: the command is `larkcode`, the packages are `@larkcode/*`, the Claude
+  Code commands are `/lc-*`, and LarkCode's git refs live under `refs/larkcode/`. Projects started before the rename
+  move their refs over the first time any command runs, and rerunning the installer (or the app's Install Command
+  Line Tool…) replaces the old `stepwise` launcher.
+
 ### Added
 
-- Easier install and first run: `node scripts/install.mjs` builds LarkCode, puts `stepwise` on your PATH and adds the
-  Claude Code plugin; the desktop app carries the CLI (Install Command Line Tool…); `stepwise init` and the app's setup
-  screen pick the models; `stepwise keys` saves API keys once for every project; `stepwise models` switches models;
-  `stepwise doctor` checks the whole setup.
+- Easier install and first run: `node scripts/install.mjs` builds LarkCode, puts `larkcode` on your PATH and adds the
+  Claude Code plugin; the desktop app carries the CLI (Install Command Line Tool…); `larkcode init` and the app's setup
+  screen pick the models; `larkcode keys` saves API keys once for every project; `larkcode models` switches models;
+  `larkcode doctor` checks the whole setup.
 - A Settings dialog in the desktop app (header, menu, ⌘/Ctrl + ,) for the mode preset, explanation depth, quiz and
   manual test modes, the quiz pass mark, chunk size, the model for each role (with provider defaults, one model for
   every role, and a test of the saved models) and the check commands, checked before it writes `.harness/config.json`.
-- `stepwise config` shows and changes the same settings from the command line (`config set <key> <value>`,
+- `larkcode config` shows and changes the same settings from the command line (`config set <key> <value>`,
   `config unset <key>`), so the CLI and the app can configure everything the other can.
 - The session loop: a spec you approve, a hidden answer key that must build and pass the tests, and a plan of small
   chunks in which the project builds after every one.
@@ -27,8 +34,8 @@ The first public release.
 - Quiz mode: multiple choice, predict the output, spot the bug, explain a line and what would break; optional or gated,
   with "explain it another way".
 - Manual tests: after a chunk (and its quiz), the explainer suggests checks to try by hand, which you tick off before
-  approving; off, optional or gated, in the CLI (`stepwise verify`), the app's Manual tests panel and `/sw-verify`.
-- The `stepwise` command line tool.
+  approving; off, optional or gated, in the CLI (`larkcode verify`), the app's Manual tests panel and `/lc-verify`.
+- The `larkcode` command line tool.
 - The desktop app for macOS, Windows and Linux: dockable panels, hover annotations, layout presets (Learner, Pro,
   Minimal) saved to the project and shareable as files, API keys saved in the OS keychain, and auto-update from GitHub
   Releases.

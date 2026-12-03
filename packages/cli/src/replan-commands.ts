@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { nextStepHint, type ReplanEvent, reject, replan, StepwiseError } from "@stepwise/core";
-import { assertNever, type PlanDiffEntry, type Replan, type ReplanProposal } from "@stepwise/schema";
+import { LarkCodeError, nextStepHint, type ReplanEvent, reject, replan } from "@larkcode/core";
+import { assertNever, type PlanDiffEntry, type Replan, type ReplanProposal } from "@larkcode/schema";
 import { continueAfterApproval } from "./chunk-commands.js";
 import { openStore, providersFor } from "./command-utils.js";
 import type { Io } from "./io.js";
@@ -10,7 +10,7 @@ const REASON_QUESTION =
   "Why are you rejecting this chunk? (for example: too complex, wrong library; press Enter to skip) ";
 
 /**
- * `stepwise reject [path] [--reason <why>] [--discard-edits]`: rejects the presented chunk and shows a different
+ * `larkcode reject [path] [--reason <why>] [--discard-edits]`: rejects the presented chunk and shows a different
  * approach, or declines a proposed re-plan and shows the next chunk. Asks for a reason on a terminal when none is given.
  */
 export async function rejectCommand(args: string[], io: Io): Promise<number> {
@@ -19,7 +19,7 @@ export async function rejectCommand(args: string[], io: Io): Promise<number> {
     allowPositionals: true,
     options: { reason: { type: "string" }, "discard-edits": { type: "boolean", default: false } },
   });
-  if (positionals.length > 1) throw new StepwiseError("reject takes at most one path");
+  if (positionals.length > 1) throw new LarkCodeError("reject takes at most one path");
   const root = resolve(io.cwd, positionals[0] ?? ".");
   const store = await openStore(root);
   const cursor = await store.readCursor();
@@ -44,7 +44,7 @@ export async function rejectCommand(args: string[], io: Io): Promise<number> {
 }
 
 /**
- * `stepwise replan [path] [--feedback <text>]`: at REPLAN, updates the rest of the plan for a change of direction; at
+ * `larkcode replan [path] [--feedback <text>]`: at REPLAN, updates the rest of the plan for a change of direction; at
  * REPLAN_REVIEW, shows the proposed plan diff, or revises it from feedback.
  */
 export async function replanCommand(args: string[], io: Io): Promise<number> {
@@ -53,14 +53,14 @@ export async function replanCommand(args: string[], io: Io): Promise<number> {
     allowPositionals: true,
     options: { feedback: { type: "string" } },
   });
-  if (positionals.length > 1) throw new StepwiseError("replan takes at most one path");
+  if (positionals.length > 1) throw new LarkCodeError("replan takes at most one path");
   const root = resolve(io.cwd, positionals[0] ?? ".");
   const store = await openStore(root);
   const cursor = await store.readCursor();
   if (cursor.phase === "REPLAN_REVIEW" && values.feedback === undefined) {
     const current = await store.readReplan();
     if (!current.proposal)
-      throw new StepwiseError('The re-plan has no proposal yet. Run "stepwise replan --feedback <changes>".');
+      throw new LarkCodeError('The re-plan has no proposal yet. Run "larkcode replan --feedback <changes>".');
     printReplan(current, current.proposal, io);
     io.out(`Next: ${nextStepHint("REPLAN_REVIEW")}`);
     return 0;
@@ -76,9 +76,9 @@ export async function continueAfterDirectionChange(root: string, io: Io): Promis
   try {
     return await runReplan(root, io, undefined);
   } catch (err) {
-    if (io.signal?.aborted || !(err instanceof StepwiseError)) throw err;
-    io.err(`stepwise: ${err.message}`);
-    io.err('Your approval is saved. Run "stepwise replan" to try again.');
+    if (io.signal?.aborted || !(err instanceof LarkCodeError)) throw err;
+    io.err(`larkcode: ${err.message}`);
+    io.err('Your approval is saved. Run "larkcode replan" to try again.');
     return 1;
   }
 }

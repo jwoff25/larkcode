@@ -4,14 +4,14 @@ import {
   checkModels,
   envWithSavedKeys,
   HarnessStore,
+  LarkCodeError,
   type ModelCheckResult,
   type ModelCheckTarget,
   modelCheckTargets,
-  StepwiseError,
   TRUST_ALL_ENDPOINTS,
-} from "@stepwise/core";
-import type { TokenUsage } from "@stepwise/providers";
-import { type ModelRef, ModelRefSchema, ProviderKindSchema } from "@stepwise/schema";
+} from "@larkcode/core";
+import type { TokenUsage } from "@larkcode/providers";
+import { type ModelRef, ModelRefSchema, ProviderKindSchema } from "@larkcode/schema";
 import { z } from "zod";
 import { backCommand, nextCommand } from "./chunk-commands.js";
 import { cliEndpointTrust } from "./command-utils.js";
@@ -32,7 +32,7 @@ export type { Io } from "./io.js";
 
 const HELP = `LarkCode: build software with an AI that teaches, about 50 lines at a time.
 
-Usage: stepwise <command> [options]
+Usage: larkcode <command> [options]
 
 Getting started:
   init [path]    Set LarkCode up in a project (default: the current directory):
@@ -190,11 +190,11 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
   } catch (err) {
     if (io.signal?.aborted) {
       // Ctrl-C: whatever was interrupted threw on the way out (often an AbortError); that's not a bug.
-      io.err("stepwise: cancelled");
+      io.err("larkcode: cancelled");
       return 130;
     }
-    if (err instanceof StepwiseError || isParseArgsError(err)) {
-      io.err(`stepwise: ${err.message}`);
+    if (err instanceof LarkCodeError || isParseArgsError(err)) {
+      io.err(`larkcode: ${err.message}`);
       return 1;
     }
     throw err;
@@ -212,12 +212,12 @@ async function checkModelsCommand(args: string[], io: Io): Promise<number> {
       "api-key-env": { type: "string" },
     },
   });
-  if (positionals.length > 1) throw new StepwiseError("check-models takes at most one path");
+  if (positionals.length > 1) throw new LarkCodeError("check-models takes at most one path");
   const hasModelFlags = [values.provider, values.model, values["base-url"], values["api-key-env"]].some(
     (v) => v !== undefined,
   );
   if (hasModelFlags && positionals.length > 0) {
-    throw new StepwiseError("check-models takes either a path or --provider and --model, not both");
+    throw new LarkCodeError("check-models takes either a path or --provider and --model, not both");
   }
   const targets = hasModelFlags
     ? [{ ref: parseModelFlags(values), roles: [] }]
@@ -237,11 +237,11 @@ async function checkModelsCommand(args: string[], io: Io): Promise<number> {
 async function configuredTargets(root: string): Promise<ModelCheckTarget[]> {
   const store = new HarnessStore(root);
   if (!(await store.exists())) {
-    throw new StepwiseError(`No .harness/ in ${root}. Run "stepwise init" first, or pass --provider and --model.`);
+    throw new LarkCodeError(`No .harness/ in ${root}. Run "larkcode init" first, or pass --provider and --model.`);
   }
   const targets = modelCheckTargets(await store.readConfig());
   if (targets.length === 0) {
-    throw new StepwiseError(
+    throw new LarkCodeError(
       `No models are set in ${store.path("config.json")}. Add one under "models", or pass --provider and --model.`,
     );
   }
@@ -255,7 +255,7 @@ function parseModelFlags(values: {
   "api-key-env"?: string;
 }): ModelRef {
   if (values.provider === undefined || values.model === undefined) {
-    throw new StepwiseError("--provider and --model are both required to check a single model");
+    throw new LarkCodeError("--provider and --model are both required to check a single model");
   }
   const parsed = ModelRefSchema.safeParse({
     provider: values.provider,
@@ -263,7 +263,7 @@ function parseModelFlags(values: {
     baseUrl: values["base-url"],
     apiKeyEnv: values["api-key-env"],
   });
-  if (!parsed.success) throw new StepwiseError(`Invalid model flags:\n${z.prettifyError(parsed.error)}`);
+  if (!parsed.success) throw new LarkCodeError(`Invalid model flags:\n${z.prettifyError(parsed.error)}`);
   return parsed.data;
 }
 
@@ -284,7 +284,7 @@ function formatUsage(usage: TokenUsage): string {
 }
 
 /**
- * `io` with the API keys saved by `stepwise keys` filling in the variables the environment leaves unset, for commands
+ * `io` with the API keys saved by `larkcode keys` filling in the variables the environment leaves unset, for commands
  * that call models. (`status` and `hook` never do, so a broken keys file can't get in the way of them.)
  */
 async function withKeys(io: Io): Promise<Io> {

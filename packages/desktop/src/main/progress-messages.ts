@@ -5,8 +5,8 @@ import type {
   QuizEvent,
   ReconcileEvent,
   ReplanEvent,
-} from "@stepwise/core";
-import { assertNever, type ChunkSource } from "@stepwise/schema";
+} from "@larkcode/core";
+import { assertNever, type ChunkSource } from "@larkcode/schema";
 
 /** Every progress event a session action can report. */
 export type ProgressEvent = PlanningEvent | DeliveryEvent | ReconcileEvent | ReplanEvent | QuizEvent | ManualTestsEvent;

@@ -1,6 +1,6 @@
-import { createRpcClient } from "@stepwise/rpc";
-import { mountApp } from "@stepwise/ui";
-import "@stepwise/ui/styles.css";
+import { createRpcClient } from "@larkcode/rpc";
+import { mountApp } from "@larkcode/ui";
+import "@larkcode/ui/styles.css";
 import type { LarkcodeBridge } from "../shared/ipc.js";
 
 declare global {

@@ -1,7 +1,7 @@
-import { scriptedProvider } from "@stepwise/providers/testing";
-import { CHECKPOINT_REF_PREFIX, PhaseSchema, type Plan } from "@stepwise/schema";
+import { scriptedProvider } from "@larkcode/providers/testing";
+import { CHECKPOINT_REF_PREFIX, PhaseSchema, type Plan } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import { moveTo, nextStepHint, requirePhase } from "./phases.js";
 import { approve } from "./session.js";
@@ -81,7 +81,7 @@ describe("approve", () => {
 
     const error = await approve(root).catch((e: unknown) => e);
 
-    expect(error).toBeInstanceOf(StepwiseError);
+    expect(error).toBeInstanceOf(LarkCodeError);
     expect(String(error)).toContain(`Can't approve anything now: the session is at SPEC. ${nextStepHint("SPEC")}`);
   });
 });

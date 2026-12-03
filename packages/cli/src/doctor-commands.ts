@@ -6,13 +6,13 @@ import { promisify } from "node:util";
 import {
   defaultKeysFile,
   HarnessStore,
+  LarkCodeError,
   providersWithKeys,
-  StepwiseError,
   UserKeyStore,
   withSavedKeys,
-} from "@stepwise/core";
-import { DEFAULT_API_KEY_ENV } from "@stepwise/providers";
-import { RoleSchema } from "@stepwise/schema";
+} from "@larkcode/core";
+import { DEFAULT_API_KEY_ENV } from "@larkcode/providers";
+import { RoleSchema } from "@larkcode/schema";
 import { singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 
@@ -35,7 +35,7 @@ export interface DoctorProbe {
 /** The oldest Node major version LarkCode runs on (see `engines` in package.json). */
 const MIN_NODE_MAJOR = 22;
 
-/** `stepwise doctor [path]`: checks everything LarkCode needs and says how to fix what's missing. */
+/** `larkcode doctor [path]`: checks everything LarkCode needs and says how to fix what's missing. */
 export async function doctorCommand(args: string[], io: Io): Promise<number> {
   const root = singlePath("doctor", args, io);
   const checks = await doctorChecks(root, io.env, systemProbe(io.env));
@@ -113,11 +113,11 @@ async function identityCheck(root: string, probe: DoctorProbe): Promise<DoctorCh
 }
 
 async function pathCheck(probe: DoctorProbe): Promise<DoctorCheck> {
-  const found = await probe.findOnPath("stepwise");
-  if (found) return { status: "ok", message: `stepwise is on your PATH (${found})` };
+  const found = await probe.findOnPath("larkcode");
+  if (found) return { status: "ok", message: `larkcode is on your PATH (${found})` };
   return {
     status: "warn",
-    message: "stepwise isn't on your PATH, so the Claude Code plugin can't run it",
+    message: "larkcode isn't on your PATH, so the Claude Code plugin can't run it",
     fix: 'choose Install Command Line Tool… in the LarkCode app, or run "node scripts/install.mjs" in a LarkCode clone',
   };
 }
@@ -127,10 +127,10 @@ async function savedKeys(env: Io["env"]): Promise<{ keys: Record<string, string>
   try {
     return { keys: await store.read() };
   } catch (err) {
-    if (!(err instanceof StepwiseError)) throw err;
+    if (!(err instanceof LarkCodeError)) throw err;
     return {
       keys: {},
-      check: { status: "fail", message: err.message, fix: `delete ${store.path}, then "stepwise keys set"` },
+      check: { status: "fail", message: err.message, fix: `delete ${store.path}, then "larkcode keys set"` },
     };
   }
 }
@@ -141,7 +141,7 @@ function keysCheck(env: Io["env"], saved: Readonly<Record<string, string>>): Doc
     return {
       status: "warn",
       message: "no API key found for Anthropic, OpenAI or Google (fine if you only use Ollama)",
-      fix: "stepwise keys set anthropic   (or openai, google)",
+      fix: "larkcode keys set anthropic   (or openai, google)",
     };
   }
   const described = ready.map((provider) => {
@@ -155,7 +155,7 @@ function keysCheck(env: Io["env"], saved: Readonly<Record<string, string>>): Doc
 async function projectChecks(root: string, env: Io["env"]): Promise<DoctorCheck[]> {
   const store = new HarnessStore(root);
   if (!(await store.exists())) {
-    return [{ status: "info", message: `no LarkCode project in ${root} (run "stepwise init" in a project folder)` }];
+    return [{ status: "info", message: `no LarkCode project in ${root} (run "larkcode init" in a project folder)` }];
   }
   const config = await store.readConfig();
   const unset = RoleSchema.options.filter((role) => !config.models[role]);
@@ -164,7 +164,7 @@ async function projectChecks(root: string, env: Io["env"]): Promise<DoctorCheck[
     checks.push({
       status: "fail",
       message: `no model is set for: ${unset.join(", ")}`,
-      fix: "stepwise models anthropic   (or openai, google, ollama; or the desktop app's Settings)",
+      fix: "larkcode models anthropic   (or openai, google, ollama; or the desktop app's Settings)",
     });
   }
   const missingKeys = new Set<string>();
@@ -176,14 +176,14 @@ async function projectChecks(root: string, env: Io["env"]): Promise<DoctorCheck[
     checks.push({
       status: "fail",
       message: `the project's models need ${name}, which isn't set`,
-      fix: `stepwise keys set ${name}`,
+      fix: `larkcode keys set ${name}`,
     });
   }
   if (checks.length === 0) {
     const models = [...new Set(Object.values(config.models).map((ref) => ref && `${ref.provider}:${ref.model}`))];
     checks.push({
       status: "ok",
-      message: `project models: ${models.join(", ")} (run "stepwise check-models" to try them)`,
+      message: `project models: ${models.join(", ")} (run "larkcode check-models" to try them)`,
     });
   }
   return checks;

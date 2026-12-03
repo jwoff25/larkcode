@@ -2,19 +2,19 @@
 
 description: Start a LarkCode session, or revise its spec
 argument-hint: <what to build> | --feedback <changes>
-allowed-tools: Bash(stepwise *)
+allowed-tools: Bash(larkcode *)
 ---
 
 The user wants LarkCode to write a spec. Their words: $ARGUMENTS
 
-1. If there is no `.harness/` folder yet, run `stepwise init`, with `--mode pro` or `--mode custom` only if the user
+1. If there is no `.harness/` folder yet, run `larkcode init`, with `--mode pro` or `--mode custom` only if the user
    asked for it (learn mode, the default, teaches and gates each chunk on a quiz).
-2. If their words start with `--feedback`, run `stepwise spec --feedback "<the rest>"` to revise the current spec.
+2. If their words start with `--feedback`, run `larkcode spec --feedback "<the rest>"` to revise the current spec.
    Otherwise, if the request is vague, ask up to three short clarifying questions first and fold the answers into it,
-   then run `stepwise spec "<request>"`.
+   then run `larkcode spec "<request>"`.
 3. Pass the user's words as one quoted argument, escaped for the shell. Give the command a long timeout (10 minutes):
    it calls LarkCode's planner model.
-4. Summarise `.harness/spec.md` for the user. They can edit it, ask for changes (`/sw-spec --feedback ...`), or
-   approve it with `/sw-approve`.
+4. Summarise `.harness/spec.md` for the user. They can edit it, ask for changes (`/lc-spec --feedback ...`), or
+   approve it with `/lc-approve`.
 
 Don't write any project code: LarkCode writes it, one chunk at a time.

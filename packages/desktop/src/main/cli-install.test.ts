@@ -34,7 +34,7 @@ describe("cliLauncher", () => {
   it("runs the bundled CLI with the app's executable in Node mode on Windows", () => {
     const launcher = cliLauncher({ platform: "win32", execPath: "C:\\P\\LarkCode.exe", cliScript: "C:\\P\\cli.js" });
     expect(launcher).toEqual({
-      fileName: "stepwise.cmd",
+      fileName: "larkcode.cmd",
       contents: '@echo off\r\nsetlocal\r\nset ELECTRON_RUN_AS_NODE=1\r\n"C:\\P\\LarkCode.exe" "C:\\P\\cli.js" %*\r\n',
     });
   });
@@ -48,13 +48,28 @@ describe("cliLauncher", () => {
       join(dir, "x.js"),
       "console.log(JSON.stringify([process.env.ELECTRON_RUN_AS_NODE, ...process.argv.slice(2)]));\n",
     );
-    const target = join(dir, "stepwise");
+    const target = join(dir, "larkcode");
 
     expect((await stat(target)).mode & 0o111).not.toBe(0);
     expect(JSON.parse(execFileSync(target, ["spec", "a b"], { encoding: "utf8" }))).toEqual(["1", "spec", "a b"]);
     expect(cliLauncher({ platform: "darwin", execPath: "/A/LarkCode", cliScript }).contents).toContain(
       `'${join(dir, "it'\\''s here", "cli.js")}'`,
     );
+  });
+});
+
+describe("installCliLauncher and the old command name", () => {
+  it("removes a stepwise launcher LarkCode wrote, but not someone else's", async () => {
+    const paths = { platform: "linux" as const, execPath: "/A/LarkCode", cliScript: "/A/cli.js" };
+    const ours = await tempDir();
+    await writeFile(join(ours, "stepwise"), "#!/bin/sh\nexec node '/r/packages/cli/dist/index.js' \"$@\"\n");
+    await installCliLauncher(paths, ours);
+    await expect(stat(join(ours, "stepwise"))).rejects.toThrow(/ENOENT/);
+
+    const theirs = await tempDir();
+    await writeFile(join(theirs, "stepwise"), "#!/bin/sh\necho another tool\n");
+    await installCliLauncher(paths, theirs);
+    expect(await readFile(join(theirs, "stepwise"), "utf8")).toContain("another tool");
   });
 });
 

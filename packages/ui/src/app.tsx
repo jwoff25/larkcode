@@ -1,4 +1,4 @@
-import type { MenuCommand, RpcClient } from "@stepwise/rpc";
+import type { MenuCommand, RpcClient } from "@larkcode/rpc";
 import { useMemo, useRef, useState } from "react";
 import { ApiKeysDialog } from "./api-keys-dialog.js";
 import { useColorScheme } from "./color-scheme.js";

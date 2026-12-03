@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
-import type { Chunk, EditCategory, Plan, PlanChunk, Proposal, Review, ReviewItem } from "@stepwise/schema";
+import type { Chunk, EditCategory, Plan, PlanChunk, Proposal, Review, ReviewItem } from "@larkcode/schema";
 import { applyChunk } from "./chunk-files.js";
 import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { splitHunks } from "./hunks.js";
 import { requirePhase, type SessionOptions } from "./phases.js";
@@ -15,7 +15,7 @@ import { HARNESS_FILES, HarnessStore } from "./store.js";
  * Reviews the user's edits to the presented chunk: splits the diff from the chunk as presented to `editsSha` into
  * hunks, has the reconciler classify them, prepares a build-checked fix for each bug and a completion for each
  * unfinished change (both only offered, never written), and saves `chunks/NNN/review.json`.
- * @throws StepwiseError when a model fails.
+ * @throws LarkCodeError when a model fails.
  */
 export async function reviewEdits(options: {
   store: HarnessStore;
@@ -56,7 +56,7 @@ export async function reviewEdits(options: {
 /**
  * Answers an open question in the review: item `itemNumber` (1-based) is the given kind of edit. Uses the
  * reconciler's guess when it matches, and otherwise asks the reconciler to redo that item as the user said.
- * @throws StepwiseError at the wrong phase, for an item that isn't a question, or when a model fails.
+ * @throws LarkCodeError at the wrong phase, for an item that isn't a question, or when a model fails.
  */
 export async function answerReviewItem(
   projectRoot: string,
@@ -66,14 +66,14 @@ export async function answerReviewItem(
 ): Promise<Review> {
   const { context, review, item } = await openItem(projectRoot, itemNumber, options);
   if (item.category !== "ambiguous") {
-    throw new StepwiseError(`Item ${itemNumber} isn't a question: LarkCode already classified it as ${item.category}.`);
+    throw new LarkCodeError(`Item ${itemNumber} isn't a question: LarkCode already classified it as ${item.category}.`);
   }
   if (
     answer === "early-work" &&
     item.guess?.category !== "early-work" &&
     laterChunks(context.plan, context.index).length === 0
   ) {
-    throw new StepwiseError(
+    throw new LarkCodeError(
       `Item ${itemNumber} can't be work from a later chunk: no chunk after ${context.planChunk.id} is still to do. ` +
         `Answer with another kind: ${EDIT_CATEGORIES.filter((c) => c !== "early-work").join(", ")}.`,
     );
@@ -98,7 +98,7 @@ export async function answerReviewItem(
  * Accepts or rejects what LarkCode proposed for item `itemNumber` (1-based): a bug fix or a completion. Accepting
  * writes the proposal's files, but only where they still read as they did when the edits were reviewed. Rejecting
  * keeps the user's code as it is.
- * @throws StepwiseError at the wrong phase, for an item with nothing to decide, or when a file has changed since.
+ * @throws LarkCodeError at the wrong phase, for an item with nothing to decide, or when a file has changed since.
  */
 export async function decideReviewItem(
   projectRoot: string,
@@ -115,18 +115,18 @@ export async function decideReviewItem(
   const review = await store.readReview(planChunk.id);
   const item = itemAt(review, itemNumber);
   if (item.category !== "bug" && item.category !== "partial") {
-    throw new StepwiseError(
+    throw new LarkCodeError(
       `Item ${itemNumber} is ${CATEGORY_NAMES_WITH_QUESTION[item.category]}; there is nothing to accept or reject.`,
     );
   }
   if (item.decision !== "pending") {
-    throw new StepwiseError(`Item ${itemNumber} is already ${item.decision}.`);
+    throw new LarkCodeError(`Item ${itemNumber} is already ${item.decision}.`);
   }
   if (decision === "accept") {
     const proposal = item.category === "bug" ? item.fix : item.completion;
     if (!proposal) {
-      throw new StepwiseError(
-        `LarkCode has no change to offer for item ${itemNumber}. Fix it yourself if you like, then run "stepwise review reject ${itemNumber}" to go on.`,
+      throw new LarkCodeError(
+        `LarkCode has no change to offer for item ${itemNumber}. Fix it yourself if you like, then run "larkcode review reject ${itemNumber}" to go on.`,
       );
     }
     await applyProposal(root, new GitHelper(root, { signal: options.signal }), review.editsSha, proposal, itemNumber);
@@ -142,11 +142,11 @@ const CATEGORY_NAMES_WITH_QUESTION: Readonly<Record<ReviewItem["category"], stri
   ambiguous: "a question",
 };
 
-/** The 1-based item, or a StepwiseError naming the valid numbers. */
+/** The 1-based item, or a LarkCodeError naming the valid numbers. */
 function itemAt(review: Review, itemNumber: number): ReviewItem {
   const item = Number.isInteger(itemNumber) ? review.items[itemNumber - 1] : undefined;
   if (!item) {
-    throw new StepwiseError(
+    throw new LarkCodeError(
       `There is no item ${itemNumber} in the review; items are numbered 1 to ${review.items.length}.`,
     );
   }
@@ -228,9 +228,9 @@ async function applyProposal(
     changes: proposal.changes,
   });
   if (conflict !== undefined) {
-    throw new StepwiseError(
+    throw new LarkCodeError(
       `${conflict} has changed since your edits were reviewed, so LarkCode didn't apply item ${itemNumber}. ` +
-        `Make the change by hand if you want it, then run "stepwise review reject ${itemNumber}".`,
+        `Make the change by hand if you want it, then run "larkcode review reject ${itemNumber}".`,
     );
   }
 }

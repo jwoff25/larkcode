@@ -4,7 +4,7 @@ The rules every contributor, human or agent, follows in this repo. They are shor
 something you can check in a diff. When a rule and the existing code disagree, match the code and raise it in the PR.
 When two rules pull in different directions, prefer them in this order: **correct > clear > consistent > fast**.
 
-Stepwise-specific architecture rules live in [`docs/PLAN.md`](PLAN.md) and [`CLAUDE.md`](../CLAUDE.md). This file is
+LarkCode-specific architecture rules live in [`docs/PLAN.md`](PLAN.md) and [`CLAUDE.md`](../CLAUDE.md). This file is
 about how code is written. A condensed checklist is at the [end](#review-checklist).
 
 ---
@@ -90,11 +90,11 @@ about how code is written. A condensed checklist is at the [end](#review-checkli
   try {
     await store.writePlan(plan);
   } catch (err) {
-    throw new StepwiseError(`Could not save plan to ${store.dir}`, { cause: err });
+    throw new LarkCodeError(`Could not save plan to ${store.dir}`, { cause: err });
   }
   ```
 
-- **Only throw `Error` subclasses**, never strings or objects. Use the project's error types (`StepwiseError` for
+- **Only throw `Error` subclasses**, never strings or objects. Use the project's error types (`LarkCodeError` for
   user-actionable problems, `HarnessValidationError` for bad files). Add a new subclass when callers need to
   distinguish a case, and keep `name` set.
 - Preserve the cause: `new XError(message, { cause })`.
@@ -109,7 +109,7 @@ about how code is written. A condensed checklist is at the [end](#review-checkli
 
   zod's `safeParse` already follows this pattern; use it for model output, then retry.
 - Catch at the right level: in the place that can do something useful (retry, fall back, show the user). Clients
-  (CLI, desktop) are the outermost catch: print `StepwiseError` messages without a stack and treat anything else as a
+  (CLI, desktop) are the outermost catch: print `LarkCodeError` messages without a stack and treat anything else as a
   bug.
 - Clean up with `try/finally` (temp files, locks, child processes, listeners).
 - Don't use exceptions for normal control flow.
@@ -205,7 +205,7 @@ TS 7 removed `baseUrl`, `moduleResolution: node`, ES5 targets and `esModuleInter
 - ESM only. With `NodeNext`, relative imports include the `.js` extension (`./store.js`).
 - **Named exports only**; no default exports (easier to grep, rename and auto-import).
 - Each package exposes its public API through `src/index.ts`. Other packages import only from the package name
-  (`@stepwise/schema`), never from another package's internal paths.
+  (`@larkcode/schema`), never from another package's internal paths.
 - No circular imports between modules or packages. Dependency direction: `schema` ← `core` ← `cli` / desktop / UI.
 - Respect the architecture boundaries: core is headless and transport-agnostic; the UI package has no Electron
   imports; the model never writes to the project directly.

@@ -11,25 +11,25 @@ const END_MARKER = "<!-- larkcode:end -->";
 
 /**
  * How an AI coding agent (Claude Code, Cursor, ...) should behave in a project with a LarkCode session: the protocol
- * of PLAN.md section 8. The Claude Code plugin gives it to Claude at the start of each session; `stepwise init
+ * of PLAN.md section 8. The Claude Code plugin gives it to Claude at the start of each session; `larkcode init
  * --agent-notes` writes it into AGENTS.md for other tools.
  */
 export const AGENT_NOTES = `## LarkCode session
 
-This project is being built with LarkCode (the \`stepwise\` command), which delivers the code about 50 lines at a
+This project is being built with LarkCode (the \`larkcode\` command), which delivers the code about 50 lines at a
 time so the user understands every line. LarkCode's models plan the work and write each chunk; your job is to drive
-the \`stepwise\` commands for the user and help them understand the code, not to write the solution yourself.
+the \`larkcode\` commands for the user and help them understand the code, not to write the solution yourself.
 
-- Run \`stepwise status\` to see where the session is and what to do next.
-- The loop: \`stepwise spec "<request>"\` → review \`.harness/spec.md\` → \`stepwise approve\` → \`stepwise plan\` →
-  \`stepwise approve\` → for each chunk, read it with the user, then \`stepwise approve\`, \`stepwise reject --reason
-  "<why>"\` or \`stepwise back\`. Quizzes: \`stepwise quiz\`, then \`stepwise quiz answer <answer>...\`. Manual tests: \`stepwise verify\`; the user
-  tries each one, and only once they say it worked, \`stepwise verify check <n>...\`.
+- Run \`larkcode status\` to see where the session is and what to do next.
+- The loop: \`larkcode spec "<request>"\` → review \`.harness/spec.md\` → \`larkcode approve\` → \`larkcode plan\` →
+  \`larkcode approve\` → for each chunk, read it with the user, then \`larkcode approve\`, \`larkcode reject --reason
+  "<why>"\` or \`larkcode back\`. Quizzes: \`larkcode quiz\`, then \`larkcode quiz answer <answer>...\`. Manual tests: \`larkcode verify\`; the user
+  tries each one, and only once they say it worked, \`larkcode verify check <n>...\`.
 - Never write project code ahead of LarkCode, and never edit files in \`.harness/\` other than \`conventions.md\` (and
   \`spec.md\` while it is being reviewed); use the commands.
 - Only change code when the user asks you to, only in the current chunk's files, and keep it small (within the
   chunk's line budget). LarkCode reviews those edits like the user's own when they approve.
-- \`stepwise plan\` and \`stepwise approve\` can take minutes (they call models and run the project's checks); allow
+- \`larkcode plan\` and \`larkcode approve\` can take minutes (they call models and run the project's checks); allow
   them a long timeout. Pass the user's words to commands as single, quoted arguments.
 `;
 

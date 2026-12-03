@@ -1,9 +1,9 @@
 import { resolve } from "node:path";
-import type { ModelProvider } from "@stepwise/providers";
-import { type Chunk, type Cursor, type ManualTests, manualTestMode, type Role } from "@stepwise/schema";
+import type { ModelProvider } from "@larkcode/providers";
+import { type Chunk, type Cursor, type ManualTests, manualTestMode, type Role } from "@larkcode/schema";
 import { currentChunk } from "./chunk-state.js";
 import { explainedFiles } from "./chunk-writer.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { manualTestsPrompt } from "./manual-tests-prompt.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
@@ -44,7 +44,7 @@ export interface ManualTestsState {
 /**
  * Has the explainer suggest manual tests for the presented chunk at VERIFY, or returns the ones already suggested
  * (with what the user has checked off so far).
- * @throws StepwiseError at the wrong phase or when the explainer fails.
+ * @throws LarkCodeError at the wrong phase or when the explainer fails.
  */
 export async function startManualTests(projectRoot: string, options: ManualTestsOptions): Promise<ManualTestsState> {
   const root = resolve(projectRoot);
@@ -91,7 +91,7 @@ export interface CheckManualTestsInput {
 /**
  * Checks off (or un-checks) manual tests on the presented chunk at VERIFY and returns them. Checking off the last
  * one doesn't move the session: approving the chunk does.
- * @throws StepwiseError at the wrong phase, before the tests are written, or for a number that isn't a test (nothing
+ * @throws LarkCodeError at the wrong phase, before the tests are written, or for a number that isn't a test (nothing
  * changes then).
  */
 export async function checkManualTests(projectRoot: string, input: CheckManualTestsInput): Promise<ManualTests> {
@@ -101,14 +101,14 @@ export async function checkManualTests(projectRoot: string, input: CheckManualTe
   const { planChunk } = currentChunk(await store.readPlan(), cursor);
   const manualTests = await readCurrentManualTests(store, await store.readChunk(planChunk.id));
   if (!manualTests) {
-    throw new StepwiseError(`Chunk ${planChunk.id} has no manual tests yet. Run "stepwise verify" to get them.`);
+    throw new LarkCodeError(`Chunk ${planChunk.id} has no manual tests yet. Run "larkcode verify" to get them.`);
   }
   const count = manualTests.tests.length;
   const unknown = input.numbers.filter((n) => !Number.isInteger(n) || n < 1 || n > count);
   if (input.numbers.length === 0 || unknown.length > 0) {
-    throw new StepwiseError(
+    throw new LarkCodeError(
       count === 0
-        ? `Chunk ${planChunk.id} has nothing to test by hand: run "stepwise approve".`
+        ? `Chunk ${planChunk.id} has nothing to test by hand: run "larkcode approve".`
         : `Give test numbers from 1 to ${count}${unknown.length > 0 ? ` (not ${unknown.join(", ")})` : ""}.`,
     );
   }
@@ -124,7 +124,7 @@ export async function checkManualTests(projectRoot: string, input: CheckManualTe
 /**
  * Leaves VERIFY for the chunk's decision. When every manual test is checked off it logs that they passed; otherwise
  * it skips them, logging the skip. Returns the new cursor.
- * @throws StepwiseError when tests are still to check and the project gates on manual tests.
+ * @throws LarkCodeError when tests are still to check and the project gates on manual tests.
  */
 export async function leaveManualTests(
   store: HarnessStore,
@@ -151,25 +151,25 @@ export async function leaveManualTests(
 }
 
 /** What's left before a chunk with gated manual tests can be approved. */
-export function manualTestsToDoError(chunkId: string, manualTests: ManualTests | undefined): StepwiseError {
+export function manualTestsToDoError(chunkId: string, manualTests: ManualTests | undefined): LarkCodeError {
   const howToTurnOff =
     '(To make manual tests optional, set "manualTests": { "mode": "optional" } in .harness/config.json.)';
   if (!manualTests) {
-    return new StepwiseError(
-      `Chunk ${chunkId} has manual tests to check off before you can approve it: run "stepwise verify". ${howToTurnOff}`,
+    return new LarkCodeError(
+      `Chunk ${chunkId} has manual tests to check off before you can approve it: run "larkcode verify". ${howToTurnOff}`,
     );
   }
   const open = manualTests.tests.flatMap((test, i) => (test.checked ? [] : [i + 1]));
-  return new StepwiseError(
+  return new LarkCodeError(
     `Check off every manual test on chunk ${chunkId} before you approve it (still to do: ${open.join(", ")}). ` +
-      `Run "stepwise verify" to see them. If one fails, fix the code or "stepwise reject" the chunk. ${howToTurnOff}`,
+      `Run "larkcode verify" to see them. If one fails, fix the code or "larkcode reject" the chunk. ${howToTurnOff}`,
   );
 }
 
 /**
  * Skips the manual tests on the presented chunk where they are optional (or moves on when every test is checked off):
  * the session moves to AWAIT_DECISION.
- * @throws StepwiseError at the wrong phase, or when the project gates on manual tests and some aren't checked off.
+ * @throws LarkCodeError at the wrong phase, or when the project gates on manual tests and some aren't checked off.
  */
 export async function skipManualTests(projectRoot: string, options: SessionOptions = {}): Promise<void> {
   const store = new HarnessStore(resolve(projectRoot));

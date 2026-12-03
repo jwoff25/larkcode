@@ -1,8 +1,8 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HarnessStore } from "@stepwise/core";
-import { fakeModelServer, type RecordedRequest } from "@stepwise/providers/testing";
+import { HarnessStore } from "@larkcode/core";
+import { fakeModelServer, type RecordedRequest } from "@larkcode/providers/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { run } from "./cli.js";
 import type { Io } from "./io.js";
@@ -88,7 +88,7 @@ function reply(request: RecordedRequest): string {
 
 /** A learn-mode project (quizzes gated) with chunk 001 presented and waiting at QUIZ. */
 async function quizProject(): Promise<{ io: Io; out: string[]; err: string[] }> {
-  const cwd = await mkdtemp(join(tmpdir(), "stepwise-cli-"));
+  const cwd = await mkdtemp(join(tmpdir(), "larkcode-cli-"));
   dirs.push(cwd);
   const out: string[] = [];
   const err: string[] = [];
@@ -111,17 +111,17 @@ async function quizProject(): Promise<{ io: Io; out: string[]; err: string[] }> 
     expect(await run(step, io)).toBe(0);
   }
   expect(err).toEqual([]);
-  expect(out.at(-1)).toMatch(/^Next: The chunk is in your files\. Take its quiz with "stepwise quiz"/);
+  expect(out.at(-1)).toMatch(/^Next: The chunk is in your files\. Take its quiz with "larkcode quiz"/);
   out.length = 0;
   return { io, out, err };
 }
 
-describe("stepwise quiz", () => {
+describe("larkcode quiz", () => {
   it("gates the chunk on its quiz: a failed round, new questions with a re-explanation, then a pass", async () => {
     const { io, out, err } = await quizProject();
 
     expect(await run(["approve"], io)).toBe(1);
-    expect(err.pop()).toMatch(/^stepwise: Chunk 001 has a quiz to pass before you can approve it: run "stepwise quiz"/);
+    expect(err.pop()).toMatch(/^larkcode: Chunk 001 has a quiz to pass before you can approve it: run "larkcode quiz"/);
     expect(await run(["quiz", "skip"], io)).toBe(1);
     err.length = 0;
 
@@ -135,7 +135,7 @@ describe("stepwise quiz", () => {
       "   A) 5",
       "   B) 23",
       "",
-      "Answer with: stepwise quiz answer <1>",
+      "Answer with: larkcode quiz answer <1>",
     ]);
 
     expect(await run(["quiz", "answer", "b"], io)).toBe(0);
@@ -148,7 +148,7 @@ describe("stepwise quiz", () => {
       "   Your answer: B",
       "   The answer is A. It adds.",
       "",
-      'Not passed yet: 0%, and 80% passes. Run "stepwise quiz" for new questions, with what you missed explained another way.',
+      'Not passed yet: 0%, and 80% passes. Run "larkcode quiz" for new questions, with what you missed explained another way.',
     ]);
 
     const asked: string[] = [];
@@ -204,8 +204,8 @@ describe("stepwise quiz", () => {
     expect(await run(["quiz", "answer"], io)).toBe(1);
     expect(await run(["quiz", "nope"], io)).toBe(1);
     expect(err).toEqual([
-      expect.stringMatching(/^stepwise: quiz takes/),
-      expect.stringMatching(/^stepwise: quiz takes/),
+      expect.stringMatching(/^larkcode: quiz takes/),
+      expect.stringMatching(/^larkcode: quiz takes/),
     ]);
   });
 });

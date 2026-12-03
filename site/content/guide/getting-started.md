@@ -21,7 +21,7 @@ switch automatic updates off.
 ## Install the command line tool
 
 **From the app:** choose **Install Command Line Tool…** (the LarkCode menu on macOS, Help elsewhere). It installs
-`stepwise` in `~/.local/bin` (`%LOCALAPPDATA%\LarkCode\bin` on Windows), run by the app itself, and offers to add that
+`larkcode` in `~/.local/bin` (`%LOCALAPPDATA%\LarkCode\bin` on Windows), run by the app itself, and offers to add that
 folder to your PATH. No separate Node is needed.
 
 **From source** (Node 22 or later):
@@ -31,7 +31,7 @@ git clone https://github.com/jwoff25/larkcode.git && cd larkcode
 node scripts/install.mjs
 ```
 
-The installer checks Node and git, builds LarkCode, puts `stepwise` on your PATH (asking before it edits your shell's
+The installer checks Node and git, builds LarkCode, puts `larkcode` on your PATH (asking before it edits your shell's
 start-up file) and, if Claude Code is installed, offers to add the LarkCode plugin. It also runs `corepack enable pnpm`
 when pnpm isn't on your PATH, because the build (Turborepo) looks pnpm up by name. Run it again after pulling new
 commits. `node scripts/install.mjs --help` lists its options.
@@ -42,8 +42,8 @@ permission denied). Without it the build stops with `Unable to find package mana
 Then save your API key once, for every project and the app:
 
 ```bash
-stepwise keys set anthropic     # or openai, google; the key is asked for and not shown
-stepwise doctor                 # checks the setup and says how to fix anything missing
+larkcode keys set anthropic     # or openai, google; the key is asked for and not shown
+larkcode doctor                 # checks the setup and says how to fix anything missing
 ```
 
 ## Your first session
@@ -61,10 +61,10 @@ stepwise doctor                 # checks the setup and says how to fix anything 
 The same steps from a terminal:
 
 ```bash
-stepwise init                # asks for the mode and the provider, and picks the models
-stepwise spec "a CLI that counts the words in a file"
-stepwise approve        # the spec
-stepwise plan
-stepwise approve        # the plan; chunk 001 is written into your files
-stepwise approve        # each chunk in turn
+larkcode init                # asks for the mode and the provider, and picks the models
+larkcode spec "a CLI that counts the words in a file"
+larkcode approve        # the spec
+larkcode plan
+larkcode approve        # the plan; chunk 001 is written into your files
+larkcode approve        # each chunk in turn
 ```

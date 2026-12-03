@@ -1,7 +1,7 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { useTempDirs } from "./test-utils.js";
 import { userConfigDir } from "./user-config.js";
 import {
@@ -61,7 +61,7 @@ describe("UserKeyStore", () => {
   it("refuses names that don't look like credentials, so check commands can't see them", async () => {
     const store = await storeInTemp();
     await expect(store.save("PATH", "/evil")).rejects.toThrow(/doesn't look like an API key variable/);
-    await expect(store.save("not a name", "x")).rejects.toThrow(StepwiseError);
+    await expect(store.save("not a name", "x")).rejects.toThrow(LarkCodeError);
     await expect(store.read()).resolves.toEqual({});
   });
 
@@ -76,7 +76,7 @@ describe("UserKeyStore", () => {
     await store.save("ANTHROPIC_API_KEY", "sk-ant-1");
     await writeFile(store.path, '{"version":1,"keys":{"ANTHROPIC_API_KEY":"sk-secret",');
     const error = await store.read().catch((err: unknown) => err);
-    expect(error).toBeInstanceOf(StepwiseError);
+    expect(error).toBeInstanceOf(LarkCodeError);
     expect(String(error)).toMatch(/is not a valid keys file/);
     expect(String(error)).not.toMatch(/sk-secret/);
     expect(await readFile(store.path, "utf8")).toMatch(/sk-secret/);

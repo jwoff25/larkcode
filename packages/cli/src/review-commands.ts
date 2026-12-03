@@ -4,12 +4,12 @@ import {
   currentChunk,
   decideReviewItem,
   EDIT_CATEGORIES,
+  LarkCodeError,
   nextStepHint,
   pendingItems,
   type ReconcileEvent,
-  StepwiseError,
-} from "@stepwise/core";
-import { assertNever, type EditCategory, EditCategorySchema, type Review, type ReviewItem } from "@stepwise/schema";
+} from "@larkcode/core";
+import { assertNever, type EditCategory, EditCategorySchema, type Review, type ReviewItem } from "@larkcode/schema";
 import { openStore, providersFor } from "./command-utils.js";
 import type { Io } from "./io.js";
 
@@ -18,7 +18,7 @@ const USAGE =
   `where kind is one of ${EDIT_CATEGORIES.join(", ")}`;
 
 /**
- * `stepwise review` shows the review of the user's edits; `review accept <n>` / `review reject <n>` decide on a
+ * `larkcode review` shows the review of the user's edits; `review accept <n>` / `review reject <n>` decide on a
  * proposed fix or completion; `review answer <n> <kind>` answers a question about what an edit is. In the current
  * directory.
  */
@@ -29,7 +29,7 @@ export async function reviewCommand(args: string[], io: Io): Promise<number> {
   if (action === undefined) {
     const cursor = await store.readCursor();
     if (cursor.phase !== "RECONCILE") {
-      throw new StepwiseError(
+      throw new LarkCodeError(
         `There is no review open: the session is at ${cursor.phase}. ${nextStepHint(cursor.phase)}`,
       );
     }
@@ -42,14 +42,14 @@ export async function reviewCommand(args: string[], io: Io): Promise<number> {
   switch (action) {
     case "accept":
     case "reject":
-      if (kind !== undefined) throw new StepwiseError(USAGE);
+      if (kind !== undefined) throw new LarkCodeError(USAGE);
       review = await decideReviewItem(root, itemNumber, action, { signal: io.signal });
       io.out(
         action === "accept" ? `Applied item ${itemNumber} to your files.` : `Kept your code for item ${itemNumber}.`,
       );
       break;
     case "answer": {
-      if (extra.length > 0) throw new StepwiseError(USAGE);
+      if (extra.length > 0) throw new LarkCodeError(USAGE);
       const answer = parseCategory(kind);
       const providerFor = await providersFor(store, io);
       review = await answerReviewItem(root, itemNumber, answer, {
@@ -62,7 +62,7 @@ export async function reviewCommand(args: string[], io: Io): Promise<number> {
       break;
     }
     default:
-      throw new StepwiseError(USAGE);
+      throw new LarkCodeError(USAGE);
   }
   printReview(review, io);
   return 0;
@@ -84,7 +84,7 @@ export function printReview(review: Review, io: Io, options: { approved?: boolea
     io.out(
       options.approved
         ? "Nothing in the review needs you."
-        : 'Nothing in the review needs you. Run "stepwise approve" to approve the chunk.',
+        : 'Nothing in the review needs you. Run "larkcode approve" to approve the chunk.',
     );
     return;
   }
@@ -121,7 +121,7 @@ function printItem(number: number, item: ReviewItem, review: Review, io: Io): vo
     case "ambiguous":
       io.out(`   Question: ${item.question}`);
       for (const hunk of review.hunks.filter((h) => item.hunks.includes(h.id))) io.out(indent(hunk.patch.trimEnd()));
-      io.out(`   Answer with: stepwise review answer ${number} <${EDIT_CATEGORIES.join("|")}>`);
+      io.out(`   Answer with: larkcode review answer ${number} <${EDIT_CATEGORIES.join("|")}>`);
       return;
     default:
       assertNever(item);
@@ -142,12 +142,12 @@ function printProposal(
   }
   if (!proposal) {
     io.out(`   No ${what} to offer: ${problem ?? "none was written."}`);
-    io.out(`   Fix it yourself if you like, then: stepwise review reject ${number}`);
+    io.out(`   Fix it yourself if you like, then: larkcode review reject ${number}`);
     return;
   }
   io.out(`   Proposed ${what} (builds; not applied unless you accept it):`);
   for (const change of proposal.changes) io.out(indent(change.patch.trimEnd()));
-  io.out(`   stepwise review accept ${number}   or   stepwise review reject ${number} (keep your code)`);
+  io.out(`   larkcode review accept ${number}   or   larkcode review reject ${number} (keep your code)`);
 }
 
 /** Prints progress while edits are reviewed. */
@@ -187,12 +187,12 @@ function indent(text: string): string {
 
 function parseItemNumber(text: string | undefined): number {
   const number = Number(text);
-  if (text === undefined || !/^\d+$/.test(text) || number < 1) throw new StepwiseError(USAGE);
+  if (text === undefined || !/^\d+$/.test(text) || number < 1) throw new LarkCodeError(USAGE);
   return number;
 }
 
 function parseCategory(text: string | undefined): EditCategory {
   const parsed = EditCategorySchema.safeParse(text);
-  if (!parsed.success) throw new StepwiseError(USAGE);
+  if (!parsed.success) throw new LarkCodeError(USAGE);
   return parsed.data;
 }

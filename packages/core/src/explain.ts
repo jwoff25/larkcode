@@ -1,4 +1,4 @@
-import { AnnotationSchema, type Config, type PlanChunk, WhyNoteSchema } from "@stepwise/schema";
+import { AnnotationSchema, type Config, type PlanChunk, WhyNoteSchema } from "@larkcode/schema";
 import { z } from "zod";
 import type { RolePrompt } from "./roles.js";
 

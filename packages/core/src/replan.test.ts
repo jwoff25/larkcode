@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX } from "@stepwise/schema";
+import { ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import type { NextChunkOptions } from "./delivery.js";
 import { reject } from "./reject.js";

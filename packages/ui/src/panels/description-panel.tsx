@@ -1,4 +1,4 @@
-import type { ChunkSource } from "@stepwise/schema";
+import type { ChunkSource } from "@larkcode/schema";
 import { describeRange } from "../annotations.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 import { TextForm } from "../text-form.js";

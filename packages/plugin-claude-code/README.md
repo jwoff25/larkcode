@@ -1,7 +1,7 @@
 # LarkCode for Claude Code
 
 Run a LarkCode session from inside [Claude Code](https://code.claude.com) (`.harness` mode, PLAN.md section 8). The
-plugin adds slash commands that drive the `stepwise` CLI, and hooks that keep Claude from writing the solution
+plugin adds slash commands that drive the `larkcode` CLI, and hooks that keep Claude from writing the solution
 itself. The session lives in `.harness/` as always, so you can start it in Claude Code and carry on in the LarkCode
 desktop app, or the other way round.
 
@@ -10,55 +10,55 @@ commands for you, presents each chunk and helps you understand it.
 
 ## Install
 
-The quickest way, from a clone of the repo: `node scripts/install.mjs` builds it, puts `stepwise` on your `PATH` and
+The quickest way, from a clone of the repo: `node scripts/install.mjs` builds it, puts `larkcode` on your `PATH` and
 installs this plugin. Or step by step:
 
-1. Put `stepwise` on your `PATH`, since the hooks and commands call it by name: run `node scripts/install.mjs
+1. Put `larkcode` on your `PATH`, since the hooks and commands call it by name: run `node scripts/install.mjs
    --no-plugin` in a clone, or choose **Install Command Line Tool…** in the LarkCode desktop app.
 
 2. Load the plugin, either for one session:
 
    ```bash
-   claude --plugin-dir /path/to/stepwise/packages/plugin-claude-code
+   claude --plugin-dir /path/to/larkcode/packages/plugin-claude-code
    ```
 
    or install it from the repo's marketplace, inside Claude Code:
 
    ```text
-   /plugin marketplace add /path/to/stepwise      # or the GitHub repository: jwoff25/larkcode
+   /plugin marketplace add /path/to/larkcode      # or the GitHub repository: jwoff25/larkcode
    /plugin install larkcode@larkcode
    ```
 
-3. Save your API key once with `stepwise keys set anthropic` (or openai, google); `stepwise init` (which `/sw-spec`
-   runs if needed) picks the models. `stepwise doctor` checks the whole setup.
+3. Save your API key once with `larkcode keys set anthropic` (or openai, google); `larkcode init` (which `/lc-spec`
+   runs if needed) picks the models. `larkcode doctor` checks the whole setup.
 
 ## Commands
 
 | Command                | Runs                                                                    |
 | ---------------------- | ----------------------------------------------------------------------- |
-| `/sw-status`           | `stepwise status`                                                       |
-| `/sw-spec <request>`   | `stepwise init` if needed, then `stepwise spec` (or `--feedback`)       |
-| `/sw-plan`             | `stepwise plan` (writes the hidden answer key and plan, or shows it)    |
-| `/sw-approve`          | `stepwise approve` (the spec, the plan, a chunk or a re-plan)           |
-| `/sw-next`             | `stepwise next` (shows the current chunk again)                         |
-| `/sw-reject <why>`     | `stepwise reject --reason` (a different approach, or keep the old plan) |
-| `/sw-back`             | `stepwise back`                                                         |
-| `/sw-review [...]`     | `stepwise review` (your edits: accept, reject, answer)                  |
-| `/sw-replan`           | `stepwise replan`                                                       |
-| `/sw-quiz [skip]`      | `stepwise quiz`, asking you each question, then `stepwise quiz answer`  |
-| `/sw-reexplain [what]` | `stepwise reexplain --focus`                                            |
-| `/sw-verify [...]`     | `stepwise verify`: manual tests to try by hand, then `verify check <n>` |
+| `/lc-status`           | `larkcode status`                                                       |
+| `/lc-spec <request>`   | `larkcode init` if needed, then `larkcode spec` (or `--feedback`)       |
+| `/lc-plan`             | `larkcode plan` (writes the hidden answer key and plan, or shows it)    |
+| `/lc-approve`          | `larkcode approve` (the spec, the plan, a chunk or a re-plan)           |
+| `/lc-next`             | `larkcode next` (shows the current chunk again)                         |
+| `/lc-reject <why>`     | `larkcode reject --reason` (a different approach, or keep the old plan) |
+| `/lc-back`             | `larkcode back`                                                         |
+| `/lc-review [...]`     | `larkcode review` (your edits: accept, reject, answer)                  |
+| `/lc-replan`           | `larkcode replan`                                                       |
+| `/lc-quiz [skip]`      | `larkcode quiz`, asking you each question, then `larkcode quiz answer`  |
+| `/lc-reexplain [what]` | `larkcode reexplain --focus`                                            |
+| `/lc-verify [...]`     | `larkcode verify`: manual tests to try by hand, then `verify check <n>` |
 
-If another plugin has a command of the same name, use the full name, such as `/larkcode:sw-approve`.
+If another plugin has a command of the same name, use the full name, such as `/larkcode:lc-approve`.
 
 ## Hooks
 
-Both hooks run `stepwise` through a small Node script in the plugin (`hooks/stepwise-hook.mjs`), so that a missing or
-broken `stepwise` blocks writes in a LarkCode project instead of silently letting them through.
+Both hooks run `larkcode` through a small Node script in the plugin (`hooks/larkcode-hook.mjs`), so that a missing or
+broken `larkcode` blocks writes in a LarkCode project instead of silently letting them through.
 
-- **SessionStart** runs `stepwise hook session-start`: in a LarkCode project, Claude is told the protocol (the same
-  text `stepwise init --agent-notes` writes into AGENTS.md) and where the session is.
-- **PreToolUse** on Edit, Write, MultiEdit and NotebookEdit runs `stepwise hook pre-tool-use`, which denies, with the
+- **SessionStart** runs `larkcode hook session-start`: in a LarkCode project, Claude is told the protocol (the same
+  text `larkcode init --agent-notes` writes into AGENTS.md) and where the session is.
+- **PreToolUse** on Edit, Write, MultiEdit and NotebookEdit runs `larkcode hook pre-tool-use`, which denies, with the
   reason shown to Claude:
   - project files before a chunk is open (while the spec or plan is being written, between chunks);
   - files that aren't the current chunk's;
@@ -77,7 +77,7 @@ Enforcement is weaker than in the desktop app, because Claude Code, not LarkCode
   was made.
 - The budget counts lines changed in the chunk's files on top of the chunk as presented; it doesn't count edits to
   other files made outside Claude's tools.
-- If `stepwise` isn't on the `PATH` Claude Code runs hooks with, or fails, every Edit and Write in a LarkCode
+- If `larkcode` isn't on the `PATH` Claude Code runs hooks with, or fails, every Edit and Write in a LarkCode
   project is denied with that reason until it works again (Claude is told at session start too). The hooks need
   `node` on that `PATH`; without it Claude Code reports a hook error and lets the write through.
-- The planner's clarifying questions need a terminal, so `/sw-spec` asks Claude to ask a few itself instead.
+- The planner's clarifying questions need a terminal, so `/lc-spec` asks Claude to ask a few itself instead.

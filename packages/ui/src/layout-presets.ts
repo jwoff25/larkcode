@@ -1,4 +1,4 @@
-import type { DockLayout, LayoutPreset, LayoutSetting } from "@stepwise/schema";
+import type { DockLayout, LayoutPreset, LayoutSetting } from "@larkcode/schema";
 import type { DockviewApi } from "dockview-react";
 
 /** Every panel, by id. A layout must contain all of them: the app brings each to the front when it's needed. */

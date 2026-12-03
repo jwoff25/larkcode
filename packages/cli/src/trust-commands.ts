@@ -1,9 +1,9 @@
-import { defaultTrustFile, EndpointTrustStore, keyedEndpoints, StepwiseError, trustQuestion } from "@stepwise/core";
+import { defaultTrustFile, EndpointTrustStore, keyedEndpoints, LarkCodeError, trustQuestion } from "@larkcode/core";
 import { askYesNo, openStore, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 
 /**
- * `stepwise trust [path]`: asks, one at a time, whether each custom endpoint the project's config sends an API key to
+ * `larkcode trust [path]`: asks, one at a time, whether each custom endpoint the project's config sends an API key to
  * may have it, and remembers each yes outside the project. Only on a terminal: an agent or script can't allow one.
  */
 export async function trustCommand(args: string[], io: Io): Promise<number> {
@@ -24,7 +24,7 @@ export async function trustCommand(args: string[], io: Io): Promise<number> {
       continue;
     }
     if (!ask) {
-      throw new StepwiseError('"stepwise trust" asks before allowing an endpoint, so run it in a terminal.');
+      throw new LarkCodeError('"larkcode trust" asks before allowing an endpoint, so run it in a terminal.');
     }
     if (await askYesNo(ask, `${trustQuestion(endpoint)} Allow it? (y/N)`)) {
       await store.trust([endpoint]);

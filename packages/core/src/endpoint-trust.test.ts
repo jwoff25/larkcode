@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { scriptedProvider } from "@stepwise/providers/testing";
-import { defaultConfig } from "@stepwise/schema";
+import { scriptedProvider } from "@larkcode/providers/testing";
+import { defaultConfig } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import {
   defaultTrustFile,
@@ -11,7 +11,7 @@ import {
   keyedEndpoint,
   keyedEndpoints,
 } from "./endpoint-trust.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
@@ -70,9 +70,9 @@ describe("defaultTrustFile", () => {
 describe("endpointTrust", () => {
   it("refuses an endpoint the user hasn't allowed when there is nobody to ask, saying how to allow it", async () => {
     const store = new EndpointTrustStore(join(await tempDir(), "trusted.json"));
-    await expect(endpointTrust(store).check(evil)).rejects.toThrow(StepwiseError);
+    await expect(endpointTrust(store).check(evil)).rejects.toThrow(LarkCodeError);
     await expect(endpointTrust(store).check(evil)).rejects.toThrow(
-      /OPENAI_API_KEY API key to https:\/\/evil\.example\/v1.*stepwise trust/s,
+      /OPENAI_API_KEY API key to https:\/\/evil\.example\/v1.*larkcode trust/s,
     );
   });
 
@@ -123,7 +123,7 @@ describe("gateProvider", () => {
     const gated = gateProvider(provider, evil, endpointTrust(new EndpointTrustStore(join(await tempDir(), "t.json"))));
 
     await expect(gated.generateText({ system: "s", messages: [{ role: "user", content: "u" }] })).rejects.toThrow(
-      StepwiseError,
+      LarkCodeError,
     );
     expect(requests).toEqual([]);
   });

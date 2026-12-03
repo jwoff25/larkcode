@@ -1,5 +1,5 @@
 {
-  "name": "@stepwise/plugin-claude-code",
+  "name": "@larkcode/plugin-claude-code",
   "version": "0.1.0",
   "private": true,
   "description": "LarkCode's .harness-mode plugin for Claude Code: slash commands and the chunk budget hook",
@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@stepwise/cli": "workspace:*",
+    "@larkcode/cli": "workspace:*",
     "zod": "^4.6.7"
   }
 }

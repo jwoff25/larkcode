@@ -6,25 +6,25 @@ import {
   EndpointTrustStore,
   endpointTrust,
   HarnessStore,
+  LarkCodeError,
   providerForRole,
-  StepwiseError,
   trustQuestion,
-} from "@stepwise/core";
-import type { ModelProvider } from "@stepwise/providers";
-import type { Role } from "@stepwise/schema";
+} from "@larkcode/core";
+import type { ModelProvider } from "@larkcode/providers";
+import type { Role } from "@larkcode/schema";
 import type { Io } from "./io.js";
 
 /** The project root from a command's only, optional, positional argument. */
 export function singlePath(command: string, args: string[], io: Io): string {
   const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
-  if (positionals.length > 1) throw new StepwiseError(`${command} takes at most one path`);
+  if (positionals.length > 1) throw new LarkCodeError(`${command} takes at most one path`);
   return resolve(io.cwd, positionals[0] ?? ".");
 }
 
 /** The project's `.harness/` store; throws when there is none. */
 export async function openStore(root: string): Promise<HarnessStore> {
   const store = new HarnessStore(root);
-  if (!(await store.exists())) throw new StepwiseError(`No .harness/ in ${root}. Run "stepwise init" first.`);
+  if (!(await store.exists())) throw new LarkCodeError(`No .harness/ in ${root}. Run "larkcode init" first.`);
   return store;
 }
 

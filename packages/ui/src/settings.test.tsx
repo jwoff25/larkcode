@@ -1,4 +1,4 @@
-import type { MethodHandlers, SessionView } from "@stepwise/rpc";
+import type { MethodHandlers, SessionView } from "@larkcode/rpc";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createDockview } from "dockview-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -103,10 +103,10 @@ describe("the API keys dialog", () => {
 
   it("describes a key saved from the command line", () => {
     expect(keySource({ name: "A_KEY", saved: false, inEnvironment: false, inKeysFile: true })).toBe(
-      "Saved with stepwise keys",
+      "Saved with larkcode keys",
     );
     expect(keySource({ name: "A_KEY", saved: true, inEnvironment: false, inKeysFile: true })).toMatch(
-      /used instead of the one saved with stepwise keys/,
+      /used instead of the one saved with larkcode keys/,
     );
   });
 });

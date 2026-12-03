@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StepwiseError } from "@stepwise/core";
+import { LarkCodeError } from "@larkcode/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiKeyStore, type KeyCipher, safeStorageCipher } from "./api-key-store.js";
 
@@ -64,7 +64,7 @@ describe("ApiKeyStore", () => {
 
   it("refuses names that don't look like credentials, so check commands can't see them", async () => {
     const store = new ApiKeyStore(await tempFile(), fakeCipher(), vi.fn());
-    await expect(store.save("PATH", "x")).rejects.toThrow(StepwiseError);
+    await expect(store.save("PATH", "x")).rejects.toThrow(LarkCodeError);
     await expect(store.save("PATH", "x")).rejects.toThrow("doesn't look like an API key variable");
   });
 

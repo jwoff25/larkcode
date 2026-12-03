@@ -1,4 +1,4 @@
-import type { PlanChunk, Review, ReviewItem } from "@stepwise/schema";
+import type { PlanChunk, Review, ReviewItem } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { pendingItems, withConventions, withDecisions, withEarlyWork } from "./review-outcome.js";
 

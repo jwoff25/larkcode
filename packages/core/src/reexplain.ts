@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
-import type { ModelProvider } from "@stepwise/providers";
-import type { Chunk, Role } from "@stepwise/schema";
+import type { ModelProvider } from "@larkcode/providers";
+import type { Chunk, Role } from "@larkcode/schema";
 import { currentChunk, nextDeliveredChunk } from "./chunk-state.js";
 import { explainedFiles } from "./chunk-writer.js";
 import { explainPrompt } from "./explain.js";
@@ -20,7 +20,7 @@ export interface ReexplainOptions extends SessionOptions {
  * Has the explainer explain the presented chunk again, differently from the explanation the user already read (and
  * aimed at `focus` when given), and saves it in `chunk.json` in place of the old one. The code is unchanged, so an
  * open quiz stays as it is.
- * @throws StepwiseError at the wrong phase, or when the explainer fails.
+ * @throws LarkCodeError at the wrong phase, or when the explainer fails.
  */
 export async function reexplainChunk(projectRoot: string, options: ReexplainOptions): Promise<Chunk> {
   const root = resolve(projectRoot);

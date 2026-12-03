@@ -6,7 +6,7 @@ import {
   type QuizQuestion,
   QuizQuestionSchema,
   VerdictSchema,
-} from "@stepwise/schema";
+} from "@larkcode/schema";
 import { z } from "zod";
 import { countLines, type ExplainedFile, numberLines } from "./explain.js";
 import type { RubricQuestion } from "./quiz-grading.js";

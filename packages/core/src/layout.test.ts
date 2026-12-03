@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isSecretEnvName, scrubEnv } from "./checks.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import { readLayout, saveLayout } from "./layout.js";
 import { HarnessStore } from "./store.js";
@@ -35,7 +35,7 @@ describe("project layout", () => {
 
   it("refuses a folder without .harness/", async () => {
     const root = await makeRepoWithCommit(await tempDir());
-    await expect(saveLayout(root, { preset: "pro" })).rejects.toThrow(StepwiseError);
+    await expect(saveLayout(root, { preset: "pro" })).rejects.toThrow(LarkCodeError);
   });
 });
 

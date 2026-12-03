@@ -1,4 +1,4 @@
-import type { ModelCheckView } from "@stepwise/rpc";
+import type { ModelCheckView } from "@larkcode/rpc";
 import {
   DEFAULT_SETUP_MODELS,
   ProviderKindSchema,
@@ -6,7 +6,7 @@ import {
   RoleSchema,
   type SetupProvider,
   SetupProviderSchema,
-} from "@stepwise/schema";
+} from "@larkcode/schema";
 import { useState } from "react";
 import { SelectField, TextField } from "./form-fields.js";
 import { useSessionContext } from "./session-context.js";
@@ -44,8 +44,8 @@ type Props = {
 };
 
 /**
- * The Models part of the Settings dialog: a quick way to put every role on one provider's model (as `stepwise models`
- * does), each role's model, and a test of the saved models (as `stepwise check-models` does).
+ * The Models part of the Settings dialog: a quick way to put every role on one provider's model (as `larkcode models`
+ * does), each role's model, and a test of the saved models (as `larkcode check-models` does).
  */
 export function ModelsSection({ models, errors, hasUnsavedModels, onChange }: Props) {
   const update = (role: Role, fields: ModelFields) => onChange({ ...models, [role]: fields });

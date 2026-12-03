@@ -6,20 +6,20 @@ import {
   chunkLineLimit,
   HARNESS_FILES,
   type HarnessStore,
+  LarkCodeError,
   nextStepHint,
   type PlanningEvent,
   planSession,
-  StepwiseError,
   writeSpec,
-} from "@stepwise/core";
-import { assertNever, type CheckCommands, type Phase, type Plan, type PlanChunk, type Review } from "@stepwise/schema";
+} from "@larkcode/core";
+import { assertNever, type CheckCommands, type Phase, type Plan, type PlanChunk, type Review } from "@larkcode/schema";
 import { continueAfterApproval } from "./chunk-commands.js";
 import { openStore, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 import { continueAfterDirectionChange } from "./replan-commands.js";
 import { printReconcileProgress, printReview } from "./review-commands.js";
 
-/** `stepwise spec <request>` or `stepwise spec --feedback <text>`, in the current directory. */
+/** `larkcode spec <request>` or `larkcode spec --feedback <text>`, in the current directory. */
 export async function specCommand(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
@@ -28,10 +28,10 @@ export async function specCommand(args: string[], io: Io): Promise<number> {
   });
   const request = positionals.join(" ").trim();
   if (values.feedback !== undefined && request !== "") {
-    throw new StepwiseError("spec takes either a request or --feedback, not both");
+    throw new LarkCodeError("spec takes either a request or --feedback, not both");
   }
   if (values.feedback === undefined && request === "") {
-    throw new StepwiseError('spec needs a request, for example: stepwise spec "a CLI that counts words in a file"');
+    throw new LarkCodeError('spec needs a request, for example: larkcode spec "a CLI that counts words in a file"');
   }
   const root = io.cwd;
   const store = await openStore(root);
@@ -54,7 +54,7 @@ export async function specCommand(args: string[], io: Io): Promise<number> {
   return 0;
 }
 
-/** `stepwise approve [path]`. */
+/** `larkcode approve [path]`. */
 export async function approveCommand(args: string[], io: Io): Promise<number> {
   const root = singlePath("approve", args, io);
   const store = await openStore(root);
@@ -68,8 +68,8 @@ export async function approveCommand(args: string[], io: Io): Promise<number> {
       io.out(`Approved the spec. Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`);
       io.out(
         hasAnyCheck(result.checks)
-          ? `"stepwise plan" will write a hidden answer key and run these commands on it in a temporary copy of the project: ${formatChecks(result.checks ?? {})}`
-          : '"stepwise plan" will write a hidden answer key. No check commands are set, so nothing will be built or tested.',
+          ? `"larkcode plan" will write a hidden answer key and run these commands on it in a temporary copy of the project: ${formatChecks(result.checks ?? {})}`
+          : '"larkcode plan" will write a hidden answer key. No check commands are set, so nothing will be built or tested.',
       );
       io.out(`Next: ${nextStepHint("ANSWER_KEY")}`);
       return 0;
@@ -104,14 +104,14 @@ export async function approveCommand(args: string[], io: Io): Promise<number> {
   }
 }
 
-/** `stepwise plan [path] [--feedback <text>]`. Shows the plan when it is already written and no feedback is given. */
+/** `larkcode plan [path] [--feedback <text>]`. Shows the plan when it is already written and no feedback is given. */
 export async function planCommand(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
     options: { feedback: { type: "string" } },
   });
-  if (positionals.length > 1) throw new StepwiseError("plan takes at most one path");
+  if (positionals.length > 1) throw new LarkCodeError("plan takes at most one path");
   const root = resolve(io.cwd, positionals[0] ?? ".");
   const store = await openStore(root);
   const cursor = await store.readCursor();
@@ -136,7 +136,7 @@ export async function planCommand(args: string[], io: Io): Promise<number> {
   return 0;
 }
 
-/** `stepwise status [path] [--json]`. */
+/** `larkcode status [path] [--json]`. */
 export async function statusCommand(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
@@ -153,7 +153,7 @@ export async function statusCommand(args: string[], io: Io): Promise<number> {
   return 0;
 }
 
-/** Where the session is and what to do next, as `stepwise status` prints it. */
+/** Where the session is and what to do next, as `larkcode status` prints it. */
 export async function statusLines(store: HarnessStore): Promise<string[]> {
   const status = await sessionStatus(store);
   const lines = [`Phase: ${status.phase}`];
@@ -170,7 +170,7 @@ export async function statusLines(store: HarnessStore): Promise<string[]> {
   return lines;
 }
 
-/** `stepwise status --json`: a stable shape for scripts and agent tools. */
+/** `larkcode status --json`: a stable shape for scripts and agent tools. */
 async function sessionStatus(store: HarnessStore): Promise<{
   phase: Phase;
   plan: { total: number; approved: number; skipped: number };

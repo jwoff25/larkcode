@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
-import { hasErrorCode } from "@stepwise/core";
-import { type RecentProject, RecentProjectSchema } from "@stepwise/rpc";
+import { hasErrorCode } from "@larkcode/core";
+import { type RecentProject, RecentProjectSchema } from "@larkcode/rpc";
 import { z } from "zod";
 
 /** How many recent projects the start screen lists. */

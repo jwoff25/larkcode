@@ -5,7 +5,7 @@ import {
   MAX_MANUAL_TESTS,
   ManualTestSchema,
   type PlanChunk,
-} from "@stepwise/schema";
+} from "@larkcode/schema";
 import { z } from "zod";
 import { type ExplainedFile, numberLines } from "./explain.js";
 import type { RolePrompt } from "./roles.js";

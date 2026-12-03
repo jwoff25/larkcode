@@ -2,11 +2,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { approve, checkWrite, initHarness, nextChunk, planSession, writeSpec } from "@stepwise/core";
-import type { ModelProvider } from "@stepwise/providers";
-import { fakeModelServer, scriptedProvider } from "@stepwise/providers/testing";
-import type { NotificationName, NotificationParams } from "@stepwise/rpc";
-import { DEFAULT_SETUP_MODELS, type Role } from "@stepwise/schema";
+import { approve, checkWrite, initHarness, nextChunk, planSession, writeSpec } from "@larkcode/core";
+import type { ModelProvider } from "@larkcode/providers";
+import { fakeModelServer, scriptedProvider } from "@larkcode/providers/testing";
+import type { NotificationName, NotificationParams } from "@larkcode/rpc";
+import { DEFAULT_SETUP_MODELS, type Role } from "@larkcode/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSessionService, type SessionService } from "./session-service.js";
 

@@ -23,9 +23,9 @@ import {
   ReplanSchema,
   type Review,
   ReviewSchema,
-} from "@stepwise/schema";
+} from "@larkcode/schema";
 import type { z } from "zod";
-import { errorMessage, HarnessValidationError, hasErrorCode, StepwiseError } from "./errors.js";
+import { errorMessage, HarnessValidationError, hasErrorCode, LarkCodeError } from "./errors.js";
 
 /** The folder, at the project root, that holds all session state. */
 export const HARNESS_DIR = ".harness";
@@ -69,7 +69,7 @@ export class HarnessStore {
       throw err;
     }
     if (!isDirectory) {
-      throw new StepwiseError(`${this.dir} exists but is not a folder. Move or rename it, then try again.`);
+      throw new LarkCodeError(`${this.dir} exists but is not a folder. Move or rename it, then try again.`);
     }
     return true;
   }

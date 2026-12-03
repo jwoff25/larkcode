@@ -1,4 +1,4 @@
-import type { ManualTestsView } from "@stepwise/rpc";
+import type { ManualTestsView } from "@larkcode/rpc";
 import { useId } from "react";
 import { useHarness, useSessionContext } from "../session-context.js";
 

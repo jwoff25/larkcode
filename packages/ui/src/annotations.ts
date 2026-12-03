@@ -1,4 +1,4 @@
-import type { Annotation } from "@stepwise/schema";
+import type { Annotation } from "@larkcode/schema";
 
 /** An annotation with its index in the chunk's list, which identifies it for hover and pinning. */
 export interface IndexedAnnotation {

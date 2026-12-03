@@ -4,7 +4,7 @@ LarkCode uses models in five roles: the **planner** (spec, answer key and plan),
 the **explainer**, the **reconciler** (reviews your edits and re-plans) and the **quizmaster**. Each role can use a
 different model: a strong model for the planner and reconciler, a cheaper or local one for the explainer and quiz.
 
-`stepwise init` (or the app's setup screen) starts every role on one provider's default model:
+`larkcode init` (or the app's setup screen) starts every role on one provider's default model:
 
 | Provider    | Default model       |
 | ----------- | ------------------- |
@@ -13,8 +13,8 @@ different model: a strong model for the planner and reconciler, a cheaper or loc
 | `google`    | `gemini-3.5-flash`  |
 | `ollama`    | `qwen3`             |
 
-Switch every role at once with `stepwise models <provider> [--model <id>]` (or **Use for every role** in the app's
-**Settings…**). To mix models, set each role with `stepwise config set models.<role> <provider>:<model>`, in
+Switch every role at once with `larkcode models <provider> [--model <id>]` (or **Use for every role** in the app's
+**Settings…**). To mix models, set each role with `larkcode config set models.<role> <provider>:<model>`, in
 **Settings…**, or under `models` in `.harness/config.json`. Every role needs one (the same model may appear several
 times).
 
@@ -28,7 +28,7 @@ times).
 }
 ```
 
-Then run `stepwise check-models` (or **Test saved models** in **Settings…**) to send each model a small planner-style
+Then run `larkcode check-models` (or **Test saved models** in **Settings…**) to send each model a small planner-style
 prompt and check its reply.
 
 ## Provider capabilities
@@ -68,11 +68,11 @@ written to `.harness/`, which you may commit.
 A `baseUrl` that would receive an API key is checked before the first request: LarkCode asks whether to allow that key
 and endpoint, and remembers a yes in `trusted-endpoints.json` in your config folder (`~/.config/larkcode` on macOS and
 Linux, `%APPDATA%\LarkCode` on Windows, or `$LARKCODE_CONFIG_DIR`). A cloned project can't allow its own endpoint.
-Run `stepwise trust` to allow a project's endpoints ahead of time, for example before running LarkCode from a script.
+Run `larkcode trust` to allow a project's endpoints ahead of time, for example before running LarkCode from a script.
 
 ## Which models work for which role
 
 The plan is to publish a table of which models pass LarkCode's evaluation scenarios in each role, produced by the
 eval suite. Until then, as a rule of thumb: the planner and reconciler need a strong model with a large context window;
-the explainer and quizmaster run well on small and local models. `stepwise check-models` tells you whether a model can
+the explainer and quizmaster run well on small and local models. `larkcode check-models` tells you whether a model can
 produce valid output at all.

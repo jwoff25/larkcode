@@ -1,4 +1,4 @@
-import type { HarnessView, SessionView } from "@stepwise/rpc";
+import type { HarnessView, SessionView } from "@larkcode/rpc";
 import { createContext, useContext } from "react";
 import type { ColorScheme, Highlighter } from "./highlight.js";
 import type { SessionActionId } from "./phase-actions.js";

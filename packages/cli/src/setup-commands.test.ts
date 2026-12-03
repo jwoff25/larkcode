@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HarnessStore, UserKeyStore } from "@stepwise/core";
-import { DEFAULT_SETUP_MODELS } from "@stepwise/schema";
+import { HarnessStore, UserKeyStore } from "@larkcode/core";
+import { DEFAULT_SETUP_MODELS } from "@larkcode/schema";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Io, run } from "./cli.js";
 import { type DoctorProbe, doctorChecks, findOnPath } from "./doctor-commands.js";
@@ -13,7 +13,7 @@ afterEach(async () => {
 });
 
 async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "stepwise-setup-"));
+  const dir = await mkdtemp(join(tmpdir(), "larkcode-setup-"));
   dirs.push(dir);
   return dir;
 }
@@ -47,19 +47,19 @@ function scripted(answers: string[]) {
 
 const models = async (cwd: string) => (await new HarnessStore(cwd).readConfig()).models;
 
-describe("stepwise init: picking models", () => {
+describe("larkcode init: picking models", () => {
   it("uses the first provider with a key when there is no terminal", async () => {
     const { io, out } = await harness({ OPENAI_API_KEY: "sk-o", GOOGLE_GENERATIVE_AI_API_KEY: "g" });
     expect(await run(["init"], io)).toBe(0);
     expect((await models(io.cwd)).planner).toEqual({ provider: "openai", model: DEFAULT_SETUP_MODELS.openai });
     expect((await models(io.cwd)).quizmaster).toEqual({ provider: "openai", model: DEFAULT_SETUP_MODELS.openai });
     expect(out).toContain(
-      `Models: openai:${DEFAULT_SETUP_MODELS.openai} for every role (change them with "stepwise models", or in the desktop app's Settings)`,
+      `Models: openai:${DEFAULT_SETUP_MODELS.openai} for every role (change them with "larkcode models", or in the desktop app's Settings)`,
     );
-    expect(out.at(-1)).toBe('Next: stepwise spec "what you want to build"');
+    expect(out.at(-1)).toBe('Next: larkcode spec "what you want to build"');
   });
 
-  it("finds a key saved with stepwise keys", async () => {
+  it("finds a key saved with larkcode keys", async () => {
     const { io, keys } = await harness();
     await keys.save("ANTHROPIC_API_KEY", "sk-ant");
     expect(await run(["init"], io)).toBe(0);
@@ -70,7 +70,7 @@ describe("stepwise init: picking models", () => {
     const { io, out } = await harness();
     expect(await run(["init"], io)).toBe(0);
     expect(await models(io.cwd)).toEqual({});
-    expect(out).toContainEqual(expect.stringMatching(/^No API key was found.*"stepwise keys set anthropic"/));
+    expect(out).toContainEqual(expect.stringMatching(/^No API key was found.*"larkcode keys set anthropic"/));
   });
 
   it("takes --provider and --model, and says when the key is missing", async () => {
@@ -78,7 +78,7 @@ describe("stepwise init: picking models", () => {
     expect(await run(["init", "--provider", "google", "--model", "gemini-x"], io)).toBe(0);
     expect((await models(io.cwd)).explainer).toEqual({ provider: "google", model: "gemini-x" });
     expect(out).toContain(
-      `GOOGLE_GENERATIVE_AI_API_KEY isn't set yet. Save it with "stepwise keys set GOOGLE_GENERATIVE_AI_API_KEY" before you start.`,
+      `GOOGLE_GENERATIVE_AI_API_KEY isn't set yet. Save it with "larkcode keys set GOOGLE_GENERATIVE_AI_API_KEY" before you start.`,
     );
   });
 
@@ -137,7 +137,7 @@ describe("stepwise init: picking models", () => {
   });
 });
 
-describe("stepwise models", () => {
+describe("larkcode models", () => {
   it("shows each role's model, then sets them all to one provider", async () => {
     const { io, out } = await harness();
     expect(await run(["init", "--mode", "pro"], io)).toBe(0);
@@ -145,7 +145,7 @@ describe("stepwise models", () => {
 
     expect(await run(["models"], io)).toBe(0);
     expect(out[0]).toBe("planner     not set");
-    expect(out.at(-1)).toMatch(/Set them all with "stepwise models anthropic"/);
+    expect(out.at(-1)).toMatch(/Set them all with "larkcode models anthropic"/);
 
     out.length = 0;
     expect(await run(["models", "ollama", "--model", "llama3.1"], io)).toBe(0);
@@ -175,7 +175,7 @@ describe("stepwise models", () => {
   });
 });
 
-describe("stepwise keys", () => {
+describe("larkcode keys", () => {
   it("saves a piped key under a provider's variable and lists where each key comes from", async () => {
     const { io, out, keys } = await harness({ OPENAI_API_KEY: "sk-env" });
     const readStdin = async () => "sk-ant-piped\n";
@@ -231,7 +231,7 @@ describe("stepwise keys", () => {
     expect(await run(["init", "--provider", "anthropic"], io)).toBe(0);
     // Without a key the planner can't start; with a saved key it gets as far as the (fake-free) network.
     expect(await run(["spec", "x"], io)).toBe(1);
-    expect(err.at(-1)).toMatch(/ANTHROPIC_API_KEY is not set\. Save it with "stepwise keys set ANTHROPIC_API_KEY"/);
+    expect(err.at(-1)).toMatch(/ANTHROPIC_API_KEY is not set\. Save it with "larkcode keys set ANTHROPIC_API_KEY"/);
     await keys.save("ANTHROPIC_API_KEY", "sk-ant");
     const fetch: typeof globalThis.fetch = async () => new Response("no", { status: 401 });
     expect(await run(["spec", "x"], { ...io, fetch })).toBe(1);
@@ -262,7 +262,7 @@ function probe(overrides: Partial<DoctorProbe> = {}): DoctorProbe {
   };
 }
 
-describe("stepwise doctor", () => {
+describe("larkcode doctor", () => {
   it("passes on a ready machine and project", async () => {
     const { io } = await harness({ ANTHROPIC_API_KEY: "sk" });
     expect(await run(["init", "--provider", "anthropic"], io)).toBe(0);
@@ -285,7 +285,7 @@ describe("stepwise doctor", () => {
       expect.objectContaining({ status: "fail", fix: expect.stringMatching(/xcode-select --install/) }),
       expect.objectContaining({ status: "warn", fix: expect.stringMatching(/git config --global user\.name/) }),
       expect.objectContaining({ status: "warn", fix: expect.stringMatching(/Install Command Line Tool…/) }),
-      expect.objectContaining({ status: "warn", fix: "stepwise keys set anthropic   (or openai, google)" }),
+      expect.objectContaining({ status: "warn", fix: "larkcode keys set anthropic   (or openai, google)" }),
       expect.objectContaining({ status: "info", message: expect.stringMatching(/^no LarkCode project in /) }),
       expect.objectContaining({ status: "info", fix: expect.stringMatching(/^corepack enable pnpm/) }),
       expect.objectContaining({ status: "info", message: expect.stringMatching(/^Claude Code not found/) }),
@@ -315,7 +315,7 @@ describe("stepwise doctor", () => {
     expect(checks).toContainEqual({
       status: "fail",
       message: "the project's models need OPENAI_API_KEY, which isn't set",
-      fix: "stepwise keys set OPENAI_API_KEY",
+      fix: "larkcode keys set OPENAI_API_KEY",
     });
 
     await keys.save("OPENAI_API_KEY", "sk");
@@ -330,7 +330,7 @@ describe("stepwise doctor", () => {
     out.length = 0;
     expect(await run(["doctor"], io)).toBe(1);
     expect(out).toContainEqual(expect.stringMatching(/^FAIL no model is set for/));
-    expect(out).toContainEqual(expect.stringMatching(/^ {5}fix: stepwise models anthropic/));
+    expect(out).toContainEqual(expect.stringMatching(/^ {5}fix: larkcode models anthropic/));
     expect(out.at(-1)).toMatch(/problems? to fix first\.$/);
   });
 });

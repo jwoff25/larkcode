@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { CHECKPOINT_REF_PREFIX, ChunkIdSchema, GitShaSchema, HARNESS_FORMAT_VERSION } from "./common.js";
+import {
+  CHECKPOINT_REF_PREFIX,
+  ChunkIdSchema,
+  GitShaSchema,
+  HARNESS_FORMAT_VERSION,
+  LEGACY_REF_ROOT,
+} from "./common.js";
 import { ModeSchema } from "./config.js";
 import { PhaseSchema } from "./cursor.js";
 import { DriftSchema } from "./replan.js";
@@ -19,7 +25,8 @@ export const CheckpointEventSchema = z.strictObject({
   ...base,
   type: z.literal("checkpoint"),
   sha: GitShaSchema,
-  ref: z.string().startsWith(CHECKPOINT_REF_PREFIX),
+  /** Logs written before the rename name the checkpoint by its old ref, which stays readable. */
+  ref: z.union([z.string().startsWith(CHECKPOINT_REF_PREFIX), z.string().startsWith(`${LEGACY_REF_ROOT}checkpoints/`)]),
   chunkId: ChunkIdSchema.nullable(),
 });
 

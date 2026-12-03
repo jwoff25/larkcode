@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
-import { defaultLayoutPreset, type LayoutSetting } from "@stepwise/schema";
-import { StepwiseError } from "./errors.js";
+import { defaultLayoutPreset, type LayoutSetting } from "@larkcode/schema";
+import { LarkCodeError } from "./errors.js";
 import { HarnessStore } from "./store.js";
 
 /** The layout a project uses: the one saved in `config.json`, or the preset that matches its mode. */
@@ -12,12 +12,12 @@ export async function readLayout(projectRoot: string): Promise<LayoutSetting> {
 /**
  * Saves the desktop app's panel layout to `config.json`, so it travels with the project (and can be committed and
  * shared). Works in any phase: it changes nothing about the session.
- * @throws StepwiseError when the project has no `.harness/`.
+ * @throws LarkCodeError when the project has no `.harness/`.
  */
 export async function saveLayout(projectRoot: string, layout: LayoutSetting): Promise<void> {
   const store = new HarnessStore(resolve(projectRoot));
   if (!(await store.exists())) {
-    throw new StepwiseError(`No .harness/ in ${resolve(projectRoot)}. Set LarkCode up in this folder first.`);
+    throw new LarkCodeError(`No .harness/ in ${resolve(projectRoot)}. Set LarkCode up in this folder first.`);
   }
   const config = await store.readConfig();
   await store.writeConfig({ ...config, layout });

@@ -2,7 +2,7 @@
 
 `.harness/config.json` holds the project's settings. It is safe to commit: it never contains API keys. Every field but
 `layout` can be changed without editing the file: with **Settings…** in the desktop app, or with
-`stepwise config set` on the command line (see [The command line](./cli#settings-from-the-command-line)). Both check the
+`larkcode config set` on the command line (see [The command line](./cli#settings-from-the-command-line)). Both check the
 values before writing.
 
 ```jsonc

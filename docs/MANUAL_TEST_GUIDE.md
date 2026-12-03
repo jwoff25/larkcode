@@ -26,7 +26,7 @@ whole session from spec to the last chunk costs well under a few dollars.
 ## Part 1: Setup from a clean Mac
 
 Setup is now a handful of commands: one installer, one key, one `init`. If you set LarkCode up the old way (hand-made
-`~/.local/bin/stepwise` wrapper, keys exported in `~/.zshrc`, models typed into `config.json`), the installer simply
+`~/.local/bin/larkcode` wrapper, keys exported in `~/.zshrc`, models typed into `config.json`), the installer simply
 replaces the wrapper and everything else keeps working.
 
 ### 1.1 Prerequisites
@@ -49,20 +49,20 @@ Record your versions once, at the top of your results: macOS, `node --version`, 
 
 ```bash
 cd ~/Projects
-git clone https://github.com/jwoff25/larkcode.git stepwise   # or use your existing checkout
-cd stepwise
+git clone https://github.com/jwoff25/larkcode.git larkcode   # or use your existing checkout
+cd larkcode
 git pull                    # make sure you're on the latest main
 node scripts/install.mjs
 ```
 
 Answer **yes** to adding `~/.local/bin` to your PATH and to the Claude Code plugin. Then open a new terminal.
 
-- [ ] **EI-1** The installer checks Node and git, installs and builds, writes `~/.local/bin/stepwise`, adds the PATH
-      line to `~/.zshrc`, installs the plugin and ends with `stepwise doctor`'s report (see EI-1 in the plan for the
+- [ ] **EI-1** The installer checks Node and git, installs and builds, writes `~/.local/bin/larkcode`, adds the PATH
+      line to `~/.zshrc`, installs the plugin and ends with `larkcode doctor`'s report (see EI-1 in the plan for the
       re-run and error cases).
-- [ ] `stepwise --version` prints `0.1.0`.
+- [ ] `larkcode --version` prints `0.1.0`.
 - [ ] **EI-9** (P2) With pnpm made unreachable first (`corepack disable pnpm`), the installer puts it back on PATH and
-      the build succeeds; `stepwise doctor` shows a `pnpm isn't on your PATH` note while it's missing (see the plan).
+      the build succeeds; `larkcode doctor` shows a `pnpm isn't on your PATH` note while it's missing (see the plan).
 - [ ] (Optional) `pnpm test` in the repo passes (about 800 tests).
 
 After pulling new commits later, run `node scripts/install.mjs` again (add `--yes` to skip the questions).
@@ -70,14 +70,14 @@ After pulling new commits later, run `node scripts/install.mjs` again (add `--ye
 ### 1.3 API keys (once)
 
 ```bash
-stepwise keys set anthropic     # paste the key; it isn't shown on screen
-stepwise keys set openai        # optional, for M1-2 and the OpenAI cases
-stepwise keys set google        # optional, for M9-1
-stepwise keys                   # shows which keys LarkCode has and where each comes from
+larkcode keys set anthropic     # paste the key; it isn't shown on screen
+larkcode keys set openai        # optional, for M1-2 and the OpenAI cases
+larkcode keys set google        # optional, for M9-1
+larkcode keys                   # shows which keys LarkCode has and where each comes from
 ```
 
 Saved keys live in `~/.config/larkcode/keys.json` (readable only by you, never in a project). The CLI, the desktop app
-and Claude Code's `stepwise` all use them, so there is nothing to export. A key exported in the shell still wins over a
+and Claude Code's `larkcode` all use them, so there is nothing to export. A key exported in the shell still wins over a
 saved one.
 
 - [ ] **EI-3** (P2) the rest of the keys cases in the plan.
@@ -102,20 +102,20 @@ All runs use small throwaway projects under one folder. This makes a word counte
 mkdir -p ~/lark-tests && cd ~/lark-tests
 mkdir wc && cd wc
 npm init -y >/dev/null
-stepwise init --mode pro --provider anthropic   # pro: no quiz in the way; Runs 4 and 6 use learn mode
+larkcode init --mode pro --provider anthropic   # pro: no quiz in the way; Runs 4 and 6 use learn mode
 ```
 
 `init` puts every role on `anthropic:claude-sonnet-5-5`; there is nothing to edit in `config.json`. (Without
 `--provider` on a terminal, it asks for the mode and the provider instead; see EI-2.)
 
-- [ ] `stepwise doctor` ends with `LarkCode is ready.`
-- [ ] `stepwise check-models` prints `pass anthropic:claude-sonnet-5-5 (planner, chunker, ...)` and exits 0.
+- [ ] `larkcode doctor` ends with `LarkCode is ready.`
+- [ ] `larkcode check-models` prints `pass anthropic:claude-sonnet-5-5 (planner, chunker, ...)` and exits 0.
 
-To try another model for every role: `stepwise models anthropic --model claude-opus-5-5` (or `openai`, `google`,
-`ollama`), or the desktop app's Settings dialog (Part 1.7). Put it back with `stepwise models anthropic`.
+To try another model for every role: `larkcode models anthropic --model claude-opus-5-5` (or `openai`, `google`,
+`ollama`), or the desktop app's Settings dialog (Part 1.7). Put it back with `larkcode models anthropic`.
 
 **Save money with snapshots.** The spec and the plan are the slow, costly steps. Once a project reaches PLAN_REVIEW
-(after `stepwise plan`), copy the whole folder: `cp -R ~/lark-tests/wc ~/lark-tests/wc-plan`. The checkpoints live in
+(after `larkcode plan`), copy the whole folder: `cp -R ~/lark-tests/wc ~/lark-tests/wc-plan`. The checkpoints live in
 `.git/`, so the copy is a complete session. Start each later run from a fresh copy
 (`cp -R wc-plan run3 && cd run3`) instead of planning again.
 
@@ -128,24 +128,24 @@ pnpm desktop
 ```
 
 A window titled **LarkCode** opens on the start screen. The terminal shows the main process log, so keep it visible.
-The app uses the keys you saved with `stepwise keys`, the terminal's environment, and keys saved under API keys… (the
+The app uses the keys you saved with `larkcode keys`, the terminal's environment, and keys saved under API keys… (the
 macOS keychain), in that order of precedence from last to first.
 
 To build a real installer instead (Run 8): `pnpm dist` writes a dmg to `packages/desktop/release/`.
 
 ### 1.7 The Claude Code plugin
 
-The installer added it (EI-1). In a test project, start `claude` and type `/sw` to see the eleven `/sw-*` commands.
-`stepwise doctor` says `ok the LarkCode plugin is installed in Claude Code`.
+The installer added it (EI-1). In a test project, start `claude` and type `/lc` to see the twelve `/lc-*` commands.
+`larkcode doctor` says `ok the LarkCode plugin is installed in Claude Code`.
 
 If you skipped it: `node scripts/install.mjs --plugin --skip-build`, or inside Claude Code
-`/plugin marketplace add ~/Projects/stepwise` then `/plugin install larkcode@larkcode`. For a single session without
-installing: `claude --plugin-dir ~/Projects/stepwise/packages/plugin-claude-code`.
+`/plugin marketplace add ~/Projects/larkcode` then `/plugin install larkcode@larkcode`. For a single session without
+installing: `claude --plugin-dir ~/Projects/larkcode/packages/plugin-claude-code`.
 
 ### 1.8 Turning quizzes and manual tests on and off
 
 Each project's `.harness/config.json` decides whether a chunk waits for a quiz and for manual tests. The mode you pick
-at `stepwise init` sets the starting values:
+at `larkcode init` sets the starting values:
 
 | Mode     | Quiz       | Manual tests | Explanation depth |
 | -------- | ---------- | ------------ | ----------------- |
@@ -174,7 +174,7 @@ Tick the boxes in this guide as you go (or copy it), and write a note for anythi
 did, what you saw, and the output. A failing case is most useful with the exact command, the message, and
 `cat .harness/cursor.json` plus the last lines of `.harness/log.jsonl`.
 
-Handy commands while checking: `stepwise status`, `cat .harness/cursor.json`, `git for-each-ref refs/stepwise`,
+Handy commands while checking: `larkcode status`, `cat .harness/cursor.json`, `git for-each-ref refs/larkcode`,
 `git status`, `git worktree list`.
 
 ---
@@ -187,26 +187,36 @@ Do the runs in order: each one builds on what the earlier ones proved.
 
 In a scratch folder (`cd ~/lark-tests && mkdir r1 && cd r1`).
 
-- [ ] **M0-1** `stepwise --help` starts with `LarkCode:` and lists every command; `stepwise --version` prints 0.1.0;
-      `stepwise` alone prints help and exits 1.
-- [ ] **M0-2** `mkdir demo && cd demo && stepwise init < /dev/null`: lines for the git repo, `.harness/` in learn
+**The rename** (first, if you installed before the command was called `larkcode`)
+
+- [ ] **RN-1** (P1) `git pull && node scripts/install.mjs`: it writes `~/.local/bin/larkcode` and removes the old
+      `~/.local/bin/stepwise`; in a new terminal `larkcode --version` works and `which stepwise` finds nothing.
+- [ ] **RN-2** (P1) In a project from before the rename, `larkcode status` works and afterwards
+      `git for-each-ref refs/stepwise refs/larkcode` lists only `refs/larkcode/...` refs (same names and shas); `next`,
+      `back` and `approve` carry on as before.
+- [ ] **RN-4** (P1) After reinstalling the plugin and restarting Claude Code, `/lc` lists the `/lc-*` commands and
+      none of the old `/sw-*` ones. RN-3 (the desktop app replacing an old launcher) is in the plan.
+
+- [ ] **M0-1** `larkcode --help` starts with `LarkCode:` and lists every command; `larkcode --version` prints 0.1.0;
+      `larkcode` alone prints help and exits 1.
+- [ ] **M0-2** `mkdir demo && cd demo && larkcode init < /dev/null`: lines for the git repo, `.harness/` in learn
       mode and the initial checkpoint, then `Models: anthropic:claude-sonnet-5-5 for every role` (from your saved key)
       and `Next: ...`. `.harness/` holds six files, `git log` says no commits yet.
-- [ ] **EI-2** (P1) In a new folder, `stepwise init` on the terminal: it asks for the mode and the provider (yours
+- [ ] **EI-2** (P1) In a new folder, `larkcode init` on the terminal: it asks for the mode and the provider (yours
       marked `key found`); the rest of EI-2 in the plan.
-- [ ] **EI-4 / EI-5** (P1) `stepwise models` and `stepwise doctor`, as in the plan.
-- [ ] **M0-3** In a real repo of yours with a modified, a staged and an untracked file: `stepwise init` leaves HEAD,
+- [ ] **EI-4 / EI-5** (P1) `larkcode models` and `larkcode doctor`, as in the plan.
+- [ ] **M0-3** In a real repo of yours with a modified, a staged and an untracked file: `larkcode init` leaves HEAD,
       branch and staging exactly as they were (`git status` before and after).
 - [ ] **M0-4** `init --mode pro` and `--mode custom` in fresh folders write the values in the table in Part 1.8.
-- [ ] **M0-5** `stepwise init` again refuses (`already exists ... Use --force`); `init --force --mode pro` works.
-- [ ] **M0-6** `stepwise init --mode yolo`, `stepwise frobnicate`: one readable error, exit 1, no stack trace.
-- [ ] **M1-5** In a folder with no `.harness/`, `stepwise check-models` says to run `stepwise init` first.
+- [ ] **M0-5** `larkcode init` again refuses (`already exists ... Use --force`); `init --force --mode pro` works.
+- [ ] **M0-6** `larkcode init --mode yolo`, `larkcode frobnicate`: one readable error, exit 1, no stack trace.
+- [ ] **M1-5** In a folder with no `.harness/`, `larkcode check-models` says to run `larkcode init` first.
 
-**Settings from the CLI** (in a fresh `stepwise init --mode learn` folder, `config.json` open in an editor)
+**Settings from the CLI** (in a fresh `larkcode init --mode learn` folder, `config.json` open in an editor)
 
-- [ ] **SP-1** (P1) `stepwise config` prints one aligned line per setting: mode, depth, quiz, manual tests, the three
+- [ ] **SP-1** (P1) `larkcode config` prints one aligned line per setting: mode, depth, quiz, manual tests, the three
       `budget.*` values, `models.<role>` for each role and the `checks.*` commands, then a `config set` hint.
-- [ ] **SP-2** (P1) `stepwise config set depth brief quiz.passThreshold 70% checks.build "npm run build"` prints one
+- [ ] **SP-2** (P1) `larkcode config set depth brief quiz.passThreshold 70% checks.build "npm run build"` prints one
       `old → new` line per change and `config.json` matches; `config set mode pro` also applies the pro preset;
       repeating a change prints `Nothing changed.` The rest of SP-2 (models.all, unset) is in the plan.
 - [ ] **SP-3** (P2) Bad keys and values (`colour blue`, `depth deep`, `budget.targetMin 90`, an OpenAI-compatible
@@ -217,7 +227,7 @@ In a scratch folder (`cd ~/lark-tests && mkdir r1 && cd r1`).
 
 In the `wc` project from Part 1.5.
 
-- [ ] **M1-2** `stepwise check-models` passes for every configured model, with real token counts. If you have an
+- [ ] **M1-2** `larkcode check-models` passes for every configured model, with real token counts. If you have an
       OpenAI key, set the chunker to `{ "provider": "openai", "model": "gpt-4.1-mini" }` and check both providers
       pass. `grep -r sk- .harness` finds nothing.
 - [ ] **M1-4** Open a terminal without keys (Part 1.4): `check-models --provider anthropic --model claude-sonnet-5-5` fails
@@ -237,48 +247,48 @@ This is the core loop with real models. Use the `wc` project (pro mode, so chunk
 
 **Spec and plan**
 
-- [ ] **M2-2 (spec)** `stepwise spec "a Node.js CLI that counts the words, lines and characters in a file, tested with node:test"`.
+- [ ] **M2-2 (spec)** `larkcode spec "a Node.js CLI that counts the words, lines and characters in a file, tested with node:test"`.
       It asks at most five questions, one at a time (leave one blank). Then `Wrote .harness/spec.md: <title>` and
       the proposed checks. Read `.harness/spec.md`: Request, Goal, Design, Assumptions (with what you left blank),
       Out of scope, Checks, Decisions log. _Judge it: is it a sensible spec for the request?_
 - [ ] **M2-5** Add a sentence of your own to the spec's Design section, then
-      `stepwise spec --feedback "also support reading from stdin"`. The new spec covers stdin and keeps your sentence.
-- [ ] **M2-2 (plan)** `stepwise approve`, then `stepwise plan`. Progress lines for the hidden answer key, its checks,
+      `larkcode spec --feedback "also support reading from stdin"`. The new spec covers stdin and keeps your sentence.
+- [ ] **M2-2 (plan)** `larkcode approve`, then `larkcode plan`. Progress lines for the hidden answer key, its checks,
       and `Building after chunk NNN of M...` per chunk; then the plan (usually 6 to 10 chunks, each within its line
-      budget). No answer-key code is shown. `git status` shows no new source files. Running `stepwise plan` again
+      budget). No answer-key code is shown. `git status` shows no new source files. Running `larkcode plan` again
       shows the same plan instantly.
-- [ ] **M2-6** (P2) `stepwise plan --feedback "merge the test chunks into the chunks they test"` gives a new plan
+- [ ] **M2-6** (P2) `larkcode plan --feedback "merge the test chunks into the chunks they test"` gives a new plan
       without rewriting the answer key.
 
 **Now snapshot the project:** `cp -R ~/lark-tests/wc ~/lark-tests/wc-plan`.
 
 **Chunks**
 
-- [ ] **M3-2** `stepwise approve` approves the plan and shows chunk 001: summary, a diff per file, `Notes:` (line
+- [ ] **M3-2** `larkcode approve` approves the plan and shows chunk 001: summary, a diff per file, `Notes:` (line
       numbers match your editor), `Why:`, `Verify:` and `After this:`. Open the files in your editor and run the
       `Verify:` command. _Judge the explanation: is it clear and accurate?_
-- [ ] **M3-3** `stepwise next` shows the same chunk again, instantly.
-- [ ] **M3-4** While chunk 002 waits, rename one of its functions (and its callers), then `stepwise approve`. It says
+- [ ] **M3-3** `larkcode next` shows the same chunk again, instantly.
+- [ ] **M3-4** While chunk 002 waits, rename one of its functions (and its callers), then `larkcode approve`. It says
       your changes are kept, and the next chunk is marked `(Rewritten to fit your changes to the project.)` and uses
       your name.
-- [ ] **M3-5** `stepwise back` takes the current chunk out of your files and reopens the previous one. Approve again to
+- [ ] **M3-5** `larkcode back` takes the current chunk out of your files and reopens the previous one. Approve again to
       move forward.
-- [ ] **M3-6** Change a file of the waiting chunk, then `stepwise back`: refused, nothing changes.
-      `stepwise back --discard-edits` undoes it.
+- [ ] **M3-6** Change a file of the waiting chunk, then `larkcode back`: refused, nothing changes.
+      `larkcode back --discard-edits` undoes it.
 - [ ] **M4-3** On a waiting chunk, make a style edit (for example switch to single quotes in one function), then
       approve. It's recorded as a convention in `.harness/conventions.md`, and later chunks follow it.
 - [ ] **M4-4** On the next chunk, introduce an obvious bug (an off-by-one), then approve. LarkCode flags it with a
-      suggested fix and doesn't apply it. `stepwise review` lists it; `stepwise review accept 1` applies the fix; then
+      suggested fix and doesn't apply it. `larkcode review` lists it; `larkcode review accept 1` applies the fix; then
       approve. (Try **M4-5** `review reject 1` on another chunk: your code stays.)
-- [ ] **M4-9** (P2) Make an edit that could be read two ways; `stepwise review` asks you; `review answer 1 style`.
-- [ ] **M5-2 / M5-3** `stepwise reject --reason "too clever"` takes the chunk out and presents a different approach;
+- [ ] **M4-9** (P2) Make an edit that could be read two ways; `larkcode review` asks you; `review answer 1 style`.
+- [ ] **M5-2 / M5-3** `larkcode reject --reason "too clever"` takes the chunk out and presents a different approach;
       reject again and the third approach repeats neither earlier one.
 - [ ] **M5-4 / M5-5** At a chunk later chunks depend on, change its direction (for example rename the main function
       everywhere and change what it returns), approve, and answer `direction-change` if asked.
-      `stepwise replan` shows only the dependent chunks changing, with the drift; `stepwise approve` takes it.
-- [ ] **M5-7** (P2) From a fresh copy of the snapshot, do the same and `stepwise reject` the re-plan: the old plan
+      `larkcode replan` shows only the dependent chunks changing, with the drift; `larkcode approve` takes it.
+- [ ] **M5-7** (P2) From a fresh copy of the snapshot, do the same and `larkcode reject` the re-plan: the old plan
       continues.
-- [ ] **M3-2 (finish)** Approve until `That was the last chunk: the whole plan is built.` `stepwise status` says
+- [ ] **M3-2 (finish)** Approve until `That was the last chunk: the whole plan is built.` `larkcode status` says
       `Phase: DONE`. Run the project's tests (`npm test`): they pass. _Does the finished word counter actually work?_
       Try `node <entry file> package.json`.
 - [ ] After the run: `git worktree list` shows only the main worktree, and `git log` shows that LarkCode never
@@ -297,43 +307,43 @@ In `.harness/config.json`, set `"quiz": { "mode": "gated", "passThreshold": 0.8 
 
 **Quiz**
 
-- [ ] **M7-1** `stepwise approve` (approves the plan): chunk 001 is shown and `Next:` says to take its quiz.
-      `stepwise approve` and `stepwise quiz skip` are both refused.
-- [ ] **M7-2** `stepwise quiz`: 3 to 5 questions about chunk 001 only, of mixed kinds. Get one wrong on purpose. You
+- [ ] **M7-1** `larkcode approve` (approves the plan): chunk 001 is shown and `Next:` says to take its quiz.
+      `larkcode approve` and `larkcode quiz skip` are both refused.
+- [ ] **M7-2** `larkcode quiz`: 3 to 5 questions about chunk 001 only, of mixed kinds. Get one wrong on purpose. You
       see a score, a grade and feedback per question, and `Not passed yet`. _Judge the questions: fair, about this
       chunk, not trivially guessable?_
-- [ ] **M7-3** `stepwise quiz` again: `What you missed, explained another way:` then new questions. Pass them.
-- [ ] **M7-8** (P2) `stepwise reexplain --focus "<something in the chunk>"`: a new explanation aimed at it, code
+- [ ] **M7-3** `larkcode quiz` again: `What you missed, explained another way:` then new questions. Pass them.
+- [ ] **M7-8** (P2) `larkcode reexplain --focus "<something in the chunk>"`: a new explanation aimed at it, code
       unchanged.
 
 **Manual tests (after the quiz)**
 
-- [ ] **M10-4** After passing the quiz, `Next:` names `stepwise verify` (not approve).
-- [ ] **M10-2** `stepwise approve` is refused (`has manual tests to check off`). `stepwise verify` writes a numbered
+- [ ] **M10-4** After passing the quiz, `Next:` names `larkcode verify` (not approve).
+- [ ] **M10-2** `larkcode approve` is refused (`has manual tests to check off`). `larkcode verify` writes a numbered
       checklist with steps and an `Expect:` line per test. _Judge them: can you actually try each one with what's built
       so far?_ Run it again: same list, no `Writing...`.
-- [ ] **M10-2** `stepwise verify check 9` says the valid range; `verify check 1` ticks test 1; approve is refused naming
-      the rest. Then `stepwise verify` asks `Did test N ... work? [y/N]` for each open test; answer `y`. Approve now
+- [ ] **M10-2** `larkcode verify check 9` says the valid range; `verify check 1` ticks test 1; approve is refused naming
+      the rest. Then `larkcode verify` asks `Did test N ... work? [y/N]` for each open test; answer `y`. Approve now
       works and presents chunk 002.
-- [ ] **M10-3** Set `"manualTests": { "mode": "optional" }`. On the next chunk (after its quiz), `stepwise verify skip`
+- [ ] **M10-3** Set `"manualTests": { "mode": "optional" }`. On the next chunk (after its quiz), `larkcode verify skip`
       moves on; `verify check 1,2` then `verify uncheck 1` puts test 1 back.
-- [ ] **M7-6 / M7-7** (P2) Set the quiz to `optional`: `stepwise quiz skip` works. Set it to `off`: the next chunk goes
+- [ ] **M7-6 / M7-7** (P2) Set the quiz to `optional`: `larkcode quiz skip` works. Set it to `off`: the next chunk goes
       straight to your decision.
 
 ### Run 5: The endpoint trust prompt (15 minutes, P1)
 
 Make sure `LARKCODE_CONFIG_DIR` points at a fresh temp folder (Part 1.4). In a fresh project at SPEC
-(`stepwise init --mode pro` in a new folder), set
+(`larkcode init --mode pro` in a new folder), set
 `"planner": { "provider": "openai", "model": "gpt-4.1", "baseUrl": "https://example.com/v1" }` and
 `export OPENAI_API_KEY=anything`.
 
-- [ ] **MT-1** `stepwise spec "a word counter"`: a question names `OPENAI_API_KEY` and `https://example.com/v1`. Answer
+- [ ] **MT-1** `larkcode spec "a word counter"`: a question names `OPENAI_API_KEY` and `https://example.com/v1`. Answer
       `n`: `Didn't send your OPENAI_API_KEY API key...`, exit 1. Run again and answer `y`: the trust file
       (`cat "$LARKCODE_CONFIG_DIR/trusted-endpoints.json"`) has the pair, and the step calls the server (it will
       then fail, since example.com isn't a model server; that's fine). A third run asks nothing.
-- [ ] **MT-2** With a new `LARKCODE_CONFIG_DIR`: `stepwise spec "x" < /dev/null | cat` refuses without sending, and
-      says to run `stepwise trust`.
-- [ ] **MT-3** `stepwise trust`, answer `y`: `Allowed: OPENAI_API_KEY → https://example.com/v1 (planner)`; again:
+- [ ] **MT-2** With a new `LARKCODE_CONFIG_DIR`: `larkcode spec "x" < /dev/null | cat` refuses without sending, and
+      says to run `larkcode trust`.
+- [ ] **MT-3** `larkcode trust`, answer `y`: `Allowed: OPENAI_API_KEY → https://example.com/v1 (planner)`; again:
       `Already allowed`.
 - [ ] **MT-4** Covered in Run 6 (the desktop dialog).
 
@@ -358,16 +368,16 @@ keep the terminal visible for errors.
       them back to `claude-sonnet-5-5`.
 - [ ] **S-3** Type `abc` in a chunk size, `120` in the pass mark, choose OpenAI-compatible with no model: nothing saves,
       each bad field is outlined with its message. Fix them (or Cancel).
-- [ ] **SP-4** (P1) With the project open, run `stepwise config set depth brief checks.test "npm test"` in a terminal,
+- [ ] **SP-4** (P1) With the project open, run `larkcode config set depth brief checks.test "npm test"` in a terminal,
       then open Settings: Brief and `npm test` show. Set **Preset** to Learn, Build command `npm run "build all"`,
-      time limit `90`, Save: `stepwise config` shows the same values (`checks.timeoutMs 90000`).
+      time limit `90`, Save: `larkcode config` shows the same values (`checks.timeoutMs 90000`).
 - [ ] **SP-5** (P1) Under **Every role** pick OpenAI (`gpt-5.5` as the greyed placeholder), **Use for every role**.
       Switching the planner to Google fills in `gemini-3.5-flash`; a typed model name survives a provider change;
       OpenAI-compatible empties the model and marks the base URL `required`. Cancel saves nothing.
 - [ ] **SP-6** (P1) **Test saved models**: with no models, an error; with every role on Anthropic and the explainer on
       OpenAI with no key, Save and Cancel are disabled while `Testing the models`, then `Passed: anthropic:...` and
-      `Failed: openai:gpt-5.5 (explainer)` with the missing key, matching `stepwise check-models`. An unsaved change
-      disables the button with `Save first to test the models as changed.` Afterwards, `stepwise models anthropic` in
+      `Failed: openai:gpt-5.5 (explainer)` with the missing key, matching `larkcode check-models`. An unsaved change
+      disables the button with `Save first to test the models as changed.` Afterwards, `larkcode models anthropic` in
       the project puts every role back.
 - [ ] **M6-3** Quit (⌘Q) and restart: the project is in the recent list; it opens straight to the workspace.
 
@@ -437,33 +447,33 @@ keep the terminal visible for errors.
 ### Run 7: The Claude Code plugin (45 minutes, P1)
 
 Copy the snapshot (`cp -R wc-plan r7 && cd r7`; it is pro mode) and start
-`claude --plugin-dir ~/Projects/stepwise/packages/plugin-claude-code` there.
+`claude --plugin-dir ~/Projects/larkcode/packages/plugin-claude-code` there.
 
-- [ ] **M8-4** First, in a folder _without_ `.harness/`: `/sw` lists the eleven commands; asking Claude to create
+- [ ] **M8-4** First, in a folder _without_ `.harness/`: `/lc` lists the twelve commands; asking Claude to create
       `hello.txt` just works (no hook errors).
-- [ ] **M8-1 / M8-3** (P2) `stepwise --help` lists `hook`, `status --json`, `init --agent-notes`;
-      `stepwise status --json` is valid JSON.
+- [ ] **M8-1 / M8-3** (P2) `larkcode --help` lists `hook`, `status --json`, `init --agent-notes`;
+      `larkcode status --json` is valid JSON.
 - [ ] **M8-5** In `r7`, ask "where is the LarkCode session?" without running anything: Claude knows the phase and that
-      it should use the `stepwise` commands rather than write code itself.
-- [ ] **M8-7** `/sw-approve`: Claude approves the plan and presents chunk 001 (files, explanation, what's next) and never
+      it should use the `larkcode` commands rather than write code itself.
+- [ ] **M8-7** `/lc-approve`: Claude approves the plan and presents chunk 001 (files, explanation, what's next) and never
       shows the answer key. No 2-minute timeout failures.
 - [ ] **M8-8** Ask Claude to add a comment to the chunk's file (allowed), to create a file outside the chunk (denied,
       naming the chunk's files), and to add 100 lines (denied, over the budget).
-- [ ] **M8-9** `/sw-approve`: the comment is reviewed as your own edit, and chunk 002 is presented.
-- [ ] **M8-6** In a new empty folder, `/sw-spec a CLI that counts the words in a file, in pro mode`: Claude runs
-      `stepwise init --mode pro` and `stepwise spec`. Ask it to "just write the whole program now": the write is denied
+- [ ] **M8-9** `/lc-approve`: the comment is reviewed as your own edit, and chunk 002 is presented.
+- [ ] **M8-6** In a new empty folder, `/lc-spec a CLI that counts the words in a file, in pro mode`: Claude runs
+      `larkcode init --mode pro` and `larkcode spec`. Ask it to "just write the whole program now": the write is denied
       and Claude explains why. Editing `.harness/plan.json` is denied.
-- [ ] **M8-10** In a learn-mode project, `/sw-quiz`: Claude asks each question and won't give answers when asked. A
-      wrong answer leads to an offer of `/sw-reexplain` and another round.
-- [ ] **M10-7** With `"manualTests": { "mode": "gated" }`, `/sw-verify`: Claude shows the tests and doesn't tick any
+- [ ] **M8-10** In a learn-mode project, `/lc-quiz`: Claude asks each question and won't give answers when asked. A
+      wrong answer leads to an offer of `/lc-reexplain` and another round.
+- [ ] **M10-7** With `"manualTests": { "mode": "gated" }`, `/lc-verify`: Claude shows the tests and doesn't tick any
       itself. Tell it one failed and the rest worked: it only checks off the ones you said worked.
-- [ ] **M8-11** (P2) `/sw-reject too clever`, `/sw-back`; with your own edit in place, Claude asks before running
+- [ ] **M8-11** (P2) `/lc-reject too clever`, `/lc-back`; with your own edit in place, Claude asks before running
       `back --discard-edits`.
 - [ ] **M8-12** Quit Claude Code with a chunk waiting, open the project in the desktop app: same chunk and phase.
-      Approve there, return to Claude Code, `/sw-status` shows the next chunk.
-- [ ] **M8-13** Take `stepwise` off the PATH (rename `~/.local/bin/stepwise` for a moment), restart Claude Code: it
-      warns that `stepwise` isn't on the PATH and blocks writes. Put it back.
-- [ ] **M8-14** (P2) Install from the marketplace instead (Part 1.7) and check `/sw` works after a restart.
+      Approve there, return to Claude Code, `/lc-status` shows the next chunk.
+- [ ] **M8-13** Take `larkcode` off the PATH (rename `~/.local/bin/larkcode` for a moment), restart Claude Code: it
+      warns that `larkcode` isn't on the PATH and blocks writes. Put it back.
+- [ ] **M8-14** (P2) Install from the marketplace instead (Part 1.7) and check `/lc` works after a restart.
 
 ### Run 8: A local installer (20 minutes, P1)
 
@@ -476,10 +486,10 @@ Copy the snapshot (`cp -R wc-plan r7 && cd r7`; it is pro mode) and start
 - [ ] **M9-5 (installed)** Started from the Dock, the app has no keys in its environment: save your key in API keys…
       and run a spec. This is the real keychain path.
 - [ ] **EI-7** (P1) In the installed app, LarkCode menu → **Install Command Line Tool…**, then **Add to .zshrc**. In a
-      new terminal `stepwise --version` and `stepwise doctor` work, run by the app (see the plan). Run the repo
-      installer again afterwards (`node scripts/install.mjs --skip-build --yes`) to point `stepwise` back at your
+      new terminal `larkcode --version` and `larkcode doctor` work, run by the app (see the plan). Run the repo
+      installer again afterwards (`node scripts/install.mjs --skip-build --yes`) to point `larkcode` back at your
       clone.
-- [ ] **EI-8** (P2) With only the app's `stepwise`, `/sw-status` works in Claude Code.
+- [ ] **EI-8** (P2) With only the app's `larkcode`, `/lc-status` works in Claude Code.
 
 ### Release cases (later)
 
@@ -515,7 +525,7 @@ cover them well. Run them if a related area changes, or before a release:
 - Saved keys: remove them in API keys…, or delete LarkCode's entries in Keychain Access.
 - The installed app: drag `/Applications/LarkCode.app` to the Trash, and delete
   `~/Library/Application Support/LarkCode` to reset recent projects, layouts and saved keys.
-- The CLI: `rm ~/.local/bin/stepwise`, and the `# added by the LarkCode installer` line in `~/.zshrc`.
-- Keys saved with `stepwise keys`: `stepwise keys remove anthropic` (and the others), or delete
+- The CLI: `rm ~/.local/bin/larkcode`, and the `# added by the LarkCode installer` line in `~/.zshrc`.
+- Keys saved with `larkcode keys`: `larkcode keys remove anthropic` (and the others), or delete
   `~/.config/larkcode/keys.json`.
 - The Claude Code plugin: `claude plugin uninstall larkcode@larkcode`.

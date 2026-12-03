@@ -1,13 +1,13 @@
 import { mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import { type Config, defaultConfig, emptyPlan, type Mode, type Models } from "@stepwise/schema";
+import { type Config, defaultConfig, emptyPlan, type Mode, type Models } from "@larkcode/schema";
 import { writeAgentNotes } from "./agent-notes.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { type Checkpoint, GitHelper } from "./git.js";
 import { HARNESS_DIR, HARNESS_FILES, HarnessStore } from "./store.js";
 import { CONVENTIONS_TEMPLATE, SPEC_TEMPLATE } from "./templates.js";
 
-/** The label of the checkpoint `init` takes, i.e. `refs/stepwise/checkpoints/init`. */
+/** The label of the checkpoint `init` takes, i.e. `refs/larkcode/checkpoints/init`. */
 export const INIT_CHECKPOINT_LABEL = "init";
 
 /** Options for `initHarness`. */
@@ -39,7 +39,7 @@ export interface InitResult {
 /**
  * Create `.harness/` with valid state files, then take the initial checkpoint (M0's exit criterion).
  * Leaves the session in the SPEC phase, ready for the planner.
- * Throws `StepwiseError` if `.harness/` already exists and `force` isn't set.
+ * Throws `LarkCodeError` if `.harness/` already exists and `force` isn't set.
  */
 export async function initHarness(projectRoot: string, options: InitOptions = {}): Promise<InitResult> {
   const root = resolve(projectRoot);
@@ -48,7 +48,7 @@ export async function initHarness(projectRoot: string, options: InitOptions = {}
 
   const existed = await store.exists();
   if (existed && !options.force) {
-    throw new StepwiseError(`${HARNESS_DIR}/ already exists in ${root}. Use --force to start over.`);
+    throw new LarkCodeError(`${HARNESS_DIR}/ already exists in ${root}. Use --force to start over.`);
   }
 
   await mkdir(root, { recursive: true });

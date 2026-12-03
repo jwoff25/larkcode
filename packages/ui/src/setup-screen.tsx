@@ -1,4 +1,4 @@
-import type { ApiKeysView } from "@stepwise/rpc";
+import type { ApiKeysView } from "@larkcode/rpc";
 import {
   DEFAULT_API_KEY_ENV,
   DEFAULT_SETUP_MODELS,
@@ -6,7 +6,7 @@ import {
   ModeSchema,
   type SetupProvider,
   SetupProviderSchema,
-} from "@stepwise/schema";
+} from "@larkcode/schema";
 import { useEffect, useState } from "react";
 import { useSessionContext } from "./session-context.js";
 

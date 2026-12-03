@@ -1,6 +1,6 @@
 # LarkCode — Project Plan
 
-> Product name: **LarkCode**. "Stepwise" is the codename used for the repo, packages (`@stepwise/*`) and CLI. A coding harness that does the opposite of "vibe coding": the agent
+> **LarkCode** (packages `@larkcode/*`, command `larkcode`). A coding harness that does the opposite of "vibe coding": the agent
 > designs and writes the whole solution privately, then delivers it to you in
 > ~50-line chunks, each with an explanation, a "what's next", and (optionally) a
 > quiz you must pass before moving on. You can edit any chunk; the harness
@@ -18,7 +18,7 @@
 - **Open source and model-agnostic.** Bring your own model: Anthropic, OpenAI, Google, local models via Ollama, or anything OpenAI-compatible.
 - **Two ways to run it:**
   1. **`.harness` mode**: file-based state that works from a terminal and in existing agent tools (Claude Code, Cursor, etc.).
-  2. **Stepwise desktop app** (Electron, macOS/Windows/Linux): a purpose-built UI with a customizable panel layout (annotated code, description, what's next, quiz, plan, history).
+  2. **LarkCode desktop app** (Electron, macOS/Windows/Linux): a purpose-built UI with a customizable panel layout (annotated code, description, what's next, quiz, plan, history).
 
 ### Non-goals (for v1)
 
@@ -30,7 +30,7 @@
 
 ```
                          ┌────────────────────────────────────────┐
-                         │              @stepwise/core            │
+                         │              @larkcode/core            │
                          │  state machine · .harness store · git  │
                          │  line budget · diff classifier glue    │
                          │  agent roles (planner, chunker,        │
@@ -38,7 +38,7 @@
                          └───────────────┬────────────────────────┘
                                          │ uses
                          ┌───────────────▼────────────────────────┐
-                         │          @stepwise/providers           │
+                         │          @larkcode/providers           │
                          │  ModelProvider interface + adapters    │
                          │  (anthropic, openai, google, ollama,   │
                          │   openai-compatible)                   │
@@ -46,9 +46,9 @@
           ┌──────────────────────────────┼───────────────────────────────┐
           │ embeds                       │ embeds                        │ reads/writes files
 ┌─────────▼─────────┐   ┌────────────────▼─────────────────┐   ┌─────────▼───────────┐
-│  @stepwise/cli    │   │  @stepwise/desktop  (Electron)   │   │  .harness mode      │
+│  @larkcode/cli    │   │  @larkcode/desktop  (Electron)   │   │  .harness mode      │
 │  terminal UX,     │   │  ┌────────────────────────────┐  │   │  (agent-tool        │
-│  `stepwise open`  │   │  │ main process: core, git,   │  │   │   integrations:     │
+│  `larkcode open`  │   │  │ main process: core, git,   │  │   │   integrations:     │
 │  launches desktop │   │  │ file watcher, keychain     │  │   │   Claude Code       │
 └───────────────────┘   │  └─────────────┬──────────────┘  │   │   plugin, etc.)     │
                         │      typed IPC (preload bridge)  │   └─────────────────────┘
@@ -75,7 +75,7 @@ packages/
   providers/   # ModelProvider interface + adapters
   schema/      # zod schemas + JSON Schema export for .harness files & RPC
   rpc/         # transport-agnostic RPC protocol (IPC now, WebSocket later)
-  cli/         # `stepwise` binary
+  cli/         # `larkcode` binary
   ui/          # React renderer (panels, annotation layer) — no Electron imports
   desktop/     # Electron shell: main process, preload, packaging, auto-update
   plugin-claude-code/   # .harness-mode integration (slash commands + hooks)
@@ -178,30 +178,30 @@ INIT → SPEC → SPEC_REVIEW → ANSWER_KEY → PLAN → PLAN_REVIEW
 | Phase          | Role       | Output                                                                                                                                                                       |
 | -------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | SPEC           | planner    | Asks clarifying questions, then writes `spec.md`. **The user must approve it.**                                                                                              |
-| ANSWER_KEY     | planner    | Full implementation, committed under `refs/stepwise/answer-key/`. It must build and pass tests in a temporary worktree.                                                      |
+| ANSWER_KEY     | planner    | Full implementation, committed under `refs/larkcode/answer-key/`. It must build and pass tests in a temporary worktree.                                                      |
 | PLAN           | chunker    | `plan.json`, ordered so that every chunk leaves the project building. Types come before their uses, one concept per chunk, tests next to code, single-file chunks preferred. |
 | GENERATE_CHUNK | chunker    | Writes chunk N fresh from the spec, the plan entry, the **current real code**, the conventions, and the matching part of the answer key                                      |
 | PRESENT        | explainer  | `chunk.json` annotations, summary, why-notes, next, verify                                                                                                                   |
 | QUIZ           | quizmaster | See section 6                                                                                                                                                                |
 | VERIFY         | explainer  | Manual tests for the user to try by hand and check off; see "Manual tests (M10)"                                                                                             |
 | RECONCILE      | reconciler | See section 5                                                                                                                                                                |
-| CHECKPOINT     | core       | Git commit (or a ref under `refs/stepwise/`), then update `cursor.json` and `log.jsonl`                                                                                      |
+| CHECKPOINT     | core       | Git commit (or a ref under `refs/larkcode/`), then update `cursor.json` and `log.jsonl`                                                                                      |
 
 ### From request to plan (M2)
 
-The CLI drives the first phases with `stepwise spec <request>`, `stepwise approve`, `stepwise plan` and
-`stepwise status`.
+The CLI drives the first phases with `larkcode spec <request>`, `larkcode approve`, `larkcode plan` and
+`larkcode status`.
 
 - **SPEC.** The planner sees the request and a snapshot of the project (git's file list without ignored files,
   `.harness/`, `.git/` or `.env` files; text contents up to a size budget). On a terminal it asks up to five
   clarifying questions; otherwise it records its assumptions instead. The structured spec is rendered into `spec.md`,
   and the request is saved in `request.md`. The spec also proposes the project's `setup`, `build` and `test`
   commands (argument arrays, never shell strings), stored as `checks` in `config.json` where the user can change
-  them. `stepwise spec --feedback` revises the spec from the current `spec.md`, including the user's own edits.
+  them. `larkcode spec --feedback` revises the spec from the current `spec.md`, including the user's own edits.
 - **Approval** of the spec takes the `spec` checkpoint. The answer key and every stage build on that commit.
 - **ANSWER_KEY.** The planner writes every file it adds or changes, in full. Core commits them on top of the
   checkpoint with a throwaway index (objects only: the working tree, HEAD and index are untouched) and points
-  `refs/stepwise/answer-key/final` at the commit. Instead of a worktree inside `.harness/` (which git would treat as
+  `refs/larkcode/answer-key/final` at the commit. Instead of a worktree inside `.harness/` (which git would treat as
   an embedded repository inside checkpoints), checks run in a temporary linked worktree under the system temp folder:
   setup, build and test, with credential-like environment variables removed because the code is model-written. A
   failure goes back to the planner with the command's output, up to three rounds. `answer-key.json` records the
@@ -211,20 +211,20 @@ The CLI drives the first phases with `stepwise spec <request>`, `stepwise approv
   Core rejects plans that don't add up (ids out of order, forward dependencies, files the answer key doesn't change
   or doesn't deliver, missing or extra intermediate contents) inside schema validation, so the model gets the
   problems back. It then commits each chunk's result as a chained stage commit
-  (`refs/stepwise/answer-key/stages/NNN`), counts the changed lines per stage (`estLines` is that real count),
+  (`refs/larkcode/answer-key/stages/NNN`), counts the changed lines per stage (`estLines` is that real count),
   enforces the line budget, and runs the build command on every stage in order. Problems go back to the chunker, up
   to three rounds. The last stage's tree is the answer key's tree.
-- **PLAN_REVIEW.** `stepwise plan` shows the plan; `stepwise plan --feedback` rewrites it (the answer key is kept);
-  `stepwise approve` moves to GENERATE_CHUNK at chunk 001, where M3 takes over. The stage commits are the "matching
+- **PLAN_REVIEW.** `larkcode plan` shows the plan; `larkcode plan --feedback` rewrites it (the answer key is kept);
+  `larkcode approve` moves to GENERATE_CHUNK at chunk 001, where M3 takes over. The stage commits are the "matching
   part of the answer key" GENERATE_CHUNK uses.
 
 ### Chunk by chunk (M3)
 
-`stepwise approve` on the plan writes and shows chunk 001; after that, each `stepwise approve` approves the current
-chunk and shows the next. `stepwise next` shows the waiting chunk again (or retries writing it), and `stepwise back`
+`larkcode approve` on the plan writes and shows chunk 001; after that, each `larkcode approve` approves the current
+chunk and shows the next. `larkcode next` shows the waiting chunk again (or retries writing it), and `larkcode back`
 undoes one step.
 
-- **GENERATE_CHUNK.** Core snapshots the working tree as `refs/stepwise/checkpoints/chunk-NNN-base`. If the project
+- **GENERATE_CHUNK.** Core snapshots the working tree as `refs/larkcode/checkpoints/chunk-NNN-base`. If the project
   (outside `.harness/`) is exactly what the plan expected before this chunk (the previous stage, or the spec
   checkpoint for chunk 001), the chunk's files come straight from its stage commit: already build-checked, no model
   call. Otherwise the user has changed things, so the chunker rewrites the chunk on top of the real code, given the
@@ -240,7 +240,7 @@ undoes one step.
   `.env` or `..`), and no path may go through a symbolic link. The session then moves to QUIZ when quizzes are on
   (see "Quiz mode (M7)"), otherwise to AWAIT_DECISION.
 - **approve → CHECKPOINT.** Approval snapshots the working tree as it is, user edits included, as
-  `refs/stepwise/checkpoints/chunk-NNN`, marks the chunk approved and moves to the next chunk's GENERATE_CHUNK, or to
+  `refs/larkcode/checkpoints/chunk-NNN`, marks the chunk approved and moves to the next chunk's GENERATE_CHUNK, or to
   DONE after the last one. Edits are kept but not classified yet (M4); the next chunk sees them because it is
   rewritten to fit.
 - **back → REWIND.** At AWAIT_DECISION, `back` restores the chunk's files from its base snapshot and reopens the
@@ -253,10 +253,10 @@ installs.
 
 ### Reconciling edits (M4)
 
-`stepwise approve` on a chunk the user has edited (the project differs from the chunk's `appliedSha`) reviews the
+`larkcode approve` on a chunk the user has edited (the project differs from the chunk's `appliedSha`) reviews the
 edits before approving: AWAIT_DECISION → RECONCILE → CHECKPOINT.
 
-- **Hunks.** Core snapshots the project as `refs/stepwise/checkpoints/chunk-NNN` (the edits snapshot, `editsSha`)
+- **Hunks.** Core snapshots the project as `refs/larkcode/checkpoints/chunk-NNN` (the edits snapshot, `editsSha`)
   and splits the diff from the chunk as presented into hunks `h1`, `h2`, ... (each keeps its file header).
 - **Classification.** The reconciler groups the hunks into items, each with a category from section 5 and a
   confidence. Its output schema requires every hunk in exactly one item, early work to name a later chunk that isn't
@@ -267,20 +267,20 @@ edits before approving: AWAIT_DECISION → RECONCILE → CHECKPOINT.
   (partial) with a completion (the chunker rewrites the chunk on top of the edits, in the user's style, within the
   line budget; a fix gets the chunk's `targetMax` budget too). Both are committed on `editsSha` (objects only) and must pass setup and build in a temporary
   worktree; one that doesn't is not offered, and the item says why. Nothing is written until the user runs
-  `stepwise review accept <n>`, and then only where the file still reads as it did in `editsSha`.
-- **`chunks/NNN/review.json`** holds the hunks and items. `stepwise review` shows it; `review accept|reject <n>`
+  `larkcode review accept <n>`, and then only where the file still reads as it did in `editsSha`.
+- **`chunks/NNN/review.json`** holds the hunks and items. `larkcode review` shows it; `review accept|reject <n>`
   decides a proposal; `review answer <n> <kind>` answers a question (with a kind other than the guess, the reconciler
   redoes that item as the user said). When nothing needs the user, the approval finishes straight away.
-- **Finishing.** `stepwise approve` at RECONCILE refuses while anything is pending, then: style items add a line to
+- **Finishing.** `larkcode approve` at RECONCILE refuses while anything is pending, then: style items add a line to
   `conventions.md` (which every rewritten chunk follows); direction changes add an entry to the spec's decisions log;
   early work marks that later chunk `skipped` (done in full) or `partial`; and the chunk is checkpointed again with
-  any accepted proposals and approved. `stepwise back` at RECONCILE returns to the chunk's decision without touching
+  any accepted proposals and approved. `larkcode back` at RECONCILE returns to the chunk's decision without touching
   files; approving again reviews afresh. If the review itself fails (a model error or Ctrl-C), the session goes
-  back to AWAIT_DECISION, so `stepwise approve` simply tries again.
+  back to AWAIT_DECISION, so `larkcode approve` simply tries again.
 - **Skipping.** GENERATE_CHUNK skips a chunk marked `skipped`, or one whose code the project already has (the stage's
   files change nothing, or the chunker's rewrite changes nothing): it takes the `chunk-NNN` checkpoint and moves on,
-  to DONE after the last chunk. `stepwise back` passes over skipped chunks to the nearest presented one and makes them pending again, so the
-  reopened chunk's review (or the next `stepwise next`) decides afresh whether the user wrote them.
+  to DONE after the last chunk. `larkcode back` passes over skipped chunks to the nearest presented one and makes them pending again, so the
+  reopened chunk's review (or the next `larkcode next`) decides afresh whether the user wrote them.
 
 Known limits in M4: edits made while a review is open are
 kept in the checkpoint but not classified. Proposals are each built on `editsSha`, so after accepting one, another
@@ -289,13 +289,13 @@ scripted scenarios in `packages/core/src/reconcile.test.ts` check what LarkCode 
 
 ### Rejecting and re-planning (M5)
 
-`stepwise reject` at a chunk's decision asks for a different approach; a change of direction (in the user's edits, or
+`larkcode reject` at a chunk's decision asks for a different approach; a change of direction (in the user's edits, or
 an approved alternative) re-plans only the chunks it affects, and the user approves the plan diff.
 
-- **reject → ALTERNATIVE.** `stepwise reject [--reason <why>]` (on a terminal it asks why, and Enter skips) takes the
+- **reject → ALTERNATIVE.** `larkcode reject [--reason <why>]` (on a terminal it asks why, and Enter skips) takes the
   chunk out of the working tree, like `back`, refusing where the user has changed its files unless `--discard-edits`.
   The rejected approach goes into the plan entry's `attempts` (the explainer's summary, the reason and the rejected
-  commit, which `refs/stepwise/rejected/NNN-k` keeps from being pruned). `stepwise next` (run straight away by
+  commit, which `refs/larkcode/rejected/NNN-k` keeps from being pruned). `larkcode next` (run straight away by
   `reject`) has the chunker write a different approach: it sees every rejected attempt with its reason, the latest
   ones' code, the chunk's files and the chunks still to come. It may change the chunk's title, intent and files; the
   result must change something, differ from every rejected attempt, fit the line budget and pass setup and build, up
@@ -305,7 +305,7 @@ an approved alternative) re-plans only the chunks it affects, and the user appro
 - **Approving a change of direction → REPLAN.** When an approval brings a direction change (from the review) or an
   approved alternative (which also adds a decisions-log entry naming the rejected approach and the new one), and
   chunks remain, the session moves to REPLAN with the change recorded in `replan.json`. The CLI runs the re-plan at
-  once; `stepwise replan` retries it.
+  once; `larkcode replan` retries it.
 - **Affected chunks.** The changed area is every file where the approved checkpoint departs from the answer key's
   stage for that chunk (the change itself, but also any other edit the user made). A chunk still to do (pending or
   partial) is affected when it changes a file in that area, depends on the changed chunk, or depends on an affected
@@ -327,9 +327,9 @@ an approved alternative) re-plans only the chunks it affects, and the user appro
 - **REPLAN_REVIEW.** `replan.json` holds the proposal: the affected chunks, the new remaining chunks and stages, the
   plan diff (added, removed, modified, or unchanged when a regenerated chunk came out identical, each with a reason)
   and the drift (`chunksAdded`, `chunksRemoved`, `chunksModified`, and `answerKeyLines`: lines changed between the old
-  answer key and the new one outside `.harness/`, the triggering change included). `stepwise replan` shows it,
-  `stepwise replan --feedback <text>` revises it (same affected chunks), `stepwise approve` takes it and `stepwise
-  reject` declines it. `stepwise back` drops it and reopens the approved chunk's decision; later chunks that
+  answer key and the new one outside `.harness/`, the triggering change included). `larkcode replan` shows it,
+  `larkcode replan --feedback <text>` revises it (same affected chunks), `larkcode approve` takes it and `larkcode
+  reject` declines it. `larkcode back` drops it and reopens the approved chunk's decision; later chunks that
   chunk's review marked as already written become pending again, and approving it again doesn't repeat its
   decisions-log entries.
 - **Taking it.** The plan keeps every chunk up to the trigger and gets the proposal's chunks after it. In
@@ -401,8 +401,8 @@ Diff the expected state against the working tree, and have the reconciler classi
 ### Quiz mode (M7)
 
 With `quiz.mode` `optional` or `gated` in `config.json` (`learn` mode starts gated, `custom` optional, `pro` off), a
-presented chunk waits at QUIZ instead of AWAIT_DECISION. The CLI drives it with `stepwise quiz` (on a terminal it asks
-each question and grades the answers), `stepwise quiz answer <answer>...` and `stepwise quiz skip`; the desktop app
+presented chunk waits at QUIZ instead of AWAIT_DECISION. The CLI drives it with `larkcode quiz` (on a terminal it asks
+each question and grades the answers), `larkcode quiz answer <answer>...` and `larkcode quiz skip`; the desktop app
 with the Quiz panel.
 
 - **Writing a round.** `startQuiz` has the quizmaster write a round from the chunk's files as they read with it
@@ -430,7 +430,7 @@ with the Quiz panel.
 - **`quiz.json`** keeps the rounds for one presentation of a chunk, keyed by its `appliedSha`: when the chunk is
   presented again with other code (after a rejection, say), it starts a new quiz. Every round but the last is graded
   and failed.
-- **Re-explain.** `reexplainChunk` (`stepwise reexplain [--focus <what>]`, the Re-explain action, or the Description
+- **Re-explain.** `reexplainChunk` (`larkcode reexplain [--focus <what>]`, the Re-explain action, or the Description
   panel's "Explain it differently") has the explainer explain the presented chunk again at QUIZ or AWAIT_DECISION,
   shown the explanation the user already read and asked for another angle, aimed at the focus when given. The new
   summary, annotations and why-notes replace the old ones in `chunk.json`; the code and any open quiz round stay.
@@ -445,8 +445,8 @@ with the Quiz panel.
 Quizzes check that the user understands a chunk; manual tests check that it works. With `manualTests.mode` `optional`
 or `gated` in `config.json` (absent means `off`, and every preset starts off), a presented chunk waits at VERIFY after
 its quiz (or straight after PRESENT when quizzes are off) instead of going to AWAIT_DECISION. The CLI drives it with
-`stepwise verify` (on a terminal it asks whether each open test worked), `stepwise verify check <n>...`,
-`verify uncheck <n>...` and `verify skip`; the desktop app with the Manual tests panel; Claude Code with `/sw-verify`.
+`larkcode verify` (on a terminal it asks whether each open test worked), `larkcode verify check <n>...`,
+`verify uncheck <n>...` and `verify skip`; the desktop app with the Manual tests panel; Claude Code with `/lc-verify`.
 
 - **Writing them.** `startManualTests` has the explainer (no new role, so no new model to configure) suggest tests
   from the spec, the project's check commands, the chunks already built, the plan entry's intent and `verify` line,
@@ -474,9 +474,9 @@ its quiz (or straight after PRESENT when quizzes are off) instead of going to AW
 - **Limits.** The tests are written from the chunk as presented, not from the user's edits to it, and LarkCode can't
   see whether a test really passed: checking off is the user's word.
 
-## 7. The Stepwise desktop app
+## 7. The LarkCode desktop app
 
-An Electron app for macOS, Windows, and Linux. You can open it from the dock or Start menu, or with `stepwise open [path]` from a terminal. Desktop features:
+An Electron app for macOS, Windows, and Linux. You can open it from the dock or Start menu, or with `larkcode open [path]` from a terminal. Desktop features:
 
 - a project picker with recent projects, and multiple windows (one session per window)
 - native menus and keyboard shortcuts (approve, reject, re-explain, back)
@@ -508,12 +508,12 @@ M6 drives the whole loop from the app in dev mode (`pnpm desktop`): open a proje
 approve the spec, write and approve the plan, then approve, reject or step back through every chunk, answer the
 review of your edits and take or decline a re-plan.
 
-- **Packages.** `@stepwise/rpc` holds the JSON-RPC 2.0 protocol: envelope schemas, the method and notification
+- **Packages.** `@larkcode/rpc` holds the JSON-RPC 2.0 protocol: envelope schemas, the method and notification
   contract (zod schemas for every method's params and result, and for `SessionView`, everything a client renders),
-  `serveRpc` (validates every request; `StepwiseError`s go to the client with code -32000 and their message, anything
+  `serveRpc` (validates every request; `LarkCodeError`s go to the client with code -32000 and their message, anything
   else is logged and reported as a generic internal error) and `createRpcClient` (validates every result and
-  notification). It has no Node or Electron imports, so the same code runs in the renderer. `@stepwise/ui` is the
-  React UI (no Electron imports). `@stepwise/desktop` is the Electron shell.
+  notification). It has no Node or Electron imports, so the same code runs in the renderer. `@larkcode/ui` is the
+  React UI (no Electron imports). `@larkcode/desktop` is the Electron shell.
 - **Main process.** One window is one session. `createWindowSession` (Electron-free) answers `app.*` (recent
   projects, the folder picker, opening a project) and forwards `session.*` to `createSessionService`, which runs the
   same core steps as the CLI, and the step that follows them (approving a chunk shows the next one; approving a change
@@ -545,7 +545,7 @@ review of your edits and take or decline a re-plan.
   local storage. Native menus carry the actions with shortcuts (Approve ⌘/Ctrl+Enter, Reject ⌘/Ctrl+Shift+Backspace,
   Back ⌘/Ctrl+Shift+B, Next ⌘/Ctrl+Shift+Enter, Cancel ⌘/Ctrl+., Open Project ⌘/Ctrl+O, New Window ⌘/Ctrl+Shift+N);
   light and dark follow the system, and `prefers-contrast: more` strengthens borders and focus rings.
-- **Not yet (later milestones):** the History panel and pause (after M7); `stepwise open`, OS
+- **Not yet (later milestones):** the History panel and pause (after M7); `larkcode open`, OS
   notifications, the dock badge, "Open in editor", a working-tree watcher ("edits detected"), API keys in the OS
   keychain (keys still come from the environment the app was started from), layout presets in `config.json`,
   packaging, signing and auto-update (M9).
@@ -598,7 +598,7 @@ by the code.
   in step with the providers' defaults), `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `CHANGELOG.md`,
   issue and pull request templates. Version 0.1.0 everywhere; `rpc` and `ui` are private, `schema`, `providers`,
   `core` and `cli` are ready to publish.
-- **Not yet:** a capability tier table measured by the eval suite (there is no eval suite yet), `stepwise open`, OS
+- **Not yet:** a capability tier table measured by the eval suite (there is no eval suite yet), `larkcode open`, OS
   notifications and the dock badge, "Open in editor", the working-tree watcher, the History panel and pause.
   Installing and updating signed builds can only be checked once signing is set up.
 
@@ -619,48 +619,48 @@ layout.
 Getting from nothing to a first spec takes a few steps, none of them hand-editing JSON:
 
 - **One-command install from a clone:** `node scripts/install.mjs` (plain Node, runs before any build; logic in
-  `scripts/install-lib.mjs`, tested in the `@stepwise/scripts` workspace package). It checks Node and git, runs
-  `corepack pnpm install --frozen-lockfile` and `pnpm build`, writes a `stepwise` launcher to `~/.local/bin`
+  `scripts/install-lib.mjs`, tested in the `@larkcode/scripts` workspace package). It checks Node and git, runs
+  `corepack pnpm install --frozen-lockfile` and `pnpm build`, writes a `larkcode` launcher to `~/.local/bin`
   (`%LOCALAPPDATA%\LarkCode\bin` on Windows), adds that folder to the shell's start-up file with the user's yes, and
   adds the Claude Code plugin (`claude plugin marketplace add <repo>` + `claude plugin install larkcode@larkcode`) when
   `claude` is installed. Re-running it is safe.
 - **The CLI inside the desktop app:** electron-vite builds a second main entry, `out/main/cli.js` (from
-  `packages/desktop/src/cli/index.ts`, which calls `runCli` from `@stepwise/cli`). **Install Command Line Tool…**
+  `packages/desktop/src/cli/index.ts`, which calls `runCli` from `@larkcode/cli`). **Install Command Line Tool…**
   (LarkCode menu on macOS, Help elsewhere) writes a launcher to the same folder that runs it with the app's executable
-  and `ELECTRON_RUN_AS_NODE=1`, then offers to add the PATH line. So the app alone gives you `stepwise` and, through it,
+  and `ELECTRON_RUN_AS_NODE=1`, then offers to add the PATH line. So the app alone gives you `larkcode` and, through it,
   the Claude Code plugin.
 - **Models at setup:** `SetupProviderSchema` (anthropic, openai, google, ollama) and `DEFAULT_SETUP_MODELS` in the
-  schema; `modelsForProvider(provider, model?)` puts every role on one model. `stepwise init` takes `--provider` /
+  schema; `modelsForProvider(provider, model?)` puts every role on one model. `larkcode init` takes `--provider` /
   `--model`; on a terminal it asks for the mode and the provider (those with a key first) and offers to save a missing
   key; otherwise it uses the first provider with a key, or leaves `models` empty and says what to do. The desktop setup
-  screen has the same provider choice (`session.init({ mode, provider })`). `stepwise models [provider]` shows or
+  screen has the same provider choice (`session.init({ mode, provider })`). `larkcode models [provider]` shows or
   switches them later.
 - **Settings parity:** `ProjectSettingsSchema` covers every `config.json` field but `layout` (mode, depth, quiz,
-  manual tests, budget, models, checks) and `saveSettings` writes it. The desktop Settings dialog and `stepwise config
+  manual tests, budget, models, checks) and `saveSettings` writes it. The desktop Settings dialog and `larkcode config
   [set|unset]` both edit it: choosing a mode applies its preset (`applyModePreset`), check commands are typed as
   command lines (`parseCommandLine` / `formatCommandLine`, no shell), and models can be put on one provider's default
-  for every role. The dialog's **Test saved models** is `stepwise check-models` (`session.checkModels`).
-- **Keys set once:** `stepwise keys [list|set|remove]` saves keys in `keys.json` in the user's config folder
+  for every role. The dialog's **Test saved models** is `larkcode check-models` (`session.checkModels`).
+- **Keys set once:** `larkcode keys [list|set|remove]` saves keys in `keys.json` in the user's config folder
   (`userConfigDir`: `$LARKCODE_CONFIG_DIR`, `~/.config/larkcode`, `%APPDATA%\LarkCode`), mode 0600, only for
   credential-like names (so check commands never see them). The environment wins over a saved key; the desktop app
   uses them too, after its own keychain-saved keys and the environment (`inKeysFile` in the API keys view). `set` reads
   the key without echo, or from stdin, so it never lands in shell history.
-- **`stepwise doctor [path]`:** Node, git, git identity, `stepwise` on PATH, API keys, the project's models and their
+- **`larkcode doctor [path]`:** Node, git, git identity, `larkcode` on PATH, API keys, the project's models and their
   keys, and the Claude Code plugin, each `ok` / `warn` / `FAIL` with a `fix:` line; exit 1 on any FAIL.
 
-Not done here (they need decisions outside the repo): publishing `@stepwise/cli` to npm (`npm i -g`), a Homebrew tap,
+Not done here (they need decisions outside the repo): publishing `@larkcode/cli` to npm (`npm i -g`), a Homebrew tap,
 and signed releases, which would make the app download the only step.
 
 ## 8. `.harness` mode (agent-tool integration)
 
 For people who'd rather stay in Claude Code or similar tools:
 
-- `stepwise init --agent-notes` creates `.harness/` and adds a marked section to the project's `AGENTS.md` (created if
+- `larkcode init --agent-notes` creates `.harness/` and adds a marked section to the project's `AGENTS.md` (created if
   missing, refreshed in place on later runs) that explains the protocol to agent tools.
 - `plugin-claude-code` provides:
-  - slash commands: `/sw-spec`, `/sw-plan`, `/sw-next`, `/sw-review`, `/sw-reject`, `/sw-quiz`
+  - slash commands: `/lc-spec`, `/lc-plan`, `/lc-next`, `/lc-review`, `/lc-reject`, `/lc-quiz`
   - a `PreToolUse` hook on Edit/Write that **blocks writes over the chunk budget** and writes outside the current chunk's `files`
-  - commands that call `stepwise` CLI subcommands (`stepwise check`, `stepwise reconcile --json`), so the logic lives in core rather than in prompts
+  - commands that call `larkcode` CLI subcommands (`larkcode check`, `larkcode reconcile --json`), so the logic lives in core rather than in prompts
 - Enforcement is weaker than in the app, since the host agent controls the loop. The docs should say so plainly.
 
 ### The Claude Code plugin (M8)
@@ -669,19 +669,19 @@ For people who'd rather stay in Claude Code or similar tools:
 `commands/`, `hooks/hooks.json`, a README); the repo root's `.claude-plugin/marketplace.json` lists it. LarkCode's own
 models still plan and write every chunk; Claude drives the CLI, presents chunks and helps the user understand them.
 
-- **Commands.** `/sw-status`, `/sw-spec` (runs `stepwise init` first when needed), `/sw-plan`, `/sw-approve`,
-  `/sw-next`, `/sw-reject`, `/sw-back`, `/sw-review`, `/sw-replan`, `/sw-quiz` and `/sw-reexplain`, each a prompt
-  that may run only `stepwise` (`allowed-tools: Bash(stepwise *)`). They tell Claude to pass the user's words as one
+- **Commands.** `/lc-status`, `/lc-spec` (runs `larkcode init` first when needed), `/lc-plan`, `/lc-approve`,
+  `/lc-next`, `/lc-reject`, `/lc-back`, `/lc-review`, `/lc-replan`, `/lc-quiz` and `/lc-reexplain`, each a prompt
+  that may run only `larkcode` (`allowed-tools: Bash(larkcode *)`). They tell Claude to pass the user's words as one
   quoted argument, to allow the model-calling commands a long timeout, and never to answer quiz questions for the
-  user. The planner's clarifying questions need a terminal, so `/sw-spec` has Claude ask up to three itself.
-- **Hooks**, both `stepwise` subcommands reading Claude Code's hook JSON on stdin, so the logic is in core and the CLI.
-  hooks.json runs them through `hooks/stepwise-hook.mjs` (`node "${CLAUDE_PLUGIN_ROOT}/hooks/stepwise-hook.mjs" <event>`,
-  no dependencies), because Claude Code lets a tool call through when its hook fails: when `stepwise` isn't on the
+  user. The planner's clarifying questions need a terminal, so `/lc-spec` has Claude ask up to three itself.
+- **Hooks**, both `larkcode` subcommands reading Claude Code's hook JSON on stdin, so the logic is in core and the CLI.
+  hooks.json runs them through `hooks/larkcode-hook.mjs` (`node "${CLAUDE_PLUGIN_ROOT}/hooks/larkcode-hook.mjs" <event>`,
+  no dependencies), because Claude Code lets a tool call through when its hook fails: when `larkcode` isn't on the
   PATH or exits non-zero, the wrapper denies the write (PreToolUse) or tells Claude (SessionStart) inside a LarkCode
   project, and stays silent elsewhere.
-  - `stepwise hook session-start` (SessionStart): in a LarkCode project, adds the protocol (`AGENT_NOTES`, the text
-    `--agent-notes` writes) and `stepwise status`'s lines to Claude's context.
-  - `stepwise hook pre-tool-use` (PreToolUse on Edit, Write, MultiEdit and NotebookEdit): works out the file's
+  - `larkcode hook session-start` (SessionStart): in a LarkCode project, adds the protocol (`AGENT_NOTES`, the text
+    `--agent-notes` writes) and `larkcode status`'s lines to Claude's context.
+  - `larkcode hook pre-tool-use` (PreToolUse on Edit, Write, MultiEdit and NotebookEdit): works out the file's
     contents after the call (Edit and MultiEdit applied to the file as it is) and asks core's `checkWrite`, which
     denies: project files unless a chunk waits for the user (AWAIT_DECISION, QUIZ or RECONCILE; anything goes at
     DONE); files that aren't the current chunk's (its plan `files` plus the files its `chunk.json` changes); an edit
@@ -692,15 +692,15 @@ models still plan and write every chunk; Claude drives the CLI, presents chunks 
     permissions in charge. If anything fails inside a LarkCode project (unreadable state, a tool input LarkCode doesn't
     know, a bug), the write is denied with the error; outside one, an unknown tool input is ignored. The project is found by walking up from the file's folder to a `.harness/`; files outside any LarkCode
     project are left alone. Paths are compared after resolving symbolic links.
-- **`stepwise status --json`** prints `{ phase, plan: { total, approved, skipped }, chunk: { id, title, status, files,
+- **`larkcode status --json`** prints `{ phase, plan: { total, approved, skipped }, chunk: { id, title, status, files,
   lineBudget } | null, next }` for scripts and agent tools; the text status also names the chunk's files and budget
   while it is open for edits.
 - **Resuming in the app.** Nothing in `.harness/` is plugin-specific, so a session started in Claude Code opens in the
   desktop app where it left off, and Claude's edits are reviewed like any other at approval.
 - **Limits** (said plainly in the plugin's README): the hook sees only Claude's file tools, not Bash or the user's
-  editor; the budget counts only the chunk's files; if `stepwise` (or `node`) isn't on the PATH Claude Code runs hooks
-  with, every write in a LarkCode project is denied until it is. `stepwise check` and `stepwise reconcile --json` from the
-  sketch above became `stepwise hook pre-tool-use` and the existing `stepwise review`.
+  editor; the budget counts only the chunk's files; if `larkcode` (or `node`) isn't on the PATH Claude Code runs hooks
+  with, every write in a LarkCode project is denied until it is. `larkcode check` and `larkcode reconcile --json` from the
+  sketch above became `larkcode hook pre-tool-use` and the existing `larkcode review`.
 
 ## 9. Bring your own model
 
@@ -724,7 +724,7 @@ function generateObject<T>(
 
 - Adapters are thin: one request per call, behind the Vercel AI SDK. `generateObject` appends the JSON Schema to the system prompt, asks the API for JSON (natively where supported), parses the reply (tolerating code fences and surrounding prose), validates it with zod, and on failure sends the problem back to the model, up to 3 attempts. Transient API errors (429, 5xx) are retried by the SDK; every call has a timeout and accepts an `AbortSignal`.
 - Shipped in M1: `anthropic`, `openai`, and `openai-compatible` (LM Studio, vLLM, OpenRouter, …; needs `baseUrl`); M9 added `google` and `ollama` (see "Launch (M9)"). A model entry is `{ provider, model, baseUrl?, apiKeyEnv?, maxContext?, maxOutputTokens? }`; `baseUrl` may not contain credentials. `openai` uses the official OpenAI adapter on Chat Completions (so reasoning models get `max_completion_tokens` and the developer role); `openai-compatible` uses the generic adapter in JSON mode.
-- Core runs every role through `runRole(provider, rolePrompt, input)`, where a `RolePrompt` bundles the role's system prompt, how its input becomes messages, and its output schema. `stepwise check-models` runs a small planner-style prompt on each configured model.
+- Core runs every role through `runRole(provider, rolePrompt, input)`, where a `RolePrompt` bundles the role's system prompt, how its input becomes messages, and its output schema. `larkcode check-models` runs a small planner-style prompt on each configured model.
 - In `config.json`, each role can use a different model (for example a strong model for planner and reconciler, a cheap or local one for explainer and quizmaster).
 - API keys come from environment variables or the OS keychain, never from `.harness/` (which may be committed).
 - A **capability tier** table in the docs records which models pass the eval suite for each role. The docs site has
@@ -734,7 +734,7 @@ function generateObject<T>(
 
 | #       | Milestone                                                                                                                                                                                                | Done when                                                                                                                |
 | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **M0**  | Monorepo scaffold, schema package, `.harness` store, git helper, CI (lint/test/typecheck), license                                                                                                       | `stepwise init` creates valid state files and an initial checkpoint                                                      |
+| **M0**  | Monorepo scaffold, schema package, `.harness` store, git helper, CI (lint/test/typecheck), license                                                                                                       | `larkcode init` creates valid state files and an initial checkpoint                                                      |
 | **M1**  | Providers: interface, Anthropic and OpenAI-compatible adapters, structured output with retry                                                                                                             | The same role prompt runs against two providers and passes schema validation                                             |
 | **M2**  | SPEC + ANSWER_KEY + PLAN in the CLI                                                                                                                                                                      | A one-sentence request produces an approved spec and a 6–10 chunk plan in which every chunk builds when applied in order |
 | **M3**  | Approval loop in the CLI (generate, present, approve, checkpoint, back)                                                                                                                                  | A whole small feature can be built by approving every chunk                                                              |
@@ -771,14 +771,14 @@ The same suite also produces the provider capability table.
 | Weak BYO models                                                            | Schema validation and retries, per-role model choice, published capability table                                                                |
 | Cost and latency (answer key plus per-chunk generation)                    | Cheap models for explanation and quiz roles, prompt caching where providers support it, pre-generating chunk N+1 while the user reviews chunk N |
 | Annotations losing their place after edits                                 | Re-anchor via diff mapping; fall back to block-level annotations                                                                                |
-| Answer key leaking into "teaching" mode                                    | Stored as git commits under `refs/stepwise/answer-key/`, never in the working tree; only file counts are printed                                |
+| Answer key leaking into "teaching" mode                                    | Stored as git commits under `refs/larkcode/answer-key/`, never in the working tree; only file counts are printed                                |
 | Code-signing cost and complexity (Apple Developer ID, Windows certificate) | Set up signing in CI early (M6). Start with unsigned dev builds, and look at Azure Trusted Signing or SignPath (free for OSS) for Windows.      |
 | Electron download size (~100MB+)                                           | Acceptable for a desktop tool. Keep the renderer lean, and use differential updates via electron-updater.                                       |
 | Renderer security (model output shown as rich text)                        | Sandboxed renderer, strict CSP, render annotations as sanitized Markdown, never `eval` or inject model HTML                                     |
 
 ## 12. Open questions
 
-- Whether to rename the `@stepwise/*` packages and `stepwise` command to match the LarkCode product name (check npm availability)
+- Whether to rename the `@larkcode/*` packages and `larkcode` command to match the LarkCode product name (check npm availability)
 - VS Code extension or browser mode (reusing `ui/` plus a WebSocket transport): after v0.1?
 - Which Apple Developer team signs the macOS builds (personal or a project org)?
 - Languages officially supported at launch (the build/test detection presets)

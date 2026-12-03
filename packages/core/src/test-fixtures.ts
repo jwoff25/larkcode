@@ -1,8 +1,8 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ModelProvider } from "@stepwise/providers";
-import { scriptedProvider } from "@stepwise/providers/testing";
-import type { QuizMode, Role } from "@stepwise/schema";
+import type { ModelProvider } from "@larkcode/providers";
+import { scriptedProvider } from "@larkcode/providers/testing";
+import type { QuizMode, Role } from "@larkcode/schema";
 import type { PlannedChunk } from "./chunk-plan.js";
 import { type NextChunkOptions, nextChunk, type PresentedChunk } from "./delivery.js";
 import { initHarness } from "./init.js";

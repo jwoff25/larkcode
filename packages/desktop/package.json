@@ -1,5 +1,5 @@
 {
-  "name": "@stepwise/desktop",
+  "name": "@larkcode/desktop",
   "version": "0.1.0",
   "private": true,
   "description": "LarkCode: an AI coding harness that teaches, about 50 lines at a time",
@@ -17,12 +17,12 @@
     "release": "electron-vite build && electron-builder --config electron-builder.config.mjs --publish always"
   },
   "devDependencies": {
-    "@stepwise/cli": "workspace:*",
-    "@stepwise/core": "workspace:*",
-    "@stepwise/providers": "workspace:*",
-    "@stepwise/rpc": "workspace:*",
-    "@stepwise/schema": "workspace:*",
-    "@stepwise/ui": "workspace:*",
+    "@larkcode/cli": "workspace:*",
+    "@larkcode/core": "workspace:*",
+    "@larkcode/providers": "workspace:*",
+    "@larkcode/rpc": "workspace:*",
+    "@larkcode/schema": "workspace:*",
+    "@larkcode/ui": "workspace:*",
     "@types/js-yaml": "^4.0.9",
     "electron": "45.2.0",
     "electron-builder": "26.18.0",

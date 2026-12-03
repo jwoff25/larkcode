@@ -1,4 +1,4 @@
-import type { Hunk } from "@stepwise/schema";
+import type { Hunk } from "@larkcode/schema";
 
 /** One file's unified diff, as `git diff` prints it for that file alone. */
 export interface FileDiff {

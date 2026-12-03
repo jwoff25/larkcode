@@ -1,5 +1,5 @@
-import type { SessionView } from "@stepwise/rpc";
-import { DEFAULT_SETUP_MODELS } from "@stepwise/schema";
+import type { SessionView } from "@larkcode/rpc";
+import { DEFAULT_SETUP_MODELS } from "@larkcode/schema";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";

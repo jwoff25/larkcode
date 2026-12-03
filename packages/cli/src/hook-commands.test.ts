@@ -1,8 +1,8 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENT_NOTES, HarnessStore } from "@stepwise/core";
-import { fakeModelServer, type RecordedRequest } from "@stepwise/providers/testing";
+import { AGENT_NOTES, HarnessStore } from "@larkcode/core";
+import { fakeModelServer, type RecordedRequest } from "@larkcode/providers/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { run } from "./cli.js";
 import { applyEdits } from "./hook-commands.js";
@@ -64,7 +64,7 @@ function reply(request: RecordedRequest): string {
 }
 
 async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "stepwise-cli-"));
+  const dir = await mkdtemp(join(tmpdir(), "larkcode-cli-"));
   dirs.push(dir);
   return dir;
 }
@@ -105,7 +105,7 @@ async function presentedProject(): Promise<ReturnType<typeof makeIo>> {
   return io;
 }
 
-/** Runs `stepwise hook pre-tool-use` for one tool call, as Claude Code would. */
+/** Runs `larkcode hook pre-tool-use` for one tool call, as Claude Code would. */
 async function preToolUse(
   io: ReturnType<typeof makeIo>,
   toolName: string,
@@ -129,7 +129,7 @@ const denial = (reason: unknown) => ({
 });
 const lines = (count: number) => Array.from({ length: count }, (_, i) => `export const v${i} = ${i};\n`).join("");
 
-describe("stepwise hook pre-tool-use", () => {
+describe("larkcode hook pre-tool-use", () => {
   it("stays silent for a small Edit to the current chunk's file", async () => {
     const io = await presentedProject();
 
@@ -212,7 +212,7 @@ describe("stepwise hook pre-tool-use", () => {
     io.stdin.text = "not json";
 
     expect(await run(["hook", "pre-tool-use"], io)).toBe(1);
-    expect(io.errors[0]).toMatch(/^stepwise: hook input isn't JSON/);
+    expect(io.errors[0]).toMatch(/^larkcode: hook input isn't JSON/);
   });
 
   it("denies a tool call it doesn't understand inside a project, and ignores it elsewhere", async () => {
@@ -232,11 +232,11 @@ describe("stepwise hook pre-tool-use", () => {
     const io = makeIo(await tempDir());
 
     expect(await run(["hook", "post-tool-use"], io)).toBe(1);
-    expect(io.errors).toEqual(["stepwise: hook takes one event: pre-tool-use or session-start"]);
+    expect(io.errors).toEqual(["larkcode: hook takes one event: pre-tool-use or session-start"]);
   });
 });
 
-describe("stepwise hook session-start", () => {
+describe("larkcode hook session-start", () => {
   it("gives Claude the protocol and where the session is", async () => {
     const io = await presentedProject();
     io.stdin.text = JSON.stringify({ hook_event_name: "SessionStart", cwd: io.cwd, source: "startup" });
@@ -260,7 +260,7 @@ describe("stepwise hook session-start", () => {
   });
 });
 
-describe("stepwise status --json", () => {
+describe("larkcode status --json", () => {
   it("prints the phase, plan progress, current chunk and next step", async () => {
     const io = await presentedProject();
 
@@ -275,7 +275,7 @@ describe("stepwise status --json", () => {
   });
 });
 
-describe("stepwise init --agent-notes", () => {
+describe("larkcode init --agent-notes", () => {
   it("adds LarkCode's instructions for agents to AGENTS.md", async () => {
     const io = makeIo(await tempDir());
 

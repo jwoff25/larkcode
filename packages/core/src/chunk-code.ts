@@ -1,10 +1,10 @@
-import type { ModelProvider } from "@stepwise/providers";
-import type { Budget, PlanChunk } from "@stepwise/schema";
+import type { ModelProvider } from "@larkcode/providers";
+import type { Budget, PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
 import { type CheckWorktree, describeFailure } from "./checks.js";
 import { budgetIssues, chunkLineLimit } from "./chunk-plan.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import type { FileContent, GitHelper } from "./git.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { renderFile } from "./snapshot.js";
@@ -144,7 +144,7 @@ export interface RewriteChunkContext {
  * checks it against the line budget and the setup and build commands. Problems go back to the chunker, up to
  * `MAX_CHUNK_CODE_ROUNDS`. Returns the commit, which is `baseSha`'s tree unchanged when the chunker found the
  * project already does what the chunk asks.
- * @throws StepwiseError when the chunker fails or no rewrite passes after the last round.
+ * @throws LarkCodeError when the chunker fails or no rewrite passes after the last round.
  */
 export async function rewriteChunk(context: RewriteChunkContext): Promise<string> {
   const { chunker, git, worktree, baseSha, input, onProgress, signal } = context;
@@ -171,9 +171,9 @@ export async function rewriteChunk(context: RewriteChunkContext): Promise<string
     onProgress({ type: "chunk-rewrite-failed", round, issues });
     problems = { previous: value, issues };
   }
-  throw new StepwiseError(
+  throw new LarkCodeError(
     `Chunk ${input.chunk.id} couldn't be rewritten to fit your changes after ${MAX_CHUNK_CODE_ROUNDS} attempts:\n` +
       `${(problems?.issues ?? []).map((i) => `  - ${i}`).join("\n")}\n` +
-      `Run "stepwise next" to try again, or "stepwise back" to return to the previous chunk.`,
+      `Run "larkcode next" to try again, or "larkcode back" to return to the previous chunk.`,
   );
 }

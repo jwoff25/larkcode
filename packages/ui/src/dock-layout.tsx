@@ -1,4 +1,4 @@
-import type { LayoutSetting, Phase } from "@stepwise/schema";
+import type { LayoutSetting, Phase } from "@larkcode/schema";
 import { type DockviewApi, DockviewReact, type DockviewReadyEvent, themeDark, themeLight } from "dockview-react";
 import { type FunctionComponent, useCallback, useEffect, useRef, useState } from "react";
 import type { ColorScheme } from "./highlight.js";

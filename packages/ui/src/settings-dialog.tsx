@@ -1,4 +1,4 @@
-import { DepthSchema, ManualTestModeSchema, ModeSchema, type ProjectSettings, QuizModeSchema } from "@stepwise/schema";
+import { DepthSchema, ManualTestModeSchema, ModeSchema, type ProjectSettings, QuizModeSchema } from "@larkcode/schema";
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { FieldError, SelectField, TextField } from "./form-fields.js";
 import { useSessionContext } from "./session-context.js";
@@ -37,7 +37,7 @@ type Props = {
 };
 
 /**
- * Edits the project's settings in `.harness/config.json`, the same ones `stepwise config` changes: the mode, explanation
+ * Edits the project's settings in `.harness/config.json`, the same ones `larkcode config` changes: the mode, explanation
  * depth, quiz and manual test modes, chunk size, the model for each role and the check commands. The fields are
  * checked before saving, and the main process checks them again.
  */

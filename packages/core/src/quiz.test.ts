@@ -1,9 +1,9 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { scriptedProvider } from "@stepwise/providers/testing";
-import type { QuizMode, QuizQuestion } from "@stepwise/schema";
+import { scriptedProvider } from "@larkcode/providers/testing";
+import type { QuizMode, QuizQuestion } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { type QuizEvent, quizStatus, readCurrentQuiz, skipQuiz, startQuiz, submitQuiz } from "./quiz.js";
 import { reexplainChunk } from "./reexplain.js";
 import { reject } from "./reject.js";
@@ -67,7 +67,7 @@ describe("gated quizzes", () => {
     expect(await store.readCursor()).toMatchObject({ phase: "QUIZ", chunkId: "001" });
     expect(await readFile(join(root, "src", "sum.mjs"), "utf8")).toBe(SUM_V1);
     await expect(approve(root)).rejects.toThrow(/Chunk 001 has a quiz to pass before you can approve it/);
-    await expect(skipQuiz(root)).rejects.toThrow(StepwiseError);
+    await expect(skipQuiz(root)).rejects.toThrow(LarkCodeError);
     expect(await store.readCursor()).toMatchObject({ phase: "QUIZ" });
   });
 
@@ -213,7 +213,7 @@ describe("gated quizzes", () => {
     await store.writeCursor({ ...(await store.readCursor()), phase: "QUIZ" });
 
     await expect(startQuiz(root, { providerFor })).rejects.toThrow(
-      /already passed the quiz on chunk 001: run "stepwise approve"/,
+      /already passed the quiz on chunk 001: run "larkcode approve"/,
     );
     expect(await approve(root)).toMatchObject({ approved: "chunk", chunkId: "001" });
     expect((await store.readLog()).some((e) => e.type === "quiz" && e.outcome === "skipped")).toBe(false);
@@ -256,8 +256,8 @@ describe("optional quizzes", () => {
     await expect(startQuiz(root, { providerFor })).rejects.toThrow(
       /Can't take a quiz now: the session is at AWAIT_DECISION/,
     );
-    await expect(submitQuiz(root, ["A"], { providerFor })).rejects.toThrow(StepwiseError);
-    await expect(skipQuiz(root)).rejects.toThrow(StepwiseError);
+    await expect(submitQuiz(root, ["A"], { providerFor })).rejects.toThrow(LarkCodeError);
+    await expect(skipQuiz(root)).rejects.toThrow(LarkCodeError);
   });
 });
 

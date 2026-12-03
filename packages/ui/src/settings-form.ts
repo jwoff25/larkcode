@@ -16,7 +16,7 @@ import {
   RoleSchema,
   type SetupProvider,
   SetupProviderSchema,
-} from "@stepwise/schema";
+} from "@larkcode/schema";
 
 /** One role's model as the Settings dialog edits it: every field as typed. An empty provider means "not set". */
 export type ModelFields = {
@@ -99,7 +99,7 @@ function toCheckFields(checks: Checks | undefined): CheckFields {
 }
 
 /**
- * `form` switched to `mode`, with that mode's preset depth, quiz mode and chunk size filled in (as `stepwise config
+ * `form` switched to `mode`, with that mode's preset depth, quiz mode and chunk size filled in (as `larkcode config
  * set mode` does), so the user sees what changes before saving. `custom` changes only the mode.
  */
 export function withModePreset(form: SettingsForm, mode: Mode): SettingsForm {
@@ -127,7 +127,7 @@ export function withProvider(fields: ModelFields, provider: ModelFields["provide
   return { ...fields, provider, model };
 }
 
-/** Every role on `provider`'s `model` (its default when empty), with no other options: as `stepwise models` does. */
+/** Every role on `provider`'s `model` (its default when empty), with no other options: as `larkcode models` does. */
 export function modelsForEveryRole(provider: SetupProvider, model: string): Record<Role, ModelFields> {
   const fields: ModelFields = { ...EMPTY_MODEL, provider, model: model.trim() || DEFAULT_SETUP_MODELS[provider] };
   return { planner: fields, chunker: fields, explainer: fields, reconciler: fields, quizmaster: fields };

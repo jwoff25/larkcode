@@ -1,8 +1,8 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { StepwiseError, scrubEnv, UserKeyStore } from "@stepwise/core";
-import { type Config, defaultConfig } from "@stepwise/schema";
+import { LarkCodeError, scrubEnv, UserKeyStore } from "@larkcode/core";
+import { type Config, defaultConfig } from "@larkcode/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiKeyStore, type KeyCipher } from "./api-key-store.js";
 import { createApiKeyHandlers, createLayoutFileHandlers, modelEnv } from "./app-settings.js";
@@ -28,7 +28,7 @@ async function keyStore(): Promise<ApiKeyStore> {
   return new ApiKeyStore(join(await tempDir(), "keys.json"), plainCipher, vi.fn());
 }
 
-/** Keys saved with `stepwise keys set`, in a folder of their own. */
+/** Keys saved with `larkcode keys set`, in a folder of their own. */
 async function cliKeyStore(): Promise<UserKeyStore> {
   return new UserKeyStore(join(await tempDir(), "keys.json"));
 }
@@ -81,7 +81,7 @@ describe("API key handlers", () => {
     expect(removed.keys[0]?.saved).toBe(false);
   });
 
-  it("gives models the app's saved keys first, then the environment's, then those saved with stepwise keys", async () => {
+  it("gives models the app's saved keys first, then the environment's, then those saved with larkcode keys", async () => {
     const keys = await keyStore();
     await keys.save("OPENAI_API_KEY", "from-app");
     const cliKeys = await cliKeyStore();
@@ -145,6 +145,6 @@ describe("layout file handlers", () => {
       chooseSavePath: async () => undefined,
       chooseOpenPath: async () => file,
     });
-    await expect(handlers["app.importLayout"]({})).rejects.toThrow(StepwiseError);
+    await expect(handlers["app.importLayout"]({})).rejects.toThrow(LarkCodeError);
   });
 });

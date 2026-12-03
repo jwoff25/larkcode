@@ -3,15 +3,15 @@ import { run } from "./cli.js";
 import { lineWriter } from "./io.js";
 
 /**
- * Runs the `stepwise` command with this process's arguments, terminal and environment, and sets the exit code. Both
- * entry points call it: the `stepwise` bin, and the copy of the CLI bundled in the desktop app.
+ * Runs the `larkcode` command with this process's arguments, terminal and environment, and sets the exit code. Both
+ * entry points call it: the `larkcode` bin, and the copy of the CLI bundled in the desktop app.
  */
 export async function runCli(version: string): Promise<void> {
   // The first Ctrl-C cancels cleanly (temporary worktrees are removed); a second one exits at once.
   const controller = new AbortController();
   const onInterrupt = (): void => {
     if (controller.signal.aborted) process.exit(130);
-    console.error("\nstepwise: cancelling... (press Ctrl-C again to quit now)");
+    console.error("\nlarkcode: cancelling... (press Ctrl-C again to quit now)");
     controller.abort();
   };
   process.on("SIGINT", onInterrupt);
@@ -34,7 +34,7 @@ export async function runCli(version: string): Promise<void> {
     );
   } catch (err) {
     // run() already printed every user-actionable error; anything that reaches here is a bug.
-    console.error("stepwise: unexpected error. Please report it with the details below.");
+    console.error("larkcode: unexpected error. Please report it with the details below.");
     console.error(err);
     process.exitCode = 1;
   }

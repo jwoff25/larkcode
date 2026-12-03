@@ -1,18 +1,18 @@
 import { lstat, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { WritablePathSchema } from "./answer-key.js";
-import { hasErrorCode, StepwiseError } from "./errors.js";
+import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { atomicWrite } from "./store.js";
 
 /**
  * The absolute path of a project file core is about to write or remove. Refuses paths outside the project, inside
  * `.harness/` or `.git/`, `.env` files, and any path that goes through a symbolic link, which could point anywhere.
- * @throws StepwiseError when the path isn't safe to write.
+ * @throws LarkCodeError when the path isn't safe to write.
  */
 async function writableTarget(root: string, path: string): Promise<string> {
   const parsed = WritablePathSchema.safeParse(path);
   if (!parsed.success)
-    throw new StepwiseError(`LarkCode won't write ${JSON.stringify(path)}: it isn't a project file.`);
+    throw new LarkCodeError(`LarkCode won't write ${JSON.stringify(path)}: it isn't a project file.`);
   const parts = path.split("/");
   for (let depth = 1; depth <= parts.length; depth++) {
     const partial = join(root, ...parts.slice(0, depth));
@@ -24,14 +24,14 @@ async function writableTarget(root: string, path: string): Promise<string> {
       throw err;
     }
     if (isLink)
-      throw new StepwiseError(`LarkCode won't write ${path}: ${parts.slice(0, depth).join("/")} is a symbolic link.`);
+      throw new LarkCodeError(`LarkCode won't write ${path}: ${parts.slice(0, depth).join("/")} is a symbolic link.`);
   }
   return join(root, ...parts);
 }
 
 /**
  * Checks that core may write `path`, without writing it.
- * @throws StepwiseError when the path isn't safe to write, such as one that goes through a symbolic link.
+ * @throws LarkCodeError when the path isn't safe to write, such as one that goes through a symbolic link.
  */
 export async function assertWritable(root: string, path: string): Promise<void> {
   await writableTarget(root, path);

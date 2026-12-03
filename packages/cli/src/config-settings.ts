@@ -1,4 +1,4 @@
-import { StepwiseError } from "@stepwise/core";
+import { LarkCodeError } from "@larkcode/core";
 import {
   applyModePreset,
   type CheckCommands,
@@ -14,7 +14,7 @@ import {
   QuizModeSchema,
   type Role,
   RoleSchema,
-} from "@stepwise/schema";
+} from "@larkcode/schema";
 import type { z } from "zod";
 
 /** A model's fields that `models.<role>.<field>` sets, besides `provider` and `model`. */
@@ -23,7 +23,7 @@ type ModelOption = (typeof MODEL_OPTIONS)[number];
 const CHECK_COMMANDS = ["setup", "build", "test"] as const satisfies readonly (keyof CheckCommands)[];
 const BUDGET_FIELDS = ["targetMin", "targetMax", "boilerplateMax"] as const;
 
-/** The keys `stepwise config set` takes, for help and error messages. `<role>` is a role name or `all`. */
+/** The keys `larkcode config set` takes, for help and error messages. `<role>` is a role name or `all`. */
 export const SETTING_KEYS = [
   "mode",
   "depth",
@@ -39,7 +39,7 @@ export const SETTING_KEYS = [
   "checks.timeoutMs",
 ] as const;
 
-/** Every setting as `[key, value]` lines, in the order `stepwise config` shows them. Unset optional fields are left out. */
+/** Every setting as `[key, value]` lines, in the order `larkcode config` shows them. Unset optional fields are left out. */
 export function settingLines(settings: ProjectSettings): [string, string][] {
   const lines: [string, string][] = [
     ["mode", settings.mode],
@@ -67,16 +67,16 @@ export function settingLines(settings: ProjectSettings): [string, string][] {
 }
 
 /**
- * `settings` with the setting at `key` changed to `value`, or removed when `value` is undefined (`stepwise config
+ * `settings` with the setting at `key` changed to `value`, or removed when `value` is undefined (`larkcode config
  * unset`). Setting `mode` also applies that mode's preset, as choosing it in the desktop app does. Values are checked
  * here only as far as needed to place them; `saveSettings` validates the result as a whole.
- * @throws StepwiseError for an unknown key, a value of the wrong kind, or a key that can't be unset.
+ * @throws LarkCodeError for an unknown key, a value of the wrong kind, or a key that can't be unset.
  */
 export function applySetting(settings: ProjectSettings, key: string, value: string | undefined): ProjectSettings {
   const [section, name, field, ...extra] = key.split(".");
   if (extra.length > 0) throw unknownKey(key);
   const required = (): string => {
-    if (value === undefined) throw new StepwiseError(`${key} can't be unset; set it to another value instead.`);
+    if (value === undefined) throw new LarkCodeError(`${key} can't be unset; set it to another value instead.`);
     return value;
   };
   if (section === "mode" && name === undefined) return applyModePreset(settings, choice(ModeSchema, key, required()));
@@ -122,15 +122,15 @@ function changeModel(
 ): ModelRef | undefined {
   if (field === undefined) return value === undefined ? undefined : modelFromText(key, value);
   if (!ref) {
-    throw new StepwiseError(
-      `The ${role} role has no model yet. Set one first, such as "stepwise config set models.${role} anthropic:claude-sonnet-5-5".`,
+    throw new LarkCodeError(
+      `The ${role} role has no model yet. Set one first, such as "larkcode config set models.${role} anthropic:claude-sonnet-5-5".`,
     );
   }
   // Built loosely: `saveSettings` checks the whole model (an OpenAI-compatible one needs its baseUrl, and so on).
   const loose: Record<string, unknown> = { ...ref };
   if (field === "provider" || field === "model") {
     if (value === undefined)
-      throw new StepwiseError(`${key} can't be unset; unset models.${role} to remove the model.`);
+      throw new LarkCodeError(`${key} can't be unset; unset models.${role} to remove the model.`);
     loose[field] = field === "provider" ? choice(ProviderKindSchema, key, value) : value;
   } else if (isOneOf(MODEL_OPTIONS, field)) {
     loose[field] = value === undefined ? undefined : modelOption(field, key, value);
@@ -145,7 +145,7 @@ function modelFromText(key: string, text: string): ModelRef {
   const colon = text.indexOf(":");
   const model = text.slice(colon + 1).trim();
   if (colon < 0 || model === "") {
-    throw new StepwiseError(`${key} takes provider:model, such as anthropic:claude-sonnet-5-5.`);
+    throw new LarkCodeError(`${key} takes provider:model, such as anthropic:claude-sonnet-5-5.`);
   }
   const provider = choice(ProviderKindSchema, key, text.slice(0, colon).trim());
   // A loose object again: an OpenAI-compatible model needs a baseUrl, which `saveSettings` asks for.
@@ -166,12 +166,12 @@ function modelOption(field: ModelOption, key: string, value: string): string | n
 
 function command(key: string, text: string): string[] {
   const parsed = parseCommandLine(text);
-  if (!parsed.ok) throw new StepwiseError(`${key}: ${parsed.error} Quote the whole command, such as "npm run build".`);
+  if (!parsed.ok) throw new LarkCodeError(`${key}: ${parsed.error} Quote the whole command, such as "npm run build".`);
   return parsed.command;
 }
 
 function wholeNumber(key: string, text: string): number {
-  if (!/^\d+$/.test(text.trim()) || Number(text) <= 0) throw new StepwiseError(`${key} takes a whole number above 0.`);
+  if (!/^\d+$/.test(text.trim()) || Number(text) <= 0) throw new LarkCodeError(`${key} takes a whole number above 0.`);
   return Number(text);
 }
 
@@ -182,7 +182,7 @@ function fraction(key: string, text: string): number {
   const number = Number(isPercent ? trimmed.slice(0, -1) : trimmed);
   const result = isPercent ? number / 100 : number;
   if (trimmed === "" || trimmed === "%" || !Number.isFinite(result) || result < 0 || result > 1) {
-    throw new StepwiseError(`${key} takes a number from 0 to 1, or a percentage such as 80%.`);
+    throw new LarkCodeError(`${key} takes a number from 0 to 1, or a percentage such as 80%.`);
   }
   return result;
 }
@@ -193,7 +193,7 @@ function choice<T extends string>(schema: z.ZodEnum<Record<T, T>>, key: string, 
 
 function choiceOf<T>(schema: z.ZodType<T>, key: string, value: string, what: string): T {
   const parsed = schema.safeParse(value);
-  if (!parsed.success) throw new StepwiseError(`${key} takes ${what}, not "${value}".`);
+  if (!parsed.success) throw new LarkCodeError(`${key} takes ${what}, not "${value}".`);
   return parsed.data;
 }
 
@@ -201,8 +201,8 @@ function isOneOf<T extends string>(options: readonly T[], value: string | undefi
   return options.some((option) => option === value);
 }
 
-function unknownKey(key: string): StepwiseError {
-  return new StepwiseError(
+function unknownKey(key: string): LarkCodeError {
+  return new LarkCodeError(
     `There is no setting called ${key}. The settings are: ${SETTING_KEYS.join(", ")} (<role> is ${RoleSchema.options.join(", ")} or all).`,
   );
 }

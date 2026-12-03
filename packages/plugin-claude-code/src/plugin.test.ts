@@ -10,7 +10,7 @@ import { z } from "zod";
 const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = resolve(pluginRoot, "..", "..");
 const cliEntry = join(
-  dirname(createRequire(import.meta.url).resolve("@stepwise/cli/package.json")),
+  dirname(createRequire(import.meta.url).resolve("@larkcode/cli/package.json")),
   "dist",
   "index.js",
 );
@@ -24,8 +24,8 @@ async function readJson(path: string): Promise<unknown> {
   return JSON.parse(await readFile(path, "utf8"));
 }
 
-/** Runs the built `stepwise` CLI the way a hook's shell would, with `input` on stdin. */
-function stepwise(args: readonly string[], options: { cwd: string; input?: string }) {
+/** Runs the built `larkcode` CLI the way a hook's shell would, with `input` on stdin. */
+function larkcode(args: readonly string[], options: { cwd: string; input?: string }) {
   const result = spawnSync(process.execPath, [cliEntry, ...args], {
     cwd: options.cwd,
     input: options.input ?? "",
@@ -62,7 +62,7 @@ async function hookCommands(): Promise<Record<string, { matcher?: string; comman
 
 /**
  * Runs a hooks.json command as Claude Code would: `${CLAUDE_PLUGIN_ROOT}` is the plugin folder, the hook's JSON input
- * is on stdin, and `PATH` is `path` (the folders a `stepwise` is looked up in).
+ * is on stdin, and `PATH` is `path` (the folders a `larkcode` is looked up in).
  */
 function runHook(command: string, options: { cwd: string; input: string; path: string }) {
   const match = /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/([^"]+)" ([a-z-]+)$/.exec(command);
@@ -77,20 +77,20 @@ function runHook(command: string, options: { cwd: string; input: string; path: s
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
-/** A folder holding a `stepwise` command that runs `script` (shell or batch lines), for the hook to find on PATH. */
+/** A folder holding a `larkcode` command that runs `script` (shell or batch lines), for the hook to find on PATH. */
 async function binWith(script: { sh: string; cmd: string }): Promise<string> {
-  const bin = await mkdtemp(join(tmpdir(), "stepwise-plugin-bin-"));
+  const bin = await mkdtemp(join(tmpdir(), "larkcode-plugin-bin-"));
   dirs.push(bin);
   if (process.platform === "win32") {
-    await writeFile(join(bin, "stepwise.cmd"), `@echo off\r\n${script.cmd}\r\n`);
+    await writeFile(join(bin, "larkcode.cmd"), `@echo off\r\n${script.cmd}\r\n`);
   } else {
-    await writeFile(join(bin, "stepwise"), `#!/bin/sh\n${script.sh}\n`);
-    await chmod(join(bin, "stepwise"), 0o755);
+    await writeFile(join(bin, "larkcode"), `#!/bin/sh\n${script.sh}\n`);
+    await chmod(join(bin, "larkcode"), 0o755);
   }
   return bin;
 }
 
-/** A `stepwise` on PATH that is the built CLI, followed by the test's own PATH (for git). */
+/** A `larkcode` on PATH that is the built CLI, followed by the test's own PATH (for git). */
 async function pathWithCli(): Promise<string> {
   const bin = await binWith({
     sh: `exec "${process.execPath}" "${cliEntry}" "$@"`,
@@ -100,7 +100,7 @@ async function pathWithCli(): Promise<string> {
 }
 
 async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "stepwise-plugin-"));
+  const dir = await mkdtemp(join(tmpdir(), "larkcode-plugin-"));
   dirs.push(dir);
   return dir;
 }
@@ -160,23 +160,23 @@ describe("the plugin manifest", () => {
 });
 
 describe("the hooks", () => {
-  it("run stepwise's hook commands on session start and before every file-writing tool", async () => {
+  it("run larkcode's hook commands on session start and before every file-writing tool", async () => {
     const hooks = await hookCommands();
 
     expect(hooks.SessionStart).toEqual([
-      { matcher: undefined, command: `node "\${CLAUDE_PLUGIN_ROOT}/hooks/stepwise-hook.mjs" session-start` },
+      { matcher: undefined, command: `node "\${CLAUDE_PLUGIN_ROOT}/hooks/larkcode-hook.mjs" session-start` },
     ]);
     expect(hooks.PreToolUse).toEqual([
       {
         matcher: "Edit|Write|MultiEdit|NotebookEdit",
-        command: `node "\${CLAUDE_PLUGIN_ROOT}/hooks/stepwise-hook.mjs" pre-tool-use`,
+        command: `node "\${CLAUDE_PLUGIN_ROOT}/hooks/larkcode-hook.mjs" pre-tool-use`,
       },
     ]);
   });
 
   it("deny Claude's writes to project code before a chunk is open, end to end through the CLI", async () => {
     const project = await tempDir();
-    expect(stepwise(["init"], { cwd: project }).code).toBe(0);
+    expect(larkcode(["init"], { cwd: project }).code).toBe(0);
 
     const result = runHook(await preToolUseCommand(), {
       cwd: project,
@@ -194,7 +194,7 @@ describe("the hooks", () => {
     });
   });
 
-  it("do nothing outside a LarkCode project, whether or not stepwise is on PATH", async () => {
+  it("do nothing outside a LarkCode project, whether or not larkcode is on PATH", async () => {
     const elsewhere = await tempDir();
     const hooks = await hookCommands();
     const paths = [await pathWithCli(), await tempDir()];
@@ -209,9 +209,9 @@ describe("the hooks", () => {
     }
   });
 
-  it("deny writes in a LarkCode project when stepwise isn't on PATH, and say so at session start", async () => {
+  it("deny writes in a LarkCode project when larkcode isn't on PATH, and say so at session start", async () => {
     const project = await tempDir();
-    expect(stepwise(["init"], { cwd: project }).code).toBe(0);
+    expect(larkcode(["init"], { cwd: project }).code).toBe(0);
     const emptyPath = await tempDir();
     const hooks = await hookCommands();
 
@@ -233,24 +233,24 @@ describe("the hooks", () => {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
-        permissionDecisionReason: expect.stringContaining("stepwise CLI isn't on the PATH"),
+        permissionDecisionReason: expect.stringContaining("larkcode CLI isn't on the PATH"),
       },
     });
     expect(start.code).toBe(0);
     expect(JSON.parse(start.stdout)).toEqual({
       hookSpecificOutput: {
         hookEventName: "SessionStart",
-        additionalContext: expect.stringContaining("stepwise CLI isn't on the PATH"),
+        additionalContext: expect.stringContaining("larkcode CLI isn't on the PATH"),
       },
     });
   });
 
-  it("deny writes in a LarkCode project when stepwise fails, with its first error line", async () => {
+  it("deny writes in a LarkCode project when larkcode fails, with its first error line", async () => {
     const project = await tempDir();
-    expect(stepwise(["init"], { cwd: project }).code).toBe(0);
+    expect(larkcode(["init"], { cwd: project }).code).toBe(0);
     const path = await binWith({
-      sh: "echo 'stepwise: broken' >&2; exit 1",
-      cmd: "echo stepwise: broken 1>&2\r\nexit /b 1",
+      sh: "echo 'larkcode: broken' >&2; exit 1",
+      cmd: "echo larkcode: broken 1>&2\r\nexit /b 1",
     });
 
     const result = runHook(await preToolUseCommand(), {
@@ -263,43 +263,43 @@ describe("the hooks", () => {
     expect(JSON.parse(result.stdout)).toMatchObject({
       hookSpecificOutput: {
         permissionDecision: "deny",
-        permissionDecisionReason: expect.stringContaining("stepwise CLI failed (stepwise: broken)"),
+        permissionDecisionReason: expect.stringContaining("larkcode CLI failed (larkcode: broken)"),
       },
     });
   });
 });
 
 describe("the slash commands", () => {
-  it("each have a description and may run only the stepwise command", async () => {
+  it("each have a description and may run only the larkcode command", async () => {
     const files = await commandFiles();
 
     expect(files.map((f) => f.name)).toEqual([
-      "sw-approve.md",
-      "sw-back.md",
-      "sw-next.md",
-      "sw-plan.md",
-      "sw-quiz.md",
-      "sw-reexplain.md",
-      "sw-reject.md",
-      "sw-replan.md",
-      "sw-review.md",
-      "sw-spec.md",
-      "sw-status.md",
-      "sw-verify.md",
+      "lc-approve.md",
+      "lc-back.md",
+      "lc-next.md",
+      "lc-plan.md",
+      "lc-quiz.md",
+      "lc-reexplain.md",
+      "lc-reject.md",
+      "lc-replan.md",
+      "lc-review.md",
+      "lc-spec.md",
+      "lc-status.md",
+      "lc-verify.md",
     ]);
     for (const { frontmatter } of files) {
       expect(frontmatter.description).toMatch(/\S/);
-      expect(frontmatter["allowed-tools"]).toBe("Bash(stepwise *)");
+      expect(frontmatter["allowed-tools"]).toBe("Bash(larkcode *)");
     }
   });
 
-  it("only name stepwise subcommands that exist", async () => {
-    const help = stepwise(["--help"], { cwd: pluginRoot }).stdout;
+  it("only name larkcode subcommands that exist", async () => {
+    const help = larkcode(["--help"], { cwd: pluginRoot }).stdout;
     const known = new Set([...help.matchAll(/^ {2}([a-z][a-z-]*)\b/gm)].map((m) => m[1]));
     expect(known).toContain("approve");
 
     for (const { name, body } of await commandFiles()) {
-      for (const [, subcommand] of body.matchAll(/`stepwise ([a-z][a-z-]*)/g)) {
+      for (const [, subcommand] of body.matchAll(/`larkcode ([a-z][a-z-]*)/g)) {
         expect({ file: name, subcommand, known: known.has(subcommand) }).toEqual({
           file: name,
           subcommand,

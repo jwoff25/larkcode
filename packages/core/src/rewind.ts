@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
-import { CHECKPOINT_REF_PREFIX, type ChunkId, type Plan, type PlanChunk } from "@stepwise/schema";
+import { CHECKPOINT_REF_PREFIX, type ChunkId, type Plan, type PlanChunk } from "@larkcode/schema";
 import { unapplyChunk } from "./chunk-files.js";
 import { chunkCheckpointLabel, currentChunk, withStatus } from "./chunk-state.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { HarnessStore } from "./store.js";
@@ -32,7 +32,7 @@ export interface BackResult {
  * of the working tree) it reopens the previous chunk. At REPLAN and REPLAN_REVIEW it drops the re-plan (the old plan
  * stays) and reopens the approved chunk that triggered it, without touching files. Other files the user changed are
  * never touched.
- * @throws StepwiseError at the wrong phase, or when undoing would lose the user's changes.
+ * @throws LarkCodeError at the wrong phase, or when undoing would lose the user's changes.
  */
 export async function back(projectRoot: string, options: BackOptions = {}): Promise<BackResult> {
   const root = resolve(projectRoot);
@@ -120,7 +120,7 @@ async function checkpointBefore(git: GitHelper, store: HarnessStore, plan: Plan,
   if (!previous) return (await store.readAnswerKey()).baseSha;
   const ref = `${CHECKPOINT_REF_PREFIX}${chunkCheckpointLabel(previous.id)}`;
   const sha = await git.resolveRef(ref);
-  if (sha === undefined) throw new StepwiseError(`The checkpoint ${ref} for chunk ${previous.id} is missing.`);
+  if (sha === undefined) throw new LarkCodeError(`The checkpoint ${ref} for chunk ${previous.id} is missing.`);
   return sha;
 }
 

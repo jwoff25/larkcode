@@ -10,7 +10,7 @@ for (const name of ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME",
 }
 
 // Nor on the developer's saved API keys or allowed endpoints: point the user's config folder at an empty one.
-process.env.HOME = mkdtempSync(join(tmpdir(), "stepwise-home-"));
+process.env.HOME = mkdtempSync(join(tmpdir(), "larkcode-home-"));
 process.env.USERPROFILE = process.env.HOME;
 process.env.APPDATA = join(process.env.HOME, "AppData");
 delete process.env.XDG_CONFIG_HOME;

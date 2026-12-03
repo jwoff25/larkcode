@@ -1,5 +1,5 @@
-import { assertNever, type ChunkId, type Config, type Cursor, manualTestMode, type Phase } from "@stepwise/schema";
-import { StepwiseError } from "./errors.js";
+import { assertNever, type ChunkId, type Config, type Cursor, manualTestMode, type Phase } from "@larkcode/schema";
+import { LarkCodeError } from "./errors.js";
 import type { HarnessStore } from "./store.js";
 
 /** Options shared by the session commands. */
@@ -42,50 +42,50 @@ export function phaseAfterQuiz(config: Config): Extract<Phase, "VERIFY" | "AWAIT
 }
 
 /**
- * Throws a `StepwiseError` naming the current phase and the next step unless the session is in one of `allowed`.
+ * Throws a `LarkCodeError` naming the current phase and the next step unless the session is in one of `allowed`.
  * `action` completes "Can't ... now", such as "write a spec".
  */
 export function requirePhase(cursor: Cursor, allowed: readonly Phase[], action: string): void {
   if (allowed.includes(cursor.phase)) return;
-  throw new StepwiseError(`Can't ${action} now: the session is at ${cursor.phase}. ${nextStepHint(cursor.phase)}`);
+  throw new LarkCodeError(`Can't ${action} now: the session is at ${cursor.phase}. ${nextStepHint(cursor.phase)}`);
 }
 
 /** What the user should do next in `phase`, as one sentence for the CLI. */
 export function nextStepHint(phase: Phase): string {
   switch (phase) {
     case "INIT":
-      return 'Run "stepwise init".';
+      return 'Run "larkcode init".';
     case "SPEC":
-      return 'Run "stepwise spec <what you want to build>".';
+      return 'Run "larkcode spec <what you want to build>".';
     case "SPEC_REVIEW":
-      return 'Read .harness/spec.md (edit it if you like), then run "stepwise approve", or ask for changes with "stepwise spec --feedback <changes>".';
+      return 'Read .harness/spec.md (edit it if you like), then run "larkcode approve", or ask for changes with "larkcode spec --feedback <changes>".';
     case "ANSWER_KEY":
     case "PLAN":
-      return 'Run "stepwise plan".';
+      return 'Run "larkcode plan".';
     case "PLAN_REVIEW":
-      return 'Look over the plan with "stepwise plan", then run "stepwise approve", or ask for changes with "stepwise plan --feedback <changes>".';
+      return 'Look over the plan with "larkcode plan", then run "larkcode approve", or ask for changes with "larkcode plan --feedback <changes>".';
     case "GENERATE_CHUNK":
     case "PRESENT":
-      return 'Run "stepwise next" to see the next chunk.';
+      return 'Run "larkcode next" to see the next chunk.';
     case "AWAIT_DECISION":
-      return 'Review the chunk (it is in your files; "stepwise next" shows it again), then run "stepwise approve", "stepwise reject [--reason <why>]" for a different approach, or "stepwise back" to undo it.';
+      return 'Review the chunk (it is in your files; "larkcode next" shows it again), then run "larkcode approve", "larkcode reject [--reason <why>]" for a different approach, or "larkcode back" to undo it.';
     case "RECONCILE":
-      return 'LarkCode has reviewed your edits to the chunk and needs you: see "stepwise review", answer its questions and accept or reject its proposals, then run "stepwise approve" (or "stepwise back" to keep reviewing the chunk).';
+      return 'LarkCode has reviewed your edits to the chunk and needs you: see "larkcode review", answer its questions and accept or reject its proposals, then run "larkcode approve" (or "larkcode back" to keep reviewing the chunk).';
     case "ALTERNATIVE":
-      return 'You rejected the chunk. Run "stepwise next" to see a different approach (or "stepwise back" to return to the previous chunk).';
+      return 'You rejected the chunk. Run "larkcode next" to see a different approach (or "larkcode back" to return to the previous chunk).';
     case "REPLAN":
-      return 'You changed direction, so the rest of the plan needs updating. Run "stepwise replan" (or "stepwise back" to reopen the chunk).';
+      return 'You changed direction, so the rest of the plan needs updating. Run "larkcode replan" (or "larkcode back" to reopen the chunk).';
     case "REPLAN_REVIEW":
-      return 'Look over the plan changes with "stepwise replan", then run "stepwise approve" to take them or "stepwise reject" to keep the old plan, or ask for changes with "stepwise replan --feedback <changes>".';
+      return 'Look over the plan changes with "larkcode replan", then run "larkcode approve" to take them or "larkcode reject" to keep the old plan, or ask for changes with "larkcode replan --feedback <changes>".';
     case "QUIZ":
-      return 'The chunk is in your files. Take its quiz with "stepwise quiz" ("stepwise reexplain" explains the chunk again). Where quizzes are optional, "stepwise quiz skip" or "stepwise approve" skips it; you can also "stepwise reject" the chunk or go "stepwise back".';
+      return 'The chunk is in your files. Take its quiz with "larkcode quiz" ("larkcode reexplain" explains the chunk again). Where quizzes are optional, "larkcode quiz skip" or "larkcode approve" skips it; you can also "larkcode reject" the chunk or go "larkcode back".';
     case "VERIFY":
-      return 'The chunk is in your files. Get manual tests for it with "stepwise verify", try each one and check it off with "stepwise verify check <n>...", then run "stepwise approve". Where manual tests are optional, "stepwise verify skip" skips them; you can also "stepwise reject" the chunk or go "stepwise back".';
+      return 'The chunk is in your files. Get manual tests for it with "larkcode verify", try each one and check it off with "larkcode verify check <n>...", then run "larkcode approve". Where manual tests are optional, "larkcode verify skip" skips them; you can also "larkcode reject" the chunk or go "larkcode back".';
     case "CHECKPOINT":
     case "REWIND":
       return "This step isn't available in this version of LarkCode yet.";
     case "DONE":
-      return 'Every chunk is approved. Run "stepwise back" to reopen the last one, or "stepwise init --force" to start another session.';
+      return 'Every chunk is approved. Run "larkcode back" to reopen the last one, or "larkcode init --force" to start another session.';
     default:
       return assertNever(phase);
   }

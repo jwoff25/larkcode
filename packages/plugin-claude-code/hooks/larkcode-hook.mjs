@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Runs `stepwise hook <event>` for Claude Code, passing the hook's JSON input through. Claude Code lets a tool call
-// go ahead when its hook fails, so a missing or crashing `stepwise` would switch the chunk guard off without a word.
+// Runs `larkcode hook <event>` for Claude Code, passing the hook's JSON input through. Claude Code lets a tool call
+// go ahead when its hook fails, so a missing or crashing `larkcode` would switch the chunk guard off without a word.
 // This wrapper keeps that from happening inside a LarkCode project: it denies the write, or tells Claude at session
 // start, instead. Outside a project it stays silent, so the plugin is harmless everywhere else.
 // It has no dependencies, because an installed plugin is only these files.
@@ -26,13 +26,13 @@ function isDirectory(path) {
   }
 }
 
-/** The `stepwise` executable on PATH, or undefined. On Windows, npm installs it as `stepwise.cmd`. */
-function findStepwise(env) {
+/** The `larkcode` executable on PATH, or undefined. On Windows, npm installs it as `larkcode.cmd`. */
+function findLarkCode(env) {
   const extensions = process.platform === "win32" ? (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";") : [""];
   for (const dir of (env.PATH ?? env.Path ?? "").split(delimiter)) {
     if (dir === "") continue;
     for (const extension of extensions) {
-      const candidate = join(dir, `stepwise${extension}`);
+      const candidate = join(dir, `larkcode${extension}`);
       if (isFile(candidate)) return candidate;
     }
   }
@@ -58,42 +58,42 @@ function projectOf(input) {
   return findHarnessRoot(typeof target === "string" ? dirname(resolve(input.cwd, target)) : input.cwd);
 }
 
-/** What to tell Claude Code when `stepwise` couldn't answer, for a hook call inside a LarkCode project. */
+/** What to tell Claude Code when `larkcode` couldn't answer, for a hook call inside a LarkCode project. */
 function fallback(event, root, problem) {
-  const hint = `LarkCode's stepwise CLI ${problem}, so its hook couldn't check this LarkCode project (${root}).`;
+  const hint = `LarkCode's larkcode CLI ${problem}, so its hook couldn't check this LarkCode project (${root}).`;
   if (event === "pre-tool-use") {
-    const reason = `${hint} Writes are blocked until it works again: ask the user to put stepwise on the PATH Claude Code runs with (see the plugin's README), then restart Claude Code.`;
+    const reason = `${hint} Writes are blocked until it works again: ask the user to put larkcode on the PATH Claude Code runs with (see the plugin's README), then restart Claude Code.`;
     return {
       hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason },
     };
   }
-  const additionalContext = `${hint} Tell the user to put stepwise on the PATH Claude Code runs with (see the LarkCode plugin's README) and restart Claude Code; until then the /sw-* commands fail and every file write is blocked.`;
+  const additionalContext = `${hint} Tell the user to put larkcode on the PATH Claude Code runs with (see the LarkCode plugin's README) and restart Claude Code; until then the /lc-* commands fail and every file write is blocked.`;
   return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } };
 }
 
 const event = process.argv[2];
 if (!(event in EVENTS) || process.argv.length !== 3) {
-  process.stderr.write(`usage: stepwise-hook.mjs <${Object.keys(EVENTS).join("|")}>\n`);
+  process.stderr.write(`usage: larkcode-hook.mjs <${Object.keys(EVENTS).join("|")}>\n`);
   process.exit(1);
 }
 const inputText = readFileSync(0, "utf8");
 
-const stepwise = findStepwise(process.env);
+const larkcode = findLarkCode(process.env);
 let problem;
-if (stepwise === undefined) {
+if (larkcode === undefined) {
   problem = "isn't on the PATH";
 } else {
   // Windows runs .cmd shims only through the shell; the path is quoted and the arguments are fixed words.
   const result =
     process.platform === "win32"
-      ? spawnSync(`"${stepwise}" hook ${event}`, { input: inputText, encoding: "utf8", shell: true })
-      : spawnSync(stepwise, ["hook", event], { input: inputText, encoding: "utf8" });
+      ? spawnSync(`"${larkcode}" hook ${event}`, { input: inputText, encoding: "utf8", shell: true })
+      : spawnSync(larkcode, ["hook", event], { input: inputText, encoding: "utf8" });
   if (result.status === 0) {
     process.stdout.write(result.stdout);
     process.stderr.write(result.stderr);
     process.exit(0);
   }
-  // stepwise's own error line first: when it exits before reading stdin, spawnSync also reports EPIPE, which says
+  // larkcode's own error line first: when it exits before reading stdin, spawnSync also reports EPIPE, which says
   // nothing useful.
   const firstLine = (text) => (text ?? "").trim().split("\n")[0];
   const detail = firstLine(result.stderr) || firstLine(result.error?.message);

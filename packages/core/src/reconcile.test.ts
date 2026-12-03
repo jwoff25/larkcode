@@ -1,10 +1,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Review } from "@stepwise/schema";
+import type { Review } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import type { DeliveryEvent } from "./chunk-writer.js";
 import { nextChunk } from "./delivery.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { answerReviewItem, decideReviewItem } from "./reconcile.js";
 import type { ReconcileEvent } from "./review-items.js";
 import { back } from "./rewind.js";
@@ -336,7 +336,7 @@ describe("reconciling the user's edits to a presented chunk", () => {
     await approve(root, reconcileModels([{ items: [item("bug", { problem: "sum subtracts.", fix: null })] }]));
 
     await expect(decideReviewItem(root, 2, "accept")).rejects.toThrow(/numbered 1 to 1/);
-    await expect(answerReviewItem(root, 1, "style", reconcileModels([]).reconcile)).rejects.toThrow(StepwiseError);
+    await expect(answerReviewItem(root, 1, "style", reconcileModels([]).reconcile)).rejects.toThrow(LarkCodeError);
   });
 });
 

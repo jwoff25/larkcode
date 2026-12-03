@@ -1,4 +1,4 @@
-import type { Annotation } from "@stepwise/schema";
+import type { Annotation } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { annotationsAtLine, annotationsForFile, describeRange } from "./annotations.js";
 

@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_API_KEY_ENV, type ModelProvider } from "@stepwise/providers";
-import { type Config, EnvVarNameSchema, type ModelRef, type Role } from "@stepwise/schema";
+import { DEFAULT_API_KEY_ENV, type ModelProvider } from "@larkcode/providers";
+import { type Config, EnvVarNameSchema, type ModelRef, type Role } from "@larkcode/schema";
 import { z } from "zod";
-import { hasErrorCode, StepwiseError } from "./errors.js";
+import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { atomicWrite } from "./store.js";
 import { userConfigDir } from "./user-config.js";
 
@@ -100,7 +100,7 @@ export class EndpointTrustStore {
     }
     const parsed = TrustFileSchema.safeParse(json);
     if (!parsed.success) {
-      throw new StepwiseError(`${this.path} is invalid. Fix it, or delete it and allow your endpoints again.`);
+      throw new LarkCodeError(`${this.path} is invalid. Fix it, or delete it and allow your endpoints again.`);
     }
     return parsed.data.endpoints.map((e) => ({ ...e, baseUrl: normaliseBaseUrl(e.baseUrl) }));
   }
@@ -110,7 +110,7 @@ export class EndpointTrustStore {
 export interface EndpointTrust {
   /**
    * Resolves once `endpoint` may receive its key.
-   * @throws StepwiseError when the user hasn't allowed it and can't be asked, or says no.
+   * @throws LarkCodeError when the user hasn't allowed it and can't be asked, or says no.
    */
   check(endpoint: KeyedEndpoint): Promise<void>;
 }
@@ -139,13 +139,13 @@ export function endpointTrust(
     if (await store.isTrusted(endpoint)) return;
     const what = `your ${endpoint.apiKeyEnv} API key to ${endpoint.baseUrl}`;
     if (!confirm) {
-      throw new StepwiseError(
+      throw new LarkCodeError(
         `.harness/config.json would send ${what}, a server you haven't allowed. If you set that endpoint up ` +
-          'yourself, run "stepwise trust" in a terminal to allow it; otherwise remove baseUrl from .harness/config.json.',
+          'yourself, run "larkcode trust" in a terminal to allow it; otherwise remove baseUrl from .harness/config.json.',
       );
     }
     if (!(await ask(endpoint, confirm))) {
-      throw new StepwiseError(
+      throw new LarkCodeError(
         `Didn't send ${what}. Fix or remove baseUrl in .harness/config.json, or allow the endpoint if you trust it.`,
       );
     }

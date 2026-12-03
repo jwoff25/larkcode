@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { ChunkIdSchema, GitShaSchema, ProjectPathSchema } from "./common.js";
+import { ChunkIdSchema, GitShaSchema, ProjectPathSchema, REF_ROOT } from "./common.js";
 
 /** The answer key's commit. Like checkpoints, it lives outside `refs/heads/`, so it never shows up as a branch. */
-export const ANSWER_KEY_REF = "refs/stepwise/answer-key/final";
+export const ANSWER_KEY_REF = `${REF_ROOT}answer-key/final`;
 
 /** Per-chunk stage commits live under this prefix, one ref per chunk id. */
-export const ANSWER_KEY_STAGE_REF_PREFIX = "refs/stepwise/answer-key/stages/";
+export const ANSWER_KEY_STAGE_REF_PREFIX = `${REF_ROOT}answer-key/stages/`;
 
 /** Whether a check command ran and passed, or was skipped because the config has no command for it. */
 export const CheckStatusSchema = z.enum(["passed", "skipped"]);

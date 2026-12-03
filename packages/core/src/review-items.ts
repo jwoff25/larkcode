@@ -1,4 +1,4 @@
-import type { ModelProvider } from "@stepwise/providers";
+import type { ModelProvider } from "@larkcode/providers";
 import {
   assertNever,
   type Chunk,
@@ -9,11 +9,11 @@ import {
   type Proposal,
   type ReviewItem,
   type Role,
-} from "@stepwise/schema";
+} from "@larkcode/schema";
 import { apiKeyEnvNames, CheckWorktree, describeFailure, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, rewriteChunk } from "./chunk-code.js";
 import { PROJECT_PATHSPEC } from "./chunk-state.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import type { SessionOptions } from "./phases.js";
 import { CATEGORY_NAMES, type ReconcilerItem } from "./reconcile-prompt.js";
@@ -217,7 +217,7 @@ async function completion(
       signal: options.signal,
     });
   } catch (err) {
-    if (err instanceof StepwiseError && !options.signal?.aborted) return { proposal: null, problem: err.message };
+    if (err instanceof LarkCodeError && !options.signal?.aborted) return { proposal: null, problem: err.message };
     throw err;
   }
   const proposal = await toProposal(git, editsSha, sha);

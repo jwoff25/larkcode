@@ -1,8 +1,8 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HarnessStore } from "@stepwise/core";
-import { defaultConfig, projectSettings } from "@stepwise/schema";
+import { HarnessStore } from "@larkcode/core";
+import { defaultConfig, projectSettings } from "@larkcode/schema";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Io, run } from "./cli.js";
 import { applySetting, settingLines } from "./config-settings.js";
@@ -13,7 +13,7 @@ afterEach(async () => {
 });
 
 async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "stepwise-config-"));
+  const dir = await mkdtemp(join(tmpdir(), "larkcode-config-"));
   dirs.push(dir);
   return dir;
 }
@@ -34,7 +34,7 @@ async function project() {
   return { io, out, err, config: () => new HarnessStore(cwd).readConfig() };
 }
 
-describe("stepwise config", () => {
+describe("larkcode config", () => {
   it("shows every setting", async () => {
     const { io, out } = await project();
     expect(await run(["config"], io)).toBe(0);
@@ -44,7 +44,7 @@ describe("stepwise config", () => {
     expect(shown).toContain("models.planner not set");
     expect(shown).toContain("checks.build not set");
     expect(shown).toContain("checks.timeoutMs default");
-    expect(out.at(-1)).toMatch(/Change one with "stepwise config set <key> <value>"/);
+    expect(out.at(-1)).toMatch(/Change one with "larkcode config set <key> <value>"/);
   });
 
   it("sets several settings at once and says what changed", async () => {

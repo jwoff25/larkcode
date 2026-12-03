@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
-import type { ModelProvider } from "@stepwise/providers";
-import { type CheckCommands, CheckCommandsSchema, type Role } from "@stepwise/schema";
+import type { ModelProvider } from "@larkcode/providers";
+import { type CheckCommands, CheckCommandsSchema, type Role } from "@larkcode/schema";
 import { z } from "zod";
 import { GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
@@ -127,7 +127,7 @@ export interface WriteSpecResult {
  * Runs the SPEC phase: asks the planner's clarifying questions (new requests only), writes `spec.md`,
  * `request.md` and the proposed `checks` in `config.json`, then moves to SPEC_REVIEW. A new request is allowed at
  * SPEC or SPEC_REVIEW (starting the spec over); feedback only at SPEC_REVIEW.
- * @throws StepwiseError at the wrong phase, or when the planner model fails.
+ * @throws LarkCodeError at the wrong phase, or when the planner model fails.
  */
 export async function writeSpec(
   projectRoot: string,

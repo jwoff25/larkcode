@@ -1,5 +1,5 @@
-import type { HarnessView, SessionView } from "@stepwise/rpc";
-import { type LayoutPreset, LayoutPresetSchema } from "@stepwise/schema";
+import type { HarnessView, SessionView } from "@larkcode/rpc";
+import { type LayoutPreset, LayoutPresetSchema } from "@larkcode/schema";
 import { useId } from "react";
 import type { DockController } from "./dock-layout.js";
 import { currentDock, PRESET_LABELS } from "./layout-presets.js";

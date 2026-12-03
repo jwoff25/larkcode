@@ -1,6 +1,6 @@
 import { defineConfig } from "vitepress";
 
-// The documentation site. `pnpm --filter @stepwise/site dev` serves it with live reload; `build` writes dist/.
+// The documentation site. `pnpm --filter @larkcode/site dev` serves it with live reload; `build` writes dist/.
 export default defineConfig({
   title: "LarkCode",
   description: "An AI coding harness that teaches: it plans everything, then delivers code about 50 lines at a time.",

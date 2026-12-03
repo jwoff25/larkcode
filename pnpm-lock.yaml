@@ -30,13 +30,13 @@ importers:
 
   packages/cli:
     dependencies:
-      '@stepwise/core':
+      '@larkcode/core':
         specifier: workspace:*
         version: link:../core
-      '@stepwise/providers':
+      '@larkcode/providers':
         specifier: workspace:*
         version: link:../providers
-      '@stepwise/schema':
+      '@larkcode/schema':
         specifier: workspace:*
         version: link:../schema
       zod:
@@ -45,10 +45,10 @@ importers:
 
   packages/core:
     dependencies:
-      '@stepwise/providers':
+      '@larkcode/providers':
         specifier: workspace:*
         version: link:../providers
-      '@stepwise/schema':
+      '@larkcode/schema':
         specifier: workspace:*
         version: link:../schema
       cross-spawn:
@@ -64,22 +64,22 @@ importers:
 
   packages/desktop:
     devDependencies:
-      '@stepwise/cli':
+      '@larkcode/cli':
         specifier: workspace:*
         version: link:../cli
-      '@stepwise/core':
+      '@larkcode/core':
         specifier: workspace:*
         version: link:../core
-      '@stepwise/providers':
+      '@larkcode/providers':
         specifier: workspace:*
         version: link:../providers
-      '@stepwise/rpc':
+      '@larkcode/rpc':
         specifier: workspace:*
         version: link:../rpc
-      '@stepwise/schema':
+      '@larkcode/schema':
         specifier: workspace:*
         version: link:../schema
-      '@stepwise/ui':
+      '@larkcode/ui':
         specifier: workspace:*
         version: link:../ui
       '@types/js-yaml':
@@ -109,7 +109,7 @@ importers:
 
   packages/plugin-claude-code:
     devDependencies:
-      '@stepwise/cli':
+      '@larkcode/cli':
         specifier: workspace:*
         version: link:../cli
       zod:
@@ -130,7 +130,7 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: ^3.0.96
         version: 3.0.96(zod@4.6.7)
-      '@stepwise/schema':
+      '@larkcode/schema':
         specifier: workspace:*
         version: link:../schema
       ai:
@@ -142,7 +142,7 @@ importers:
 
   packages/rpc:
     dependencies:
-      '@stepwise/schema':
+      '@larkcode/schema':
         specifier: workspace:*
         version: link:../schema
       zod:
@@ -157,10 +157,10 @@ importers:
 
   packages/ui:
     dependencies:
-      '@stepwise/rpc':
+      '@larkcode/rpc':
         specifier: workspace:*
         version: link:../rpc
-      '@stepwise/schema':
+      '@larkcode/schema':
         specifier: workspace:*
         version: link:../schema
       dockview-react:
@@ -196,10 +196,10 @@ importers:
 
   site:
     devDependencies:
-      '@stepwise/providers':
+      '@larkcode/providers':
         specifier: workspace:*
         version: link:../packages/providers
-      '@stepwise/schema':
+      '@larkcode/schema':
         specifier: workspace:*
         version: link:../packages/schema
       vitepress:

@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CheckWorktree, describeFailure, MAX_CHECK_OUTPUT_CHARS, runCommand, scrubEnv } from "./checks.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
 
@@ -35,9 +35,9 @@ describe("runCommand", () => {
     expect(result.exitCode).toBeNull();
   });
 
-  it("throws a StepwiseError naming a program that isn't installed", async () => {
+  it("throws a LarkCodeError naming a program that isn't installed", async () => {
     await expect(runCommand(["definitely-not-a-real-program-xyz"], opts(await tempDir()))).rejects.toThrow(
-      StepwiseError,
+      LarkCodeError,
     );
     await expect(runCommand(["definitely-not-a-real-program-xyz"], opts(await tempDir()))).rejects.toThrow(
       /Could not run "definitely-not-a-real-program-xyz"/,
@@ -49,13 +49,13 @@ describe("runCommand", () => {
     const before = timers();
     await expect(
       runCommand(["definitely-not-a-real-program-xyz"], { ...opts(await tempDir()), timeoutMs: 600_000 }),
-    ).rejects.toThrow(StepwiseError);
+    ).rejects.toThrow(LarkCodeError);
     expect(timers()).toBe(before);
   });
 
-  it("throws a StepwiseError when the program exists but can't be started", async () => {
+  it("throws a LarkCodeError when the program exists but can't be started", async () => {
     const dir = await tempDir();
-    await expect(runCommand([dir], opts(dir))).rejects.toThrow(StepwiseError);
+    await expect(runCommand([dir], opts(dir))).rejects.toThrow(LarkCodeError);
   });
 
   it.runIf(process.platform === "win32")("runs a .cmd shim by its bare name on Windows", async () => {

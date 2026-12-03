@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { Cursor, Phase } from "@stepwise/schema";
+import type { Cursor, Phase } from "@larkcode/schema";
 import { chunkLineLimit } from "./chunk-plan.js";
 import { currentChunk } from "./chunk-state.js";
 import { hasErrorCode } from "./errors.js";
@@ -40,7 +40,7 @@ export async function findHarnessRoot(start: string): Promise<string | undefined
 /**
  * Decides whether an agent working in `.harness` mode may make `write` in the project at `root` (PLAN.md section 8).
  * Files outside the project are not LarkCode's business. Inside it, LarkCode's own state changes only through
- * `stepwise` commands, except `conventions.md` and, while it is being reviewed, `spec.md`. Project files may change
+ * `larkcode` commands, except `conventions.md` and, while it is being reviewed, `spec.md`. Project files may change
  * only while a chunk waits for the user (and freely once the plan is done), only in the chunk's files, and only up
  * to the chunk's line budget on top of the chunk as presented. A write that shrinks an over-budget change is
  * allowed, so the user can always back out of one.
@@ -71,7 +71,7 @@ function harnessFileDecision(path: string, phase: Phase): WriteDecision {
   return {
     allowed: false,
     reason:
-      `${path} is LarkCode's own state and changes only through stepwise commands (run "stepwise status" to see ` +
+      `${path} is LarkCode's own state and changes only through larkcode commands (run "larkcode status" to see ` +
       "what to do next). You may edit .harness/conventions.md at any time, and .harness/spec.md while the spec is " +
       "being reviewed.",
   };
@@ -93,7 +93,7 @@ async function chunkEditDecision(
       allowed: false,
       reason:
         `${write.path} isn't part of ${label}, which changes only ${files.join(", ")}. Keep edits to the current ` +
-        'chunk\'s files; later chunks will add the rest. Run "stepwise status" to see where the session is.',
+        'chunk\'s files; later chunks will add the rest. Run "larkcode status" to see where the session is.',
     };
   }
   if (write.content === undefined) return { allowed: true };
@@ -115,7 +115,7 @@ async function chunkEditDecision(
     reason:
       `This edit would make ${after} changed lines on top of ${label} as LarkCode presented it, over the chunk ` +
       `budget of ${limit}. Make a smaller change. For a bigger change of direction, edit the files yourself and ` +
-      'run "stepwise approve" (LarkCode reviews the edits and updates the plan), or "stepwise reject" for a ' +
+      'run "larkcode approve" (LarkCode reviews the edits and updates the plan), or "larkcode reject" for a ' +
       "different approach.",
   };
 }

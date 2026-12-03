@@ -1,4 +1,4 @@
-import type { PresentedChunkView } from "@stepwise/rpc";
+import type { PresentedChunkView } from "@larkcode/rpc";
 import { useState } from "react";
 import { AnnotatedCode, type CodeRow } from "../annotated-code.js";
 import { annotationsForFile } from "../annotations.js";

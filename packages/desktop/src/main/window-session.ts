@@ -1,9 +1,9 @@
 import { realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { HarnessStore, hasErrorCode, type KeyedEndpoint, StepwiseError, type UserKeyStore } from "@stepwise/core";
-import type { ModelProvider } from "@stepwise/providers";
-import type { MethodHandlers, RpcServer, SessionView } from "@stepwise/rpc";
-import type { Role } from "@stepwise/schema";
+import { HarnessStore, hasErrorCode, type KeyedEndpoint, LarkCodeError, type UserKeyStore } from "@larkcode/core";
+import type { ModelProvider } from "@larkcode/providers";
+import type { MethodHandlers, RpcServer, SessionView } from "@larkcode/rpc";
+import type { Role } from "@larkcode/schema";
 import type { ApiKeyStore } from "./api-key-store.js";
 import { createApiKeyHandlers, createLayoutFileHandlers, type LayoutFileDialogs, modelEnv } from "./app-settings.js";
 import type { OpenProjects } from "./open-projects.js";
@@ -17,7 +17,7 @@ export interface WindowSessionOptions {
   env: Readonly<Record<string, string | undefined>>;
   /** API keys saved in the app; shared by all windows. */
   apiKeys: ApiKeyStore;
-  /** API keys saved from the command line with `stepwise keys set`; the app uses them too. */
+  /** API keys saved from the command line with `larkcode keys set`; the app uses them too. */
   cliKeys: UserKeyStore;
   recents: RecentProjectsStore;
   /** The projects open in any window; shared by all windows. */
@@ -73,7 +73,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     await requireFolder(root);
     const release = options.openProjects.claim(await realpath(root));
     if (!release) {
-      throw new StepwiseError(`${root} is already open in another ${APP_NAME} window. Switch to that window instead.`);
+      throw new LarkCodeError(`${root} is already open in another ${APP_NAME} window. Switch to that window instead.`);
     }
     closeProject();
     releaseProject = release;
@@ -93,7 +93,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
   };
 
   const current = (): SessionHandlers => {
-    if (!service) throw new StepwiseError("Open a project first.");
+    if (!service) throw new LarkCodeError("Open a project first.");
     return service.handlers;
   };
 
@@ -115,7 +115,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     "app.openProject": async ({ path }) => {
       const recent = await options.recents.read();
       if (!recent.some((project) => project.path === resolve(path))) {
-        throw new StepwiseError(`${APP_NAME} only opens projects you chose. Use Open Project… to pick ${path}.`);
+        throw new LarkCodeError(`${APP_NAME} only opens projects you chose. Use Open Project… to pick ${path}.`);
       }
       return openProject(path);
     },
@@ -146,13 +146,13 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
   return { handlers, dispose: closeProject };
 }
 
-/** @throws StepwiseError unless `path` is an existing folder. */
+/** @throws LarkCodeError unless `path` is an existing folder. */
 async function requireFolder(path: string): Promise<void> {
   try {
     if ((await stat(path)).isDirectory()) return;
   } catch (err) {
     if (!hasErrorCode(err, "ENOENT")) throw err;
-    throw new StepwiseError(`${path} doesn't exist. Choose another folder.`, { cause: err });
+    throw new LarkCodeError(`${path} doesn't exist. Choose another folder.`, { cause: err });
   }
-  throw new StepwiseError(`${path} is a file, not a folder. Choose a project folder.`);
+  throw new LarkCodeError(`${path} is a file, not a folder. Choose a project folder.`);
 }

@@ -1,8 +1,8 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
-import { apiKeyEnvNames, StepwiseError, type UserKeyStore, withSavedKeys } from "@stepwise/core";
-import { DEFAULT_API_KEY_ENV } from "@stepwise/providers";
-import type { ApiKeysView, MethodHandlers } from "@stepwise/rpc";
-import { type Config, LAYOUT_FILE_VERSION, LayoutFileSchema, MAX_LAYOUT_FILE_BYTES } from "@stepwise/schema";
+import { apiKeyEnvNames, LarkCodeError, type UserKeyStore, withSavedKeys } from "@larkcode/core";
+import { DEFAULT_API_KEY_ENV } from "@larkcode/providers";
+import type { ApiKeysView, MethodHandlers } from "@larkcode/rpc";
+import { type Config, LAYOUT_FILE_VERSION, LayoutFileSchema, MAX_LAYOUT_FILE_BYTES } from "@larkcode/schema";
 import type { ApiKeyStore } from "./api-key-store.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -13,7 +13,7 @@ const DEFAULT_KEY_NAMES = [...new Set(Object.values(DEFAULT_API_KEY_ENV))].filte
 );
 
 /**
- * The environment models run with: the app's own environment, plus keys saved with `stepwise keys set` where it has
+ * The environment models run with: the app's own environment, plus keys saved with `larkcode keys set` where it has
  * none, with keys saved in the app taking precedence over both.
  */
 export async function modelEnv(baseEnv: Env, keys: ApiKeyStore, cliKeys: UserKeyStore): Promise<Env> {
@@ -24,7 +24,7 @@ export async function modelEnv(baseEnv: Env, keys: ApiKeyStore, cliKeys: UserKey
 /** What the API keys handlers need from the window. */
 export interface ApiKeyHandlerOptions {
   keys: ApiKeyStore;
-  /** Keys saved from the command line (`stepwise keys set`), which the app uses too. */
+  /** Keys saved from the command line (`larkcode keys set`), which the app uses too. */
   cliKeys: UserKeyStore;
   /** The environment the app was started from. */
   baseEnv: Env;
@@ -96,11 +96,11 @@ export function createLayoutFileHandlers(
       const path = await dialogs.chooseOpenPath();
       if (path === undefined) return null;
       if ((await stat(path)).size > MAX_LAYOUT_FILE_BYTES) {
-        throw new StepwiseError(`${path} is too big to be a LarkCode layout.`);
+        throw new LarkCodeError(`${path} is too big to be a LarkCode layout.`);
       }
       const parsed = LayoutFileSchema.safeParse(safeJson(await readFile(path, "utf8")));
       if (!parsed.success) {
-        throw new StepwiseError(`${path} isn't a LarkCode layout file. Export one from Layout → Export… first.`);
+        throw new LarkCodeError(`${path} isn't a LarkCode layout file. Export one from Layout → Export… first.`);
       }
       return parsed.data;
     },

@@ -1,4 +1,4 @@
-import type { Hunk } from "@stepwise/schema";
+import type { Hunk } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { reconcilerOutputSchema } from "./reconcile-prompt.js";
 

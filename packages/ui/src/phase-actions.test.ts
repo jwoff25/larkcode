@@ -1,4 +1,4 @@
-import { PhaseSchema } from "@stepwise/schema";
+import { PhaseSchema } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { canRun, guideFor } from "./phase-actions.js";
 

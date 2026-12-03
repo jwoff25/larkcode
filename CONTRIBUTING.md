@@ -1,6 +1,6 @@
 # Contributing to LarkCode
 
-Thanks for helping. LarkCode (codename Stepwise in the code) is an AI coding harness that plans a whole solution
+Thanks for helping. LarkCode is an AI coding harness that plans a whole solution
 privately, then teaches it about 50 lines at a time. Bug reports, docs fixes, new provider adapters and features are
 all welcome.
 
@@ -21,7 +21,7 @@ pnpm lint && pnpm build && pnpm typecheck && pnpm test
 | `pnpm dist`                              | Builds an unsigned installer for your OS in `packages/desktop/release/` |
 | `node packages/cli/dist/index.js --help` | Runs the CLI you just built                                             |
 
-Tests never call a real model: they use the fakes in `@stepwise/providers/testing`. Don't add tests that need an API
+Tests never call a real model: they use the fakes in `@larkcode/providers/testing`. Don't add tests that need an API
 key or the network.
 
 ## How the code is organised
@@ -31,7 +31,7 @@ key or the network.
 | `packages/schema`             | zod schemas for every `.harness/` file                                      |
 | `packages/providers`          | The `ModelProvider` interface, the adapters and validated structured output |
 | `packages/core`               | The headless engine: state machine, `.harness/` store, git, model roles     |
-| `packages/cli`                | The `stepwise` command                                                      |
+| `packages/cli`                | The `larkcode` command                                                      |
 | `packages/rpc`                | The JSON-RPC contract between clients and a session                         |
 | `packages/ui`                 | The React UI (no Electron imports)                                          |
 | `packages/desktop`            | The Electron shell, packaging and auto-update                               |

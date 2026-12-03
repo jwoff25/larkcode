@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { hasErrorCode, isSecretEnvName, StepwiseError } from "@stepwise/core";
-import { EnvVarNameSchema } from "@stepwise/schema";
+import { hasErrorCode, isSecretEnvName, LarkCodeError } from "@larkcode/core";
+import { EnvVarNameSchema } from "@larkcode/schema";
 import { z } from "zod";
 
 /**
@@ -95,16 +95,16 @@ export class ApiKeyStore {
 
   /**
    * Saves `value` as the key for `name`, replacing any saved one.
-   * @throws StepwiseError when the OS has no keychain, or `name` doesn't look like a credential variable.
+   * @throws LarkCodeError when the OS has no keychain, or `name` doesn't look like a credential variable.
    */
   async save(name: string, value: string): Promise<void> {
     if (!this.cipher.isAvailable()) {
-      throw new StepwiseError(
+      throw new LarkCodeError(
         "This system has no keychain LarkCode can encrypt keys with. Set the key in the environment instead.",
       );
     }
     if (!isSecretEnvName(name)) {
-      throw new StepwiseError(
+      throw new LarkCodeError(
         `${name} doesn't look like an API key variable. Use a name with KEY or TOKEN in it, such as MY_API_KEY.`,
       );
     }

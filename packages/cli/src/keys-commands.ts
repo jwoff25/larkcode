@@ -1,15 +1,15 @@
 import { parseArgs } from "node:util";
-import { defaultKeysFile, keyNameFor, StepwiseError, UserKeyStore } from "@stepwise/core";
-import { DEFAULT_API_KEY_ENV } from "@stepwise/providers";
+import { defaultKeysFile, keyNameFor, LarkCodeError, UserKeyStore } from "@larkcode/core";
+import { DEFAULT_API_KEY_ENV } from "@larkcode/providers";
 import type { Io } from "./io.js";
 
-/** The variables the built-in providers read, in the order `stepwise keys` lists them. */
+/** The variables the built-in providers read, in the order `larkcode keys` lists them. */
 const PROVIDER_KEY_NAMES = [...new Set(Object.values(DEFAULT_API_KEY_ENV))].filter(
   (name): name is string => name !== undefined,
 );
 
 /**
- * `stepwise keys [list|set|remove]`: API keys saved outside every project, so a new terminal (or the desktop app, or
+ * `larkcode keys [list|set|remove]`: API keys saved outside every project, so a new terminal (or the desktop app, or
  * Claude Code) finds them without an `export`. `set` asks for the key without showing it, or reads it from stdin.
  */
 export async function keysCommand(args: string[], io: Io): Promise<number> {
@@ -23,7 +23,7 @@ export async function keysCommand(args: string[], io: Io): Promise<number> {
     case "remove":
       return removeKey(rest, io, store);
     default:
-      throw new StepwiseError(`Unknown keys action: ${action}. Use list, set or remove.`);
+      throw new LarkCodeError(`Unknown keys action: ${action}. Use list, set or remove.`);
   }
 }
 
@@ -34,7 +34,7 @@ async function listKeys(args: string[], io: Io, store: UserKeyStore): Promise<nu
   const width = Math.max(...names.map((name) => name.length));
   for (const name of names) io.out(`${name.padEnd(width)}  ${keySource(name, saved, io.env)}`);
   io.out(
-    `Saved keys live in ${store.path}. Add one with "stepwise keys set anthropic" (or openai, google, or a variable name).`,
+    `Saved keys live in ${store.path}. Add one with "larkcode keys set anthropic" (or openai, google, or a variable name).`,
   );
   return 0;
 }
@@ -50,7 +50,7 @@ async function setKey(args: string[], io: Io, store: UserKeyStore): Promise<numb
   const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
   const [given, extra] = positionals;
   if (given === undefined || extra !== undefined) {
-    throw new StepwiseError(
+    throw new LarkCodeError(
       "keys set takes one name: a provider (anthropic, openai, google) or a variable such as MY_API_KEY. The key is " +
         "asked for, or read from stdin, so it never appears in your shell history.",
     );
@@ -65,17 +65,17 @@ async function setKey(args: string[], io: Io, store: UserKeyStore): Promise<numb
   return 0;
 }
 
-/** The key, typed without echo on a terminal or piped on stdin (`pbpaste | stepwise keys set anthropic`). */
+/** The key, typed without echo on a terminal or piped on stdin (`pbpaste | larkcode keys set anthropic`). */
 async function readKey(name: string, io: Io): Promise<string> {
   if (io.askSecret) return io.askSecret(`Paste your ${name} (input is hidden):`);
   if (io.readStdin) return (await io.readStdin()).trim();
-  throw new StepwiseError(`Run "stepwise keys set ${name}" in a terminal, or pipe the key to it.`);
+  throw new LarkCodeError(`Run "larkcode keys set ${name}" in a terminal, or pipe the key to it.`);
 }
 
 async function removeKey(args: string[], io: Io, store: UserKeyStore): Promise<number> {
   const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
   const [given, extra] = positionals;
-  if (given === undefined || extra !== undefined) throw new StepwiseError("keys remove takes one name");
+  if (given === undefined || extra !== undefined) throw new LarkCodeError("keys remove takes one name");
   const name = keyNameFor(given);
   io.out((await store.remove(name)) ? `Removed the saved ${name}` : `No ${name} is saved`);
   return 0;

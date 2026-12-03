@@ -24,7 +24,7 @@ import {
   SetupProviderSchema,
   SpotTheBugQuestionSchema,
   WhatWouldBreakQuestionSchema,
-} from "@stepwise/schema";
+} from "@larkcode/schema";
 import { z } from "zod";
 
 /** A file the presented chunk changes, as it reads with the chunk applied. */
@@ -153,7 +153,7 @@ export const ApiKeyStatusSchema = z.strictObject({
   saved: z.boolean(),
   /** Set in the environment the app was started from. */
   inEnvironment: z.boolean(),
-  /** Saved from the command line with `stepwise keys set`; used when the environment doesn't set it. */
+  /** Saved from the command line with `larkcode keys set`; used when the environment doesn't set it. */
   inKeysFile: z.boolean(),
 });
 export type ApiKeyStatus = z.infer<typeof ApiKeyStatusSchema>;
@@ -174,7 +174,7 @@ export const ApiKeyValueSchema = z
   .max(4096, "That is too long to be an API key.")
   .regex(/^\S+$/, "An API key has no spaces or line breaks.");
 
-/** The outcome of testing one configured model with a sample planner prompt (`stepwise check-models`). */
+/** The outcome of testing one configured model with a sample planner prompt (`larkcode check-models`). */
 export const ModelCheckViewSchema = z.strictObject({
   /** Such as `anthropic:claude-sonnet-5-5`. */
   model: z.string().min(1),

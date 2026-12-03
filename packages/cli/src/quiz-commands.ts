@@ -2,16 +2,16 @@ import { parseArgs } from "node:util";
 import {
   choiceLetter,
   isCodeGraded,
+  LarkCodeError,
   nextStepHint,
   type QuizEvent,
   type QuizRoundState,
   reexplainChunk,
-  StepwiseError,
   skipQuiz,
   startQuiz,
   submitQuiz,
-} from "@stepwise/core";
-import { assertNever, type QuizQuestion, type QuizResult, type QuizRound } from "@stepwise/schema";
+} from "@larkcode/core";
+import { assertNever, type QuizQuestion, type QuizResult, type QuizRound } from "@larkcode/schema";
 import { printNotes } from "./chunk-commands.js";
 import { openStore, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
@@ -20,7 +20,7 @@ const USAGE =
   'quiz takes no arguments (start or show the quiz), "answer <answer>..." with one answer per question, or "skip"';
 
 /**
- * `stepwise quiz` starts the quiz on the presented chunk (or shows the round waiting for answers) and, on a terminal,
+ * `larkcode quiz` starts the quiz on the presented chunk (or shows the round waiting for answers) and, on a terminal,
  * asks each question and grades the answers. `quiz answer <answer>...` grades answers given on the command line;
  * `quiz skip` skips an optional quiz. In the current directory.
  */
@@ -39,7 +39,7 @@ export async function quizCommand(args: string[], io: Io): Promise<number> {
       printRound(state, io);
       if (!io.ask) {
         io.out("");
-        io.out(`Answer with: stepwise quiz answer ${state.round.questions.map((_, i) => `<${i + 1}>`).join(" ")}`);
+        io.out(`Answer with: larkcode quiz answer ${state.round.questions.map((_, i) => `<${i + 1}>`).join(" ")}`);
         return 0;
       }
       const responses: string[] = [];
@@ -49,16 +49,16 @@ export async function quizCommand(args: string[], io: Io): Promise<number> {
       return gradeAndPrint(root, responses, io);
     }
     case "answer":
-      if (rest.length === 0) throw new StepwiseError(USAGE);
+      if (rest.length === 0) throw new LarkCodeError(USAGE);
       return gradeAndPrint(root, rest, io);
     case "skip":
-      if (rest.length > 0) throw new StepwiseError(USAGE);
+      if (rest.length > 0) throw new LarkCodeError(USAGE);
       await skipQuiz(root, { signal: io.signal });
       io.out("Skipped the quiz.");
       io.out(`Next: ${nextStepHint("AWAIT_DECISION")}`);
       return 0;
     default:
-      throw new StepwiseError(USAGE);
+      throw new LarkCodeError(USAGE);
   }
 }
 
@@ -77,13 +77,13 @@ async function gradeAndPrint(root: string, responses: readonly string[], io: Io)
   } else {
     io.out(
       `Not passed yet: ${percent(graded.result.score)}, and ${percent(graded.result.passThreshold)} passes. ` +
-        'Run "stepwise quiz" for new questions, with what you missed explained another way.',
+        'Run "larkcode quiz" for new questions, with what you missed explained another way.',
     );
   }
   return 0;
 }
 
-/** `stepwise reexplain [path] [--focus <what's unclear>]`: explains the presented chunk again, differently. */
+/** `larkcode reexplain [path] [--focus <what's unclear>]`: explains the presented chunk again, differently. */
 export async function reexplainCommand(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
     args,

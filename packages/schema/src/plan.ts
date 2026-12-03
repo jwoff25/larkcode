@@ -57,7 +57,7 @@ export const PlanSchema = z
   });
 export type Plan = z.infer<typeof PlanSchema>;
 
-/** The plan `stepwise init` writes before the planner has run. */
+/** The plan `larkcode init` writes before the planner has run. */
 export function emptyPlan(): Plan {
   return { chunks: [] };
 }

@@ -1,8 +1,8 @@
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type Config, defaultConfig, type LogEvent } from "@stepwise/schema";
+import { type Config, defaultConfig, type LogEvent } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
-import { HarnessValidationError, StepwiseError } from "./errors.js";
+import { HarnessValidationError, LarkCodeError } from "./errors.js";
 import { HarnessStore } from "./store.js";
 import { useTempDirs } from "./test-utils.js";
 
@@ -63,10 +63,10 @@ describe("HarnessStore", () => {
     expect(err instanceof Error && err.cause).toBeInstanceOf(SyntaxError);
   });
 
-  it("throws a StepwiseError when .harness is a file, not a folder", async () => {
+  it("throws a LarkCodeError when .harness is a file, not a folder", async () => {
     const root = await tempDir();
     await writeFile(join(root, ".harness"), "");
-    await expect(new HarnessStore(root).exists()).rejects.toThrow(StepwiseError);
+    await expect(new HarnessStore(root).exists()).rejects.toThrow(LarkCodeError);
   });
 
   it("appends and reads log events", async () => {

@@ -1,8 +1,8 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HarnessStore } from "@stepwise/core";
-import { fakeModelServer, type RecordedRequest } from "@stepwise/providers/testing";
+import { HarnessStore } from "@larkcode/core";
+import { fakeModelServer, type RecordedRequest } from "@larkcode/providers/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { run } from "./cli.js";
 import type { Io } from "./io.js";
@@ -116,7 +116,7 @@ function reply(request: RecordedRequest): string {
 
 /** A project whose two-chunk plan is approved, with chunk 001 presented. */
 async function presentedProject(): Promise<{ io: Io; out: string[]; err: string[]; store: HarnessStore }> {
-  const cwd = await mkdtemp(join(tmpdir(), "stepwise-cli-"));
+  const cwd = await mkdtemp(join(tmpdir(), "larkcode-cli-"));
   dirs.push(cwd);
   const out: string[] = [];
   const err: string[] = [];
@@ -143,7 +143,7 @@ async function presentedProject(): Promise<{ io: Io; out: string[]; err: string[
   return { io, out, err, store };
 }
 
-describe("stepwise reject and replan", () => {
+describe("larkcode reject and replan", () => {
   it("rejects a chunk with a reason, shows an alternative, and re-plans the chunk that depends on it", async () => {
     const { io, out, err, store } = await presentedProject();
 
@@ -175,7 +175,7 @@ describe("stepwise reject and replan", () => {
       "New plan after chunk 001:",
       "  002  Total the list (4 lines: src/main.mjs, test.mjs)",
       "Drift: 1 modified, 0 added, 0 removed; 4 answer-key lines changed.",
-      expect.stringMatching(/^Next: Look over the plan changes with "stepwise replan"/),
+      expect.stringMatching(/^Next: Look over the plan changes with "larkcode replan"/),
     ]);
     out.length = 0;
 
@@ -226,7 +226,7 @@ describe("stepwise reject and replan", () => {
     const { io, out, err } = await presentedProject();
     const before = out.length;
     expect(await run(["replan"], io)).toBe(1);
-    expect(err).toEqual([expect.stringMatching(/^stepwise: Can't re-plan now: the session is at AWAIT_DECISION/)]);
+    expect(err).toEqual([expect.stringMatching(/^larkcode: Can't re-plan now: the session is at AWAIT_DECISION/)]);
     expect(out.slice(before)).toEqual([]);
   });
 });

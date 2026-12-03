@@ -1,4 +1,4 @@
-import type { PlanChunk } from "@stepwise/schema";
+import type { PlanChunk } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { countLines, type ExplainedFile, explainPrompt, explanationSchema } from "./explain.js";
 

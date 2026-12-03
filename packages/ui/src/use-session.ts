@@ -8,8 +8,8 @@ import type {
   RecentProject,
   RpcClient,
   SessionView,
-} from "@stepwise/rpc";
-import { RpcCallError } from "@stepwise/rpc";
+} from "@larkcode/rpc";
+import { RpcCallError } from "@larkcode/rpc";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** Methods that run a session step and answer with an `ActionResult`. */

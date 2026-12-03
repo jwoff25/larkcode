@@ -1,4 +1,4 @@
-import type { HarnessView, SessionView } from "@stepwise/rpc";
+import type { HarnessView, SessionView } from "@larkcode/rpc";
 import { ActionBar } from "./action-bar.js";
 import { DockLayout, useDockController } from "./dock-layout.js";
 import type { ColorScheme } from "./highlight.js";

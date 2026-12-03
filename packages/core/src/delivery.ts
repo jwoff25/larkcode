@@ -1,9 +1,9 @@
 import { resolve } from "node:path";
-import type { Chunk, Cursor, Phase, Plan, PlanChunk } from "@stepwise/schema";
+import type { Chunk, Cursor, Phase, Plan, PlanChunk } from "@larkcode/schema";
 import { applyChunk, takeBackWrittenFiles } from "./chunk-files.js";
 import { chunkCheckpointLabel, currentChunk, withStatus } from "./chunk-state.js";
 import { type ChunkWriterOptions, writeChunk } from "./chunk-writer.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { moveTo, phaseAfterPresent, requirePhase } from "./phases.js";
 import { HarnessStore } from "./store.js";
@@ -42,7 +42,7 @@ export type NextChunkResult = ({ done: false } & PresentedChunk) | { done: true;
  * finishes writing the files. The session then waits at QUIZ when quizzes are on (`optional` or `gated`), else at
  * VERIFY when manual tests are on, otherwise at AWAIT_DECISION. At QUIZ, VERIFY or AWAIT_DECISION it only returns the
  * waiting chunk.
- * @throws StepwiseError at the wrong phase, when a model or check fails, or when the user changed one of the
+ * @throws LarkCodeError at the wrong phase, when a model or check fails, or when the user changed one of the
  * chunk's files while it was being written (the session then goes back to GENERATE_CHUNK, and any of the chunk's
  * files already written are put back as they were).
  */
@@ -105,9 +105,9 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
   if (conflict !== undefined) {
     await takeBackWrittenFiles(root, git, chunk);
     await moveTo(store, cursor, "GENERATE_CHUNK", { now });
-    throw new StepwiseError(
+    throw new LarkCodeError(
       `${conflict} changed while chunk ${planChunk.id} was being written, so LarkCode didn't overwrite it. ` +
-        'Run "stepwise next" to write the chunk again on top of your change.',
+        'Run "larkcode next" to write the chunk again on top of your change.',
     );
   }
   const presentedPlan = withStatus(plan, planChunk.id, "presented");

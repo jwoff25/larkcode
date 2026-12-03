@@ -7,8 +7,17 @@ export const HARNESS_FORMAT_VERSION = 1;
 export const ChunkIdSchema = z.string().regex(/^\d{3}$/, "chunk id must be three digits, e.g. 003");
 export type ChunkId = z.infer<typeof ChunkIdSchema>;
 
-/** Checkpoint refs live under this prefix, outside `refs/heads/`, so they never appear as branches. */
-export const CHECKPOINT_REF_PREFIX = "refs/stepwise/checkpoints/";
+/** Every ref LarkCode writes lives under this prefix, outside `refs/heads/`, so none of them appear as branches. */
+export const REF_ROOT = "refs/larkcode/";
+
+/**
+ * Where those refs lived before the product was renamed from Stepwise. Core moves them to `REF_ROOT` the first time it
+ * touches the repository, so projects started under the old name keep their checkpoints and answer key.
+ */
+export const LEGACY_REF_ROOT = "refs/stepwise/";
+
+/** Checkpoint refs live under this prefix. */
+export const CHECKPOINT_REF_PREFIX = `${REF_ROOT}checkpoints/`;
 
 /** A full 40-character (SHA-1) or 64-character (SHA-256) git object id. */
 export const GitShaSchema = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/, "expected a full git object id");

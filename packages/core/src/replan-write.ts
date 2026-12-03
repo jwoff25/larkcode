@@ -1,8 +1,8 @@
-import type { ModelProvider } from "@stepwise/providers";
-import type { ChunkId, PlanChunk, PlanDiffEntry, ReplanProposal, Stage } from "@stepwise/schema";
+import type { ModelProvider } from "@larkcode/providers";
+import type { ChunkId, PlanChunk, PlanDiffEntry, ReplanProposal, Stage } from "@larkcode/schema";
 import { type CheckWorktree, describeFailure } from "./checks.js";
 import { budgetIssues } from "./chunk-plan.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import type { FileContent, GitHelper } from "./git.js";
 import { MAX_REPLAN_ROUNDS, type NewEntry, planDiff, type ReplanOutput, replannedChunks } from "./replan-plan.js";
 import { type ReplanPromptInput, replanPrompt } from "./replan-prompt.js";
@@ -66,7 +66,7 @@ export interface WrittenReplan {
 /**
  * Has the chunker regenerate the affected chunks, stages the result, checks new chunks against the line budget and
  * every stage against the build, and sends problems back, up to `MAX_REPLAN_ROUNDS`.
- * @throws StepwiseError when the chunker fails or no re-plan passes after the last round.
+ * @throws LarkCodeError when the chunker fails or no re-plan passes after the last round.
  */
 export async function writeReplan(context: WriteReplanContext): Promise<WrittenReplan> {
   const { chunker, input, signal } = context;
@@ -101,9 +101,9 @@ export async function writeReplan(context: WriteReplanContext): Promise<WrittenR
     onProgress({ type: "replan-failed", round, issues });
     problems = { previous: value, issues };
   }
-  throw new StepwiseError(
+  throw new LarkCodeError(
     `No re-plan passed LarkCode's checks after ${MAX_REPLAN_ROUNDS} attempts:\n${(problems?.issues ?? []).map((i) => `  - ${i}`).join("\n")}\n` +
-      'Run "stepwise replan" to try again, or "stepwise back" to reopen the chunk you approved.',
+      'Run "larkcode replan" to try again, or "larkcode back" to reopen the chunk you approved.',
   );
 }
 

@@ -12,6 +12,7 @@ import {
   emptyPlan,
   formatCommandLine,
   harnessFileSchemas,
+  LEGACY_REF_ROOT,
   LogEventSchema,
   ManualTestsSchema,
   ModeSchema,
@@ -325,7 +326,13 @@ describe("checkpoint log events", () => {
     expect(LogEventSchema.parse(event)).toEqual(event);
   });
 
-  it("rejects a ref outside refs/stepwise/checkpoints/", () => {
+  it("still reads a checkpoint logged under the refs used before the rename", () => {
+    const old = { ...event, ref: `${LEGACY_REF_ROOT}checkpoints/init` };
+    expect(LogEventSchema.parse(old)).toEqual(old);
+    expect(LogEventSchema.safeParse({ ...event, ref: `${LEGACY_REF_ROOT}answer-key/final` }).success).toBe(false);
+  });
+
+  it("rejects a ref outside refs/larkcode/checkpoints/", () => {
     expect(LogEventSchema.safeParse({ ...event, ref: "refs/heads/main" }).success).toBe(false);
   });
 

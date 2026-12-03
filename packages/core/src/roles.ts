@@ -8,11 +8,11 @@ import {
   ProviderConfigError,
   ProviderRequestError,
   StructuredOutputError,
-} from "@stepwise/providers";
-import type { Config, ModelRef, Role } from "@stepwise/schema";
+} from "@larkcode/providers";
+import type { Config, ModelRef, Role } from "@larkcode/schema";
 import type { z } from "zod";
 import { type EndpointTrust, gateProvider, keyedEndpoint } from "./endpoint-trust.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 
 /** One model role's prompt: its instructions, how its input becomes messages, and the schema its output must match. */
 export interface RolePrompt<TInput, TOutput> {
@@ -34,7 +34,7 @@ export interface RunRoleOptions {
 /**
  * Runs a role prompt on a provider and returns its schema-validated output. Every role goes through this, so every
  * provider gets the same validate-and-retry behaviour.
- * @throws StepwiseError when the call fails or the model never produces valid output.
+ * @throws LarkCodeError when the call fails or the model never produces valid output.
  */
 export async function runRole<TInput, TOutput>(
   provider: ModelProvider,
@@ -53,7 +53,7 @@ export async function runRole<TInput, TOutput>(
     });
   } catch (err) {
     if (err instanceof ProviderRequestError || err instanceof StructuredOutputError) {
-      throw new StepwiseError(`The ${prompt.role} model failed. ${err.message}`, { cause: err });
+      throw new LarkCodeError(`The ${prompt.role} model failed. ${err.message}`, { cause: err });
     }
     throw err;
   }
@@ -67,13 +67,13 @@ export interface RoleProviderOptions extends CreateProviderOptions {
 
 /**
  * The provider `.harness/config.json` assigns to `role`.
- * @throws StepwiseError when no model is set for the role or its API key is missing.
+ * @throws LarkCodeError when no model is set for the role or its API key is missing.
  */
 export function providerForRole(config: Config, role: Role, options: RoleProviderOptions): ModelProvider {
   const ref = config.models[role];
   if (!ref) {
-    throw new StepwiseError(
-      `No model is set for the ${role} role. Run "stepwise models anthropic" (or openai, google, ollama) to use ` +
+    throw new LarkCodeError(
+      `No model is set for the ${role} role. Run "larkcode models anthropic" (or openai, google, ollama) to use ` +
         `one provider for every role, choose models in the desktop app's Settings, or add one under "models" in ` +
         `.harness/config.json.`,
     );
@@ -82,7 +82,7 @@ export function providerForRole(config: Config, role: Role, options: RoleProvide
 }
 
 /**
- * `createProvider`, with configuration problems turned into user-facing `StepwiseError`s. A provider that would send
+ * `createProvider`, with configuration problems turned into user-facing `LarkCodeError`s. A provider that would send
  * a key to a custom endpoint first checks `options.trust`, on its first request.
  */
 export function createProviderOrExplain(ref: ModelRef, options: RoleProviderOptions): ModelProvider {
@@ -91,7 +91,7 @@ export function createProviderOrExplain(ref: ModelRef, options: RoleProviderOpti
     const endpoint = keyedEndpoint(ref, options.env);
     return endpoint ? gateProvider(provider, endpoint, options.trust) : provider;
   } catch (err) {
-    if (err instanceof ProviderConfigError) throw new StepwiseError(err.message, { cause: err });
+    if (err instanceof ProviderConfigError) throw new LarkCodeError(err.message, { cause: err });
     throw err;
   }
 }

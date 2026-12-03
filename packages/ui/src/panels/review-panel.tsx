@@ -1,5 +1,5 @@
-import type { EditCategory, Proposal, Review, ReviewItem } from "@stepwise/schema";
-import { assertNever, EditCategorySchema } from "@stepwise/schema";
+import type { EditCategory, Proposal, Review, ReviewItem } from "@larkcode/schema";
+import { assertNever, EditCategorySchema } from "@larkcode/schema";
 import { useId, useState } from "react";
 import { useHarness, useSessionContext } from "../session-context.js";
 

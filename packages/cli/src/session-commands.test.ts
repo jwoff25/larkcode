@@ -1,8 +1,8 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HarnessStore } from "@stepwise/core";
-import { fakeModelServer, type RecordedRequest } from "@stepwise/providers/testing";
+import { HarnessStore } from "@larkcode/core";
+import { fakeModelServer, type RecordedRequest } from "@larkcode/providers/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { run } from "./cli.js";
 import type { Io } from "./io.js";
@@ -107,7 +107,7 @@ function reply(request: RecordedRequest): string {
 }
 
 async function project(): Promise<{ io: Io; out: string[]; err: string[]; requests: RecordedRequest[] }> {
-  const cwd = await mkdtemp(join(tmpdir(), "stepwise-cli-"));
+  const cwd = await mkdtemp(join(tmpdir(), "larkcode-cli-"));
   dirs.push(cwd);
   const out: string[] = [];
   const err: string[] = [];
@@ -156,9 +156,9 @@ describe("spec, approve, plan and status", () => {
 
     expect(await run(["approve"], io)).toBe(0);
     expect(out.splice(0)).toEqual([
-      expect.stringMatching(/^Approved the spec\. Checkpoint [0-9a-f]{12} at refs\/stepwise\/checkpoints\/spec$/),
-      `"stepwise plan" will write a hidden answer key and run these commands on it in a temporary copy of the project: build \`${node} build.mjs\`, test \`${node} test.mjs\``,
-      'Next: Run "stepwise plan".',
+      expect.stringMatching(/^Approved the spec\. Checkpoint [0-9a-f]{12} at refs\/larkcode\/checkpoints\/spec$/),
+      `"larkcode plan" will write a hidden answer key and run these commands on it in a temporary copy of the project: build \`${node} build.mjs\`, test \`${node} test.mjs\``,
+      'Next: Run "larkcode plan".',
     ]);
 
     expect(await run(["plan"], io)).toBe(0);
@@ -230,7 +230,7 @@ describe("spec, approve, plan and status", () => {
     expect(await run(["spec", "--feedback", "x"], io)).toBe(1);
 
     expect(out).toEqual([]);
-    expect(err).toEqual([expect.stringMatching(/^stepwise: Can't revise the spec now: the session is at SPEC\./)]);
+    expect(err).toEqual([expect.stringMatching(/^larkcode: Can't revise the spec now: the session is at SPEC\./)]);
   });
 
   it("reports Ctrl-C as a cancellation with exit code 130, not as a crash", async () => {
@@ -242,7 +242,7 @@ describe("spec, approve, plan and status", () => {
     };
 
     expect(await run(["spec", "sum numbers"], { ...io, ask, signal: controller.signal })).toBe(130);
-    expect(err).toEqual(["stepwise: cancelled"]);
+    expect(err).toEqual(["larkcode: cancelled"]);
   });
 
   it("explains the phase instead of crashing when plan runs before a session has started", async () => {
@@ -251,20 +251,20 @@ describe("spec, approve, plan and status", () => {
     await store.writeCursor({ ...(await store.readCursor()), phase: "INIT" });
 
     expect(await run(["plan"], io)).toBe(1);
-    expect(err).toEqual([expect.stringMatching(/^stepwise: Can't write a plan now: the session is at INIT\./)]);
+    expect(err).toEqual([expect.stringMatching(/^larkcode: Can't write a plan now: the session is at INIT\./)]);
   });
 
   it("explains a missing .harness/ and a missing model", async () => {
     const { io, err } = await project();
-    const empty = await mkdtemp(join(tmpdir(), "stepwise-cli-"));
+    const empty = await mkdtemp(join(tmpdir(), "larkcode-cli-"));
     dirs.push(empty);
     expect(await run(["status"], { ...io, cwd: empty })).toBe(1);
-    expect(err.pop()).toMatch(/^stepwise: No \.harness\/ in .*\. Run "stepwise init" first\.$/);
+    expect(err.pop()).toMatch(/^larkcode: No \.harness\/ in .*\. Run "larkcode init" first\.$/);
 
     const store = new HarnessStore(io.cwd);
     await store.writeConfig({ ...(await store.readConfig()), models: {} });
     expect(await run(["spec", "sum numbers"], io)).toBe(1);
-    expect(err.pop()).toMatch(/^stepwise: No model is set for the planner role\./);
+    expect(err.pop()).toMatch(/^larkcode: No model is set for the planner role\./);
   });
 });
 
@@ -308,7 +308,7 @@ describe("next, approve and back: the approval loop", () => {
     expect(await readProjectFile(io.cwd, "src/sum.mjs")).toBe(SUM);
 
     expect(await run(["approve"], io)).toBe(0);
-    expect(out[0]).toMatch(/^Approved chunk 001\. Checkpoint [0-9a-f]{12} at refs\/stepwise\/checkpoints\/chunk-001$/);
+    expect(out[0]).toMatch(/^Approved chunk 001\. Checkpoint [0-9a-f]{12} at refs\/larkcode\/checkpoints\/chunk-001$/);
     expect(out).toContain("Chunk 002 (2 of 2): Chunk 002");
     expect(out).toContain("This is the last chunk.");
     out.length = 0;
@@ -336,7 +336,7 @@ describe("next, approve and back: the approval loop", () => {
     out.length = 0;
 
     expect(await run(["back"], io)).toBe(1);
-    expect(err.pop()).toMatch(/^stepwise: You've changed test\.mjs since chunk 002 was presented/);
+    expect(err.pop()).toMatch(/^larkcode: You've changed test\.mjs since chunk 002 was presented/);
 
     expect(await run(["back", "--discard-edits"], io)).toBe(0);
     expect(out.splice(0)).toEqual([
@@ -363,8 +363,8 @@ describe("next, approve and back: the approval loop", () => {
     expect(await run(["approve"], io)).toBe(1);
     expect(out[0]).toMatch(/^Approved chunk 001\./);
     expect(err).toEqual([
-      expect.stringMatching(/^stepwise: No model is set for the explainer role\./),
-      'Your approval is saved. Run "stepwise next" to try again.',
+      expect.stringMatching(/^larkcode: No model is set for the explainer role\./),
+      'Your approval is saved. Run "larkcode next" to try again.',
     ]);
     expect((await store.readCursor()).phase).toBe("GENERATE_CHUNK");
   });
@@ -377,7 +377,7 @@ describe("next, approve and back: the approval loop", () => {
     expect(out).toContain("You edited the chunk. Reviewing your edits (1 change)...");
     expect(out).toContain("1. Makes sum subtract. (src/sum.mjs)");
     expect(out).toContain("   Possible bug: sum must add.");
-    expect(out).toContain("   stepwise review accept 1   or   stepwise review reject 1 (keep your code)");
+    expect(out).toContain("   larkcode review accept 1   or   larkcode review reject 1 (keep your code)");
     expect(out.at(-1)).toMatch(/^Next: LarkCode has reviewed your edits/);
     out.length = 0;
 

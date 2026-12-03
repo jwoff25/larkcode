@@ -1,9 +1,9 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ModelProvider } from "@stepwise/providers";
-import { scriptedProvider } from "@stepwise/providers/testing";
+import type { ModelProvider } from "@larkcode/providers";
+import { scriptedProvider } from "@larkcode/providers/testing";
 import { describe, expect, it } from "vitest";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import { renderSpec, type SpecDraft, writeSpec } from "./spec.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
@@ -100,8 +100,8 @@ describe("writeSpec", () => {
       (e: unknown) => e,
     );
 
-    expect(error).toBeInstanceOf(StepwiseError);
-    expect(String(error)).toMatch(/Can't revise the spec now: the session is at SPEC\. Run "stepwise spec/);
+    expect(error).toBeInstanceOf(LarkCodeError);
+    expect(String(error)).toMatch(/Can't revise the spec now: the session is at SPEC\. Run "larkcode spec/);
     expect(requests).toEqual([]);
   });
 });

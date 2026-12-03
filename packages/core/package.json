@@ -1,7 +1,7 @@
 {
-  "name": "@stepwise/core",
+  "name": "@larkcode/core",
   "version": "0.1.0",
-  "description": "Headless Stepwise engine: session state machine, .harness store, git checkpoints",
+  "description": "Headless LarkCode engine: session state machine, .harness store, git checkpoints",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
@@ -19,8 +19,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@stepwise/providers": "workspace:*",
-    "@stepwise/schema": "workspace:*",
+    "@larkcode/providers": "workspace:*",
+    "@larkcode/schema": "workspace:*",
     "cross-spawn": "7.0.6",
     "zod": "^4.6.7"
   },

@@ -14,13 +14,13 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. stepwise init --mode learn
+        1. larkcode init --mode learn
         2. ...
   - type: input
     id: version
     attributes:
       label: LarkCode version
-      description: From About LarkCode in the app, or `stepwise --version`.
+      description: From About LarkCode in the app, or `larkcode --version`.
     validations:
       required: true
   - type: dropdown

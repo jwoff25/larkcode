@@ -1,10 +1,10 @@
-import { ProviderRequestError } from "@stepwise/providers";
-import { scriptedProvider } from "@stepwise/providers/testing";
-import { defaultConfig } from "@stepwise/schema";
+import { ProviderRequestError } from "@larkcode/providers";
+import { scriptedProvider } from "@larkcode/providers/testing";
+import { defaultConfig } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { TRUST_ALL_ENDPOINTS } from "./endpoint-trust.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { providerForRole, type RolePrompt, runRole } from "./roles.js";
 
 const echoPrompt: RolePrompt<{ topic: string }, { summary: string }> = {
@@ -26,16 +26,16 @@ describe("runRole", () => {
     expect(requests[0]?.system).toContain("Summarise the topic.");
   });
 
-  it("turns exhausted retries into a StepwiseError naming the role", async () => {
+  it("turns exhausted retries into a LarkCodeError naming the role", async () => {
     const { provider } = scriptedProvider(["no", "still no"]);
 
     const error = await runRole(provider, echoPrompt, { topic: "x" }, { maxAttempts: 2 }).catch((e: unknown) => e);
 
-    expect(error).toBeInstanceOf(StepwiseError);
+    expect(error).toBeInstanceOf(LarkCodeError);
     expect(String(error)).toContain("The explainer model failed. fake:model gave no valid output after 2 attempt(s)");
   });
 
-  it("turns request failures into a StepwiseError", async () => {
+  it("turns request failures into a LarkCodeError", async () => {
     const { provider } = scriptedProvider([]);
     provider.generateText = async () => {
       throw new ProviderRequestError(provider.id, "request failed: rate limited");
@@ -67,13 +67,13 @@ describe("providerForRole", () => {
 
   it("explains how to configure a role that has no model", () => {
     expect(() => providerForRole(defaultConfig(), "planner", { env: {}, trust: TRUST_ALL_ENDPOINTS })).toThrow(
-      /No model is set for the planner role\. Run "stepwise models anthropic"/,
+      /No model is set for the planner role\. Run "larkcode models anthropic"/,
     );
   });
 
-  it("reports a missing API key as a StepwiseError", () => {
+  it("reports a missing API key as a LarkCodeError", () => {
     const config = { ...defaultConfig(), models: { planner: { provider: "openai" as const, model: "gpt-x" } } };
-    expect(() => providerForRole(config, "planner", { env: {}, trust: TRUST_ALL_ENDPOINTS })).toThrow(StepwiseError);
+    expect(() => providerForRole(config, "planner", { env: {}, trust: TRUST_ALL_ENDPOINTS })).toThrow(LarkCodeError);
     expect(() => providerForRole(config, "planner", { env: {}, trust: TRUST_ALL_ENDPOINTS })).toThrow(
       "OPENAI_API_KEY is not set",
     );

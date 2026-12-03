@@ -8,7 +8,7 @@ import {
   pendingItems,
   readCurrentManualTests,
   readCurrentQuiz,
-} from "@stepwise/core";
+} from "@larkcode/core";
 import type {
   ChunkFile,
   HarnessView,
@@ -18,7 +18,7 @@ import type {
   QuizRoundView,
   QuizView,
   SessionView,
-} from "@stepwise/rpc";
+} from "@larkcode/rpc";
 import {
   assertNever,
   type Chunk,
@@ -33,7 +33,7 @@ import {
   type Quiz,
   type QuizQuestion,
   type QuizRound,
-} from "@stepwise/schema";
+} from "@larkcode/schema";
 
 /** Phases in which the current chunk is applied to the working tree and waiting for the user. */
 const PRESENTED_PHASES: readonly Phase[] = ["QUIZ", "VERIFY", "AWAIT_DECISION", "RECONCILE"];

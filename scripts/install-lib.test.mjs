@@ -7,6 +7,7 @@ import {
   defaultBinDir,
   isOnPath,
   launcherFor,
+  legacyLauncherToRemove,
   nodeProblem,
   parseInstallArgs,
   pathSetupFor,
@@ -68,7 +69,7 @@ describe("launcherFor", () => {
     writeFileSync(path, launcher.contents);
     chmodSync(path, 0o755);
 
-    expect(launcher.fileName).toBe("stepwise");
+    expect(launcher.fileName).toBe("larkcode");
     const out = execFileSync(path, ["spec", "a b", "--x"], { encoding: "utf8" });
     expect(JSON.parse(out)).toEqual(["spec", "a b", "--x"]);
   });
@@ -88,9 +89,27 @@ describe("launcherFor", () => {
 
   it("writes a .cmd file on Windows", () => {
     const launcher = launcherFor({ platform: "win32", cliPath: "C:\\L\\cli.js", nodePath: "C:\\node\\node.exe" });
-    expect(launcher.fileName).toBe("stepwise.cmd");
+    expect(launcher.fileName).toBe("larkcode.cmd");
     expect(launcher.contents).toContain('node "C:\\L\\cli.js" %*');
     expect(launcher.contents).toContain('"C:\\node\\node.exe" "C:\\L\\cli.js" %*');
+  });
+});
+
+describe("legacyLauncherToRemove", () => {
+  const files = (/** @type {Record<string, string>} */ map) => (/** @type {string} */ name) => map[name];
+
+  it("names the old stepwise launcher when this installer or the desktop app wrote it", () => {
+    const repo = launcherFor({ platform: "linux", cliPath: "/r/packages/cli/dist/index.js", nodePath: "/n" });
+    expect(legacyLauncherToRemove("linux", files({ stepwise: repo.contents }))).toBe("stepwise");
+    const app = "#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec '/A/LarkCode' '/A/cli.js' \"$@\"\n";
+    expect(legacyLauncherToRemove("darwin", files({ stepwise: app }))).toBe("stepwise");
+    const win = launcherFor({ platform: "win32", cliPath: "C:\\r\\packages\\cli\\dist\\index.js", nodePath: "n" });
+    expect(legacyLauncherToRemove("win32", files({ "stepwise.cmd": win.contents }))).toBe("stepwise.cmd");
+  });
+
+  it("leaves a missing launcher, or another program called stepwise, alone", () => {
+    expect(legacyLauncherToRemove("linux", files({}))).toBeUndefined();
+    expect(legacyLauncherToRemove("linux", files({ stepwise: "#!/bin/sh\necho someone else's\n" }))).toBeUndefined();
   });
 });
 

@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CHECKPOINT_REF_PREFIX } from "@stepwise/schema";
+import { CHECKPOINT_REF_PREFIX } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { nextChunk } from "./delivery.js";
 import { back } from "./rewind.js";

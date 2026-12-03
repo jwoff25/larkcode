@@ -1,4 +1,4 @@
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import { assertWritable, removeProjectFile, writeProjectFile } from "./project-files.js";
 
@@ -25,7 +25,7 @@ export interface ChunkFileVersions {
 
 /**
  * Every file the chunk changes, in its three versions.
- * @throws StepwiseError when a file's path goes through a symbolic link, which git can't read and core won't write.
+ * @throws LarkCodeError when a file's path goes through a symbolic link, which git can't read and core won't write.
  */
 export function chunkFileStates(git: GitHelper, chunk: ChangeSet): Promise<ChunkFileVersions[]> {
   return Promise.all(
@@ -59,10 +59,10 @@ export async function applyChunk(root: string, git: GitHelper, chunk: ChangeSet)
 
 /**
  * Puts the chunk's files back as they were in its base snapshot and returns their paths.
- * `onEdits` says what to do with a file the user has changed since: refuse (the default for `stepwise back` and
- * `stepwise reject`, named by `action` in the refusal), or
+ * `onEdits` says what to do with a file the user has changed since: refuse (the default for `larkcode back` and
+ * `larkcode reject`, named by `action` in the refusal), or
  * discard their changes.
- * @throws StepwiseError, before changing anything, when a file no longer reads as the chunk left it and `onEdits` is
+ * @throws LarkCodeError, before changing anything, when a file no longer reads as the chunk left it and `onEdits` is
  * "refuse".
  */
 export async function unapplyChunk(
@@ -76,9 +76,9 @@ export async function unapplyChunk(
   // A file still at its base contents was never written (an interrupted run), so it is safe too.
   const edited = targets.filter((t) => t.current !== t.after && t.current !== t.before).map((t) => t.file);
   if (edited.length > 0 && onEdits === "refuse") {
-    throw new StepwiseError(
+    throw new LarkCodeError(
       `You've changed ${edited.join(", ")} since chunk ${chunk.id} was presented, and ${action === "back" ? "going back" : "rejecting it"} would undo those changes. ` +
-        `Approve the chunk to keep them, or add --discard-edits (as in "stepwise ${action} --discard-edits") to lose them.`,
+        `Approve the chunk to keep them, or add --discard-edits (as in "larkcode ${action} --discard-edits") to lose them.`,
     );
   }
   for (const target of targets) {

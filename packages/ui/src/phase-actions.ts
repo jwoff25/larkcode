@@ -1,4 +1,4 @@
-import { assertNever, type Phase } from "@stepwise/schema";
+import { assertNever, type Phase } from "@larkcode/schema";
 
 /** A button in the actions bar. `reject` asks for an optional reason first. */
 export type SessionAction =

@@ -7,7 +7,7 @@ corepack enable pnpm   # puts pnpm on your PATH; the build needs it there (sudo 
 pnpm install
 pnpm lint && pnpm build && pnpm typecheck && pnpm test
 pnpm desktop                          # the desktop app in dev mode
-pnpm --filter @stepwise/site dev      # this site
+pnpm --filter @larkcode/site dev      # this site
 ```
 
 The repository's `CONTRIBUTING.md` covers the workflow, and `docs/BEST_PRACTICES.md` the coding rules every change

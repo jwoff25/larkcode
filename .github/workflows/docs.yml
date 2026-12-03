@@ -29,7 +29,7 @@ jobs:
           node-version-file: .nvmrc
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build --filter=@stepwise/site
+      - run: pnpm build --filter=@larkcode/site
         env:
           LARKCODE_SITE_BASE: /${{ github.event.repository.name }}/
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1

@@ -1,5 +1,5 @@
 {
-  "name": "@stepwise/schema",
+  "name": "@larkcode/schema",
   "version": "0.1.0",
   "description": "Zod schemas for .harness/ files",
   "license": "Apache-2.0",

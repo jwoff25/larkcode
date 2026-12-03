@@ -1,10 +1,10 @@
-import type { ModelProvider } from "@stepwise/providers";
-import type { AnswerKey, Chunk, ChunkSource, Config, Plan, PlanChunk, Role } from "@stepwise/schema";
+import type { ModelProvider } from "@larkcode/providers";
+import type { AnswerKey, Chunk, ChunkSource, Config, Plan, PlanChunk, Role } from "@larkcode/schema";
 import { type RejectedApproach, repeatsRejected, writeAlternative } from "./alternative.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, rewriteChunk } from "./chunk-code.js";
 import { chunkCheckpointLabel, nextDeliveredChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { type ExplainedFile, explainPrompt } from "./explain.js";
 import type { Checkpoint, GitHelper } from "./git.js";
 import type { SessionOptions } from "./phases.js";
@@ -139,8 +139,8 @@ function stageShas(answerKey: AnswerKey, plan: Plan, index: number): { expectedS
   const stage = answerKey.stages[index];
   const previous = index === 0 ? answerKey.baseSha : answerKey.stages[index - 1]?.sha;
   if (answerKey.stages.length !== plan.chunks.length || !stage || previous === undefined) {
-    throw new StepwiseError(
-      'answer-key.json and plan.json don\'t match (one stage per chunk is expected). Run "stepwise back" to the plan, then "stepwise plan --feedback <changes>" to rewrite it.',
+    throw new LarkCodeError(
+      'answer-key.json and plan.json don\'t match (one stage per chunk is expected). Run "larkcode back" to the plan, then "larkcode plan --feedback <changes>" to rewrite it.',
     );
   }
   return { expectedSha: previous, stageSha: stage.sha };

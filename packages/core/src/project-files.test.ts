@@ -1,7 +1,7 @@
 import { readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { removeProjectFile, writeProjectFile } from "./project-files.js";
 import { useTempDirs } from "./test-utils.js";
 
@@ -29,8 +29,8 @@ describe("writeProjectFile and removeProjectFile", () => {
     ["app/.env"],
   ])("refuses %s", async (path) => {
     const root = await tempDir();
-    await expect(writeProjectFile(root, path, "x")).rejects.toThrow(StepwiseError);
-    await expect(removeProjectFile(root, path)).rejects.toThrow(StepwiseError);
+    await expect(writeProjectFile(root, path, "x")).rejects.toThrow(LarkCodeError);
+    await expect(removeProjectFile(root, path)).rejects.toThrow(LarkCodeError);
   });
 
   // Creating symbolic links on Windows needs admin rights or developer mode, which CI runners don't have.

@@ -1,4 +1,4 @@
-import type { PlanDiffEntry } from "@stepwise/schema";
+import type { PlanDiffEntry } from "@larkcode/schema";
 import { useHarness, useSessionContext } from "../session-context.js";
 import { TextForm } from "../text-form.js";
 

@@ -56,7 +56,7 @@ jobs:
           echo "APPLE_API_KEY=$RUNNER_TEMP/apple-api-key.p8" >> "$GITHUB_ENV"
 
       - name: Build and upload the installers
-        run: pnpm --filter @stepwise/desktop release
+        run: pnpm --filter @larkcode/desktop release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # macOS signing (Developer ID Application certificate, .p12 as base64) and notarization.

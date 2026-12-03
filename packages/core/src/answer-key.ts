@@ -1,8 +1,8 @@
-import type { ModelProvider } from "@stepwise/providers";
-import { type CheckCommands, type CheckStatus, ProjectPathSchema } from "@stepwise/schema";
+import type { ModelProvider } from "@larkcode/providers";
+import { type CheckCommands, type CheckStatus, ProjectPathSchema } from "@larkcode/schema";
 import { z } from "zod";
 import { type CheckOutcome, type CheckStep, type CheckWorktree, describeFailure } from "./checks.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import type { FileContent, GitHelper } from "./git.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { isPrivatePath, renderFile } from "./snapshot.js";
@@ -103,7 +103,7 @@ export interface WriteAnswerKeyContext {
 /**
  * Has the planner write the answer key, commits it on top of `baseSha` (objects only, nothing in the working tree)
  * and runs setup, build and test on it. A failing check goes back to the planner, up to `MAX_ANSWER_KEY_ROUNDS`.
- * @throws StepwiseError when the planner fails or the answer key still fails its checks after the last round.
+ * @throws LarkCodeError when the planner fails or the answer key still fails its checks after the last round.
  */
 export async function writeAnswerKey(context: WriteAnswerKeyContext): Promise<CheckedAnswerKey> {
   const { planner, git, worktree, baseSha, input, onProgress, signal } = context;
@@ -119,10 +119,10 @@ export async function writeAnswerKey(context: WriteAnswerKeyContext): Promise<Ch
     onProgress({ type: "answer-key-failed", round, problem });
     failure = { files: value.files, problem };
   }
-  throw new StepwiseError(
+  throw new LarkCodeError(
     `The answer key still failed its checks after ${MAX_ANSWER_KEY_ROUNDS} attempts, so no plan was written. ` +
       `${failure?.problem ?? ""}\nIf the check commands are wrong, fix "checks" in .harness/config.json and run ` +
-      `"stepwise plan" again.`,
+      `"larkcode plan" again.`,
   );
 }
 

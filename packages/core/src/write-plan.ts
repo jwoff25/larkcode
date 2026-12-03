@@ -1,5 +1,5 @@
-import type { ModelProvider } from "@stepwise/providers";
-import type { CheckStatus, ChunkId, PlanChunk, Stage } from "@stepwise/schema";
+import type { ModelProvider } from "@larkcode/providers";
+import type { CheckStatus, ChunkId, PlanChunk, Stage } from "@larkcode/schema";
 import { type CheckWorktree, describeFailure } from "./checks.js";
 import {
   budgetIssues,
@@ -10,7 +10,7 @@ import {
   MAX_PLAN_ROUNDS,
   type PlannedChunk,
 } from "./chunk-plan.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import { runRole } from "./roles.js";
 
@@ -41,7 +41,7 @@ export interface CheckedPlan {
  * Has the chunker split the answer key into chunks, commits each chunk's result as a stage (chained from
  * `baseSha`), checks every stage against the line budget and the build command, and sends problems back to the
  * chunker, up to `MAX_PLAN_ROUNDS`.
- * @throws StepwiseError when the chunker fails or no plan passes after the last round.
+ * @throws LarkCodeError when the chunker fails or no plan passes after the last round.
  */
 export async function writePlan(context: WritePlanContext): Promise<CheckedPlan> {
   const { chunker, git, worktree, baseSha, input, onProgress, signal } = context;
@@ -67,9 +67,9 @@ export async function writePlan(context: WritePlanContext): Promise<CheckedPlan>
     onProgress({ type: "plan-failed", round, issues });
     problems = { previous: value, issues };
   }
-  throw new StepwiseError(
+  throw new LarkCodeError(
     `No plan passed LarkCode's checks after ${MAX_PLAN_ROUNDS} attempts:\n${(problems?.issues ?? []).map((i) => `  - ${i}`).join("\n")}\n` +
-      `Run "stepwise plan" to try again.`,
+      `Run "larkcode plan" to try again.`,
   );
 }
 

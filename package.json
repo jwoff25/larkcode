@@ -1,5 +1,5 @@
 {
-  "name": "stepwise",
+  "name": "larkcode",
   "private": true,
   "description": "A coding harness that teaches: the agent plans everything, then serves code ~50 lines at a time with explanations.",
   "license": "Apache-2.0",
@@ -11,11 +11,11 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "desktop": "turbo run build --filter=@stepwise/desktop^... && pnpm --filter @stepwise/desktop dev",
+    "desktop": "turbo run build --filter=@larkcode/desktop^... && pnpm --filter @larkcode/desktop dev",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "dist": "turbo run build --filter=@stepwise/desktop^... && pnpm --filter @stepwise/desktop dist",
-    "docs": "pnpm --filter @stepwise/site dev"
+    "dist": "turbo run build --filter=@larkcode/desktop^... && pnpm --filter @larkcode/desktop dist",
+    "docs": "pnpm --filter @larkcode/site dev"
   },
   "packageManager": "pnpm@10.34.9+sha512.f49b5a8ea0fdedb44bb3c0c1d6575092a53c2950d95b7ad15df11f17974877a2de3a01c07e934e9b28ce716e51c09a94962c7306d09be2e1e4b18a8c8762fd32",
   "devDependencies": {

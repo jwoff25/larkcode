@@ -9,8 +9,8 @@ These need decisions and accounts, so they are done by a maintainer, once.
 
 1. **The GitHub repository.** Create it and push only `main` (no local experiment branches or refs). The release and
    docs workflows read the repository from `GITHUB_REPOSITORY`, so nothing in the code names it.
-2. **Package names.** The npm packages are `@stepwise/schema`, `@stepwise/providers`, `@stepwise/core` and
-   `@stepwise/cli` (with the `stepwise` command). Check the `@stepwise` scope is available on npm, or rename them
+2. **Package names.** The npm packages are `@larkcode/schema`, `@larkcode/providers`, `@larkcode/core` and
+   `@larkcode/cli` (with the `larkcode` command). Check the `@larkcode` scope is available on npm, or rename them
    (PLAN.md, open questions) before the first publish: published names can't be taken back.
 3. **The app id.** `dev.larkcode.desktop` (`packages/desktop/src/build/builder-config.ts`). Change it now if you want
    another; after the first release it must stay the same, or installed copies won't update.
@@ -51,7 +51,7 @@ These need decisions and accounts, so they are done by a maintainer, once.
 
    ```bash
    pnpm install --frozen-lockfile && pnpm build
-   for pkg in schema providers core cli; do pnpm --filter "@stepwise/$pkg" publish --access public; done
+   for pkg in schema providers core cli; do pnpm --filter "@larkcode/$pkg" publish --access public; done
    ```
 
    `pnpm publish` replaces `workspace:*` with the real version numbers.

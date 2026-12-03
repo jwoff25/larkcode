@@ -1,4 +1,4 @@
-import { type EditCategory, EditCategorySchema, type Hunk, HunkIdSchema, type PlanChunk } from "@stepwise/schema";
+import { type EditCategory, EditCategorySchema, type Hunk, HunkIdSchema, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
 import type { RolePrompt } from "./roles.js";

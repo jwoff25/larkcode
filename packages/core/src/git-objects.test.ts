@@ -85,14 +85,14 @@ describe("GitHelper refs, diffs and worktrees", () => {
     const root = await makeRepoWithCommit(await tempDir());
     const helper = new GitHelper(root);
     const head = git(root, "rev-parse", "HEAD");
-    await helper.updateRef("refs/stepwise/test/stages/001", head);
-    await helper.updateRef("refs/stepwise/test/stages/002", head);
-    await helper.updateRef("refs/stepwise/test/final", head);
+    await helper.updateRef("refs/larkcode/test/stages/001", head);
+    await helper.updateRef("refs/larkcode/test/stages/002", head);
+    await helper.updateRef("refs/larkcode/test/final", head);
 
-    await helper.deleteRefs("refs/stepwise/test/stages/");
-    await helper.deleteRefs("refs/stepwise/nothing-here/");
+    await helper.deleteRefs("refs/larkcode/test/stages/");
+    await helper.deleteRefs("refs/larkcode/nothing-here/");
 
-    expect(git(root, "for-each-ref", "--format=%(refname)", "refs/stepwise/")).toBe("refs/stepwise/test/final");
+    expect(git(root, "for-each-ref", "--format=%(refname)", "refs/larkcode/")).toBe("refs/larkcode/test/final");
   });
 
   it("lists tracked and untracked files but not ignored ones", async () => {

@@ -59,7 +59,7 @@ export function builderConfig(env: Env): Record<string, unknown> {
   return {
     appId: APP_ID,
     productName: PRODUCT_NAME,
-    // The package is called @stepwise/desktop, which isn't a usable file name.
+    // The package is called @larkcode/desktop, which isn't a usable file name.
     executableName: "larkcode",
     copyright: "Copyright © LarkCode contributors",
     directories: { output: "release", buildResources: "build" },

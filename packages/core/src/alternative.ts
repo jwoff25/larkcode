@@ -1,11 +1,11 @@
-import type { ModelProvider } from "@stepwise/providers";
-import type { Attempt, Budget, PlanChunk } from "@stepwise/schema";
+import type { ModelProvider } from "@larkcode/providers";
+import type { Attempt, Budget, PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
 import { type CheckWorktree, describeFailure } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, MAX_CHUNK_CODE_ROUNDS, truncateDiff } from "./chunk-code.js";
 import { budgetIssues, chunkLineLimit } from "./chunk-plan.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { renderFile } from "./snapshot.js";
@@ -116,7 +116,7 @@ export interface WriteAlternativeContext {
  * Has the chunker write a different approach to a rejected chunk, commits it on `baseSha` (objects only), and checks
  * that it changes something, differs from every rejected attempt, fits the line budget and passes setup and build.
  * Problems go back to the chunker, up to `MAX_CHUNK_CODE_ROUNDS`.
- * @throws StepwiseError when the chunker fails or no alternative passes after the last round.
+ * @throws LarkCodeError when the chunker fails or no alternative passes after the last round.
  */
 export async function writeAlternative(context: WriteAlternativeContext): Promise<CheckedAlternative> {
   const { chunker, git, worktree, baseSha, input, onProgress, signal } = context;
@@ -151,10 +151,10 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
     onProgress({ type: "chunk-rewrite-failed", round, issues });
     problems = { previous: value, issues };
   }
-  throw new StepwiseError(
+  throw new LarkCodeError(
     `No alternative to chunk ${input.chunk.id} passed LarkCode's checks after ${MAX_CHUNK_CODE_ROUNDS} attempts:\n` +
       `${(problems?.issues ?? []).map((i) => `  - ${i}`).join("\n")}\n` +
-      'Run "stepwise next" to try again, or "stepwise back" to return to the previous chunk.',
+      'Run "larkcode next" to try again, or "larkcode back" to return to the previous chunk.',
   );
 }
 

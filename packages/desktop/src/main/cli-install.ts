@@ -1,6 +1,6 @@
-import { appendFile, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { hasErrorCode } from "@stepwise/core";
+import { hasErrorCode } from "@larkcode/core";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -14,7 +14,7 @@ export interface AppPaths {
 }
 
 /**
- * Where Install Command Line Tool… puts `stepwise`: a per-user folder that needs no admin rights. The repo's
+ * Where Install Command Line Tool… puts `larkcode`: a per-user folder that needs no admin rights. The repo's
  * installer (scripts/install-lib.mjs) uses the same folders, so either one replaces the other's launcher.
  */
 export function cliBinDir(platform: NodeJS.Platform, env: Env, home: string): string {
@@ -26,14 +26,14 @@ export function cliBinDir(platform: NodeJS.Platform, env: Env, home: string): st
 export function cliLauncher({ platform, execPath, cliScript }: AppPaths): { fileName: string; contents: string } {
   if (platform === "win32") {
     return {
-      fileName: "stepwise.cmd",
+      fileName: "larkcode.cmd",
       contents: ["@echo off", "setlocal", "set ELECTRON_RUN_AS_NODE=1", `"${execPath}" "${cliScript}" %*`, ""].join(
         "\r\n",
       ),
     };
   }
   return {
-    fileName: "stepwise",
+    fileName: "larkcode",
     contents: [
       "#!/bin/sh",
       "# The LarkCode command line, from the LarkCode app. If you move the app, choose Install Command Line Tool… again.",
@@ -55,14 +55,33 @@ export function appLocationProblem(platform: NodeJS.Platform, execPath: string):
   return undefined;
 }
 
-/** Writes the launcher into `binDir` (made if needed) and returns its path. */
+/** Text only our launchers contain: the repo's built CLI, or this app's bundled one run in Node mode. */
+const LEGACY_LAUNCHER_PATTERN = /packages[\\/]cli[\\/]dist[\\/]index\.js|ELECTRON_RUN_AS_NODE=1/;
+
+/**
+ * Writes the launcher into `binDir` (made if needed) and returns its path. A launcher left there under the command's
+ * old name (`stepwise`) is removed, but only if this app or the repo's installer wrote it.
+ */
 export async function installCliLauncher(paths: AppPaths, binDir: string): Promise<string> {
   const launcher = cliLauncher(paths);
   const target = join(binDir, launcher.fileName);
   await mkdir(binDir, { recursive: true });
   await writeFile(target, launcher.contents, "utf8");
   if (paths.platform !== "win32") await chmod(target, 0o755);
+  await removeLegacyLauncher(paths.platform, binDir);
   return target;
+}
+
+async function removeLegacyLauncher(platform: NodeJS.Platform, binDir: string): Promise<void> {
+  const legacy = join(binDir, platform === "win32" ? "stepwise.cmd" : "stepwise");
+  let contents: string;
+  try {
+    contents = await readFile(legacy, "utf8");
+  } catch (err) {
+    if (hasErrorCode(err, "ENOENT")) return;
+    throw err;
+  }
+  if (LEGACY_LAUNCHER_PATTERN.test(contents)) await rm(legacy, { force: true });
 }
 
 /**

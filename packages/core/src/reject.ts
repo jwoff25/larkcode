@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { Attempt, PlanChunk } from "@stepwise/schema";
+import type { Attempt, PlanChunk } from "@larkcode/schema";
 import { unapplyChunk } from "./chunk-files.js";
 import { currentChunk, rejectedChunkRef } from "./chunk-state.js";
 import { GitHelper } from "./git.js";
@@ -25,7 +25,7 @@ export type RejectResult =
  * (refusing where the user has changed its files, unless `discardEdits`), records the rejected approach in the plan
  * entry's `attempts` (with a ref that keeps its code) and moves to ALTERNATIVE, where `nextChunk` writes a different
  * approach. At REPLAN_REVIEW it declines the proposed re-plan (see `declineReplan`).
- * @throws StepwiseError at the wrong phase, or when taking the chunk out would lose the user's changes.
+ * @throws LarkCodeError at the wrong phase, or when taking the chunk out would lose the user's changes.
  */
 export async function reject(projectRoot: string, options: RejectOptions = {}): Promise<RejectResult> {
   const root = resolve(projectRoot);

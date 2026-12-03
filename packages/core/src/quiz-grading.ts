@@ -1,4 +1,4 @@
-import { assertNever, type QuizQuestion, type Verdict } from "@stepwise/schema";
+import { assertNever, type QuizQuestion, type Verdict } from "@larkcode/schema";
 import { countLines } from "./explain.js";
 
 /** What each verdict adds to a round's score. */

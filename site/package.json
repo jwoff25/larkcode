@@ -1,5 +1,5 @@
 {
-  "name": "@stepwise/site",
+  "name": "@larkcode/site",
   "version": "0.1.0",
   "private": true,
   "description": "The LarkCode documentation site",
@@ -13,8 +13,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
-    "@stepwise/providers": "workspace:*",
-    "@stepwise/schema": "workspace:*",
+    "@larkcode/providers": "workspace:*",
+    "@larkcode/schema": "workspace:*",
     "vitepress": "2.0.0-alpha.21"
   }
 }

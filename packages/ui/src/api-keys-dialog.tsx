@@ -1,4 +1,4 @@
-import type { ApiKeyStatus, ApiKeysView } from "@stepwise/rpc";
+import type { ApiKeyStatus, ApiKeysView } from "@larkcode/rpc";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { useSessionContext } from "./session-context.js";
 
@@ -7,11 +7,11 @@ export function keySource(key: ApiKeyStatus): string {
   if (key.saved) {
     if (key.inEnvironment) return "Saved in LarkCode (used instead of the environment's)";
     return key.inKeysFile
-      ? "Saved in LarkCode (used instead of the one saved with stepwise keys)"
+      ? "Saved in LarkCode (used instead of the one saved with larkcode keys)"
       : "Saved in LarkCode";
   }
   if (key.inEnvironment) return "From the environment";
-  return key.inKeysFile ? "Saved with stepwise keys" : "Not set";
+  return key.inKeysFile ? "Saved with larkcode keys" : "Not set";
 }
 
 /**

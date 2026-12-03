@@ -1,8 +1,8 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HarnessStore } from "@stepwise/core";
-import { fakeModelServer, type RecordedRequest } from "@stepwise/providers/testing";
+import { HarnessStore } from "@larkcode/core";
+import { fakeModelServer, type RecordedRequest } from "@larkcode/providers/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { run } from "./cli.js";
 import type { Io } from "./io.js";
@@ -78,7 +78,7 @@ function reply(request: RecordedRequest): string {
 
 /** A pro-mode project (no quiz) with gated manual tests and chunk 001 presented, waiting at VERIFY. */
 async function verifyProject(): Promise<{ io: Io; out: string[]; err: string[] }> {
-  const cwd = await mkdtemp(join(tmpdir(), "stepwise-cli-"));
+  const cwd = await mkdtemp(join(tmpdir(), "larkcode-cli-"));
   dirs.push(cwd);
   const out: string[] = [];
   const err: string[] = [];
@@ -102,7 +102,7 @@ async function verifyProject(): Promise<{ io: Io; out: string[]; err: string[] }
     expect(await run(step, io)).toBe(0);
   }
   expect(err).toEqual([]);
-  expect(out.at(-1)).toMatch(/^Next: The chunk is in your files\. Get manual tests for it with "stepwise verify"/);
+  expect(out.at(-1)).toMatch(/^Next: The chunk is in your files\. Get manual tests for it with "larkcode verify"/);
   out.length = 0;
   return { io, out, err };
 }
@@ -121,12 +121,12 @@ const CHECKLIST = [
   "      Expect: -3",
 ];
 
-describe("stepwise verify", () => {
+describe("larkcode verify", () => {
   it("gates the chunk on its manual tests until every one is checked off", async () => {
     const { io, out, err } = await verifyProject();
 
     expect(await run(["approve"], io)).toBe(1);
-    expect(err.pop()).toMatch(/^stepwise: Chunk 001 has manual tests to check off before you can approve it/);
+    expect(err.pop()).toMatch(/^larkcode: Chunk 001 has manual tests to check off before you can approve it/);
     expect(await run(["verify", "skip"], io)).toBe(1);
     err.length = 0;
 
@@ -134,7 +134,7 @@ describe("stepwise verify", () => {
     expect(out.splice(0)).toEqual([
       "Writing manual tests for the chunk...",
       ...CHECKLIST,
-      expect.stringMatching(/^Still to check off: 1, 2\. When a test works, run "stepwise verify check <n>\.\.\."/),
+      expect.stringMatching(/^Still to check off: 1, 2\. When a test works, run "larkcode verify check <n>\.\.\."/),
     ]);
 
     expect(await run(["verify", "check", "2"], io)).toBe(0);
@@ -152,7 +152,7 @@ describe("stepwise verify", () => {
     };
     expect(await run(["verify"], { ...io, ask })).toBe(0);
     expect(asked).toEqual(["Did test 1 (Adds two numbers) work? [y/N] "]);
-    expect(out.at(-1)).toBe('Every manual test is checked off. Next: run "stepwise approve".');
+    expect(out.at(-1)).toBe('Every manual test is checked off. Next: run "larkcode approve".');
 
     expect(await run(["approve"], io)).toBe(0);
     expect(out.at(-1)).toMatch(/^Next: The chunk is in your files\. Get manual tests/);
@@ -174,9 +174,9 @@ describe("stepwise verify", () => {
     expect(await run(["verify", "check", "one"], io)).toBe(1);
     expect(await run(["verify", "nope"], io)).toBe(1);
     expect(err).toEqual([
-      expect.stringMatching(/^stepwise: verify takes/),
-      expect.stringMatching(/^stepwise: "one" isn't a test number/),
-      expect.stringMatching(/^stepwise: verify takes/),
+      expect.stringMatching(/^larkcode: verify takes/),
+      expect.stringMatching(/^larkcode: "one" isn't a test number/),
+      expect.stringMatching(/^larkcode: verify takes/),
     ]);
   });
 });

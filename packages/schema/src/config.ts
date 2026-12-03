@@ -161,7 +161,7 @@ export const ConfigSchema = z.strictObject({
 export type Config = z.infer<typeof ConfigSchema>;
 
 /**
- * The settings a user tunes in the desktop app's Settings dialog or with `stepwise config`: the mode, explanation
+ * The settings a user tunes in the desktop app's Settings dialog or with `larkcode config`: the mode, explanation
  * depth, quiz and manual test modes, the chunk line budget, the model for each role and the check commands. Only the
  * layout (which the desktop app saves itself) is left as it is when they are saved.
  */

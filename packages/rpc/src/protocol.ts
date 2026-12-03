@@ -43,7 +43,7 @@ export const RPC_ERROR_CODES = {
   methodNotFound: -32601,
   invalidParams: -32602,
   internalError: -32603,
-  /** A `StepwiseError`: the message is meant for the user, such as "Can't approve anything now". */
+  /** A `LarkCodeError`: the message is meant for the user, such as "Can't approve anything now". */
   userError: -32000,
 } as const;
 

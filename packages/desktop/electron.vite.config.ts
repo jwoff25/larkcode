@@ -29,7 +29,7 @@ export default defineConfig({
     // then only copies out/).
     build: {
       externalizeDeps: false,
-      // The app's main process, and the `stepwise` CLI it carries (run in Node mode; see src/cli/index.ts).
+      // The app's main process, and the `larkcode` CLI it carries (run in Node mode; see src/cli/index.ts).
       rolldownOptions: { input: { index: "src/main/index.ts", cli: "src/cli/index.ts" } },
     },
   },

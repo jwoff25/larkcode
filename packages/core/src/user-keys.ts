@@ -1,16 +1,16 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DEFAULT_API_KEY_ENV } from "@stepwise/providers";
-import { EnvVarNameSchema, type SetupProvider, SetupProviderSchema } from "@stepwise/schema";
+import { DEFAULT_API_KEY_ENV } from "@larkcode/providers";
+import { EnvVarNameSchema, type SetupProvider, SetupProviderSchema } from "@larkcode/schema";
 import { z } from "zod";
 import { isSecretEnvName } from "./checks.js";
-import { hasErrorCode, StepwiseError } from "./errors.js";
+import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { atomicWrite } from "./store.js";
 import { userConfigDir } from "./user-config.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** Where `stepwise keys set` saves API keys: `keys.json` in the user's LarkCode folder (see `userConfigDir`). */
+/** Where `larkcode keys set` saves API keys: `keys.json` in the user's LarkCode folder (see `userConfigDir`). */
 export function defaultKeysFile(env: Env, platform: NodeJS.Platform = process.platform, home?: string): string {
   return join(userConfigDir(env, platform, home), "keys.json");
 }
@@ -36,7 +36,7 @@ export class UserKeyStore {
 
   /**
    * The saved keys, by variable name.
-   * @throws StepwiseError when the file isn't a valid keys file.
+   * @throws LarkCodeError when the file isn't a valid keys file.
    */
   async read(): Promise<Record<string, string>> {
     let text: string;
@@ -49,24 +49,24 @@ export class UserKeyStore {
     const parsed = KeysFileSchema.safeParse(safeJson(text));
     if (!parsed.success) {
       // Never echo the contents: they are keys.
-      throw new StepwiseError(`${this.path} is not a valid keys file. Delete it and save your keys again.`);
+      throw new LarkCodeError(`${this.path} is not a valid keys file. Delete it and save your keys again.`);
     }
     return parsed.data.keys;
   }
 
   /**
    * Saves `value` as the key for `name`, replacing any saved one.
-   * @throws StepwiseError when `name` isn't a credential-like variable name or `value` is empty.
+   * @throws LarkCodeError when `name` isn't a credential-like variable name or `value` is empty.
    */
   async save(name: string, value: string): Promise<void> {
     if (!EnvVarNameSchema.safeParse(name).success || !isSecretEnvName(name)) {
-      throw new StepwiseError(
+      throw new LarkCodeError(
         `${name} doesn't look like an API key variable. Use a name with KEY or TOKEN in it, such as MY_API_KEY.`,
       );
     }
     const key = value.trim();
-    if (key === "") throw new StepwiseError(`No key was given for ${name}.`);
-    if (/\s/.test(key)) throw new StepwiseError(`That doesn't look like an API key: it has spaces in it.`);
+    if (key === "") throw new LarkCodeError(`No key was given for ${name}.`);
+    if (/\s/.test(key)) throw new LarkCodeError(`That doesn't look like an API key: it has spaces in it.`);
     await this.#write({ ...(await this.read()), [name]: key });
   }
 
@@ -90,7 +90,7 @@ export function withSavedKeys(env: Env, saved: Readonly<Record<string, string>>)
   return missing.length === 0 ? env : { ...env, ...Object.fromEntries(missing) };
 }
 
-/** `env` plus the keys saved with `stepwise keys` (see `UserKeyStore`), read from the default keys file. */
+/** `env` plus the keys saved with `larkcode keys` (see `UserKeyStore`), read from the default keys file. */
 export async function envWithSavedKeys(env: Env): Promise<Env> {
   return withSavedKeys(env, await new UserKeyStore(defaultKeysFile(env)).read());
 }

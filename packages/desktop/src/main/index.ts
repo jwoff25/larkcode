@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defaultKeysFile, defaultTrustFile, StepwiseError, trustQuestion, UserKeyStore } from "@stepwise/core";
-import { type MenuCommand, type RpcServer, type RpcTransport, serveRpc } from "@stepwise/rpc";
+import { defaultKeysFile, defaultTrustFile, LarkCodeError, trustQuestion, UserKeyStore } from "@larkcode/core";
+import { type MenuCommand, type RpcServer, type RpcTransport, serveRpc } from "@larkcode/rpc";
 import {
   app,
   BrowserWindow,
@@ -48,7 +48,7 @@ const apiKeys = new ApiKeyStore(
   safeStorageCipher(safeStorage, process.platform),
   (problem) => console.warn(problem),
 );
-/** API keys saved from the command line with `stepwise keys set`, which the app uses too. */
+/** API keys saved from the command line with `larkcode keys set`, which the app uses too. */
 const cliKeys = new UserKeyStore(defaultKeysFile(process.env));
 let checkForUpdates: () => Promise<void> = async () => {};
 
@@ -131,7 +131,7 @@ function createWindow(): BrowserWindow {
   const server = serveRpc({
     transport,
     handlers: session.handlers,
-    isUserError: (err): err is Error => err instanceof StepwiseError,
+    isUserError: (err): err is Error => err instanceof LarkCodeError,
     onBug: (err, method) => console.error(`LarkCode: ${method} failed unexpectedly`, err),
   });
   notify = server.notify;
@@ -181,7 +181,7 @@ function sendCommand(command: MenuCommand): void {
 }
 
 /**
- * Install Command Line Tool…: writes a `stepwise` launcher that runs the CLI bundled in this app, then offers to put
+ * Install Command Line Tool…: writes a `larkcode` launcher that runs the CLI bundled in this app, then offers to put
  * its folder on the PATH (the app can't see the terminal's PATH, so the user decides).
  */
 async function installCommandLineTool(): Promise<void> {
@@ -201,11 +201,11 @@ async function installCommandLineTool(): Promise<void> {
     const setup = pathSetup({ platform: process.platform, shell: process.env.SHELL, home, binDir });
     const { response } = await dialog.showMessageBox({
       type: "info",
-      message: `Installed the stepwise command at ${target}.`,
+      message: `Installed the larkcode command at ${target}.`,
       detail: setup
-        ? `If a new terminal can't find stepwise, its folder isn't on your PATH yet. ${APP_NAME} can add this line ` +
+        ? `If a new terminal can't find larkcode, its folder isn't on your PATH yet. ${APP_NAME} can add this line ` +
           `to ${setup.file}:\n\n${setup.line}`
-        : `If a new terminal can't find stepwise, add ${binDir} to your Path in Settings > System > About > ` +
+        : `If a new terminal can't find larkcode, add ${binDir} to your Path in Settings > System > About > ` +
           "Advanced system settings > Environment Variables.",
       buttons: setup ? ["Done", `Add to ${basename(setup.file)}`] : ["Done"],
       defaultId: 0,
@@ -216,7 +216,7 @@ async function installCommandLineTool(): Promise<void> {
     await dialog.showMessageBox({
       type: "info",
       message: added ? `Added it to ${setup.file}.` : `${setup.file} already has it.`,
-      detail: "Open a new terminal window, then try: stepwise doctor",
+      detail: "Open a new terminal window, then try: larkcode doctor",
     });
   } catch (err) {
     dialog.showErrorBox(

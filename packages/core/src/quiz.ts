@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { ModelProvider } from "@stepwise/providers";
+import type { ModelProvider } from "@larkcode/providers";
 import type {
   Chunk,
   Cursor,
@@ -10,10 +10,10 @@ import type {
   QuizRound,
   Role,
   Verdict,
-} from "@stepwise/schema";
+} from "@larkcode/schema";
 import { chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { explainedFiles } from "./chunk-writer.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { numberLines } from "./explain.js";
 import { GitHelper } from "./git.js";
 import { moveTo, phaseAfterQuiz, requirePhase, type SessionOptions } from "./phases.js";
@@ -63,7 +63,7 @@ export interface QuizRoundState {
  * is one; otherwise the quizmaster writes a round (after a failed round: new questions on what was missed, with the
  * missed concepts explained again in another way). Questions see the chunk's code and explanation, and the user's
  * edits to it if they have made any.
- * @throws StepwiseError at the wrong phase, when the quiz is already passed, or when the quizmaster fails.
+ * @throws LarkCodeError at the wrong phase, when the quiz is already passed, or when the quizmaster fails.
  */
 export async function startQuiz(projectRoot: string, options: QuizOptions): Promise<QuizRoundState> {
   const root = resolve(projectRoot);
@@ -80,7 +80,7 @@ export async function startQuiz(projectRoot: string, options: QuizOptions): Prom
     return { chunkId: chunk.id, round: last, roundNumber: quiz.rounds.length, isNew: false };
   }
   if (status === "passed") {
-    throw new StepwiseError(`You already passed the quiz on chunk ${chunk.id}: run "stepwise approve" to approve it.`);
+    throw new LarkCodeError(`You already passed the quiz on chunk ${chunk.id}: run "larkcode approve" to approve it.`);
   }
 
   const git = new GitHelper(root, { signal: options.signal });
@@ -125,7 +125,7 @@ function missedQuestions(round: QuizRound): MissedQuestion[] {
  * Grades the user's answers to the open round, one per question in order: multiple choice, predict the output and
  * spot the bug by code, the rest by the quizmaster against their rubrics. Passing (a score at or above the pass
  * threshold) moves the session on, to VERIFY when manual tests are on, else AWAIT_DECISION; after a failure `startQuiz` writes new questions.
- * @throws StepwiseError at the wrong phase, with no open round, when an answer is missing or doesn't fit its question
+ * @throws LarkCodeError at the wrong phase, with no open round, when an answer is missing or doesn't fit its question
  * (nothing is graded then), or when the quizmaster fails.
  */
 export async function submitQuiz(
@@ -143,8 +143,8 @@ export async function submitQuiz(
   const quiz = await readCurrentQuiz(store, chunk);
   const open = quiz?.rounds.at(-1);
   if (!quiz || !open || open.result !== null) {
-    throw new StepwiseError(
-      `There are no quiz questions waiting for answers on chunk ${chunk.id}. Start with "stepwise quiz".`,
+    throw new LarkCodeError(
+      `There are no quiz questions waiting for answers on chunk ${chunk.id}. Start with "larkcode quiz".`,
     );
   }
   const parsed = parseResponses(open.questions, responses);
@@ -182,10 +182,10 @@ export async function submitQuiz(
   return { chunkId: chunk.id, round, roundNumber, isNew: false, result };
 }
 
-/** Every response checked against its question, in the stored form. @throws StepwiseError listing what's wrong. */
+/** Every response checked against its question, in the stored form. @throws LarkCodeError listing what's wrong. */
 function parseResponses(questions: readonly QuizQuestion[], responses: readonly string[]): string[] {
   if (responses.length !== questions.length) {
-    throw new StepwiseError(
+    throw new LarkCodeError(
       `The quiz has ${questions.length} question${questions.length === 1 ? "" : "s"}; give one answer for each (you gave ${responses.length}).`,
     );
   }
@@ -196,7 +196,7 @@ function parseResponses(questions: readonly QuizQuestion[], responses: readonly 
     problems.push(`Answer ${i + 1} ${result.error}.`);
     return "";
   });
-  if (problems.length > 0) throw new StepwiseError(problems.join(" "));
+  if (problems.length > 0) throw new LarkCodeError(problems.join(" "));
   return parsed;
 }
 
@@ -234,7 +234,7 @@ function excerptFor(question: RubricQuestion, contents: ReadonlyMap<string, stri
 /**
  * Leaves QUIZ for the chunk's manual tests (when they are on) or its decision. When the presented chunk's quiz is already passed (a run stopped between
  * grading and moving on) it just moves on; otherwise it skips the quiz, logging the skip. Returns the new cursor.
- * @throws StepwiseError when the quiz isn't passed and the project gates on quizzes.
+ * @throws LarkCodeError when the quiz isn't passed and the project gates on quizzes.
  */
 export async function leaveQuiz(store: HarnessStore, cursor: Cursor, options: { now: () => Date }): Promise<Cursor> {
   const [config, plan] = await Promise.all([store.readConfig(), store.readPlan()]);
@@ -244,8 +244,8 @@ export async function leaveQuiz(store: HarnessStore, cursor: Cursor, options: { 
     return moveTo(store, cursor, phaseAfterQuiz(config), options);
   }
   if (config.quiz.mode === "gated") {
-    throw new StepwiseError(
-      `Chunk ${planChunk.id} has a quiz to pass before you can approve it: run "stepwise quiz". ` +
+    throw new LarkCodeError(
+      `Chunk ${planChunk.id} has a quiz to pass before you can approve it: run "larkcode quiz". ` +
         '(To make quizzes optional, set "quiz": { "mode": "optional" } in .harness/config.json.)',
     );
   }
@@ -256,7 +256,7 @@ export async function leaveQuiz(store: HarnessStore, cursor: Cursor, options: { 
 /**
  * Skips the quiz on the presented chunk where quizzes are optional (or moves on from one already passed): the session
  * moves to VERIFY when manual tests are on, else AWAIT_DECISION.
- * @throws StepwiseError at the wrong phase, or when the project gates on quizzes and the quiz isn't passed.
+ * @throws LarkCodeError at the wrong phase, or when the project gates on quizzes and the quiz isn't passed.
  */
 export async function skipQuiz(projectRoot: string, options: SessionOptions = {}): Promise<void> {
   const store = new HarnessStore(resolve(projectRoot));

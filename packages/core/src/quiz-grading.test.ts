@@ -1,4 +1,4 @@
-import type { QuizQuestion } from "@stepwise/schema";
+import type { QuizQuestion } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { choiceLetter, gradeByCode, isCodeGraded, parseResponse, scoreOf } from "./quiz-grading.js";
 

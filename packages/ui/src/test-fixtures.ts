@@ -9,13 +9,13 @@ import {
   type RpcServer,
   type SessionView,
   serveRpc,
-} from "@stepwise/rpc";
-import type { Chunk, PlanChunk, ProjectSettings } from "@stepwise/schema";
+} from "@larkcode/rpc";
+import type { Chunk, PlanChunk, ProjectSettings } from "@larkcode/schema";
 import { vi } from "vitest";
 
 class FakeUserError extends Error {}
 
-/** Throws from a fake handler like a `StepwiseError`: the UI shows the message. */
+/** Throws from a fake handler like a `LarkCodeError`: the UI shows the message. */
 export function userError(message: string): never {
   throw new FakeUserError(message);
 }

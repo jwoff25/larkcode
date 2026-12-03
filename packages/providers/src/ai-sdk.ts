@@ -1,4 +1,4 @@
-import { assertNever } from "@stepwise/schema";
+import { assertNever } from "@larkcode/schema";
 import { asSchema, generateText, type LanguageModel, type OutputInterface, type Warning } from "ai";
 import { errorMessage, ProviderRequestError } from "./errors.js";
 import type { JsonResponseFormat, ModelCapabilities, ModelProvider, TextRequest, TextResponse } from "./types.js";

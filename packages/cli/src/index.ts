@@ -7,7 +7,7 @@ function readVersion(): string {
   if (typeof pkg === "object" && pkg !== null && "version" in pkg && typeof pkg.version === "string") {
     return pkg.version;
   }
-  throw new Error("@stepwise/cli package.json has no version");
+  throw new Error("@larkcode/cli package.json has no version");
 }
 
 await runCli(readVersion());

@@ -5,12 +5,12 @@ import {
   HarnessStore,
   hasProviderKey,
   initHarness,
+  LarkCodeError,
   providerKeyName,
   providersWithKeys,
-  StepwiseError,
   saveSettings,
   UserKeyStore,
-} from "@stepwise/core";
+} from "@larkcode/core";
 import {
   DEFAULT_SETUP_MODELS,
   type Mode,
@@ -21,7 +21,7 @@ import {
   RoleSchema,
   type SetupProvider,
   SetupProviderSchema,
-} from "@stepwise/schema";
+} from "@larkcode/schema";
 import { openStore } from "./command-utils.js";
 import type { Io } from "./io.js";
 
@@ -39,7 +39,7 @@ const PROVIDER_LABELS: Readonly<Record<SetupProvider, string>> = {
 };
 
 /**
- * `stepwise init [path]`: creates `.harness/` and sets every role to one provider's default model, so a session can
+ * `larkcode init [path]`: creates `.harness/` and sets every role to one provider's default model, so a session can
  * start without editing `config.json`. On a terminal it asks for the mode and the provider (offering the ones with a
  * key), and offers to save a missing key; elsewhere it uses the flags, or the first provider whose key is set.
  */
@@ -55,13 +55,13 @@ export async function initCommand(args: string[], io: Io): Promise<number> {
       "agent-notes": { type: "boolean", default: false },
     },
   });
-  if (positionals.length > 1) throw new StepwiseError("init takes at most one path");
+  if (positionals.length > 1) throw new LarkCodeError("init takes at most one path");
   const root = resolve(io.cwd, positionals[0] ?? ".");
   let provider = parseProvider(values.provider, values.model);
   const mode = parseMode(values.mode);
   // Refuse before asking anything, rather than after the user has answered every question.
   if (!values.force && (await new HarnessStore(root).exists())) {
-    throw new StepwiseError(`.harness/ already exists in ${root}. Use --force to start over.`);
+    throw new LarkCodeError(`.harness/ already exists in ${root}. Use --force to start over.`);
   }
 
   const ask = io.ask;
@@ -81,15 +81,15 @@ export async function initCommand(args: string[], io: Io): Promise<number> {
   if (result.agentNotes) io.out(AGENT_NOTES_MESSAGES[result.agentNotes]);
   io.out(`Initial checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`);
   if (provider && models) {
-    io.out(`Models: ${describeModels(models)} (change them with "stepwise models", or in the desktop app's Settings)`);
+    io.out(`Models: ${describeModels(models)} (change them with "larkcode models", or in the desktop app's Settings)`);
     await offerMissingKey(provider, io);
   } else {
     io.out(
-      'No API key was found, so no models are set yet. Save one with "stepwise keys set anthropic" (or openai, ' +
-        'google), then run "stepwise models anthropic". For local models on Ollama, run "stepwise models ollama".',
+      'No API key was found, so no models are set yet. Save one with "larkcode keys set anthropic" (or openai, ' +
+        'google), then run "larkcode models anthropic". For local models on Ollama, run "larkcode models ollama".',
     );
   }
-  io.out('Next: stepwise spec "what you want to build"');
+  io.out('Next: larkcode spec "what you want to build"');
   return 0;
 }
 
@@ -100,7 +100,7 @@ const AGENT_NOTES_MESSAGES = {
 } as const;
 
 /**
- * `stepwise models [provider] [path]`: shows the model each role uses, or puts every role on one provider's model
+ * `larkcode models [provider] [path]`: shows the model each role uses, or puts every role on one provider's model
  * (its default, or `--model`). Other settings in `config.json` are kept.
  */
 export async function modelsCommand(args: string[], io: Io): Promise<number> {
@@ -109,12 +109,12 @@ export async function modelsCommand(args: string[], io: Io): Promise<number> {
     allowPositionals: true,
     options: { model: { type: "string" } },
   });
-  if (positionals.length > 2) throw new StepwiseError("models takes a provider and at most one path");
+  if (positionals.length > 2) throw new LarkCodeError("models takes a provider and at most one path");
   const [first, second] = positionals;
   const isProvider = first !== undefined && SetupProviderSchema.safeParse(first).success;
   const provider = isProvider ? parseProvider(first, values.model) : undefined;
-  if (!isProvider && values.model !== undefined) throw new StepwiseError(providerRequiredMessage());
-  if (!isProvider && second !== undefined) throw new StepwiseError(providerRequiredMessage(first));
+  if (!isProvider && values.model !== undefined) throw new LarkCodeError(providerRequiredMessage());
+  if (!isProvider && second !== undefined) throw new LarkCodeError(providerRequiredMessage(first));
   const root = resolve(io.cwd, (isProvider ? second : first) ?? ".");
   const store = await openStore(root);
   const config = await store.readConfig();
@@ -125,7 +125,7 @@ export async function modelsCommand(args: string[], io: Io): Promise<number> {
       io.out(`${role.padEnd(11)} ${ref ? `${ref.provider}:${ref.model}` : "not set"}`);
     }
     if (RoleSchema.options.some((role) => !config.models[role])) {
-      io.out('Set them all with "stepwise models anthropic" (or openai, google, ollama).');
+      io.out('Set them all with "larkcode models anthropic" (or openai, google, ollama).');
     }
     return 0;
   }
@@ -158,7 +158,7 @@ async function offerMissingKey(provider: SetupProvider, io: Io): Promise<void> {
       return;
     }
   }
-  io.out(`${name} isn't set yet. Save it with "stepwise keys set ${name}" before you start.`);
+  io.out(`${name} isn't set yet. Save it with "larkcode keys set ${name}" before you start.`);
 }
 
 async function askMode(ask: (question: string) => Promise<string>): Promise<Mode> {
@@ -198,17 +198,17 @@ async function askChoice(
 
 function parseProvider(value: string | undefined, model: string | undefined): SetupProvider | undefined {
   if (value === undefined) {
-    if (model !== undefined) throw new StepwiseError(providerRequiredMessage());
+    if (model !== undefined) throw new LarkCodeError(providerRequiredMessage());
     return undefined;
   }
   const parsed = SetupProviderSchema.safeParse(value);
   if (!parsed.success) {
-    throw new StepwiseError(
+    throw new LarkCodeError(
       `The provider must be one of ${SetupProviderSchema.options.join(", ")}. For an OpenAI-compatible server, ` +
         "set it up in .harness/config.json.",
     );
   }
-  if (model !== undefined && model.trim() === "") throw new StepwiseError("--model can't be empty");
+  if (model !== undefined && model.trim() === "") throw new LarkCodeError("--model can't be empty");
   return parsed.data;
 }
 
@@ -220,6 +220,6 @@ function providerRequiredMessage(got?: string): string {
 function parseMode(value: string | undefined): Mode | undefined {
   if (value === undefined) return undefined;
   const parsed = ModeSchema.safeParse(value);
-  if (!parsed.success) throw new StepwiseError(`--mode must be one of ${ModeSchema.options.join(", ")}`);
+  if (!parsed.success) throw new LarkCodeError(`--mode must be one of ${ModeSchema.options.join(", ")}`);
   return parsed.data;
 }

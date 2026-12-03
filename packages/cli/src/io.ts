@@ -14,14 +14,14 @@ export interface Io {
   ask?: (question: string) => Promise<string>;
   /** Like `ask`, without showing what is typed (for API keys). Unset when there is no terminal. */
   askSecret?: (question: string) => Promise<string>;
-  /** Reads all of stdin, for commands that take input piped to them (`stepwise hook`). */
+  /** Reads all of stdin, for commands that take input piped to them (`larkcode hook`). */
   readStdin?: () => Promise<string>;
   /** Cancels long-running work, such as model calls and check commands (Ctrl-C). */
   signal?: AbortSignal;
 }
 
 /**
- * Writes lines to stdout or stderr, and goes quiet once the reader has gone (EPIPE, as with `stepwise plan | head`),
+ * Writes lines to stdout or stderr, and goes quiet once the reader has gone (EPIPE, as with `larkcode plan | head`),
  * so the command still finishes what it started instead of crashing part-way through a step.
  */
 export function lineWriter(stream: NodeJS.WritableStream): (line: string) => void {

@@ -2,7 +2,7 @@ import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { rejectedChunkRef } from "./chunk-state.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { reject } from "./reject.js";
 import { back } from "./rewind.js";
 import { approve } from "./session.js";
@@ -72,7 +72,7 @@ describe("reject: rejecting a chunk", () => {
     await writeFile(join(root, "src", "sum.mjs"), "export const sum = (a, b) => b + a;\n");
 
     await expect(reject(root)).rejects.toThrow(
-      /You.ve changed src\/sum\.mjs.*rejecting it would undo.*"stepwise reject --discard-edits"/s,
+      /You.ve changed src\/sum\.mjs.*rejecting it would undo.*"larkcode reject --discard-edits"/s,
     );
     expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION" });
 
@@ -82,7 +82,7 @@ describe("reject: rejecting a chunk", () => {
 
   it("refuses at a phase with nothing to reject", async () => {
     const { root } = await deliveringProject(await tempDir());
-    await expect(reject(root)).rejects.toThrow(StepwiseError);
+    await expect(reject(root)).rejects.toThrow(LarkCodeError);
     await expect(reject(root)).rejects.toThrow(/Can't reject anything now: the session is at GENERATE_CHUNK/);
   });
 });

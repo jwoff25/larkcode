@@ -1,10 +1,10 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ModelProvider } from "@stepwise/providers";
-import { CHECKPOINT_REF_PREFIX } from "@stepwise/schema";
+import type { ModelProvider } from "@larkcode/providers";
+import { CHECKPOINT_REF_PREFIX } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import type { DeliveryEvent } from "./chunk-writer.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { approve } from "./session.js";
 import {
   ANSWER_KEY_FILES,
@@ -184,7 +184,7 @@ describe("nextChunk and approve: the approval loop", () => {
 
     const error = await presentChunk(root, { providerFor: () => explainer, env }).catch((e: unknown) => e);
 
-    expect(error).toBeInstanceOf(StepwiseError);
+    expect(error).toBeInstanceOf(LarkCodeError);
     expect(String(error)).toMatch(/src\/sum\.mjs changed while chunk 001 was being written/);
     expect(await readProjectFile(root, "src/sum.mjs")).toBe(yours);
     expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "001" });

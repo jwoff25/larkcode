@@ -1,8 +1,8 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HarnessStore } from "@stepwise/core";
-import { fakeModelServer } from "@stepwise/providers/testing";
+import { HarnessStore } from "@larkcode/core";
+import { fakeModelServer } from "@larkcode/providers/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Io, run } from "./cli.js";
 
@@ -12,20 +12,20 @@ afterEach(async () => {
 });
 
 async function harness(): Promise<{ io: Io; out: string[]; err: string[] }> {
-  const cwd = await mkdtemp(join(tmpdir(), "stepwise-cli-"));
+  const cwd = await mkdtemp(join(tmpdir(), "larkcode-cli-"));
   dirs.push(cwd);
   const out: string[] = [];
   const err: string[] = [];
   return { io: { cwd, env: {}, out: (l) => out.push(l), err: (l) => err.push(l) }, out, err };
 }
 
-describe("stepwise CLI", () => {
+describe("larkcode CLI", () => {
   it("init creates .harness/ in the current directory", async () => {
     const { io, out, err } = await harness();
     expect(await run(["init", "--mode", "pro"], io)).toBe(0);
     expect(out[0]).toBe(`Initialized a git repository in ${io.cwd}`);
     expect(out[1]).toBe("Created .harness/ (mode: pro)");
-    expect(out[2]).toMatch(/^Initial checkpoint [0-9a-f]{12} at refs\/stepwise\/checkpoints\/init$/);
+    expect(out[2]).toMatch(/^Initial checkpoint [0-9a-f]{12} at refs\/larkcode\/checkpoints\/init$/);
     expect(err).toEqual([]);
     expect((await new HarnessStore(io.cwd).readConfig()).mode).toBe("pro");
   });
@@ -48,13 +48,13 @@ describe("stepwise CLI", () => {
     await run(["init"], io);
     expect(await run(["init"], io)).toBe(1);
     expect(err).toHaveLength(1);
-    expect(err[0]).toMatch(/^stepwise: \.harness\/ already exists in .*\. Use --force to start over\.$/);
+    expect(err[0]).toMatch(/^larkcode: \.harness\/ already exists in .*\. Use --force to start over\.$/);
     expect(await run(["init", "--force"], io)).toBe(0);
   });
 
   it.each([
     [["init", "--mode", "yolo"], /--mode must be one of learn, pro, custom/],
-    [["init", "--nope"], /^stepwise: Unknown option '--nope'/],
+    [["init", "--nope"], /^larkcode: Unknown option '--nope'/],
     [["init", "a", "b"], /init takes at most one path/],
   ])("rejects %j without creating anything", async (argv, message) => {
     const { io, err } = await harness();
@@ -69,7 +69,7 @@ describe("stepwise CLI", () => {
     expect(await run(["--help"], io)).toBe(0);
     expect(await run([], io)).toBe(1);
     expect(out).toHaveLength(2);
-    expect(out[0]).toMatch(/^LarkCode: .*\n\nUsage: stepwise <command>/);
+    expect(out[0]).toMatch(/^LarkCode: .*\n\nUsage: larkcode <command>/);
     expect(out[1]).toBe(out[0]);
   });
 
@@ -89,7 +89,7 @@ const validPlan = JSON.stringify({
   ],
 });
 
-describe("stepwise check-models", () => {
+describe("larkcode check-models", () => {
   it("checks every configured model and reports each role that uses it", async () => {
     const { io, out, err } = await harness();
     await run(["init"], io);
@@ -146,7 +146,7 @@ describe("stepwise check-models", () => {
   });
 
   it.each([
-    [[], /No \.harness\/ in .*\. Run "stepwise init" first/],
+    [[], /No \.harness\/ in .*\. Run "larkcode init" first/],
     [["--provider", "anthropic"], /--provider and --model are both required/],
     [["--provider", "acme", "--model", "x"], /Invalid model flags:/],
     [["--provider", "openai-compatible", "--model", "x"], /Invalid model flags:[\s\S]*baseUrl/],

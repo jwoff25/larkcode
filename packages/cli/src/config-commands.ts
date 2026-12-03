@@ -1,13 +1,13 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { StepwiseError, saveSettings } from "@stepwise/core";
-import { type ProjectSettings, ProjectSettingsSchema, projectSettings, RoleSchema } from "@stepwise/schema";
+import { LarkCodeError, saveSettings } from "@larkcode/core";
+import { type ProjectSettings, ProjectSettingsSchema, projectSettings, RoleSchema } from "@larkcode/schema";
 import { openStore } from "./command-utils.js";
 import { applySetting, settingLines } from "./config-settings.js";
 import type { Io } from "./io.js";
 
 /**
- * `stepwise config`: shows the project's settings, or changes them, the same settings the desktop app's Settings
+ * `larkcode config`: shows the project's settings, or changes them, the same settings the desktop app's Settings
  * dialog edits. `set` takes one or more key/value pairs, saved together (so an OpenAI-compatible model and its
  * baseUrl can be set in one go), then an optional path; `unset` takes one key and an optional path.
  */
@@ -17,7 +17,7 @@ export async function configCommand(args: string[], io: Io): Promise<number> {
   switch (action) {
     case "set": {
       if (rest.length < 2)
-        throw new StepwiseError('config set takes a key and a value, such as "config set depth brief"');
+        throw new LarkCodeError('config set takes a key and a value, such as "config set depth brief"');
       // Pairs, then an optional path: an odd count means the last one is the path.
       const path = rest.length % 2 === 1 ? rest.pop() : undefined;
       const pairs = Array.from({ length: rest.length / 2 }, (_, i): [string, string] => [
@@ -29,11 +29,11 @@ export async function configCommand(args: string[], io: Io): Promise<number> {
     case "unset": {
       const [key, path, ...extra] = rest;
       if (key === undefined || extra.length > 0)
-        throw new StepwiseError("config unset takes one key and at most one path");
+        throw new LarkCodeError("config unset takes one key and at most one path");
       return await change(resolve(io.cwd, path ?? "."), [[key, undefined]], io);
     }
     default: {
-      if (rest.length > 0) throw new StepwiseError(`Unknown config action: ${action}. Use set or unset.`);
+      if (rest.length > 0) throw new LarkCodeError(`Unknown config action: ${action}. Use set or unset.`);
       return await show(resolve(io.cwd, action ?? "."), io);
     }
   }
@@ -44,7 +44,7 @@ async function show(root: string, io: Io): Promise<number> {
   const lines = settingLines(settings);
   const width = Math.max(...lines.map(([key]) => key.length));
   for (const [key, value] of lines) io.out(`${key.padEnd(width)}  ${value}`);
-  io.out('Change one with "stepwise config set <key> <value>", such as "stepwise config set depth brief".');
+  io.out('Change one with "larkcode config set <key> <value>", such as "larkcode config set depth brief".');
   return 0;
 }
 
@@ -59,7 +59,7 @@ async function change(root: string, pairs: [string, string | undefined][], io: I
   return 0;
 }
 
-/** Explains, in `stepwise config`'s keys, why `settings` can't be saved. `saveSettings` checks again. */
+/** Explains, in `larkcode config`'s keys, why `settings` can't be saved. `saveSettings` checks again. */
 function assertSavable(settings: ProjectSettings): void {
   const parsed = ProjectSettingsSchema.safeParse(settings);
   if (parsed.success) return;
@@ -72,10 +72,10 @@ function assertSavable(settings: ProjectSettings): void {
     if (isMissingBaseUrl) {
       return (
         `${key}: an OpenAI-compatible model needs its server's base URL; set both in one command, such as ` +
-        `"stepwise config set models.${role.data} openai-compatible:qwen3 models.${role.data}.baseUrl http://localhost:1234/v1"`
+        `"larkcode config set models.${role.data} openai-compatible:qwen3 models.${role.data}.baseUrl http://localhost:1234/v1"`
       );
     }
     return `${key || "settings"}: ${issue.message}`;
   });
-  throw new StepwiseError(`Not saved. ${problems.join("; ")}.`);
+  throw new LarkCodeError(`Not saved. ${problems.join("; ")}.`);
 }

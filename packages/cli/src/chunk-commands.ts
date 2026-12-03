@@ -1,10 +1,10 @@
 import { parseArgs } from "node:util";
-import { back, type DeliveryEvent, nextChunk, nextStepHint, type PresentedChunk, StepwiseError } from "@stepwise/core";
-import { assertNever, type Chunk, type ChunkSource } from "@stepwise/schema";
+import { back, type DeliveryEvent, LarkCodeError, nextChunk, nextStepHint, type PresentedChunk } from "@larkcode/core";
+import { assertNever, type Chunk, type ChunkSource } from "@larkcode/schema";
 import { openStore, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 
-/** `stepwise next [path]`: prepares the current chunk if needed, then shows it. */
+/** `larkcode next [path]`: prepares the current chunk if needed, then shows it. */
 export async function nextCommand(args: string[], io: Io): Promise<number> {
   await presentNext(singlePath("next", args, io), io);
   return 0;
@@ -19,14 +19,14 @@ export async function continueAfterApproval(root: string, io: Io, saved = "Your 
     await presentNext(root, io);
     return 0;
   } catch (err) {
-    if (io.signal?.aborted || !(err instanceof StepwiseError)) throw err;
-    io.err(`stepwise: ${err.message}`);
-    io.err(`${saved} Run "stepwise next" to try again.`);
+    if (io.signal?.aborted || !(err instanceof LarkCodeError)) throw err;
+    io.err(`larkcode: ${err.message}`);
+    io.err(`${saved} Run "larkcode next" to try again.`);
     return 1;
   }
 }
 
-/** `stepwise back [path] [--discard-edits]`. */
+/** `larkcode back [path] [--discard-edits]`. */
 export async function backCommand(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
     args,

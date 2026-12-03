@@ -1,8 +1,8 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HarnessStore } from "@stepwise/core";
-import { fakeModelServer } from "@stepwise/providers/testing";
+import { HarnessStore } from "@larkcode/core";
+import { fakeModelServer } from "@larkcode/providers/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { run } from "./cli.js";
 import type { Io } from "./io.js";
@@ -13,7 +13,7 @@ afterEach(async () => {
 });
 
 async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "stepwise-trust-"));
+  const dir = await mkdtemp(join(tmpdir(), "larkcode-trust-"));
   dirs.push(dir);
   return dir;
 }
@@ -67,7 +67,7 @@ describe("custom endpoints that receive an API key", () => {
     expect(requests).toEqual([]);
     expect(err).toEqual([
       expect.stringMatching(
-        /your MY_KEY API key to https:\/\/models\.example\/v1, a server you haven't allowed.*"stepwise trust"/,
+        /your MY_KEY API key to https:\/\/models\.example\/v1, a server you haven't allowed.*"larkcode trust"/,
       ),
     ]);
   });
@@ -97,10 +97,10 @@ describe("custom endpoints that receive an API key", () => {
     expect(await run(["spec", "sum numbers"], io)).toBe(1);
 
     expect(requests).toEqual([]);
-    expect(err).toEqual([expect.stringMatching(/^stepwise: Didn't send your MY_KEY API key/)]);
+    expect(err).toEqual([expect.stringMatching(/^larkcode: Didn't send your MY_KEY API key/)]);
   });
 
-  it("can be allowed ahead of time with stepwise trust, which only works on a terminal", async () => {
+  it("can be allowed ahead of time with larkcode trust, which only works on a terminal", async () => {
     const noTerminal = await project();
     expect(await run(["trust"], noTerminal.io)).toBe(1);
     expect(noTerminal.err).toEqual([expect.stringMatching(/run it in a terminal/)]);

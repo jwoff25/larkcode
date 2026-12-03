@@ -1,4 +1,4 @@
-import type { ActionResult, MethodHandlers, SessionView } from "@stepwise/rpc";
+import type { ActionResult, MethodHandlers, SessionView } from "@larkcode/rpc";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";

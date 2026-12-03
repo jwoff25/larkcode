@@ -11,7 +11,7 @@ edit it, ask for changes, and approve it.
 ## Answer key and plan
 
 LarkCode then writes a complete reference implementation, the **answer key**, and checks that it builds and passes the
-tests. It is kept as git commits under `refs/stepwise/answer-key/`, not as files you might read by accident.
+tests. It is kept as git commits under `refs/larkcode/answer-key/`, not as files you might read by accident.
 
 From the answer key it makes a **plan**: 6 to 10 chunks of roughly 30 to 70 changed lines each, ordered so the project
 builds after every one. Each check runs in a temporary git worktree with API keys and other credentials removed from
@@ -28,7 +28,7 @@ Each chunk is written into your files when it is shown, with:
 - when you turn them on (`"manualTests": { "mode": "optional" }` or `"gated"` in `.harness/config.json`), **manual
   tests**: things to try by hand to see the chunk working, which you check off before you approve it.
 
-Approving a chunk takes a checkpoint of the project (`refs/stepwise/checkpoints/`). **Back** takes the chunk out
+Approving a chunk takes a checkpoint of the project (`refs/larkcode/checkpoints/`). **Back** takes the chunk out
 again. **Reject** asks for a different approach, which never repeats one you turned down.
 
 ## Your edits

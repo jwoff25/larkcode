@@ -6,27 +6,27 @@ Instructions for coding agents (Claude Code and others) working in this repo. `A
 
 1. **[docs/BEST_PRACTICES.md](docs/BEST_PRACTICES.md)**: the coding rules for this repo. Follow them for every change
    and run through its review checklist before you commit or open a PR.
-2. [docs/PLAN.md](docs/PLAN.md): what Stepwise is, the architecture, the `.harness/` data model and the milestones.
+2. [docs/PLAN.md](docs/PLAN.md): what LarkCode is, the architecture, the `.harness/` data model and the milestones.
 
 ## Project in one paragraph
 
-LarkCode (product name; the repo, packages and CLI keep the codename Stepwise) is a TypeScript monorepo for an AI coding harness that plans a full solution privately, then
-delivers it ~50 lines at a time with explanations. Packages: `@stepwise/schema` (zod schemas for every `.harness/`
-file), `@stepwise/providers` (the `ModelProvider` interface, Anthropic, OpenAI, Google, Ollama and OpenAI-compatible
+LarkCode is a TypeScript monorepo for an AI coding harness that plans a full solution privately, then
+delivers it ~50 lines at a time with explanations. Packages: `@larkcode/schema` (zod schemas for every `.harness/`
+file), `@larkcode/providers` (the `ModelProvider` interface, Anthropic, OpenAI, Google, Ollama and OpenAI-compatible
 adapters over the Vercel AI SDK, and `generateObject`, which validates model output with zod and retries with feedback),
-`@stepwise/core` (headless engine: state machine, `.harness/` store, git checkpoints, role prompts via `runRole`,
+`@larkcode/core` (headless engine: state machine, `.harness/` store, git checkpoints, role prompts via `runRole`,
 the spec / answer-key / plan phases and the check commands they run in a temporary worktree, chunk delivery:
-`nextChunk`, chunk approval and `back`, reconciliation of the user's edits: `reviewEdits`, `stepwise review`,
+`nextChunk`, chunk approval and `back`, reconciliation of the user's edits: `reviewEdits`, `larkcode review`,
 rejection with alternatives and the minimal re-plan: `reject`, `replan`, quiz mode: `startQuiz`, `submitQuiz`,
 `skipQuiz`, `reexplainChunk`, manual tests: `startManualTests`, `checkManualTests`, `skipManualTests`, and
 `checkWrite`, the guard that keeps an agent's edits to the current chunk and its line budget),
-`@stepwise/cli` (the `stepwise` command), `@stepwise/rpc` (the JSON-RPC 2.0 contract, server and client clients use to
-drive a session; no Node imports), `@stepwise/ui` (the React UI: project picker, dockview panels, hover annotations; no
-Electron imports) and `@stepwise/desktop` (the Electron shell: the session service and window wiring in the main
+`@larkcode/cli` (the `larkcode` command), `@larkcode/rpc` (the JSON-RPC 2.0 contract, server and client clients use to
+drive a session; no Node imports), `@larkcode/ui` (the React UI: project picker, dockview panels, hover annotations; no
+Electron imports) and `@larkcode/desktop` (the Electron shell: the session service and window wiring in the main
 process, the sandboxed preload bridge, menus, API keys in the OS keychain, packaging with electron-builder and
 auto-update) and `packages/plugin-claude-code` (the Claude Code plugin: slash commands
-and hooks that call `stepwise hook`; static files plus a test), `site/` (the VitePress documentation site) and `scripts/` (the one-command installer, `node scripts/install.mjs`, plain
-JavaScript because it runs before anything is built). Tests fake models with `@stepwise/providers/testing`; never call a real API.
+and hooks that call `larkcode hook`; static files plus a test), `site/` (the VitePress documentation site) and `scripts/` (the one-command installer, `node scripts/install.mjs`, plain
+JavaScript because it runs before anything is built). Tests fake models with `@larkcode/providers/testing`; never call a real API.
 
 ## Commands
 

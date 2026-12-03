@@ -28,7 +28,7 @@ export class RpcCallError extends Error {
     super(message, options);
   }
 
-  /** True when the message is meant for the user (a `StepwiseError` on the server). */
+  /** True when the message is meant for the user (a `LarkCodeError` on the server). */
   get isUserError(): boolean {
     return this.code === RPC_ERROR_CODES.userError;
   }

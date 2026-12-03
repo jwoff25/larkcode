@@ -1,10 +1,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { scriptedProvider } from "@stepwise/providers/testing";
-import { ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX, type Role } from "@stepwise/schema";
+import { scriptedProvider } from "@larkcode/providers/testing";
+import { ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX, type Role } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import type { PlannedChunk } from "./chunk-plan.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import { type PlanningEvent, planSession } from "./planning.js";
 import { approve } from "./session.js";
@@ -152,7 +152,7 @@ describe("planSession", () => {
 
     const error = await planSession(root, { providerFor: first.providerFor, env }).catch((e: unknown) => e);
 
-    expect(error).toBeInstanceOf(StepwiseError);
+    expect(error).toBeInstanceOf(LarkCodeError);
     expect(String(error)).toMatch(/No plan passed LarkCode's checks after 3 attempts:\n {2}- After chunk 001/);
     expect((await store.readCursor()).phase).toBe("PLAN");
     expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);

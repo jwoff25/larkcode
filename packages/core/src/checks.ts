@@ -2,9 +2,9 @@ import type { ChildProcess } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Checks, Command, Config } from "@stepwise/schema";
+import type { Checks, Command, Config } from "@larkcode/schema";
 import crossSpawn from "cross-spawn";
-import { hasErrorCode, StepwiseError } from "./errors.js";
+import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 
 /** Time limit for one check command when the config doesn't set `checks.timeoutMs`. */
@@ -39,7 +39,7 @@ export interface RunCommandOptions {
  * Runs a project command and reports how it ended. A failing or timed-out command is a normal result, since that is
  * what checks are for. No shell is involved on macOS and Linux; on Windows, `cross-spawn` finds the program through
  * PATHEXT and runs `.cmd` shims such as `npm` with each argument escaped, which plain `spawn` refuses to do.
- * @throws StepwiseError when the program can't be started at all, which is a config problem rather than a failure.
+ * @throws LarkCodeError when the program can't be started at all, which is a config problem rather than a failure.
  */
 export function runCommand(command: Command, options: RunCommandOptions): Promise<CommandResult> {
   const [program, ...args] = command;
@@ -86,13 +86,13 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
   });
 }
 
-function cannotStart(program: string, cause: unknown): StepwiseError {
+function cannotStart(program: string, cause: unknown): LarkCodeError {
   const reason = hasErrorCode(cause, "ENOENT")
     ? "it was not found"
     : cause instanceof Error
       ? cause.message
       : String(cause);
-  return new StepwiseError(
+  return new LarkCodeError(
     `Could not run "${program}" (${reason}). Check that it is installed and on PATH, or change "checks" in ` +
       ".harness/config.json.",
     { cause },

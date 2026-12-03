@@ -1,7 +1,7 @@
-import type { TokenUsage } from "@stepwise/providers";
-import { type Config, type ModelRef, type Role, RoleSchema } from "@stepwise/schema";
+import type { TokenUsage } from "@larkcode/providers";
+import { type Config, type ModelRef, type Role, RoleSchema } from "@larkcode/schema";
 import { z } from "zod";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { createProviderOrExplain, type RolePrompt, type RoleProviderOptions, runRole } from "./roles.js";
 
 /** What the model-check prompt must return: a short, chunk-plan-shaped breakdown of a small request. */
@@ -99,7 +99,7 @@ async function checkModel(target: ModelCheckTarget, options: CheckModelsOptions)
       warnings: result.warnings,
     };
   } catch (err) {
-    if (err instanceof StepwiseError) return { ...target, ok: false, error: err.message };
+    if (err instanceof LarkCodeError) return { ...target, ok: false, error: err.message };
     throw err;
   }
 }

@@ -1,5 +1,5 @@
-import type { ChunkFile, QuizQuestionPrompt, QuizRoundView } from "@stepwise/rpc";
-import { assertNever, type QuizQuestion, type QuizResult, type Verdict } from "@stepwise/schema";
+import type { ChunkFile, QuizQuestionPrompt, QuizRoundView } from "@larkcode/rpc";
+import { assertNever, type QuizQuestion, type QuizResult, type Verdict } from "@larkcode/schema";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useHarness, useSessionContext } from "../session-context.js";
 

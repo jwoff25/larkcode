@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { UserKeyStore } from "@stepwise/core";
+import { UserKeyStore } from "@larkcode/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiKeyStore } from "./api-key-store.js";
 import { OpenProjects } from "./open-projects.js";

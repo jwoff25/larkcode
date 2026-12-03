@@ -1,8 +1,17 @@
 #!/usr/bin/env node
-// One-command install from a clone: `node scripts/install.mjs`. Builds LarkCode, puts `stepwise` on your PATH, and
+// One-command install from a clone: `node scripts/install.mjs`. Builds LarkCode, puts `larkcode` on your PATH, and
 // offers to add the Claude Code plugin. Safe to run again (after a `git pull`, say). See `--help`.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -11,6 +20,7 @@ import {
   defaultBinDir,
   isOnPath,
   launcherFor,
+  legacyLauncherToRemove,
   nodeProblem,
   parseInstallArgs,
   pathSetupFor,
@@ -22,6 +32,11 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CLI_PATH = join(REPO_ROOT, "packages", "cli", "dist", "index.js");
 const isWindows = process.platform === "win32";
 const isTerminal = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+
+/** A file's text, or undefined when there is no such file. */
+function readTextIfExists(path) {
+  return existsSync(path) ? readFileSync(path, "utf8") : undefined;
+}
 
 /** Prints a step heading. */
 function step(text) {
@@ -104,7 +119,7 @@ async function main() {
   }
   if (!existsSync(CLI_PATH)) fail(`${CLI_PATH} is missing. Run this again without --skip-build.`);
 
-  step("Installing the stepwise command");
+  step("Installing the larkcode command");
   const home = homedir();
   const binDir = resolve(options.binDir ?? defaultBinDir(process.platform, process.env, home));
   const launcher = launcherFor({ platform: process.platform, cliPath: CLI_PATH, nodePath: process.execPath });
@@ -113,6 +128,11 @@ async function main() {
   writeFileSync(launcherPath, launcher.contents);
   if (!isWindows) chmodSync(launcherPath, 0o755);
   console.log(`Wrote ${launcherPath}`);
+  const legacy = legacyLauncherToRemove(process.platform, (name) => readTextIfExists(join(binDir, name)));
+  if (legacy !== undefined) {
+    rmSync(join(binDir, legacy), { force: true });
+    console.log(`Removed the old ${join(binDir, legacy)} (the command is called larkcode now)`);
+  }
 
   const isNewOnPath = await ensureOnPath(binDir, home, options);
 
@@ -129,12 +149,12 @@ async function main() {
   });
 
   console.log(`
-LarkCode is installed.${isNewOnPath ? " Open a new terminal (or run the line above) so stepwise is on your PATH." : ""}
+LarkCode is installed.${isNewOnPath ? " Open a new terminal (or run the line above) so larkcode is on your PATH." : ""}
 
 Next:
-  stepwise keys set anthropic        save your API key once (or openai, google; Ollama needs none)
-  cd ~/my-project && stepwise init   set LarkCode up in a project; it picks the models
-  stepwise spec "what to build"      and off you go
+  larkcode keys set anthropic        save your API key once (or openai, google; Ollama needs none)
+  cd ~/my-project && larkcode init   set LarkCode up in a project; it picks the models
+  larkcode spec "what to build"      and off you go
 
 The desktop app: "pnpm desktop" runs it from here, "pnpm dist" builds an installer.${
     pnpmIsGlobal || options.skipBuild
@@ -191,7 +211,7 @@ async function ensureOnPath(binDir, home, options) {
     return true;
   }
   if (!(await confirm(`Add ${binDir} to your PATH in ${setup.file}?`, { yes: options.yes, fallback: false }))) {
-    console.log(`Skipped. To use stepwise by name, add this line to ${setup.file}:\n  ${setup.line}`);
+    console.log(`Skipped. To use larkcode by name, add this line to ${setup.file}:\n  ${setup.line}`);
     return false;
   }
   mkdirSync(dirname(setup.file), { recursive: true });
@@ -208,7 +228,7 @@ async function installPlugin(options, env) {
     return;
   }
   step("The Claude Code plugin");
-  const question = "Claude Code is installed. Add the LarkCode plugin (/sw-* commands and the chunk hook)?";
+  const question = "Claude Code is installed. Add the LarkCode plugin (/lc-* commands and the chunk hook)?";
   if (!(await confirm(question, { yes: options.yes || options.plugin === true, fallback: false }))) {
     console.log("Skipped. Run this again with --plugin to add it later.");
     return;
@@ -221,7 +241,9 @@ async function installPlugin(options, env) {
     return;
   }
   run("claude", ["plugin", "marketplace", "update", "larkcode"], { env, stdio: "ignore" });
-  console.log("Installed. Restart Claude Code (or run /reload-plugins) and type /sw to see the commands.");
+  // An install that is already there keeps its old copy; refresh it so renamed commands and hooks take effect.
+  run("claude", ["plugin", "update", "larkcode@larkcode"], { env, stdio: "ignore" });
+  console.log("Installed. Restart Claude Code (or run /reload-plugins) and type /lc to see the commands.");
 }
 
 await main();

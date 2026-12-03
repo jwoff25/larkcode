@@ -1,4 +1,4 @@
-import { DEFAULT_SETUP_MODELS } from "@stepwise/schema";
+import { DEFAULT_SETUP_MODELS } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import {
   haveSameModels,

@@ -1,4 +1,4 @@
-import type { Chunk, ChunkId, Plan, PlanChunk, ReplanTrigger, Review, ReviewItem } from "@stepwise/schema";
+import type { Chunk, ChunkId, Plan, PlanChunk, ReplanTrigger, Review, ReviewItem } from "@larkcode/schema";
 
 /** A review item that still needs the user: an open question, or a proposal they haven't accepted or rejected. */
 export interface PendingItem {
@@ -46,7 +46,7 @@ export function withConventions(text: string, conventions: readonly string[]): s
  * LarkCode writes), or to a new one when the user removed it.
  */
 export function withDecisions(spec: string, chunkId: ChunkId, changes: readonly string[]): string {
-  // Approving the same chunk again (after "stepwise back") must not log the same decision twice.
+  // Approving the same chunk again (after "larkcode back") must not log the same decision twice.
   const fresh = [...new Set(changes.map((change) => `- **Changed during chunk ${chunkId}**: ${change.trim()}`))].filter(
     (entry) => !`${spec}\n`.includes(`${entry}\n`),
   );

@@ -85,7 +85,7 @@ describe("checkWrite", () => {
 
     expect(decision.allowed).toBe(false);
     expect(reasonOf(decision)).toContain("the LarkCode session is at GENERATE_CHUNK");
-    expect(reasonOf(decision)).toContain('Run "stepwise next" to see the next chunk.');
+    expect(reasonOf(decision)).toContain('Run "larkcode next" to see the next chunk.');
   });
 
   it("allows any write once every chunk is approved", async () => {

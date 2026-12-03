@@ -43,4 +43,4 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm --filter @stepwise/desktop dist:dir
+      - run: pnpm --filter @larkcode/desktop dist:dir

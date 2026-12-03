@@ -8,8 +8,8 @@ import {
   projectSettings,
   RoleSchema,
   withProjectSettings,
-} from "@stepwise/schema";
-import { StepwiseError } from "./errors.js";
+} from "@larkcode/schema";
+import { LarkCodeError } from "./errors.js";
 import { HarnessStore } from "./store.js";
 
 /** What `saveSettings` did. */
@@ -21,21 +21,21 @@ export interface SaveSettingsResult {
 }
 
 /**
- * Saves the settings the desktop app's Settings dialog and `stepwise config` edit to `config.json`, keeping the
+ * Saves the settings the desktop app's Settings dialog and `larkcode config` edit to `config.json`, keeping the
  * layout as it is on disk. Works in any phase: quiz and manual test modes take effect at the next step that reads
  * them, models at the next model call, and checks at the next check run.
- * @throws StepwiseError when the project has no `.harness/` or `settings` is invalid.
+ * @throws LarkCodeError when the project has no `.harness/` or `settings` is invalid.
  */
 export async function saveSettings(projectRoot: string, settings: ProjectSettings): Promise<SaveSettingsResult> {
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   if (!(await store.exists())) {
-    throw new StepwiseError(`No .harness/ in ${root}. Set LarkCode up in this folder first.`);
+    throw new LarkCodeError(`No .harness/ in ${root}. Set LarkCode up in this folder first.`);
   }
   const parsed = ProjectSettingsSchema.safeParse(settings);
   if (!parsed.success) {
     const problems = parsed.error.issues.map((issue) => `${issue.path.join(".") || "settings"}: ${issue.message}`);
-    throw new StepwiseError(`These settings can't be saved: ${problems.join("; ")}.`, { cause: parsed.error });
+    throw new LarkCodeError(`These settings can't be saved: ${problems.join("; ")}.`, { cause: parsed.error });
   }
   const config = await store.readConfig();
   const changes = describeSettingsChanges(projectSettings(config), parsed.data);

@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { ModelProvider } from "@stepwise/providers";
+import type { ModelProvider } from "@larkcode/providers";
 import {
   ANSWER_KEY_REF,
   ANSWER_KEY_STAGE_REF_PREFIX,
@@ -11,10 +11,10 @@ import {
   type Replan,
   type ReplanProposal,
   type Role,
-} from "@stepwise/schema";
+} from "@larkcode/schema";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { affectedChunkIds, driftOf, isOpen, type ReplanOutput, type ReplanShape } from "./replan-plan.js";
@@ -64,7 +64,7 @@ export async function requestReplan(store: HarnessStore, request: ReplanRequest)
  * once they build, the session moves on (if a kept chunk doesn't build, it counts as affected). Otherwise the
  * chunker regenerates only the affected chunks, the new stages are checked (budget, build), and the plan diff waits
  * at REPLAN_REVIEW. At REPLAN_REVIEW it redoes the proposal from `feedback`.
- * @throws StepwiseError at the wrong phase, when a model fails, or when no re-plan passes after the last attempt.
+ * @throws LarkCodeError at the wrong phase, when a model fails, or when no re-plan passes after the last attempt.
  */
 export async function replan(projectRoot: string, options: ReplanOptions): Promise<ReplanResult> {
   const root = resolve(projectRoot);
@@ -73,13 +73,13 @@ export async function replan(projectRoot: string, options: ReplanOptions): Promi
   const cursor = await store.readCursor();
   requirePhase(cursor, ["REPLAN", "REPLAN_REVIEW"], "re-plan");
   if (cursor.phase === "REPLAN_REVIEW" && options.feedback === undefined) {
-    throw new StepwiseError(
-      'The re-plan is already proposed. Pass --feedback to change it, or run "stepwise approve" or "stepwise reject".',
+    throw new LarkCodeError(
+      'The re-plan is already proposed. Pass --feedback to change it, or run "larkcode approve" or "larkcode reject".',
     );
   }
   if (cursor.phase === "REPLAN" && options.feedback !== undefined) {
-    throw new StepwiseError(
-      'There is no re-plan to give feedback on yet. Run "stepwise replan" without --feedback first.',
+    throw new LarkCodeError(
+      'There is no re-plan to give feedback on yet. Run "larkcode replan" without --feedback first.',
     );
   }
   options.onStart?.();
@@ -94,7 +94,7 @@ export async function replan(projectRoot: string, options: ReplanOptions): Promi
   ]);
   const oldStage = answerKey.stages[index];
   if (!oldStage || answerKey.stages.length !== plan.chunks.length) {
-    throw new StepwiseError("answer-key.json and plan.json don't match (one stage per chunk is expected).");
+    throw new LarkCodeError("answer-key.json and plan.json don't match (one stage per chunk is expected).");
   }
   const git = new GitHelper(root, { signal: options.signal });
   const changedFiles = await git.changedFiles(oldStage.sha, request.baseSha, PROJECT_PATHSPEC);
@@ -196,7 +196,7 @@ export async function approveReplan(
 ): Promise<PlanChunk | undefined> {
   const replan = await store.readReplan();
   if (replan.status !== "proposed" || replan.proposal === null) {
-    throw new StepwiseError('There is no proposed re-plan to approve. Run "stepwise replan".');
+    throw new LarkCodeError('There is no proposed re-plan to approve. Run "larkcode replan".');
   }
   return (await applyReplan(store, cursor, { ...options, replan: { ...replan, proposal: replan.proposal } })).nextChunk;
 }

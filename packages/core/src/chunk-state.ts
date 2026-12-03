@@ -1,5 +1,5 @@
-import type { Cursor, Plan, PlanChunk } from "@stepwise/schema";
-import { StepwiseError } from "./errors.js";
+import { type Cursor, type Plan, type PlanChunk, REF_ROOT } from "@larkcode/schema";
+import { LarkCodeError } from "./errors.js";
 import { HARNESS_DIR } from "./store.js";
 
 /** The project without LarkCode's own state, as a git pathspec relative to the project root. */
@@ -12,7 +12,7 @@ export function chunkCheckpointLabel(chunkId: string): string {
 
 /** The ref that keeps a rejected chunk's commit, so it can still be compared with new code and shown to the chunker. */
 export function rejectedChunkRef(chunkId: string, attemptNumber: number): string {
-  return `refs/stepwise/rejected/${chunkId}-${attemptNumber}`;
+  return `${REF_ROOT}rejected/${chunkId}-${attemptNumber}`;
 }
 
 /** The plan entry the cursor points at. */
@@ -20,8 +20,8 @@ export function currentChunk(plan: Plan, cursor: Cursor): { planChunk: PlanChunk
   const index = plan.chunks.findIndex((c) => c.id === cursor.chunkId);
   const planChunk = plan.chunks[index];
   if (!planChunk) {
-    throw new StepwiseError(
-      `cursor.json points at chunk ${cursor.chunkId ?? "(none)"}, which isn't in plan.json. Fix .harness/cursor.json or re-run "stepwise plan".`,
+    throw new LarkCodeError(
+      `cursor.json points at chunk ${cursor.chunkId ?? "(none)"}, which isn't in plan.json. Fix .harness/cursor.json or re-run "larkcode plan".`,
     );
   }
   return { planChunk, index };

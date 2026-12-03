@@ -1,4 +1,4 @@
-import type { Annotation } from "@stepwise/schema";
+import type { Annotation } from "@larkcode/schema";
 import { useState } from "react";
 import { annotationsAtLine, describeRange, type IndexedAnnotation } from "./annotations.js";
 import type { CodeToken } from "./highlight.js";

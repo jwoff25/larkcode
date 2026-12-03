@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { initHarness } from "./init.js";
 import { HarnessStore } from "./store.js";
@@ -44,7 +44,7 @@ describe("initHarness", () => {
     expect(await store.readText("conventions.md")).toMatch(/^# Conventions/);
     expect((await store.readLog()).map((e) => e.type)).toEqual(["init", "transition", "checkpoint"]);
     expect(result.createdRepo).toBe(false);
-    expect(result.checkpoint.ref).toBe("refs/stepwise/checkpoints/init");
+    expect(result.checkpoint.ref).toBe("refs/larkcode/checkpoints/init");
   });
 
   it("checkpoints on top of HEAD without moving HEAD or touching the index", async () => {
@@ -99,7 +99,7 @@ describe("initHarness", () => {
   it("refuses to overwrite an existing .harness/ unless forced", async () => {
     const root = await repoWithCommit();
     const first = await initHarness(root, { mode: "learn" });
-    await expect(initHarness(root)).rejects.toThrow(StepwiseError);
+    await expect(initHarness(root)).rejects.toThrow(LarkCodeError);
     await expect(initHarness(root)).rejects.toThrow(/already exists.*--force/);
 
     const second = await initHarness(root, { mode: "custom", force: true });

@@ -1,7 +1,7 @@
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
 
@@ -20,7 +20,26 @@ describe("GitHelper", () => {
     const helper = new GitHelper(root);
     await helper.init();
     expect(await helper.headSha()).toBeUndefined();
-    expect(await helper.resolveRef("refs/stepwise/checkpoints/nope")).toBeUndefined();
+    expect(await helper.resolveRef("refs/larkcode/checkpoints/nope")).toBeUndefined();
+  });
+
+  it("moves refs from before the rename to refs/larkcode/, keeping any that already exist there", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const head = git(root, "rev-parse", "HEAD");
+    const other = git(root, "commit-tree", "-p", head, "-m", "other", `${head}^{tree}`);
+    git(root, "update-ref", "refs/stepwise/checkpoints/init", head);
+    git(root, "update-ref", "refs/stepwise/answer-key/stages/001", head);
+    git(root, "update-ref", "refs/stepwise/answer-key/final", head);
+    git(root, "update-ref", "refs/larkcode/answer-key/final", other);
+
+    expect(await new GitHelper(root).resolveRef("refs/larkcode/checkpoints/init")).toBe(head);
+    expect(git(root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/larkcode/", "refs/stepwise/")).toBe(
+      [
+        `refs/larkcode/answer-key/final ${other}`,
+        `refs/larkcode/answer-key/stages/001 ${head}`,
+        `refs/larkcode/checkpoints/init ${head}`,
+      ].join("\n"),
+    );
   });
 
   it("resolves HEAD to the current commit", async () => {
@@ -67,7 +86,7 @@ describe("GitHelper", () => {
     await writeFile(join(root, "b.txt"), "b\n");
     const second = await helper.checkpoint("c1", "second");
     expect(second.sha).not.toBe(first.sha);
-    expect(await helper.resolveRef("refs/stepwise/checkpoints/c1")).toBe(second.sha);
+    expect(await helper.resolveRef("refs/larkcode/checkpoints/c1")).toBe(second.sha);
   });
 
   it.each(["", "../escape", "a b", "-flag", "x/y", "a..b", "x.lock"])(
@@ -78,11 +97,11 @@ describe("GitHelper", () => {
     },
   );
 
-  it("turns git failures into StepwiseError with git's message", async () => {
+  it("turns git failures into LarkCodeError with git's message", async () => {
     const root = await makeRepoWithCommit(await tempDir());
     git(root, "config", "core.bare", "maybe");
     const err = await new GitHelper(root).headSha().catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(StepwiseError);
+    expect(err).toBeInstanceOf(LarkCodeError);
     expect(String(err)).toMatch(/git rev-parse failed \(exit \d+\)/);
   });
 
@@ -128,7 +147,7 @@ describe("GitHelper", () => {
     expect(await helper.listFilesAt(sha)).toEqual(["README.md"]);
   });
 
-  it("reports a missing folder as a StepwiseError", async () => {
+  it("reports a missing folder as a LarkCodeError", async () => {
     const missing = join(await tempDir(), "missing");
     await expect(new GitHelper(missing).isRepo()).rejects.toThrow(/Could not run git in/);
   });

@@ -1,9 +1,9 @@
-import { scriptedProvider } from "@stepwise/providers/testing";
-import type { PlanChunk } from "@stepwise/schema";
+import { scriptedProvider } from "@larkcode/providers/testing";
+import type { PlanChunk } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { CheckWorktree } from "./checks.js";
 import { type ChunkCodeEvent, chunkCodeOutputSchema, rewriteChunk } from "./chunk-code.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
 
@@ -56,7 +56,7 @@ describe("rewriteChunk", () => {
       onProgress: (e) => events.push(e),
     }).catch((e: unknown) => e);
 
-    expect(error).toBeInstanceOf(StepwiseError);
+    expect(error).toBeInstanceOf(LarkCodeError);
     expect(String(error)).toMatch(
       /Chunk 002 couldn't be rewritten to fit your changes after 3 attempts:\n.*20 lines, over its budget of 10/,
     );

@@ -1,5 +1,5 @@
 {
-  "name": "@stepwise/ui",
+  "name": "@larkcode/ui",
   "version": "0.1.0",
   "private": true,
   "description": "The LarkCode React UI: project picker, dockable panels and hover annotations. No Electron imports.",
@@ -22,8 +22,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@stepwise/rpc": "workspace:*",
-    "@stepwise/schema": "workspace:*",
+    "@larkcode/rpc": "workspace:*",
+    "@larkcode/schema": "workspace:*",
     "dockview-react": "8.8.3",
     "react": "19.2.9",
     "react-dom": "19.2.9",

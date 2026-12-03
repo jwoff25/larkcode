@@ -7,9 +7,9 @@ import {
   findHarnessRoot,
   HarnessStore,
   hasErrorCode,
+  LarkCodeError,
   type ProposedWrite,
-  StepwiseError,
-} from "@stepwise/core";
+} from "@larkcode/core";
 import { z } from "zod";
 import type { Io } from "./io.js";
 import { statusLines } from "./session-commands.js";
@@ -44,16 +44,16 @@ const WriteToolInputSchemas = {
 const HOOK_EVENTS = ["pre-tool-use", "session-start"] as const;
 
 /**
- * `stepwise hook <pre-tool-use|session-start>`: the Claude Code plugin's hooks. Reads the hook's JSON input on stdin
+ * `larkcode hook <pre-tool-use|session-start>`: the Claude Code plugin's hooks. Reads the hook's JSON input on stdin
  * and answers in Claude Code's hook output format. Outside a LarkCode project both print nothing, so the plugin is
  * harmless elsewhere.
  */
 export async function hookCommand(args: string[], io: Io): Promise<number> {
   const [event, ...rest] = args;
   if (rest.length > 0 || !HOOK_EVENTS.some((e) => e === event)) {
-    throw new StepwiseError(`hook takes one event: ${HOOK_EVENTS.join(" or ")}`);
+    throw new LarkCodeError(`hook takes one event: ${HOOK_EVENTS.join(" or ")}`);
   }
-  if (!io.readStdin) throw new StepwiseError("hook reads its input from stdin, but there is none");
+  if (!io.readStdin) throw new LarkCodeError("hook reads its input from stdin, but there is none");
   const input = parseInput(await io.readStdin());
   return event === "pre-tool-use"
     ? await preToolUse(parseWith(PreToolUseInputSchema, input, "PreToolUse hook input"), io)
@@ -110,7 +110,7 @@ function parseInput(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch (err) {
-    throw new StepwiseError(`hook input isn't JSON: ${errorMessage(err)}`, { cause: err });
+    throw new LarkCodeError(`hook input isn't JSON: ${errorMessage(err)}`, { cause: err });
   }
 }
 
@@ -149,7 +149,7 @@ export async function proposedWrite(
 /** `value` parsed by `schema`; a mismatch means Claude Code sent something LarkCode doesn't know, so say what. */
 function parseWith<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   const parsed = schema.safeParse(value);
-  if (!parsed.success) throw new StepwiseError(`Unexpected ${what}:\n${z.prettifyError(parsed.error)}`);
+  if (!parsed.success) throw new LarkCodeError(`Unexpected ${what}:\n${z.prettifyError(parsed.error)}`);
   return parsed.data;
 }
 

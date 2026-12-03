@@ -1,4 +1,4 @@
-import type { RpcTransport } from "@stepwise/rpc";
+import type { RpcTransport } from "@larkcode/rpc";
 
 /** The one IPC channel JSON-RPC messages travel on, in both directions. */
 export const RPC_CHANNEL = "larkcode:rpc";

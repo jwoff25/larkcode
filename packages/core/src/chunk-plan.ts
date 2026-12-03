@@ -1,4 +1,4 @@
-import { type Budget, type ChunkId, ChunkIdSchema, type Plan } from "@stepwise/schema";
+import { type Budget, type ChunkId, ChunkIdSchema, type Plan } from "@larkcode/schema";
 import { z } from "zod";
 import { FileContentSchema, refineUniquePaths, WritablePathSchema } from "./answer-key.js";
 import type { FileContent } from "./git.js";

@@ -1,6 +1,6 @@
-import type { Chunk, Cursor, PlanChunk, Review } from "@stepwise/schema";
+import type { Chunk, Cursor, PlanChunk, Review } from "@larkcode/schema";
 import { chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC, withStatus } from "./chunk-state.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import type { Checkpoint, GitHelper } from "./git.js";
 import { moveTo } from "./phases.js";
 import { reviewEdits } from "./reconcile.js";
@@ -36,7 +36,7 @@ export type ChunkApprovalOutcome =
  * and moves to the next chunk's GENERATE_CHUNK, or to DONE after the last one. With edits (they always win) it moves
  * to RECONCILE and reviews them first (see `reviewEdits`); when nothing in the review needs the user, it finishes the
  * approval straight away, otherwise the session waits at RECONCILE.
- * @throws StepwiseError when a model fails while reviewing edits; the session is then back at AWAIT_DECISION.
+ * @throws LarkCodeError when a model fails while reviewing edits; the session is then back at AWAIT_DECISION.
  */
 export async function approveChunk(
   store: HarnessStore,
@@ -82,7 +82,7 @@ export async function approveChunk(
  * Finishes the review at RECONCILE once nothing in it needs the user: records conventions in `conventions.md` and
  * direction changes in the spec's decisions log, marks later chunks the user already did, then approves the chunk
  * with a fresh checkpoint (accepted fixes and completions included).
- * @throws StepwiseError listing what still needs an answer or a decision.
+ * @throws LarkCodeError listing what still needs an answer or a decision.
  */
 export async function finishReview(
   store: HarnessStore,
@@ -101,9 +101,9 @@ export async function finishReview(
           `  ${number}. ${item.summary} (${item.category === "ambiguous" ? "needs an answer" : "accept or reject"})`,
       )
       .join("\n");
-    throw new StepwiseError(
+    throw new LarkCodeError(
       `The review of your edits to chunk ${planChunk.id} still needs you:\n${list}\n` +
-        'See it with "stepwise review", then answer with "stepwise review answer <n> <kind>" or decide with "stepwise review accept|reject <n>".',
+        'See it with "larkcode review", then answer with "larkcode review answer <n> <kind>" or decide with "larkcode review accept|reject <n>".',
     );
   }
   const conventions = review.items.flatMap((item) => (item.category === "style" ? [item.convention] : []));

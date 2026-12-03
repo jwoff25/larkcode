@@ -1,4 +1,4 @@
-import { defaultConfig } from "@stepwise/schema";
+import { defaultConfig } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import {
   budgetIssues,

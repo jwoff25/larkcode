@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { DEFAULT_API_KEY_ENV, DEFAULT_MAX_CONTEXT, OLLAMA_DEFAULT_BASE_URL } from "@stepwise/providers";
-import { ProviderKindSchema } from "@stepwise/schema";
+import { DEFAULT_API_KEY_ENV, DEFAULT_MAX_CONTEXT, OLLAMA_DEFAULT_BASE_URL } from "@larkcode/providers";
+import { ProviderKindSchema } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 
 /** The provider capability table in the docs, as rows of cells keyed by the provider. */

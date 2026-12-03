@@ -1,5 +1,5 @@
-import { fakeModelServer } from "@stepwise/providers/testing";
-import { type Config, defaultConfig, type ModelRef } from "@stepwise/schema";
+import { fakeModelServer } from "@larkcode/providers/testing";
+import { type Config, defaultConfig, type ModelRef } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { TRUST_ALL_ENDPOINTS } from "./endpoint-trust.js";
 import { checkModels, MODEL_CHECK_REQUEST, modelCheckPrompt, modelCheckTargets } from "./model-check.js";

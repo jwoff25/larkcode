@@ -1,4 +1,4 @@
-import type { ModelRef } from "@stepwise/schema";
+import type { ModelRef } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ProviderConfigError, ProviderRequestError } from "./errors.js";

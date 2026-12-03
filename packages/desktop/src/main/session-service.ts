@@ -12,6 +12,7 @@ import {
   hasProviderKey,
   initHarness,
   type KeyedEndpoint,
+  LarkCodeError,
   type ModelCheckResult,
   modelCheckTargets,
   nextChunk,
@@ -21,7 +22,6 @@ import {
   reexplainChunk,
   reject,
   replan,
-  StepwiseError,
   saveLayout,
   saveSettings,
   skipManualTests,
@@ -30,10 +30,10 @@ import {
   startQuiz,
   submitQuiz,
   writeSpec,
-} from "@stepwise/core";
-import type { ModelProvider } from "@stepwise/providers";
-import type { ActionResult, MethodHandlers, MethodName, ModelCheckView, RpcServer } from "@stepwise/rpc";
-import { assertNever, DEFAULT_SETUP_MODELS, modelsForProvider, type Role } from "@stepwise/schema";
+} from "@larkcode/core";
+import type { ModelProvider } from "@larkcode/providers";
+import type { ActionResult, MethodHandlers, MethodName, ModelCheckView, RpcServer } from "@larkcode/rpc";
+import { assertNever, DEFAULT_SETUP_MODELS, modelsForProvider, type Role } from "@larkcode/schema";
 import { describeProgress, type ProgressEvent } from "./progress-messages.js";
 import { readSessionView } from "./session-view.js";
 
@@ -132,14 +132,14 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   /** Runs `action` as the only action in progress, with a signal that `session.cancel` aborts. */
   async function exclusive<T>(action: (signal: AbortSignal) => Promise<T>): Promise<T> {
     if (running) {
-      throw new StepwiseError("LarkCode is still working on the last step. Wait for it to finish, or cancel it.");
+      throw new LarkCodeError("LarkCode is still working on the last step. Wait for it to finish, or cancel it.");
     }
     const controller = new AbortController();
     running = controller;
     try {
       return await action(controller.signal);
     } catch (err) {
-      if (controller.signal.aborted) throw new StepwiseError("Cancelled.", { cause: err });
+      if (controller.signal.aborted) throw new LarkCodeError("Cancelled.", { cause: err });
       throw err;
     } finally {
       running = undefined;
@@ -159,7 +159,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         ctx.notices.push(`Cancelled. ${saved}`);
         return;
       }
-      if (!(err instanceof StepwiseError)) throw err;
+      if (!(err instanceof LarkCodeError)) throw err;
       ctx.notices.push(err.message, `${saved} ${RETRY_HINT}`);
     }
   };
@@ -395,10 +395,10 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     "session.checkModels": () =>
       exclusive(async (signal) => {
         const store = new HarnessStore(root);
-        if (!(await store.exists())) throw new StepwiseError(`No .harness/ in ${root}. Set LarkCode up first.`);
+        if (!(await store.exists())) throw new LarkCodeError(`No .harness/ in ${root}. Set LarkCode up first.`);
         const targets = modelCheckTargets(await store.readConfig());
         if (targets.length === 0) {
-          throw new StepwiseError("No models are set yet. Choose one for each role, save, then test them.");
+          throw new LarkCodeError("No models are set yet. Choose one for each role, save, then test them.");
         }
         notify("session.progress", {
           message: `Testing ${targets.length} model${targets.length === 1 ? "" : "s"} with a sample planner prompt...`,
@@ -408,7 +408,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       }),
     "session.answerQuestion": async ({ questionId, answer }) => {
       const resolveAnswer = questions.get(questionId);
-      if (!resolveAnswer) throw new StepwiseError("That question is no longer waiting for an answer.");
+      if (!resolveAnswer) throw new LarkCodeError("That question is no longer waiting for an answer.");
       questions.delete(questionId);
       resolveAnswer(answer);
       return null;

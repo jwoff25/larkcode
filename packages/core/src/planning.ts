@@ -1,9 +1,9 @@
 import { resolve } from "node:path";
-import type { ModelProvider } from "@stepwise/providers";
-import { ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX, type AnswerKey, type Plan, type Role } from "@stepwise/schema";
+import type { ModelProvider } from "@larkcode/providers";
+import { ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX, type AnswerKey, type Plan, type Role } from "@larkcode/schema";
 import { type AnswerKeyEvent, writeAnswerKey } from "./answer-key.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { type FileContent, GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { readProjectSnapshot, renderSnapshot } from "./snapshot.js";
@@ -33,7 +33,7 @@ export interface PlanSessionResult {
  * Runs the hidden ANSWER_KEY phase (if it hasn't run yet) and the PLAN phase, then moves to PLAN_REVIEW. At
  * PLAN_REVIEW, rewrites the plan from `feedback` and keeps the answer key. Check commands run in a temporary
  * worktree; the user's working tree, HEAD and index are never touched.
- * @throws StepwiseError at the wrong phase, when a model fails, or when checks still fail after the last attempt.
+ * @throws LarkCodeError at the wrong phase, when a model fails, or when checks still fail after the last attempt.
  */
 export async function planSession(projectRoot: string, options: PlanSessionOptions): Promise<PlanSessionResult> {
   const root = resolve(projectRoot);
@@ -43,13 +43,13 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
   let cursor = await store.readCursor();
   requirePhase(cursor, ["ANSWER_KEY", "PLAN", "PLAN_REVIEW"], "write a plan");
   if (cursor.phase === "PLAN_REVIEW" && options.feedback === undefined) {
-    throw new StepwiseError('The plan is already written. Pass --feedback to change it, or run "stepwise approve".');
+    throw new LarkCodeError('The plan is already written. Pass --feedback to change it, or run "larkcode approve".');
   }
   if (cursor.phase !== "PLAN_REVIEW" && options.feedback !== undefined) {
-    throw new StepwiseError('There is no plan to give feedback on yet. Run "stepwise plan" without --feedback first.');
+    throw new LarkCodeError('There is no plan to give feedback on yet. Run "larkcode plan" without --feedback first.');
   }
   const baseSha = cursor.approvedSha;
-  if (baseSha === null) throw new StepwiseError('The spec has no approved checkpoint. Run "stepwise approve" first.');
+  if (baseSha === null) throw new LarkCodeError('The spec has no approved checkpoint. Run "larkcode approve" first.');
 
   const git = new GitHelper(root, { signal: options.signal });
   const [config, spec] = await Promise.all([store.readConfig(), store.readText(HARNESS_FILES.spec)]);

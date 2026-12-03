@@ -1,6 +1,6 @@
-import { type ProjectSettings, projectSettings } from "@stepwise/schema";
+import { type ProjectSettings, projectSettings } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import { saveLayout } from "./layout.js";
 import { describeSettingsChanges, saveSettings } from "./settings.js";
@@ -90,7 +90,7 @@ describe("saveSettings", () => {
     const invalid = JSON.parse(
       JSON.stringify({ ...settings, models: { chunker: { provider: "openai-compatible", model: "m" } } }),
     );
-    await expect(saveSettings(root, invalid)).rejects.toThrow(StepwiseError);
+    await expect(saveSettings(root, invalid)).rejects.toThrow(LarkCodeError);
   });
 
   it("refuses a folder without .harness/", async () => {

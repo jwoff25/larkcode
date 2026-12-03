@@ -2,8 +2,8 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { copyFile, lstat, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { CHECKPOINT_REF_PREFIX } from "@stepwise/schema";
-import { hasErrorCode, StepwiseError } from "./errors.js";
+import { CHECKPOINT_REF_PREFIX, LEGACY_REF_ROOT, REF_ROOT } from "@larkcode/schema";
+import { hasErrorCode, LarkCodeError } from "./errors.js";
 
 /** How long a single git command may run before it is killed. */
 export const DEFAULT_GIT_TIMEOUT_MS = 60_000;
@@ -42,10 +42,12 @@ export interface FileContent {
 const REGULAR_FILE_MODE = "100644";
 
 /**
- * Thin wrapper over the system git. Checkpoints are snapshot commits stored under `refs/stepwise/`,
+ * Thin wrapper over the system git. Checkpoints are snapshot commits stored under `refs/larkcode/`,
  * built with a throwaway index, so they never move the user's HEAD, branch, or staging area.
  */
 export class GitHelper {
+  private legacyRefsMoved: Promise<void> | undefined;
+
   constructor(
     readonly cwd: string,
     private readonly options: GitHelperOptions = {},
@@ -81,7 +83,7 @@ export class GitHelper {
 
   /**
    * Snapshot the whole working tree (respecting .gitignore) as a commit whose parent is HEAD, and point
-   * `refs/stepwise/checkpoints/<label>` at it. Throws if `label` isn't a plain ref component.
+   * `refs/larkcode/checkpoints/<label>` at it. Throws if `label` isn't a plain ref component.
    */
   async checkpoint(label: string, message: string): Promise<Checkpoint> {
     if (!CHECKPOINT_LABEL_PATTERN.test(label)) throw new Error(`Invalid checkpoint label: ${JSON.stringify(label)}`);
@@ -91,7 +93,7 @@ export class GitHelper {
       this.headSha(),
       this.identityEnv(),
     ]);
-    const tmpIndex = join(gitDir, `stepwise-index-${process.pid}-${Date.now()}`);
+    const tmpIndex = join(gitDir, `larkcode-index-${process.pid}-${Date.now()}`);
     try {
       await copyRealIndex(join(gitDir, "index"), tmpIndex);
       const env = { ...identity, GIT_INDEX_FILE: tmpIndex };
@@ -124,7 +126,7 @@ export class GitHelper {
       this.treeModes(base),
       this.prefix(),
     ]);
-    const tmpIndex = join(gitDir, `stepwise-index-${process.pid}-${randomUUID()}`);
+    const tmpIndex = join(gitDir, `larkcode-index-${process.pid}-${randomUUID()}`);
     try {
       const env = { ...identity, GIT_INDEX_FILE: tmpIndex };
       await this.git(["read-tree", base], { env });
@@ -164,7 +166,7 @@ export class GitHelper {
     await this.git(["update-ref", ref, sha]);
   }
 
-  /** Deletes every ref whose name starts with `prefix`, such as `refs/stepwise/answer-key/stages/`. */
+  /** Deletes every ref whose name starts with `prefix`, such as `refs/larkcode/answer-key/stages/`. */
   async deleteRefs(prefix: string): Promise<void> {
     const refs = await this.git(["for-each-ref", "--format=%(refname)", prefix]);
     const lines = refs
@@ -335,7 +337,13 @@ export class GitHelper {
   }
 
   /** Runs git and reports its exit code instead of throwing on failure. */
-  private tryGit(args: string[], extra: GitCallOptions = {}): Promise<GitResult> {
+  private async tryGit(args: string[], extra: GitCallOptions = {}): Promise<GitResult> {
+    this.legacyRefsMoved ??= this.moveLegacyRefs();
+    await this.legacyRefsMoved;
+    return this.runGit(args, extra);
+  }
+
+  private runGit(args: string[], extra: GitCallOptions = {}): Promise<GitResult> {
     return runGit(args, {
       cwd: extra.cwd ?? this.cwd,
       env: { ...process.env, ...extra.env },
@@ -344,6 +352,38 @@ export class GitHelper {
       input: extra.input,
     });
   }
+
+  /**
+   * Moves refs written before the rename (under `LEGACY_REF_ROOT`) to the same names under `REF_ROOT`, in one
+   * transaction, before this helper's first git command. A ref that already exists under the new name wins, and the
+   * old one is just removed. Outside a repository, or if git refuses, nothing changes and the old refs stay put.
+   */
+  private async moveLegacyRefs(): Promise<void> {
+    const list = (prefix: string) => this.runGit(["for-each-ref", "--format=%(objectname) %(refname)", prefix]);
+    const legacy = await list(LEGACY_REF_ROOT);
+    if (legacy.exitCode !== 0 || legacy.stdout.trim() === "") return;
+    const current = await list(REF_ROOT);
+    if (current.exitCode !== 0) return;
+    const existing = new Set(parseRefList(current.stdout).map(({ ref }) => ref));
+    const lines: string[] = [];
+    for (const { sha, ref } of parseRefList(legacy.stdout)) {
+      const renamed = `${REF_ROOT}${ref.slice(LEGACY_REF_ROOT.length)}`;
+      if (!existing.has(renamed)) lines.push(`create ${renamed} ${sha}`);
+      lines.push(`delete ${ref} ${sha}`);
+    }
+    await this.runGit(["update-ref", "--stdin"], { input: `${lines.join("\n")}\n` });
+  }
+}
+
+/** Parses `for-each-ref --format="%(objectname) %(refname)"` output. */
+function parseRefList(stdout: string): { sha: string; ref: string }[] {
+  return stdout
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => {
+      const space = line.indexOf(" ");
+      return { sha: line.slice(0, space), ref: line.slice(space + 1) };
+    });
 }
 
 /** Start from the real index so unchanged files don't need re-hashing. A fresh repo has no index yet. */
@@ -355,9 +395,9 @@ async function copyRealIndex(from: string, to: string): Promise<void> {
   }
 }
 
-function gitFailure(args: string[], result: GitResult): StepwiseError {
+function gitFailure(args: string[], result: GitResult): LarkCodeError {
   const detail = result.stderr.trim() || result.stdout.trim() || "no output";
-  return new StepwiseError(`git ${args[0]} failed (exit ${result.exitCode}): ${detail}`);
+  return new LarkCodeError(`git ${args[0]} failed (exit ${result.exitCode}): ${detail}`);
 }
 
 /**
@@ -385,10 +425,10 @@ function runGit(
         if (typeof err.code === "number") return resolve({ exitCode: err.code, stdout, stderr });
         if (hasErrorCode(err, "ENOENT")) {
           const message = `Could not run git in ${cwd}. Check that git is installed and on PATH, and that the folder exists.`;
-          return reject(new StepwiseError(message, { cause: err }));
+          return reject(new LarkCodeError(message, { cause: err }));
         }
         if (err.killed && !signal?.aborted) {
-          return reject(new StepwiseError(`git ${args[0]} timed out after ${timeoutMs} ms`, { cause: err }));
+          return reject(new LarkCodeError(`git ${args[0]} timed out after ${timeoutMs} ms`, { cause: err }));
         }
         reject(err);
       },

@@ -1,4 +1,4 @@
-import type { RpcClient } from "@stepwise/rpc";
+import type { RpcClient } from "@larkcode/rpc";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app.js";

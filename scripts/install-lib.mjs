@@ -12,15 +12,15 @@ export const MIN_NODE_MAJOR = 22;
 
 export const USAGE = `Usage: node scripts/install.mjs [options]
 
-Builds LarkCode, puts the stepwise command on your PATH and, if Claude Code is installed, adds the LarkCode plugin.
+Builds LarkCode, puts the larkcode command on your PATH and, if Claude Code is installed, adds the LarkCode plugin.
 Run it again after pulling new commits.
 
 Options:
-  --bin-dir <dir>   Where to put the stepwise command (default: ~/.local/bin, or %LOCALAPPDATA%\\LarkCode\\bin)
+  --bin-dir <dir>   Where to put the larkcode command (default: ~/.local/bin, or %LOCALAPPDATA%\\LarkCode\\bin)
   --plugin          Install the Claude Code plugin without asking
   --no-plugin       Don't install the Claude Code plugin
   --yes, -y         Answer yes to every question (add to PATH, install the plugin)
-  --skip-build      Only (re)write the stepwise command and the plugin; don't install or build
+  --skip-build      Only (re)write the larkcode command and the plugin; don't install or build
   --help, -h        Show this help`;
 
 /**
@@ -81,7 +81,7 @@ export function nodeProblem(version) {
 }
 
 /**
- * Where the stepwise command goes by default: a per-user folder that needs no admin rights.
+ * Where the larkcode command goes by default: a per-user folder that needs no admin rights.
  * @param {NodeJS.Platform} platform
  * @param {Readonly<Record<string, string | undefined>>} env
  * @param {string} home
@@ -93,7 +93,7 @@ export function defaultBinDir(platform, env, home) {
 }
 
 /**
- * The stepwise launcher: a tiny script that runs the built CLI with Node. It prefers the `node` on PATH (so it follows
+ * The larkcode launcher: a tiny script that runs the built CLI with Node. It prefers the `node` on PATH (so it follows
  * nvm), and falls back to the Node that ran the installer.
  * @param {{ platform: NodeJS.Platform; cliPath: string; nodePath: string }} options
  * @returns {{ fileName: string; contents: string }}
@@ -101,7 +101,7 @@ export function defaultBinDir(platform, env, home) {
 export function launcherFor({ platform, cliPath, nodePath }) {
   if (platform === "win32") {
     return {
-      fileName: "stepwise.cmd",
+      fileName: "larkcode.cmd",
       contents: [
         "@echo off",
         `where node >nul 2>nul && (node "${cliPath}" %*) || ("${nodePath}" "${cliPath}" %*)`,
@@ -110,7 +110,7 @@ export function launcherFor({ platform, cliPath, nodePath }) {
     };
   }
   return {
-    fileName: "stepwise",
+    fileName: "larkcode",
     contents: [
       "#!/bin/sh",
       "# The LarkCode command line, installed by scripts/install.mjs. Run that again to update it.",
@@ -120,6 +120,23 @@ export function launcherFor({ platform, cliPath, nodePath }) {
     ].join("\n"),
   };
 }
+
+/**
+ * The launcher older installs wrote, before the command was renamed from `stepwise` to `larkcode`, if it is one that
+ * this installer or the desktop app wrote (so a different `stepwise` program is never touched).
+ * @param {NodeJS.Platform} platform
+ * @param {(fileName: string) => string | undefined} readLauncher returns a file's text in the bin folder, if it exists
+ * @returns {string | undefined} the file name to remove
+ */
+export function legacyLauncherToRemove(platform, readLauncher) {
+  const fileName = platform === "win32" ? "stepwise.cmd" : "stepwise";
+  const contents = readLauncher(fileName);
+  if (contents === undefined) return undefined;
+  return LEGACY_LAUNCHER_PATTERN.test(contents) ? fileName : undefined;
+}
+
+/** Text only our launchers contain: the repo's built CLI, or the desktop app's bundled one run in Node mode. */
+const LEGACY_LAUNCHER_PATTERN = /packages[\\/]cli[\\/]dist[\\/]index\.js|ELECTRON_RUN_AS_NODE=1/;
 
 /**
  * Whether `dir` is one of the folders on PATH.

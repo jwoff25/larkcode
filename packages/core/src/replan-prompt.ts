@@ -1,4 +1,4 @@
-import type { Budget, ChunkId, PlanChunk } from "@stepwise/schema";
+import type { Budget, ChunkId, PlanChunk } from "@larkcode/schema";
 import { truncateDiff } from "./chunk-code.js";
 import type { FileContent } from "./git.js";
 import { nextFreeChunkId, type ReplanOutput, type ReplanShape, replanOutputSchema } from "./replan-plan.js";

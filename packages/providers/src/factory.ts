@@ -2,7 +2,7 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { assertNever, DEFAULT_API_KEY_ENV, type ModelRef, type ProviderKind } from "@stepwise/schema";
+import { assertNever, DEFAULT_API_KEY_ENV, type ModelRef, type ProviderKind } from "@larkcode/schema";
 import { createAiSdkProvider } from "./ai-sdk.js";
 import { ProviderConfigError } from "./errors.js";
 import type { ModelProvider } from "./types.js";
@@ -99,7 +99,7 @@ function resolveApiKey(ref: ModelRef, env: CreateProviderOptions["env"]): string
   if (key !== undefined && key.trim() !== "") return key.trim();
   const other = ref.apiKeyEnv ? "change apiKeyEnv" : "name another variable with apiKeyEnv";
   throw new ProviderConfigError(
-    `${ref.provider} needs an API key, but ${variable} is not set. Save it with "stepwise keys set ${variable}" ` +
+    `${ref.provider} needs an API key, but ${variable} is not set. Save it with "larkcode keys set ${variable}" ` +
       `(or under API keys… in the desktop app), set it in the environment, or ${other} in .harness/config.json.`,
   );
 }

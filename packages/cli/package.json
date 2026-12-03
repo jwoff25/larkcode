@@ -1,7 +1,7 @@
 {
-  "name": "@stepwise/cli",
+  "name": "@larkcode/cli",
   "version": "0.1.0",
-  "description": "The stepwise command-line tool",
+  "description": "The larkcode command-line tool",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
@@ -12,7 +12,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "stepwise": "./dist/index.js"
+    "larkcode": "./dist/index.js"
   },
   "files": [
     "dist"
@@ -23,9 +23,9 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@stepwise/core": "workspace:*",
-    "@stepwise/providers": "workspace:*",
-    "@stepwise/schema": "workspace:*",
+    "@larkcode/core": "workspace:*",
+    "@larkcode/providers": "workspace:*",
+    "@larkcode/schema": "workspace:*",
     "zod": "^4.6.7"
   },
   "publishConfig": {

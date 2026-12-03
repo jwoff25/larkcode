@@ -1,4 +1,4 @@
-import { type ChunkId, ChunkIdSchema, type Drift, type PlanChunk, type PlanDiffEntry } from "@stepwise/schema";
+import { type ChunkId, ChunkIdSchema, type Drift, type PlanChunk, type PlanDiffEntry } from "@larkcode/schema";
 import { z } from "zod";
 import { FileContentSchema, refineUniquePaths, WritablePathSchema } from "./answer-key.js";
 import { chunkIdAt, type PlanIssue } from "./chunk-plan.js";

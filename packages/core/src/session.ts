@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
-import { type Checks, manualTestMode, type PlanChunk, type Review } from "@stepwise/schema";
+import { type Checks, manualTestMode, type PlanChunk, type Review } from "@larkcode/schema";
 import { approveChunk, type ChunkApproval, finishReview } from "./approval.js";
-import { StepwiseError } from "./errors.js";
+import { LarkCodeError } from "./errors.js";
 import { type Checkpoint, GitHelper } from "./git.js";
 import { leaveManualTests } from "./manual-tests.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
@@ -36,7 +36,7 @@ export interface ApproveOptions extends SessionOptions {
  * `approveChunk`); when the review needs the user, nothing is approved yet and the session waits at RECONCILE. At
  * RECONCILE it finishes the review and approves the chunk (see `finishReview`). At REPLAN_REVIEW it takes the proposed
  * re-plan and moves to the first chunk after the one that changed direction.
- * @throws StepwiseError when the session isn't waiting for an approval, or the review still needs the user.
+ * @throws LarkCodeError when the session isn't waiting for an approval, or the review still needs the user.
  */
 export async function approve(projectRoot: string, options: ApproveOptions = {}): Promise<ApproveResult> {
   const root = resolve(projectRoot);
@@ -59,9 +59,9 @@ export async function approve(projectRoot: string, options: ApproveOptions = {})
     // Gated manual tests come after the quiz and aren't written yet, so approving here can't get past them: refuse
     // before skipping the quiz rather than leave the session halfway.
     if (manualTestMode(await store.readConfig()) === "gated") {
-      throw new StepwiseError(
-        `Chunk ${cursor.chunkId} has manual tests to check off after its quiz. Take the quiz ("stepwise quiz") or ` +
-          'skip it where quizzes are optional ("stepwise quiz skip"), then run "stepwise verify".',
+      throw new LarkCodeError(
+        `Chunk ${cursor.chunkId} has manual tests to check off after its quiz. Take the quiz ("larkcode quiz") or ` +
+          'skip it where quizzes are optional ("larkcode quiz skip"), then run "larkcode verify".',
       );
     }
     cursor = await leaveQuiz(store, cursor, { now });
@@ -88,7 +88,7 @@ export async function approve(projectRoot: string, options: ApproveOptions = {})
 
   const plan = await store.readPlan();
   const firstChunk = plan.chunks[0];
-  if (!firstChunk) throw new StepwiseError('The plan has no chunks. Run "stepwise plan --feedback <changes>".');
+  if (!firstChunk) throw new LarkCodeError('The plan has no chunks. Run "larkcode plan --feedback <changes>".');
   await moveTo(store, cursor, "GENERATE_CHUNK", { now, chunkId: firstChunk.id });
   return { approved: "plan", chunkCount: plan.chunks.length, firstChunk };
 }

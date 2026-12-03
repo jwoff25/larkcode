@@ -1,4 +1,4 @@
-import type { HarnessView } from "@stepwise/rpc";
+import type { HarnessView } from "@larkcode/rpc";
 import { type FormEvent, useId, useState } from "react";
 import { guideFor, type SessionAction } from "./phase-actions.js";
 import { useSessionContext } from "./session-context.js";
