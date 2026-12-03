@@ -564,6 +564,10 @@ describe("provider endpoints", () => {
     expect(isProviderEndpoint("glm", "https://api.moonshot.cn/v1")).toBe(false);
     expect(isProviderEndpoint("openai", "https://api.moonshot.cn/v1")).toBe(false);
     expect(isProviderEndpoint("kimi", "https://api.moonshot.cn.evil.example/v1")).toBe(false);
+    // The Token Plan's endpoint belongs to its own provider: a pay-as-you-go qwen model pointed there isn't trusted.
+    const tokenPlan = "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1";
+    expect(isProviderEndpoint("alibaba-token-plan", tokenPlan)).toBe(true);
+    expect(isProviderEndpoint("qwen", tokenPlan)).toBe(false);
   });
 
   it("has an https endpoint the model schema accepts for every region", () => {

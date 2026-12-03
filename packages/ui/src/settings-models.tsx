@@ -36,6 +36,7 @@ const PROVIDER_LABELS: Readonly<Record<ModelFields["provider"], string>> = {
   google: "Google",
   deepseek: "DeepSeek",
   qwen: "Qwen (Alibaba Cloud)",
+  "alibaba-token-plan": "Alibaba Token Plan",
   kimi: "Kimi (Moonshot AI)",
   glm: "GLM (Z.ai / Zhipu)",
   minimax: "MiniMax",

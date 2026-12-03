@@ -2030,3 +2030,24 @@ becomes `MiniMax-M3` with Base URL `https://api.minimax.cn/v1`. 3. The placehold
 
 **Expected:** 1. The CLI shows the MiniMax models and China base URL the app saved. 2. The app shows every role on
 `glm` / `glm-5.4` with the BigModel base URL.
+
+### CN-6 Alibaba Token Plan
+
+1. With a Token Plan (Personal edition) key (`sk-sp-...`): `larkcode keys set alibaba-token-plan`.
+2. In a new folder: `larkcode init --provider alibaba-token-plan`, then `larkcode check-models`.
+3. `larkcode models alibaba-token-plan --model deepseek-v4-pro`, then `larkcode check-models`.
+4. In the desktop app, open **API keys…** and **Settings…**.
+
+**Expected:** 1. `Saved ALIBABA_TOKEN_PLAN_API_KEY in ...`. 2. Every role is `alibaba-token-plan:qwen3.8-max`;
+check-models passes with no trust question. 3. Passes on DeepSeek through the plan. 4. API keys lists
+`ALIBABA_TOKEN_PLAN_API_KEY`; the provider lists offer "Alibaba Token Plan", whose Base URL placeholder reads
+`optional (default https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1)`. A pay-as-you-go
+`DASHSCOPE_API_KEY` is never sent to the plan, and the plan key never to the `qwen` provider.
+
+### CN-7 Long dialogs scroll
+
+1. In the desktop app, make the window short (about 600 px tall) and open **API keys…**.
+2. Scroll inside the dialog to the bottom. Do the same with **Settings…**.
+
+**Expected:** each dialog stays inside the window and scrolls on its own; "Another variable", its Save button and
+**Done** (or **Save** / **Cancel** in Settings) can all be reached. The page behind doesn't move.

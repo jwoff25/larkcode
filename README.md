@@ -98,7 +98,8 @@ line budget, or before a chunk is open. Install steps and limits are in its READ
 `claude-sonnet-5-5`, OpenAI `gpt-5.5`, Google `gemini-3.5-flash`, DeepSeek `deepseek-v4-pro`, Qwen `qwen3.8-max`, Kimi
 `kimi-k3.1-pro`, GLM `glm-5.4`, MiniMax `MiniMax-M3` or Ollama `qwen3`. Switch later with
 `larkcode models <provider> [--model <id>]` or the app's Settings. For an account on the mainland-China platform of
-Qwen, Kimi, GLM or MiniMax, add `--region china` (see [Models and providers](site/content/guide/models.md)). Every setting the app's Settings dialog edits can
+Qwen, Kimi, GLM or MiniMax, add `--region china`; for Alibaba's Token Plan subscription, use the
+`alibaba-token-plan` provider (see [Models and providers](site/content/guide/models.md)). Every setting the app's Settings dialog edits can
 also be shown and changed with `larkcode config` (such as `larkcode config set models.planner anthropic:claude-opus-5-5`).
 
 API keys are read from environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`,

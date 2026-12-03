@@ -23,6 +23,7 @@ const PROVIDER_NAMES: Readonly<Record<SetupProvider, string>> = {
   google: "Google (Gemini)",
   deepseek: "DeepSeek",
   qwen: "Qwen (Alibaba Cloud)",
+  "alibaba-token-plan": "Alibaba Token Plan (subscription)",
   kimi: "Kimi (Moonshot AI)",
   glm: "GLM (Z.ai / Zhipu)",
   minimax: "MiniMax",

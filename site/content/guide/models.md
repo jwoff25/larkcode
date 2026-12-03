@@ -6,17 +6,18 @@ different model: a strong model for the planner and reconciler, a cheaper or loc
 
 `larkcode init` (or the app's setup screen) starts every role on one provider's default model:
 
-| Provider    | Default model       |
-| ----------- | ------------------- |
-| `anthropic` | `claude-sonnet-5-5` |
-| `openai`    | `gpt-5.5`           |
-| `google`    | `gemini-3.5-flash`  |
-| `deepseek`  | `deepseek-v4-pro`   |
-| `qwen`      | `qwen3.8-max`       |
-| `kimi`      | `kimi-k3.1-pro`     |
-| `glm`       | `glm-5.4`           |
-| `minimax`   | `MiniMax-M3`        |
-| `ollama`    | `qwen3`             |
+| Provider             | Default model       |
+| -------------------- | ------------------- |
+| `anthropic`          | `claude-sonnet-5-5` |
+| `openai`             | `gpt-5.5`           |
+| `google`             | `gemini-3.5-flash`  |
+| `deepseek`           | `deepseek-v4-pro`   |
+| `qwen`               | `qwen3.8-max`       |
+| `alibaba-token-plan` | `qwen3.8-max`       |
+| `kimi`               | `kimi-k3.1-pro`     |
+| `glm`                | `glm-5.4`           |
+| `minimax`            | `MiniMax-M3`        |
+| `ollama`             | `qwen3`             |
 
 Switch every role at once with `larkcode models <provider> [--model <id>]` (or **Use for every role** in the app's
 **Settings…**). To mix models, set each role with `larkcode config set models.<role> <provider>:<model>`, in
@@ -40,18 +41,19 @@ prompt and check its reply.
 
 <!-- Kept in step with the code by site/capability-table.test.ts. -->
 
-| Provider            | API key variable               | Default context | Structured output | Endpoint                                   |
-| ------------------- | ------------------------------ | --------------- | ----------------- | ------------------------------------------ |
-| `anthropic`         | `ANTHROPIC_API_KEY`            | 200,000         | native            | Anthropic API (or `baseUrl`)               |
-| `openai`            | `OPENAI_API_KEY`               | 128,000         | native            | OpenAI Chat Completions (or `baseUrl`)     |
-| `google`            | `GOOGLE_GENERATIVE_AI_API_KEY` | 1,000,000       | json-mode         | Gemini API (or `baseUrl`)                  |
-| `deepseek`          | `DEEPSEEK_API_KEY`             | 1,000,000       | json-mode         | DeepSeek API (or `baseUrl`)                |
-| `qwen`              | `DASHSCOPE_API_KEY`            | 128,000         | json-mode         | Model Studio, global or China region       |
-| `kimi`              | `MOONSHOT_API_KEY`             | 256,000         | json-mode         | Moonshot AI, global or China region        |
-| `glm`               | `ZAI_API_KEY`                  | 200,000         | json-mode         | Z.ai (global) or BigModel (China)          |
-| `minimax`           | `MINIMAX_API_KEY`              | 200,000         | prompt            | MiniMax, global or China region            |
-| `ollama`            | none                           | 8,192           | json-mode         | `http://localhost:11434/v1` (or `baseUrl`) |
-| `openai-compatible` | none                           | 8,192           | json-mode         | `baseUrl` (required)                       |
+| Provider             | API key variable               | Default context | Structured output | Endpoint                                   |
+| -------------------- | ------------------------------ | --------------- | ----------------- | ------------------------------------------ |
+| `anthropic`          | `ANTHROPIC_API_KEY`            | 200,000         | native            | Anthropic API (or `baseUrl`)               |
+| `openai`             | `OPENAI_API_KEY`               | 128,000         | native            | OpenAI Chat Completions (or `baseUrl`)     |
+| `google`             | `GOOGLE_GENERATIVE_AI_API_KEY` | 1,000,000       | json-mode         | Gemini API (or `baseUrl`)                  |
+| `deepseek`           | `DEEPSEEK_API_KEY`             | 1,000,000       | json-mode         | DeepSeek API (or `baseUrl`)                |
+| `qwen`               | `DASHSCOPE_API_KEY`            | 128,000         | json-mode         | Model Studio, global or China region       |
+| `alibaba-token-plan` | `ALIBABA_TOKEN_PLAN_API_KEY`   | 128,000         | json-mode         | Model Studio Token Plan (Singapore)        |
+| `kimi`               | `MOONSHOT_API_KEY`             | 256,000         | json-mode         | Moonshot AI, global or China region        |
+| `glm`                | `ZAI_API_KEY`                  | 200,000         | json-mode         | Z.ai (global) or BigModel (China)          |
+| `minimax`            | `MINIMAX_API_KEY`              | 200,000         | prompt            | MiniMax, global or China region            |
+| `ollama`             | none                           | 8,192           | json-mode         | `http://localhost:11434/v1` (or `baseUrl`) |
+| `openai-compatible`  | none                           | 8,192           | json-mode         | `baseUrl` (required)                       |
 
 - **Structured output.** _native_ sends the output's JSON Schema to the API; _json-mode_ asks for JSON and puts the
   schema in the prompt. Either way LarkCode validates every reply and, when it doesn't fit, tells the model what was
@@ -62,6 +64,14 @@ prompt and check its reply.
   (Z.ai, and Zhipu's BigModel in China) and MiniMax each have their own provider: pick one in `larkcode init`, the
   setup screen or **Settings…**, and save its key with `larkcode keys set deepseek` (or `qwen`, `kimi`, `glm`,
   `minimax`). Their thinking models reason before they answer, so the first reply can take a while.
+- **Alibaba Token Plan.** Model Studio's Token Plan subscription (Personal edition, `sk-sp-…` keys) is its own
+  provider, `alibaba-token-plan`, because its keys work only on its own endpoint
+  (`https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`) and pay-as-you-go keys don't work there.
+  Save the key with `larkcode keys set alibaba-token-plan` and pick it in `larkcode init`, `larkcode models
+  alibaba-token-plan` or **Settings…**. The plan serves Qwen, DeepSeek (`deepseek-v4-pro`) and GLM (`glm-5.3`)
+  models; set any of them with `--model`. Alibaba allows it only for interactive use in coding tools such as
+  LarkCode, not for scripts or app backends. The Team edition (Beijing) shows its endpoint in the Model Studio
+  console: set it as `baseUrl` and LarkCode asks once before sending it your key.
 - **Mainland-China accounts.** Qwen, Kimi, GLM and MiniMax run a separate platform in mainland China, with its own
   accounts and keys (a key from one region fails on the other). Use `--region china` with `larkcode init` or
   `larkcode models`, or pick **Region: Mainland China** under **Every role** in **Settings…**. That sets `baseUrl` to

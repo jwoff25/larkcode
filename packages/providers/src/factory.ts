@@ -31,6 +31,7 @@ export const DEFAULT_MAX_CONTEXT: Readonly<Record<ProviderKind, number>> = {
   // older or smaller ones still fit. Raise `maxContext` for a model with more.
   deepseek: 1_000_000,
   qwen: 128_000,
+  "alibaba-token-plan": 128_000,
   kimi: 256_000,
   glm: 200_000,
   minimax: 200_000,
@@ -98,10 +99,12 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         capabilities: { maxContext, structuredOutput: "json-mode" },
       });
     }
-    case "qwen": {
+    case "qwen":
+    case "alibaba-token-plan": {
+      // The Token Plan serves the same Model Studio API from its own endpoint.
       const alibaba = createAlibaba({
         apiKey,
-        baseURL: ref.baseUrl ?? PROVIDER_ENDPOINTS.qwen?.global,
+        baseURL: ref.baseUrl ?? PROVIDER_ENDPOINTS[ref.provider]?.global,
         fetch: options.fetch,
       });
       return createAiSdkProvider({

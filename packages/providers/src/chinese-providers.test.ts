@@ -9,6 +9,7 @@ import { openAiTextReply, scriptedFetch } from "./testing.js";
 const KEYS = {
   DEEPSEEK_API_KEY: "sk-deepseek-test",
   DASHSCOPE_API_KEY: "sk-dashscope-test",
+  ALIBABA_TOKEN_PLAN_API_KEY: "sk-sp-test",
   MOONSHOT_API_KEY: "sk-moonshot-test",
   ZAI_API_KEY: "zai-test",
   MINIMAX_API_KEY: "minimax-test",
@@ -27,6 +28,12 @@ const CASES: Array<{ ref: ModelRef; url: string; key: string; jsonMode: boolean 
     ref: { provider: "qwen", model: "qwen3.8-max" },
     url: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
     key: "sk-dashscope-test",
+    jsonMode: true,
+  },
+  {
+    ref: { provider: "alibaba-token-plan", model: "qwen3.8-max" },
+    url: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+    key: "sk-sp-test",
     jsonMode: true,
   },
   {

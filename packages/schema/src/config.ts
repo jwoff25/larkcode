@@ -23,7 +23,8 @@ export type Role = z.infer<typeof RoleSchema>;
 
 /**
  * The model APIs LarkCode can talk to. `deepseek`, `qwen` (Alibaba Cloud Model Studio), `kimi` (Moonshot AI), `glm`
- * (Z.ai / Zhipu) and `minimax` are the Chinese model makers' own APIs. `ollama` is a local Ollama server (default
+ * (Z.ai / Zhipu) and `minimax` are the Chinese model makers' own APIs; `alibaba-token-plan` is Model Studio's Token
+ * Plan subscription, which has its own endpoint and keys. `ollama` is a local Ollama server (default
  * `http://localhost:11434/v1`); `openai-compatible` covers LM Studio, vLLM, OpenRouter and any other server with an
  * OpenAI-style API.
  */
@@ -33,6 +34,7 @@ export const ProviderKindSchema = z.enum([
   "google",
   "deepseek",
   "qwen",
+  "alibaba-token-plan",
   "kimi",
   "glm",
   "minimax",
@@ -51,6 +53,7 @@ export const SetupProviderSchema = z.enum([
   "google",
   "deepseek",
   "qwen",
+  "alibaba-token-plan",
   "kimi",
   "glm",
   "minimax",
@@ -68,6 +71,7 @@ export const DEFAULT_SETUP_MODELS: Readonly<Record<SetupProvider, string>> = {
   google: "gemini-3.5-flash",
   deepseek: "deepseek-v4-pro",
   qwen: "qwen3.8-max",
+  "alibaba-token-plan": "qwen3.8-max",
   kimi: "kimi-k3.1-pro",
   glm: "glm-5.4",
   minimax: "MiniMax-M3",
@@ -81,6 +85,8 @@ export const DEFAULT_API_KEY_ENV: Readonly<Record<ProviderKind, string | undefin
   google: "GOOGLE_GENERATIVE_AI_API_KEY",
   deepseek: "DEEPSEEK_API_KEY",
   qwen: "DASHSCOPE_API_KEY",
+  // Token Plan keys (sk-sp-…) only work on the plan's endpoint, and pay-as-you-go keys only on the others.
+  "alibaba-token-plan": "ALIBABA_TOKEN_PLAN_API_KEY",
   kimi: "MOONSHOT_API_KEY",
   glm: "ZAI_API_KEY",
   minimax: "MINIMAX_API_KEY",
@@ -98,11 +104,15 @@ export type Region = z.infer<typeof RegionSchema>;
  * its SDK's default (or, for Ollama, localhost) and has no choice of region. The `global` endpoint is also what a
  * model without `baseUrl` uses. Accounts and keys are separate per region: a key from one fails on the other.
  */
-export const PROVIDER_ENDPOINTS: Readonly<Partial<Record<ProviderKind, Readonly<Record<Region, string>>>>> = {
+export const PROVIDER_ENDPOINTS: Readonly<
+  Partial<Record<ProviderKind, Readonly<{ global: string } & Partial<Record<Region, string>>>>>
+> = {
   qwen: {
     global: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
     china: "https://dashscope.aliyuncs.com/compatible-mode/v1",
   },
+  // The Personal edition's endpoint (Singapore). The Team edition (Beijing) shows its own in the console.
+  "alibaba-token-plan": { global: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1" },
   kimi: { global: "https://api.moonshot.ai/v1", china: "https://api.moonshot.cn/v1" },
   glm: { global: "https://api.z.ai/api/paas/v4", china: "https://open.bigmodel.cn/api/paas/v4" },
   minimax: { global: "https://api.minimax.io/v1", china: "https://api.minimax.cn/v1" },
@@ -162,6 +172,7 @@ export const ModelRefSchema = z.discriminatedUnion("provider", [
   z.strictObject({ provider: z.literal("google"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("deepseek"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("qwen"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
+  z.strictObject({ provider: z.literal("alibaba-token-plan"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("kimi"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("glm"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("minimax"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),

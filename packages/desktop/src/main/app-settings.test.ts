@@ -60,6 +60,7 @@ describe("API key handlers", () => {
       { name: "GOOGLE_GENERATIVE_AI_API_KEY", saved: false, inEnvironment: false, inKeysFile: false },
       { name: "DEEPSEEK_API_KEY", saved: false, inEnvironment: false, inKeysFile: false },
       { name: "DASHSCOPE_API_KEY", saved: false, inEnvironment: false, inKeysFile: false },
+      { name: "ALIBABA_TOKEN_PLAN_API_KEY", saved: false, inEnvironment: false, inKeysFile: false },
       { name: "MOONSHOT_API_KEY", saved: false, inEnvironment: false, inKeysFile: false },
       { name: "ZAI_API_KEY", saved: false, inEnvironment: false, inKeysFile: false },
       { name: "MINIMAX_API_KEY", saved: false, inEnvironment: false, inKeysFile: false },

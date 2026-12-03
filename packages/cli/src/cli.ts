@@ -41,8 +41,8 @@ Getting started:
                    --mode <learn|pro|custom>   Starting preset (default: learn)
                    --provider <name>           Use this provider's default model for every role
                                                (default: the first one with a key): anthropic,
-                                               openai, google, deepseek, qwen, kimi, glm,
-                                               minimax or ollama
+                                               openai, google, deepseek, qwen,
+                                               alibaba-token-plan, kimi, glm, minimax or ollama
                    --model <id>                Use this model instead of the provider's default
                    --region <global|china>     For qwen, kimi, glm and minimax: use the
                                                mainland-China endpoint (default: global)

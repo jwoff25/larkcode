@@ -103,6 +103,16 @@ describe("larkcode init: picking models", () => {
     });
   });
 
+  it("sets up Alibaba's Token Plan with its own key variable, which keys set saves by provider name", async () => {
+    const { io, keys } = await harness();
+    const readStdin = async () => "sk-sp-plan\n";
+    expect(await run(["keys", "set", "alibaba-token-plan"], { ...io, readStdin })).toBe(0);
+    expect(await keys.read()).toEqual({ ALIBABA_TOKEN_PLAN_API_KEY: "sk-sp-plan" });
+
+    expect(await run(["init", "--provider", "alibaba-token-plan", "--model", "deepseek-v4-pro"], io)).toBe(0);
+    expect((await models(io.cwd)).planner).toEqual({ provider: "alibaba-token-plan", model: "deepseek-v4-pro" });
+  });
+
   it("points every role at the provider's China endpoint with --region china", async () => {
     const { io, out } = await harness({ MOONSHOT_API_KEY: "sk-kimi" });
     expect(await run(["init", "--provider", "kimi", "--region", "china"], io)).toBe(0);
@@ -117,7 +127,7 @@ describe("larkcode init: picking models", () => {
   it.each([
     [
       ["init", "--provider", "openai-compatible"],
-      /The provider must be one of anthropic, openai, google, deepseek, qwen, kimi, glm, minimax, ollama/,
+      /The provider must be one of anthropic, openai, google, deepseek, qwen, alibaba-token-plan, kimi, glm, minimax, ollama/,
     ],
     [["init", "--model", "m"], /Name a provider first/],
     [["init", "--provider", "openai", "--model", ""], /--model can't be empty/],
@@ -338,7 +348,7 @@ describe("larkcode doctor", () => {
       expect.objectContaining({ status: "warn", fix: expect.stringMatching(/Install Command Line Tool…/) }),
       expect.objectContaining({
         status: "warn",
-        fix: "larkcode keys set anthropic   (or openai, google, deepseek, qwen, kimi, glm, minimax)",
+        fix: "larkcode keys set anthropic   (or openai, google, deepseek, qwen, alibaba-token-plan, kimi, glm, minimax)",
       }),
       expect.objectContaining({ status: "info", message: expect.stringMatching(/^no LarkCode project in /) }),
       expect.objectContaining({ status: "info", fix: expect.stringMatching(/^corepack enable pnpm/) }),
