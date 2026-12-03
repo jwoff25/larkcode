@@ -1933,3 +1933,30 @@ still loads.
 **Expected:** before the dev server starts, the Electron binary downloads once (a few seconds of progress, or nothing
 if it is already in Electron's download cache), then the app window opens. It never stops with "Electron uninstall".
 Running `pnpm desktop` again starts straight away, with no download.
+
+## Windows
+
+### WIN-1 A check command that isn't installed
+
+1. On Windows (PowerShell), in a LarkCode project, set one of the check commands in `.harness/config.json` to
+   `["definitely-not-installed"]`, then run `larkcode plan` (or approve a chunk so the checks run).
+
+**Expected:** LarkCode stops with `Could not run "definitely-not-installed" (it was not found). Check that it is
+installed and on PATH, or change "checks" in .harness/config.json.`, not with the check reported as a failing build.
+
+### WIN-2 The Claude Code hook with a short PATH
+
+1. On Windows, install the Claude Code plugin and start Claude Code from a shell whose `PATH` holds larkcode's folder
+   but not `C:\Windows\System32` (for example `$env:PATH = "<folder with larkcode.cmd>"; claude`).
+2. In a LarkCode project, ask Claude to edit a file outside the current chunk.
+
+**Expected:** the hook still answers (the edit is denied with LarkCode's reason). It never says
+`spawnSync cmd.exe ENOENT`.
+
+### WIN-3 Speed of a whole session
+
+1. On Windows, run M3-2 (build a whole feature by approving every chunk) and note how long `larkcode next` and
+   `larkcode approve` take, apart from the model's own time.
+
+**Expected:** each command's own work (checkpoints, diffs) finishes within a few seconds. Note the times in the
+results, since git is much slower to start on Windows than on macOS or Linux.
