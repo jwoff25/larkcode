@@ -8,8 +8,8 @@
   "main": "./out/main/index.js",
   "scripts": {
     "build": "electron-vite build",
-    "dev": "electron-vite dev",
-    "start": "electron-vite preview",
+    "dev": "install-electron && electron-vite dev",
+    "start": "install-electron && electron-vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "vitest run --passWithNoTests",
     "dist": "electron-vite build && electron-builder --config electron-builder.config.mjs --publish never",

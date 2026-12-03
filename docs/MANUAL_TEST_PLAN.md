@@ -1921,3 +1921,15 @@ and the old `cmd.exe` console the bird lines up the same (it is plain ASCII).
 **Expected:** the bird is in the nav bar next to "LarkCode" and on the right of the home page hero, and the browser
 tab shows the yellow app icon as its favicon. With `LARKCODE_SITE_BASE=/larkcode/` (a sub-path), the favicon
 still loads.
+
+## Desktop app from a fresh install
+
+### DV-1 `pnpm desktop` right after a fresh clone
+
+1. Clone the repository into a new folder (or delete `node_modules/` in your copy), then
+   `corepack enable pnpm && pnpm install`.
+2. `pnpm desktop`.
+
+**Expected:** before the dev server starts, the Electron binary downloads once (a few seconds of progress, or nothing
+if it is already in Electron's download cache), then the app window opens. It never stops with "Electron uninstall".
+Running `pnpm desktop` again starts straight away, with no download.
