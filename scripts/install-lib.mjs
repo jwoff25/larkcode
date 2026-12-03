@@ -1,6 +1,6 @@
 // The decisions behind scripts/install.mjs, kept free of I/O so they can be tested. Plain JavaScript (with JSDoc
 // types): the installer runs before anything is built, on any Node 22.
-import { join, delimiter as posixOrHostDelimiter } from "node:path";
+import { join } from "node:path";
 
 /** The oldest Node major version LarkCode runs on (`engines` in package.json). */
 export const MIN_NODE_MAJOR = 22;
@@ -146,7 +146,7 @@ const LEGACY_LAUNCHER_PATTERN = /packages[\\/]cli[\\/]dist[\\/]index\.js|ELECTRO
  * @returns {boolean}
  */
 export function isOnPath(dir, env, platform) {
-  const separator = platform === "win32" ? ";" : posixOrHostDelimiter;
+  const separator = platform === "win32" ? ";" : ":";
   const normalise = (/** @type {string} */ p) => {
     const trimmed = p.replace(/[\\/]+$/, "");
     return platform === "win32" ? trimmed.toLowerCase() : trimmed;
@@ -167,7 +167,7 @@ export function withDirOnPath(env, dir, platform) {
   const key =
     platform === "win32" ? (Object.keys(env).find((name) => name.toUpperCase() === "PATH") ?? "Path") : "PATH";
   const current = env[key] ?? "";
-  const separator = platform === "win32" ? ";" : posixOrHostDelimiter;
+  const separator = platform === "win32" ? ";" : ":";
   return { ...env, [key]: current === "" ? dir : `${dir}${separator}${current}` };
 }
 
