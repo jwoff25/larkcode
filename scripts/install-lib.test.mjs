@@ -11,6 +11,7 @@ import {
   parseInstallArgs,
   pathSetupFor,
   shellQuote,
+  withDirOnPath,
 } from "./install-lib.mjs";
 
 const dirs = [];
@@ -136,5 +137,19 @@ describe("pathSetupFor", () => {
 describe("shellQuote", () => {
   it("quotes for a POSIX shell, including single quotes", () => {
     expect(shellQuote("/a b/it's")).toBe("'/a b/it'\\''s'");
+  });
+});
+
+describe("withDirOnPath", () => {
+  it("puts the folder first on PATH without changing the input", () => {
+    const env = { PATH: "/usr/bin", HOME: "/home/u" };
+    expect(withDirOnPath(env, "/tmp/shim", "linux")).toEqual({ PATH: "/tmp/shim:/usr/bin", HOME: "/home/u" });
+    expect(env.PATH).toBe("/usr/bin");
+    expect(withDirOnPath({}, "/tmp/shim", "linux")).toEqual({ PATH: "/tmp/shim" });
+  });
+
+  it("keeps the Windows spelling of Path", () => {
+    expect(withDirOnPath({ Path: "C:\\Windows" }, "C:\\shim", "win32")).toEqual({ Path: "C:\\shim;C:\\Windows" });
+    expect(withDirOnPath({}, "C:\\shim", "win32")).toEqual({ Path: "C:\\shim" });
   });
 });

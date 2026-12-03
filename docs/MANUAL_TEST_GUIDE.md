@@ -11,8 +11,9 @@ Mac or a release, against a fake model server. What only you can check:
 - the desktop app by eye: panels, themes, hover notes, menu shortcuts, dialogs
 - macOS specifics: the keychain, Gatekeeper, the installer
 - the Claude Code plugin with the real `claude`
-- the endpoint trust prompt (MT-1 to MT-4), manual tests (M10), the Settings dialog (S-1 to S-5) and the easier install
-  and first run (EI-1 to EI-8), which are newer than the first pass
+- the endpoint trust prompt (MT-1 to MT-4), manual tests (M10), the Settings dialog (S-1 to S-5), the easier install
+  and first run (EI-1 to EI-9) and settings parity between the CLI and the app (SP-1 to SP-6), which are newer than the
+  first pass
 
 Cases are tagged **P1** (do these first; they are the ones only a person can check) or **P2** (worth doing, mostly
 covered by automated tests or the first pass). **Release** cases wait for the first real release.
@@ -33,6 +34,10 @@ replaces the wrapper and everything else keeps working.
 - [ ] **Git and the command line tools.** Run `xcode-select --install` (skip if `git --version` already works).
 - [ ] **Node 22 or newer** (for the install from source). With [nvm](https://github.com/nvm-sh/nvm):
       `nvm install 22`, or with Homebrew: `brew install node@22`. Check with `node --version`.
+- [ ] **pnpm on your PATH.** Run `corepack enable pnpm` (with `sudo` if it says permission denied), then check
+      `pnpm --version` works. The installer does this too if you forget, but `pnpm desktop` and a hand-run
+      `pnpm build` need it: without it Turborepo stops with `Unable to find package manager binary`, even when you type
+      `corepack pnpm build`.
 - [ ] **Claude Code** (for Run 7 only): install it from <https://code.claude.com> before the installer, so it can add
       the plugin.
 - [ ] **Optional:** [Ollama](https://ollama.com) with a small model (`ollama pull qwen3`) to test local models, and
@@ -56,7 +61,9 @@ Answer **yes** to adding `~/.local/bin` to your PATH and to the Claude Code plug
       line to `~/.zshrc`, installs the plugin and ends with `stepwise doctor`'s report (see EI-1 in the plan for the
       re-run and error cases).
 - [ ] `stepwise --version` prints `0.1.0`.
-- [ ] (Optional) `corepack pnpm test` in the repo passes (about 800 tests).
+- [ ] **EI-9** (P2) With pnpm made unreachable first (`corepack disable pnpm`), the installer puts it back on PATH and
+      the build succeeds; `stepwise doctor` shows a `pnpm isn't on your PATH` note while it's missing (see the plan).
+- [ ] (Optional) `pnpm test` in the repo passes (about 800 tests).
 
 After pulling new commits later, run `node scripts/install.mjs` again (add `--yes` to skip the questions).
 
@@ -117,14 +124,14 @@ To try another model for every role: `stepwise models anthropic --model claude-o
 From the repo root:
 
 ```bash
-corepack pnpm desktop
+pnpm desktop
 ```
 
 A window titled **LarkCode** opens on the start screen. The terminal shows the main process log, so keep it visible.
 The app uses the keys you saved with `stepwise keys`, the terminal's environment, and keys saved under API keys… (the
 macOS keychain), in that order of precedence from last to first.
 
-To build a real installer instead (Run 8): `corepack pnpm dist` writes a dmg to `packages/desktop/release/`.
+To build a real installer instead (Run 8): `pnpm dist` writes a dmg to `packages/desktop/release/`.
 
 ### 1.7 The Claude Code plugin
 
@@ -194,6 +201,17 @@ In a scratch folder (`cd ~/lark-tests && mkdir r1 && cd r1`).
 - [ ] **M0-5** `stepwise init` again refuses (`already exists ... Use --force`); `init --force --mode pro` works.
 - [ ] **M0-6** `stepwise init --mode yolo`, `stepwise frobnicate`: one readable error, exit 1, no stack trace.
 - [ ] **M1-5** In a folder with no `.harness/`, `stepwise check-models` says to run `stepwise init` first.
+
+**Settings from the CLI** (in a fresh `stepwise init --mode learn` folder, `config.json` open in an editor)
+
+- [ ] **SP-1** (P1) `stepwise config` prints one aligned line per setting: mode, depth, quiz, manual tests, the three
+      `budget.*` values, `models.<role>` for each role and the `checks.*` commands, then a `config set` hint.
+- [ ] **SP-2** (P1) `stepwise config set depth brief quiz.passThreshold 70% checks.build "npm run build"` prints one
+      `old → new` line per change and `config.json` matches; `config set mode pro` also applies the pro preset;
+      repeating a change prints `Nothing changed.` The rest of SP-2 (models.all, unset) is in the plan.
+- [ ] **SP-3** (P2) Bad keys and values (`colour blue`, `depth deep`, `budget.targetMin 90`, an OpenAI-compatible
+      model with no base URL, `checks.test 'npm "test'`, `unset depth`) each exit 1 with a message that says what to
+      do, and `config.json` is unchanged.
 
 ### Run 2: Real models (15 minutes, P1)
 
@@ -321,7 +339,7 @@ Make sure `LARKCODE_CONFIG_DIR` points at a fresh temp folder (Part 1.4). In a f
 
 ### Run 6: The desktop app (60 to 90 minutes, P1)
 
-This is the biggest by-hand run. Start the app with `corepack pnpm desktop` from a terminal **with** your keys, and
+This is the biggest by-hand run. Start the app with `pnpm desktop` from a terminal **with** your keys, and
 keep the terminal visible for errors.
 
 **Start screen and setup**
@@ -340,12 +358,23 @@ keep the terminal visible for errors.
       them back to `claude-sonnet-5-5`.
 - [ ] **S-3** Type `abc` in a chunk size, `120` in the pass mark, choose OpenAI-compatible with no model: nothing saves,
       each bad field is outlined with its message. Fix them (or Cancel).
+- [ ] **SP-4** (P1) With the project open, run `stepwise config set depth brief checks.test "npm test"` in a terminal,
+      then open Settings: Brief and `npm test` show. Set **Preset** to Learn, Build command `npm run "build all"`,
+      time limit `90`, Save: `stepwise config` shows the same values (`checks.timeoutMs 90000`).
+- [ ] **SP-5** (P1) Under **Every role** pick OpenAI (`gpt-5.5` as the greyed placeholder), **Use for every role**.
+      Switching the planner to Google fills in `gemini-3.5-flash`; a typed model name survives a provider change;
+      OpenAI-compatible empties the model and marks the base URL `required`. Cancel saves nothing.
+- [ ] **SP-6** (P1) **Test saved models**: with no models, an error; with every role on Anthropic and the explainer on
+      OpenAI with no key, Save and Cancel are disabled while `Testing the models`, then `Passed: anthropic:...` and
+      `Failed: openai:gpt-5.5 (explainer)` with the missing key, matching `stepwise check-models`. An unsaved change
+      disables the button with `Save first to test the models as changed.` Afterwards, `stepwise models anthropic` in
+      the project puts every role back.
 - [ ] **M6-3** Quit (⌘Q) and restart: the project is in the recent list; it opens straight to the workspace.
 
 **API keys in the keychain**
 
 - [ ] **M9-5** Quit, and this time start the app from a terminal with **no** keys (`LARKCODE_CONFIG_DIR=$(mktemp -d) env -u
-      ANTHROPIC_API_KEY corepack pnpm desktop`), or from the installed app in Run 8. Open **API keys…**: the three standard keys show Not set. Paste
+      ANTHROPIC_API_KEY pnpm desktop`), or from the installed app in Run 8. Open **API keys…**: the three standard keys show Not set. Paste
       your Anthropic key, Save: the field clears and the row says Saved in LarkCode. Saving `PATH` is refused. The key
       never shows again, and `~/Library/Application Support/LarkCode/api-keys.json` doesn't contain it in plain text.
       _macOS may ask for keychain access the first time; allow it._
@@ -438,7 +467,7 @@ Copy the snapshot (`cp -R wc-plan r7 && cd r7`; it is pro mode) and start
 
 ### Run 8: A local installer (20 minutes, P1)
 
-- [ ] **M9-3** `corepack pnpm dist` from the repo root writes `LarkCode-0.1.0-mac-<arch>.dmg` and `.zip` to
+- [ ] **M9-3** `pnpm dist` from the repo root writes `LarkCode-0.1.0-mac-<arch>.dmg` and `.zip` to
       `packages/desktop/release/`. Open the dmg, drag LarkCode to Applications, open it. It is unsigned, so macOS blocks
       it the first time: System Settings → Privacy & Security → **Open Anyway**. It starts on the project picker, with
       the stepped-bars icon; About LarkCode says 0.1.0.

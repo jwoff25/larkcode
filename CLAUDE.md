@@ -33,7 +33,7 @@ JavaScript because it runs before anything is built). Tests fake models with `@s
 Node 22+ (`.nvmrc`), pnpm via corepack.
 
 ```bash
-corepack enable && pnpm install
+corepack enable pnpm && pnpm install   # turbo needs pnpm on PATH
 pnpm lint        # biome check
 pnpm format      # biome check --write
 pnpm build       # turbo: tsc per package

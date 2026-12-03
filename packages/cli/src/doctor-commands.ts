@@ -59,11 +59,12 @@ const STATUS_LABELS: Readonly<Record<DoctorCheck["status"], string>> = {
 export async function doctorChecks(root: string, env: Io["env"], probe: DoctorProbe): Promise<DoctorCheck[]> {
   const saved = await savedKeys(env);
   const keyEnv = withSavedKeys(env, saved.keys);
-  const [git, identity, onPath, project, claude] = await Promise.all([
+  const [git, identity, onPath, project, pnpm, claude] = await Promise.all([
     gitCheck(root, probe),
     identityCheck(root, probe),
     pathCheck(probe),
     projectChecks(root, keyEnv),
+    pnpmCheck(probe),
     claudeCheck(root, probe),
   ]);
   return [
@@ -73,6 +74,7 @@ export async function doctorChecks(root: string, env: Io["env"], probe: DoctorPr
     onPath,
     saved.check ?? keysCheck(env, saved.keys),
     ...project,
+    ...(pnpm ? [pnpm] : []),
     claude,
   ];
 }
@@ -185,6 +187,19 @@ async function projectChecks(root: string, env: Io["env"]): Promise<DoctorCheck[
     });
   }
   return checks;
+}
+
+/**
+ * pnpm only matters when building LarkCode from a clone, so a missing pnpm is a note, and a present one says nothing.
+ * Turborepo finds pnpm on PATH, so "corepack pnpm build" alone fails with "Unable to find package manager binary".
+ */
+async function pnpmCheck(probe: DoctorProbe): Promise<DoctorCheck | undefined> {
+  if (await probe.findOnPath("pnpm")) return undefined;
+  return {
+    status: "info",
+    message: "pnpm isn't on your PATH (only needed to build LarkCode from a clone)",
+    fix: "corepack enable pnpm   (with sudo if it says permission denied)",
+  };
 }
 
 async function claudeCheck(root: string, probe: DoctorProbe): Promise<DoctorCheck> {

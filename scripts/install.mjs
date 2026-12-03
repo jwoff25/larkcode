@@ -2,8 +2,8 @@
 // One-command install from a clone: `node scripts/install.mjs`. Builds LarkCode, puts `stepwise` on your PATH, and
 // offers to add the Claude Code plugin. Safe to run again (after a `git pull`, say). See `--help`.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,7 @@ import {
   parseInstallArgs,
   pathSetupFor,
   USAGE,
+  withDirOnPath,
 } from "./install-lib.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -45,8 +46,8 @@ function run(program, args, options = {}) {
 }
 
 /** Whether a program can be started at all. */
-function canRun(program, args = ["--version"]) {
-  const result = spawnSync(program, args, { stdio: "ignore", shell: isWindows });
+function canRun(program, args = ["--version"], env = process.env) {
+  const result = spawnSync(program, args, { stdio: "ignore", shell: isWindows, env });
   return result.status === 0;
 }
 
@@ -92,9 +93,9 @@ async function main() {
     if (!canRun("corepack")) {
       fail('corepack (which provides pnpm) is missing. Run "npm install -g corepack", then run this again.');
     }
-    step("Installing dependencies (pnpm, through corepack)");
     // COREPACK_ENABLE_DOWNLOAD_PROMPT=0: fetch the pnpm version package.json pins without asking first.
-    const env = { ...process.env, COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" };
+    const env = pnpmOnPath({ ...process.env, COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" });
+    step("Installing dependencies (pnpm, through corepack)");
     if (!run("corepack", ["pnpm", "install", "--frozen-lockfile"], { env })) {
       fail("installing dependencies failed (see the output above).");
     }
@@ -115,16 +116,16 @@ async function main() {
 
   const isNewOnPath = await ensureOnPath(binDir, home, options);
 
-  const pathWithBin = isOnPath(binDir, process.env, process.platform)
-    ? process.env.PATH
-    : `${binDir}${isWindows ? ";" : ":"}${process.env.PATH ?? ""}`;
-  await installPlugin(options, { ...process.env, PATH: pathWithBin });
+  const envWithBin = isOnPath(binDir, process.env, process.platform)
+    ? process.env
+    : withDirOnPath(process.env, binDir, process.platform);
+  await installPlugin(options, envWithBin);
 
   step("Checking the setup");
   spawnSync(process.execPath, [CLI_PATH, "doctor"], {
     stdio: "inherit",
     cwd: home,
-    env: { ...process.env, PATH: pathWithBin },
+    env: envWithBin,
   });
 
   console.log(`
@@ -135,7 +136,35 @@ Next:
   cd ~/my-project && stepwise init   set LarkCode up in a project; it picks the models
   stepwise spec "what to build"      and off you go
 
-The desktop app: "corepack pnpm desktop" runs it from here, "corepack pnpm dist" builds an installer.`);
+The desktop app: "pnpm desktop" runs it from here, "pnpm dist" builds an installer.${
+    pnpmIsGlobal || options.skipBuild
+      ? ""
+      : ' Both need pnpm on your PATH: run "corepack enable pnpm" first (with sudo if it says permission denied).'
+  }`);
+}
+
+/** Whether `corepack enable pnpm` worked (or pnpm was there already), so plain `pnpm` works in a new terminal. */
+let pnpmIsGlobal = true;
+
+/**
+ * Returns `env` with pnpm reachable by name. `corepack pnpm build` alone isn't enough: Turborepo looks pnpm up on PATH
+ * and stops with "Unable to find package manager binary" when it isn't there. Tries `corepack enable pnpm` (which also
+ * fixes later `pnpm desktop` runs), and when that can't write to Node's folder, puts a pnpm shim on PATH for this run.
+ */
+function pnpmOnPath(env) {
+  if (canRun("pnpm", ["--version"], env)) return env;
+  step("Putting pnpm on your PATH (corepack enable pnpm)");
+  if (run("corepack", ["enable", "pnpm"], { env }) && canRun("pnpm", ["--version"], env)) {
+    console.log("pnpm is now on your PATH.");
+    return env;
+  }
+  const shimDir = mkdtempSync(join(tmpdir(), "larkcode-pnpm-"));
+  if (!run("corepack", ["enable", "--install-directory", shimDir, "pnpm"], { env })) {
+    fail("pnpm isn't on your PATH and corepack couldn't add it. Run \"corepack enable pnpm\", then run this again.");
+  }
+  pnpmIsGlobal = false;
+  console.log(`corepack couldn't write to Node's folder, so this run uses a pnpm shim in ${shimDir}.`);
+  return withDirOnPath(env, shimDir, process.platform);
 }
 
 /** Makes sure `binDir` is on PATH, adding it to the shell's start-up file with the user's yes. Returns true if added. */

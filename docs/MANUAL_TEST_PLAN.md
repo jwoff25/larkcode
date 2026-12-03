@@ -9,7 +9,7 @@ For setup from a clean Mac and a practical order to run these cases in, see
 
 ## How to run
 
-1. From the repo root: `corepack enable && pnpm install && pnpm build`.
+1. From the repo root: `corepack enable pnpm && pnpm install && pnpm build` (or `node scripts/install.mjs`).
 2. Make the CLI easy to call for this shell session:
 
    ```bash
@@ -819,12 +819,12 @@ code you rejected in step 1. No `git cat-file failed` error, and the session is 
 These cases drive the full loop from the desktop app in dev mode. Run them on macOS, Windows and Linux when the shell
 changes. Configure models in a throwaway project with `stepwise init` and `.harness/config.json` first (the app reads
 API keys from the environment it was started from), or let the app set the project up and edit the config afterwards.
-Start the app from the repo root with `corepack pnpm desktop`. Keep DevTools closed unless a case says otherwise; the
+Start the app from the repo root with `pnpm desktop`. Keep DevTools closed unless a case says otherwise; the
 terminal that started the app shows the main process log.
 
 ### M6-1 Launch and start screen
 
-1. Run `corepack pnpm desktop`.
+1. Run `pnpm desktop`.
 
 **Expected:** a window titled `LarkCode` opens on the start screen with an `Open a project folder…` button and, the
 first time, no recent projects. The app menu (macOS) or window menu shows File, Edit, Session, View and Window. The
@@ -1096,7 +1096,7 @@ no quiz started (a new quiz, since the code changed). Back takes it out of your 
 
 ### M7-10 The Quiz panel (desktop app)
 
-1. Open a learn-mode project in the app (`corepack pnpm desktop`) and approve your way to the first chunk.
+1. Open a learn-mode project in the app (`pnpm desktop`) and approve your way to the first chunk.
 2. Click `Take the quiz`, answer the questions in the Quiz panel, getting one wrong, and click `Check my answers`.
 3. Click `New questions`, answer them correctly and check them.
 
@@ -1242,7 +1242,7 @@ approving it continues with the next chunk.
 ### M8-12 Resuming in the desktop app
 
 1. Stop Claude Code with a chunk waiting (after Claude made an allowed edit).
-2. Open the project in the desktop app (`corepack pnpm desktop`).
+2. Open the project in the desktop app (`pnpm desktop`).
 3. Approve the chunk in the app, close it, start Claude Code again and run `/sw-status`.
 
 **Expected:** the app opens at the same chunk and phase; approving reviews Claude's edit like your own. Back in Claude
@@ -1655,7 +1655,7 @@ folder unless a case says otherwise: `export LARKCODE_CONFIG_DIR=$(mktemp -d)`.
 3. Run `node scripts/install.mjs --skip-build --yes` again.
 4. Run `node scripts/install.mjs --frobnicate`, and (with an old Node, e.g. via `nvm use 20`) `node scripts/install.mjs`.
 
-**Expected:** 1. It checks Node and git, installs and builds (pnpm output shown), writes `~/.local/bin/stepwise`, adds
+**Expected:** 1. It checks Node and git, puts pnpm on PATH if needed (EI-9), installs and builds (pnpm output shown), writes `~/.local/bin/stepwise`, adds
 `export PATH="$HOME/.local/bin:$PATH"  # added by the LarkCode installer` to `~/.zshrc` (or `.bash_profile`,
 `.bashrc`, fish's `config.fish`), installs `larkcode@larkcode` in Claude Code, prints `stepwise doctor`'s report and
 the next steps. 2. `0.1.0`; the doctor shows `ok` for Node, git, PATH and the plugin. 3. No second PATH line is added;
@@ -1723,7 +1723,7 @@ models in Settings….`; Settings shows that model for every role.
 
 ### EI-7 Install Command Line Tool… (the app alone)
 
-1. In a built app (`corepack pnpm dist`, installed from the dmg, or `pnpm desktop`), choose **Install Command Line
+1. In a built app (`pnpm dist`, installed from the dmg, or `pnpm desktop`), choose **Install Command Line
    Tool…** (LarkCode menu on macOS, Help elsewhere). Click **Add to .zshrc**.
 2. In a new terminal: `stepwise --version`, `stepwise doctor`, and a full `stepwise init` + `stepwise status` in a new
    folder.
@@ -1741,6 +1741,22 @@ Applications folder first.
    jwoff25/larkcode`, `/plugin install larkcode@larkcode`), restart it, and run `/sw-status` in a project.
 
 **Expected:** `/sw-status` prints the session's status; the write hook works (a Write outside a chunk is denied).
+
+### EI-9 The installer puts pnpm on PATH
+
+1. Make pnpm unreachable by name: `corepack disable pnpm` (with `sudo` if needed), and check `command -v pnpm` prints
+   nothing. Run `stepwise doctor`.
+2. In a fresh clone, run `node scripts/install.mjs --no-plugin`.
+3. Open a new terminal and run `command -v pnpm`, `stepwise doctor`, then `pnpm desktop` from the repo root.
+4. (If Node's folder is owned by root, as with the nodejs.org installer) repeat 1 and 2 without sudo, so corepack
+   can't write there.
+
+**Expected:** 1. Among the lines, `pnpm isn't on your PATH (only needed to build LarkCode from a clone)` with
+`fix: corepack enable pnpm   (with sudo if it says permission denied)`; it isn't counted as a problem. 2. A step
+`Putting pnpm on your PATH (corepack enable pnpm)`, then `pnpm is now on your PATH.`; install and build succeed (no
+`Unable to find package manager binary`). 3. pnpm is found, the doctor has no pnpm line, and the app starts. 4. corepack
+reports a permission error, then `corepack couldn't write to Node's folder, so this run uses a pnpm shim in ...`; the
+build still succeeds, and the last lines say `pnpm desktop` and `pnpm dist` need `corepack enable pnpm` first.
 
 ## Settings parity (CLI and desktop app)
 

@@ -32,8 +32,12 @@ node scripts/install.mjs
 ```
 
 The installer checks Node and git, builds LarkCode, puts `stepwise` on your PATH (asking before it edits your shell's
-start-up file) and, if Claude Code is installed, offers to add the LarkCode plugin. Run it again after pulling new
+start-up file) and, if Claude Code is installed, offers to add the LarkCode plugin. It also runs `corepack enable pnpm`
+when pnpm isn't on your PATH, because the build (Turborepo) looks pnpm up by name. Run it again after pulling new
 commits. `node scripts/install.mjs --help` lists its options.
+
+If you build by hand instead (`pnpm install && pnpm build`), run `corepack enable pnpm` first (with `sudo` if it says
+permission denied). Without it the build stops with `Unable to find package manager binary`.
 
 Then save your API key once, for every project and the app:
 

@@ -287,6 +287,7 @@ describe("stepwise doctor", () => {
       expect.objectContaining({ status: "warn", fix: expect.stringMatching(/Install Command Line Tool…/) }),
       expect.objectContaining({ status: "warn", fix: "stepwise keys set anthropic   (or openai, google)" }),
       expect.objectContaining({ status: "info", message: expect.stringMatching(/^no LarkCode project in /) }),
+      expect.objectContaining({ status: "info", fix: expect.stringMatching(/^corepack enable pnpm/) }),
       expect.objectContaining({ status: "info", message: expect.stringMatching(/^Claude Code not found/) }),
     ]);
   });

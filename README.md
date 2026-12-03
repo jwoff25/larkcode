@@ -69,7 +69,7 @@ accident; `git show refs/stepwise/answer-key/final --stat` reveals it if you wan
 ### The desktop app
 
 Install it from the project's GitHub Releases (macOS dmg, Windows installer, Linux AppImage or .deb); it updates itself
-from there. To run it from source:
+from there. To run it from source (after `node scripts/install.mjs`, or `corepack enable pnpm` and `pnpm install`):
 
 ```bash
 pnpm desktop        # builds the packages, then starts the app with live reload of the UI
@@ -124,10 +124,13 @@ Each entry can also set `apiKeyEnv`, `baseUrl` (no credentials in it), `maxConte
 Requires Node 22+ and git. pnpm is pinned via corepack:
 
 ```bash
-corepack enable
+corepack enable pnpm    # with sudo if it says permission denied
 pnpm install
 pnpm build && pnpm test
 ```
+
+`corepack pnpm build` on its own isn't enough: Turborepo looks pnpm up on your PATH and stops with `Unable to find
+package manager binary` if it isn't there. `node scripts/install.mjs` runs `corepack enable pnpm` for you.
 
 | Package                                             | Purpose                                                                 |
 | --------------------------------------------------- | ----------------------------------------------------------------------- |

@@ -3,7 +3,7 @@
 LarkCode is a TypeScript monorepo (pnpm and Turborepo). You need Node 22 or later and git.
 
 ```bash
-corepack enable
+corepack enable pnpm   # puts pnpm on your PATH; the build needs it there (sudo if permission denied)
 pnpm install
 pnpm lint && pnpm build && pnpm typecheck && pnpm test
 pnpm desktop                          # the desktop app in dev mode

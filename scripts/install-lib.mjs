@@ -139,6 +139,22 @@ export function isOnPath(dir, env, platform) {
 }
 
 /**
+ * A copy of `env` with `dir` first on PATH. On Windows the variable is usually spelled Path, and a child process given
+ * both spellings may read either, so the existing spelling is kept.
+ * @param {Readonly<Record<string, string | undefined>>} env
+ * @param {string} dir
+ * @param {NodeJS.Platform} platform
+ * @returns {Record<string, string | undefined>}
+ */
+export function withDirOnPath(env, dir, platform) {
+  const key =
+    platform === "win32" ? (Object.keys(env).find((name) => name.toUpperCase() === "PATH") ?? "Path") : "PATH";
+  const current = env[key] ?? "";
+  const separator = platform === "win32" ? ";" : posixOrHostDelimiter;
+  return { ...env, [key]: current === "" ? dir : `${dir}${separator}${current}` };
+}
+
+/**
  * The shell start-up file to add the PATH line to, and the line itself, for the user's login shell; undefined for a
  * shell it doesn't know (the user is then told what to add).
  * @param {{ shell: string | undefined; platform: NodeJS.Platform; home: string; binDir: string }} options
