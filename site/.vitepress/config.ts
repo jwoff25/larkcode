@@ -1,16 +1,21 @@
 import { defineConfig } from "vitepress";
 
+// GitHub Pages serves a project site under /<repository>/; the Pages workflow sets this.
+const base = process.env.LARKCODE_SITE_BASE ?? "/";
+
 // The documentation site. `pnpm --filter @larkcode/site dev` serves it with live reload; `build` writes dist/.
 export default defineConfig({
   title: "LarkCode",
   description: "An AI coding harness that teaches: it plans everything, then delivers code about 50 lines at a time.",
-  // GitHub Pages serves a project site under /<repository>/; the Pages workflow sets this.
-  base: process.env.LARKCODE_SITE_BASE ?? "/",
+  base,
+  // head links aren't rewritten for base, unlike the logo and markdown links.
+  head: [["link", { rel: "icon", type: "image/png", href: `${base}favicon.png` }]],
   srcDir: "content",
   outDir: "dist",
   cleanUrls: true,
   lastUpdated: false,
   themeConfig: {
+    logo: { src: "/logo.png", alt: "" },
     nav: [
       { text: "Guide", link: "/guide/getting-started" },
       { text: "Models", link: "/guide/models" },

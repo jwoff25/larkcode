@@ -1,3 +1,4 @@
+import { BirdLogo } from "./bird-logo.js";
 import { useSessionContext } from "./session-context.js";
 
 /** The project picker: open a folder, or one of the recent projects. */
@@ -6,7 +7,10 @@ export function StartScreen({ onOpenApiKeys }: { onOpenApiKeys: () => void }) {
   const isBusy = state.busy !== undefined;
   return (
     <main className="start">
-      <h1>LarkCode</h1>
+      <div className="brand">
+        <BirdLogo size={72} />
+        <h1>LarkCode</h1>
+      </div>
       <p className="muted">Build software with an AI that teaches, about 50 lines at a time.</p>
       <button type="button" className="primary" disabled={isBusy} onClick={() => void controls.chooseProject()}>
         Open a project folder…

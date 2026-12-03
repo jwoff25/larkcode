@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/brand/larkcode-bird.png" alt="Larkun, the LarkCode bird" width="160"></p>
+
 # LarkCode
 
 The opposite of vibe coding. An AI coding harness that designs the whole solution

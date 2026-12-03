@@ -22,6 +22,7 @@ import {
   type SetupProvider,
   SetupProviderSchema,
 } from "@larkcode/schema";
+import { printBanner } from "./banner.js";
 import { openStore } from "./command-utils.js";
 import type { Io } from "./io.js";
 
@@ -64,6 +65,7 @@ export async function initCommand(args: string[], io: Io): Promise<number> {
     throw new LarkCodeError(`.harness/ already exists in ${root}. Use --force to start over.`);
   }
 
+  printBanner(io);
   const ask = io.ask;
   const chosenMode = mode ?? (ask ? await askMode(ask) : undefined);
   provider ??= ask ? await askProvider(ask, io.env) : providersWithKeys(io.env)[0];

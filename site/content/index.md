@@ -4,6 +4,9 @@ hero:
   name: LarkCode
   text: The opposite of vibe coding
   tagline: An AI that designs the whole solution privately, then teaches it to you about 50 lines at a time.
+  image:
+    src: /logo.png
+    alt: Larkun, the LarkCode bird
   actions:
     - theme: brand
       text: Get started

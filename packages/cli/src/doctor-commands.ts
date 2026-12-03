@@ -13,6 +13,7 @@ import {
 } from "@larkcode/core";
 import { DEFAULT_API_KEY_ENV } from "@larkcode/providers";
 import { RoleSchema } from "@larkcode/schema";
+import { printBanner } from "./banner.js";
 import { singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 
@@ -39,6 +40,7 @@ const MIN_NODE_MAJOR = 22;
 export async function doctorCommand(args: string[], io: Io): Promise<number> {
   const root = singlePath("doctor", args, io);
   const checks = await doctorChecks(root, io.env, systemProbe(io.env));
+  printBanner(io);
   for (const check of checks) {
     io.out(`${STATUS_LABELS[check.status]} ${check.message}`);
     if (check.fix) io.out(`     fix: ${check.fix}`);

@@ -29,6 +29,7 @@ export async function runCli(version: string): Promise<void> {
         askSecret: process.stdin.isTTY ? (question) => askSecret(question, terminal) : undefined,
         readStdin: process.stdin.isTTY ? undefined : readStdin,
         signal: controller.signal,
+        stdoutIsTTY: process.stdout.isTTY === true,
       },
       version,
     );

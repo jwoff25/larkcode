@@ -149,6 +149,26 @@ textarea {
   gap: 16px;
 }
 
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.brand h1 {
+  margin: 0;
+}
+
+.bird-logo {
+  flex: none;
+  user-select: none;
+}
+
+/* The header lines its items up on the text baseline; the logo sits on the middle of the title instead. */
+.header-logo {
+  align-self: center;
+}
+
 .recent {
   list-style: none;
   padding: 0;

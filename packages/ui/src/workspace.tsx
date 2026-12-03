@@ -1,5 +1,6 @@
 import type { HarnessView, SessionView } from "@larkcode/rpc";
 import { ActionBar } from "./action-bar.js";
+import { BirdLogo } from "./bird-logo.js";
 import { DockLayout, useDockController } from "./dock-layout.js";
 import type { ColorScheme } from "./highlight.js";
 import { LayoutMenu } from "./layout-menu.js";
@@ -25,6 +26,7 @@ export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings
   return (
     <main className="workspace">
       <header className="header">
+        <BirdLogo size={24} className="header-logo" />
         <h1>{view.projectName}</h1>
         <span className="muted" title={view.projectRoot}>
           {view.projectRoot}

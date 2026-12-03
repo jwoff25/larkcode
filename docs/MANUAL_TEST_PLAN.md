@@ -1878,3 +1878,46 @@ every command reads it without complaint.
 
 **Expected:** the twelve `/lc-*` commands (also as `/larkcode:lc-...`) are offered and none of the old `/sw-*` ones.
 `/lc-status` runs `larkcode status`.
+
+## Branding: the bird logo
+
+The bird (Larkun) in the desktop app, the documentation site and the CLI. Assets and where each is used:
+`docs/brand/README.md`.
+
+### BR-1 The app icon
+
+1. `pnpm dist` on macOS (or Windows/Linux), install the result and open it. Also look at `pnpm desktop` in the Dock or
+   taskbar.
+
+**Expected:** the installed app's icon (Dock, Finder/Explorer, app switcher) is the bird on a yellow rounded square,
+not the old coloured bars. It looks sharp at small sizes, with no grey fringe around the white outline.
+
+### BR-2 The bird in the app
+
+1. `pnpm desktop`. Look at the start screen in light mode, then switch the OS to dark mode.
+2. Open a project that is set up.
+
+**Expected:** 1. The bird sits left of the "LarkCode" title, about 72px, crisp on a Retina screen, and readable in
+both themes (white body and outline on dark). 2. A small bird sits before the project name in the header, centred
+on it vertically; the header items don't jump or wrap differently than before at the minimum window width (800px).
+
+### BR-3 The ASCII bird in a terminal
+
+1. In a terminal: `larkcode help`, `larkcode doctor`, and `larkcode init` in an empty folder.
+2. `NO_COLOR=1 larkcode help`.
+3. `LARKCODE_NO_BANNER=1 larkcode help`, `larkcode help | cat` and `larkcode doctor > out.txt`.
+4. `larkcode status`, `larkcode next` and the other session commands.
+
+**Expected:** 1. A six-line ASCII bird with "LarkCode" and a two-line tagline beside it, a blank line, then the usual
+output. The belly (`\___/`) is yellow and the name bold. For `init` the bird comes before the questions, and a
+refused `init` (`.harness/` already there) prints only the error. 2. Same bird, no colour codes. 3. No bird at all;
+the output starts with the usual first line. 4. No bird: only help, `init` and `doctor` show it. In Windows Terminal
+and the old `cmd.exe` console the bird lines up the same (it is plain ASCII).
+
+### BR-4 The documentation site
+
+1. `pnpm docs` and open the site.
+
+**Expected:** the bird is in the nav bar next to "LarkCode" and on the right of the home page hero, and the browser
+tab shows the yellow app icon as its favicon. With `LARKCODE_SITE_BASE=/larkcode/` (as on GitHub Pages), the favicon
+still loads.

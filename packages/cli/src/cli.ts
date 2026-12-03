@@ -13,6 +13,7 @@ import {
 import type { TokenUsage } from "@larkcode/providers";
 import { type ModelRef, ModelRefSchema, ProviderKindSchema } from "@larkcode/schema";
 import { z } from "zod";
+import { printBanner } from "./banner.js";
 import { backCommand, nextCommand } from "./chunk-commands.js";
 import { cliEndpointTrust } from "./command-utils.js";
 import { configCommand } from "./config-commands.js";
@@ -137,6 +138,7 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
       case "-h":
       case "--help":
       case "help":
+        printBanner(io);
         io.out(HELP);
         return command === undefined ? 1 : 0;
       case "-v":

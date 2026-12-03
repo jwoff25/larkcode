@@ -18,6 +18,8 @@ export interface Io {
   readStdin?: () => Promise<string>;
   /** Cancels long-running work, such as model calls and check commands (Ctrl-C). */
   signal?: AbortSignal;
+  /** True when stdout is a terminal a person is reading; decorations such as the bird banner only show then. */
+  stdoutIsTTY?: boolean;
 }
 
 /**
