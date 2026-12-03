@@ -2051,3 +2051,13 @@ check-models passes with no trust question. 3. Passes on DeepSeek through the pl
 
 **Expected:** each dialog stays inside the window and scrolls on its own; "Another variable", its Save button and
 **Done** (or **Save** / **Cancel** in Settings) can all be reached. The page behind doesn't move.
+
+### CN-8 Slow thinking models don't time out
+
+1. Put the planner on a thinking model that writes long answers: `alibaba-token-plan:qwen3.8-max`, `kimi:kimi-k3.1-pro`
+   or `deepseek:deepseek-v4-pro`.
+2. In the desktop app (or `larkcode spec`), ask for a spec for something non-trivial, such as "a todo app with
+   tags, due dates and a REST API".
+
+**Expected:** the planner may take several minutes, but it finishes with a spec instead of "request timed out after
+180s". If the provider really stops answering, the error says `no reply for 180s; the model stopped responding`.

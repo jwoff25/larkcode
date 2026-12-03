@@ -1,15 +1,21 @@
 import { assertNever } from "@larkcode/schema";
-import { asSchema, generateText, type LanguageModel, type OutputInterface, type Warning } from "ai";
+import { asSchema, type LanguageModel, type OutputInterface, streamText, type Warning } from "ai";
 import { errorMessage, ProviderRequestError } from "./errors.js";
 import type { JsonResponseFormat, ModelCapabilities, ModelProvider, TextRequest, TextResponse } from "./types.js";
 
-/** How long one model call may take, including the SDK's own retries, before it is aborted. */
+/**
+ * How long a model call may go without sending anything (no reply yet, or a pause mid-reply) before it is aborted.
+ * Replies stream, so a slow thinking model that keeps producing reasoning or text never hits it.
+ */
 export const DEFAULT_TIMEOUT_MS = 180_000;
+
+/** The most one model call may take in all, however steadily it streams, including the SDK's own retries. */
+export const MAX_REQUEST_MS = 30 * 60_000;
 
 /** Retries the AI SDK makes, with backoff, for transient API errors such as 429, 5xx and dropped connections. */
 const TRANSIENT_RETRIES = 2;
 
-type ProviderOptions = Parameters<typeof generateText>[0]["providerOptions"];
+type ProviderOptions = Parameters<typeof streamText>[0]["providerOptions"];
 
 /** What `createAiSdkProvider` needs to wrap an AI SDK model. */
 export interface AiSdkProviderOptions {
@@ -18,7 +24,10 @@ export interface AiSdkProviderOptions {
   capabilities: ModelCapabilities;
   /** Passed through to the AI SDK as `providerOptions`. */
   providerOptions?: ProviderOptions;
+  /** Overrides `DEFAULT_TIMEOUT_MS`: how long the call may go without sending anything. */
   timeoutMs?: number;
+  /** Overrides `MAX_REQUEST_MS`, for tests. */
+  maxRequestMs?: number;
   /** Output limit for requests that don't set `maxOutputTokens`. Unset leaves the SDK's per-model default. */
   defaultMaxOutputTokens?: number;
 }
@@ -32,11 +41,14 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   async function generate(request: TextRequest): Promise<TextResponse> {
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
+    const total = AbortSignal.timeout(options.maxRequestMs ?? MAX_REQUEST_MS);
+    const idle = idleTimer(timeoutMs);
+    const signals = [total, idle.signal, ...(request.signal ? [request.signal] : [])];
+    const signal = AbortSignal.any(signals);
     const warnings: string[] = [];
     try {
-      const result = await generateText({
+      // Streamed rather than sent whole, so a long reply from a thinking model only times out when it stalls.
+      const result = streamText({
         model,
         system: request.system,
         messages: request.messages.map((m) => ({ role: m.role, content: m.content })),
@@ -46,20 +58,35 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         providerOptions,
         // Collected and returned rather than printed, so clients decide whether to show them.
         onWarning: (event) => warnings.push(...event.warnings.map(formatWarning)),
+        // Errors are thrown from the stream below instead of logged.
+        onError: () => {},
         ...(request.json ? { output: rawJsonOutput(request.json, capabilities) } : {}),
       });
+      for await (const part of result.fullStream) {
+        idle.reset();
+        if (part.type === "error") throw part.error;
+      }
+      const [text, finishReason, usage] = await Promise.all([result.text, result.finishReason, result.totalUsage]);
       return {
-        text: result.text,
-        usage: { inputTokens: result.totalUsage.inputTokens, outputTokens: result.totalUsage.outputTokens },
-        finishReason: result.finishReason,
+        text,
+        usage: { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens },
+        finishReason,
         warnings,
       };
     } catch (err) {
-      if (timeout.aborted) {
-        throw new ProviderRequestError(id, `request timed out after ${timeoutMs / 1000}s`, { cause: err });
+      if (idle.signal.aborted) {
+        throw new ProviderRequestError(id, `no reply for ${formatSeconds(timeoutMs)}; the model stopped responding`, {
+          cause: err,
+        });
+      }
+      if (total.aborted) {
+        const limit = formatSeconds(options.maxRequestMs ?? MAX_REQUEST_MS);
+        throw new ProviderRequestError(id, `request took longer than ${limit}`, { cause: err });
       }
       if (request.signal?.aborted) throw new ProviderRequestError(id, "request was aborted", { cause: err });
       throw new ProviderRequestError(id, `request failed: ${errorMessage(err)}`, { cause: err });
+    } finally {
+      idle.stop();
     }
   }
 
@@ -79,6 +106,23 @@ function rawJsonOutput(format: JsonResponseFormat, capabilities: ModelCapabiliti
     parsePartialOutput: async ({ text }) => ({ partial: text }),
     createElementStreamTransform: () => undefined,
   };
+}
+
+/** An abort signal that fires after `ms` without a `reset`. */
+function idleTimer(ms: number): { signal: AbortSignal; reset: () => void; stop: () => void } {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const reset = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(new Error(`no reply for ${ms} ms`)), ms);
+  };
+  reset();
+  return { signal: controller.signal, reset, stop: () => clearTimeout(timer) };
+}
+
+/** "180s", or "30 min" for whole minutes. */
+function formatSeconds(ms: number): string {
+  return ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} min` : `${ms / 1000}s`;
 }
 
 function jsonResponseFormat(

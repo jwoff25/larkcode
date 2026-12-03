@@ -22,7 +22,7 @@ export function scriptedFetch(responses: Array<{ status?: number; body: unknown 
     requests.push(recordRequest(input, init));
     const next = queue.shift();
     if (!next) throw new Error("scriptedFetch: no response left for this request");
-    return jsonResponse(next.body, next.status);
+    return replyResponse(requests.at(-1), next.body, next.status);
   };
   return { fetch, requests };
 }
@@ -104,8 +104,8 @@ export function fakeModelServer(reply: (request: RecordedRequest) => string): {
     const request = recordRequest(input, init);
     requests.push(request);
     const text = reply(request);
-    if (request.url.endsWith("/messages")) return jsonResponse(anthropicTextReply(text));
-    if (request.url.endsWith("/chat/completions")) return jsonResponse(openAiTextReply(text));
+    if (request.url.endsWith("/messages")) return replyResponse(request, anthropicTextReply(text));
+    if (request.url.endsWith("/chat/completions")) return replyResponse(request, openAiTextReply(text));
     return jsonResponse({ error: { message: `fakeModelServer: unknown endpoint ${request.url}` } }, 404);
   };
   return { fetch, requests };
@@ -117,6 +117,83 @@ function recordRequest(input: string | URL | Request, init: RequestInit | undefi
     headers: new Headers(init?.headers),
     body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
   };
+}
+
+/**
+ * The canned reply `body` as the API would send it: JSON, or, when the request asked to stream, the same reply as
+ * server-sent events in that API's streaming format. Error replies are always JSON, as the APIs send them.
+ */
+function replyResponse(request: RecordedRequest | undefined, body: unknown, status = 200): Response {
+  const wantsStream =
+    (request?.body as { stream?: unknown } | undefined)?.stream === true || /[:?]stream/i.test(request?.url ?? "");
+  if (!wantsStream || status >= 400) return jsonResponse(body, status);
+  const events = streamEvents(body);
+  const text = events.map((event) => `${event.event ? `event: ${event.event}\n` : ""}data: ${event.data}\n\n`).join("");
+  return new Response(text, { status, headers: { "content-type": "text/event-stream" } });
+}
+
+type SseEvent = { event?: string; data: string };
+
+/** One reply in the OpenAI, Anthropic or Gemini format, as that API's stream of events. */
+function streamEvents(body: unknown): SseEvent[] {
+  const reply = body as Record<string, unknown>;
+  if (Array.isArray(reply.choices)) return openAiEvents(reply);
+  if (reply.type === "message") return anthropicEvents(reply);
+  // Gemini streams a series of ordinary generateContent replies; one carries the whole answer.
+  return [{ data: JSON.stringify(body) }];
+}
+
+function openAiEvents(reply: Record<string, unknown>): SseEvent[] {
+  const choice = (reply.choices as Array<{ message: Record<string, unknown>; finish_reason: string }>)[0];
+  const base = { id: reply.id, object: "chat.completion.chunk", created: 0, model: reply.model };
+  return [
+    { data: JSON.stringify({ ...base, choices: [{ index: 0, delta: choice?.message ?? {}, finish_reason: null }] }) },
+    {
+      data: JSON.stringify({
+        ...base,
+        choices: [{ index: 0, delta: {}, finish_reason: choice?.finish_reason ?? "stop" }],
+        usage: reply.usage,
+      }),
+    },
+    { data: "[DONE]" },
+  ];
+}
+
+function anthropicEvents(reply: Record<string, unknown>): SseEvent[] {
+  const usage = reply.usage as { input_tokens: number; output_tokens: number };
+  const content = reply.content as Array<Record<string, unknown>>;
+  const event = (type: string, data: Record<string, unknown>): SseEvent => ({
+    event: type,
+    data: JSON.stringify({ type, ...data }),
+  });
+  const blocks = content.flatMap((block, index) => {
+    const start = block.type === "tool_use" ? { ...block, input: {} } : { type: "text", text: "" };
+    const delta =
+      block.type === "tool_use"
+        ? { type: "input_json_delta", partial_json: JSON.stringify(block.input) }
+        : { type: "text_delta", text: block.text };
+    return [
+      event("content_block_start", { index, content_block: start }),
+      event("content_block_delta", { index, delta }),
+      event("content_block_stop", { index }),
+    ];
+  });
+  return [
+    event("message_start", {
+      message: {
+        ...reply,
+        content: [],
+        stop_reason: null,
+        usage: { input_tokens: usage.input_tokens, output_tokens: 0 },
+      },
+    }),
+    ...blocks,
+    event("message_delta", {
+      delta: { stop_reason: reply.stop_reason },
+      usage: { output_tokens: usage.output_tokens },
+    }),
+    event("message_stop", {}),
+  ];
 }
 
 function jsonResponse(body: unknown, status = 200): Response {

@@ -4,7 +4,14 @@ import { z } from "zod";
 import { ProviderConfigError, ProviderRequestError } from "./errors.js";
 import { createProvider, DEFAULT_MAX_CONTEXT, OLLAMA_DEFAULT_BASE_URL } from "./factory.js";
 import { generateObject } from "./structured.js";
-import { anthropicTextReply, geminiTextReply, hangingFetch, openAiTextReply, scriptedFetch } from "./testing.js";
+import {
+  anthropicTextReply,
+  geminiTextReply,
+  hangingFetch,
+  openAiTextReply,
+  type RecordedRequest,
+  scriptedFetch,
+} from "./testing.js";
 import type { TextRequest } from "./types.js";
 
 const KEYS = {
@@ -131,7 +138,7 @@ describe("createProvider: openai", () => {
 });
 
 describe("createProvider: google", () => {
-  it("calls generateContent with the key from GOOGLE_GENERATIVE_AI_API_KEY in JSON mode", async () => {
+  it("calls streamGenerateContent with the key from GOOGLE_GENERATIVE_AI_API_KEY in JSON mode", async () => {
     const { fetch, requests } = scriptedFetch([{ body: geminiTextReply('{"answer":"42"}') }]);
     const provider = createProvider(gemini, { env: KEYS, fetch });
 
@@ -139,7 +146,7 @@ describe("createProvider: google", () => {
 
     expect(result).toMatchObject({ value: { answer: "42" }, usage: { inputTokens: 9, outputTokens: 4 } });
     expect(requests[0]?.url).toBe(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
     );
     expect(requests[0]?.headers.get("x-goog-api-key")).toBe("g-test");
     expect(requests[0]?.body).toMatchObject({ generationConfig: { responseMimeType: "application/json" } });
@@ -243,7 +250,33 @@ describe("request failures", () => {
 
   it("times out a request that never answers", async () => {
     const provider = createProvider(openai, { env: KEYS, fetch: hangingFetch, timeoutMs: 20 });
-    await expect(provider.generateText(textRequest)).rejects.toThrow("request timed out after 0.02s");
+    await expect(provider.generateText(textRequest)).rejects.toThrow(
+      "openai:gpt-4.1: no reply for 0.02s; the model stopped responding",
+    );
+  });
+
+  it("streams the reply, so a slow model that keeps sending outlasts the no-reply timeout", async () => {
+    // Ten pieces 30 ms apart: 300 ms in all, against a 100 ms limit on silence.
+    const { fetch, requests } = tricklingFetch(
+      Array.from({ length: 10 }, (_, i) => `part${i} `),
+      30,
+    );
+    const provider = createProvider(openai, { env: KEYS, fetch, timeoutMs: 100 });
+
+    const response = await provider.generateText(textRequest);
+
+    expect(response.text).toBe("part0 part1 part2 part3 part4 part5 part6 part7 part8 part9 ");
+    expect(requests[0]?.body).toMatchObject({ stream: true });
+  });
+
+  it("stops a reply that streams past the overall limit", async () => {
+    const { fetch } = tricklingFetch(
+      Array.from({ length: 20 }, () => "x"),
+      20,
+    );
+    const provider = createProvider(openai, { env: KEYS, fetch, timeoutMs: 1_000, maxRequestMs: 100 });
+
+    await expect(provider.generateText(textRequest)).rejects.toThrow("openai:gpt-4.1: request took longer than 0.1s");
   });
 
   it("stops when the caller aborts", async () => {
@@ -264,3 +297,43 @@ describe("request failures", () => {
     expect(response.warnings).toEqual([expect.stringContaining('compatibility feature "maxOutputTokens"')]);
   });
 });
+
+/** An OpenAI-style `fetch` that streams `pieces` of a reply, one every `intervalMs`, honouring the abort signal. */
+function tricklingFetch(
+  pieces: string[],
+  intervalMs: number,
+): { fetch: typeof globalThis.fetch; requests: RecordedRequest[] } {
+  const requests: RecordedRequest[] = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    requests.push({ url: String(input), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
+    const encoder = new TextEncoder();
+    const chunk = (delta: object, finish: string | null) =>
+      encoder.encode(
+        `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`,
+      );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        let sent = 0;
+        const next = () => {
+          if (sent < pieces.length) {
+            controller.enqueue(chunk({ content: pieces[sent] }, null));
+            sent++;
+            timer = setTimeout(next, intervalMs);
+          } else {
+            controller.enqueue(chunk({}, "stop"));
+            controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+            controller.close();
+          }
+        };
+        next();
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          controller.error(init.signal?.reason);
+        });
+      },
+    });
+    return new Response(body, { headers: { "content-type": "text/event-stream" } });
+  };
+  return { fetch, requests };
+}

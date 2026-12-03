@@ -63,7 +63,8 @@ prompt and check its reply.
 - **Chinese model makers.** DeepSeek, Qwen (Alibaba Cloud Model Studio, formerly DashScope), Kimi (Moonshot AI), GLM
   (Z.ai, and Zhipu's BigModel in China) and MiniMax each have their own provider: pick one in `larkcode init`, the
   setup screen or **Settings…**, and save its key with `larkcode keys set deepseek` (or `qwen`, `kimi`, `glm`,
-  `minimax`). Their thinking models reason before they answer, so the first reply can take a while.
+  `minimax`). Their thinking models reason before they answer, so a reply can take minutes. LarkCode streams every reply and
+  only gives up after 180 seconds with nothing received (or 30 minutes in all).
 - **Alibaba Token Plan.** Model Studio's Token Plan subscription (Personal edition, `sk-sp-…` keys) is its own
   provider, `alibaba-token-plan`, because its keys work only on its own endpoint
   (`https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`) and pay-as-you-go keys don't work there.

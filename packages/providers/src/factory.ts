@@ -46,7 +46,10 @@ export interface CreateProviderOptions {
   env: Readonly<Record<string, string | undefined>>;
   /** Replaces the global `fetch`, for tests. */
   fetch?: typeof globalThis.fetch;
+  /** How long a call may go without sending anything; see `DEFAULT_TIMEOUT_MS`. */
   timeoutMs?: number;
+  /** The most one call may take in all; see `MAX_REQUEST_MS`. For tests. */
+  maxRequestMs?: number;
 }
 
 /**
@@ -57,7 +60,12 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
   const id = `${ref.provider}:${ref.model}`;
   const apiKey = resolveApiKey(ref, options.env);
   const maxContext = ref.maxContext ?? DEFAULT_MAX_CONTEXT[ref.provider];
-  const common = { id, timeoutMs: options.timeoutMs, defaultMaxOutputTokens: ref.maxOutputTokens };
+  const common = {
+    id,
+    timeoutMs: options.timeoutMs,
+    maxRequestMs: options.maxRequestMs,
+    defaultMaxOutputTokens: ref.maxOutputTokens,
+  };
   switch (ref.provider) {
     case "anthropic": {
       const anthropic = createAnthropic({ apiKey, baseURL: ref.baseUrl, fetch: options.fetch });
