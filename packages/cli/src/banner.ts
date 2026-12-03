@@ -2,11 +2,11 @@ import type { Io } from "./io.js";
 
 /**
  * Larkun, the LarkCode bird, in plain ASCII so it renders in every terminal (including Windows consoles without
- * UTF-8): the round body, the mask with its one eye, the yellow belly and the feet. Each line is the same width so
+ * UTF-8): the graph-arrow head, the round body, the mask with its one eye, the yellow belly and the feet. Each line is the same width so
  * the text beside it lines up.
  */
 const BIRD = [
-  '   .-"""-.   ',
+  "  \\._/\\._/> ",
   "  /  (o)  \\  ",
   " |#########| ",
   "  \\ \\___/ /  ",

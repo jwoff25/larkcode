@@ -17,9 +17,6 @@ Where the bird is used:
 - Command line: an ASCII version in `packages/cli/src/banner.ts`, shown on `larkcode help`, `init` and `doctor` when
   stdout is a terminal.
 
-This bird comes from the "Larkun" mascot in the original logo pack, with the graph arrow on its head redrawn as a
-plain round head.
-
 To regenerate `logo.ts` after changing the sticker:
 
 ```bash

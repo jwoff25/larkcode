@@ -67,7 +67,7 @@ describe("banner in commands", () => {
   it("help shows the bird first on a terminal, without colour under NO_COLOR", async () => {
     const { io, out } = await terminalIo({ NO_COLOR: "1" });
     expect(await run(["--help"], io)).toBe(0);
-    expect(out[0]).toBe('   .-"""-.');
+    expect(out[0]).toBe("  \\._/\\._/>");
     expect(out.join("\n")).not.toContain(ESC);
     expect(out.at(-1)).toContain("Usage: larkcode");
   });
@@ -97,6 +97,6 @@ describe("banner in commands", () => {
   it("status never shows the bird, even on a terminal", async () => {
     const { io, out } = await terminalIo();
     await run(["status"], io);
-    expect(out.join("\n")).not.toContain('.-"""-.');
+    expect(out.join("\n")).not.toContain("._/>");
   });
 });
