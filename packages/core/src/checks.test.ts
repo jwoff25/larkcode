@@ -50,7 +50,9 @@ describe("runCommand", () => {
     await expect(
       runCommand(["definitely-not-a-real-program-xyz"], { ...opts(await tempDir()), timeoutMs: 600_000 }),
     ).rejects.toThrow(LarkCodeError);
-    expect(timers()).toBe(before);
+    // At most as many as before: a timer left by earlier work (such as a retried folder removal on Windows) may end
+    // meanwhile, but this call must not leave one of its own.
+    expect(timers()).toBeLessThanOrEqual(before);
   });
 
   it("throws a LarkCodeError when the program exists but can't be started", async () => {
