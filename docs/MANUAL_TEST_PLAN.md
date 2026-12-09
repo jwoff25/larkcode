@@ -2061,3 +2061,11 @@ check-models passes with no trust question. 3. Passes on DeepSeek through the pl
 
 **Expected:** the planner may take several minutes, but it finishes with a spec instead of "request timed out after
 180s". If the provider really stops answering, the error says `no reply for 180s; the model stopped responding`.
+
+### CN-9 Qwen chunks finish in reasonable time
+
+1. Put every role on `alibaba-token-plan:qwen3.8-max` (or `qwen:qwen3.8-max`), write a spec and plan, then ask for
+   the first few chunks.
+
+**Expected:** each chunk arrives within a few minutes. None fails with "request took longer than 30 min". If one ever
+does, the message says the model may be stuck repeating itself and suggests a lower `maxOutputTokens`.

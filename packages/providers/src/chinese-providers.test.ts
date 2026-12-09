@@ -2,7 +2,12 @@ import type { ModelRef } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ProviderConfigError } from "./errors.js";
-import { createProvider, DEFAULT_MAX_CONTEXT } from "./factory.js";
+import {
+  createProvider,
+  DEFAULT_MAX_CONTEXT,
+  QWEN_DEFAULT_MAX_OUTPUT_TOKENS,
+  QWEN_THINKING_BUDGET,
+} from "./factory.js";
 import { generateObject } from "./structured.js";
 import { openAiTextReply, scriptedFetch } from "./testing.js";
 
@@ -95,6 +100,30 @@ describe("createProvider: Chinese model makers", () => {
 
     expect(requests[0]?.url).toBe(`${baseUrl}/chat/completions`);
   });
+
+  it.each(["qwen", "alibaba-token-plan"] as const)(
+    "caps %s's thinking and output so a reply can't run on",
+    async (name) => {
+      const { fetch, requests } = scriptedFetch([{ body: openAiTextReply("ok") }, { body: openAiTextReply("ok") }]);
+      await createProvider({ provider: name, model: "qwen3.8-max" }, { env: KEYS, fetch }).generateText({
+        system: "S",
+        messages: [{ role: "user", content: "Hi" }],
+      });
+      await createProvider(
+        { provider: name, model: "qwen3.8-max", maxOutputTokens: 4000 },
+        { env: KEYS, fetch },
+      ).generateText({
+        system: "S",
+        messages: [{ role: "user", content: "Hi" }],
+      });
+
+      expect(requests[0]?.body).toMatchObject({
+        thinking_budget: QWEN_THINKING_BUDGET,
+        max_tokens: QWEN_DEFAULT_MAX_OUTPUT_TOKENS,
+      });
+      expect(requests[1]?.body).toMatchObject({ thinking_budget: QWEN_THINKING_BUDGET, max_tokens: 4000 });
+    },
+  );
 
   it("sends DeepSeek's rejected reply back with its reasoning field when it retries", async () => {
     const { fetch, requests } = scriptedFetch([

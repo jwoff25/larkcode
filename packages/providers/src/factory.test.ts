@@ -276,7 +276,9 @@ describe("request failures", () => {
     );
     const provider = createProvider(openai, { env: KEYS, fetch, timeoutMs: 1_000, maxRequestMs: 100 });
 
-    await expect(provider.generateText(textRequest)).rejects.toThrow("openai:gpt-4.1: request took longer than 0.1s");
+    await expect(provider.generateText(textRequest)).rejects.toThrow(
+      "openai:gpt-4.1: request took longer than 0.1s while the model kept writing",
+    );
   });
 
   it("stops when the caller aborts", async () => {

@@ -40,6 +40,14 @@ export const DEFAULT_MAX_CONTEXT: Readonly<Record<ProviderKind, number>> = {
   "openai-compatible": 8_192,
 };
 
+/**
+ * Limits for Qwen's thinking models on Model Studio, which otherwise reason without bound: a long or looping
+ * chain of thought can stream for half an hour before a chunk's JSON arrives. The thinking budget caps the
+ * reasoning; the output limit (Model Studio counts only the reply in it) applies when `maxOutputTokens` isn't set.
+ */
+export const QWEN_THINKING_BUDGET = 16_384;
+export const QWEN_DEFAULT_MAX_OUTPUT_TOKENS = 32_768;
+
 /** Environment and test seams for `createProvider`. */
 export interface CreateProviderOptions {
   /** Where API keys are read from: pass `process.env` from the entry point. */
@@ -117,8 +125,10 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
       });
       return createAiSdkProvider({
         ...common,
+        defaultMaxOutputTokens: ref.maxOutputTokens ?? QWEN_DEFAULT_MAX_OUTPUT_TOKENS,
         model: alibaba.chatModel(ref.model),
         capabilities: { maxContext, structuredOutput: "json-mode" },
+        providerOptions: { alibaba: { thinkingBudget: QWEN_THINKING_BUDGET } },
       });
     }
     case "kimi": {

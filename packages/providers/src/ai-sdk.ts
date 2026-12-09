@@ -81,7 +81,12 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
       }
       if (total.aborted) {
         const limit = formatSeconds(options.maxRequestMs ?? MAX_REQUEST_MS);
-        throw new ProviderRequestError(id, `request took longer than ${limit}`, { cause: err });
+        throw new ProviderRequestError(
+          id,
+          `request took longer than ${limit} while the model kept writing; it may be stuck repeating itself. ` +
+            "Try again, or set a lower maxOutputTokens for this model",
+          { cause: err },
+        );
       }
       if (request.signal?.aborted) throw new ProviderRequestError(id, "request was aborted", { cause: err });
       throw new ProviderRequestError(id, `request failed: ${errorMessage(err)}`, { cause: err });
