@@ -1,7 +1,8 @@
 import type { HarnessView, SessionView } from "@larkcode/rpc";
 import { type LayoutPreset, LayoutPresetSchema } from "@larkcode/schema";
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { DockController } from "./dock-layout.js";
+import { ChevronDown, Layout } from "./icons.js";
 import { currentDock, PRESET_LABELS } from "./layout-presets.js";
 import { useSessionContext } from "./session-context.js";
 
@@ -14,6 +15,17 @@ const PROJECT_LAYOUT = "custom";
 export function LayoutMenu({ view, harness, dock }: { view: SessionView; harness: HarnessView; dock: DockController }) {
   const { state, controls } = useSessionContext();
   const selectId = useId();
+  const menuId = useId();
+  const [isOpen, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    const close = (event: MouseEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [isOpen]);
   const isBusy = state.busy !== undefined;
   const { api } = dock;
   const current = harness.layout.preset;
@@ -51,25 +63,50 @@ export function LayoutMenu({ view, harness, dock }: { view: SessionView; harness
   };
 
   return (
-    <div className="layout-menu">
-      <label htmlFor={selectId}>Layout</label>
-      <select id={selectId} value={current} disabled={isBusy || !api} onChange={(event) => choose(event.target.value)}>
-        {LayoutPresetSchema.options.map((preset) => (
-          <option key={preset} value={preset}>
-            {PRESET_LABELS[preset]}
-          </option>
-        ))}
-        {current === PROJECT_LAYOUT ? <option value={PROJECT_LAYOUT}>Project layout</option> : null}
-      </select>
-      <button type="button" disabled={isBusy || !api} onClick={saveToProject}>
-        Save to project
+    <div className="layout-menu" ref={root}>
+      <button
+        type="button"
+        className="ghost"
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? menuId : undefined}
+        onClick={() => setOpen(!isOpen)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") setOpen(false);
+        }}
+      >
+        <Layout size={14} />
+        Layout
+        <ChevronDown size={11} />
       </button>
-      <button type="button" disabled={isBusy || !api} onClick={() => void exportLayout()}>
-        Export…
-      </button>
-      <button type="button" disabled={isBusy || !api} onClick={() => void importLayout()}>
-        Import…
-      </button>
+      {isOpen ? (
+        <div className="popover layout-popover" id={menuId}>
+          <label htmlFor={selectId}>Panel layout</label>
+          <select
+            id={selectId}
+            value={current}
+            disabled={isBusy || !api}
+            onChange={(event) => choose(event.target.value)}
+          >
+            {LayoutPresetSchema.options.map((preset) => (
+              <option key={preset} value={preset}>
+                {PRESET_LABELS[preset]}
+              </option>
+            ))}
+            {current === PROJECT_LAYOUT ? <option value={PROJECT_LAYOUT}>Project layout</option> : null}
+          </select>
+          <button type="button" disabled={isBusy || !api} onClick={saveToProject}>
+            Save to project
+          </button>
+          <div className="popover-row">
+            <button type="button" disabled={isBusy || !api} onClick={() => void exportLayout()}>
+              Export…
+            </button>
+            <button type="button" disabled={isBusy || !api} onClick={() => void importLayout()}>
+              Import…
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

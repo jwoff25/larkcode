@@ -1,29 +1,23 @@
-import { useHarness, useSessionContext } from "../session-context.js";
-import { TextForm } from "../text-form.js";
+import { useHarness } from "../session-context.js";
 
-/** The request, the spec with its decisions log, and the forms to ask for a spec or changes to it. */
+/** The request and the spec with its decisions log. Changes to the spec are asked for in the chat. */
 export function SpecPanel() {
-  const { harness, isBusy } = useHarness();
-  const { controls } = useSessionContext();
+  const { harness } = useHarness();
   const { phase, request, spec } = harness;
+  if (phase === "SPEC" && !request) {
+    return (
+      <div className="panel spec">
+        <p className="panel-empty">
+          No spec yet. Describe what you want in the chat: small changes get a short spec automatically, and bigger ones
+          get a full spec here for you to review.
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="panel spec">
-      {phase === "SPEC" ? (
-        <TextForm
-          label="What do you want to build?"
-          submitLabel="Write the spec"
-          placeholder="For example: a CLI that counts the words in a file"
-          disabled={isBusy}
-          onSubmit={(text) => void controls.run("Writing the spec", "session.writeSpec", { request: text })}
-        />
-      ) : null}
       {phase === "SPEC_REVIEW" ? (
-        <TextForm
-          label="Ask for changes to the spec"
-          submitLabel="Revise the spec"
-          disabled={isBusy}
-          onSubmit={(feedback) => void controls.run("Revising the spec", "session.writeSpec", { feedback })}
-        />
+        <p className="panel-callout">Review the spec, then approve it, or tell LarkCode what to change in the chat.</p>
       ) : null}
       {request ? (
         <>
@@ -36,14 +30,6 @@ export function SpecPanel() {
           <h3>Spec</h3>
           <pre className="prose">{spec}</pre>
         </>
-      ) : null}
-      {phase === "SPEC_REVIEW" ? (
-        <TextForm
-          label="Or start over with a new request"
-          submitLabel="Write a new spec"
-          disabled={isBusy}
-          onSubmit={(text) => void controls.run("Writing the spec", "session.writeSpec", { request: text })}
-        />
       ) : null}
     </div>
   );

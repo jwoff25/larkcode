@@ -1,0 +1,123 @@
+import type { ReactNode } from "react";
+
+/** A 16-unit line icon, drawn with the current text colour. Decorative: always next to a text label. */
+function Icon({ size = 14, children, className }: { size?: number; children: ReactNode; className?: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+      className={className ? `icon ${className}` : "icon"}
+    >
+      {children}
+    </svg>
+  );
+}
+
+type IconProps = { size?: number; className?: string };
+
+export const ChevronRight = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M6 3.5 10.5 8 6 12.5" />
+  </Icon>
+);
+
+export const ChevronDown = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M3.5 6 8 10.5 12.5 6" />
+  </Icon>
+);
+
+export const Check = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="m3.5 8.5 3 3 6-7" />
+  </Icon>
+);
+
+export const ArrowUp = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M8 13V3.5M3.5 8 8 3.5 12.5 8" />
+  </Icon>
+);
+
+export const Stop = (props: IconProps) => (
+  <Icon {...props}>
+    <rect x="4.5" y="4.5" width="7" height="7" rx="1.5" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+export const Code = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" />
+  </Icon>
+);
+
+export const ListPlan = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M6.5 4h7M6.5 8h7M6.5 12h7" />
+    <circle cx="3" cy="4" r=".9" fill="currentColor" stroke="none" />
+    <circle cx="3" cy="8" r=".9" fill="currentColor" stroke="none" />
+    <circle cx="3" cy="12" r=".9" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+export const Sparkle = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M8 2.5c.4 2.6 1.9 4.1 4.5 4.5v.5c-2.6.4-4.1 1.9-4.5 4.5h-.5c-.4-2.6-1.9-4.1-4.5-4.5V7c2.6-.4 4.1-1.9 4.5-4.5Z" />
+  </Icon>
+);
+
+export const Wrench = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M10.5 2.5a3 3 0 0 0-2.8 4L3 11.2a1.3 1.3 0 0 0 1.8 1.8l4.7-4.7a3 3 0 0 0 4-2.8l-1.8 1.2-1.7-1 0-2Z" />
+  </Icon>
+);
+
+export const Question = (props: IconProps) => (
+  <Icon {...props}>
+    <circle cx="8" cy="8" r="5.5" />
+    <path d="M6.5 6.5a1.5 1.5 0 1 1 2.2 1.3c-.5.3-.7.6-.7 1.2M8 11h0" />
+  </Icon>
+);
+
+export const Alert = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3h0" />
+  </Icon>
+);
+
+export const Gear = (props: IconProps) => (
+  <Icon {...props}>
+    <circle cx="8" cy="8" r="2" />
+    <path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7 3.6 3.6" />
+  </Icon>
+);
+
+export const Key = (props: IconProps) => (
+  <Icon {...props}>
+    <circle cx="5.5" cy="10.5" r="2.5" />
+    <path d="m7.3 8.7 5.2-5.2M10.5 5.5l1.5 1.5M12 4l1.3 1.3" />
+  </Icon>
+);
+
+export const Layout = (props: IconProps) => (
+  <Icon {...props}>
+    <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+    <path d="M6.5 2.5v11M6.5 8H14" />
+  </Icon>
+);
+
+/** A spinning arc for work in progress; it stays still when the user prefers reduced motion. */
+export const Spinner = ({ size = 14 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" focusable="false" className="spinner">
+    <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity=".2" strokeWidth="2" />
+    <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+  </svg>
+);

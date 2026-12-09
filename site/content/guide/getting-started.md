@@ -53,10 +53,13 @@ larkcode doctor                 # checks the setup and says how to fix anything 
    from neutral settings. Choose a provider: every role starts on its default model (change them later in
    **Settings…**, see [Models and providers](./models)).
 3. If the screen says your key is missing, add it under **API keys…**.
-4. Describe what you want to build in the Spec panel. Answer the planner's questions, read the spec, edit it if you
-   like, and approve it.
-5. LarkCode writes a hidden reference solution and a plan of small chunks. Approve the plan, then work through the
-   chunks: read each one, run it, change it if you want, and approve it.
+4. Ask a question or describe what you want in the chat. In **Code** mode (the default) LarkCode answers questions,
+   does small changes as one to three chunks for you to review, and offers a full plan for anything bigger. In
+   **Plan** mode (the menu beside the chat box, or Shift+Tab) every change starts with a spec: answer the planner's
+   questions, read the spec, edit it if you like, and approve it.
+5. For a full plan, LarkCode writes a hidden reference solution and a plan of small chunks. Approve the plan, then work
+   through the chunks: read each one, run it, change it if you want, and approve it. Each turn's reasoning and steps
+   sit collapsed in the chat; open them to see what LarkCode thought and did.
 
 The same steps from a terminal:
 

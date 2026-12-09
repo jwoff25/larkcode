@@ -326,17 +326,22 @@ describe("the desktop session service", () => {
     expect(init.view.harness).toMatchObject({ phase: "SPEC", mode: "pro", request: null });
 
     const spec = await handlers["session.writeSpec"]({ request: "export two constants" });
-    expect(spec.notices).toEqual(["Wrote the spec: Two constants. Read it in the Spec panel, then approve it."]);
+    expect(spec.notices).toEqual([
+      "Wrote the spec: **Two constants**. Read it in the Spec panel, then approve it, or tell me what to change.",
+    ]);
     expect(spec.view.harness).toMatchObject({ phase: "SPEC_REVIEW", spec: expect.stringContaining("Two constants") });
 
     expect((await handlers["session.approve"]({})).view.harness?.phase).toBe("ANSWER_KEY");
 
     const plan = await handlers["session.plan"]({});
-    expect(plan.notices).toEqual(["Wrote the plan: 2 chunks. Look it over, then approve it."]);
+    expect(plan.notices).toEqual(["Wrote the plan: 2 chunks. Look it over in the Plan panel, then approve it."]);
     expect(plan.view.harness?.plan.chunks.map((c) => c.id)).toEqual(["001", "002"]);
 
     const first = await handlers["session.approve"]({});
-    expect(first.notices).toEqual(["Approved the plan (2 chunks)."]);
+    expect(first.notices).toEqual([
+      "Approved the plan (2 chunks).",
+      "Chunk 1 of 2, **Add src/a.mjs**, is in your files. Review it in the Changes panel, then approve it, reject it or go back.",
+    ]);
     expect(first.view.harness).toMatchObject({
       phase: "AWAIT_DECISION",
       chunkId: "001",
@@ -345,7 +350,10 @@ describe("the desktop session service", () => {
     expect(await readFile(join(root, "src/a.mjs"), "utf8")).toBe(A);
 
     const second = await handlers["session.approve"]({});
-    expect(second.notices).toEqual(["Approved chunk 001."]);
+    expect(second.notices).toEqual([
+      "Approved chunk 001.",
+      "Chunk 2 of 2, **Add src/b.mjs**, is in your files. Review it in the Changes panel, then approve it, reject it or go back.",
+    ]);
     expect(second.view.harness?.presented?.chunk.id).toBe("002");
     expect(second.view.harness?.presented?.files).toEqual([{ file: "src/b.mjs", content: B }]);
 
@@ -453,7 +461,10 @@ describe("the desktop session service", () => {
 
     const result = await handlers["session.reject"]({ reason: "too plain", discardEdits: false });
 
-    expect(result.notices).toEqual(["Rejected chunk 001 and took it out of your files."]);
+    expect(result.notices).toEqual([
+      "Rejected chunk 001 and took it out of your files.",
+      "Chunk 1 of 2, **Add a as a function**, is in your files. Review it in the Changes panel, then approve it, reject it or go back.",
+    ]);
     expect(result.view.harness).toMatchObject({
       phase: "AWAIT_DECISION",
       presented: { chunk: { source: "alternative" }, files: [{ file: "src/a.mjs", content: A_FUNCTION }] },
@@ -624,5 +635,195 @@ describe("the desktop session service", () => {
     await expect(handlers["session.approve"]({})).rejects.toThrow(
       "Can't approve anything now: the session is at SPEC.",
     );
+  });
+
+  describe("chat", () => {
+    const triage = (route: "answer" | "quick" | "plan", estimatedChunks: number, reply: string) => ({
+      assessment: `Assessment: ${route} in ${estimatedChunks} chunks.`,
+      route,
+      estimatedChunks,
+      reply,
+    });
+
+    it("does a small request as a quick change and records the turn with its reasoning and steps", async () => {
+      const root = await repo();
+      const { handlers, sent } = start(root, {
+        planner: [triage("quick", 2, "I'll add `a` and `b`."), SPEC_DRAFT, ANSWER_KEY],
+        chunker: [PLAN],
+        explainer: [explanation("src/a.mjs", 1, true)],
+      });
+      await handlers["session.init"]({ mode: "pro" });
+
+      const result = await handlers["session.chat"]({ message: "export two constants", mode: "code" });
+
+      expect(result.view.harness).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "001" });
+      const [turn] = result.view.harness?.chat ?? [];
+      expect(turn).toMatchObject({
+        id: "t1",
+        trigger: { type: "message", text: "export two constants", mode: "code" },
+        route: "quick",
+        reasoning: "Assessment: quick in 2 chunks.",
+        outcome: "done",
+        reply: [
+          "I'll add `a` and `b`.",
+          "Planned **Two constants** in 2 chunks.",
+          "Chunk 1 of 2, **Add src/a.mjs**, is in your files. Review it in the Changes panel, then approve it, reject it or go back.",
+        ],
+      });
+      expect(turn?.steps).toContainEqual({ kind: "step", text: "Reading the project and the conversation..." });
+      expect(turn?.steps).toContainEqual({ kind: "step", text: "Planning the chunks..." });
+      expect(sent).toContainEqual({ name: "session.reasoning", params: { delta: "Assessment: quick in 2 chunks." } });
+    });
+
+    it("offers a full plan for a big request in code mode, and drafts the spec when the offer is taken", async () => {
+      const root = await repo();
+      const { handlers } = start(root, {
+        planner: [triage("plan", 9, "This touches the whole app."), NO_QUESTIONS, SPEC_DRAFT],
+      });
+      await handlers["session.init"]({ mode: "pro" });
+
+      const offered = await handlers["session.chat"]({ message: "build a blog engine", mode: "code" });
+      expect(offered.view.harness?.phase).toBe("SPEC");
+      expect(offered.view.harness?.chat[0]).toMatchObject({
+        route: "offer",
+        offer: { request: "build a blog engine", status: "open" },
+        reply: ["This touches the whole app.", expect.stringContaining("Want me to draft a full plan?")],
+      });
+
+      const taken = await handlers["session.takeOffer"]({ turnId: "t1", choice: "plan" });
+      expect(taken.view.harness).toMatchObject({ phase: "SPEC_REVIEW", request: "build a blog engine\n" });
+      expect(taken.view.harness?.chat.map((t) => t.offer?.status)).toEqual(["plan", undefined]);
+      expect(taken.view.harness?.chat[1]).toMatchObject({
+        trigger: { type: "action", label: "Draft a full plan" },
+        route: "plan",
+      });
+      // A task is under way now, so the offer can't start another.
+      await expect(handlers["session.takeOffer"]({ turnId: "t1", choice: "quick" })).rejects.toThrow(
+        "Finish the current task first",
+      );
+    });
+
+    it("answers a question without changing the session", async () => {
+      const root = await repo();
+      const { handlers } = start(root, { planner: [triage("answer", 0, "It only has a README.")] });
+      await handlers["session.init"]({ mode: "pro" });
+
+      const result = await handlers["session.chat"]({ message: "what is in this project?", mode: "code" });
+
+      expect(result.view.harness?.phase).toBe("SPEC");
+      expect(result.view.harness?.chat[0]).toMatchObject({ route: "answer", reply: ["It only has a README."] });
+    });
+
+    it("writes a full spec, with the planner's questions, for any change in plan mode", async () => {
+      const root = await repo();
+      let handlersRef: SessionService["handlers"] | undefined;
+      const { handlers } = start(
+        root,
+        {
+          planner: [
+            triage("quick", 1, "Small, but you asked for a plan."),
+            { questions: ["Which names?"] },
+            SPEC_DRAFT,
+          ],
+        },
+        (sent) => {
+          if (sent.name === "session.question") {
+            void handlersRef?.["session.answerQuestion"]({ questionId: sent.params.questionId, answer: "a and b" });
+          }
+        },
+      );
+      handlersRef = handlers;
+      await handlers["session.init"]({ mode: "pro" });
+
+      const result = await handlers["session.chat"]({ message: "export two constants", mode: "plan" });
+
+      expect(result.view.harness?.phase).toBe("SPEC_REVIEW");
+      expect(result.view.harness?.chat[0]).toMatchObject({ route: "plan" });
+      expect(result.view.harness?.chat[0]?.steps).toEqual(
+        expect.arrayContaining([
+          { kind: "question", text: "Which names?" },
+          { kind: "answer", text: "a and b" },
+        ]),
+      );
+    });
+
+    it("takes a message as feedback while the spec is under review", async () => {
+      const root = await repo();
+      const { handlers } = start(root, {
+        planner: [NO_QUESTIONS, SPEC_DRAFT, { ...SPEC_DRAFT, title: "Three constants" }],
+      });
+      await handlers["session.init"]({ mode: "pro" });
+      await handlers["session.writeSpec"]({ request: "export two constants" });
+
+      const result = await handlers["session.chat"]({ message: "add a third", mode: "code" });
+
+      expect(result.notices).toEqual(["Revised the spec: **Three constants**. Approve it when it looks right."]);
+      expect(result.view.harness?.chat.at(-1)).toMatchObject({ route: "feedback" });
+    });
+
+    it("only answers while a task is under way", async () => {
+      const root = await repo();
+      const { handlers } = await presentFirstChunk(root, {});
+      // The first chunk's session already used the planner's scripted replies, so give the chat its own.
+      const chat = start(root, { planner: [triage("plan", 6, "Let's finish this task first.")] });
+
+      const result = await chat.handlers["session.chat"]({ message: "now add a web UI", mode: "code" });
+
+      expect(result.view.harness?.phase).toBe("AWAIT_DECISION");
+      expect(result.view.harness?.chat.at(-1)).toMatchObject({ route: "answer" });
+      expect((await handlers["session.getView"]({})).harness?.chunkId).toBe("001");
+    });
+
+    it("streams a model's reasoning to the client and keeps it in the turn", async () => {
+      const root = await repo();
+      const reply = JSON.stringify(triage("answer", 0, "Yes."));
+      const thinking: ModelProvider = {
+        id: "fake:thinking",
+        capabilities: { maxContext: 1000, structuredOutput: "native" },
+        generateText: async (request) => {
+          request.onReasoning?.("Let me look. ");
+          request.onReasoning?.("Only a README.");
+          return { text: reply, usage: {}, finishReason: "stop", warnings: [] };
+        },
+      };
+      const sent: Array<{ name: string; params: unknown }> = [];
+      const service = createSessionService({
+        projectRoot: root,
+        env: async () => process.env,
+        providerFor: () => thinking,
+        trustFile: join(root, "..", "trusted-endpoints.json"),
+        notify: (name, params) => sent.push({ name, params }),
+      });
+      services.push(service);
+      await service.handlers["session.init"]({ mode: "pro" });
+
+      const result = await service.handlers["session.chat"]({ message: "is it empty?", mode: "code" });
+
+      expect(sent.filter((s) => s.name === "session.reasoning").map((s) => s.params)).toEqual([
+        { delta: "Let me look. " },
+        { delta: "Only a README." },
+        { delta: "Assessment: answer in 0 chunks." },
+      ]);
+      expect(result.view.harness?.chat[0]?.reasoning).toBe(
+        "Let me look. Only a README.\n\nAssessment: answer in 0 chunks.",
+      );
+    });
+
+    it("records button presses and their failures in the chat", async () => {
+      const root = await repo();
+      const { handlers } = start(root, {});
+      await handlers["session.init"]({ mode: "pro" });
+
+      await expect(handlers["session.approve"]({})).rejects.toThrow("Can't approve anything now");
+
+      const { harness } = await handlers["session.getView"]({});
+      expect(harness?.chat).toEqual([
+        expect.objectContaining({
+          trigger: { type: "action", label: "Approve" },
+          outcome: "failed",
+          reply: [expect.stringContaining("Can't approve anything now")],
+        }),
+      ]);
+    });
   });
 });

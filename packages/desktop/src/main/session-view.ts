@@ -49,12 +49,13 @@ export async function readSessionView(projectRoot: string): Promise<SessionView>
 }
 
 async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
-  const [cursor, config, plan, request, spec] = await Promise.all([
+  const [cursor, config, plan, request, spec, chat] = await Promise.all([
     store.readCursor(),
     store.readConfig(),
     store.readPlan(),
     readOptionalText(store, HARNESS_FILES.request),
     readOptionalText(store, HARNESS_FILES.spec),
+    store.readChat(),
   ]);
   const isPresented = PRESENTED_PHASES.includes(cursor.phase);
   const [presented, review, replan] = await Promise.all([
@@ -77,6 +78,7 @@ async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
     replan,
     layout: config.layout ?? { preset: defaultLayoutPreset(config.mode) },
     settings: projectSettings(config),
+    chat: chat.turns,
   };
 }
 

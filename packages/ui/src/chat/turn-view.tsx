@@ -1,0 +1,219 @@
+import type { ChatRoute, ChatStep, ChatTrigger, ChatTurn } from "@larkcode/schema";
+import { type ReactNode, useEffect, useState } from "react";
+import { Alert, Check, ChevronRight, ListPlan, Question, Spinner, Wrench } from "../icons.js";
+import type { LiveTurn, PendingQuestion } from "../use-session.js";
+import { Markdown } from "./markdown.js";
+
+const ROUTE_LABELS: Readonly<Record<ChatRoute, string>> = {
+  answer: "Answered",
+  quick: "Quick change",
+  plan: "Full plan",
+  offer: "Needs a plan",
+  feedback: "Feedback",
+};
+
+/** What started a turn: the user's message as a bubble, or the button they pressed as a small line. */
+export function TriggerView({ trigger }: { trigger: ChatTrigger }) {
+  if (trigger.type === "action") {
+    return (
+      <div className="chat-action">
+        <ChevronRight size={12} />
+        <span>{trigger.label}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="chat-user">
+      <div className="chat-user-bubble">
+        {trigger.mode === "plan" ? (
+          <span className="chat-mode-tag">
+            <ListPlan size={11} /> Plan
+          </span>
+        ) : null}
+        <p>{trigger.text}</p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A section that starts collapsed, like a tool call in Claude Code: a one-line summary that opens to show the
+ * details. Open state is the user's alone; new content doesn't open it.
+ */
+function Collapsible({
+  summary,
+  icon,
+  children,
+  className,
+}: {
+  summary: ReactNode;
+  icon: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  const [isOpen, setOpen] = useState(false);
+  return (
+    <div className={`chat-collapsible${className ? ` ${className}` : ""}${isOpen ? " is-open" : ""}`}>
+      <button type="button" className="chat-collapsible-toggle" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
+        <span className="chat-collapsible-icon">{icon}</span>
+        <span className="chat-collapsible-summary">{summary}</span>
+        <ChevronRight size={12} className="chat-chevron" />
+      </button>
+      {isOpen ? <div className="chat-collapsible-body">{children}</div> : null}
+    </div>
+  );
+}
+
+function ReasoningView({ text, isLive }: { text: string; isLive?: boolean }) {
+  return (
+    <Collapsible
+      className="chat-reasoning"
+      icon={isLive ? <Spinner size={12} /> : <ThoughtIcon />}
+      summary={isLive ? "Thinking…" : "Thought process"}
+    >
+      <p className="chat-reasoning-text">{text}</p>
+    </Collapsible>
+  );
+}
+
+function ThoughtIcon() {
+  return (
+    <svg width={12} height={12} viewBox="0 0 16 16" aria-hidden="true" focusable="false" className="icon">
+      <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2 2.4" />
+    </svg>
+  );
+}
+
+function StepIcon({ kind }: { kind: ChatStep["kind"] }) {
+  if (kind === "question") return <Question size={12} />;
+  if (kind === "answer") return <ChevronRight size={12} />;
+  return <Check size={12} />;
+}
+
+function StepsView({ steps, isLive }: { steps: readonly ChatStep[]; isLive?: boolean }) {
+  const count = steps.length;
+  const latest = steps.at(-1)?.text;
+  const summary = isLive && latest ? latest : `${count} step${count === 1 ? "" : "s"}`;
+  return (
+    <Collapsible className="chat-steps" icon={isLive ? <Spinner size={12} /> : <Wrench size={12} />} summary={summary}>
+      <ol className="chat-step-list">
+        {steps.map((step, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed once written and may repeat an entry, so its position is part of its identity.
+          <li key={`${i}-${step.text}`} className={`chat-step chat-step-${step.kind}`}>
+            <span className="chat-step-icon">
+              {isLive && i === count - 1 && step.kind === "step" ? (
+                <Spinner size={11} />
+              ) : (
+                <StepIcon kind={step.kind} />
+              )}
+            </span>
+            <span>{step.text}</span>
+          </li>
+        ))}
+      </ol>
+    </Collapsible>
+  );
+}
+
+/** A recorded turn: the trigger, then LarkCode's reasoning and steps (collapsed), its reply and any plan offer. */
+export function TurnView({
+  turn,
+  isBusy,
+  onTakeOffer,
+}: {
+  turn: ChatTurn;
+  isBusy: boolean;
+  onTakeOffer: (turnId: string, choice: "plan" | "quick") => void;
+}) {
+  const failed = turn.outcome !== "done";
+  return (
+    <article className="chat-turn" aria-label={turnLabel(turn.trigger)}>
+      <TriggerView trigger={turn.trigger} />
+      <div className={`chat-assistant${failed ? " is-failed" : ""}`}>
+        {turn.route ? <div className="chat-route">{ROUTE_LABELS[turn.route]}</div> : null}
+        {turn.reasoning ? <ReasoningView text={turn.reasoning} /> : null}
+        {turn.steps.length > 0 ? <StepsView steps={turn.steps} /> : null}
+        <div className="chat-reply">
+          {turn.reply.map((paragraph, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed once written and may repeat an entry, so its position is part of its identity.
+            <div key={`${i}-${paragraph}`} className={failed && i === turn.reply.length - 1 ? "chat-error" : undefined}>
+              {failed && i === turn.reply.length - 1 ? <Alert size={13} /> : null}
+              <div className="chat-reply-text">
+                <Markdown text={paragraph} />
+              </div>
+            </div>
+          ))}
+        </div>
+        {turn.offer?.status === "open" ? (
+          <div className="chat-offer">
+            <button type="button" className="primary" disabled={isBusy} onClick={() => onTakeOffer(turn.id, "plan")}>
+              Draft a full plan
+            </button>
+            <button type="button" disabled={isBusy} onClick={() => onTakeOffer(turn.id, "quick")}>
+              Do it as a quick change
+            </button>
+          </div>
+        ) : null}
+        {turn.offer && turn.offer.status !== "open" ? (
+          <p className="chat-offer-settled">{OFFER_SETTLED[turn.offer.status]}</p>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+const OFFER_SETTLED = {
+  plan: "You chose a full plan.",
+  quick: "You chose a quick change.",
+  dismissed: "Offer closed.",
+} as const;
+
+/** The turn in progress: what started it, the reasoning and steps so far, and the planner's question, if any. */
+export function LiveTurnView({ live, question }: { live: LiveTurn; question: PendingQuestion | undefined }) {
+  const elapsed = useElapsed(live.startedAt);
+  const steps: ChatStep[] = live.steps.map((text) => ({ kind: "step", text }));
+  return (
+    <article className="chat-turn is-live" aria-label={turnLabel(live.trigger)} aria-busy="true">
+      <TriggerView trigger={live.trigger} />
+      <div className="chat-assistant">
+        {live.reasoning ? <ReasoningView text={live.reasoning} isLive={!question} /> : null}
+        {steps.length > 0 ? <StepsView steps={steps} isLive={!question} /> : null}
+        {question ? (
+          <div className="chat-question" role="status">
+            <div className="chat-question-label">
+              <Question size={12} /> The planner has a question
+            </div>
+            <p>{question.question}</p>
+            <p className="chat-hint">Answer below, or leave it blank and the planner decides.</p>
+          </div>
+        ) : (
+          <div className="chat-working" role="status">
+            <Spinner size={12} />
+            <span className="chat-working-text">{steps.length === 0 && !live.reasoning ? "Thinking" : "Working"}</span>
+            <span className="chat-elapsed">{formatElapsed(elapsed)}</span>
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function turnLabel(trigger: ChatTrigger): string {
+  return trigger.type === "message" ? "Your message" : trigger.label;
+}
+
+/** Seconds since `startedAt`, updated every second. */
+function useElapsed(startedAt: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return Math.max(0, Math.floor((now - startedAt) / 1000));
+}
+
+/** "4s", "1m 05s". */
+export function formatElapsed(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
+}

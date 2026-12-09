@@ -2,7 +2,7 @@ import type { ActionResult, MethodHandlers, SessionView } from "@larkcode/rpc";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
-import { fakeSession, harnessView, result, sessionView, userError } from "./test-fixtures.js";
+import { chatTurn, fakeSession, harnessView, result, sessionView, userError } from "./test-fixtures.js";
 
 // Interactions use fireEvent: @testing-library/user-event had a burst of releases after a long pause (late 2026) and
 // is held back until those are reviewed.
@@ -31,7 +31,7 @@ describe("the start screen", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Pro:/ }));
     fireEvent.click(screen.getByRole("button", { name: "Set up LarkCode here" }));
 
-    expect(await screen.findByText("Describe what to build")).toBeTruthy();
+    expect(await screen.findByText("What should we build in demo?")).toBeTruthy();
     expect(init).toHaveBeenCalledWith({ mode: "pro", provider: "anthropic" });
     expect(handlers["app.openProject"]).toHaveBeenCalledWith({ path: "/work/demo" });
   });
@@ -98,8 +98,15 @@ describe("the start screen", () => {
 });
 
 describe("the workspace", () => {
-  it("approves the chunk and shows what happened", async () => {
-    const after = sessionView(harnessView({ chunkId: "002" }));
+  it("approves the chunk and shows what happened in the chat", async () => {
+    const turn = chatTurn({
+      trigger: { type: "action", label: "Approve chunk 001" },
+      route: undefined,
+      reasoning: "",
+      steps: [],
+      reply: ["Approved chunk 001."],
+    });
+    const after = sessionView(harnessView({ chunkId: "002", chat: [turn] }));
     const approve = vi.fn(async () => result(after, ["Approved chunk 001."]));
     await openApp(sessionView(), { "session.approve": approve });
 
@@ -146,8 +153,9 @@ describe("the workspace", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Show next chunk" }));
     server.notify("session.progress", { message: "Explaining it..." });
 
-    expect(await screen.findByText("Preparing the next chunk… Explaining it...")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const live = await screen.findByRole("article", { name: "Preparing the next chunk" });
+    expect(await within(live).findByText("Explaining it...")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(handlers["session.cancel"]).toHaveBeenCalled());
     finish();
     expect(await screen.findByRole("button", { name: "Approve" })).toBeTruthy();
@@ -156,25 +164,23 @@ describe("the workspace", () => {
   it("asks the planner's question and sends the answer", async () => {
     const view = sessionView(harnessView({ phase: "SPEC", presented: null, request: null }));
     const { server, handlers } = await openApp(view, {
-      "session.writeSpec": vi.fn(() => new Promise<ActionResult>(() => {})),
+      "session.chat": vi.fn(() => new Promise<ActionResult>(() => {})),
     });
 
-    fireEvent.change(await screen.findByRole("textbox", { name: "What do you want to build?" }), {
+    fireEvent.change(await screen.findByRole("textbox", { name: "Message LarkCode" }), {
       target: { value: "sum numbers" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Write the spec" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     server.notify("session.question", { questionId: "q1", question: "Which language?" });
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByRole("textbox", { name: "Which language?" }), {
-      target: { value: "JavaScript" },
-    });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Answer" }));
+    expect(await screen.findByText("Which language?")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Your answer" }), { target: { value: "JavaScript" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
 
     await waitFor(() =>
       expect(handlers["session.answerQuestion"]).toHaveBeenCalledWith({ questionId: "q1", answer: "JavaScript" }),
     );
-    expect(handlers["session.writeSpec"]).toHaveBeenCalledWith({ request: "sum numbers" });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(handlers["session.chat"]).toHaveBeenCalledWith({ message: "sum numbers", mode: "code" });
+    expect(screen.queryByText("Which language?")).toBeNull();
   });
 
   it("carries out menu commands the phase allows", async () => {
@@ -209,7 +215,8 @@ describe("the workspace", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(choose).not.toHaveBeenCalled();
 
-    finish(result(sessionView(), ["Approved chunk 001."]));
+    const turn = chatTurn({ trigger: { type: "action", label: "Approve" }, reply: ["Approved chunk 001."] });
+    finish(result(sessionView(harnessView({ chat: [turn] })), ["Approved chunk 001."]));
     expect(await screen.findByText("Approved chunk 001.")).toBeTruthy();
     server.notify("app.menuCommand", { command: "openProject" });
     await waitFor(() => expect(choose).toHaveBeenCalledTimes(1));

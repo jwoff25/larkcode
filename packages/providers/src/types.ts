@@ -35,6 +35,11 @@ export interface TextRequest {
   maxOutputTokens?: number;
   /** Aborts the request. The provider also applies its own timeout. */
   signal?: AbortSignal;
+  /**
+   * Receives the model's reasoning as it streams, for models that expose it (such as DeepSeek or Qwen thinking).
+   * Never part of the reply text; models that keep their reasoning hidden never call it.
+   */
+  onReasoning?: (delta: string) => void;
 }
 
 /** Token counts for one or more calls. Some providers don't report them, so both are optional. */

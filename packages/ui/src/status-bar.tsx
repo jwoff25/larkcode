@@ -1,5 +1,26 @@
 import { useSessionContext } from "./session-context.js";
 
+/**
+ * What a quiet action did (saving the layout or settings), in a small card over the panels. The chat shows
+ * everything else, including errors.
+ */
+export function Toast() {
+  const { state, controls } = useSessionContext();
+  if (state.busy || state.notices.length === 0) return null;
+  return (
+    <div className="toast" role="status">
+      <ul aria-label="What happened">
+        {state.notices.map((notice) => (
+          <li key={notice}>{notice}</li>
+        ))}
+      </ul>
+      <button type="button" className="ghost" onClick={controls.dismissNotices} aria-label="Dismiss">
+        ×
+      </button>
+    </div>
+  );
+}
+
 /** What is running and its latest step, what the last action did, and any error. */
 export function StatusBar() {
   const { state, controls } = useSessionContext();

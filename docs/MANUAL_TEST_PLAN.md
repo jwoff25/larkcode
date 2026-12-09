@@ -837,7 +837,7 @@ terminal shows no errors.
 
 **Expected:** step 1 shows the setup screen for that folder and the window title becomes `<folder> — LarkCode`. Step 2
 creates `.harness/` (and a git repository if there was none, with a notice saying so), then shows the workspace with
-the Spec panel in front.
+the chat on the left and the Spec panel in front.
 
 ### M6-3 Recent projects
 
@@ -849,21 +849,21 @@ to the workspace. The missing folder shows `... doesn't exist. Choose another fo
 
 ### M6-4 Writing the spec, with the planner's questions
 
-1. In the Spec panel, type a request (for example `a CLI that adds two numbers`) and click `Write the spec`.
-2. Answer each question the planner asks in the dialog.
-3. Type feedback under `Ask for changes to the spec` and click `Revise the spec`.
+1. Switch the chat to **Plan** mode, type a request (for example `a CLI that adds two numbers`) and press Enter.
+2. Answer each question the planner asks in the chat box.
+3. Type feedback in the chat (`Ask for changes to the spec…`) and press Enter.
 
-**Expected:** the status bar shows progress (`Asking the planner about your request...`) and Approve, Reject and Back
-are disabled while it works. Questions appear one at a time in a dialog; the answer box has focus. The spec appears in
-the panel with a notice `Wrote the spec: ...`. Revising replaces it.
+**Expected:** the turn in progress shows its steps (`Asking the planner about your request...`) and Approve, Reject and
+Back are disabled while it works. Questions appear one at a time in the chat; the chat box has focus. The spec appears
+in the Spec panel and the chat says `Wrote the spec: ...`. Revising replaces it.
 
 ### M6-5 Approving the spec and the plan
 
 1. Click `Approve spec` (or press Cmd/Ctrl+Enter).
 2. Click `Write the plan`, wait, then read the Plan panel.
-3. Type `fewer chunks` under `Ask for changes to the plan` and click `Rewrite the plan`. Then click `Approve plan`.
+3. Type `fewer chunks` in the chat (`Ask for changes to the plan…`) and press Enter. Then click `Approve plan`.
 
-**Expected:** progress messages for the answer key, checks and plan appear in the status bar. The Plan panel lists every
+**Expected:** progress messages for the answer key, checks and plan appear as the chat turn's steps. The Plan panel lists every
 chunk with its title, files and estimated lines. Approving the plan shows `Approved the plan (N chunks).` and the first
 chunk, with the Changes panel in front.
 
@@ -924,11 +924,11 @@ shows `Updated the plan.` and the next chunk.
 
 ### M6-12 Cancelling
 
-1. Start a long step (writing the plan) and click `Cancel` (or press Cmd/Ctrl+.).
+1. Start a long step (writing the plan) and click the stop button in the chat box (or press Cmd/Ctrl+.).
 2. Start writing a spec and cancel while a question is showing.
 
-**Expected:** the app shows `Cancelled.` and becomes usable again; the files and `.harness/` are as they were before the
-step. The question dialog closes.
+**Expected:** the chat shows `Cancelled.` for that turn and the app becomes usable again; the files and `.harness/` are
+as they were before the step. The question leaves the chat.
 
 ### M6-13 Errors
 
@@ -2069,3 +2069,89 @@ check-models passes with no trust question. 3. Passes on DeepSeek through the pl
 
 **Expected:** each chunk arrives within a few minutes. None fails with "request took longer than 30 min". If one ever
 does, the message says the model may be stuck repeating itself and suggests a lower `maxOutputTokens`.
+
+## Chat panel (CH)
+
+The desktop app's chat replaces the old request form: it answers questions, does small changes as a few chunks, and
+offers (or, in Plan mode, starts) a full plan for bigger work. Set every role to a real model for these.
+
+### CH-1 Asking a question
+
+1. Open a set-up project with no task under way. In the chat (Code mode), send `What does this project do?`.
+
+**Expected:** your message appears as a bubble on the right and a turn starts at once with a working indicator and
+elapsed time. The reply explains the project, naming files in `code` style; the turn is labelled `Answered`, and
+nothing changes in the panels or the project's files. `Thought process` and `N steps` are collapsed; clicking each
+opens it (the reasoning shows the model's thinking where the model streams it, then the chat's own assessment).
+
+### CH-2 A small change goes straight to a chunk
+
+1. Send a small, concrete change, for example `Add a --verbose flag that prints each file's count`.
+
+**Expected:** the turn is labelled `Quick change`. The steps show the answer key, plan and chunk being prepared (no
+clarifying questions, no spec or plan review). The reply says what will change, `Planned **...** in 1 chunk` (at most
+three), and that the chunk is in your files. The chunk is waiting for your decision with the usual card above the
+chat box (Approve, Reject…, Re-explain, Back) and the Changes panel in front. The Spec and Plan panels show the short
+spec and plan that were approved for you.
+
+### CH-3 A big request gets an offer of a full plan
+
+1. With no task under way, send something big in Code mode, for example `Add a web dashboard that shows the counts for
+   a whole folder`.
+2. Click `Draft a full plan`.
+3. Send another big request, then click `Do it as a quick change` instead. Finally, send a big request and ignore
+   the offer by sending a different message.
+
+**Expected:** step 1's turn is labelled `Needs a plan`, says why, and asks whether to draft a full plan, with the two
+buttons. Step 2 shows a `Draft a full plan` line and starts the spec with the planner's questions in the chat; the old
+offer now reads `You chose a full plan.` Step 3's quick change behaves as in CH-2. An ignored offer reads `Offer
+closed.` and its buttons are gone.
+
+### CH-4 Code and Plan modes
+
+1. Open the mode menu beside the chat box: both modes are listed with a one-line description and a check on the
+   current one. Choose **Plan**.
+2. Press Shift+Tab in the chat box twice. Quit and reopen the app.
+3. In Plan mode, send a small change.
+
+**Expected:** the menu closes and the button reads `Plan`; the placeholder says LarkCode drafts a spec first. Shift+Tab
+switches modes each press, and the mode is remembered after a restart. In Plan mode even a small change gets a full
+spec for review (questions first), and your message bubble carries a small `Plan` tag.
+
+### CH-5 Messages during a task
+
+1. While a spec is under review, send `Use TypeScript instead`. Do the same while a plan or an updated plan is under
+   review.
+2. While a chunk is waiting for your decision, send `Why does this use reduce?` and then `Also add a web UI`.
+
+**Expected:** under review the message is feedback (turn labelled `Feedback`) and the spec or plan is revised. While a
+chunk waits, the question is answered; the new work is not started, and the reply says it can start once the current
+task is finished. The chunk stays as it was.
+
+### CH-6 Starting the next task after the last chunk
+
+1. Approve the last chunk so the card above the chat box says `Done`. Send a small change.
+
+**Expected:** a new quick change starts (CH-2) without `larkcode init --force`; the settings, the chat history and the
+project's git history are kept, and the Plan panel shows only the new task's chunks.
+
+### CH-7 Button presses, errors and streaming in the chat
+
+1. Click Approve, Reject…, Back and the other card buttons through a chunk.
+2. Make a step fail (for example remove the API key and send a change).
+3. On a thinking model (DeepSeek, Qwen, Kimi), send a change and open `Thinking…` while it runs.
+4. Scroll up in a long chat while a turn is running.
+
+**Expected:** each press shows as a small line on the right (for example `Approve chunk 001`) followed by what
+happened. A failure shows once, in red in that turn (no second banner). The reasoning streams into the open section
+as the model thinks. The chat keeps your scroll position while you read, and follows new content again once you
+scroll back to the bottom.
+
+### CH-8 Layout and look
+
+1. Drag the line between the chat and the panels; focus it with Tab and use the arrow keys. Restart the app.
+2. Check light and dark mode, and a window about 1100 px wide.
+
+**Expected:** the chat resizes between about 320 and 760 px and keeps its width after a restart. Both themes use the
+same warm neutrals with near-black (light) or near-white (dark) primary buttons and the yellow only for the current
+chunk, progress and focus. Nothing overlaps or clips; long messages wrap.

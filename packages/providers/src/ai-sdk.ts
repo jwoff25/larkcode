@@ -65,6 +65,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
       for await (const part of result.fullStream) {
         idle.reset();
         if (part.type === "error") throw part.error;
+        if (part.type === "reasoning-delta" && part.text !== "") request.onReasoning?.(part.text);
       }
       const [text, finishReason, usage] = await Promise.all([result.text, result.finishReason, result.totalUsage]);
       return {

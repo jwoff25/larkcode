@@ -614,6 +614,35 @@ fields first (`parseSettingsForm`) and marks each invalid one. Changes take effe
 custom base URL still asks before receiving a key. Mode isn't edited: it only picks the starting preset and default
 layout.
 
+### The chat panel
+
+The workspace's left column is a chat, like Claude Code's, in place of the old request form, actions bar and status
+line. The dockview panels sit to its right (the splitter is draggable, 320 to 760 px, remembered per window).
+
+- **Routing.** RPC `session.chat({ message, mode })`. While a spec, plan or re-plan is under review, the message is
+  feedback on it. Otherwise the planner reads it with the `chat_triage` prompt (core `triageMessage`: the working
+  tree, the last 8 message turns, the task under way, the line budget) and returns an `assessment`, a `route`
+  (`answer`, `quick` or `plan`), `estimatedChunks` and the `reply`. `routeFor` applies the rules: only `answer` while a
+  task is under way (any phase but SPEC and DONE), and `plan` when a "quick" change is over `QUICK_CHANGE_MAX_CHUNKS`
+  (3). In Code mode a quick change runs `startQuickChange` (the existing steps with no review stops: a short spec with no
+  clarifying questions, approved; the answer key; a plan told to use as few chunks as the budget allows, approved),
+  then the first chunk is presented as usual; a big request gets an **offer** (`session.takeOffer({ turnId, choice })`:
+  draft a full plan, or do it as a quick change anyway). In Plan mode any change writes a full spec with questions.
+  At DONE, new work first runs `startNewTask`, which clears the finished task (request, spec, plan, chunks, answer key)
+  but keeps the config, log and chat, takes a `new-task` checkpoint and returns to SPEC.
+- **Turns.** Every action the chat shows is recorded as one turn in `.harness/chat.json` (`ChatSchema`, at most 200
+  turns): the trigger (a message with its mode, or a button label such as `Approve chunk 001`), the route, the
+  reasoning, the steps (progress lines, the planner's questions and the answers), the reply (the action's notices, or
+  its error) and the outcome (`done`, `failed`, `cancelled`). Quiet actions (layout, settings, checking off manual
+  tests) aren't recorded. The service wraps every provider so streamed reasoning (`TextRequest.onReasoning`, fed by the
+  AI SDK's reasoning deltas) reaches the client as `session.reasoning` notifications and the turn; the triage's own
+  assessment is added too, so every model shows some reasoning.
+- **UI.** Recorded turns show the user's message (or the button pressed), a route label, `Thought process` and
+  `N steps` collapsed (tool-call style), the reply in light Markdown, and an open offer's buttons. The turn in progress
+  streams the same from notifications, with the planner's questions answered in the chat box. Above the box, a card
+  shows what LarkCode is waiting for with the phase's actions; the box has the Code / Plan mode menu (Shift+Tab
+  switches, remembered per window) and a stop button while something runs.
+
 ### Install and first run
 
 Getting from nothing to a first spec takes a few steps, none of them hand-editing JSON:

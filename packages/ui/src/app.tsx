@@ -4,12 +4,11 @@ import { ApiKeysDialog } from "./api-keys-dialog.js";
 import { useColorScheme } from "./color-scheme.js";
 import type { Highlighter } from "./highlight.js";
 import { canRun, type SessionActionId } from "./phase-actions.js";
-import { QuestionDialog } from "./question-dialog.js";
 import { SessionContext, type SessionContextValue } from "./session-context.js";
 import { SettingsDialog } from "./settings-dialog.js";
 import { SetupScreen } from "./setup-screen.js";
 import { StartScreen } from "./start-screen.js";
-import { StatusBar } from "./status-bar.js";
+import { StatusBar, Toast } from "./status-bar.js";
 import { useSession } from "./use-session.js";
 import { Workspace } from "./workspace.js";
 
@@ -140,14 +139,7 @@ export function App({ client, highlighter }: Props) {
     <SessionContext.Provider value={context}>
       <div className={`app scheme-${scheme}`}>
         {content}
-        <StatusBar />
-        {state.question ? (
-          <QuestionDialog
-            key={state.question.questionId}
-            question={state.question}
-            onAnswer={(answer) => void controls.answerQuestion(answer)}
-          />
-        ) : null}
+        {state.view?.harness ? <Toast /> : <StatusBar />}
         {isShowingKeys ? (
           <ApiKeysDialog
             onClose={() => {

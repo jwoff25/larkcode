@@ -1,0 +1,256 @@
+import { access, mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { scriptedProvider } from "@larkcode/providers/testing";
+import { type ChatTurn, MAX_CHAT_STEPS, MAX_CHAT_TURNS, type Role } from "@larkcode/schema";
+import { describe, expect, it } from "vitest";
+import {
+  ChatTurnBuilder,
+  chatHistory,
+  recordChatTurn,
+  routeFor,
+  startNewTask,
+  startQuickChange,
+  type Triage,
+  takeChatOffer,
+  triageMessage,
+} from "./chat.js";
+import { LarkCodeError } from "./errors.js";
+import { initHarness } from "./init.js";
+import { HARNESS_FILES, HarnessStore } from "./store.js";
+import { BUILD_SCRIPT, CHECKS, deliveringProject, planned, SUM_V1 } from "./test-fixtures.js";
+import { makeRepoWithCommit, specDraftFixture, useTempDirs } from "./test-utils.js";
+
+const tempDir = useTempDirs();
+
+const triage = (overrides: Partial<Triage> = {}): Triage => ({
+  assessment: "One new export in src/sum.mjs.",
+  route: "quick",
+  estimatedChunks: 1,
+  reply: "I'll add `sum` to src/sum.mjs.",
+  ...overrides,
+});
+
+async function idleProject(): Promise<string> {
+  const root = await tempDir();
+  await makeRepoWithCommit(root);
+  await initHarness(root);
+  return root;
+}
+
+const plannerOnly = (replies: unknown[]) => {
+  const planner = scriptedProvider(replies.map((r) => JSON.stringify(r)));
+  return { planner, providerFor: (_role: Role) => planner.provider };
+};
+
+const turn = (overrides: Partial<Omit<ChatTurn, "id">> = {}): Omit<ChatTurn, "id"> => ({
+  ts: "2026-12-09T10:00:00.000Z",
+  trigger: { type: "message", text: "hello", mode: "code" },
+  reasoning: "",
+  steps: [],
+  reply: ["Hi."],
+  outcome: "done",
+  ...overrides,
+});
+
+describe("triageMessage", () => {
+  it("routes a small change as quick when the session is idle, with the project and the chat in the prompt", async () => {
+    const root = await idleProject();
+    await recordChatTurn(root, turn({ trigger: { type: "message", text: "What is this?", mode: "code" } }));
+    const { planner, providerFor } = plannerOnly([triage()]);
+
+    const result = await triageMessage(root, "Add a sum function", "code", { providerFor });
+
+    expect(result).toMatchObject({ route: "quick", canStartWork: true, triage: { estimatedChunks: 1 } });
+    const prompt = planner.requests[0]?.messages[0]?.content ?? "";
+    expect(prompt).toContain("The user's message:\nAdd a sum function");
+    expect(prompt).toContain("User: What is this?\nLarkCode: Hi.");
+    expect(prompt).toContain("No task is under way.");
+  });
+
+  it("only answers while a task is under way, and tells the planner what the task is", async () => {
+    const { root } = await deliveringProject(await tempDir());
+    const { planner, providerFor } = plannerOnly([triage({ route: "plan", estimatedChunks: 8 })]);
+
+    const result = await triageMessage(root, "Also add a web UI", "code", { providerFor });
+
+    expect(result).toMatchObject({ route: "answer", canStartWork: false });
+    const prompt = planner.requests[0]?.messages[0]?.content ?? "";
+    expect(prompt).toContain("A task is under way");
+    expect(prompt).toContain("- 001 Chunk 001 (pending) <- current");
+  });
+
+  it("says plan mode in the prompt", async () => {
+    const root = await idleProject();
+    const { planner, providerFor } = plannerOnly([triage()]);
+    await triageMessage(root, "Add a flag", "plan", { providerFor });
+    expect(planner.requests[0]?.messages[0]?.content).toContain("plan mode");
+  });
+});
+
+describe("routeFor", () => {
+  it("sends a 'quick' change over the chunk limit to a full plan", () => {
+    expect(routeFor(triage({ estimatedChunks: 3 }), true)).toBe("quick");
+    expect(routeFor(triage({ estimatedChunks: 4 }), true)).toBe("plan");
+    expect(routeFor(triage({ route: "plan" }), true)).toBe("plan");
+    expect(routeFor(triage({ route: "answer", estimatedChunks: 0 }), true)).toBe("answer");
+  });
+
+  it("never starts work mid-task", () => {
+    expect(routeFor(triage(), false)).toBe("answer");
+  });
+});
+
+describe("chatHistory", () => {
+  it("keeps the last message turns, leaving out button presses", () => {
+    const turns: ChatTurn[] = Array.from({ length: 10 }, (_, i) => ({
+      id: `t${i + 1}`,
+      ...turn({ trigger: { type: "message", text: `message ${i + 1}`, mode: "code" } }),
+    }));
+    turns.push({ id: "t11", ...turn({ trigger: { type: "action", label: "Approve" } }) });
+    const history = chatHistory(turns);
+    expect(history).toHaveLength(8);
+    expect(history[0]?.user).toBe("message 3");
+    expect(history.at(-1)?.user).toBe("message 10");
+  });
+});
+
+describe("startQuickChange", () => {
+  it("writes a short spec and a few-chunk plan through the usual steps, approving both, and stops before the chunk", async () => {
+    const root = await idleProject();
+    await writeFile(join(root, "build.mjs"), BUILD_SCRIPT);
+    const planner = scriptedProvider([
+      JSON.stringify(specDraftFixture({ build: CHECKS.build })),
+      JSON.stringify({ files: [{ path: "src/sum.mjs", content: SUM_V1 }] }),
+    ]);
+    const chunker = scriptedProvider([JSON.stringify({ chunks: [planned("001", ["src/sum.mjs"])] })]);
+    const providerFor = (role: Role) => (role === "planner" ? planner.provider : chunker.provider);
+
+    const result = await startQuickChange(root, "Add a sum function", { providerFor, env: process.env });
+
+    expect(result).toMatchObject({ chunkCount: 1, firstChunk: { id: "001" } });
+    const store = new HarnessStore(root);
+    expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "001" });
+    expect(await store.readText(HARNESS_FILES.request)).toBe("Add a sum function\n");
+    // No clarifying questions: the spec is the planner's first call.
+    expect(planner.requests).toHaveLength(2);
+    expect(planner.requests[0]?.messages[0]?.content).toContain("quick change");
+    expect(chunker.requests[0]?.messages[0]?.content).toContain("as few chunks as the line budget allows");
+    const transitions = (await store.readLog()).flatMap((e) => (e.type === "transition" ? [e.to] : []));
+    expect(transitions).toEqual(["SPEC", "SPEC_REVIEW", "ANSWER_KEY", "PLAN", "PLAN_REVIEW", "GENERATE_CHUNK"]);
+  });
+
+  it("refuses while another task is under way", async () => {
+    const { root } = await deliveringProject(await tempDir());
+    const { providerFor } = plannerOnly([]);
+    await expect(startQuickChange(root, "x", { providerFor, env: {} })).rejects.toThrow(LarkCodeError);
+  });
+});
+
+describe("startNewTask", () => {
+  it("clears the finished task but keeps the settings, log and chat, then waits for a request", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    const config = await store.readConfig();
+    await store.writeConfig({ ...config, budget: { ...config.budget, targetMax: 60 } });
+    await mkdir(store.path("chunks/001"), { recursive: true });
+    await writeFile(store.path("chunks/001/chunk.json"), "{}");
+    await recordChatTurn(root, turn());
+    const cursor = await store.readCursor();
+    await store.writeCursor({ ...cursor, phase: "DONE", chunkId: null });
+
+    expect(await startNewTask(root)).toBe(true);
+
+    const after = await store.readCursor();
+    expect(after).toMatchObject({ phase: "SPEC", chunkId: null });
+    expect(after.approvedSha).not.toBe(cursor.approvedSha);
+    expect(await store.readPlan()).toEqual({ chunks: [] });
+    await expect(access(store.path("chunks"))).rejects.toThrow();
+    await expect(access(store.path(HARNESS_FILES.request))).rejects.toThrow();
+    expect((await store.readConfig()).budget.targetMax).toBe(60);
+    expect((await store.readChat()).turns).toHaveLength(1);
+    expect((await store.readLog()).at(-1)).toMatchObject({ type: "transition", from: "DONE", to: "SPEC" });
+  });
+
+  it("does nothing at SPEC and refuses mid-task", async () => {
+    expect(await startNewTask(await idleProject())).toBe(false);
+    const { root } = await deliveringProject(await tempDir());
+    await expect(startNewTask(root)).rejects.toThrow(/start a new task/);
+  });
+});
+
+describe("chat turns", () => {
+  it("builds a turn from steps, streamed reasoning and the reply, skipping repeats", () => {
+    const builder = new ChatTurnBuilder(
+      { type: "message", text: "Fix it", mode: "code" },
+      new Date("2026-12-09T10:00:00Z"),
+    );
+    builder.addStep("step", "Building...");
+    builder.addStep("step", "Building...");
+    builder.addStep("question", "Which file?");
+    builder.addReasoning("Looking at ");
+    builder.addReasoning("the code.");
+    builder.breakReasoning();
+    builder.addReasoning("Second call.");
+    builder.addReply("Done.", "  ");
+    builder.route = "quick";
+
+    expect(builder.finish("done")).toEqual({
+      ts: "2026-12-09T10:00:00.000Z",
+      trigger: { type: "message", text: "Fix it", mode: "code" },
+      route: "quick",
+      reasoning: "Looking at the code.\n\nSecond call.",
+      steps: [
+        { kind: "step", text: "Building..." },
+        { kind: "question", text: "Which file?" },
+      ],
+      reply: ["Done."],
+      outcome: "done",
+    });
+  });
+
+  it("caps the steps a turn keeps", () => {
+    const builder = new ChatTurnBuilder({ type: "action", label: "Next" }, new Date());
+    for (let i = 0; i < MAX_CHAT_STEPS + 5; i++) builder.addStep("step", `step ${i}`);
+    const { steps } = builder.finish("done");
+    expect(steps).toHaveLength(MAX_CHAT_STEPS);
+    expect(steps[0]?.text).toBe("step 5");
+  });
+
+  it("numbers turns, dismisses an open offer on the next message and keeps at most the last turns", async () => {
+    const root = await idleProject();
+    const offered = await recordChatTurn(root, turn({ route: "offer", offer: { request: "Big", status: "open" } }));
+    expect(offered.id).toBe("t1");
+    await recordChatTurn(root, turn({ trigger: { type: "action", label: "Approve" } }));
+    const store = new HarnessStore(root);
+    expect((await store.readChat()).turns[0]?.offer?.status).toBe("open");
+
+    await recordChatTurn(root, turn());
+    const { turns } = await store.readChat();
+    expect(turns.map((t) => t.id)).toEqual(["t1", "t2", "t3"]);
+    expect(turns[0]?.offer?.status).toBe("dismissed");
+
+    await store.writeChat({
+      turns: Array.from({ length: MAX_CHAT_TURNS }, (_, i) => ({ id: `t${i + 1}`, ...turn() })),
+    });
+    const last = await recordChatTurn(root, turn());
+    const capped = (await store.readChat()).turns;
+    expect(last.id).toBe(`t${MAX_CHAT_TURNS + 1}`);
+    expect(capped).toHaveLength(MAX_CHAT_TURNS);
+    expect(capped[0]?.id).toBe("t2");
+  });
+
+  it("takes an open offer once", async () => {
+    const root = await idleProject();
+    const { id } = await recordChatTurn(
+      root,
+      turn({ route: "offer", offer: { request: "Build a blog", status: "open" } }),
+    );
+
+    expect(await takeChatOffer(root, id, "plan")).toBe("Build a blog");
+    expect((await new HarnessStore(root).readChat()).turns[0]?.offer).toEqual({
+      request: "Build a blog",
+      status: "plan",
+    });
+    await expect(takeChatOffer(root, id, "quick")).rejects.toThrow(/isn't open any more/);
+    await expect(takeChatOffer(root, "t99", "quick")).rejects.toThrow(LarkCodeError);
+  });
+});

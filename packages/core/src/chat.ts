@@ -1,0 +1,375 @@
+import { rm } from "node:fs/promises";
+import { resolve } from "node:path";
+import type { ModelProvider } from "@larkcode/providers";
+import {
+  type Budget,
+  type ChatMode,
+  type ChatOffer,
+  type ChatRoute,
+  type ChatStep,
+  type ChatTrigger,
+  type ChatTurn,
+  type Cursor,
+  emptyPlan,
+  MAX_CHAT_REASONING,
+  MAX_CHAT_STEPS,
+  MAX_CHAT_TURNS,
+  type Phase,
+  type PlanChunk,
+  type Role,
+} from "@larkcode/schema";
+import { z } from "zod";
+import { QUICK_CHANGE_MAX_CHUNKS } from "./chunk-plan.js";
+import { hasErrorCode, LarkCodeError } from "./errors.js";
+import { GitHelper } from "./git.js";
+import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
+import { type PlanningEvent, planSession } from "./planning.js";
+import { type RolePrompt, runRole } from "./roles.js";
+import { approve } from "./session.js";
+import { readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
+import { writeSpec } from "./spec.js";
+import { HARNESS_FILES, HarnessStore } from "./store.js";
+import { SPEC_TEMPLATE } from "./templates.js";
+
+/** Phases where a chat message can start new work; elsewhere a task is under way and the chat only answers. */
+export const CHAT_IDLE_PHASES: readonly Phase[] = ["SPEC", "DONE"];
+
+/** How many earlier turns the triage prompt sees, newest last. */
+export const CHAT_HISTORY_TURNS = 8;
+
+/** The label of the checkpoint `startNewTask` takes, i.e. `refs/larkcode/checkpoints/new-task`. */
+export const NEW_TASK_CHECKPOINT_LABEL = "new-task";
+
+/** The planner's read of a chat message: how big it is and what to say back. */
+export const TriageSchema = z.strictObject({
+  /** A few sentences of reasoning the user sees, collapsed: what is being asked and how big it is. */
+  assessment: z.string().min(1).max(2000),
+  route: z.enum(["answer", "quick", "plan"]),
+  /** About how many chunks of the line budget the change would take; 0 for a question. */
+  estimatedChunks: z.int().min(0).max(100),
+  /** Shown to the user: the answer, what the quick change will do, or why it needs a full plan. Light Markdown. */
+  reply: z.string().min(1).max(8000),
+});
+export type Triage = z.infer<typeof TriageSchema>;
+
+/** An earlier exchange, for context. */
+export interface ChatHistoryEntry {
+  user: string;
+  reply: string;
+}
+
+/** Input to the triage prompt. */
+export interface TriagePromptInput {
+  message: string;
+  mode: ChatMode;
+  /** The project's working tree as prompt text (see `renderSnapshot`). */
+  project: string;
+  history: readonly ChatHistoryEntry[];
+  /** What the session is doing, when a task is under way: the request, the plan and the presented chunk. */
+  task: string | undefined;
+  budget: Budget;
+}
+
+/** Asks the planner to answer a chat message or judge how big a change it is. */
+export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
+  role: "planner",
+  name: "chat_triage",
+  system:
+    "You are LarkCode's chat, in a coding harness that does the opposite of vibe coding: changes are designed " +
+    "first, then delivered to a human in small reviewed chunks of about 50 lines, with explanations.\n\n" +
+    "Read the user's message and choose a route:\n" +
+    "- answer: a question, an explanation, or anything that needs no code change. Put the full answer in reply, " +
+    "grounded in the project's files. Name files and functions in `backticks`.\n" +
+    `- quick: a small, well-defined code change that fits in 1 to ${QUICK_CHANGE_MAX_CHUNKS} chunks of the line ` +
+    "budget (a bug fix, a flag, a small function and its test). reply says in one or two sentences what you will " +
+    "change; LarkCode then writes it and delivers it chunk by chunk for review.\n" +
+    "- plan: anything bigger or open-ended (a new feature, several components, unclear scope). reply says briefly " +
+    "why it deserves a full plan with a reviewed spec, and what the plan would cover.\n\n" +
+    "assessment is your reasoning in two to four sentences: what is asked, which files it touches and roughly how " +
+    "many lines. estimatedChunks is your estimate of the chunks it takes (0 for a question). When a task is " +
+    "already under way, only answer: say that new work can start once the current task is finished. Be direct " +
+    "and concise; write like a senior engineer pairing with the user.",
+  schema: TriageSchema,
+  render: ({ message, mode, project, history, task, budget }) => {
+    const parts = [
+      project,
+      `Line budget per chunk: about ${budget.targetMin} to ${budget.targetMax} lines (added plus removed).`,
+      task ? `A task is under way (only answer questions now):\n${task}` : "No task is under way.",
+    ];
+    if (mode === "plan") parts.push("The user is in plan mode: any code change will get a full plan.");
+    if (history.length > 0) {
+      parts.push(
+        `The conversation so far, oldest first:\n${history.map((h) => `User: ${h.user}\nLarkCode: ${h.reply}`).join("\n\n")}`,
+      );
+    }
+    parts.push(`The user's message:\n${message}`);
+    return [{ role: "user", content: parts.join("\n\n") }];
+  },
+};
+
+/** How the chat will handle a message: the planner's triage, with LarkCode's rules applied. */
+export interface TriageResult {
+  triage: Triage;
+  /** `answer`, `quick` or `plan`; never a change while a task is under way. */
+  route: Extract<ChatRoute, "answer" | "quick" | "plan">;
+  /** True when the session is idle (SPEC or DONE), so the message may start new work. */
+  canStartWork: boolean;
+}
+
+/** Options for `triageMessage`. */
+export interface TriageOptions extends SessionOptions {
+  providerFor: (role: Role) => ModelProvider;
+}
+
+/**
+ * Has the planner read a chat message against the project, the conversation and the task under way. A change is
+ * only routed `quick` when it fits in `QUICK_CHANGE_MAX_CHUNKS` chunks, and only `answer` while a task is under way.
+ * @throws LarkCodeError when the planner model fails.
+ */
+export async function triageMessage(
+  projectRoot: string,
+  message: string,
+  mode: ChatMode,
+  options: TriageOptions,
+): Promise<TriageResult> {
+  const root = resolve(projectRoot);
+  const store = new HarnessStore(root);
+  const git = new GitHelper(root, { signal: options.signal });
+  const [cursor, config, chat, snapshot] = await Promise.all([
+    store.readCursor(),
+    store.readConfig(),
+    store.readChat(),
+    git.listFiles().then((paths) => readProjectSnapshot(paths, workingTreeReader(root))),
+  ]);
+  const canStartWork = CHAT_IDLE_PHASES.includes(cursor.phase);
+  const task = canStartWork ? undefined : await describeTask(store, cursor);
+  const { value: triage } = await runRole(
+    options.providerFor("planner"),
+    triagePrompt,
+    {
+      message,
+      mode,
+      project: renderSnapshot(snapshot),
+      history: chatHistory(chat.turns),
+      task,
+      budget: config.budget,
+    },
+    { signal: options.signal },
+  );
+  return { triage, route: routeFor(triage, canStartWork), canStartWork };
+}
+
+/** The route LarkCode takes for `triage`: answers only mid-task, and a full plan for anything over the quick limit. */
+export function routeFor(triage: Triage, canStartWork: boolean): TriageResult["route"] {
+  if (!canStartWork) return "answer";
+  if (triage.route === "quick" && triage.estimatedChunks > QUICK_CHANGE_MAX_CHUNKS) return "plan";
+  return triage.route;
+}
+
+/** The last few exchanges that started with a message, as prompt context. */
+export function chatHistory(turns: readonly ChatTurn[]): ChatHistoryEntry[] {
+  return turns
+    .filter((turn) => turn.trigger.type === "message")
+    .slice(-CHAT_HISTORY_TURNS)
+    .map((turn) => ({
+      user: turn.trigger.type === "message" ? turn.trigger.text : "",
+      reply: turn.reply.join("\n") || "(no reply)",
+    }));
+}
+
+async function describeTask(store: HarnessStore, cursor: Cursor): Promise<string> {
+  const [request, plan] = await Promise.all([
+    // A task without a request yet (an interrupted quick change) just leaves it out.
+    store.readText(HARNESS_FILES.request).catch((err: unknown) => {
+      if (hasErrorCode(err, "ENOENT")) return "";
+      throw err;
+    }),
+    store.readPlan(),
+  ]);
+  const lines = [`Phase: ${cursor.phase}.`];
+  if (request.trim()) lines.push(`Request: ${request.trim()}`);
+  if (plan.chunks.length > 0) {
+    lines.push(
+      `Plan:\n${plan.chunks.map((c) => `- ${c.id} ${c.title} (${c.status})${c.id === cursor.chunkId ? " <- current" : ""}`).join("\n")}`,
+    );
+  }
+  return lines.join("\n");
+}
+
+/** Options for `startNewTask`. */
+export type StartNewTaskOptions = SessionOptions;
+
+/**
+ * Starts the next task in the same session once the last one is DONE: clears the finished task's request, spec,
+ * plan, chunks and answer key from `.harness/` (the config, conventions, log and chat stay), takes a `new-task`
+ * checkpoint of the project as it is, and moves to SPEC. Does nothing at SPEC.
+ * @throws LarkCodeError at any other phase.
+ */
+export async function startNewTask(projectRoot: string, options: StartNewTaskOptions = {}): Promise<boolean> {
+  const root = resolve(projectRoot);
+  const now = options.now ?? (() => new Date());
+  const store = new HarnessStore(root);
+  const cursor = await store.readCursor();
+  if (cursor.phase === "SPEC") return false;
+  requirePhase(cursor, ["DONE"], "start a new task");
+  await Promise.all([
+    rm(store.path("chunks"), { recursive: true, force: true, maxRetries: 5 }),
+    rm(store.path(HARNESS_FILES.request), { force: true }),
+    rm(store.path(HARNESS_FILES.answerKey), { force: true }),
+    rm(store.path(HARNESS_FILES.replan), { force: true }),
+    store.writePlan(emptyPlan()),
+    store.writeText(HARNESS_FILES.spec, SPEC_TEMPLATE),
+  ]);
+  const git = new GitHelper(root, { signal: options.signal });
+  const checkpoint = await git.checkpoint(NEW_TASK_CHECKPOINT_LABEL, "LarkCode: new task");
+  await store.appendLog({ ts: now().toISOString(), type: "checkpoint", ...checkpoint, chunkId: null });
+  await moveTo(store, cursor, "SPEC", { now, chunkId: null, approvedSha: checkpoint.sha });
+  return true;
+}
+
+/** Options for `startQuickChange`. */
+export interface QuickChangeOptions extends SessionOptions {
+  providerFor: (role: Role) => ModelProvider;
+  /** The environment check commands run with (credentials are removed first). */
+  env: Readonly<Record<string, string | undefined>>;
+  onProgress?: (event: PlanningEvent) => void;
+}
+
+/** What `startQuickChange` set up. */
+export interface QuickChangeResult {
+  title: string;
+  chunkCount: number;
+  firstChunk: PlanChunk;
+}
+
+/**
+ * Does a small request from the chat through the usual machinery, without the review stops: a short spec with no
+ * clarifying questions (approved at once), the hidden answer key, and a plan of as few chunks as possible (approved
+ * at once). The session ends at GENERATE_CHUNK on the first chunk, which the user then reviews as any other. If a
+ * step fails, the session stays where it got to and the usual actions carry on from there.
+ * @throws LarkCodeError away from SPEC, or when a model or the checks fail.
+ */
+export async function startQuickChange(
+  projectRoot: string,
+  request: string,
+  options: QuickChangeOptions,
+): Promise<QuickChangeResult> {
+  const root = resolve(projectRoot);
+  const store = new HarnessStore(root);
+  requirePhase(await store.readCursor(), ["SPEC"], "start a quick change");
+  const common = { now: options.now, signal: options.signal };
+  const { draft } = await writeSpec(
+    root,
+    { kind: "request", request },
+    { ...common, providerFor: options.providerFor, quick: true },
+  );
+  await approve(root, common);
+  const { plan } = await planSession(root, {
+    ...common,
+    providerFor: options.providerFor,
+    env: options.env,
+    onProgress: options.onProgress,
+    quick: true,
+  });
+  const approved = await approve(root, common);
+  if (approved.approved !== "plan")
+    throw new Error(`startQuickChange: expected to approve the plan, got ${approved.approved}`);
+  return { title: draft.title, chunkCount: plan.chunks.length, firstChunk: approved.firstChunk };
+}
+
+/**
+ * Builds one chat turn as an action runs: the steps it takes, the models' reasoning as it streams, and the reply.
+ * Reasoning and steps are capped (oldest dropped) so a long run can't outgrow `chat.json`.
+ */
+export class ChatTurnBuilder {
+  route: ChatRoute | undefined;
+  offer: ChatOffer | undefined;
+  private reasoning = "";
+  private readonly steps: ChatStep[] = [];
+  private readonly reply: string[] = [];
+
+  constructor(
+    readonly trigger: ChatTrigger,
+    private readonly startedAt: Date,
+  ) {}
+
+  /** Adds a step, unless it repeats the one before. */
+  addStep(kind: ChatStep["kind"], text: string): void {
+    const trimmed = text.trim();
+    if (trimmed === "") return;
+    const last = this.steps.at(-1);
+    if (last?.kind === kind && last.text === trimmed) return;
+    this.steps.push({ kind, text: trimmed });
+    if (this.steps.length > MAX_CHAT_STEPS) this.steps.splice(0, this.steps.length - MAX_CHAT_STEPS);
+  }
+
+  addReasoning(delta: string): void {
+    this.reasoning = (this.reasoning + delta).slice(-MAX_CHAT_REASONING);
+  }
+
+  /** Starts a new block of reasoning (another model call), separated from the last by a blank line. */
+  breakReasoning(): void {
+    if (this.reasoning !== "" && !this.reasoning.endsWith("\n\n")) this.addReasoning("\n\n");
+  }
+
+  addReply(...paragraphs: string[]): void {
+    for (const paragraph of paragraphs) if (paragraph.trim() !== "") this.reply.push(paragraph.trim());
+  }
+
+  /** The finished turn, without its id (`recordChatTurn` assigns one). */
+  finish(outcome: ChatTurn["outcome"]): Omit<ChatTurn, "id"> {
+    return {
+      ts: this.startedAt.toISOString(),
+      trigger: this.trigger,
+      ...(this.route ? { route: this.route } : {}),
+      reasoning: this.reasoning.trim(),
+      steps: [...this.steps],
+      reply: [...this.reply],
+      outcome,
+      ...(this.offer ? { offer: this.offer } : {}),
+    };
+  }
+}
+
+/**
+ * Appends a turn to `chat.json` with the next id, dropping the oldest turns past `MAX_CHAT_TURNS`. A new message
+ * dismisses any plan offer still open: the user moved on.
+ */
+export async function recordChatTurn(projectRoot: string, turn: Omit<ChatTurn, "id">): Promise<ChatTurn> {
+  const store = new HarnessStore(resolve(projectRoot));
+  const chat = await store.readChat();
+  const id = `t${nextTurnNumber(chat.turns)}`;
+  const recorded: ChatTurn = { id, ...turn };
+  const earlier =
+    turn.trigger.type === "message"
+      ? chat.turns.map((t) =>
+          t.offer?.status === "open" ? { ...t, offer: { ...t.offer, status: "dismissed" as const } } : t,
+        )
+      : chat.turns;
+  await store.writeChat({ turns: [...earlier, recorded].slice(-MAX_CHAT_TURNS) });
+  return recorded;
+}
+
+/**
+ * Takes up the open plan offer in turn `turnId`: marks it `plan` or `quick` and returns the request it was for.
+ * @throws LarkCodeError when there is no such turn or its offer isn't open any more.
+ */
+export async function takeChatOffer(projectRoot: string, turnId: string, choice: "plan" | "quick"): Promise<string> {
+  const store = new HarnessStore(resolve(projectRoot));
+  const chat = await store.readChat();
+  const offer = chat.turns.find((t) => t.id === turnId)?.offer;
+  if (offer?.status !== "open") {
+    throw new LarkCodeError("That offer isn't open any more. Send the request again to start over.");
+  }
+  const request = offer.request;
+  await store.writeChat({
+    turns: chat.turns.map((t) => (t.id === turnId ? { ...t, offer: { request, status: choice } } : t)),
+  });
+  return request;
+}
+
+function nextTurnNumber(turns: readonly ChatTurn[]): number {
+  let max = 0;
+  for (const turn of turns) max = Math.max(max, Number(turn.id.slice(1)));
+  return max + 1;
+}

@@ -10,6 +10,7 @@ import type {
   SessionView,
 } from "@larkcode/rpc";
 import { RpcCallError } from "@larkcode/rpc";
+import type { ChatMode, ChatTrigger } from "@larkcode/schema";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** Methods that run a session step and answer with an `ActionResult`. */
@@ -32,6 +33,17 @@ export interface PendingQuestion {
   question: string;
 }
 
+/** The chat turn of the action in progress, as it streams in; it is saved to the chat when the action ends. */
+export interface LiveTurn {
+  trigger: ChatTrigger;
+  /** Progress lines, oldest first. */
+  steps: string[];
+  /** Reasoning streamed so far (the end of it, when long). */
+  reasoning: string;
+  /** When it started, for the elapsed time. */
+  startedAt: number;
+}
+
 /** Everything the UI shows about the connection to the session. */
 export interface SessionState {
   /** Undefined until a project is open in this window. */
@@ -41,10 +53,12 @@ export interface SessionState {
   busy: string | undefined;
   /** Progress lines of the action in progress (cleared when the next one starts). */
   progress: string[];
-  /** What the last action did. */
+  /** What the last action did, when the chat doesn't show it (opening a project, saving the layout or settings). */
   notices: string[];
   error: string | undefined;
   question: PendingQuestion | undefined;
+  /** The chat turn in progress, or undefined when idle or when the action isn't shown in the chat. */
+  live: LiveTurn | undefined;
 }
 
 /** What the UI can ask of the session. Each call reports failures in `error`, never by throwing. */
@@ -53,6 +67,10 @@ export interface SessionControls {
   openProject(path: string): Promise<void>;
   /** Runs a session step; resolves true when it succeeded. */
   run<M extends ActionMethod>(label: string, method: M, params: MethodParams<M>): Promise<boolean>;
+  /** Sends a chat message; resolves true when it was handled. */
+  chat(message: string, mode: ChatMode): Promise<boolean>;
+  /** Takes up a plan offer in the chat turn `turnId`. */
+  takeOffer(turnId: string, choice: "plan" | "quick"): Promise<boolean>;
   /** Tests each saved model with a sample prompt, as the action in progress; undefined (and the error shown) on failure. */
   checkModels(): Promise<ModelCheckView[] | undefined>;
   answerQuestion(answer: string): Promise<void>;
@@ -63,11 +81,22 @@ export interface SessionControls {
   refreshView(): Promise<SessionView | undefined>;
   /** Shows `message` where the last action's notices go. */
   showNotice(message: string): void;
+  dismissNotices(): void;
   dismissError(): void;
 }
 
 /** How many progress lines to keep while an action runs. */
 const PROGRESS_LIMIT = 50;
+/** How much streamed reasoning the live turn keeps (the end of it). */
+const LIVE_REASONING_LIMIT = 20_000;
+
+/** Actions that change nothing the chat shows, so they get no live turn. */
+const QUIET_METHODS: ReadonlySet<ActionMethod> = new Set([
+  "session.init",
+  "session.saveLayout",
+  "session.saveSettings",
+  "session.checkManualTests",
+]);
 
 /**
  * Connects the UI to the session through `client`: holds the latest view, runs one action at a time and collects
@@ -84,13 +113,18 @@ export function useSession(
   const [notices, setNotices] = useState<string[]>([]);
   const [error, setError] = useState<string | undefined>(undefined);
   const [question, setQuestion] = useState<PendingQuestion | undefined>(undefined);
+  const [live, setLive] = useState<LiveTurn | undefined>(undefined);
   const menuCommandRef = useRef(onMenuCommand);
   menuCommandRef.current = onMenuCommand;
 
   useEffect(() => {
     const stops = [
-      client.on("session.progress", ({ message }) =>
-        setProgress((lines) => [...lines, message].slice(-PROGRESS_LIMIT)),
+      client.on("session.progress", ({ message }) => {
+        setProgress((lines) => [...lines, message].slice(-PROGRESS_LIMIT));
+        setLive((turn) => turn && { ...turn, steps: [...turn.steps, message].slice(-PROGRESS_LIMIT) });
+      }),
+      client.on("session.reasoning", ({ delta }) =>
+        setLive((turn) => turn && { ...turn, reasoning: (turn.reasoning + delta).slice(-LIVE_REASONING_LIMIT) }),
       ),
       client.on("session.question", (pending) => setQuestion(pending)),
       client.on("app.menuCommand", ({ command }) => menuCommandRef.current(command)),
@@ -115,10 +149,16 @@ export function useSession(
    * the call succeeded.
    */
   const perform = useCallback(
-    async (label: string, call: () => Promise<void>, refreshOnError: boolean): Promise<boolean> => {
+    async (
+      label: string,
+      call: () => Promise<void>,
+      refreshOnError: boolean,
+      trigger?: ChatTrigger,
+    ): Promise<boolean> => {
       setBusy(label);
       setProgress([]);
       setError(undefined);
+      setLive(trigger && { trigger, steps: [], reasoning: "", startedAt: Date.now() });
       try {
         await call();
         return true;
@@ -131,6 +171,7 @@ export function useSession(
       } finally {
         setBusy(undefined);
         setQuestion(undefined);
+        setLive(undefined);
       }
     },
     [client],
@@ -159,10 +200,36 @@ export function useSession(
         async () => {
           const result: ActionResult = await client.call(method, params);
           setView(result.view);
-          setNotices(result.notices);
+          // The chat shows what a chat action did, so only quiet actions (layout, settings) leave notices.
+          setNotices(QUIET_METHODS.has(method) ? result.notices : []);
         },
         true,
+        QUIET_METHODS.has(method) ? undefined : { type: "action", label },
       ),
+    chat: (message, mode) =>
+      perform(
+        mode === "plan" ? "Planning" : "Thinking",
+        async () => {
+          const result = await client.call("session.chat", { message, mode });
+          setView(result.view);
+          setNotices([]);
+        },
+        true,
+        { type: "message", text: message, mode },
+      ),
+    takeOffer: (turnId, choice) => {
+      const label = choice === "plan" ? "Draft a full plan" : "Do it as a quick change";
+      return perform(
+        label,
+        async () => {
+          const result = await client.call("session.takeOffer", { turnId, choice });
+          setView(result.view);
+          setNotices([]);
+        },
+        true,
+        { type: "action", label },
+      );
+    },
     checkModels: async () => {
       let results: ModelCheckView[] | undefined;
       await perform(
@@ -204,10 +271,11 @@ export function useSession(
       }
     },
     showNotice: (message) => setNotices([message]),
+    dismissNotices: () => setNotices([]),
     dismissError: () => setError(undefined),
   };
 
-  return [{ view, recentProjects, busy, progress, notices, error, question }, controls];
+  return [{ view, recentProjects, busy, progress, notices, error, question, live }, controls];
 }
 
 function messageOf(err: unknown): string {

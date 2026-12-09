@@ -30,6 +30,8 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
     "session.getView": async () => VIEW,
     "session.init": result,
     "session.writeSpec": result,
+    "session.chat": result,
+    "session.takeOffer": result,
     "session.approve": result,
     "session.plan": result,
     "session.next": result,

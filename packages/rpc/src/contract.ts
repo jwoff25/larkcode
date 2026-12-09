@@ -1,4 +1,6 @@
 import {
+  ChatModeSchema,
+  ChatTurnSchema,
   ChunkIdSchema,
   ChunkSchema,
   EditCategorySchema,
@@ -119,6 +121,8 @@ export const HarnessViewSchema = z.strictObject({
   layout: LayoutSettingSchema,
   /** The settings the Settings dialog edits, as `config.json` has them. */
   settings: ProjectSettingsSchema,
+  /** The chat panel's conversation (`chat.json`), oldest turn first. */
+  chat: z.array(ChatTurnSchema),
 });
 export type HarnessView = z.infer<typeof HarnessViewSchema>;
 
@@ -238,6 +242,20 @@ export const RPC_METHODS = {
     ]),
     result: ActionResultSchema,
   },
+  /**
+   * Sends a chat message. Idle (SPEC or DONE), LarkCode answers it, does it as a quick change, writes a full spec,
+   * or offers a full plan, depending on its size and `mode`. While a spec or plan is under review it is feedback on
+   * it; otherwise it is answered.
+   */
+  "session.chat": {
+    params: z.strictObject({ message: z.string().trim().min(1).max(20_000), mode: ChatModeSchema }),
+    result: ActionResultSchema,
+  },
+  /** Takes up the open offer of a full plan in a chat turn: draft the plan, or do it as a quick change anyway. */
+  "session.takeOffer": {
+    params: z.strictObject({ turnId: z.string().min(1), choice: z.enum(["plan", "quick"]) }),
+    result: ActionResultSchema,
+  },
   "session.approve": { params: NoParamsSchema, result: ActionResultSchema },
   "session.plan": { params: FeedbackParamsSchema, result: ActionResultSchema },
   "session.next": { params: NoParamsSchema, result: ActionResultSchema },
@@ -307,6 +325,8 @@ export const RPC_NOTIFICATIONS = {
   "app.menuCommand": z.strictObject({ command: MenuCommandSchema }),
   /** A step of a long action, such as "Building...". */
   "session.progress": z.strictObject({ message: z.string().min(1) }),
+  /** Reasoning a model streams during the action in progress, for models that show it. */
+  "session.reasoning": z.strictObject({ delta: z.string().min(1) }),
   /** The planner has a clarifying question; answer with `session.answerQuestion`. */
   "session.question": z.strictObject({ questionId: z.string().min(1), question: z.string().min(1) }),
 } as const satisfies Record<string, z.ZodType>;

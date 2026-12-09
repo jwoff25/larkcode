@@ -3,6 +3,8 @@ import {
   answerReviewItem,
   approve,
   back,
+  CHAT_IDLE_PHASES,
+  ChatTurnBuilder,
   checkManualTests,
   checkModels,
   decideReviewItem,
@@ -19,6 +21,7 @@ import {
   planSession,
   providerForRole,
   providerKeyName,
+  recordChatTurn,
   reexplainChunk,
   reject,
   replan,
@@ -27,13 +30,25 @@ import {
   skipManualTests,
   skipQuiz,
   startManualTests,
+  startNewTask,
+  startQuickChange,
   startQuiz,
   submitQuiz,
+  takeChatOffer,
+  triageMessage,
   writeSpec,
 } from "@larkcode/core";
 import type { ModelProvider } from "@larkcode/providers";
 import type { ActionResult, MethodHandlers, MethodName, ModelCheckView, RpcServer } from "@larkcode/rpc";
-import { assertNever, DEFAULT_SETUP_MODELS, modelsForProvider, providerRegions, type Role } from "@larkcode/schema";
+import {
+  assertNever,
+  type ChatMode,
+  type ChatTrigger,
+  DEFAULT_SETUP_MODELS,
+  modelsForProvider,
+  providerRegions,
+  type Role,
+} from "@larkcode/schema";
 import { describeProgress, type ProgressEvent } from "./progress-messages.js";
 import { readSessionView } from "./session-view.js";
 
@@ -75,6 +90,8 @@ export interface SessionService {
 interface ActionContext {
   signal: AbortSignal;
   notices: string[];
+  /** The chat turn the action is recorded as; undefined for actions the chat doesn't show (settings, layout). */
+  turn: ChatTurnBuilder | undefined;
 }
 
 /**
@@ -89,22 +106,57 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const questions = new Map<string, (answer: string) => void>();
   let running: AbortController | undefined;
   let questionCount = 0;
+  /** The chat turn of the action in progress: its steps and reasoning are collected here as they happen. */
+  let turn: ChatTurnBuilder | undefined;
+
+  /** Tells the client about a step of the action in progress, and records it in the action's chat turn. */
+  const progress = (message: string): void => {
+    turn?.addStep("step", message);
+    notify("session.progress", { message });
+  };
+
+  /** Shows streamed reasoning (or the chat's own assessment) live, and records it in the action's chat turn. */
+  const reasoning = (delta: string): void => {
+    if (delta === "") return;
+    turn?.addReasoning(delta);
+    notify("session.reasoning", { delta });
+  };
 
   const onProgress = (event: ProgressEvent): void => {
     const message = describeProgress(event);
-    if (message) notify("session.progress", { message });
+    if (message) progress(message);
   };
+
+  /** Passes a model's streamed reasoning on to the client and the chat turn; each call starts a new block. */
+  const showingReasoning = (provider: ModelProvider): ModelProvider => ({
+    id: provider.id,
+    capabilities: provider.capabilities,
+    generateText: (request) => {
+      turn?.breakReasoning();
+      return provider.generateText({
+        ...request,
+        onReasoning: (delta) => {
+          request.onReasoning?.(delta);
+          reasoning(delta);
+        },
+      });
+    },
+  });
 
   const trust = endpointTrust(new EndpointTrustStore(options.trustFile), options.confirmEndpoint);
   const providers = async (): Promise<(role: Role) => ModelProvider> => {
-    if (options.providerFor) return options.providerFor;
+    if (options.providerFor) {
+      const providerFor = options.providerFor;
+      return (role) => showingReasoning(providerFor(role));
+    }
     const config = await new HarnessStore(root).readConfig();
     const environment = await env();
-    return (role) => providerForRole(config, role, { env: environment, trust });
+    return (role) => showingReasoning(providerForRole(config, role, { env: environment, trust }));
   };
 
   const ask = (signal: AbortSignal) => (question: string) =>
     new Promise<string>((resolveAnswer, rejectAnswer) => {
+      turn?.addStep("question", question);
       questionCount += 1;
       const questionId = `q${questionCount}`;
       const onAbort = () => {
@@ -114,20 +166,56 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       signal.addEventListener("abort", onAbort, { once: true });
       questions.set(questionId, (answer) => {
         signal.removeEventListener("abort", onAbort);
+        turn?.addStep("answer", answer.trim() || "(no answer)");
         resolveAnswer(answer);
       });
       notify("session.question", { questionId, question });
     });
 
-  /** Runs `action` as the only action in progress and returns its notices with the session afterwards. */
-  const run = async (action: (ctx: ActionContext) => Promise<void>): Promise<ActionResult> => {
+  /**
+   * Runs `action` as the only action in progress and returns its notices with the session afterwards. With a
+   * `trigger`, the action is recorded in the chat as one turn: its steps, the models' reasoning, and its notices (or
+   * its error) as the reply.
+   */
+  const run = async (
+    trigger: ChatTrigger | undefined,
+    action: (ctx: ActionContext) => Promise<void>,
+  ): Promise<ActionResult> => {
     const ctx = await exclusive(async (signal) => {
-      const context: ActionContext = { signal, notices: [] };
-      await action(context);
+      const context: ActionContext = { signal, notices: [], turn: trigger && new ChatTurnBuilder(trigger, new Date()) };
+      turn = context.turn;
+      try {
+        await action(context);
+      } catch (err) {
+        if (context.turn) {
+          context.turn.addReply(...context.notices, signal.aborted ? "Cancelled." : errorText(err));
+          await record(context.turn, signal.aborted ? "cancelled" : "failed");
+        }
+        throw err;
+      } finally {
+        turn = undefined;
+      }
+      if (context.turn) {
+        context.turn.addReply(...context.notices);
+        await record(context.turn, "done");
+      }
       return context;
     });
     return { notices: ctx.notices, view: await readSessionView(root) };
   };
+
+  /** Saves a finished turn to the chat. A chat that can't be written mustn't undo the action, so it only warns. */
+  const record = async (builder: ChatTurnBuilder, outcome: "done" | "failed" | "cancelled"): Promise<void> => {
+    try {
+      await recordChatTurn(root, builder.finish(outcome));
+    } catch (err) {
+      console.warn("LarkCode: couldn't save the chat", err);
+    }
+  };
+
+  /** Runs `action` as a chat turn started by the button `label`. */
+  const act = (label: string, action: (ctx: ActionContext) => Promise<void>): Promise<ActionResult> =>
+    run({ type: "action", label }, action);
 
   /** Runs `action` as the only action in progress, with a signal that `session.cancel` aborts. */
   async function exclusive<T>(action: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -176,6 +264,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     }
     if (result.done) {
       ctx.notices.push("Every remaining chunk was already in your code: the whole plan is built.");
+      return;
+    }
+    if (result.isNew) {
+      ctx.notices.push(
+        `Chunk ${result.position} of ${result.total}, **${result.planChunk.title}**, is in your files. ` +
+          "Review it in the Changes panel, then approve it, reject it or go back.",
+      );
     }
   };
 
@@ -228,10 +323,130 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     }
   };
 
+  /** Writes a full spec for `request`, with the planner's clarifying questions, for the user to review. */
+  const writeFullSpec = async (ctx: ActionContext, request: string): Promise<void> => {
+    progress("Asking the planner about your request...");
+    const result = await writeSpec(
+      root,
+      { kind: "request", request },
+      { providerFor: await providers(), ask: ask(ctx.signal), signal: ctx.signal },
+    );
+    ctx.notices.push(
+      `Wrote the spec: **${result.draft.title}**. Read it in the Spec panel, then approve it, or tell me what to change.`,
+    );
+  };
+
+  const reviseSpec = async (ctx: ActionContext, feedback: string): Promise<void> => {
+    progress("Revising the spec...");
+    const result = await writeSpec(
+      root,
+      { kind: "feedback", feedback },
+      { providerFor: await providers(), ask: ask(ctx.signal), signal: ctx.signal },
+    );
+    ctx.notices.push(`Revised the spec: **${result.draft.title}**. Approve it when it looks right.`);
+  };
+
+  const writePlan = async (ctx: ActionContext, feedback: string | undefined): Promise<void> => {
+    const result = await planSession(root, {
+      providerFor: await providers(),
+      env: await env(),
+      feedback,
+      onProgress,
+      signal: ctx.signal,
+    });
+    const count = result.plan.chunks.length;
+    ctx.notices.push(
+      `${feedback === undefined ? "Wrote" : "Revised"} the plan: ${count} chunk${count === 1 ? "" : "s"}. Look it over in the Plan panel, then approve it.`,
+    );
+  };
+
+  /** Does a small request as a quick change: plans it in a few chunks and shows the first one. */
+  const quickChange = async (ctx: ActionContext, request: string): Promise<void> => {
+    const result = await startQuickChange(root, request, {
+      providerFor: await providers(),
+      env: await env(),
+      onProgress,
+      signal: ctx.signal,
+    });
+    const count = result.chunkCount;
+    ctx.notices.push(`Planned **${result.title}** in ${count} chunk${count === 1 ? "" : "s"}.`);
+    return followUp(ctx, "The plan is saved.", () => presentNext(ctx));
+  };
+
+  /**
+   * Handles a chat message. While a spec or plan is under review it is feedback on it. Otherwise the planner reads
+   * it: a question is answered; when idle, a change is done as a quick change or gets a full spec (plan mode, or
+   * when the user takes the offer of a full plan that a big request gets in code mode).
+   */
+  const chat = async (ctx: ActionContext, message: string, mode: ChatMode): Promise<void> => {
+    const { phase } = await new HarnessStore(root).readCursor();
+    const setRoute = (route: NonNullable<ChatTurnBuilder["route"]>) => {
+      if (ctx.turn) ctx.turn.route = route;
+    };
+    if (phase === "SPEC_REVIEW" || phase === "PLAN_REVIEW" || phase === "REPLAN_REVIEW") {
+      setRoute("feedback");
+      if (phase === "SPEC_REVIEW") return reviseSpec(ctx, message);
+      if (phase === "PLAN_REVIEW") return writePlan(ctx, message);
+      return runReplan(ctx, message);
+    }
+
+    progress("Reading the project and the conversation...");
+    const providerFor = await providers();
+    const { triage, route } = await triageMessage(root, message, mode, { providerFor, signal: ctx.signal });
+    ctx.turn?.breakReasoning();
+    reasoning(triage.assessment);
+    ctx.turn?.addReply(triage.reply);
+    if (route === "answer") return setRoute("answer");
+    if (mode === "code" && route === "plan") {
+      setRoute("offer");
+      if (ctx.turn) ctx.turn.offer = { request: message, status: "open" };
+      ctx.notices.push(
+        "This is bigger than a quick change. Want me to draft a full plan? I'll write a spec for you to review first, then split the work into small chunks.",
+      );
+      return;
+    }
+    await startNewTask(root, { signal: ctx.signal });
+    if (mode === "plan") {
+      setRoute("plan");
+      return writeFullSpec(ctx, message);
+    }
+    setRoute("quick");
+    return quickChange(ctx, message);
+  };
+
+  /** @throws LarkCodeError while a task is under way, when new work can't start. */
+  const requireIdle = async (): Promise<void> => {
+    const { phase } = await new HarnessStore(root).readCursor();
+    if (!CHAT_IDLE_PHASES.includes(phase)) {
+      throw new LarkCodeError("Finish the current task first: approve or reject its remaining chunks.");
+    }
+  };
+
+  /** The chat label of the Approve button in the current phase. */
+  const approveLabel = async (): Promise<string> => {
+    const cursor = await new HarnessStore(root).readCursor().catch(() => undefined);
+    switch (cursor?.phase) {
+      case "SPEC_REVIEW":
+        return "Approve spec";
+      case "PLAN_REVIEW":
+        return "Approve plan";
+      case "REPLAN_REVIEW":
+        return "Take the new plan";
+      default:
+        return cursor?.chunkId ? `Approve chunk ${cursor.chunkId}` : "Approve";
+    }
+  };
+
+  const rejectLabel = async (reason: string | undefined): Promise<string> => {
+    const cursor = await new HarnessStore(root).readCursor().catch(() => undefined);
+    if (cursor?.phase === "REPLAN_REVIEW") return "Keep the old plan";
+    return reason ? `Reject: ${reason}` : "Reject";
+  };
+
   const handlers: SessionHandlers = {
     "session.getView": () => readSessionView(root),
     "session.init": ({ mode, provider, region }) =>
-      run(async (ctx) => {
+      run(undefined, async (ctx) => {
         if (provider && region === "china" && !providerRegions(provider).includes("china")) {
           throw new LarkCodeError(`${provider} has no mainland-China endpoint; leave the region as global.`);
         }
@@ -252,36 +467,27 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         }
       }),
     "session.writeSpec": (params) =>
-      run(async (ctx) => {
-        const source =
-          "request" in params
-            ? { kind: "request" as const, request: params.request }
-            : { kind: "feedback" as const, feedback: params.feedback };
-        notify("session.progress", {
-          message: source.kind === "request" ? "Asking the planner about your request..." : "Revising the spec...",
-        });
-        const result = await writeSpec(root, source, {
-          providerFor: await providers(),
-          ask: ask(ctx.signal),
-          signal: ctx.signal,
-        });
-        ctx.notices.push(`Wrote the spec: ${result.draft.title}. Read it in the Spec panel, then approve it.`);
+      "request" in params
+        ? run({ type: "message", text: params.request, mode: "plan" }, (ctx) => writeFullSpec(ctx, params.request))
+        : run({ type: "message", text: params.feedback, mode: "plan" }, (ctx) => reviseSpec(ctx, params.feedback)),
+    "session.chat": ({ message, mode }) =>
+      run({ type: "message", text: message, mode }, (ctx) => chat(ctx, message, mode)),
+    "session.takeOffer": ({ turnId, choice }) =>
+      act(choice === "plan" ? "Draft a full plan" : "Do it as a quick change", async (ctx) => {
+        await requireIdle();
+        const request = await takeChatOffer(root, turnId, choice);
+        await startNewTask(root, { signal: ctx.signal });
+        if (ctx.turn) ctx.turn.route = choice;
+        return choice === "plan" ? writeFullSpec(ctx, request) : quickChange(ctx, request);
       }),
-    "session.approve": () => run(approveAction),
+    "session.approve": async () => act(await approveLabel(), approveAction),
     "session.plan": ({ feedback }) =>
-      run(async (ctx) => {
-        const result = await planSession(root, {
-          providerFor: await providers(),
-          env: await env(),
-          feedback,
-          onProgress,
-          signal: ctx.signal,
-        });
-        ctx.notices.push(`Wrote the plan: ${result.plan.chunks.length} chunks. Look it over, then approve it.`);
-      }),
-    "session.next": () => run(presentNext),
+      feedback === undefined
+        ? act("Write the plan", (ctx) => writePlan(ctx, undefined))
+        : run({ type: "message", text: feedback, mode: "plan" }, (ctx) => writePlan(ctx, feedback)),
+    "session.next": () => act("Next chunk", presentNext),
     "session.back": ({ discardEdits }) =>
-      run(async (ctx) => {
+      act(discardEdits ? "Back, discarding my edits" : "Back", async (ctx) => {
         const result = await back(root, { discardEdits, signal: ctx.signal });
         if (result.leftReview) ctx.notices.push("Left the review of your edits; your files are as they were.");
         if (result.undone) {
@@ -295,8 +501,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
             : "Back at the plan, before the first chunk.",
         );
       }),
-    "session.reject": ({ reason, discardEdits }) =>
-      run(async (ctx) => {
+    "session.reject": async ({ reason, discardEdits }) =>
+      act(await rejectLabel(reason), async (ctx) => {
         const result = await reject(root, { reason, discardEdits, signal: ctx.signal });
         if (result.rejected === "replan") {
           ctx.notices.push("Kept the old plan. Later chunks will be rewritten to fit your code as they come.");
@@ -307,14 +513,17 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         ctx.notices.push(`Rejected chunk ${result.chunkId} and took it out of your files.`);
         return followUp(ctx, "Your rejection is saved.", () => presentNext(ctx));
       }),
-    "session.replan": ({ feedback }) => run((ctx) => runReplan(ctx, feedback)),
+    "session.replan": ({ feedback }) =>
+      feedback === undefined
+        ? act("Update the plan", (ctx) => runReplan(ctx, undefined))
+        : run({ type: "message", text: feedback, mode: "plan" }, (ctx) => runReplan(ctx, feedback)),
     "session.startQuiz": () =>
-      run(async (ctx) => {
+      act("Take the quiz", async (ctx) => {
         const state = await startQuiz(root, { providerFor: await providers(), onProgress, signal: ctx.signal });
         if (state.isNew) ctx.notices.push("Answer the questions in the Quiz panel.");
       }),
     "session.submitQuiz": ({ answers }) =>
-      run(async (ctx) => {
+      act("Submit quiz answers", async (ctx) => {
         const { result } = await submitQuiz(root, answers, {
           providerFor: await providers(),
           onProgress,
@@ -327,12 +536,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         );
       }),
     "session.skipQuiz": () =>
-      run(async (ctx) => {
+      act("Skip the quiz", async (ctx) => {
         await skipQuiz(root, { signal: ctx.signal });
         ctx.notices.push("Skipped the quiz.");
       }),
     "session.startManualTests": () =>
-      run(async (ctx) => {
+      act("Get manual tests", async (ctx) => {
         const { manualTests, isNew } = await startManualTests(root, {
           providerFor: await providers(),
           onProgress,
@@ -346,29 +555,29 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         );
       }),
     "session.checkManualTests": ({ numbers, checked }) =>
-      run(async () => {
+      run(undefined, async () => {
         await checkManualTests(root, { numbers, checked });
       }),
     "session.skipManualTests": () =>
-      run(async (ctx) => {
+      act("Skip manual tests", async (ctx) => {
         await skipManualTests(root, { signal: ctx.signal });
         ctx.notices.push("Skipped the manual tests.");
       }),
     "session.reexplain": ({ focus }) =>
-      run(async (ctx) => {
-        notify("session.progress", { message: "Explaining the chunk again, another way..." });
+      act(focus ? `Re-explain: ${focus}` : "Re-explain", async (ctx) => {
+        progress("Explaining the chunk again, another way...");
         await reexplainChunk(root, { providerFor: await providers(), focus, signal: ctx.signal });
         ctx.notices.push("Explained the chunk again: see the Description panel.");
       }),
     "session.decideReviewItem": ({ item, decision }) =>
-      run(async (ctx) => {
+      act(decision === "accept" ? `Accept item ${item}` : `Keep my code for item ${item}`, async (ctx) => {
         await decideReviewItem(root, item, decision, { signal: ctx.signal });
         ctx.notices.push(
           decision === "accept" ? `Applied item ${item} to your files.` : `Kept your code for item ${item}.`,
         );
       }),
     "session.answerReviewItem": ({ item, category }) =>
-      run(async (ctx) => {
+      act(`Answer item ${item}`, async (ctx) => {
         await answerReviewItem(root, item, category, {
           providerFor: await providers(),
           env: await env(),
@@ -378,7 +587,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         ctx.notices.push(`Recorded your answer for item ${item}.`);
       }),
     "session.saveLayout": ({ layout }) =>
-      run(async (ctx) => {
+      run(undefined, async (ctx) => {
         await saveLayout(root, layout);
         ctx.notices.push(
           layout.preset === "custom"
@@ -387,7 +596,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         );
       }),
     "session.saveSettings": ({ settings }) =>
-      run(async (ctx) => {
+      run(undefined, async (ctx) => {
         const { changes } = await saveSettings(root, settings);
         ctx.notices.push(
           changes.length === 0
@@ -403,9 +612,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         if (targets.length === 0) {
           throw new LarkCodeError("No models are set yet. Choose one for each role, save, then test them.");
         }
-        notify("session.progress", {
-          message: `Testing ${targets.length} model${targets.length === 1 ? "" : "s"} with a sample planner prompt...`,
-        });
+        progress(`Testing ${targets.length} model${targets.length === 1 ? "" : "s"} with a sample planner prompt...`);
         const results = await checkModels(targets, { env: await env(), fetch: options.fetch, trust, signal });
         return results.map(toModelCheckView);
       }),
@@ -440,6 +647,11 @@ function toModelCheckView(result: ModelCheckResult): ModelCheckView {
 }
 
 const RETRY_HINT = "Use Next to try again.";
+
+/** An action's error as one line for the chat. */
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
 
 function percent(fraction: number): string {
   return `${Math.round(fraction * 100)}%`;

@@ -160,18 +160,21 @@ describe("the Review panel", () => {
 });
 
 describe("the Plan panel", () => {
-  it("lists the chunks and sends plan feedback at plan review", async () => {
+  it("lists the chunks at plan review, with feedback going through the chat", async () => {
     const view = sessionView(harnessView({ phase: "PLAN_REVIEW", chunkId: null, presented: null }));
     const { handlers } = await openApp(view);
     const plan = await screen.findByRole("region", { name: "Plan" });
 
     expect(within(plan).getAllByRole("listitem")).toHaveLength(2);
-    fireEvent.change(within(plan).getByRole("textbox", { name: "Ask for changes to the plan" }), {
-      target: { value: "fewer chunks" },
-    });
-    fireEvent.click(within(plan).getByRole("button", { name: "Rewrite the plan" }));
+    expect(within(plan).getByText(/tell LarkCode what to change in the chat/)).toBeTruthy();
+    const box = screen.getByRole("textbox", { name: "Message LarkCode" });
+    expect(box.getAttribute("placeholder")).toBe("Ask for changes to the plan…");
+    fireEvent.change(box, { target: { value: "fewer chunks" } });
+    fireEvent.keyDown(box, { key: "Enter" });
 
-    await waitFor(() => expect(handlers["session.plan"]).toHaveBeenCalledWith({ feedback: "fewer chunks" }));
+    await waitFor(() =>
+      expect(handlers["session.chat"]).toHaveBeenCalledWith({ message: "fewer chunks", mode: "code" }),
+    );
   });
 
   it("shows the proposed re-plan with its diff and drift", async () => {

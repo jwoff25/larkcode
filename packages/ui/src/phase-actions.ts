@@ -33,13 +33,13 @@ export function guideFor(phase: Phase): PhaseGuide {
     case "SPEC":
       return {
         title: "Describe what to build",
-        hint: "Tell LarkCode what you want to build in the Spec panel. The planner may ask a few questions first.",
+        hint: "Ask a question or describe a change in the chat. The planner may ask a few questions first.",
         actions: [],
       };
     case "SPEC_REVIEW":
       return {
         title: "Review the spec",
-        hint: "Read the spec. Approve it, or ask for changes in the Spec panel.",
+        hint: "Read the spec in the Spec panel. Approve it, or ask for changes in the chat.",
         actions: [{ id: "approve", label: "Approve spec" }],
       };
     case "ANSWER_KEY":
@@ -52,7 +52,7 @@ export function guideFor(phase: Phase): PhaseGuide {
     case "PLAN_REVIEW":
       return {
         title: "Review the plan",
-        hint: "Look over the chunks in the Plan panel. Approve the plan, or ask for changes there.",
+        hint: "Look over the chunks in the Plan panel. Approve the plan, or ask for changes in the chat.",
         actions: [{ id: "approve", label: "Approve plan" }],
       };
     case "GENERATE_CHUNK":
@@ -119,7 +119,7 @@ export function guideFor(phase: Phase): PhaseGuide {
     case "REPLAN_REVIEW":
       return {
         title: "Review the plan changes",
-        hint: "See the proposed changes in the Plan panel. Take them, keep the old plan, or ask for changes there.",
+        hint: "See the proposed changes in the Plan panel. Take them, keep the old plan, or ask for changes in the chat.",
         actions: [
           { id: "approve", label: "Take the new plan" },
           { id: "reject", label: "Keep the old plan", asksReason: false },
@@ -129,7 +129,7 @@ export function guideFor(phase: Phase): PhaseGuide {
     case "DONE":
       return {
         title: "Done",
-        hint: "Every chunk is approved: the whole plan is built. Go back to reopen the last chunk.",
+        hint: "Every chunk is approved. Ask for something new in the chat, or go back to reopen the last chunk.",
         actions: [BACK],
       };
     case "CHECKPOINT":

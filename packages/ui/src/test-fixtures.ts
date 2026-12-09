@@ -10,7 +10,7 @@ import {
   type SessionView,
   serveRpc,
 } from "@larkcode/rpc";
-import type { Chunk, PlanChunk, ProjectSettings } from "@larkcode/schema";
+import type { ChatTurn, Chunk, PlanChunk, ProjectSettings } from "@larkcode/schema";
 import { vi } from "vitest";
 
 class FakeUserError extends Error {}
@@ -79,6 +79,24 @@ export const SETTINGS: ProjectSettings = {
   models: { planner: { provider: "anthropic", model: "claude-sonnet-4-5" } },
 };
 
+/** A finished chat turn started by a message; override any field. */
+export function chatTurn(overrides: Partial<ChatTurn> = {}): ChatTurn {
+  return {
+    id: "t1",
+    ts: "2026-12-09T10:00:00.000Z",
+    trigger: { type: "message", text: "Add a sum function", mode: "code" },
+    route: "quick",
+    reasoning: "One small function in src/sum.js.",
+    steps: [
+      { kind: "step", text: "Reading the project and the conversation..." },
+      { kind: "step", text: "Planning the chunks..." },
+    ],
+    reply: ["I'll add `sum` to src/sum.js.", "Planned **Sum numbers** in 1 chunk."],
+    outcome: "done",
+    ...overrides,
+  };
+}
+
 /** A harness view at `phase` with a two-chunk plan; override any field. */
 export function harnessView(overrides: Partial<HarnessView> = {}): HarnessView {
   return {
@@ -96,6 +114,7 @@ export function harnessView(overrides: Partial<HarnessView> = {}): HarnessView {
     replan: null,
     layout: { preset: "learner" },
     settings: SETTINGS,
+    chat: [],
     ...overrides,
   };
 }
@@ -128,6 +147,8 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.getView": vi.fn(async () => view),
     "session.init": vi.fn(done),
     "session.writeSpec": vi.fn(done),
+    "session.chat": vi.fn(done),
+    "session.takeOffer": vi.fn(done),
     "session.approve": vi.fn(done),
     "session.plan": vi.fn(done),
     "session.next": vi.fn(done),

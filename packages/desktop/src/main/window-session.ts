@@ -122,6 +122,8 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     "session.getView": async (params) => current()["session.getView"](params),
     "session.init": async (params) => current()["session.init"](params),
     "session.writeSpec": async (params) => current()["session.writeSpec"](params),
+    "session.chat": async (params) => current()["session.chat"](params),
+    "session.takeOffer": async (params) => current()["session.takeOffer"](params),
     "session.approve": async (params) => current()["session.approve"](params),
     "session.plan": async (params) => current()["session.plan"](params),
     "session.next": async (params) => current()["session.next"](params),

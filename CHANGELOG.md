@@ -16,6 +16,12 @@ The first public release.
 
 ### Added
 
+- A chat panel in the desktop app, in place of the request form: ask a question or describe a change. In Code mode
+  LarkCode answers questions, does small changes as one to three chunks through the usual review (no spec or plan
+  stops), and offers a full plan for bigger work; Plan mode (the menu beside the chat box, or Shift+Tab) always starts
+  with a reviewed spec. Each turn shows the reply, with the model's reasoning and LarkCode's steps collapsed; button
+  presses and errors appear in the chat too, and the conversation is kept in `.harness/chat.json`. After the last
+  chunk, the next request starts a new task in the same session. The app also has a new, calmer look.
 - Easier install and first run: `node scripts/install.mjs` builds LarkCode, puts `larkcode` on your PATH and adds the
   Claude Code plugin; the desktop app carries the CLI (Install Command Line Tool…); `larkcode init` and the app's setup
   screen pick the models; `larkcode keys` saves API keys once for every project; `larkcode models` switches models;

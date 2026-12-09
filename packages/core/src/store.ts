@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import {
   type AnswerKey,
   AnswerKeySchema,
+  type Chat,
+  ChatSchema,
   type Chunk,
   type ChunkId,
   ChunkSchema,
@@ -11,6 +13,7 @@ import {
   ConfigSchema,
   type Cursor,
   CursorSchema,
+  emptyChat,
   type LogEvent,
   LogEventSchema,
   type ManualTests,
@@ -41,6 +44,7 @@ export const HARNESS_FILES = {
   request: "request.md",
   answerKey: "answer-key.json",
   replan: "replan.json",
+  chat: "chat.json",
 } as const;
 
 /**
@@ -122,6 +126,22 @@ export class HarnessStore {
   /** Validates and atomically writes `replan.json`. */
   writeReplan(replan: Replan): Promise<void> {
     return this.writeJson(HARNESS_FILES.replan, ReplanSchema, replan);
+  }
+
+  /** Reads and validates `chat.json`, or returns an empty chat when there is none yet. */
+  async readChat(): Promise<Chat> {
+    try {
+      await access(this.path(HARNESS_FILES.chat));
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT")) return emptyChat();
+      throw err;
+    }
+    return this.readJson(HARNESS_FILES.chat, ChatSchema);
+  }
+
+  /** Validates and atomically writes `chat.json`. */
+  writeChat(chat: Chat): Promise<void> {
+    return this.writeJson(HARNESS_FILES.chat, ChatSchema, chat);
   }
 
   /** Reads and validates `chunks/<id>/chunk.json`. */

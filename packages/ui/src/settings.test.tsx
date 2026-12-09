@@ -116,7 +116,8 @@ describe("the Layout menu", () => {
     const saveLayout = vi.fn(async () => result(sessionView(harnessView({ layout: { preset: "pro" } })), ["Saved."]));
     await openApp(sessionView(), { "session.saveLayout": saveLayout });
 
-    const select = screen.getByLabelText("Layout") as HTMLSelectElement;
+    fireEvent.click(screen.getByRole("button", { name: "Layout" }));
+    const select = screen.getByLabelText("Panel layout") as HTMLSelectElement;
     await waitFor(() => expect(select.disabled).toBe(false));
     expect(select.value).toBe("learner");
     fireEvent.change(select, { target: { value: "pro" } });
@@ -137,7 +138,8 @@ describe("the Layout menu", () => {
     });
     render(<App client={session.client} />);
     fireEvent.click(screen.getByRole("button", { name: "Open a project folder…" }));
-    const select = (await screen.findByLabelText("Layout")) as HTMLSelectElement;
+    fireEvent.click(await screen.findByRole("button", { name: "Layout" }));
+    const select = screen.getByLabelText("Panel layout") as HTMLSelectElement;
     await waitFor(() => expect(select.disabled).toBe(false));
 
     fireEvent.change(select, { target: { value: "minimal" } });
@@ -151,6 +153,7 @@ describe("the Layout menu", () => {
   it("saves the current arrangement to the project", async () => {
     const saveLayout = vi.fn(async () => result(sessionView(), []));
     await openApp(sessionView(), { "session.saveLayout": saveLayout });
+    fireEvent.click(screen.getByRole("button", { name: "Layout" }));
     const button = screen.getByRole("button", { name: "Save to project" }) as HTMLButtonElement;
     await waitFor(() => expect(button.disabled).toBe(false));
 
@@ -176,6 +179,7 @@ describe("the Layout menu", () => {
       "app.importLayout": importLayout,
       "session.saveLayout": saveLayout,
     });
+    fireEvent.click(screen.getByRole("button", { name: "Layout" }));
     const exportButton = screen.getByRole("button", { name: "Export…" }) as HTMLButtonElement;
     await waitFor(() => expect(exportButton.disabled).toBe(false));
 

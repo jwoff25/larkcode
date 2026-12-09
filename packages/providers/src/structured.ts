@@ -16,6 +16,8 @@ export interface ObjectRequest<T> {
   maxAttempts?: number;
   maxOutputTokens?: number;
   signal?: AbortSignal;
+  /** Receives the model's reasoning as it streams, on every attempt (see `TextRequest.onReasoning`). */
+  onReasoning?: (delta: string) => void;
 }
 
 /** A validated value plus what it cost to get. */
@@ -60,6 +62,7 @@ export async function generateObject<T>(
       json: { name: request.name, schema: request.schema },
       maxOutputTokens: request.maxOutputTokens,
       signal: request.signal,
+      onReasoning: request.onReasoning,
     });
     usage = addUsage(usage, response.usage);
     for (const warning of response.warnings) warnings.add(warning);

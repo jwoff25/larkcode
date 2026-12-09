@@ -21,6 +21,8 @@ export interface PlanSessionOptions extends SessionOptions {
   /** Required at PLAN_REVIEW: what the user wants changed in the plan. */
   feedback?: string;
   onProgress?: (event: PlanningEvent) => void;
+  /** True for a quick change from the chat: the chunker uses as few chunks as it can. */
+  quick?: boolean;
 }
 
 /** What `planSession` produced. */
@@ -104,7 +106,7 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
       git,
       worktree,
       baseSha,
-      input: { spec, project, answerKey: answerKeyFiles, budget: config.budget, revision },
+      input: { spec, project, answerKey: answerKeyFiles, budget: config.budget, revision, quick: options.quick },
       onProgress,
       signal: options.signal,
     });

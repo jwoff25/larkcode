@@ -172,6 +172,9 @@ export function budgetIssues(
   });
 }
 
+/** The most chunks a quick change from the chat should take; bigger requests get a full plan. */
+export const QUICK_CHANGE_MAX_CHUNKS = 3;
+
 /** Input to the chunk-plan prompt. */
 export interface ChunkPlanPromptInput {
   spec: string;
@@ -181,6 +184,8 @@ export interface ChunkPlanPromptInput {
   budget: Budget;
   /** Set when the user asked for changes at PLAN_REVIEW. */
   revision?: { plan: Plan; feedback: string };
+  /** True for a quick change from the chat: as few chunks as the budget allows. */
+  quick?: boolean;
   /** Set on a retry: the previous plan and what was wrong with it. */
   problems?: { previous: ChunkPlanOutput; issues: readonly string[] };
 }
@@ -212,7 +217,7 @@ export function chunkPlanPrompt(answerKeyPaths: readonly string[]): RolePrompt<C
 }
 
 function renderPlanMessages(input: ChunkPlanPromptInput): { role: "user" | "assistant"; content: string }[] {
-  const { spec, project, answerKey, budget, revision, problems } = input;
+  const { spec, project, answerKey, budget, revision, problems, quick } = input;
   const parts = [
     `Approved spec:\n${spec}`,
     `The project before the answer key:\n${project}`,
@@ -220,6 +225,12 @@ function renderPlanMessages(input: ChunkPlanPromptInput): { role: "user" | "assi
     `Line budget per chunk (lines added plus removed): aim for ${budget.targetMin} to ${budget.targetMax}. A chunk ` +
       `marked boilerplate (scaffolding, config or data only) may go up to ${budget.boilerplateMax}.`,
   ];
+  if (quick) {
+    parts.push(
+      `This is a quick change the user asked for in chat, not a feature: use as few chunks as the line budget ` +
+        `allows, ideally one, at most ${QUICK_CHANGE_MAX_CHUNKS}.`,
+    );
+  }
   if (revision) {
     parts.push(
       `The current plan:\n${JSON.stringify(revision.plan)}\n\nRevise it to address this feedback from the user: ` +

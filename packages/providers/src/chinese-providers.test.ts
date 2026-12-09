@@ -141,6 +141,26 @@ describe("createProvider: Chinese model makers", () => {
     });
   });
 
+  it("streams DeepSeek's reasoning to onReasoning and keeps it out of the reply", async () => {
+    const body = openAiTextReply('{"answer":"42"}') as { choices: Array<{ message: Record<string, unknown> }> };
+    const message = body.choices[0]?.message;
+    if (message) message.reasoning_content = "The user wants the answer.";
+    const { fetch } = scriptedFetch([{ body }]);
+    const provider = createProvider({ provider: "deepseek", model: "deepseek-v4-pro" }, { env: KEYS, fetch });
+    const reasoning: string[] = [];
+
+    const result = await generateObject(provider, {
+      name: "answer",
+      schema: AnswerSchema,
+      system: "Q",
+      messages: ask,
+      onReasoning: (delta) => reasoning.push(delta),
+    });
+
+    expect(result.value).toEqual({ answer: "42" });
+    expect(reasoning.join("")).toBe("The user wants the answer.");
+  });
+
   it("reads MiniMax's JSON after the thinking it puts in the reply", async () => {
     const reply = '<think>The user wants {"answer"} as JSON.</think>\n{"answer":"42"}';
     const { fetch } = scriptedFetch([{ body: openAiTextReply(reply) }]);

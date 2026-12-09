@@ -48,6 +48,8 @@ export interface SpecPromptInput {
    * user wants changed.
    */
   revision?: { spec: string; checks: CheckCommands | undefined; feedback: string };
+  /** True for a quick change from the chat: a short spec, approved without review. */
+  quick?: boolean;
 }
 
 const PLANNER_INTRO =
@@ -83,8 +85,14 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     "it, test runs the tests. Use the commands the project already has where they exist. Leave one out only when " +
     "the project has no such step.",
   schema: SpecDraftSchema,
-  render: ({ request, project, answers, revision }) => {
+  render: ({ request, project, answers, revision, quick }) => {
     const parts = [`Request: ${request}`, project];
+    if (quick) {
+      parts.push(
+        "This is a quick change the user asked for in chat, delivered in one to a few small chunks without a " +
+          "spec review. Keep the spec short (a few lines per section) and the change as small as the request allows.",
+      );
+    }
     if (answers.length > 0) {
       parts.push(`Clarifying questions and the user's answers:\n${answers.map(formatAnswer).join("\n")}`);
     }
@@ -113,6 +121,8 @@ export interface WriteSpecOptions extends SessionOptions {
   ask?: (question: string) => Promise<string>;
   /** Called once the phase allows the step, before any model call, so a client can say what is happening. */
   onStart?: () => void;
+  /** True for a quick change from the chat: no clarifying questions, and a short spec (see `startQuickChange`). */
+  quick?: boolean;
 }
 
 /** What `writeSpec` wrote. */
@@ -156,7 +166,7 @@ export async function writeSpec(
   let revision: SpecPromptInput["revision"];
   if (source.kind === "request") {
     request = source.request;
-    answers = await askQuestions(planner, { request, project }, options);
+    answers = options.quick ? [] : await askQuestions(planner, { request, project }, options);
   } else {
     const [savedRequest, spec] = await Promise.all([
       store.readText(HARNESS_FILES.request),
@@ -170,7 +180,7 @@ export async function writeSpec(
   const { value: draft } = await runRole(
     planner,
     specDraftPrompt,
-    { request, project, answers, revision },
+    { request, project, answers, revision, quick: options.quick },
     roleOptions,
   );
   await Promise.all([

@@ -1,0 +1,236 @@
+import type { HarnessView } from "@larkcode/rpc";
+import type { ChatMode, Phase } from "@larkcode/schema";
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { BirdLogo } from "../bird-logo.js";
+import { DecisionCard } from "../decision-card.js";
+import { Alert, ArrowUp, Stop } from "../icons.js";
+import { useSessionContext } from "../session-context.js";
+import { ModeMenu, nextMode } from "./mode-menu.js";
+import { LiveTurnView, TurnView } from "./turn-view.js";
+
+/** Where the chat remembers the mode (per window, for every project). */
+export const CHAT_MODE_STORAGE_KEY = "larkcode.chatMode";
+
+/** What the chat box does with the text in `phase`, and what it says while empty. */
+export function composerPlaceholder(phase: Phase, mode: ChatMode, hasQuestion: boolean): string {
+  if (hasQuestion) return "Answer the planner's question…";
+  switch (phase) {
+    case "SPEC_REVIEW":
+      return "Ask for changes to the spec…";
+    case "PLAN_REVIEW":
+      return "Ask for changes to the plan…";
+    case "REPLAN_REVIEW":
+      return "Ask for changes to the updated plan…";
+    case "SPEC":
+    case "DONE":
+      return mode === "plan"
+        ? "Describe what to build. LarkCode drafts a spec first…"
+        : "Ask a question or describe a change…";
+    default:
+      return "Ask about this chunk or the plan…";
+  }
+}
+
+const EXAMPLES = [
+  "Explain how this project is organised",
+  "Add a --verbose flag to the CLI",
+  "Build a small REST API with tests",
+];
+
+function readMode(): ChatMode {
+  try {
+    return localStorage.getItem(CHAT_MODE_STORAGE_KEY) === "plan" ? "plan" : "code";
+  } catch {
+    return "code";
+  }
+}
+
+function saveMode(mode: ChatMode): void {
+  try {
+    localStorage.setItem(CHAT_MODE_STORAGE_KEY, mode);
+  } catch (err) {
+    console.warn("LarkCode: couldn't remember the chat mode", err);
+  }
+}
+
+type Props = {
+  projectName: string;
+  harness: HarnessView;
+  isRejecting: boolean;
+  setRejecting: (isRejecting: boolean) => void;
+  discardEdits: boolean;
+  setDiscardEdits: (discardEdits: boolean) => void;
+};
+
+/**
+ * The chat: the conversation with LarkCode (each turn's reasoning and steps collapsed, the reply shown), what it is
+ * waiting for, and the chat box with the Code / Plan mode menu.
+ */
+export function ChatPanel({ projectName, harness, ...decision }: Props) {
+  const { state, controls } = useSessionContext();
+  const [mode, setModeState] = useState<ChatMode>(readMode);
+  const [text, setText] = useState("");
+  const scroller = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const isNearBottom = useRef(true);
+  const inputId = useId();
+  const isBusy = state.busy !== undefined;
+  const question = state.question;
+  // An answer may be blank (the planner then decides); a message may not, and waits until LarkCode is free.
+  const canSend = question !== undefined || (text.trim() !== "" && !isBusy);
+  const turns = harness.chat;
+  const lastTurn = turns.at(-1);
+  // A failure the chat already shows as the last turn's reply needn't be repeated in the banner.
+  const showError =
+    state.error !== undefined && !(lastTurn?.outcome === "failed" && lastTurn.reply.at(-1) === state.error);
+
+  const setMode = (next: ChatMode) => {
+    setModeState(next);
+    saveMode(next);
+  };
+
+  const send = () => {
+    const message = text.trim();
+    if (!canSend) return;
+    setText("");
+    isNearBottom.current = true;
+    if (question) void controls.answerQuestion(message);
+    else void controls.chat(message, mode);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      send();
+    } else if (event.key === "Tab" && event.shiftKey) {
+      event.preventDefault();
+      setMode(nextMode(mode));
+    }
+  };
+
+  // Follow new content while the user is at the bottom; leave them where they are if they scrolled up to read.
+  const contentKey = `${turns.length}:${state.live?.steps.length ?? 0}:${state.live?.reasoning.length ?? 0}:${question?.questionId ?? ""}:${isBusy}`;
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element && isNearBottom.current && contentKey) element.scrollTop = element.scrollHeight;
+  }, [contentKey]);
+
+  // Grow the chat box with its text, up to a limit.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the height is measured again whenever the text changes.
+  useLayoutEffect(() => {
+    const element = input.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${Math.min(element.scrollHeight, 240)}px`;
+  }, [text]);
+
+  useEffect(() => {
+    if (question) input.current?.focus();
+  }, [question]);
+
+  return (
+    <section className="chat" aria-label="Chat">
+      <div
+        className="chat-scroll"
+        ref={scroller}
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          isNearBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
+        }}
+      >
+        {turns.length === 0 && !state.live ? (
+          <div className="chat-empty">
+            <BirdLogo size={44} />
+            <h2>What should we build in {projectName}?</h2>
+            <p>
+              Ask a question, or describe a change. Small changes arrive in a chunk or two for you to review; bigger
+              ones start with a plan.
+            </p>
+            <div className="chat-examples">
+              {EXAMPLES.map((example) => (
+                <button
+                  key={example}
+                  type="button"
+                  className="chat-example"
+                  onClick={() => {
+                    setText(example);
+                    input.current?.focus();
+                  }}
+                >
+                  {example}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="chat-transcript">
+            {turns.map((turn) => (
+              <TurnView
+                key={turn.id}
+                turn={turn}
+                isBusy={isBusy}
+                onTakeOffer={(turnId, choice) => void controls.takeOffer(turnId, choice)}
+              />
+            ))}
+            {state.live ? <LiveTurnView live={state.live} question={question} /> : null}
+          </div>
+        )}
+      </div>
+      <div className="chat-footer">
+        {showError ? (
+          <div role="alert" className="chat-banner">
+            <Alert size={13} />
+            <span>{state.error}</span>
+            <button type="button" className="ghost" onClick={controls.dismissError}>
+              Dismiss
+            </button>
+          </div>
+        ) : null}
+        <DecisionCard harness={harness} {...decision} />
+        <form
+          className={`composer${question ? " is-answering" : ""}`}
+          onSubmit={(event) => {
+            event.preventDefault();
+            send();
+          }}
+        >
+          <label htmlFor={inputId} className="visually-hidden">
+            {question ? "Your answer" : "Message LarkCode"}
+          </label>
+          <textarea
+            id={inputId}
+            ref={input}
+            value={text}
+            rows={1}
+            placeholder={composerPlaceholder(harness.phase, mode, question !== undefined)}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={onKeyDown}
+          />
+          <div className="composer-bar">
+            <ModeMenu mode={mode} onChange={setMode} />
+            <span className="composer-hint">{isBusy && !question ? state.busy : null}</span>
+            {isBusy && !question ? (
+              <button
+                type="button"
+                className="composer-send is-stop"
+                aria-label="Stop"
+                onClick={() => void controls.cancel()}
+              >
+                <Stop size={14} />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                className="composer-send"
+                aria-label={question ? "Send answer" : "Send"}
+                disabled={!canSend}
+              >
+                <ArrowUp size={15} />
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+    </section>
+  );
+}

@@ -392,8 +392,8 @@ keep the terminal visible for errors.
 
 **The loop**
 
-- [ ] **M6-4** In the Spec panel, type `a CLI that adds two numbers` and **Write the spec**. Questions appear one at a
-      time in a dialog with the answer box focused; the spec appears in the panel. Revise it with feedback.
+- [ ] **M6-4** In the chat, in **Plan** mode, send `a CLI that adds two numbers`. Questions appear one at a time in the
+      chat with the chat box focused; the spec appears in the Spec panel. Revise it with feedback in the chat.
 - [ ] **M6-5** Approve the spec (⌘↩), **Write the plan**, read the Plan panel, ask for `fewer chunks`, then Approve plan.
 - [ ] **M6-6** In the Changes panel, hover marked lines: notes appear beside the code without moving it. Tab to a note
       marker and press Enter to pin it. Toggle **Full file** / **Diff**. Check light and dark mode (System Settings →
