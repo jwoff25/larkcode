@@ -4,6 +4,7 @@ import { unapplyChunk } from "./chunk-files.js";
 import { currentChunk, rejectedChunkRef } from "./chunk-state.js";
 import { GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
+import { assertNotReadOnly } from "./read-only.js";
 import { declineReplan } from "./replan.js";
 import { HarnessStore } from "./store.js";
 
@@ -28,6 +29,7 @@ export type RejectResult =
  * @throws LarkCodeError at the wrong phase, or when taking the chunk out would lose the user's changes.
  */
 export async function reject(projectRoot: string, options: RejectOptions = {}): Promise<RejectResult> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "reject anything");
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);

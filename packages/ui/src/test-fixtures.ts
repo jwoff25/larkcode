@@ -115,6 +115,7 @@ export function harnessView(overrides: Partial<HarnessView> = {}): HarnessView {
     layout: { preset: "learner" },
     settings: SETTINGS,
     chat: [],
+    chatMode: "code",
     ...overrides,
   };
 }
@@ -148,6 +149,9 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.init": vi.fn(done),
     "session.writeSpec": vi.fn(done),
     "session.chat": vi.fn(done),
+    "session.setChatMode": vi.fn(done),
+    "session.listFiles": vi.fn(async () => []),
+    "session.readFile": vi.fn(async ({ path }) => ({ path, content: "", notes: [] })),
     "session.takeOffer": vi.fn(done),
     "session.approve": vi.fn(done),
     "session.plan": vi.fn(done),

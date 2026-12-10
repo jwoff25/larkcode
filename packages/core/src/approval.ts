@@ -1,7 +1,8 @@
 import type { Chunk, Cursor, PlanChunk, Review } from "@larkcode/schema";
 import { chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC, withStatus } from "./chunk-state.js";
-import { LarkCodeError } from "./errors.js";
-import type { Checkpoint, GitHelper } from "./git.js";
+import { errorMessage, LarkCodeError } from "./errors.js";
+import { type Checkpoint, GitHelper } from "./git.js";
+import { saveChunkNotes } from "./margin-notes.js";
 import { moveTo } from "./phases.js";
 import { reviewEdits } from "./reconcile.js";
 import { requestReplan } from "./replan.js";
@@ -24,6 +25,8 @@ export interface ChunkApproval {
    * chunk) and later chunks remain: the session is at REPLAN, and `replan` updates the rest of the plan.
    */
   replanning: boolean;
+  /** Set when the chunk's explanations couldn't be kept as margin notes (the approval itself is saved). */
+  notesWarning?: string;
 }
 
 /** The outcome of asking to approve a chunk: approved, or waiting at RECONCILE for the user to settle the review. */
@@ -167,5 +170,27 @@ async function finishApproval(
     chunkId: replanning ? planChunk.id : (next?.id ?? null),
     approvedSha: checkpoint.sha,
   });
-  return { chunkId: planChunk.id, checkpoint, hasEdits: review !== undefined, review, nextChunk: next, replanning };
+  const notesWarning = await keepChunkNotes(store, chunk, now);
+  return {
+    chunkId: planChunk.id,
+    checkpoint,
+    hasEdits: review !== undefined,
+    review,
+    nextChunk: next,
+    replanning,
+    ...(notesWarning === undefined ? {} : { notesWarning }),
+  };
+}
+
+/**
+ * Saves the approved chunk's explanations as margin notes, so the code browser keeps showing them after the chunk is
+ * done. They are a convenience: the approval is already saved, so a failure comes back as a warning to show.
+ */
+async function keepChunkNotes(store: HarnessStore, chunk: Chunk, now: () => Date): Promise<string | undefined> {
+  try {
+    await saveChunkNotes(store.projectRoot, new GitHelper(store.projectRoot), chunk, { now });
+    return undefined;
+  } catch (err) {
+    return `Couldn't keep chunk ${chunk.id}'s explanations as margin notes: ${errorMessage(err)}`;
+  }
 }

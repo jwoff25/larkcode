@@ -1,0 +1,269 @@
+import type { BrowsableFileView, BrowsedFileView } from "@larkcode/rpc";
+import type { MarginNote } from "@larkcode/schema";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AnnotatedCode, type CodeRow } from "../annotated-code.js";
+import { ChevronDown, ChevronRight, FileIcon, Folder } from "../icons.js";
+import { useHarness, useSessionContext } from "../session-context.js";
+import type { SessionControls } from "../use-session.js";
+import { useTokens } from "../use-tokens.js";
+
+/** A folder or file in the tree, folders first, each level sorted by name. */
+export interface TreeNode {
+  name: string;
+  /** The full project path; for a folder, its path without a trailing slash. */
+  path: string;
+  /** Undefined for a file. */
+  children?: TreeNode[];
+  /** Margin notes on the file, or in the folder's files. */
+  noteCount: number;
+}
+
+/** The files as a folder tree. */
+export function buildTree(files: readonly BrowsableFileView[]): TreeNode[] {
+  const root: TreeNode = { name: "", path: "", children: [], noteCount: 0 };
+  for (const file of files) {
+    const parts = file.path.split("/");
+    let node = root;
+    node.noteCount += file.noteCount;
+    parts.forEach((name, i) => {
+      const path = parts.slice(0, i + 1).join("/");
+      const isFile = i === parts.length - 1;
+      let child = node.children?.find((c) => c.name === name && (c.children === undefined) === isFile);
+      if (!child) {
+        child = isFile ? { name, path, noteCount: 0 } : { name, path, children: [], noteCount: 0 };
+        node.children?.push(child);
+      }
+      child.noteCount += file.noteCount;
+      node = child;
+    });
+  }
+  const sort = (nodes: TreeNode[]): TreeNode[] =>
+    nodes
+      .map((n) => (n.children ? { ...n, children: sort(n.children) } : n))
+      .sort(
+        (a, b) => Number(b.children !== undefined) - Number(a.children !== undefined) || a.name.localeCompare(b.name),
+      );
+  return sort(root.children ?? []);
+}
+
+/** Where each note came from, for its caption. */
+function noteSource(note: MarginNote): string {
+  return note.source === "chunk" ? `From chunk ${note.chunkId ?? "?"}` : "From explain mode";
+}
+
+/**
+ * The code browser: every project file with syntax highlighting, and the margin notes saved on it (approved chunks'
+ * explanations and explain mode's answers), for as long as the code they explain is unchanged. It reads the project
+ * afresh after every action, and on Refresh for edits made outside the app.
+ */
+export function CodePanel() {
+  const { harness } = useHarness();
+  const { controls } = useSessionContext();
+  const read = useRef(controls.read);
+  read.current = controls.read;
+  const [files, setFiles] = useState<BrowsableFileView[] | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [selected, setSelected] = useState<string | undefined>(undefined);
+  const [onlyNoted, setOnlyNoted] = useState(false);
+  const [reloads, setReloads] = useState(0);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new view (after any action) or Refresh re-reads the files.
+  useEffect(() => {
+    let isCurrent = true;
+    read.current("session.listFiles", {}).then(
+      (listed) => {
+        if (!isCurrent) return;
+        setFiles(listed);
+        setError(undefined);
+        setSelected((current) =>
+          current !== undefined && listed.some((f) => f.path === current)
+            ? current
+            : listed.find((f) => f.noteCount > 0)?.path,
+        );
+      },
+      (err: unknown) => {
+        if (isCurrent) setError(err instanceof Error ? err.message : String(err));
+      },
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [harness, reloads]);
+
+  const shown = useMemo(() => (files ?? []).filter((f) => !onlyNoted || f.noteCount > 0), [files, onlyNoted]);
+  const tree = useMemo(() => buildTree(shown), [shown]);
+  const noteTotal = (files ?? []).reduce((sum, f) => sum + f.noteCount, 0);
+
+  return (
+    <div className="panel code-browser">
+      <nav className="code-tree" aria-label="Project files">
+        <div className="code-tree-toolbar">
+          <span className="muted">
+            {noteTotal} margin note{noteTotal === 1 ? "" : "s"}
+          </span>
+          <button type="button" className="ghost" onClick={() => setReloads((n) => n + 1)}>
+            Refresh
+          </button>
+        </div>
+        <label className="code-tree-filter">
+          <input type="checkbox" checked={onlyNoted} onChange={(event) => setOnlyNoted(event.target.checked)} />
+          Only files with notes
+        </label>
+        {error ? <p className="panel-error">{error}</p> : null}
+        {files === undefined && !error ? <p className="muted">Reading the project…</p> : null}
+        {files !== undefined && shown.length === 0 ? (
+          <p className="muted">{onlyNoted ? "No file has margin notes yet." : "The project has no files yet."}</p>
+        ) : null}
+        <ul className="code-tree-list">
+          {tree.map((node) => (
+            <TreeItem key={node.path} node={node} selected={selected} onSelect={setSelected} depth={0} />
+          ))}
+        </ul>
+      </nav>
+      <div className="code-file">
+        {selected ? (
+          <FileView key={selected} path={selected} read={read} refreshKey={`${reloads}`} harnessKey={harness} />
+        ) : (
+          <div className="panel-empty">
+            <p>Pick a file to read it.</p>
+            <p className="muted">
+              Explanations stay beside the code here after a chunk is approved, and explain mode adds more. A note
+              disappears when the code it explains changes.
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TreeItem({
+  node,
+  selected,
+  onSelect,
+  depth,
+}: {
+  node: TreeNode;
+  selected: string | undefined;
+  onSelect: (path: string) => void;
+  depth: number;
+}) {
+  const [isOpen, setOpen] = useState(true);
+  const indent = { paddingLeft: `${8 + depth * 14}px` };
+  const count = node.noteCount > 0 ? <span className="note-count">{node.noteCount}</span> : null;
+  if (!node.children) {
+    return (
+      <li>
+        <button
+          type="button"
+          className={`code-tree-row${node.path === selected ? " is-selected" : ""}`}
+          style={indent}
+          title={node.path}
+          aria-current={node.path === selected ? "true" : undefined}
+          onClick={() => onSelect(node.path)}
+        >
+          <FileIcon size={13} />
+          <span className="code-tree-name">{node.name}</span>
+          {count}
+        </button>
+      </li>
+    );
+  }
+  return (
+    <li>
+      <button
+        type="button"
+        className="code-tree-row is-folder"
+        style={indent}
+        aria-expanded={isOpen}
+        onClick={() => setOpen(!isOpen)}
+      >
+        {isOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+        <Folder size={13} />
+        <span className="code-tree-name">{node.name}</span>
+        {count}
+      </button>
+      {isOpen ? (
+        <ul>
+          {node.children.map((child) => (
+            <TreeItem key={child.path} node={child} selected={selected} onSelect={onSelect} depth={depth + 1} />
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+function FileView({
+  path,
+  read,
+  refreshKey,
+  harnessKey,
+}: {
+  path: string;
+  read: { current: SessionControls["read"] };
+  refreshKey: string;
+  harnessKey: unknown;
+}) {
+  const [file, setFile] = useState<BrowsedFileView | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-read after any action (a new view) or on Refresh.
+  useEffect(() => {
+    let isCurrent = true;
+    read.current("session.readFile", { path }).then(
+      (browsed) => {
+        if (!isCurrent) return;
+        setFile(browsed);
+        setError(undefined);
+      },
+      (err: unknown) => {
+        if (isCurrent) setError(err instanceof Error ? err.message : String(err));
+      },
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [path, refreshKey, harnessKey]);
+
+  const content = file?.content ?? null;
+  const tokens = useTokens(content, path);
+  const rows: CodeRow[] = useMemo(
+    () =>
+      content === null
+        ? []
+        : content
+            .replace(/\n$/, "")
+            .split("\n")
+            .map((text, i) => ({ key: `f${i}`, kind: "line", text, newLine: i + 1 })),
+    [content],
+  );
+
+  if (error) return <p className="panel-error">{error}</p>;
+  if (!file) return <p className="muted">Opening {path}…</p>;
+  const notes = file.notes;
+  return (
+    <>
+      <div className="toolbar code-file-header">
+        <strong className="code-file-path">{path}</strong>
+        <span className="muted">
+          {notes.length === 0 ? "No margin notes" : `${notes.length} margin note${notes.length === 1 ? "" : "s"}`}
+        </span>
+      </div>
+      {content === null ? (
+        <p className="muted">This file is binary or too large to show.</p>
+      ) : (
+        <AnnotatedCode
+          file={path}
+          rows={rows}
+          annotations={notes.map((note, index) => ({ index, annotation: note }))}
+          tokens={tokens}
+          captionFor={(index) => {
+            const note = notes[index];
+            return note ? noteSource(note) : undefined;
+          }}
+        />
+      )}
+    </>
+  );
+}

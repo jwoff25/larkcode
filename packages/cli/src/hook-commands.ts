@@ -7,8 +7,10 @@ import {
   findHarnessRoot,
   HarnessStore,
   hasErrorCode,
+  isReadOnly,
   LarkCodeError,
   type ProposedWrite,
+  readOnlyMessage,
 } from "@larkcode/core";
 import { z } from "zod";
 import type { Io } from "./io.js";
@@ -61,12 +63,13 @@ export async function hookCommand(args: string[], io: Io): Promise<number> {
 }
 
 /**
- * Denies a write the LarkCode session doesn't allow (see `checkWrite`) and stays silent otherwise, leaving the
- * decision to Claude Code's own permissions. Claude Code lets a tool call through when its hook fails, so inside a
+ * Denies a write the LarkCode session doesn't allow (see `checkWrite`), and a shell command in explain mode, and
+ * stays silent otherwise, leaving the decision to Claude Code's own permissions. Claude Code lets a tool call through when its hook fails, so inside a
  * LarkCode project any failure (a tool input LarkCode doesn't understand, state it can't read, a bug) denies the
  * write with the reason instead. Outside a project, a tool input it doesn't understand is none of its business.
  */
 async function preToolUse(input: z.infer<typeof PreToolUseInputSchema>, io: Io): Promise<number> {
+  if (SHELL_TOOLS.has(input.tool_name)) return await shellDecision(input.cwd, input.tool_input, io);
   let write: ProposedWrite | undefined;
   try {
     write = await proposedWrite(input.tool_name, input.tool_input, input.cwd);
@@ -86,6 +89,33 @@ async function preToolUse(input: z.infer<typeof PreToolUseInputSchema>, io: Io):
     reason = `LarkCode couldn't check this write: ${errorMessage(err)}`;
   }
   if (reason !== undefined) denyWrite(io, reason);
+  return 0;
+}
+
+/** Tools that run shell commands, which could change anything: denied in explain mode. */
+const SHELL_TOOLS: ReadonlySet<string> = new Set(["Bash"]);
+
+/**
+ * The shell commands explain mode still allows, matched against the whole command so nothing can be chained on:
+ * reading the session's status and switching the chat's mode (the way out of explain mode).
+ */
+const READ_ONLY_COMMANDS = /^larkcode (status( --json)?|chat-mode( (code|plan|explain))?)$/;
+
+/**
+ * In explain mode a shell command could change the project behind LarkCode's back, so it is denied (except
+ * `READ_ONLY_COMMANDS`); otherwise it is none of LarkCode's business. Any failure inside a project denies it too, as
+ * with writes.
+ */
+async function shellDecision(cwd: string, toolInput: unknown, io: Io): Promise<number> {
+  const root = await findHarnessRoot(cwd);
+  if (!root) return 0;
+  const command = z.looseObject({ command: z.string() }).safeParse(toolInput);
+  if (command.success && READ_ONLY_COMMANDS.test(command.data.command.trim())) return 0;
+  try {
+    if (await isReadOnly(new HarnessStore(root))) denyWrite(io, readOnlyMessage("run shell commands"));
+  } catch (err) {
+    denyWrite(io, `LarkCode couldn't check this command: ${errorMessage(err)}`);
+  }
   return 0;
 }
 

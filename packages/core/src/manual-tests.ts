@@ -7,6 +7,7 @@ import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { manualTestsPrompt } from "./manual-tests-prompt.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
+import { assertNotReadOnly } from "./read-only.js";
 import { runRole } from "./roles.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 
@@ -47,6 +48,7 @@ export interface ManualTestsState {
  * @throws LarkCodeError at the wrong phase or when the explainer fails.
  */
 export async function startManualTests(projectRoot: string, options: ManualTestsOptions): Promise<ManualTestsState> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "write manual tests");
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
@@ -95,6 +97,7 @@ export interface CheckManualTestsInput {
  * changes then).
  */
 export async function checkManualTests(projectRoot: string, input: CheckManualTestsInput): Promise<ManualTests> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "check off manual tests");
   const store = new HarnessStore(resolve(projectRoot));
   const cursor = await store.readCursor();
   requirePhase(cursor, ["VERIFY"], "check off manual tests");
@@ -172,6 +175,7 @@ export function manualTestsToDoError(chunkId: string, manualTests: ManualTests |
  * @throws LarkCodeError at the wrong phase, or when the project gates on manual tests and some aren't checked off.
  */
 export async function skipManualTests(projectRoot: string, options: SessionOptions = {}): Promise<void> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "skip the manual tests");
   const store = new HarnessStore(resolve(projectRoot));
   const cursor = await store.readCursor();
   requirePhase(cursor, ["VERIFY"], "skip manual tests");

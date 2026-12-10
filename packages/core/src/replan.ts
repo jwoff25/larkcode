@@ -17,6 +17,7 @@ import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
+import { assertNotReadOnly } from "./read-only.js";
 import { affectedChunkIds, driftOf, isOpen, type ReplanOutput, type ReplanShape } from "./replan-plan.js";
 import {
   buildReplanStages,
@@ -67,6 +68,7 @@ export async function requestReplan(store: HarnessStore, request: ReplanRequest)
  * @throws LarkCodeError at the wrong phase, when a model fails, or when no re-plan passes after the last attempt.
  */
 export async function replan(projectRoot: string, options: ReplanOptions): Promise<ReplanResult> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "re-plan");
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);

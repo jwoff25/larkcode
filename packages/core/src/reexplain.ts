@@ -6,6 +6,7 @@ import { explainedFiles } from "./chunk-writer.js";
 import { explainPrompt } from "./explain.js";
 import { GitHelper } from "./git.js";
 import { requirePhase, type SessionOptions } from "./phases.js";
+import { assertNotReadOnly } from "./read-only.js";
 import { runRole } from "./roles.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 
@@ -23,6 +24,7 @@ export interface ReexplainOptions extends SessionOptions {
  * @throws LarkCodeError at the wrong phase, or when the explainer fails.
  */
 export async function reexplainChunk(projectRoot: string, options: ReexplainOptions): Promise<Chunk> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "explain the chunk again");
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();

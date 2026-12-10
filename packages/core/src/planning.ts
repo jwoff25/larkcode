@@ -6,6 +6,7 @@ import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { LarkCodeError } from "./errors.js";
 import { type FileContent, GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
+import { assertNotReadOnly } from "./read-only.js";
 import { readProjectSnapshot, renderSnapshot } from "./snapshot.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { type PlanEvent, writePlan } from "./write-plan.js";
@@ -38,6 +39,7 @@ export interface PlanSessionResult {
  * @throws LarkCodeError at the wrong phase, when a model fails, or when checks still fail after the last attempt.
  */
 export async function planSession(projectRoot: string, options: PlanSessionOptions): Promise<PlanSessionResult> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "write the plan");
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const onProgress = options.onProgress ?? (() => {});

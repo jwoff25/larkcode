@@ -6,6 +6,7 @@ import { currentChunk } from "./chunk-state.js";
 import { hasErrorCode } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { nextStepHint } from "./phases.js";
+import { isReadOnly, readOnlyMessage } from "./read-only.js";
 import { workingTreeReader } from "./snapshot.js";
 import { HARNESS_DIR, HARNESS_FILES, HarnessStore } from "./store.js";
 
@@ -43,13 +44,14 @@ export async function findHarnessRoot(start: string): Promise<string | undefined
  * `larkcode` commands, except `conventions.md` and, while it is being reviewed, `spec.md`. Project files may change
  * only while a chunk waits for the user (and freely once the plan is done), only in the chunk's files, and only up
  * to the chunk's line budget on top of the chunk as presented. A write that shrinks an over-budget change is
- * allowed, so the user can always back out of one.
+ * allowed, so the user can always back out of one. In explain mode nothing in the project may change.
  */
 export async function checkWrite(root: string, write: ProposedWrite): Promise<WriteDecision> {
   const realRoot = await realpath(root);
   const path = await projectPath(realRoot, write.path);
   if (path === undefined) return { allowed: true };
   const store = new HarnessStore(realRoot);
+  if (await isReadOnly(store)) return { allowed: false, reason: readOnlyMessage(`edit ${path}`) };
   const cursor = await store.readCursor();
   if (path === HARNESS_DIR || path.startsWith(`${HARNESS_DIR}/`)) return harnessFileDecision(path, cursor.phase);
   if (cursor.phase === "DONE") return { allowed: true };

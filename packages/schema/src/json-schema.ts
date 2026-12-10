@@ -6,6 +6,7 @@ import { ConfigSchema } from "./config.js";
 import { CursorSchema } from "./cursor.js";
 import { LogEventSchema } from "./log.js";
 import { ManualTestsSchema } from "./manual-tests.js";
+import { MarginNotesSchema } from "./margin-notes.js";
 import { PlanSchema } from "./plan.js";
 import { QuizSchema } from "./quiz.js";
 import { ReplanSchema } from "./replan.js";
@@ -24,6 +25,7 @@ export const harnessFileSchemas = {
   "answer-key.json": AnswerKeySchema,
   "replan.json": ReplanSchema,
   "chat.json": ChatSchema,
+  "margin-notes.json": MarginNotesSchema,
 } as const;
 
 /** A key of `harnessFileSchemas`. */

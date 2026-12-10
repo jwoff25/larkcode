@@ -229,10 +229,13 @@ describe("chat turns", () => {
     expect(turns[0]?.offer?.status).toBe("dismissed");
 
     await store.writeChat({
+      mode: "explain",
       turns: Array.from({ length: MAX_CHAT_TURNS }, (_, i) => ({ id: `t${i + 1}`, ...turn() })),
     });
     const last = await recordChatTurn(root, turn());
     const capped = (await store.readChat()).turns;
+    // Recording a turn keeps the chat's mode.
+    expect((await store.readChat()).mode).toBe("explain");
     expect(last.id).toBe(`t${MAX_CHAT_TURNS + 1}`);
     expect(capped).toHaveLength(MAX_CHAT_TURNS);
     expect(capped[0]?.id).toBe("t2");

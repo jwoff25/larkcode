@@ -10,8 +10,10 @@ export const MAX_CHAT_STEPS = 200;
 /**
  * How the chat handles a request. `code`: LarkCode judges its size, does a small change in one to a few chunks and
  * offers a full plan for anything bigger. `plan`: every request gets a reviewed spec and a full chunk plan.
+ * `explain`: read-only; LarkCode only explains the spec, the plan and the code, and saves what it explains about the
+ * code as margin notes. Nothing in the project or the session changes until the user leaves the mode.
  */
-export const ChatModeSchema = z.enum(["code", "plan"]);
+export const ChatModeSchema = z.enum(["code", "plan", "explain"]);
 export type ChatMode = z.infer<typeof ChatModeSchema>;
 
 /** What started a turn: a message the user typed, or a button they pressed (Approve, Reject, ...). */
@@ -33,9 +35,10 @@ export type ChatStep = z.infer<typeof ChatStepSchema>;
 
 /**
  * How the chat routed a message: answered it (`answer`), did it as a quick change (`quick`), wrote a full spec
- * (`plan`), offered a full plan (`offer`), or took it as feedback on the spec or plan under review (`feedback`).
+ * (`plan`), offered a full plan (`offer`), took it as feedback on the spec or plan under review (`feedback`), or
+ * explained it in explain mode (`explain`).
  */
-export const ChatRouteSchema = z.enum(["answer", "quick", "plan", "offer", "feedback"]);
+export const ChatRouteSchema = z.enum(["answer", "quick", "plan", "offer", "feedback", "explain"]);
 export type ChatRoute = z.infer<typeof ChatRouteSchema>;
 
 /**
@@ -66,13 +69,19 @@ export const ChatTurnSchema = z.strictObject({
 });
 export type ChatTurn = z.infer<typeof ChatTurnSchema>;
 
-/** `.harness/chat.json`: the conversation in the desktop app's chat panel, oldest turn first. */
+/**
+ * `.harness/chat.json`: the conversation in the desktop app's chat panel, oldest turn first, and the chat's mode.
+ * The mode lives here, not in the window, because explain mode is enforced by core: while it is on, core refuses to
+ * write project files or move the session (see `assertNotReadOnly` in core).
+ */
 export const ChatSchema = z.strictObject({
+  /** Missing in chats saved before modes were saved: those are in code mode. */
+  mode: ChatModeSchema.default("code"),
   turns: z.array(ChatTurnSchema).max(MAX_CHAT_TURNS),
 });
 export type Chat = z.infer<typeof ChatSchema>;
 
 /** The chat before anything is said. */
 export function emptyChat(): Chat {
-  return { turns: [] };
+  return { mode: "code", turns: [] };
 }

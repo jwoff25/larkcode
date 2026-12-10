@@ -157,6 +157,9 @@ export async function statusCommand(args: string[], io: Io): Promise<number> {
 export async function statusLines(store: HarnessStore): Promise<string[]> {
   const status = await sessionStatus(store);
   const lines = [`Phase: ${status.phase}`];
+  if ((await store.readChat()).mode === "explain") {
+    lines.push('Chat mode: explain (read-only: nothing may change; "larkcode chat-mode code" leaves it)');
+  }
   const { plan, chunk } = status;
   if (plan.total > 0) {
     const current = chunk ? `, at chunk ${chunk.id}: ${chunk.title}` : "";

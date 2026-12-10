@@ -21,11 +21,22 @@ describe("chat.json", () => {
         turn("t2", { trigger: { type: "action", label: "Approve" }, route: undefined, reasoning: "" }),
       ],
     };
-    expect(ChatSchema.parse(chat)).toEqual(chat);
+    expect(ChatSchema.parse(chat)).toEqual({ mode: "code", ...chat });
   });
 
-  it("starts empty", () => {
-    expect(ChatSchema.parse(emptyChat())).toEqual({ turns: [] });
+  it("starts empty, in code mode", () => {
+    expect(ChatSchema.parse(emptyChat())).toEqual({ mode: "code", turns: [] });
+  });
+
+  it("keeps explain mode and explain turns", () => {
+    const chat = {
+      mode: "explain",
+      turns: [
+        turn("t1", { trigger: { type: "message", text: "What does main do?", mode: "explain" }, route: "explain" }),
+      ],
+    };
+    expect(ChatSchema.parse(chat)).toEqual(chat);
+    expect(ChatSchema.safeParse({ mode: "agent", turns: [] }).success).toBe(false);
   });
 
   it("refuses an empty message, a bad id, an unknown mode and too much reasoning", () => {

@@ -1,0 +1,38 @@
+import { stat } from "node:fs/promises";
+import { resolve } from "node:path";
+import { LarkCodeError, setChatMode } from "@larkcode/core";
+import { ChatModeSchema } from "@larkcode/schema";
+import { openStore, singlePath } from "./command-utils.js";
+import type { Io } from "./io.js";
+
+const DESCRIPTIONS = {
+  code: "small changes in a few chunks, a full plan for bigger work",
+  plan: "every change starts with a spec and a full chunk plan",
+  explain: "read-only: LarkCode only explains, and nothing in the project changes",
+} as const;
+
+/**
+ * `larkcode chat-mode [code|plan|explain] [path]`: shows the chat's mode, or switches it. Explain mode is read-only:
+ * every command that would change the project or the session is refused, and the Claude Code plugin denies edits and
+ * shell commands, until the mode is switched back.
+ */
+export async function chatModeCommand(args: string[], io: Io): Promise<number> {
+  const [first, ...rest] = args;
+  const parsed = ChatModeSchema.safeParse(first);
+  if (!parsed.success && first !== undefined && !(await isDirectory(resolve(io.cwd, first)))) {
+    throw new LarkCodeError(`chat-mode takes ${ChatModeSchema.options.join(", ")}, not ${JSON.stringify(first)}`);
+  }
+  const store = await openStore(singlePath("chat-mode", parsed.success ? rest : args, io));
+  if (parsed.success) await setChatMode(store, parsed.data);
+  const { mode } = await store.readChat();
+  io.out(`Chat mode: ${mode} (${DESCRIPTIONS[mode]}).`);
+  return 0;
+}
+
+async function isDirectory(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch {
+    return false;
+  }
+}

@@ -178,7 +178,7 @@ describe("the hooks", () => {
     ]);
     expect(hooks.PreToolUse).toEqual([
       {
-        matcher: "Edit|Write|MultiEdit|NotebookEdit",
+        matcher: "Edit|Write|MultiEdit|NotebookEdit|Bash",
         command: `node "\${CLAUDE_PLUGIN_ROOT}/hooks/larkcode-hook.mjs" pre-tool-use`,
       },
     ]);
@@ -286,6 +286,7 @@ describe("the slash commands", () => {
     expect(files.map((f) => f.name)).toEqual([
       "lc-approve.md",
       "lc-back.md",
+      "lc-explain.md",
       "lc-next.md",
       "lc-plan.md",
       "lc-quiz.md",

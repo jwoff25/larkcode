@@ -34,8 +34,10 @@ export function DecisionCard({ harness, isRejecting, setRejecting, discardEdits,
   });
   if (actions.length === 0) return null;
 
+  const isReadOnly = harness.chatMode === "explain";
   const isDisabled = (action: SessionAction): boolean =>
     isBusy ||
+    isReadOnly ||
     (action.id === "approve" && harness.phase === "RECONCILE" && hasPendingReview) ||
     (action.id === "approve" &&
       harness.phase === "VERIFY" &&
@@ -55,6 +57,9 @@ export function DecisionCard({ harness, isRejecting, setRejecting, discardEdits,
           <strong>{guide.title}</strong>
         </div>
         <p>{guide.hint}</p>
+        {isReadOnly ? (
+          <p className="decision-read-only">Explain mode is read-only. Switch to Code or Plan to act on this.</p>
+        ) : null}
       </div>
       {isRejecting ? (
         <RejectForm

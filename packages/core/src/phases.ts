@@ -1,5 +1,6 @@
 import { assertNever, type ChunkId, type Config, type Cursor, manualTestMode, type Phase } from "@larkcode/schema";
 import { LarkCodeError } from "./errors.js";
+import { assertNotReadOnly } from "./read-only.js";
 import type { HarnessStore } from "./store.js";
 
 /** Options shared by the session commands. */
@@ -12,6 +13,7 @@ export interface SessionOptions {
 /**
  * Moves the session to `to`: writes `cursor.json` and appends a transition to `log.jsonl`. Returns the new cursor.
  * `attempt` resets, since it counts tries within one phase.
+ * @throws ReadOnlyModeError in explain mode, which never moves the session.
  */
 export async function moveTo(
   store: HarnessStore,
@@ -19,6 +21,7 @@ export async function moveTo(
   to: Phase,
   options: { now: () => Date; chunkId?: ChunkId | null; approvedSha?: string | null },
 ): Promise<Cursor> {
+  await assertNotReadOnly(store, `move the session to ${to}`);
   const next: Cursor = {
     phase: to,
     chunkId: options.chunkId === undefined ? cursor.chunkId : options.chunkId,

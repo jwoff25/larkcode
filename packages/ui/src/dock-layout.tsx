@@ -4,6 +4,7 @@ import { type FunctionComponent, useCallback, useEffect, useRef, useState } from
 import type { ColorScheme } from "./highlight.js";
 import { applyDock, applyLayout, currentDock, layoutKey, type PanelId } from "./layout-presets.js";
 import { ChangesPanel } from "./panels/changes-panel.js";
+import { CodePanel } from "./panels/code-panel.js";
 import { DescriptionPanel } from "./panels/description-panel.js";
 import { ManualTestsPanel } from "./panels/manual-tests-panel.js";
 import { NextPanel } from "./panels/next-panel.js";
@@ -15,6 +16,7 @@ import { SpecPanel } from "./panels/spec-panel.js";
 /** The panels, by dockview component name. Each reads the session from context. */
 const PANELS: Readonly<Record<PanelId, FunctionComponent>> = {
   changes: ChangesPanel,
+  code: CodePanel,
   description: DescriptionPanel,
   next: NextPanel,
   plan: PlanPanel,

@@ -6,6 +6,7 @@ import { type Checkpoint, GitHelper } from "./git.js";
 import { leaveManualTests } from "./manual-tests.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { leaveQuiz } from "./quiz.js";
+import { assertNotReadOnly } from "./read-only.js";
 import { approveReplan } from "./replan.js";
 import type { ReconcileOptions } from "./review-items.js";
 import { HarnessStore } from "./store.js";
@@ -39,6 +40,7 @@ export interface ApproveOptions extends SessionOptions {
  * @throws LarkCodeError when the session isn't waiting for an approval, or the review still needs the user.
  */
 export async function approve(projectRoot: string, options: ApproveOptions = {}): Promise<ApproveResult> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "approve anything");
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);

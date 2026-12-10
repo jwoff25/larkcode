@@ -14,10 +14,13 @@ import {
   type Cursor,
   CursorSchema,
   emptyChat,
+  emptyMarginNotes,
   type LogEvent,
   LogEventSchema,
   type ManualTests,
   ManualTestsSchema,
+  type MarginNotes,
+  MarginNotesSchema,
   type Plan,
   PlanSchema,
   type Quiz,
@@ -45,6 +48,7 @@ export const HARNESS_FILES = {
   answerKey: "answer-key.json",
   replan: "replan.json",
   chat: "chat.json",
+  marginNotes: "margin-notes.json",
 } as const;
 
 /**
@@ -142,6 +146,22 @@ export class HarnessStore {
   /** Validates and atomically writes `chat.json`. */
   writeChat(chat: Chat): Promise<void> {
     return this.writeJson(HARNESS_FILES.chat, ChatSchema, chat);
+  }
+
+  /** Reads and validates `margin-notes.json`, or returns no notes when there is none yet. */
+  async readMarginNotes(): Promise<MarginNotes> {
+    try {
+      await access(this.path(HARNESS_FILES.marginNotes));
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT")) return emptyMarginNotes();
+      throw err;
+    }
+    return this.readJson(HARNESS_FILES.marginNotes, MarginNotesSchema);
+  }
+
+  /** Validates and atomically writes `margin-notes.json`. */
+  writeMarginNotes(notes: MarginNotes): Promise<void> {
+    return this.writeJson(HARNESS_FILES.marginNotes, MarginNotesSchema, notes);
   }
 
   /** Reads and validates `chunks/<id>/chunk.json`. */

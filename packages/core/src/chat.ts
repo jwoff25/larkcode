@@ -24,6 +24,7 @@ import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { type PlanningEvent, planSession } from "./planning.js";
+import { assertNotReadOnly } from "./read-only.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { approve } from "./session.js";
 import { readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
@@ -177,7 +178,8 @@ export function chatHistory(turns: readonly ChatTurn[]): ChatHistoryEntry[] {
     }));
 }
 
-async function describeTask(store: HarnessStore, cursor: Cursor): Promise<string> {
+/** What the session is doing, as prompt text: the phase, the request and the plan with the current chunk marked. */
+export async function describeTask(store: HarnessStore, cursor: Cursor): Promise<string> {
   const [request, plan] = await Promise.all([
     // A task without a request yet (an interrupted quick change) just leaves it out.
     store.readText(HARNESS_FILES.request).catch((err: unknown) => {
@@ -206,6 +208,7 @@ export type StartNewTaskOptions = SessionOptions;
  * @throws LarkCodeError at any other phase.
  */
 export async function startNewTask(projectRoot: string, options: StartNewTaskOptions = {}): Promise<boolean> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "start a new task");
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
@@ -254,6 +257,7 @@ export async function startQuickChange(
   request: string,
   options: QuickChangeOptions,
 ): Promise<QuickChangeResult> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "start a quick change");
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   requirePhase(await store.readCursor(), ["SPEC"], "start a quick change");
@@ -346,7 +350,7 @@ export async function recordChatTurn(projectRoot: string, turn: Omit<ChatTurn, "
           t.offer?.status === "open" ? { ...t, offer: { ...t.offer, status: "dismissed" as const } } : t,
         )
       : chat.turns;
-  await store.writeChat({ turns: [...earlier, recorded].slice(-MAX_CHAT_TURNS) });
+  await store.writeChat({ ...chat, turns: [...earlier, recorded].slice(-MAX_CHAT_TURNS) });
   return recorded;
 }
 
@@ -363,6 +367,7 @@ export async function takeChatOffer(projectRoot: string, turnId: string, choice:
   }
   const request = offer.request;
   await store.writeChat({
+    ...chat,
     turns: chat.turns.map((t) => (t.id === turnId ? { ...t, offer: { request, status: choice } } : t)),
   });
   return request;

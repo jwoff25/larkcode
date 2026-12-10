@@ -3,17 +3,15 @@ import type { ChatMode, Phase } from "@larkcode/schema";
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { BirdLogo } from "../bird-logo.js";
 import { DecisionCard } from "../decision-card.js";
-import { Alert, ArrowUp, Stop } from "../icons.js";
+import { Alert, ArrowUp, Lock, Stop } from "../icons.js";
 import { useSessionContext } from "../session-context.js";
 import { ModeMenu, nextMode } from "./mode-menu.js";
 import { LiveTurnView, TurnView } from "./turn-view.js";
 
-/** Where the chat remembers the mode (per window, for every project). */
-export const CHAT_MODE_STORAGE_KEY = "larkcode.chatMode";
-
 /** What the chat box does with the text in `phase`, and what it says while empty. */
 export function composerPlaceholder(phase: Phase, mode: ChatMode, hasQuestion: boolean): string {
   if (hasQuestion) return "Answer the planner's question…";
+  if (mode === "explain") return "Ask about the spec, the plan or the code. Nothing will change…";
   switch (phase) {
     case "SPEC_REVIEW":
       return "Ask for changes to the spec…";
@@ -37,22 +35,6 @@ const EXAMPLES = [
   "Build a small REST API with tests",
 ];
 
-function readMode(): ChatMode {
-  try {
-    return localStorage.getItem(CHAT_MODE_STORAGE_KEY) === "plan" ? "plan" : "code";
-  } catch {
-    return "code";
-  }
-}
-
-function saveMode(mode: ChatMode): void {
-  try {
-    localStorage.setItem(CHAT_MODE_STORAGE_KEY, mode);
-  } catch (err) {
-    console.warn("LarkCode: couldn't remember the chat mode", err);
-  }
-}
-
 type Props = {
   projectName: string;
   harness: HarnessView;
@@ -64,11 +46,12 @@ type Props = {
 
 /**
  * The chat: the conversation with LarkCode (each turn's reasoning and steps collapsed, the reply shown), what it is
- * waiting for, and the chat box with the Code / Plan mode menu.
+ * waiting for, and the chat box with the Code / Plan / Explain mode menu.
  */
 export function ChatPanel({ projectName, harness, ...decision }: Props) {
   const { state, controls } = useSessionContext();
-  const [mode, setModeState] = useState<ChatMode>(readMode);
+  // The mode is the project's (`chat.json`), not the window's: core enforces explain mode's read-only rule.
+  const mode = harness.chatMode;
   const [text, setText] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -85,8 +68,7 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
     state.error !== undefined && !(lastTurn?.outcome === "failed" && lastTurn.reply.at(-1) === state.error);
 
   const setMode = (next: ChatMode) => {
-    setModeState(next);
-    saveMode(next);
+    if (next !== mode && !isBusy) void controls.run("Switching mode", "session.setChatMode", { mode: next });
   };
 
   const send = () => {
@@ -207,7 +189,12 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
             onKeyDown={onKeyDown}
           />
           <div className="composer-bar">
-            <ModeMenu mode={mode} onChange={setMode} />
+            <ModeMenu mode={mode} onChange={setMode} disabled={isBusy} />
+            {mode === "explain" ? (
+              <span className="read-only-badge" title="Explain mode changes nothing in the project">
+                <Lock size={11} /> Read-only
+              </span>
+            ) : null}
             <span className="composer-hint">{isBusy && !question ? state.busy : null}</span>
             {isBusy && !question ? (
               <button

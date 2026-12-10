@@ -5,6 +5,7 @@ import { chunkCheckpointLabel, currentChunk, withStatus } from "./chunk-state.js
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
+import { assertNotReadOnly } from "./read-only.js";
 import { HarnessStore } from "./store.js";
 
 /** Options for `back`. */
@@ -35,6 +36,7 @@ export interface BackResult {
  * @throws LarkCodeError at the wrong phase, or when undoing would lose the user's changes.
  */
 export async function back(projectRoot: string, options: BackOptions = {}): Promise<BackResult> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "go back");
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);

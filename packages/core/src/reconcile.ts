@@ -6,6 +6,7 @@ import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { splitHunks } from "./hunks.js";
 import { requirePhase, type SessionOptions } from "./phases.js";
+import { assertNotReadOnly } from "./read-only.js";
 import { CATEGORY_NAMES, EDIT_CATEGORIES, type ReconcilerItem, reconcilePrompt } from "./reconcile-prompt.js";
 import { processItems, type ReconcileOptions, type ReviewContext } from "./review-items.js";
 import { runRole } from "./roles.js";
@@ -64,6 +65,7 @@ export async function answerReviewItem(
   answer: EditCategory,
   options: ReconcileOptions,
 ): Promise<Review> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "record a review answer");
   const { context, review, item } = await openItem(projectRoot, itemNumber, options);
   if (item.category !== "ambiguous") {
     throw new LarkCodeError(`Item ${itemNumber} isn't a question: LarkCode already classified it as ${item.category}.`);
@@ -106,6 +108,7 @@ export async function decideReviewItem(
   decision: "accept" | "reject",
   options: SessionOptions = {},
 ): Promise<Review> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "change a review item");
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();

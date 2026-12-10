@@ -19,6 +19,7 @@ import { GitHelper } from "./git.js";
 import { moveTo, phaseAfterQuiz, requirePhase, type SessionOptions } from "./phases.js";
 import { gradeByCode, isCodeGraded, parseResponse, type RubricQuestion, scoreOf } from "./quiz-grading.js";
 import { type MissedQuestion, quizGradingPrompt, quizRoundPrompt, type RubricAnswer } from "./quiz-prompt.js";
+import { assertNotReadOnly } from "./read-only.js";
 import { runRole } from "./roles.js";
 import { HarnessStore } from "./store.js";
 
@@ -66,6 +67,7 @@ export interface QuizRoundState {
  * @throws LarkCodeError at the wrong phase, when the quiz is already passed, or when the quizmaster fails.
  */
 export async function startQuiz(projectRoot: string, options: QuizOptions): Promise<QuizRoundState> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "start a quiz");
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
@@ -133,6 +135,7 @@ export async function submitQuiz(
   responses: readonly string[],
   options: QuizOptions,
 ): Promise<QuizRoundState & { result: QuizResult }> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "grade a quiz");
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
@@ -259,6 +262,7 @@ export async function leaveQuiz(store: HarnessStore, cursor: Cursor, options: { 
  * @throws LarkCodeError at the wrong phase, or when the project gates on quizzes and the quiz isn't passed.
  */
 export async function skipQuiz(projectRoot: string, options: SessionOptions = {}): Promise<void> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "skip the quiz");
   const store = new HarnessStore(resolve(projectRoot));
   const cursor = await store.readCursor();
   requirePhase(cursor, ["QUIZ"], "skip a quiz");

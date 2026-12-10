@@ -10,23 +10,30 @@ import {
   decideReviewItem,
   EndpointTrustStore,
   endpointTrust,
+  explainMessage,
   HarnessStore,
   hasProviderKey,
   initHarness,
+  isReadOnly,
   type KeyedEndpoint,
   LarkCodeError,
+  listBrowsableFiles,
   type ModelCheckResult,
   modelCheckTargets,
   nextChunk,
   planSession,
   providerForRole,
   providerKeyName,
+  ReadOnlyModeError,
+  readBrowsableFile,
+  readOnlyMessage,
   recordChatTurn,
   reexplainChunk,
   reject,
   replan,
   saveLayout,
   saveSettings,
+  setChatMode,
   skipManualTests,
   skipQuiz,
   startManualTests,
@@ -308,6 +315,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         return;
       case "chunk":
         ctx.notices.push(`Approved chunk ${result.chunkId}.`);
+        if (result.notesWarning) ctx.notices.push(result.notesWarning);
         if (result.hasEdits) ctx.notices.push("Your own changes are kept, and later chunks build on them.");
         if (result.replanning) return followUp(ctx, "Your approval is saved.", () => runReplan(ctx, undefined));
         if (result.nextChunk) return followUp(ctx, "Your approval is saved.", () => presentNext(ctx));
@@ -374,11 +382,38 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   };
 
   /**
-   * Handles a chat message. While a spec or plan is under review it is feedback on it. Otherwise the planner reads
+   * Answers a message in explain mode: the explainer explains, and its notes on the code are saved as margin notes.
+   * Nothing else changes.
+   */
+  const explainChat = async (ctx: ActionContext, message: string): Promise<void> => {
+    if (ctx.turn) ctx.turn.route = "explain";
+    progress("Reading the project, the spec and the conversation...");
+    const { answer, notes } = await explainMessage(root, message, {
+      providerFor: await providers(),
+      signal: ctx.signal,
+    });
+    ctx.turn?.addReply(answer.reply);
+    const count = notes.saved.length;
+    if (count === 0) return;
+    const files = [...new Set(notes.saved.map((note) => `\`${note.file}\``))].join(", ");
+    progress(`Saved ${count} margin note${count === 1 ? "" : "s"} on ${files}`);
+    ctx.notices.push(
+      `Saved ${count} margin note${count === 1 ? "" : "s"} on ${files}. They stay beside the code in the Code panel until it changes.`,
+    );
+  };
+
+  /** The mode a message is handled in: explain whenever the chat is saved in explain mode, whatever the client says. */
+  const effectiveMode = async (mode: ChatMode): Promise<ChatMode> =>
+    mode === "explain" || (await isReadOnly(new HarnessStore(root))) ? "explain" : mode;
+
+  /**
+   * Handles a chat message. In explain mode it is only explained. While a spec or plan is under review it is
+   * feedback on it. Otherwise the planner reads
    * it: a question is answered; when idle, a change is done as a quick change or gets a full spec (plan mode, or
    * when the user takes the offer of a full plan that a big request gets in code mode).
    */
   const chat = async (ctx: ActionContext, message: string, mode: ChatMode): Promise<void> => {
+    if (mode === "explain") return explainChat(ctx, message);
     const { phase } = await new HarnessStore(root).readCursor();
     const setRoute = (route: NonNullable<ChatTurnBuilder["route"]>) => {
       if (ctx.turn) ctx.turn.route = route;
@@ -470,8 +505,19 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       "request" in params
         ? run({ type: "message", text: params.request, mode: "plan" }, (ctx) => writeFullSpec(ctx, params.request))
         : run({ type: "message", text: params.feedback, mode: "plan" }, (ctx) => reviseSpec(ctx, params.feedback)),
-    "session.chat": ({ message, mode }) =>
-      run({ type: "message", text: message, mode }, (ctx) => chat(ctx, message, mode)),
+    "session.chat": async ({ message, mode }) => {
+      const effective = await effectiveMode(mode);
+      return run({ type: "message", text: message, mode: effective }, (ctx) => chat(ctx, message, effective));
+    },
+    "session.setChatMode": ({ mode }) =>
+      run(undefined, async (ctx) => {
+        await setChatMode(new HarnessStore(root), mode);
+        if (mode === "explain") {
+          ctx.notices.push("Explain mode: LarkCode only explains, and changes nothing until you switch back.");
+        }
+      }),
+    "session.listFiles": () => listBrowsableFiles(root),
+    "session.readFile": ({ path }) => readBrowsableFile(root, path),
     "session.takeOffer": ({ turnId, choice }) =>
       act(choice === "plan" ? "Draft a full plan" : "Do it as a quick change", async (ctx) => {
         await requireIdle();
@@ -629,7 +675,61 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     },
   };
 
-  return { handlers, dispose: () => running?.abort() };
+  return { handlers: refusedInExplainMode(root, handlers), dispose: () => running?.abort() };
+}
+
+/**
+ * Whether each method may run in explain mode: `read` methods change nothing in the project or the session (layout
+ * and settings are the app's own preferences); `write` methods are refused. A record, so a new method can't be added
+ * without deciding. Core refuses the same changes again (`assertNotReadOnly`), so this is the first of two locks.
+ */
+export const EXPLAIN_MODE_ACCESS: Readonly<Record<SessionMethod, "read" | "write">> = {
+  "session.getView": "read",
+  "session.init": "write",
+  "session.writeSpec": "write",
+  "session.chat": "read",
+  "session.setChatMode": "read",
+  "session.listFiles": "read",
+  "session.readFile": "read",
+  "session.takeOffer": "write",
+  "session.approve": "write",
+  "session.plan": "write",
+  "session.next": "write",
+  "session.back": "write",
+  "session.reject": "write",
+  "session.replan": "write",
+  "session.startQuiz": "write",
+  "session.submitQuiz": "write",
+  "session.skipQuiz": "write",
+  "session.startManualTests": "write",
+  "session.checkManualTests": "write",
+  "session.skipManualTests": "write",
+  "session.reexplain": "write",
+  "session.decideReviewItem": "write",
+  "session.answerReviewItem": "write",
+  "session.saveLayout": "read",
+  "session.saveSettings": "read",
+  "session.checkModels": "read",
+  "session.answerQuestion": "read",
+  "session.cancel": "read",
+};
+
+/** `handlers`, with every `write` method refused while the project's chat is in explain mode. */
+function refusedInExplainMode(root: string, handlers: SessionHandlers): SessionHandlers {
+  const guarded: Record<string, (params: never) => Promise<unknown>> = {};
+  for (const [method, handler] of Object.entries(handlers) as [SessionMethod, (params: never) => Promise<unknown>][]) {
+    guarded[method] =
+      EXPLAIN_MODE_ACCESS[method] === "read"
+        ? handler
+        : async (params) => {
+            const store = new HarnessStore(root);
+            if ((await store.exists()) && (await isReadOnly(store))) {
+              throw new ReadOnlyModeError(readOnlyMessage("do that"));
+            }
+            return handler(params);
+          };
+  }
+  return guarded as SessionHandlers;
 }
 
 /** One model's test result, in words for the Settings dialog. */

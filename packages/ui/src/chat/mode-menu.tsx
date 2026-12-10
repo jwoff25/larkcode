@@ -1,6 +1,6 @@
 import type { ChatMode } from "@larkcode/schema";
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, ChevronDown, Code, ListPlan } from "../icons.js";
+import { Book, Check, ChevronDown, Code, ListPlan } from "../icons.js";
 
 /** The chat modes, as the mode menu lists them. */
 export const CHAT_MODES: ReadonlyArray<{ mode: ChatMode; label: string; description: string }> = [
@@ -14,13 +14,34 @@ export const CHAT_MODES: ReadonlyArray<{ mode: ChatMode; label: string; descript
     label: "Plan",
     description: "Every change starts with a spec you review, then a full chunk plan.",
   },
+  {
+    mode: "explain",
+    label: "Explain",
+    description: "Read-only. Explains the spec, plan and code, and keeps notes beside the code. Nothing changes.",
+  },
 ];
+
+/** The icon for a mode, at `size`. */
+export function ModeIcon({ mode, size }: { mode: ChatMode; size: number }) {
+  if (mode === "plan") return <ListPlan size={size} />;
+  if (mode === "explain") return <Book size={size} />;
+  return <Code size={size} />;
+}
 
 /**
  * The mode dropdown beside the chat box, like Claude Code's: a small button showing the mode that opens a menu of
  * modes. Shift+Tab in the chat box switches mode too.
  */
-export function ModeMenu({ mode, onChange }: { mode: ChatMode; onChange: (mode: ChatMode) => void }) {
+export function ModeMenu({
+  mode,
+  onChange,
+  disabled = false,
+}: {
+  mode: ChatMode;
+  onChange: (mode: ChatMode) => void;
+  /** While LarkCode is working: the mode can't change under an action in progress. */
+  disabled?: boolean;
+}) {
   const [isOpen, setOpen] = useState(false);
   const menuId = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -39,7 +60,8 @@ export function ModeMenu({ mode, onChange }: { mode: ChatMode; onChange: (mode: 
     <div className="mode-menu" ref={root}>
       <button
         type="button"
-        className="mode-button"
+        className={`mode-button mode-${mode}`}
+        disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-controls={isOpen ? menuId : undefined}
@@ -49,7 +71,7 @@ export function ModeMenu({ mode, onChange }: { mode: ChatMode; onChange: (mode: 
           if (event.key === "Escape") setOpen(false);
         }}
       >
-        {mode === "plan" ? <ListPlan size={13} /> : <Code size={13} />}
+        <ModeIcon mode={mode} size={13} />
         <span>{current?.label}</span>
         <ChevronDown size={11} />
       </button>
@@ -71,7 +93,7 @@ export function ModeMenu({ mode, onChange }: { mode: ChatMode; onChange: (mode: 
               }}
             >
               <span className="mode-option-icon">
-                {option.mode === "plan" ? <ListPlan size={14} /> : <Code size={14} />}
+                <ModeIcon mode={option.mode} size={14} />
               </span>
               <span className="mode-option-text">
                 <span className="mode-option-label">{option.label}</span>
@@ -87,7 +109,8 @@ export function ModeMenu({ mode, onChange }: { mode: ChatMode; onChange: (mode: 
   );
 }
 
-/** The other mode, for Shift+Tab. */
+/** The mode after `mode` in the menu, for Shift+Tab: code, plan, explain, then code again. */
 export function nextMode(mode: ChatMode): ChatMode {
-  return mode === "code" ? "plan" : "code";
+  const index = CHAT_MODES.findIndex((m) => m.mode === mode);
+  return CHAT_MODES[(index + 1) % CHAT_MODES.length]?.mode ?? "code";
 }

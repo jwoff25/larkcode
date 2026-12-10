@@ -4,6 +4,7 @@ import { type CheckCommands, CheckCommandsSchema, type Role } from "@larkcode/sc
 import { z } from "zod";
 import { GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
+import { assertNotReadOnly } from "./read-only.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
@@ -144,6 +145,7 @@ export async function writeSpec(
   source: SpecSource,
   options: WriteSpecOptions,
 ): Promise<WriteSpecResult> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "write the spec");
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);

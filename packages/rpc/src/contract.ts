@@ -10,6 +10,7 @@ import {
   LayoutSettingSchema,
   ManualTestModeSchema,
   ManualTestSchema,
+  MarginNoteSchema,
   ModeSchema,
   MultipleChoiceQuestionSchema,
   PhaseSchema,
@@ -123,6 +124,8 @@ export const HarnessViewSchema = z.strictObject({
   settings: ProjectSettingsSchema,
   /** The chat panel's conversation (`chat.json`), oldest turn first. */
   chat: z.array(ChatTurnSchema),
+  /** The chat's mode, saved in `chat.json`. In explain mode every action that would change something is refused. */
+  chatMode: ChatModeSchema,
 });
 export type HarnessView = z.infer<typeof HarnessViewSchema>;
 
@@ -134,6 +137,22 @@ export const SessionViewSchema = z.strictObject({
   harness: HarnessViewSchema.nullable(),
 });
 export type SessionView = z.infer<typeof SessionViewSchema>;
+
+/** A file the code browser lists, with how many margin notes apply to it now. */
+export const BrowsableFileSchema = z.strictObject({
+  path: ProjectPathSchema,
+  noteCount: z.int().min(0),
+});
+export type BrowsableFileView = z.infer<typeof BrowsableFileSchema>;
+
+/** One file in the code browser, with the margin notes that still apply to it, at the lines they are on now. */
+export const BrowsedFileSchema = z.strictObject({
+  path: ProjectPathSchema,
+  /** The file's text, or null when it is binary or too large to show. */
+  content: z.string().nullable(),
+  notes: z.array(MarginNoteSchema),
+});
+export type BrowsedFileView = z.infer<typeof BrowsedFileSchema>;
 
 /** What an action did, as short sentences for the user, and the session afterwards. */
 export const ActionResultSchema = z.strictObject({
@@ -245,12 +264,19 @@ export const RPC_METHODS = {
   /**
    * Sends a chat message. Idle (SPEC or DONE), LarkCode answers it, does it as a quick change, writes a full spec,
    * or offers a full plan, depending on its size and `mode`. While a spec or plan is under review it is feedback on
-   * it; otherwise it is answered.
+   * it; otherwise it is answered. In explain mode (`mode`, or the chat's saved mode) it is only ever explained, and
+   * the explanations of code are saved as margin notes.
    */
   "session.chat": {
     params: z.strictObject({ message: z.string().trim().min(1).max(20_000), mode: ChatModeSchema }),
     result: ActionResultSchema,
   },
+  /** Switches the chat's mode. Explain mode is read-only: until the user leaves it, nothing in the project changes. */
+  "session.setChatMode": { params: z.strictObject({ mode: ChatModeSchema }), result: ActionResultSchema },
+  /** The project's files for the code browser (no `.harness/`, `.env` files or symbolic links). Changes nothing. */
+  "session.listFiles": { params: NoParamsSchema, result: z.array(BrowsableFileSchema) },
+  /** One file from `session.listFiles`, with its margin notes. Changes nothing. */
+  "session.readFile": { params: z.strictObject({ path: ProjectPathSchema }), result: BrowsedFileSchema },
   /** Takes up the open offer of a full plan in a chat turn: draft the plan, or do it as a quick change anyway. */
   "session.takeOffer": {
     params: z.strictObject({ turnId: z.string().min(1), choice: z.enum(["plan", "quick"]) }),

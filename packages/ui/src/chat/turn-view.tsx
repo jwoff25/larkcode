@@ -1,6 +1,6 @@
 import type { ChatRoute, ChatStep, ChatTrigger, ChatTurn } from "@larkcode/schema";
 import { type ReactNode, useEffect, useState } from "react";
-import { Alert, Check, ChevronRight, ListPlan, Question, Spinner, Wrench } from "../icons.js";
+import { Alert, Book, Check, ChevronRight, ListPlan, Question, Spinner, Wrench } from "../icons.js";
 import type { LiveTurn, PendingQuestion } from "../use-session.js";
 import { Markdown } from "./markdown.js";
 
@@ -10,6 +10,7 @@ const ROUTE_LABELS: Readonly<Record<ChatRoute, string>> = {
   plan: "Full plan",
   offer: "Needs a plan",
   feedback: "Feedback",
+  explain: "Explained",
 };
 
 /** What started a turn: the user's message as a bubble, or the button they pressed as a small line. */
@@ -28,6 +29,11 @@ export function TriggerView({ trigger }: { trigger: ChatTrigger }) {
         {trigger.mode === "plan" ? (
           <span className="chat-mode-tag">
             <ListPlan size={11} /> Plan
+          </span>
+        ) : null}
+        {trigger.mode === "explain" ? (
+          <span className="chat-mode-tag">
+            <Book size={11} /> Explain
           </span>
         ) : null}
         <p>{trigger.text}</p>

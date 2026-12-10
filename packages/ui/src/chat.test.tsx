@@ -2,7 +2,7 @@ import type { ActionResult, MethodHandlers, SessionView } from "@larkcode/rpc";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
-import { CHAT_MODE_STORAGE_KEY, composerPlaceholder } from "./chat/chat-panel.js";
+import { composerPlaceholder } from "./chat/chat-panel.js";
 import { parseBlocks } from "./chat/markdown.js";
 import { formatElapsed } from "./chat/turn-view.js";
 import { chatTurn, fakeSession, harnessView, result, sessionView, userError } from "./test-fixtures.js";
@@ -60,14 +60,18 @@ describe("the chat", () => {
     expect(within(turn).getByText("Can't approve anything now.").closest(".chat-error")).toBeTruthy();
   });
 
-  it("sends a message in the chosen mode, remembers the mode, and switches it with Shift+Tab", async () => {
-    const { handlers } = await openApp(idle());
+  it("sends a message in the project's mode, switches the mode on the session, and cycles it with Shift+Tab", async () => {
+    const planView = idle({ chatMode: "plan" });
+    const { handlers } = await openApp(idle(), {
+      "session.setChatMode": vi.fn(async () => result(planView)),
+      "session.chat": vi.fn(async () => result(planView)),
+    });
     expect(messageBox().getAttribute("placeholder")).toBe("Ask a question or describe a change…");
 
-    fireEvent.click(screen.getByRole("button", { name: /Code/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Switch mode|Code/, expanded: false }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Plan/ }));
-    expect(localStorage.getItem(CHAT_MODE_STORAGE_KEY)).toBe("plan");
-    expect(messageBox().getAttribute("placeholder")).toMatch(/drafts a spec first/);
+    await waitFor(() => expect(handlers["session.setChatMode"]).toHaveBeenCalledWith({ mode: "plan" }));
+    await waitFor(() => expect(messageBox().getAttribute("placeholder")).toMatch(/drafts a spec first/));
 
     fireEvent.change(messageBox(), { target: { value: "build a blog" } });
     fireEvent.keyDown(messageBox(), { key: "Enter" });
@@ -75,9 +79,18 @@ describe("the chat", () => {
       expect(handlers["session.chat"]).toHaveBeenCalledWith({ message: "build a blog", mode: "plan" }),
     );
 
+    await waitFor(() => expect(screen.getByRole("button", { name: /Plan/, expanded: false })).toBeTruthy());
     fireEvent.keyDown(messageBox(), { key: "Tab", shiftKey: true });
-    expect(screen.getByRole("button", { name: /Code/ })).toBeTruthy();
-    expect(localStorage.getItem(CHAT_MODE_STORAGE_KEY)).toBe("code");
+    await waitFor(() => expect(handlers["session.setChatMode"]).toHaveBeenLastCalledWith({ mode: "explain" }));
+  });
+
+  it("shows explain mode as read-only: its own placeholder, a badge, and the decision card's actions disabled", async () => {
+    await openApp(sessionView(harnessView({ chatMode: "explain" })));
+
+    expect(messageBox().getAttribute("placeholder")).toMatch(/Nothing will change/);
+    expect(screen.getByText("Read-only")).toBeTruthy();
+    expect(screen.getByText(/Explain mode is read-only/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("keeps Shift+Enter for a new line and doesn't send an empty message", async () => {

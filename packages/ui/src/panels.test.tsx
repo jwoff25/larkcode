@@ -420,3 +420,72 @@ describe("the Manual tests panel", () => {
     await waitFor(() => expect(handlers["session.skipManualTests"]).toHaveBeenCalledWith({}));
   });
 });
+
+/** Brings a dock panel to the front by clicking its tab. */
+async function showPanel(title: string): Promise<HTMLElement> {
+  const tab = (await screen.findAllByText(title)).find((el) => el.classList.contains("dv-default-tab-content"));
+  if (!tab) throw new Error(`no tab for ${title}`);
+  fireEvent.pointerDown(tab.closest(".dv-tab") ?? tab, { button: 0 });
+  return screen.findByRole("region", { name: title });
+}
+
+describe("the Code panel", () => {
+  const NOTE = {
+    id: "n1",
+    file: "src/sum.js",
+    range: { startLine: 1, endLine: 3 },
+    kind: "block" as const,
+    text: "Adds two numbers.",
+    source: "chunk" as const,
+    chunkId: "001",
+    blockHash: "a".repeat(64),
+    createdAt: "2026-12-10T10:00:00.000Z",
+  };
+
+  it("lists the project's files as a tree and shows a file with its margin notes", async () => {
+    const readFile = vi.fn(async ({ path }: { path: string }) => ({
+      path,
+      content: path === "src/sum.js" ? SUM : "# demo\n",
+      notes: path === "src/sum.js" ? [NOTE] : [],
+    }));
+    const { handlers } = await openApp(sessionView(), {
+      "session.listFiles": vi.fn(async () => [
+        { path: "README.md", noteCount: 0 },
+        { path: "src/sum.js", noteCount: 1 },
+      ]),
+      "session.readFile": readFile,
+    });
+    const code = await showPanel("Code");
+
+    // The first file with notes opens by default.
+    await waitFor(() => expect(readFile).toHaveBeenCalledWith({ path: "src/sum.js" }));
+    const tree = within(code).getByRole("navigation", { name: "Project files" });
+    expect(within(tree).getByRole("button", { name: /src/ })).toBeTruthy();
+    expect(await within(code).findByText("1 margin note", { selector: ".code-file-header span" })).toBeTruthy();
+    const line = within(code).getByText("export function sum(a, b) {").closest("tr");
+    if (!line) throw new Error("no row for line 1");
+    fireEvent.mouseEnter(line);
+    expect(within(code).getByText("Adds two numbers.")).toBeTruthy();
+    expect(within(code).getByText("From chunk 001")).toBeTruthy();
+
+    fireEvent.click(within(tree).getByRole("button", { name: "README.md" }));
+    expect(within(tree).getByRole("button", { name: "README.md" }).getAttribute("aria-current")).toBe("true");
+    await waitFor(() => expect(readFile).toHaveBeenCalledWith({ path: "README.md" }));
+    expect(await within(code).findByText("No margin notes")).toBeTruthy();
+
+    fireEvent.click(within(code).getByRole("checkbox", { name: "Only files with notes" }));
+    expect(within(tree).queryByRole("button", { name: "README.md" })).toBeNull();
+    fireEvent.click(within(code).getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(handlers["session.listFiles"]).toHaveBeenCalledTimes(2));
+  });
+
+  it("says when a file can't be shown or read", async () => {
+    await openApp(sessionView(), {
+      "session.listFiles": vi.fn(async () => [{ path: "logo.png", noteCount: 0 }]),
+      "session.readFile": vi.fn(async ({ path }: { path: string }) => ({ path, content: null, notes: [] })),
+    });
+    const code = await showPanel("Code");
+    fireEvent.click(await within(code).findByRole("button", { name: "logo.png" }));
+    expect(await within(code).findByText("This file is binary or too large to show.")).toBeTruthy();
+  });
+});

@@ -79,6 +79,7 @@ async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
     layout: config.layout ?? { preset: defaultLayoutPreset(config.mode) },
     settings: projectSettings(config),
     chat: chat.turns,
+    chatMode: chat.mode,
   };
 }
 

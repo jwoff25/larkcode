@@ -181,6 +181,45 @@ describe("larkcode hook pre-tool-use", () => {
     expect(await preToolUse(io, "Bash", { command: "rm -rf src" })).toEqual({ code: 0, output: undefined });
   });
 
+  it("denies every edit and shell command in explain mode, set with larkcode chat-mode", async () => {
+    const io = await presentedProject();
+    expect(await run(["chat-mode", "explain"], io)).toBe(0);
+    expect(io.lines).toEqual([
+      "Chat mode: explain (read-only: LarkCode only explains, and nothing in the project changes).",
+    ]);
+
+    const edit = await preToolUse(io, "Edit", {
+      file_path: join(io.cwd, "src", "sum.mjs"),
+      old_string: "a + b",
+      new_string: "b + a",
+    });
+    expect(edit.output).toEqual(denial(expect.stringContaining("Explain mode is read-only")));
+    const shell = await preToolUse(io, "Bash", { command: "rm -rf src" });
+    expect(shell.output).toEqual(denial(expect.stringContaining("won't run shell commands")));
+    const chained = await preToolUse(io, "Bash", { command: "larkcode status && rm -rf src" });
+    expect(chained.output).toEqual(denial(expect.stringContaining("won't run shell commands")));
+    // The way out stays open.
+    expect(await preToolUse(io, "Bash", { command: "larkcode chat-mode code" })).toEqual({
+      code: 0,
+      output: undefined,
+    });
+    // CLI commands that would change the session are refused too, and status says why.
+    io.lines.length = 0;
+    expect(await run(["approve"], io)).toBe(1);
+    expect(io.errors.join("\n")).toContain("Explain mode is read-only");
+    expect(await run(["status"], io)).toBe(0);
+    expect(io.lines).toContainEqual(expect.stringContaining("Chat mode: explain"));
+
+    expect(await run(["chat-mode", "code"], io)).toBe(0);
+    expect(await preToolUse(io, "Bash", { command: "ls" })).toEqual({ code: 0, output: undefined });
+  });
+
+  it("refuses an unknown chat mode", async () => {
+    const io = await presentedProject();
+    expect(await run(["chat-mode", "agent"], io)).toBe(1);
+    expect(io.errors).toEqual(['larkcode: chat-mode takes code, plan, explain, not "agent"']);
+  });
+
   it("stays silent outside a LarkCode project", async () => {
     const io = makeIo(await tempDir());
 

@@ -1,0 +1,167 @@
+import { resolve } from "node:path";
+import type { ModelProvider } from "@larkcode/providers";
+import { AnnotationSchema, type Config, type Role } from "@larkcode/schema";
+import { z } from "zod";
+import { type ChatHistoryEntry, chatHistory, describeTask } from "./chat.js";
+import { hasErrorCode } from "./errors.js";
+import { countLines, numberLines } from "./explain.js";
+import { GitHelper } from "./git.js";
+import { type SavedMarginNotes, saveMarginNotes } from "./margin-notes.js";
+import type { SessionOptions } from "./phases.js";
+import { type RolePrompt, runRole } from "./roles.js";
+import { type ProjectSnapshot, readProjectSnapshot, workingTreeReader } from "./snapshot.js";
+import { HARNESS_FILES, HarnessStore } from "./store.js";
+import { SPEC_TEMPLATE } from "./templates.js";
+
+/** Most notes one explain-mode answer may save. */
+export const MAX_EXPLAIN_NOTES = 24;
+
+const ExplainAnswerShapeSchema = z.strictObject({
+  /** The answer shown in the chat. Light Markdown. */
+  reply: z.string().min(1).max(12_000),
+  /** Notes on the code the answer explains, saved as margin notes. */
+  notes: z.array(AnnotationSchema).max(MAX_EXPLAIN_NOTES),
+});
+export type ExplainAnswer = z.infer<typeof ExplainAnswerShapeSchema>;
+
+/** The answer's schema: notes must point at real lines of files whose text the model was shown. */
+export function explainAnswerSchema(snapshot: ProjectSnapshot): z.ZodType<ExplainAnswer> {
+  const lineCounts = new Map(snapshot.files.map((f) => [f.path, countLines(f.content)] as const));
+  return ExplainAnswerShapeSchema.superRefine((value, ctx) => {
+    value.notes.forEach((note, i) => {
+      const lines = lineCounts.get(note.file);
+      if (lines === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["notes", i, "file"],
+          message: "notes can only point at files whose contents are shown above",
+        });
+      } else if (note.range.endLine > lines) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["notes", i, "range"],
+          message: `${note.file} has lines 1 to ${lines}; the range must be inside that`,
+        });
+      }
+    });
+  });
+}
+
+/** Input to the explain-mode prompt. */
+export interface ExplainModePromptInput {
+  message: string;
+  snapshot: ProjectSnapshot;
+  /** The spec, when one has been written. */
+  spec: string | undefined;
+  task: string;
+  history: readonly ChatHistoryEntry[];
+  depth: Config["depth"];
+}
+
+/** The explainer's prompt in explain mode: answer, and anchor notes to the code the answer covers. */
+export function explainModePrompt(snapshot: ProjectSnapshot): RolePrompt<ExplainModePromptInput, ExplainAnswer> {
+  return {
+    role: "explainer",
+    name: "explain_mode",
+    system:
+      "You are LarkCode's explain mode, in a coding harness that teaches people the code it writes. Explain mode is " +
+      "strictly read-only: you explain the project's spec, plan, design and code, and nothing in the project " +
+      "changes. Never offer to make a change yourself; if asked for one, say what it would involve and that the " +
+      "user can switch to Code or Plan mode to make it.\n\n" +
+      "Answer the user's message:\n" +
+      "- reply: the explanation, grounded in the project's files and the spec. Name files and functions in " +
+      "`backticks`. Light Markdown (lists, `code`, **bold**).\n" +
+      "- notes: for each piece of code your answer explains, a note on the exact lines (files are shown with line " +
+      "numbers). Notes are saved and shown beside that code in the code browser for as long as it stays the same, " +
+      "so each must make sense on its own, without the chat. kind is block (what a block does), line (one tricky " +
+      "line), why (a design choice) or warning (a pitfall or limitation). Leave notes empty when the answer isn't " +
+      "about specific code, such as a question about the spec or the plan.",
+    schema: explainAnswerSchema(snapshot),
+    render: (input) => [{ role: "user", content: renderExplainModeInput(input) }],
+  };
+}
+
+function renderExplainModeInput(input: ExplainModePromptInput): string {
+  const { message, snapshot, spec, task, history, depth } = input;
+  const parts = [
+    snapshot.paths.length === 0
+      ? "The project is empty: no files yet."
+      : `Project files (${snapshot.paths.length}):\n${snapshot.paths.join("\n")}`,
+    ...snapshot.files.map((f) => `<file path="${f.path}">\n${numberLines(f.content)}\n</file>`),
+  ];
+  if (snapshot.omitted.length > 0)
+    parts.push(`Contents not shown (binary or too large): ${snapshot.omitted.join(", ")}`);
+  parts.push(spec ? `The spec:\n${spec}` : "No spec has been written yet.");
+  parts.push(`The session:\n${task}`);
+  parts.push(
+    depth === "teach"
+      ? "Depth: teach. The reader is learning: explain concepts and name the language features used."
+      : "Depth: brief. The reader is experienced: focus on intent and non-obvious choices.",
+  );
+  if (history.length > 0) {
+    parts.push(
+      `The conversation so far, oldest first:\n${history.map((h) => `User: ${h.user}\nLarkCode: ${h.reply}`).join("\n\n")}`,
+    );
+  }
+  parts.push(`The user's message:\n${message}`);
+  return parts.join("\n\n");
+}
+
+/** Options for `explainMessage`. */
+export interface ExplainMessageOptions extends SessionOptions {
+  providerFor: (role: Role) => ModelProvider;
+}
+
+/** What `explainMessage` answered and which notes it saved. */
+export interface ExplainMessageResult {
+  answer: ExplainAnswer;
+  notes: SavedMarginNotes;
+}
+
+/**
+ * Answers a chat message in explain mode. It reads the project, the spec and the session, and writes only LarkCode's
+ * own `margin-notes.json` (the notes on the code it explained): never a project file, the cursor or the plan.
+ * @throws LarkCodeError when the explainer model fails.
+ */
+export async function explainMessage(
+  projectRoot: string,
+  message: string,
+  options: ExplainMessageOptions,
+): Promise<ExplainMessageResult> {
+  const root = resolve(projectRoot);
+  const store = new HarnessStore(root);
+  const git = new GitHelper(root, { signal: options.signal });
+  const [cursor, config, chat, spec, snapshot] = await Promise.all([
+    store.readCursor(),
+    store.readConfig(),
+    store.readChat(),
+    store.readText(HARNESS_FILES.spec).catch((err: unknown) => {
+      if (hasErrorCode(err, "ENOENT")) return "";
+      throw err;
+    }),
+    git.listFiles().then((paths) => readProjectSnapshot(paths, workingTreeReader(root))),
+  ]);
+  const { value: answer } = await runRole(
+    options.providerFor("explainer"),
+    explainModePrompt(snapshot),
+    {
+      message,
+      snapshot,
+      spec: spec.trim() === "" || spec === SPEC_TEMPLATE ? undefined : spec,
+      task: await describeTask(store, cursor),
+      history: chatHistory(chat.turns),
+      depth: config.depth,
+    },
+    { signal: options.signal },
+  );
+  const contents = new Map(snapshot.files.map((f) => [f.path, f.content] as const));
+  const notes = await saveMarginNotes(
+    root,
+    answer.notes.flatMap((note) => {
+      const content = contents.get(note.file);
+      return content === undefined ? [] : [{ ...note, source: "explain" as const, content }];
+    }),
+    { now: options.now },
+  );
+  return { answer, notes };
+}

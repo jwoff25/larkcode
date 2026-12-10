@@ -6,6 +6,7 @@ import { type ChunkWriterOptions, writeChunk } from "./chunk-writer.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { moveTo, phaseAfterPresent, requirePhase } from "./phases.js";
+import { assertNotReadOnly } from "./read-only.js";
 import { HarnessStore } from "./store.js";
 
 /** Options for `nextChunk`. */
@@ -47,6 +48,7 @@ export type NextChunkResult = ({ done: false } & PresentedChunk) | { done: true;
  * files already written are put back as they were).
  */
 export async function nextChunk(projectRoot: string, options: NextChunkOptions): Promise<NextChunkResult> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "write the next chunk");
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);

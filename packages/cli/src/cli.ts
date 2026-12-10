@@ -14,6 +14,7 @@ import type { TokenUsage } from "@larkcode/providers";
 import { type ModelRef, ModelRefSchema, ProviderKindSchema } from "@larkcode/schema";
 import { z } from "zod";
 import { printBanner } from "./banner.js";
+import { chatModeCommand } from "./chat-mode-commands.js";
 import { backCommand, nextCommand } from "./chunk-commands.js";
 import { cliEndpointTrust } from "./command-utils.js";
 import { configCommand } from "./config-commands.js";
@@ -114,10 +115,16 @@ Working on a project:
                    --discard-edits             Even if you have changed its files
   status [path]  Show where the session is and what to do next
                    --json                      As JSON, for scripts and agent tools
+  chat-mode [code|plan|explain] [path]
+                 Show the chat's mode, or switch it. Explain mode is read-only:
+                 LarkCode only explains, refuses every command that would change
+                 the project or the session, and the Claude Code plugin denies
+                 edits and shell commands, until you switch back
   hook <event>   Claude Code plugin hooks; reads the hook's JSON on stdin
     pre-tool-use               Deny Edit/Write calls the session doesn't allow:
                                files outside the current chunk, more lines than
-                               its budget, or code before a chunk is open
+                               its budget, or code before a chunk is open; in
+                               explain mode, every edit and shell command
     session-start              Tell Claude about the LarkCode session
   check-models [path]
                  Send a sample planner prompt to each model in .harness/config.json
@@ -183,6 +190,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await replanCommand(rest, await withKeys(io));
       case "status":
         return await statusCommand(rest, io);
+      case "chat-mode":
+        return await chatModeCommand(rest, io);
       case "check-models":
         return await checkModelsCommand(rest, await withKeys(io));
       case "hook":

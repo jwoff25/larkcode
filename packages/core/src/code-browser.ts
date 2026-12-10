@@ -1,0 +1,89 @@
+import { lstat, readFile, stat } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import type { MarginNote } from "@larkcode/schema";
+import { hasErrorCode, LarkCodeError } from "./errors.js";
+import { GitHelper } from "./git.js";
+import { liveNotes } from "./margin-notes.js";
+import { isPrivatePath, workingTreeReader } from "./snapshot.js";
+import { HarnessStore } from "./store.js";
+
+/** Files larger than this are listed in the code browser, but their text isn't shown. */
+export const MAX_BROWSE_FILE_BYTES = 1_000_000;
+
+/** A file the code browser lists, with how many margin notes apply to it now. */
+export interface BrowsableFile {
+  path: string;
+  noteCount: number;
+}
+
+/** One file as the code browser shows it. */
+export interface BrowsedFile {
+  path: string;
+  /** The file's text, or null when it is binary or too large to show. */
+  content: string | null;
+  /** The margin notes that still apply to it, each at the lines it is on now. */
+  notes: MarginNote[];
+}
+
+/**
+ * The project's files for the code browser: what git sees (tracked plus untracked, minus ignored) that is on disk,
+ * without LarkCode's own state or files that commonly hold secrets. Sorted by path.
+ */
+export async function listBrowsableFiles(
+  projectRoot: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<BrowsableFile[]> {
+  const root = resolve(projectRoot);
+  const paths = await browsablePaths(root, options.signal);
+  const { notes } = await new HarnessStore(root).readMarginNotes();
+  const counts = new Map<string, number>();
+  for (const note of await liveNotes(notes, workingTreeReader(root))) {
+    counts.set(note.file, (counts.get(note.file) ?? 0) + 1);
+  }
+  return paths.map((path) => ({ path, noteCount: counts.get(path) ?? 0 }));
+}
+
+/**
+ * One file for the code browser, with its margin notes. Only files `listBrowsableFiles` lists can be read, so a
+ * client can't read `.harness/`, `.env` files or anything outside the project.
+ * @throws LarkCodeError when the code browser doesn't list `path`.
+ */
+export async function readBrowsableFile(
+  projectRoot: string,
+  path: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<BrowsedFile> {
+  const root = resolve(projectRoot);
+  if (!(await browsablePaths(root, options.signal)).includes(path)) {
+    throw new LarkCodeError(`${path} isn't a project file LarkCode can show.`);
+  }
+  const absolute = join(root, ...path.split("/"));
+  const { size } = await stat(absolute);
+  if (size > MAX_BROWSE_FILE_BYTES) return { path, content: null, notes: [] };
+  const content = await readFile(absolute, "utf8");
+  if (content.includes("\0")) return { path, content: null, notes: [] };
+  const { notes } = await new HarnessStore(root).readMarginNotes();
+  const live = await liveNotes(
+    notes.filter((n) => n.file === path),
+    async () => content,
+  );
+  return { path, content, notes: live };
+}
+
+async function browsablePaths(root: string, signal: AbortSignal | undefined): Promise<string[]> {
+  const listed = (await new GitHelper(root, { signal }).listFiles()).filter((p) => !isPrivatePath(p));
+  const present = await Promise.all(
+    listed.map(async (path) => ((await isFile(join(root, ...path.split("/")))) ? path : undefined)),
+  );
+  return present.filter((p): p is string => p !== undefined).sort();
+}
+
+async function isFile(path: string): Promise<boolean> {
+  try {
+    // lstat: a symbolic link could point outside the project, so links are never shown.
+    return (await lstat(path)).isFile();
+  } catch (err) {
+    if (hasErrorCode(err, "ENOENT") || hasErrorCode(err, "ENOTDIR")) return false;
+    throw err;
+  }
+}

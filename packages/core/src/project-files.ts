@@ -2,14 +2,17 @@ import { lstat, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { WritablePathSchema } from "./answer-key.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
-import { atomicWrite } from "./store.js";
+import { assertNotReadOnly } from "./read-only.js";
+import { atomicWrite, HarnessStore } from "./store.js";
 
 /**
  * The absolute path of a project file core is about to write or remove. Refuses paths outside the project, inside
  * `.harness/` or `.git/`, `.env` files, and any path that goes through a symbolic link, which could point anywhere.
- * @throws LarkCodeError when the path isn't safe to write.
+ * Refuses everything while the chat is in explain mode.
+ * @throws LarkCodeError when the path isn't safe to write; ReadOnlyModeError in explain mode.
  */
 async function writableTarget(root: string, path: string): Promise<string> {
+  await assertNotReadOnly(new HarnessStore(root), `write ${path}`);
   const parsed = WritablePathSchema.safeParse(path);
   if (!parsed.success)
     throw new LarkCodeError(`LarkCode won't write ${JSON.stringify(path)}: it isn't a project file.`);

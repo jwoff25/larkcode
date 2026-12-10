@@ -8,7 +8,12 @@ import { fakeModelServer, scriptedProvider } from "@larkcode/providers/testing";
 import type { NotificationName, NotificationParams } from "@larkcode/rpc";
 import { DEFAULT_SETUP_MODELS, type Role } from "@larkcode/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createSessionService, type SessionService } from "./session-service.js";
+import {
+  createSessionService,
+  EXPLAIN_MODE_ACCESS,
+  type SessionMethod,
+  type SessionService,
+} from "./session-service.js";
 
 const A = "export const a = 1;\n";
 const B = 'import { a } from "./a.mjs";\nexport const b = a + 1;\n';
@@ -824,6 +829,81 @@ describe("the desktop session service", () => {
           reply: [expect.stringContaining("Can't approve anything now")],
         }),
       ]);
+    });
+  });
+  describe("explain mode", () => {
+    it("explains a message, keeps its notes on the code as margin notes, and changes nothing else", async () => {
+      const { handlers, presented } = await presentFirstChunk(await repo(), {
+        explainer: [
+          {
+            reply: "`a` is a constant the next chunk imports.",
+            notes: [{ file: "src/a.mjs", range: { startLine: 1, endLine: 1 }, kind: "block", text: "The constant." }],
+          },
+        ],
+      });
+      const before = presented.view.harness;
+      const switched = await handlers["session.setChatMode"]({ mode: "explain" });
+      expect(switched.view.harness?.chatMode).toBe("explain");
+
+      // The client may still say "code": the saved mode wins.
+      const result = await handlers["session.chat"]({ message: "what is a?", mode: "code" });
+
+      expect(result.view.harness).toMatchObject({ phase: before?.phase, chunkId: before?.chunkId, plan: before?.plan });
+      expect(result.view.harness?.chat.at(-1)).toMatchObject({
+        trigger: { type: "message", text: "what is a?", mode: "explain" },
+        route: "explain",
+        outcome: "done",
+        reply: [
+          "`a` is a constant the next chunk imports.",
+          expect.stringContaining("Saved 1 margin note on `src/a.mjs`"),
+        ],
+      });
+      expect(await handlers["session.listFiles"]({})).toContainEqual({ path: "src/a.mjs", noteCount: 1 });
+      expect(await handlers["session.readFile"]({ path: "src/a.mjs" })).toMatchObject({
+        content: A,
+        notes: [{ text: "The constant.", source: "explain", range: { startLine: 1, endLine: 1 } }],
+      });
+    });
+
+    it("refuses every action that would change something until the user leaves explain mode", async () => {
+      const { handlers } = await presentFirstChunk(await repo(), { explainer: [explanation("src/b.mjs", 2, false)] });
+      await handlers["session.setChatMode"]({ mode: "explain" });
+      const params: Partial<Record<SessionMethod, unknown>> = {
+        "session.init": { mode: "pro" },
+        "session.writeSpec": { request: "x" },
+        "session.takeOffer": { turnId: "t1", choice: "plan" },
+        "session.approve": {},
+        "session.plan": {},
+        "session.next": {},
+        "session.back": { discardEdits: true },
+        "session.reject": { discardEdits: true },
+        "session.replan": {},
+        "session.startQuiz": {},
+        "session.submitQuiz": { answers: ["a"] },
+        "session.skipQuiz": {},
+        "session.startManualTests": {},
+        "session.checkManualTests": { numbers: [1], checked: true },
+        "session.skipManualTests": {},
+        "session.reexplain": {},
+        "session.decideReviewItem": { item: 1, decision: "accept" },
+        "session.answerReviewItem": { item: 1, category: "bug" },
+      };
+      const writes = (Object.keys(EXPLAIN_MODE_ACCESS) as SessionMethod[]).filter(
+        (method) => EXPLAIN_MODE_ACCESS[method] === "write",
+      );
+      expect(writes.toSorted()).toEqual(Object.keys(params).toSorted());
+      for (const method of writes) {
+        const call = handlers[method] as (p: unknown) => Promise<unknown>;
+        await expect(call(params[method]), method).rejects.toThrow("Explain mode is read-only");
+      }
+
+      await handlers["session.setChatMode"]({ mode: "code" });
+      const approved = await handlers["session.approve"]({});
+      expect(approved.view.harness?.chunkId).toBe("002");
+      // The approved chunk's explanation is kept as a margin note.
+      expect(await handlers["session.readFile"]({ path: "src/a.mjs" })).toMatchObject({
+        notes: [{ text: "What this does.", source: "chunk", chunkId: "001" }],
+      });
     });
   });
 });

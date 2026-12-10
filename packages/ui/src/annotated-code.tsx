@@ -18,6 +18,8 @@ type Props = {
   annotations: readonly IndexedAnnotation[];
   /** Highlighted tokens of the new file, by line (index 0 is line 1). Rows without tokens show plain text. */
   tokens: readonly CodeToken[][] | undefined;
+  /** A short line under a note's heading, such as where it came from. */
+  captionFor?: (index: number) => string | undefined;
 };
 
 const KIND_LABELS: Readonly<Record<Annotation["kind"], string>> = {
@@ -32,7 +34,7 @@ const KIND_LABELS: Readonly<Record<Annotation["kind"], string>> = {
  * and clicking pins them until clicked again. Each annotated line has a button, so the notes are reachable by
  * keyboard.
  */
-export function AnnotatedCode({ file, rows, annotations, tokens }: Props) {
+export function AnnotatedCode({ file, rows, annotations, tokens, captionFor }: Props) {
   const [hoveredLine, setHoveredLine] = useState<number | undefined>(undefined);
   const [pinnedLine, setPinnedLine] = useState<number | undefined>(undefined);
   const activeLine = pinnedLine ?? hoveredLine;
@@ -48,15 +50,19 @@ export function AnnotatedCode({ file, rows, annotations, tokens }: Props) {
               : "Hover over a marked line to see its note. Click to pin it."}
           </p>
         ) : (
-          activeNotes.map(({ index, annotation }) => (
-            <div key={index} className={`note note-${annotation.kind}`}>
-              <strong>
-                {KIND_LABELS[annotation.kind]}, {describeRange(annotation.range)}
-                {pinnedLine !== undefined ? " (pinned)" : ""}
-              </strong>
-              <p>{annotation.text}</p>
-            </div>
-          ))
+          activeNotes.map(({ index, annotation }) => {
+            const caption = captionFor?.(index);
+            return (
+              <div key={index} className={`note note-${annotation.kind}`}>
+                <strong>
+                  {KIND_LABELS[annotation.kind]}, {describeRange(annotation.range)}
+                  {pinnedLine !== undefined ? " (pinned)" : ""}
+                </strong>
+                {caption ? <span className="note-caption">{caption}</span> : null}
+                <p>{annotation.text}</p>
+              </div>
+            );
+          })
         )}
       </aside>
       <table className="code">

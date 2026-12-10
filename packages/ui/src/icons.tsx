@@ -68,6 +68,32 @@ export const ListPlan = (props: IconProps) => (
   </Icon>
 );
 
+export const Book = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M8 4.5C6.8 3.5 5 3 2.5 3v9c2.5 0 4.3.5 5.5 1.5 1.2-1 3-1.5 5.5-1.5V3C11 3 9.2 3.5 8 4.5Zm0 0v9" />
+  </Icon>
+);
+
+export const Lock = (props: IconProps) => (
+  <Icon {...props}>
+    <rect x="3.5" y="7" width="9" height="6.5" rx="1.2" />
+    <path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" />
+  </Icon>
+);
+
+export const Folder = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M2.5 4.5v7a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V6.5a1 1 0 0 0-1-1H8L6.5 4h-3a1 1 0 0 0-1 .5Z" />
+  </Icon>
+);
+
+export const FileIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M4 2.5h5l3 3v8H4Z" />
+    <path d="M9 2.5v3h3" />
+  </Icon>
+);
+
 export const Sparkle = (props: IconProps) => (
   <Icon {...props}>
     <path d="M8 2.5c.4 2.6 1.9 4.1 4.5 4.5v.5c-2.6.4-4.1 1.9-4.5 4.5h-.5c-.4-2.6-1.9-4.1-4.5-4.5V7c2.6-.4 4.1-1.9 4.5-4.5Z" />

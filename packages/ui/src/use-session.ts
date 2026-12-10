@@ -16,8 +16,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /** Methods that run a session step and answer with an `ActionResult`. */
 export type ActionMethod = Exclude<
   Extract<MethodName, `session.${string}`>,
-  "session.getView" | "session.answerQuestion" | "session.cancel" | "session.checkModels"
+  | "session.getView"
+  | "session.answerQuestion"
+  | "session.cancel"
+  | "session.checkModels"
+  | "session.listFiles"
+  | "session.readFile"
 >;
+
+/** Session methods that only read the project, for panels that fetch what they show (the code browser). */
+export type ReadMethod = "session.listFiles" | "session.readFile";
 
 /** Host methods that answer at once and don't change the session: settings, keys, layout files. */
 export type AppRequestMethod =
@@ -75,6 +83,11 @@ export interface SessionControls {
   checkModels(): Promise<ModelCheckView[] | undefined>;
   answerQuestion(answer: string): Promise<void>;
   cancel(): Promise<void>;
+  /**
+   * Reads from the project without running an action (it may happen while one runs). Rejects on failure, for the
+   * panel to show the error in place.
+   */
+  read<M extends ReadMethod>(method: M, params: MethodParams<M>): Promise<MethodResult<M>>;
   /** Calls a host method; resolves undefined (and shows the error) when it fails. */
   request<M extends AppRequestMethod>(method: M, params: MethodParams<M>): Promise<MethodResult<M> | undefined>;
   /** Reads the session again, for changes made outside the app (such as a hand-edited config.json). */
@@ -96,6 +109,7 @@ const QUIET_METHODS: ReadonlySet<ActionMethod> = new Set([
   "session.saveLayout",
   "session.saveSettings",
   "session.checkManualTests",
+  "session.setChatMode",
 ]);
 
 /**
@@ -208,7 +222,7 @@ export function useSession(
       ),
     chat: (message, mode) =>
       perform(
-        mode === "plan" ? "Planning" : "Thinking",
+        mode === "plan" ? "Planning" : mode === "explain" ? "Explaining" : "Thinking",
         async () => {
           const result = await client.call("session.chat", { message, mode });
           setView(result.view);
@@ -251,6 +265,7 @@ export function useSession(
     cancel: async () => {
       await client.call("session.cancel", {}).catch((err: unknown) => setError(messageOf(err)));
     },
+    read: (method, params) => client.call(method, params),
     request: async (method, params) => {
       setError(undefined);
       try {

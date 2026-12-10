@@ -1760,3 +1760,148 @@ fieldset.segmented {
 .model-test-results li.failed {
   border-left-color: var(--error-fg);
 }
+
+/* Explain mode: a calm blue so read-only is obvious at a glance without looking like an error. */
+:root {
+  --explain: #2f6db5;
+  --explain-soft: #e6eef8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --explain: #7fb0ea;
+    --explain-soft: #1f2c3b;
+  }
+}
+
+.mode-button.mode-explain {
+  color: var(--explain);
+  border-color: color-mix(in srgb, var(--explain) 40%, var(--border));
+  background: var(--explain-soft);
+}
+
+.read-only-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--explain);
+  white-space: nowrap;
+}
+
+.decision-read-only {
+  color: var(--explain);
+  font-size: 12px;
+}
+
+.note-caption {
+  display: block;
+  font-size: 11px;
+  color: var(--fg-faint);
+  margin-top: 1px;
+}
+
+/* The code browser: a file tree beside the file, each scrolling on its own. */
+.panel.code-browser {
+  display: grid;
+  grid-template-columns: minmax(160px, 240px) minmax(0, 1fr);
+  padding: 0;
+  overflow: hidden;
+}
+
+.code-tree {
+  border-right: 1px solid var(--border);
+  overflow: auto;
+  padding: 10px 6px 16px;
+  font-size: 12.5px;
+}
+
+.code-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.code-tree-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 6px 4px;
+  font-size: 12px;
+}
+
+.code-tree-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px 8px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.code-tree-row {
+  width: 100%;
+  min-height: 24px;
+  justify-content: flex-start;
+  gap: 6px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-right: 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  box-shadow: none;
+  color: var(--fg);
+  font-weight: 400;
+  text-align: left;
+}
+
+.code-tree-row:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.code-tree-row.is-selected {
+  background: var(--active-bg);
+}
+
+.code-tree-row.is-folder {
+  color: var(--fg-muted);
+}
+
+.code-tree-row .icon {
+  flex: none;
+  color: var(--fg-faint);
+}
+
+.code-tree-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-count {
+  flex: none;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--lark-soft);
+  color: var(--lark-ink);
+  font-size: 11px;
+  text-align: center;
+}
+
+.code-file {
+  overflow: auto;
+  padding: 12px 16px 24px;
+}
+
+.code-file-path {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.panel-error {
+  color: var(--error-fg);
+}
