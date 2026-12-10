@@ -1804,7 +1804,7 @@ fieldset.segmented {
 /* The code browser: a file tree beside the file, each scrolling on its own. */
 .panel.code-browser {
   display: grid;
-  grid-template-columns: minmax(160px, 240px) minmax(0, 1fr);
+  grid-template-columns: minmax(150px, 200px) minmax(0, 1fr);
   padding: 0;
   overflow: hidden;
 }
@@ -1895,6 +1895,34 @@ fieldset.segmented {
 .code-file {
   overflow: auto;
   padding: 12px 16px 24px;
+}
+
+/* Long lines scroll inside the code's own column instead of running under the notes beside it. */
+.code-file table.code {
+  display: block;
+  overflow-x: auto;
+}
+
+.code-file {
+  container-type: inline-size;
+}
+
+/*
+ * In a narrow panel the notes would squeeze the code, so they float at the bottom instead: below the code in the flow,
+ * so a note appearing never moves the line under the pointer.
+ */
+@container (max-width: 620px) {
+  .code-file .annotated-code {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .code-file .note-card {
+    grid-column: 1;
+    grid-row: 2;
+    top: auto;
+    bottom: 0;
+    box-shadow: var(--shadow-md);
+  }
 }
 
 .code-file-path {

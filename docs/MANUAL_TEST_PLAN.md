@@ -2197,8 +2197,8 @@ refreshes by itself after any chat action.
 1. Choose **Explain** in the mode menu. Send `Explain how the main function works`, then `Summarise the spec`.
 
 **Expected:** the mode button turns blue and reads `Explain`, a `Read-only` badge sits beside it and the placeholder
-says nothing will change. Each turn is labelled `Explained`, your bubble has an `Explain` tag, and the code question's
-reply ends with `Saved N margin notes on ...`. Those notes appear in the Code panel captioned `From explain mode`. The
+asks about the spec, the plan or the code. Each turn is labelled `Explained`, your bubble has an `Explain` tag, and
+the code question's reply ends with `Saved N margin notes on ...`. Those notes appear in the Code panel captioned `From explain mode`. The
 spec question saves no notes. No file in the project changes (`git status` is as before).
 
 ### MN-5 Explain mode refuses every change

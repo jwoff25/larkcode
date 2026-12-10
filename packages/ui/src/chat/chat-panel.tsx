@@ -11,7 +11,7 @@ import { LiveTurnView, TurnView } from "./turn-view.js";
 /** What the chat box does with the text in `phase`, and what it says while empty. */
 export function composerPlaceholder(phase: Phase, mode: ChatMode, hasQuestion: boolean): string {
   if (hasQuestion) return "Answer the planner's question…";
-  if (mode === "explain") return "Ask about the spec, the plan or the code. Nothing will change…";
+  if (mode === "explain") return "Ask about the spec, the plan or the code…";
   switch (phase) {
     case "SPEC_REVIEW":
       return "Ask for changes to the spec…";

@@ -87,7 +87,7 @@ describe("the chat", () => {
   it("shows explain mode as read-only: its own placeholder, a badge, and the decision card's actions disabled", async () => {
     await openApp(sessionView(harnessView({ chatMode: "explain" })));
 
-    expect(messageBox().getAttribute("placeholder")).toMatch(/Nothing will change/);
+    expect(messageBox().getAttribute("placeholder")).toBe("Ask about the spec, the plan or the code…");
     expect(screen.getByText("Read-only")).toBeTruthy();
     expect(screen.getByText(/Explain mode is read-only/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);
