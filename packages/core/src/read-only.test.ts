@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { startNewTask, startQuickChange } from "./chat.js";
 import { nextChunk } from "./delivery.js";
+import { initHarness } from "./init.js";
 import { checkManualTests, skipManualTests, startManualTests } from "./manual-tests.js";
 import { planSession } from "./planning.js";
 import { writeProjectFile } from "./project-files.js";
@@ -78,6 +79,7 @@ describe("explain mode is read-only", () => {
       ["decide item", () => decideReviewItem(root, 1, "accept")],
       ["answer item", () => answerReviewItem(root, 1, "bug", models)],
       ["write file", () => writeProjectFile(root, "src/new.mjs", "x")],
+      ["init --force", () => initHarness(root, { force: true })],
     ];
     for (const [name, attempt] of attempts) {
       await expect(attempt(), name).rejects.toBeInstanceOf(ReadOnlyModeError);

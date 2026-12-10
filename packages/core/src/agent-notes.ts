@@ -29,6 +29,9 @@ the \`larkcode\` commands for the user and help them understand the code, not to
   \`spec.md\` while it is being reviewed); use the commands.
 - Only change code when the user asks you to, only in the current chunk's files, and keep it small (within the
   chunk's line budget). LarkCode reviews those edits like the user's own when they approve.
+- When \`larkcode status\` says the chat is in explain mode, the session is strictly read-only: only read and explain
+  the spec, the plan and the code. Don't edit files or run other commands; \`larkcode chat-mode code\` leaves it, when
+  the user asks.
 - \`larkcode plan\` and \`larkcode approve\` can take minutes (they call models and run the project's checks); allow
   them a long timeout. Pass the user's words to commands as single, quoted arguments.
 `;

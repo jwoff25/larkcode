@@ -65,6 +65,19 @@ describe("layout presets", () => {
     expect(target.getPanel("tests")?.group.id).toBe(target.getPanel("quiz")?.group.id);
   });
 
+  it("adds the Code panel beside the Changes panel to an arrangement saved before it existed", () => {
+    const source = dock();
+    applyPreset(source, "learner");
+    source.getPanel("code")?.api.close();
+    const saved = currentDock(source);
+    expect(JSON.stringify(saved)).not.toContain('"code"');
+
+    const target = dock();
+    expect(applyDock(target, saved)).toBe(true);
+    expect(panelIds(target)).toEqual([...PANEL_IDS].sort());
+    expect(target.getPanel("code")?.group.id).toBe(target.getPanel("changes")?.group.id);
+  });
+
   it("falls back to Learner when a saved arrangement can't be used", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const api = dock();

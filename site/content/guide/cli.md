@@ -21,6 +21,7 @@
 | `larkcode reexplain`             | Explains the current chunk again, another way                          |
 | `larkcode next`                  | Shows the current chunk again                                          |
 | `larkcode status [--json]`       | Where the session is and what to do next                               |
+| `larkcode chat-mode [<mode>]`    | Shows or switches the chat mode; `explain` makes the session read-only |
 | `larkcode check-models`          | Checks that each configured model returns valid output                 |
 
 The CLI and the desktop app read and write the same `.harness/` folder, so you can switch between them at any point.

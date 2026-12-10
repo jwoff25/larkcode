@@ -4,6 +4,7 @@ import { type Config, defaultConfig, emptyPlan, type Mode, type Models } from "@
 import { writeAgentNotes } from "./agent-notes.js";
 import { LarkCodeError } from "./errors.js";
 import { type Checkpoint, GitHelper } from "./git.js";
+import { assertNotReadOnly } from "./read-only.js";
 import { HARNESS_DIR, HARNESS_FILES, HarnessStore } from "./store.js";
 import { CONVENTIONS_TEMPLATE, SPEC_TEMPLATE } from "./templates.js";
 
@@ -50,6 +51,8 @@ export async function initHarness(projectRoot: string, options: InitOptions = {}
   if (existed && !options.force) {
     throw new LarkCodeError(`${HARNESS_DIR}/ already exists in ${root}. Use --force to start over.`);
   }
+  // Starting over would replace chat.json and with it explain mode, the one thing explain mode mustn't allow.
+  if (existed) await assertNotReadOnly(store, "start the session over");
 
   await mkdir(root, { recursive: true });
   const git = new GitHelper(root, { signal: options.signal });

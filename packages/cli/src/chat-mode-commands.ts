@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { LarkCodeError, setChatMode } from "@larkcode/core";
+import { hasErrorCode, LarkCodeError, setChatMode } from "@larkcode/core";
 import { ChatModeSchema } from "@larkcode/schema";
 import { openStore, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
@@ -32,7 +32,8 @@ export async function chatModeCommand(args: string[], io: Io): Promise<number> {
 async function isDirectory(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isDirectory();
-  } catch {
-    return false;
+  } catch (err) {
+    if (hasErrorCode(err, "ENOENT") || hasErrorCode(err, "ENOTDIR")) return false;
+    throw err;
   }
 }

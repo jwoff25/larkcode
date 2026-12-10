@@ -16,6 +16,11 @@ The first public release.
 
 ### Added
 
+- Margin notes and a Code panel: approved chunks' explanations are kept on the code they explain and shown beside it in
+  the new Code panel (every project file, syntax highlighted), until that code is changed or deleted. Explain mode
+  (the third chat mode, `larkcode chat-mode explain`, `/lc-explain`) only explains the spec, plan and code, adds its
+  notes to the Code panel, and is strictly read-only: LarkCode refuses to write project files or move the session, and
+  the Claude Code hook denies edits and shell commands, until you switch back.
 - A chat panel in the desktop app, in place of the request form: ask a question or describe a change. In Code mode
   LarkCode answers questions, does small changes as one to three chunks through the usual review (no spec or plan
   stops), and offers a full plan for bigger work; Plan mode (the menu beside the chat box, or Shift+Tab) always starts

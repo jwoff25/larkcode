@@ -1,4 +1,5 @@
-import { lstat, readFile, stat } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { lstat, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { MarginNote } from "@larkcode/schema";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
@@ -54,12 +55,13 @@ export async function readBrowsableFile(
   options: { signal?: AbortSignal } = {},
 ): Promise<BrowsedFile> {
   const root = resolve(projectRoot);
-  if (!(await browsablePaths(root, options.signal)).includes(path)) {
-    throw new LarkCodeError(`${path} isn't a project file LarkCode can show.`);
-  }
   const absolute = join(root, ...path.split("/"));
-  const { size } = await stat(absolute);
-  if (size > MAX_BROWSE_FILE_BYTES) return { path, content: null, notes: [] };
+  const listed =
+    !isPrivatePath(path) && (await new GitHelper(root, { signal: options.signal }).listFiles()).includes(path);
+  // lstat: a symbolic link could point outside the project, so links are never shown.
+  const info = listed ? await lstatOrUndefined(absolute) : undefined;
+  if (!info?.isFile()) throw new LarkCodeError(`${path} isn't a project file LarkCode can show.`);
+  if (info.size > MAX_BROWSE_FILE_BYTES) return { path, content: null, notes: [] };
   const content = await readFile(absolute, "utf8");
   if (content.includes("\0")) return { path, content: null, notes: [] };
   const { notes } = await new HarnessStore(root).readMarginNotes();
@@ -73,17 +75,17 @@ export async function readBrowsableFile(
 async function browsablePaths(root: string, signal: AbortSignal | undefined): Promise<string[]> {
   const listed = (await new GitHelper(root, { signal }).listFiles()).filter((p) => !isPrivatePath(p));
   const present = await Promise.all(
-    listed.map(async (path) => ((await isFile(join(root, ...path.split("/")))) ? path : undefined)),
+    listed.map(async (path) => ((await lstatOrUndefined(join(root, ...path.split("/"))))?.isFile() ? path : undefined)),
   );
   return present.filter((p): p is string => p !== undefined).sort();
 }
 
-async function isFile(path: string): Promise<boolean> {
+/** The entry itself (a link is not followed), or undefined when nothing is there. */
+async function lstatOrUndefined(path: string): Promise<Stats | undefined> {
   try {
-    // lstat: a symbolic link could point outside the project, so links are never shown.
-    return (await lstat(path)).isFile();
+    return await lstat(path);
   } catch (err) {
-    if (hasErrorCode(err, "ENOENT") || hasErrorCode(err, "ENOTDIR")) return false;
+    if (hasErrorCode(err, "ENOENT") || hasErrorCode(err, "ENOTDIR")) return undefined;
     throw err;
   }
 }

@@ -17,7 +17,7 @@ export type MarginNoteSource = z.infer<typeof MarginNoteSourceSchema>;
  * moves with them, and when they are changed or deleted the note no longer applies and is dropped.
  */
 export const MarginNoteSchema = z.strictObject({
-  /** Unique within the file, such as `n12`. */
+  /** Unique within `margin-notes.json`, such as `n12`. */
   id: z.string().regex(/^n\d+$/),
   file: ProjectPathSchema,
   /** Where the block was when the note was last saved; core finds where it is now. */

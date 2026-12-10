@@ -112,6 +112,8 @@ docs/
   conventions.md     # learned user style
   answer-key.json    # where the hidden reference implementation lives (git commits, see section 4)
   replan.json        # the latest minimal re-plan: what changed, the plan diff and the drift
+  chat.json          # the desktop chat: its turns and its mode (code, plan or explain)
+  margin-notes.json  # saved explanations, each anchored to a hash of the lines it explains
   chunks/
     003/
       chunk.json     # code changes + annotations (see below)
@@ -640,8 +642,34 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
 - **UI.** Recorded turns show the user's message (or the button pressed), a route label, `Thought process` and
   `N steps` collapsed (tool-call style), the reply in light Markdown, and an open offer's buttons. The turn in progress
   streams the same from notifications, with the planner's questions answered in the chat box. Above the box, a card
-  shows what LarkCode is waiting for with the phase's actions; the box has the Code / Plan mode menu (Shift+Tab
-  switches, remembered per window) and a stop button while something runs.
+  shows what LarkCode is waiting for with the phase's actions; the box has the Code / Plan / Explain mode menu
+  (Shift+Tab cycles; the mode is the project's, saved in `chat.json`) and a stop button while something runs.
+
+### Margin notes and explain mode
+
+- **Margin notes** (`.harness/margin-notes.json`, `MarginNotesSchema`, at most 2000): an explanation saved against a
+  block of code: file, range, kind, text, source (`chunk` or `explain`), the chunk id, and `blockHash`, a SHA-256 of
+  the block's lines (line endings and trailing spaces removed). Core `locateBlock` finds the block where it was, else
+  the identical block nearest to there, else nowhere: so a note follows code moved down by an insertion and drops out
+  once its lines change or go. Reads (`readMarginNotes`, the code browser) change nothing on disk; every save
+  (`saveMarginNotes`, serialised per project) prunes dead notes, skips drafts whose code changed since they were
+  written, and replaces an identical note (or the same chunk's earlier note on the block). `approve` saves the approved
+  chunk's annotations, read against its `appliedSha` (`saveChunkNotes`); a failure there comes back as
+  `notesWarning` without undoing the approval.
+- **Code browser**: RPC `session.listFiles` (git's tracked and untracked files, minus `isPrivatePath` and symbolic
+  links, with note counts) and `session.readFile` (only listed paths; binary or over 1 MB shows no text), both
+  read-only. The UI's **Code** panel shows a folder tree and the file through `AnnotatedCode` with Shiki highlighting,
+  each note captioned with its source.
+- **Explain mode** (`ChatMode` `explain`, saved as `chat.json` `mode`; `session.setChatMode`, `larkcode chat-mode`,
+  `/lc-explain`): the chat runs `explainMessage` (explainer role, prompt `explain_mode`: numbered project files, the
+  spec, the session, recent turns) and saves the answer's `notes` as margin notes; route `explain`. Read-only is
+  enforced in layers: core `assertNotReadOnly` guards `writeProjectFile`/`removeProjectFile`, `moveTo` and the start
+  of every session step (`approve`, `nextChunk`, `back`, `reject`, `writeSpec`, `planSession`, `replan`, quiz, manual
+  test and review steps, `startNewTask`, `startQuickChange`); the desktop service refuses every method its
+  `EXPLAIN_MODE_ACCESS` table marks `write` (layout and settings stay allowed, being the app's preferences);
+  `checkWrite` denies every agent edit in the project; and the Claude Code hook (now also matched on `Bash`) denies
+  shell commands except `larkcode status` and `larkcode chat-mode`. The UI disables the decision card's actions and
+  shows a Read-only badge.
 
 ### Install and first run
 

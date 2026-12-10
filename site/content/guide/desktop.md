@@ -8,6 +8,7 @@ use the actions bar (Approve, Reject, Back, ...), the Session menu or its shortc
 | Panel        | Shows                                                                  |
 | ------------ | ---------------------------------------------------------------------- |
 | Changes      | The chunk's diff or full files, with hover annotations                 |
+| Code         | Every project file, highlighted, with its margin notes (see below)     |
 | Description  | The explanation, the reasoning behind each choice and how to check it  |
 | What's next  | The next chunk and how it connects                                     |
 | Quiz         | The chunk's quiz, your results, and "explain it another way"           |
@@ -17,6 +18,18 @@ use the actions bar (Approve, Reject, Back, ...), the Session menu or its shortc
 | Spec         | Your request and the spec                                              |
 
 The panel that needs you comes to the front as the session moves on.
+
+## Margin notes and explain mode
+
+When you approve a chunk, its explanations are kept as **margin notes** on the code they explain. The **Code** panel
+shows every file in the project with syntax highlighting and marks the lines that have notes: hover a marked line to
+read its note, click to pin it. A note is tied to its exact lines. It moves with them when code is added above, and
+disappears as soon as they are changed or deleted, so a note never describes code that isn't there any more.
+
+The chat's **Explain** mode (the mode menu, or Shift+Tab) only explains: ask about the spec, the plan, the design or
+any code, and the notes from each answer are added to the Code panel. Explain mode is strictly read-only. While it is
+on, every button that would change something is disabled, and LarkCode itself refuses to write a project file or move
+the session, from the app, the command line (`larkcode chat-mode`) or Claude Code. Switch back to Code or Plan to act.
 
 ## Layouts
 

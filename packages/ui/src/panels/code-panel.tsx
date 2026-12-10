@@ -7,6 +7,9 @@ import { useHarness, useSessionContext } from "../session-context.js";
 import type { SessionControls } from "../use-session.js";
 import { useTokens } from "../use-tokens.js";
 
+/** Files longer than this are shown without syntax highlighting. */
+export const MAX_HIGHLIGHT_CHARS = 200_000;
+
 /** A folder or file in the tree, folders first, each level sorted by name. */
 export interface TreeNode {
   name: string;
@@ -122,7 +125,7 @@ export function CodePanel() {
       </nav>
       <div className="code-file">
         {selected ? (
-          <FileView key={selected} path={selected} read={read} refreshKey={`${reloads}`} harnessKey={harness} />
+          <FileView key={selected} path={selected} read={read} reloads={reloads} view={harness} />
         ) : (
           <div className="panel-empty">
             <p>Pick a file to read it.</p>
@@ -197,13 +200,15 @@ function TreeItem({
 function FileView({
   path,
   read,
-  refreshKey,
-  harnessKey,
+  reloads,
+  view,
 }: {
   path: string;
   read: { current: SessionControls["read"] };
-  refreshKey: string;
-  harnessKey: unknown;
+  /** Counts Refresh clicks; each one reads the file again. */
+  reloads: number;
+  /** The session view: a new one (after any action) reads the file again. */
+  view: unknown;
 }) {
   const [file, setFile] = useState<BrowsedFileView | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -224,10 +229,11 @@ function FileView({
     return () => {
       isCurrent = false;
     };
-  }, [path, refreshKey, harnessKey]);
+  }, [path, reloads, view]);
 
   const content = file?.content ?? null;
-  const tokens = useTokens(content, path);
+  // Highlighting runs on the renderer's main thread, so very large files are shown as plain text.
+  const tokens = useTokens(content !== null && content.length <= MAX_HIGHLIGHT_CHARS ? content : null, path);
   const rows: CodeRow[] = useMemo(
     () =>
       content === null

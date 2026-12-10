@@ -2109,13 +2109,14 @@ closed.` and its buttons are gone.
 
 ### CH-4 Code and Plan modes
 
-1. Open the mode menu beside the chat box: both modes are listed with a one-line description and a check on the
-   current one. Choose **Plan**.
-2. Press Shift+Tab in the chat box twice. Quit and reopen the app.
+1. Open the mode menu beside the chat box: Code, Plan and Explain are listed with a one-line description and a check
+   on the current one. Choose **Plan**.
+2. Press Shift+Tab in the chat box three times. Quit and reopen the app.
 3. In Plan mode, send a small change.
 
 **Expected:** the menu closes and the button reads `Plan`; the placeholder says LarkCode drafts a spec first. Shift+Tab
-switches modes each press, and the mode is remembered after a restart. In Plan mode even a small change gets a full
+cycles Code, Plan, Explain each press, and the project's mode is remembered after a restart (it is saved in
+`.harness/chat.json`). In Plan mode even a small change gets a full
 spec for review (questions first), and your message bubble carries a small `Plan` tag.
 
 ### CH-5 Messages during a task
@@ -2155,3 +2156,78 @@ scroll back to the bottom.
 **Expected:** the chat resizes between about 320 and 760 px and keeps its width after a restart. Both themes use the
 same warm neutrals with near-black (light) or near-white (dark) primary buttons and the yellow only for the current
 chunk, progress and focus. Nothing overlaps or clips; long messages wrap.
+
+## Margin notes, the Code panel and explain mode (MN)
+
+Explanations outlive the chunk: approved chunks' annotations and explain mode's answers are saved as margin notes and
+shown in the Code panel until the code they explain changes. Explain mode is strictly read-only. Use a project with a
+real model on every role and a plan of at least two chunks.
+
+### MN-1 The Code panel
+
+1. Open the **Code** tab (beside Changes). Browse a few files, including a folder, `README.md`, an image and `.env`
+   if the project has one.
+2. Switch between light and dark mode.
+
+**Expected:** a folder tree on the left (folders first, collapsible) and the chosen file on the right with line
+numbers and syntax highlighting in both themes. An image says it is binary or too large to show. `.harness/`, `.env`
+files and symbolic links are never listed. Before any chunk is approved the header says `0 margin notes`.
+
+### MN-2 A chunk's explanations stay after it is approved
+
+1. Present a chunk and note its hover annotations in the Changes panel. Approve it.
+2. Open the Code panel and pick the chunk's file. Hover a marked line, then click it.
+
+**Expected:** the file and its folder show a yellow note count; the file opens by default if it is the first with
+notes. The marked lines carry the same notes as in the Changes panel, captioned `From chunk 001`, and clicking pins
+one. The notes are still there after a restart and after later chunks are approved.
+
+### MN-3 Notes follow their code and vanish when it changes
+
+1. In an editor, add three lines at the top of a file that has notes. Click **Refresh** in the Code panel.
+2. Change one line inside a noted block. Refresh.
+3. Delete a file that has notes. Refresh.
+
+**Expected:** after step 1 every note is on the same code, three lines lower. After step 2 that block's note is gone;
+notes on unchanged blocks stay. After step 3 the file is gone from the tree and its notes with it. The panel also
+refreshes by itself after any chat action.
+
+### MN-4 Explain mode answers and saves notes
+
+1. Choose **Explain** in the mode menu. Send `Explain how the main function works`, then `Summarise the spec`.
+
+**Expected:** the mode button turns blue and reads `Explain`, a `Read-only` badge sits beside it and the placeholder
+says nothing will change. Each turn is labelled `Explained`, your bubble has an `Explain` tag, and the code question's
+reply ends with `Saved N margin notes on ...`. Those notes appear in the Code panel captioned `From explain mode`. The
+spec question saves no notes. No file in the project changes (`git status` is as before).
+
+### MN-5 Explain mode refuses every change
+
+1. With a chunk waiting for your decision, switch to Explain mode. Look at the card above the chat box. Try the
+   Session menu's Approve, Reject and Back shortcuts.
+2. Ask in the chat: `Please rename the sum function to add`.
+3. In a terminal in the project: `larkcode status`, `larkcode approve`, `larkcode next`.
+4. Switch back to Code mode and approve the chunk.
+
+**Expected:** the card says explain mode is read-only and all its buttons are disabled. The shortcuts show `Explain
+mode is read-only, so LarkCode won't do that...` and change nothing. The chat explains what the rename would involve
+and says to switch to Code or Plan, without changing anything. `larkcode status` shows `Chat mode: explain`; `approve`
+and `next` fail with the read-only message. After switching back, approving works as usual.
+
+### MN-6 Explain mode from the command line and Claude Code
+
+1. Run `larkcode chat-mode`, `larkcode chat-mode explain`, then `larkcode chat-mode agent`.
+2. In Claude Code with the plugin, run `/lc-explain`. Ask Claude to edit a file, and to run `rm` on one, then
+   `/lc-explain off`.
+
+**Expected:** `chat-mode` prints the current mode with a description; switching prints the new one, and the desktop
+app shows it after its next refresh. `agent` fails with `chat-mode takes code, plan, explain`. In Claude Code, the
+edit and the shell command are both denied with the read-only reason; `/lc-explain off` works (it is allowed through)
+and edits are checked as usual again.
+
+### MN-7 Layouts saved before the Code panel
+
+1. Open a project whose `.harness/config.json` has a custom layout saved before this version (or import an older
+   layout file).
+
+**Expected:** the layout loads, with the Code panel added as a tab beside Changes, and no layout warning.

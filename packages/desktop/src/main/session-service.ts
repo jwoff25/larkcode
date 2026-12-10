@@ -716,6 +716,8 @@ export const EXPLAIN_MODE_ACCESS: Readonly<Record<SessionMethod, "read" | "write
 
 /** `handlers`, with every `write` method refused while the project's chat is in explain mode. */
 function refusedInExplainMode(root: string, handlers: SessionHandlers): SessionHandlers {
+  // Iterating a record of differently typed handlers loses each one's parameter type; every handler is passed
+  // through unchanged or wrapped with the same parameters, so the casts here and at the end are sound.
   const guarded: Record<string, (params: never) => Promise<unknown>> = {};
   for (const [method, handler] of Object.entries(handlers) as [SessionMethod, (params: never) => Promise<unknown>][]) {
     guarded[method] =
