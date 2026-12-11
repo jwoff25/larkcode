@@ -19,7 +19,12 @@ These need decisions and accounts, so they are done by a maintainer, once.
    - `MAC_CERTIFICATE_P12_BASE64` and `MAC_CERTIFICATE_PASSWORD`: a "Developer ID Application" certificate exported as
      .p12, base64-encoded.
    - `APPLE_API_KEY_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`: an App Store Connect API key (.p8, base64) for
-     notarization.
+     notarization. Or, instead of the API key, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` (made at account.apple.com,
+     Sign-In and Security, App-Specific Passwords) and `APPLE_TEAM_ID` (the 10-character team id in the certificate's
+     name).
+     To export the certificate: in Keychain Access, under My Certificates, right-click "Developer ID Application: …"
+     (it must show its private key), Export as .p12 with a password, then `base64 -i cert.p12 | pbcopy` and paste it
+     as the secret.
      Without them the macOS build is unsigned: it installs only after the user allows it in System Settings, and it can't
      auto-update.
 5. **Windows signing.** Azure Trusted Signing (or SignPath, free for open source, which needs a different setup).
