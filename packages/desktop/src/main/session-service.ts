@@ -26,6 +26,7 @@ import {
   providerForRole,
   providerKeyName,
   ReadOnlyModeError,
+  ResumeJournal,
   readBrowsableFile,
   readOnlyMessage,
   recordChatTurn,
@@ -93,6 +94,10 @@ export interface SessionService {
   handlers: SessionHandlers;
   /** Cancels the action in progress, if any. */
   dispose(): void;
+  /** What the action in progress is, in a few words (such as "Write the plan"); undefined when nothing runs. */
+  busyWith(): string | undefined;
+  /** Cancels the action in progress, if any, and resolves once it has stopped and saved what it finished. */
+  stop(): Promise<void>;
 }
 
 /** One action at a time: what it reports back, built up as it runs. */
@@ -101,6 +106,15 @@ interface ActionContext {
   notices: string[];
   /** The chat turn the action is recorded as; undefined for actions the chat doesn't show (settings, layout). */
   turn: ChatTurnBuilder | undefined;
+  /** Saves the action's finished work so it can be resumed if it is interrupted; undefined when it isn't saved. */
+  journal: ResumeJournal | undefined;
+}
+
+/** A short name for the step `trigger` started, such as "Write the plan" or "Your message: Add a --verbose flag". */
+export function stepLabel(trigger: ChatTrigger): string {
+  if (trigger.type === "action") return trigger.label;
+  const text = trigger.text.replace(/\s+/g, " ").trim();
+  return `Your message: ${text.length > 60 ? `${text.slice(0, 59)}…` : text}`;
 }
 
 /**
@@ -113,10 +127,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const root = resolve(options.projectRoot);
   const { env, notify } = options;
   const questions = new Map<string, (answer: string) => void>();
-  let running: AbortController | undefined;
+  let running: { controller: AbortController; label: string; stopped: Promise<void> } | undefined;
   let questionCount = 0;
   /** The chat turn of the action in progress: its steps and reasoning are collected here as they happen. */
   let turn: ChatTurnBuilder | undefined;
+  /** The resume journal of the action in progress (see `ResumeJournal`). */
+  let journal: ResumeJournal | undefined;
 
   /** Tells the client about a step of the action in progress, and records it in the action's chat turn. */
   const progress = (message: string): void => {
@@ -153,17 +169,35 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   });
 
   const trust = endpointTrust(new EndpointTrustStore(options.trustFile), options.confirmEndpoint);
+  /** The model for each role, answering from the resume journal what the action already asked before it stopped. */
   const providers = async (): Promise<(role: Role) => ModelProvider> => {
+    const current = journal;
+    const journaled = (provider: ModelProvider) => showingReasoning(current ? current.provider(provider) : provider);
     if (options.providerFor) {
       const providerFor = options.providerFor;
-      return (role) => showingReasoning(providerFor(role));
+      return (role) => journaled(providerFor(role));
     }
     const config = await new HarnessStore(root).readConfig();
     const environment = await env();
-    return (role) => showingReasoning(providerForRole(config, role, { env: environment, trust }));
+    return (role) => journaled(providerForRole(config, role, { env: environment, trust }));
   };
 
-  const ask = (signal: AbortSignal) => (question: string, suggestions: readonly string[]) =>
+  /** Asks the user the planner's question, unless they answered it before the action was interrupted. */
+  const ask = (signal: AbortSignal) => (question: string, suggestions: readonly string[]) => {
+    const current = journal;
+    if (!current) return askUser(signal, question, suggestions);
+    return current
+      .answer(question, suggestions, () => askUser(signal, question, suggestions))
+      .then((saved) => {
+        if (saved.isSaved) {
+          turn?.addStep("question", question);
+          turn?.addStep("answer", saved.answer || "(no answer)");
+        }
+        return saved.answer;
+      });
+  };
+
+  const askUser = (signal: AbortSignal, question: string, suggestions: readonly string[]) =>
     new Promise<string>((resolveAnswer, rejectAnswer) => {
       turn?.addStep("question", question);
       questionCount += 1;
@@ -191,12 +225,21 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     trigger: ChatTrigger | undefined,
     action: (ctx: ActionContext) => Promise<void>,
   ): Promise<ActionResult> => {
-    const ctx = await exclusive(async (signal) => {
-      const context: ActionContext = { signal, notices: [], turn: trigger && new ChatTurnBuilder(trigger, new Date()) };
+    const ctx = await exclusive(trigger ? stepLabel(trigger) : "Saving your changes", async (signal) => {
+      // Explain mode changes nothing in the project, so it saves nothing to resume either.
+      const isJournaled = trigger !== undefined && !(trigger.type === "message" && trigger.mode === "explain");
+      const context: ActionContext = {
+        signal,
+        notices: [],
+        turn: trigger && new ChatTurnBuilder(trigger, new Date()),
+        journal: isJournaled ? await ResumeJournal.open(root, { trigger, signal }) : undefined,
+      };
       turn = context.turn;
+      journal = context.journal;
       try {
         await action(context);
       } catch (err) {
+        await context.journal?.finish();
         if (context.turn) {
           context.turn.addReply(...context.notices, signal.aborted ? "Cancelled." : errorText(err));
           await record(context.turn, signal.aborted ? "cancelled" : "failed");
@@ -204,7 +247,9 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         throw err;
       } finally {
         turn = undefined;
+        journal = undefined;
       }
+      await context.journal?.finish();
       if (context.turn) {
         context.turn.addReply(...context.notices);
         await record(context.turn, "done");
@@ -228,12 +273,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     run({ type: "action", label }, action);
 
   /** Runs `action` as the only action in progress, with a signal that `session.cancel` aborts. */
-  async function exclusive<T>(action: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  async function exclusive<T>(label: string, action: (signal: AbortSignal) => Promise<T>): Promise<T> {
     if (running) {
       throw new LarkCodeError("LarkCode is still working on the last step. Wait for it to finish, or cancel it.");
     }
     const controller = new AbortController();
-    running = controller;
+    let markStopped = () => {};
+    running = { controller, label, stopped: new Promise((resolveStopped) => (markStopped = resolveStopped)) };
     try {
       return await action(controller.signal);
     } catch (err) {
@@ -242,6 +288,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     } finally {
       running = undefined;
       questions.clear();
+      markStopped();
     }
   }
 
@@ -268,6 +315,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       env: await env(),
       onProgress,
       signal: ctx.signal,
+      checkCache: ctx.journal?.checks,
     });
     for (const chunk of result.skipped) {
       ctx.notices.push(`Skipped chunk ${chunk.id} (${chunk.title}): your code already does it.`);
@@ -291,6 +339,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       feedback,
       onProgress,
       signal: ctx.signal,
+      checkCache: ctx.journal?.checks,
     });
     if (result.outcome === "proposed") {
       ctx.notices.push("LarkCode proposes changes to the rest of the plan. Look them over in the Plan panel.");
@@ -364,6 +413,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       feedback,
       onProgress,
       signal: ctx.signal,
+      checkCache: ctx.journal?.checks,
     });
     const count = result.plan.chunks.length;
     ctx.notices.push(
@@ -378,6 +428,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       env: await env(),
       onProgress,
       signal: ctx.signal,
+      checkCache: ctx.journal?.checks,
     });
     const count = result.chunkCount;
     ctx.notices.push(`Planned **${result.title}** in ${count} chunk${count === 1 ? "" : "s"}.`);
@@ -656,7 +707,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         );
       }),
     "session.checkModels": () =>
-      exclusive(async (signal) => {
+      exclusive("Testing the models", async (signal) => {
         const store = new HarnessStore(root);
         if (!(await store.exists())) throw new LarkCodeError(`No .harness/ in ${root}. Set LarkCode up first.`);
         const targets = modelCheckTargets(await store.readConfig());
@@ -675,12 +726,26 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       return null;
     },
     "session.cancel": async () => {
-      running?.abort();
+      running?.controller.abort();
       return null;
     },
+    "session.discardResume": () =>
+      run(undefined, async (ctx) => {
+        await new HarnessStore(root).removeResumeJournal();
+        ctx.notices.push("Discarded the saved work. Running the step again starts from scratch.");
+      }),
   };
 
-  return { handlers: refusedInExplainMode(root, handlers), dispose: () => running?.abort() };
+  return {
+    handlers: refusedInExplainMode(root, handlers),
+    dispose: () => running?.controller.abort(),
+    busyWith: () => running?.label,
+    stop: async () => {
+      const current = running;
+      current?.controller.abort();
+      await current?.stopped;
+    },
+  };
 }
 
 /**
@@ -717,6 +782,8 @@ export const EXPLAIN_MODE_ACCESS: Readonly<Record<SessionMethod, "read" | "write
   "session.checkModels": "read",
   "session.answerQuestion": "read",
   "session.cancel": "read",
+  // Only LarkCode's own record of an interrupted step: nothing in the project or the session moves.
+  "session.discardResume": "read",
 };
 
 /** `handlers`, with every `write` method refused while the project's chat is in explain mode. */

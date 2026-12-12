@@ -47,6 +47,27 @@ describe("GitHelper", () => {
     expect(await new GitHelper(root).headSha()).toBe(git(root, "rev-parse", "HEAD"));
   });
 
+  it("keeps .harness/ in a checkpoint, but never an interrupted step's resume journal", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    await mkdir(join(root, ".harness"));
+    await writeFile(join(root, ".harness", "cursor.json"), "{}\n");
+    await writeFile(join(root, ".harness", "resume.json"), "{}\n");
+
+    const { sha } = await new GitHelper(root).checkpoint("c1", "snapshot");
+
+    const files = git(root, "ls-tree", "-r", "--name-only", sha).split("\n");
+    expect(files).toContain(".harness/cursor.json");
+    expect(files).not.toContain(".harness/resume.json");
+  });
+
+  it("can tell two commits with the same files apart from their trees", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const head = git(root, "rev-parse", "HEAD");
+    const again = git(root, "commit-tree", "-p", head, "-m", "again", `${head}^{tree}`);
+    const helper = new GitHelper(root);
+    expect(await helper.treeOf(again)).toBe(await helper.treeOf(head));
+  });
+
   it("includes untracked and modified files in a checkpoint without staging them", async () => {
     const root = await makeRepoWithCommit(await tempDir());
     await writeFile(join(root, "README.md"), "# changed\n");

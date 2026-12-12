@@ -51,6 +51,10 @@ const apiKeys = new ApiKeyStore(
 /** API keys saved from the command line with `larkcode keys set`, which the app uses too. */
 const cliKeys = new UserKeyStore(defaultKeysFile(process.env));
 let checkForUpdates: () => Promise<void> = async () => {};
+/** Set when the user quits, so a quit held up by a running step's question can carry on once they answer it. */
+let isQuitting = false;
+/** How long closing waits for a cancelled step to stop and save its work. */
+const STOP_WAIT_MS = 5_000;
 
 // Sandbox every renderer, including any Electron creates on its own, not only the windows created below. Skipped only
 // when Chromium's sandbox is switched off on the command line (root in a Linux container), where it can't start.
@@ -145,6 +149,35 @@ function createWindow(): BrowserWindow {
   // Keep the title the app sets, not the page's <title>.
   window.on("page-title-updated", (event) => event.preventDefault());
   window.once("ready-to-show", () => window.show());
+  // Closing (or quitting) while a step runs asks first. Whatever the step finished is kept either way (see
+  // `ResumeJournal`), so the answer only decides whether to wait for the rest.
+  let isCloseConfirmed = false;
+  window.on("close", (event) => {
+    const step = isCloseConfirmed ? undefined : session.busyWith();
+    if (step === undefined) return;
+    event.preventDefault();
+    void confirmClose(step);
+  });
+  const confirmClose = async (step: string): Promise<void> => {
+    const wasQuitting = isQuitting;
+    isQuitting = false;
+    const { response } = await dialog.showMessageBox(window, {
+      type: "question",
+      message: "LarkCode is still working. Close anyway?",
+      detail:
+        `Still running: ${step}.\n\nWhat it has finished so far is saved. Open the project again and press Resume ` +
+        "to pick up where it stopped.",
+      buttons: ["Keep Working", "Close Anyway"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (response !== 1 || window.isDestroyed()) return;
+    isCloseConfirmed = true;
+    // Let the step stop and save what it finished, but never hang the close on it.
+    await Promise.race([session.stop(), new Promise((resolveWait) => setTimeout(resolveWait, STOP_WAIT_MS))]);
+    if (!window.isDestroyed()) window.close();
+    if (wasQuitting) app.quit();
+  };
   window.on("closed", () => {
     session.dispose();
     server.close();
@@ -333,6 +366,10 @@ void app.whenReady().then(() => {
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on("before-quit", () => {
+  isQuitting = true;
 });
 
 app.on("window-all-closed", () => {

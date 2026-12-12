@@ -130,9 +130,20 @@ export type CheckOutcome =
   | { ok: true; passed: CheckStep[]; skipped: CheckStep[] }
   | { ok: false; step: CheckStep; command: Command; result: CommandResult };
 
+/**
+ * Remembers how checks ended, so a step that is run again after being interrupted doesn't rerun checks it had
+ * finished. `key` names exactly what ran: the files, the steps and their commands.
+ */
+export interface CheckCache {
+  /** The saved outcome for `key`, or `run()`'s, which is saved unless the run was aborted. */
+  remember(key: string, run: () => Promise<CheckOutcome>): Promise<CheckOutcome>;
+}
+
 /** Options for `CheckWorktree`. */
 export interface CheckWorktreeOptions {
   checks: Checks | undefined;
+  /** Where finished check runs are remembered (see `CheckCache`). */
+  cache?: CheckCache;
   /** The environment commands run with; scrub it with `scrubEnv` first. */
   env: Readonly<Record<string, string>>;
   signal?: AbortSignal;
@@ -158,6 +169,14 @@ export class CheckWorktree {
 
   /** Checks out `sha` in the worktree and runs `steps` in order, stopping at the first failure. */
   async run(sha: string, steps: readonly CheckStep[]): Promise<CheckOutcome> {
+    const { cache, checks } = this.options;
+    if (!cache) return this.runUncached(sha, steps);
+    // The tree, not the commit: a commit made again from the same files has a new date, so a new sha.
+    const key = JSON.stringify({ tree: await this.git.treeOf(sha), steps, checks: checks ?? null });
+    return cache.remember(key, () => this.runUncached(sha, steps));
+  }
+
+  private async runUncached(sha: string, steps: readonly CheckStep[]): Promise<CheckOutcome> {
     const dir = await this.checkout(sha);
     const passed: CheckStep[] = [];
     const skipped: CheckStep[] = [];

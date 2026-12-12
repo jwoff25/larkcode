@@ -1,4 +1,5 @@
 import { assertNever, type ChunkId, type Config, type Cursor, manualTestMode, type Phase } from "@larkcode/schema";
+import type { CheckCache } from "./checks.js";
 import { LarkCodeError } from "./errors.js";
 import { assertNotReadOnly } from "./read-only.js";
 import type { HarnessStore } from "./store.js";
@@ -8,6 +9,8 @@ export interface SessionOptions {
   /** Clock override for tests. */
   now?: () => Date;
   signal?: AbortSignal;
+  /** Remembers finished check runs, so a step run again after an interruption skips them (see `ResumeJournal`). */
+  checkCache?: CheckCache;
 }
 
 /**

@@ -14,4 +14,5 @@ export * from "./margin-notes.js";
 export * from "./plan.js";
 export * from "./quiz.js";
 export * from "./replan.js";
+export * from "./resume.js";
 export * from "./review.js";

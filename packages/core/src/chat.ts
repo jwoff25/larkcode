@@ -266,7 +266,7 @@ export async function startQuickChange(
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   requirePhase(await store.readCursor(), ["SPEC"], "start a quick change");
-  const common = { now: options.now, signal: options.signal };
+  const common = { now: options.now, signal: options.signal, checkCache: options.checkCache };
   const { draft } = await writeSpec(
     root,
     { kind: "request", request },

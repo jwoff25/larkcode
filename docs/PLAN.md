@@ -114,6 +114,7 @@ docs/
   replan.json        # the latest minimal re-plan: what changed, the plan diff and the drift
   chat.json          # the desktop chat: its turns and its mode (code, plan or explain)
   margin-notes.json  # saved explanations, each anchored to a hash of the lines it explains
+  resume.json        # what an interrupted step had finished (model replies, check runs, answers), to resume it
   chunks/
     003/
       chunk.json     # code changes + annotations (see below)
@@ -645,6 +646,24 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   streams the same from notifications, with the planner's questions answered in the chat box. Above the box, a card
   shows what LarkCode is waiting for with the phase's actions; the box has the Code / Plan / Explain mode menu
   (Shift+Tab cycles; the mode is the project's, saved in `chat.json`) and a stop button while something runs.
+
+### Resuming an interrupted step
+
+- **Journal** (`.harness/resume.json`, `ResumeJournalSchema`, core `ResumeJournal`): the desktop service opens one for
+  every chat turn except explain mode. It wraps the turn's providers, passes itself as the `checkCache` that every
+  `CheckWorktree` gets through `SessionOptions`, and sits behind the planner's questions. Each model reply, check run
+  (keyed by the commit's tree, the steps and the commands, since a re-made commit has a new sha) and answer is saved as
+  it finishes, keyed by a SHA-256 of exactly what was asked plus how many times the turn asked it. Running the step
+  again replays matching entries in order and asks the model only from the first change on; a different model, spec or
+  check command is asked afresh. Work cut short by the abort is never saved.
+- **Lifetime.** A cancelled or closed step keeps everything. A step that ends otherwise removes everything when the
+  cursor moved (the session went on) and only its own entries when it didn't (a question answered, a step that failed),
+  so an earlier interrupted step stays resumable. `session.discardResume` (Start over / Discard) removes the file.
+  Checkpoints leave it out, so a rewind never brings back a stale one.
+- **UI.** `HarnessView.resume` (trigger, saved steps). The decision card's main step becomes `Resume: <step>`, with
+  Start over; a message cut short before it changed the phase gets its own card that sends it again. Closing a window
+  (or quitting) while a step runs asks first (`SessionService.busyWith`), then cancels it and waits up to 5 s
+  (`stop()`) so its work is saved. The CLI doesn't journal yet.
 
 ### Margin notes and explain mode
 

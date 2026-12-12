@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { ModelProvider } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX, type Role } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
@@ -7,6 +8,7 @@ import type { PlannedChunk } from "./chunk-plan.js";
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import { type PlanningEvent, planSession } from "./planning.js";
+import { ResumeJournal } from "./resume-journal.js";
 import { approve } from "./session.js";
 import { writeSpec } from "./spec.js";
 import { HarnessStore } from "./store.js";
@@ -144,6 +146,49 @@ describe("planSession", () => {
     expect(
       (await store.readLog()).filter((e) => e.type === "transition").map((e) => e.type === "transition" && e.to),
     ).toEqual(["SPEC", "SPEC_REVIEW", "ANSWER_KEY", "PLAN", "PLAN_REVIEW"]);
+  });
+
+  it("picks up an interrupted answer key from the resume journal instead of starting over", async () => {
+    const { root, store } = await approvedProject(fullChecks);
+    const trigger = { type: "action", label: "Write the plan" } as const;
+    const interrupted = new AbortController();
+    const first = await ResumeJournal.open(root, { trigger, signal: interrupted.signal });
+    const firstPlanner = scriptedProvider([JSON.stringify(brokenKey)]);
+    // The second round is under way when the app is closed.
+    const closing: ModelProvider = {
+      ...firstPlanner.provider,
+      generateText: async (request) => {
+        if (firstPlanner.requests.length === 0) return firstPlanner.provider.generateText(request);
+        interrupted.abort();
+        throw new Error("aborted");
+      },
+    };
+    await expect(
+      planSession(root, {
+        providerFor: () => first.provider(closing),
+        env,
+        signal: interrupted.signal,
+        checkCache: first.checks,
+      }),
+    ).rejects.toThrow();
+    await first.finish();
+    expect((await store.readCursor()).phase).toBe("ANSWER_KEY");
+
+    const second = await ResumeJournal.open(root, { trigger, signal: new AbortController().signal });
+    const { planner, providerFor } = models([goodKey], [goodPlan]);
+    const result = await planSession(root, {
+      providerFor: (role) => second.provider(providerFor(role)),
+      env,
+      checkCache: second.checks,
+    });
+    await second.finish();
+
+    // Round one (the reply and its failed checks) came from the journal; only round two went to the model.
+    expect(second.reusedCount).toBe(2);
+    expect(planner.requests).toHaveLength(1);
+    expect(planner.requests[0]?.messages.at(-1)?.content).toMatch(/^Those files failed a check\..*total is wrong/s);
+    expect(result.plan.chunks).toHaveLength(3);
+    expect(await store.tryReadResumeJournal()).toBeUndefined();
   });
 
   it("keeps the answer key when planning fails, and plans from it on the next run", async () => {

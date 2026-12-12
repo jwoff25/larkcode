@@ -116,6 +116,7 @@ export function harnessView(overrides: Partial<HarnessView> = {}): HarnessView {
     settings: SETTINGS,
     chat: [],
     chatMode: "code",
+    resume: null,
     ...overrides,
   };
 }
@@ -173,6 +174,7 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.checkModels": vi.fn(async () => []),
     "session.answerQuestion": vi.fn(async () => null),
     "session.cancel": vi.fn(async () => null),
+    "session.discardResume": vi.fn(done),
     ...overrides,
   };
   const [clientEnd, serverEnd] = createMemoryTransportPair();

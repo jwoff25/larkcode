@@ -55,6 +55,7 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
     "session.checkModels": async () => [],
     "session.answerQuestion": async () => null,
     "session.cancel": async () => null,
+    "session.discardResume": result,
     ...overrides,
   };
 }

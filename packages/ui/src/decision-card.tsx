@@ -1,4 +1,5 @@
-import type { HarnessView } from "@larkcode/rpc";
+import type { HarnessView, ResumeView } from "@larkcode/rpc";
+import type { ChatMode, Phase } from "@larkcode/schema";
 import { type FormEvent, useId, useState } from "react";
 import { guideFor, type SessionAction } from "./phase-actions.js";
 import { useSessionContext } from "./session-context.js";
@@ -15,8 +16,40 @@ type Props = {
  * What LarkCode is waiting for, above the chat box: the phase's title and hint with its actions (Approve, Reject,
  * Back, ...). Hidden when the session only waits for a message.
  */
-export function DecisionCard({ harness, isRejecting, setRejecting, discardEdits, setDiscardEdits }: Props) {
-  const { state, runAction } = useSessionContext();
+export function DecisionCard(props: Props) {
+  const { harness } = props;
+  const resume = harness.chatMode === "explain" ? null : harness.resume;
+  // A message cut short before it changed anything is resumed by sending it again; anything else by the phase's
+  // own next step, which reuses the saved work.
+  if (resume?.trigger.type === "message" && MESSAGE_PHASES.includes(harness.phase)) {
+    return (
+      <>
+        <ResumeMessageCard resume={resume} text={resume.trigger.text} mode={resume.trigger.mode} />
+        <PhaseCard {...props} resume={null} />
+      </>
+    );
+  }
+  return <PhaseCard {...props} resume={resume} />;
+}
+
+/** Phases where nothing is under way, so a message is how work starts. */
+const MESSAGE_PHASES: readonly Phase[] = ["INIT", "SPEC", "DONE"];
+
+/** One line on what an interrupted step left, for the card that resumes it. */
+function savedNote(resume: ResumeView): string {
+  const count = resume.savedSteps;
+  return `It stopped before finishing, with ${count} finished step${count === 1 ? "" : "s"} saved. Resuming reuses them instead of starting over.`;
+}
+
+function PhaseCard({
+  harness,
+  resume,
+  isRejecting,
+  setRejecting,
+  discardEdits,
+  setDiscardEdits,
+}: Props & { resume: ResumeView | null }) {
+  const { state, runAction, controls } = useSessionContext();
   const guide = guideFor(harness.phase);
   const isBusy = state.busy !== undefined;
   const hasPendingReview = harness.pendingReviewItems.length > 0;
@@ -48,6 +81,8 @@ export function DecisionCard({ harness, isRejecting, setRejecting, discardEdits,
   const index = harness.plan.chunks.findIndex((chunk) => chunk.id === harness.chunkId);
   const position = index >= 0 && harness.presented ? `Chunk ${index + 1} of ${harness.plan.chunks.length}` : undefined;
   const offersDiscard = harness.phase === "AWAIT_DECISION" || harness.phase === "QUIZ" || harness.phase === "VERIFY";
+  // The phase's main step picks up the interrupted one. Going back is never that step.
+  const isResuming = resume !== null && actions[0]?.id !== "back";
 
   return (
     <section className="decision-card" aria-label="Next step">
@@ -57,6 +92,7 @@ export function DecisionCard({ harness, isRejecting, setRejecting, discardEdits,
           <strong>{guide.title}</strong>
         </div>
         <p>{guide.hint}</p>
+        {isResuming && resume ? <p className="decision-resume">{savedNote(resume)}</p> : null}
         {isReadOnly ? (
           <p className="decision-read-only">Explain mode is read-only. Switch to Code or Plan to act on this.</p>
         ) : null}
@@ -84,9 +120,19 @@ export function DecisionCard({ harness, isRejecting, setRejecting, discardEdits,
                 else void runAction(action.id);
               }}
             >
-              {action.label}
+              {isResuming && i === 0 ? `Resume: ${action.label}` : action.label}
             </button>
           ))}
+          {isResuming ? (
+            <button
+              type="button"
+              className="ghost"
+              disabled={isBusy}
+              onClick={() => void controls.run("Discarding the saved work", "session.discardResume", {})}
+            >
+              Start over
+            </button>
+          ) : null}
           {offersDiscard ? (
             <span className="discard">
               <input
@@ -100,6 +146,36 @@ export function DecisionCard({ harness, isRejecting, setRejecting, discardEdits,
           ) : null}
         </div>
       )}
+    </section>
+  );
+}
+
+/** Offers to send a message again that was cut short, with the work it had finished. */
+function ResumeMessageCard({ resume, text, mode }: { resume: ResumeView; text: string; mode: ChatMode }) {
+  const { state, controls } = useSessionContext();
+  const isBusy = state.busy !== undefined;
+  return (
+    <section className="decision-card" aria-label="Interrupted message">
+      <div className="decision-text">
+        <div className="decision-title">
+          <strong>Pick up where you left off</strong>
+        </div>
+        <p className="decision-quote">{text}</p>
+        <p className="decision-resume">{savedNote(resume)}</p>
+      </div>
+      <div className="decision-actions">
+        <button type="button" className="primary" disabled={isBusy} onClick={() => void controls.chat(text, mode)}>
+          Resume
+        </button>
+        <button
+          type="button"
+          className="ghost"
+          disabled={isBusy}
+          onClick={() => void controls.run("Discarding the saved work", "session.discardResume", {})}
+        >
+          Discard
+        </button>
+      </div>
     </section>
   );
 }

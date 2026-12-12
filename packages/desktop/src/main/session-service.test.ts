@@ -634,6 +634,86 @@ describe("the desktop session service", () => {
     expect((await handlers["session.getView"]({})).harness?.phase).toBe("SPEC");
   });
 
+  it("saves what an interrupted step finished, offers to resume it, and reuses it when the step runs again", async () => {
+    const root = await repo();
+    let handlersRef: SessionService["handlers"] | undefined;
+    let busyDuringCall: string | undefined;
+    const questions: string[] = [];
+    let calls = 0;
+    const reply = (value: unknown) => ({ text: JSON.stringify(value), usage: {}, finishReason: "stop", warnings: [] });
+    const planner: ModelProvider = {
+      ...scriptedProvider([]).provider,
+      generateText: async () => {
+        calls += 1;
+        if (calls === 1) return reply({ questions: [{ question: "Which language?", suggestions: [] }] }) as never;
+        if (calls === 2) {
+          // The app is closed while the spec is being written.
+          busyDuringCall = service.busyWith();
+          void service.stop();
+          throw new Error("stopped");
+        }
+        return reply(SPEC_DRAFT) as never;
+      },
+    };
+    const service = createSessionService({
+      projectRoot: root,
+      env: async () => process.env,
+      providerFor: () => planner,
+      trustFile: join(root, "..", "trusted-endpoints.json"),
+      notify: (name, params) => {
+        if (name !== "session.question") return;
+        const { questionId, question } = params as NotificationParams<"session.question">;
+        questions.push(question);
+        void handlersRef?.["session.answerQuestion"]({ questionId, answer: "JavaScript" });
+      },
+    });
+    services.push(service);
+    const { handlers } = service;
+    handlersRef = handlers;
+    await handlers["session.init"]({ mode: "learn" });
+
+    await expect(handlers["session.writeSpec"]({ request: "export two constants" })).rejects.toThrow("Cancelled.");
+    expect(busyDuringCall).toBe("Your message: export two constants");
+    expect(service.busyWith()).toBeUndefined();
+    const interrupted = await handlers["session.getView"]({});
+    expect(interrupted.harness?.phase).toBe("SPEC");
+    expect(interrupted.harness?.resume).toMatchObject({
+      trigger: { type: "message", text: "export two constants", mode: "plan" },
+      savedSteps: 2,
+    });
+
+    const resumed = await handlers["session.writeSpec"]({ request: "export two constants" });
+
+    // The questions and the answer came from what was saved: only the spec went to the model, and nobody was asked.
+    expect(calls).toBe(3);
+    expect(questions).toEqual(["Which language?"]);
+    expect(resumed.view.harness?.phase).toBe("SPEC_REVIEW");
+    expect(resumed.view.harness?.resume).toBeNull();
+    const turn = resumed.view.harness?.chat.at(-1);
+    expect(turn?.steps).toContainEqual({ kind: "answer", text: "JavaScript" });
+  });
+
+  it("throws away saved work on request", async () => {
+    const root = await repo();
+    let handlersRef: SessionService["handlers"] | undefined;
+    const { handlers } = start(
+      root,
+      { planner: [{ questions: [{ question: "Which language?", suggestions: [] }] }] },
+      (notification) => {
+        if (notification.name === "session.question") void handlersRef?.["session.cancel"]({});
+      },
+    );
+    handlersRef = handlers;
+    await handlers["session.init"]({ mode: "learn" });
+    await expect(handlers["session.writeSpec"]({ request: "export two constants" })).rejects.toThrow("Cancelled.");
+    expect((await handlers["session.getView"]({})).harness?.resume?.savedSteps).toBe(1);
+
+    const discarded = await handlers["session.discardResume"]({});
+
+    expect(discarded.notices).toEqual(["Discarded the saved work. Running the step again starts from scratch."]);
+    expect(discarded.view.harness?.resume).toBeNull();
+  });
+
   it("refuses an answer to a question that isn't waiting", async () => {
     const root = await repo();
     const { handlers } = start(root, {});

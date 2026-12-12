@@ -4,7 +4,11 @@ import { copyFile, lstat, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { CHECKPOINT_REF_PREFIX, LEGACY_REF_ROOT, REF_ROOT } from "@larkcode/schema";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
-import { HARNESS_DIR } from "./store.js";
+import { HARNESS_DIR, HARNESS_FILES } from "./store.js";
+
+/** Pathspecs for `.harness/resume.json` wherever the project sits in the repository. */
+const RESUME_JOURNAL_GLOB = `:(glob)**/${HARNESS_DIR}/${HARNESS_FILES.resume}`;
+const NOT_RESUME_JOURNAL = `:(exclude,glob)**/${HARNESS_DIR}/${HARNESS_FILES.resume}`;
 
 /** How long a single git command may run before it is killed. */
 export const DEFAULT_GIT_TIMEOUT_MS = 60_000;
@@ -91,6 +95,11 @@ export class GitHelper {
     return this.resolveRef("HEAD");
   }
 
+  /** The tree of commit `sha`: the same for two commits with the same files, whoever made them and when. */
+  async treeOf(sha: string): Promise<string> {
+    return (await this.git(["rev-parse", "--verify", `${sha}^{tree}`])).trim();
+  }
+
   /** The commit a ref points at, or undefined when the ref doesn't exist. */
   async resolveRef(ref: string): Promise<string | undefined> {
     const args = ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`];
@@ -113,11 +122,13 @@ export class GitHelper {
       await copyRealIndex(join(gitDir, "index"), tmpIndex);
       const env = { ...identity, GIT_INDEX_FILE: tmpIndex };
       const g = (args: string[]) => this.git(args, { cwd: top, env });
-      await g(["add", "--all", "--", "."]);
+      await g(["add", "--all", "--", ".", NOT_RESUME_JOURNAL]);
       // LarkCode's own state goes into every checkpoint even though the project's .gitignore keeps it out of commits.
       if (await exists(join(this.cwd, HARNESS_DIR))) {
-        await this.git(["add", "--all", "--force", "--", HARNESS_DIR], { env });
+        await this.git(["add", "--all", "--force", "--", HARNESS_DIR, NOT_RESUME_JOURNAL], { env });
       }
+      // Work saved by an interrupted step only applies to the session as it is now, never to one restored later.
+      await g(["rm", "--cached", "--quiet", "--ignore-unmatch", "--", RESUME_JOURNAL_GLOB]);
       const tree = await g(["write-tree"]);
       // Checkpoints are private refs; signing them would only add a pinentry prompt.
       const commitArgs = ["commit-tree", "--no-gpg-sign", tree, "-m", message];

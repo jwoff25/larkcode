@@ -2353,3 +2353,46 @@ purpose); `.env`, `.env.local` and `node_modules/x.js` are not.
 
 **Expected:** the LarkCode rules are added to `.gitignore` as the new task starts, and the new task's first chunk
 doesn't treat `.gitignore` as one of your edits. Mid-task, opening the project changes nothing.
+
+## Resuming an interrupted step (RS)
+
+Use a slow model (or a big request) so there is time to close the app mid-step.
+
+### RS-1 Closing mid-step asks first
+
+1. Start something slow, such as `Write the plan` or a Plan-mode message.
+2. Close the window (or quit with CmdOrCtrl+Q) while it runs. Choose `Keep Working`.
+3. Close again and choose `Close Anyway`.
+
+**Expected:** the question names the running step and says finished work is saved. `Keep Working` leaves the window
+open and the step running (a quit is cancelled too). `Close Anyway` closes within a few seconds. Closing when nothing
+runs asks nothing.
+
+### RS-2 Resume an interrupted plan
+
+1. Approve a spec and press `Write the plan`. Wait until the progress shows the answer key's checks have run (or a
+   second attempt has started), then close the app with `Close Anyway`.
+2. Reopen LarkCode and open the project from Recent projects.
+
+**Expected:** the card reads `Resume: Write the plan` with a line saying how many finished steps were saved, and a
+`Start over` button. Pressing Resume skips straight past the replies and checks it already had (the steps go by in
+seconds) and asks the model only for what was left. The plan ends the same as an uninterrupted run, and the resume line
+is gone afterwards.
+
+### RS-3 Resume an interrupted Plan-mode message
+
+1. In Plan mode, send a request, answer the planner's questions, then close the app while the spec is being written.
+2. Reopen the project.
+
+**Expected:** the chat shows the turn as Cancelled, and a `Pick up where you left off` card quotes the message, with
+`Resume` and `Discard`. Resume writes the spec without asking the questions again (the earlier answers appear in the
+turn's steps). Discard removes the card, and sending the message again then asks the questions afresh.
+
+### RS-4 Saved work doesn't leak into other steps
+
+1. Interrupt `Write the plan` as in RS-2, then ask a question in the chat (Code mode) and let it answer.
+2. Change the planner model in Settings, then press `Resume: Write the plan`.
+
+**Expected:** after the question the resume line is still there. With the new model the whole plan is written afresh
+(nothing is reused from the other model). The Cancel button in the chat still cancels as before, and a cancelled step
+is resumable the same way.

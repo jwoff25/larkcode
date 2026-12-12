@@ -219,3 +219,53 @@ describe("chat helpers", () => {
     expect(clampChatWidth(500.4)).toBe(500);
   });
 });
+
+describe("resuming an interrupted step", () => {
+  const saved = { savedSteps: 3, updatedAt: "2026-12-12T10:00:00.000Z" };
+
+  it("resumes an interrupted plan with the phase's own step, or starts over", async () => {
+    const view = idle({
+      phase: "PLAN",
+      resume: { trigger: { type: "action", label: "Write the plan" }, ...saved },
+    });
+    const { handlers } = await openApp(view);
+    const card = screen.getByRole("region", { name: "Next step" });
+    expect(within(card).getByText(/with 3 finished steps saved/)).toBeTruthy();
+
+    expect(within(card).getByRole("button", { name: "Start over" })).toBeTruthy();
+
+    fireEvent.click(within(card).getByRole("button", { name: "Resume: Write the plan" }));
+    await waitFor(() => expect(handlers["session.plan"]).toHaveBeenCalledWith({}));
+  });
+
+  it("throws the saved work away on Start over", async () => {
+    const { handlers } = await openApp(
+      idle({ phase: "PLAN", resume: { trigger: { type: "action", label: "Write the plan" }, ...saved } }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+    await waitFor(() => expect(handlers["session.discardResume"]).toHaveBeenCalledWith({}));
+  });
+
+  it("offers to send an interrupted message again", async () => {
+    const view = idle({
+      resume: { trigger: { type: "message", text: "Build a debate site", mode: "plan" }, ...saved },
+    });
+    const { handlers } = await openApp(view);
+    const card = screen.getByRole("region", { name: "Interrupted message" });
+    expect(within(card).getByText("Build a debate site")).toBeTruthy();
+
+    fireEvent.click(within(card).getByRole("button", { name: "Resume" }));
+
+    await waitFor(() =>
+      expect(handlers["session.chat"]).toHaveBeenCalledWith({ message: "Build a debate site", mode: "plan" }),
+    );
+  });
+
+  it("offers nothing in explain mode, which can't change anything", async () => {
+    await openApp(
+      idle({ chatMode: "explain", resume: { trigger: { type: "action", label: "Write the plan" }, ...saved } }),
+    );
+    expect(screen.queryByRole("region", { name: "Interrupted message" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Resume/ })).toBeNull();
+  });
+});

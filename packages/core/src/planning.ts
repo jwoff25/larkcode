@@ -65,6 +65,7 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
     checks: config.checks,
     env: scrubEnv(options.env, apiKeyEnvNames(config)),
     signal: options.signal,
+    cache: options.checkCache,
   });
 
   try {

@@ -1060,6 +1060,21 @@ body.is-resizing .splitter::after {
   color: var(--fg-muted);
 }
 
+.decision-text p.decision-resume {
+  color: var(--lark-ink);
+}
+
+.decision-text p.decision-quote {
+  border-left: 2px solid var(--border);
+  padding-left: 8px;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .decision-actions {
   display: flex;
   flex-wrap: wrap;

@@ -195,6 +195,7 @@ async function rewriteForUserChanges(
     checks: config.checks,
     env: scrubEnv(options.env, apiKeyEnvNames(config)),
     signal: options.signal,
+    cache: options.checkCache,
   });
   try {
     return await rewriteChunk({
@@ -249,6 +250,7 @@ async function alternativeForChunk(
     checks: config.checks,
     env: scrubEnv(options.env, apiKeyEnvNames(config)),
     signal: options.signal,
+    cache: options.checkCache,
   });
   try {
     return await writeAlternative({

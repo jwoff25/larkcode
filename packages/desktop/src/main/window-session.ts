@@ -42,6 +42,10 @@ export interface WindowSessionOptions {
 export interface WindowSession {
   handlers: MethodHandlers;
   dispose(): void;
+  /** What the open project's action in progress is, if one is running (see `SessionService.busyWith`). */
+  busyWith(): string | undefined;
+  /** Cancels the open project's action in progress and waits for it to stop. */
+  stop(): Promise<void>;
 }
 
 /** The app's name, as shown in window titles. */
@@ -147,8 +151,14 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     "session.checkModels": async (params) => current()["session.checkModels"](params),
     "session.answerQuestion": async (params) => current()["session.answerQuestion"](params),
     "session.cancel": async (params) => current()["session.cancel"](params),
+    "session.discardResume": async (params) => current()["session.discardResume"](params),
   };
-  return { handlers, dispose: closeProject };
+  return {
+    handlers,
+    dispose: closeProject,
+    busyWith: () => service?.busyWith(),
+    stop: async () => service?.stop(),
+  };
 }
 
 /** @throws LarkCodeError unless `path` is an existing folder. */

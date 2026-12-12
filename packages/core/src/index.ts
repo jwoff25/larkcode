@@ -39,6 +39,7 @@ export * from "./replan.js";
 export * from "./replan-plan.js";
 export * from "./replan-prompt.js";
 export * from "./replan-write.js";
+export * from "./resume-journal.js";
 export * from "./review-items.js";
 export * from "./review-outcome.js";
 export * from "./rewind.js";

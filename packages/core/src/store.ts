@@ -27,6 +27,8 @@ import {
   QuizSchema,
   type Replan,
   ReplanSchema,
+  type ResumeJournal,
+  ResumeJournalSchema,
   type Review,
   ReviewSchema,
 } from "@larkcode/schema";
@@ -49,6 +51,7 @@ export const HARNESS_FILES = {
   replan: "replan.json",
   chat: "chat.json",
   marginNotes: "margin-notes.json",
+  resume: "resume.json",
 } as const;
 
 /**
@@ -146,6 +149,27 @@ export class HarnessStore {
   /** Validates and atomically writes `chat.json`. */
   writeChat(chat: Chat): Promise<void> {
     return this.writeJson(HARNESS_FILES.chat, ChatSchema, chat);
+  }
+
+  /** Reads and validates `resume.json`, or returns undefined when no interrupted step left one. */
+  async tryReadResumeJournal(): Promise<ResumeJournal | undefined> {
+    try {
+      await access(this.path(HARNESS_FILES.resume));
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT")) return undefined;
+      throw err;
+    }
+    return this.readJson(HARNESS_FILES.resume, ResumeJournalSchema);
+  }
+
+  /** Validates and atomically writes `resume.json`. */
+  writeResumeJournal(journal: ResumeJournal): Promise<void> {
+    return this.writeJson(HARNESS_FILES.resume, ResumeJournalSchema, journal);
+  }
+
+  /** Removes `resume.json`, if there is one. */
+  async removeResumeJournal(): Promise<void> {
+    await rm(this.path(HARNESS_FILES.resume), { force: true });
   }
 
   /** Reads and validates `margin-notes.json`, or returns no notes when there is none yet. */

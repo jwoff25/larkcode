@@ -1,5 +1,6 @@
 import {
   ChatModeSchema,
+  ChatTriggerSchema,
   ChatTurnSchema,
   ChunkIdSchema,
   ChunkSchema,
@@ -96,6 +97,16 @@ export const ManualTestsViewSchema = z.strictObject({
 });
 export type ManualTestsView = z.infer<typeof ManualTestsViewSchema>;
 
+/** An interrupted step that can pick up where it stopped (`.harness/resume.json`). */
+export const ResumeViewSchema = z.strictObject({
+  /** The message or button that started it. */
+  trigger: ChatTriggerSchema,
+  /** How many model replies, check runs and answers it had finished. */
+  savedSteps: z.int().nonnegative(),
+  updatedAt: z.iso.datetime(),
+});
+export type ResumeView = z.infer<typeof ResumeViewSchema>;
+
 /** The session in a project that has `.harness/`. */
 export const HarnessViewSchema = z.strictObject({
   phase: PhaseSchema,
@@ -126,6 +137,8 @@ export const HarnessViewSchema = z.strictObject({
   chat: z.array(ChatTurnSchema),
   /** The chat's mode, saved in `chat.json`. In explain mode every action that would change something is refused. */
   chatMode: ChatModeSchema,
+  /** Work saved by a step that was cancelled or cut short by closing the app, which running it again reuses. */
+  resume: ResumeViewSchema.nullable(),
 });
 export type HarnessView = z.infer<typeof HarnessViewSchema>;
 
@@ -330,6 +343,8 @@ export const RPC_METHODS = {
   },
   /** Cancels the action in progress, if any. */
   "session.cancel": { params: NoParamsSchema, result: z.null() },
+  /** Throws away what an interrupted step saved (`HarnessView.resume`), so running it again starts from scratch. */
+  "session.discardResume": { params: NoParamsSchema, result: ActionResultSchema },
 } as const satisfies Record<string, MethodSpec>;
 
 /** A command chosen from the host's menu or keyboard shortcut, for the client to carry out. */

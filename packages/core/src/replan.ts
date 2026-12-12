@@ -107,6 +107,7 @@ export async function replan(projectRoot: string, options: ReplanOptions): Promi
     checks: config.checks,
     env: scrubEnv(options.env, apiKeyEnvNames(config)),
     signal: options.signal,
+    cache: options.checkCache,
   });
   const context = { git, worktree, baseSha: request.baseSha, remaining, stageOf };
 
