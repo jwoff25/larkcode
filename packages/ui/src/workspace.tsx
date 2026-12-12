@@ -1,8 +1,8 @@
 import type { HarnessView, SessionView } from "@larkcode/rpc";
-import { type PointerEvent as ReactPointerEvent, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useMemo, useState } from "react";
 import { BirdLogo } from "./bird-logo.js";
 import { ChatPanel } from "./chat/chat-panel.js";
-import { DockLayout, useDockController } from "./dock-layout.js";
+import { DockLayout, focusMomentFor, useDockController } from "./dock-layout.js";
 import type { ColorScheme } from "./highlight.js";
 import { Gear, Key } from "./icons.js";
 import { LayoutMenu } from "./layout-menu.js";
@@ -44,6 +44,7 @@ function readChatWidth(): number {
 export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings, ...decision }: Props) {
   const { controls } = useSessionContext();
   const dock = useDockController(harness.layout, view.projectRoot, harness.phase, controls.showNotice);
+  const focus = useMemo(() => focusMomentFor(harness), [harness]);
   const [chatWidth, setChatWidth] = useState(readChatWidth);
   const index = harness.plan.chunks.findIndex((chunk) => chunk.id === harness.chunkId);
   const approved = harness.plan.chunks.filter((chunk) => chunk.status === "approved").length;
@@ -138,7 +139,7 @@ export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings
             if (event.key === "ArrowRight") nudge(24);
           }}
         />
-        <DockLayout scheme={scheme} phase={harness.phase} dock={dock} />
+        <DockLayout scheme={scheme} focus={focus} dock={dock} />
       </div>
     </main>
   );

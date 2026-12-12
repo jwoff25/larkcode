@@ -1,6 +1,7 @@
 import type { ChunkFile, QuizQuestionPrompt, QuizRoundView } from "@larkcode/rpc";
 import { assertNever, type QuizQuestion, type QuizResult, type Verdict } from "@larkcode/schema";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { Markdown } from "../chat/markdown.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 
 const VERDICT_LABELS: Readonly<Record<Verdict, string>> = {
@@ -95,7 +96,9 @@ function LastRound({ round, number, files, passThreshold, canRetry, onRetry, onC
       {round.reexplanation ? (
         <div className="reexplanation">
           <h3>What you missed, explained another way</h3>
-          <p className="prose">{round.reexplanation}</p>
+          <div className="markdown">
+            <Markdown text={round.reexplanation} />
+          </div>
         </div>
       ) : null}
       {round.graded ? (

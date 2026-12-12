@@ -2267,3 +2267,31 @@ hint `Answer below, or leave it blank and the planner decides.` with no options.
 `(Type 1-N to pick, or type your own answer. Press Enter to let the planner decide.)`. The number picks that
 suggestion (check `spec.md`'s decisions and assumptions reflect it), your own words are used as typed, and Enter
 leaves it to the planner.
+
+## Markdown panels and opening the ready tab (MD)
+
+### MD-1 The spec renders as Markdown
+
+1. Ask for a full plan (Plan mode, for example `a live debate site`) and wait for the spec.
+
+**Expected:** the Spec panel shows the spec formatted, never raw Markdown: the title as a large heading, the request as
+a shaded quote with a bold `Request` label, `Goal` / `Design` / ... as section headings with a rule under them,
+bulleted and numbered lists (nested items indented), `code` in monospace, **bold** and _italic_ text, and `_None._`
+in italics. The request isn't shown a second time above the spec. Links show their text underlined with the address
+as a tooltip, and clicking one does nothing. Check light and dark mode. The chunk's Description, What's next, the
+quiz's re-explanation and the manual tests note render Markdown the same way.
+
+### MD-2 The panel for whatever is ready comes to the front
+
+1. Use the `Minimal` layout (Layout menu) so every panel shares one group of tabs.
+2. Send a request in Plan mode, then click the `Code` tab while the spec is being written.
+3. When the spec is ready, click `Code` again and ask for a change to the spec in the chat.
+4. Approve the spec; while the plan is being written, click `Code`.
+5. Approve the plan; while the first chunk is being written, click `Code`.
+6. With quiz mode or manual tests on, start the quiz / the manual tests. Edit a file by hand and approve to get a review.
+
+**Expected:** nothing switches while LarkCode is still working, so the tab you clicked stays open. The `Spec` tab
+opens when the spec is ready, and again when the revised spec is ready. The `Plan` tab opens when the plan is ready,
+`Changes` when each chunk is ready, `Quiz` when the questions are ready, `Manual tests` when the tests are written,
+and `Review` when your edits are being reviewed. Asking a question in the chat that changes nothing leaves your tab
+alone. If you closed the panel that's needed, it reopens in the focused group.

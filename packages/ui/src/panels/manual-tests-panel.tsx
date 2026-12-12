@@ -1,5 +1,6 @@
 import type { ManualTestsView } from "@larkcode/rpc";
 import { useId } from "react";
+import { Markdown } from "../chat/markdown.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 
 /**
@@ -59,7 +60,11 @@ function Checklist({ manualTests, canCheck }: { manualTests: ManualTestsView; ca
 
   return (
     <>
-      {manualTests.note ? <p className="prose">{manualTests.note}</p> : null}
+      {manualTests.note ? (
+        <div className="markdown">
+          <Markdown text={manualTests.note} />
+        </div>
+      ) : null}
       {total === 0 ? (
         <p className="muted">Nothing to test by hand in this chunk.</p>
       ) : (

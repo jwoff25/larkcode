@@ -1,4 +1,10 @@
+import { Markdown } from "../chat/markdown.js";
 import { useHarness } from "../session-context.js";
+
+/** Whether the spec already quotes the request (the planner's spec does), so the panel needn't show it twice. */
+export function specQuotesRequest(spec: string | null): boolean {
+  return spec?.includes("> **Request**") ?? false;
+}
 
 /** The request and the spec with its decisions log. Changes to the spec are asked for in the chat. */
 export function SpecPanel() {
@@ -19,16 +25,20 @@ export function SpecPanel() {
       {phase === "SPEC_REVIEW" ? (
         <p className="panel-callout">Review the spec, then approve it, or tell LarkCode what to change in the chat.</p>
       ) : null}
-      {request ? (
+      {request && !specQuotesRequest(spec) ? (
         <>
           <h3>Request</h3>
-          <pre className="prose">{request}</pre>
+          <div className="markdown">
+            <Markdown text={request} />
+          </div>
         </>
       ) : null}
       {spec ? (
         <>
           <h3>Spec</h3>
-          <pre className="prose">{spec}</pre>
+          <div className="markdown">
+            <Markdown text={spec} />
+          </div>
         </>
       ) : null}
     </div>

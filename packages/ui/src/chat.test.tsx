@@ -196,8 +196,16 @@ describe("chat helpers", () => {
   it("parses paragraphs, lists and code fences", () => {
     expect(parseBlocks("One\ntwo\n\n- a\n- b\n1. c\n```\nx = 1\n```\nend")).toEqual([
       { kind: "paragraph", text: "One\ntwo" },
-      { kind: "list", ordered: false, items: ["a", "b"] },
-      { kind: "list", ordered: true, items: ["c"] },
+      {
+        kind: "list",
+        ordered: false,
+        start: 1,
+        items: [
+          { text: "a", children: [] },
+          { text: "b", children: [] },
+        ],
+      },
+      { kind: "list", ordered: true, start: 1, items: [{ text: "c", children: [] }] },
       { kind: "code", text: "x = 1" },
       { kind: "paragraph", text: "end" },
     ]);

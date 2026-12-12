@@ -107,6 +107,12 @@ export function applyDock(api: DockviewApi, dock: DockLayout): boolean {
   return false;
 }
 
+/** Brings a panel to the front, putting it back in the focused group first if the user closed it. */
+export function showPanel(api: DockviewApi, id: PanelId): void {
+  if (api.getPanel(id) === undefined) add(api, id);
+  api.getPanel(id)?.api.setActive();
+}
+
 /** Applies a project's layout setting. Returns false when a saved arrangement couldn't be used. */
 export function applyLayout(api: DockviewApi, layout: LayoutSetting): boolean {
   if (layout.preset === "custom") return applyDock(api, layout.dock);

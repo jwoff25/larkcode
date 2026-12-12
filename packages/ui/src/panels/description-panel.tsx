@@ -1,5 +1,6 @@
 import type { ChunkSource } from "@larkcode/schema";
 import { describeRange } from "../annotations.js";
+import { Markdown } from "../chat/markdown.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 import { TextForm } from "../text-form.js";
 
@@ -30,7 +31,9 @@ export function DescriptionPanel() {
         Chunk {chunk.id}: {title}
       </h2>
       {sourceNote ? <p className="badge">{sourceNote}</p> : null}
-      <p className="prose">{chunk.summary}</p>
+      <div className="markdown">
+        <Markdown text={chunk.summary} />
+      </div>
       {chunk.annotations.length > 0 ? (
         <>
           <h3>Notes</h3>
@@ -61,7 +64,9 @@ export function DescriptionPanel() {
         </>
       ) : null}
       <h3>Verify</h3>
-      <p className="prose">{chunk.verify}</p>
+      <div className="markdown">
+        <Markdown text={chunk.verify} />
+      </div>
       {harness.phase === "QUIZ" || harness.phase === "VERIFY" || harness.phase === "AWAIT_DECISION" ? (
         <TextForm
           label="Something unclear? Say what, and LarkCode explains the chunk again another way."

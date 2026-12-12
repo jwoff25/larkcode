@@ -1359,6 +1359,104 @@ body.is-resizing .splitter::after {
   font-family: inherit;
 }
 
+/* Markdown rendered by chat/markdown.tsx: chat replies, the spec and the chunk notes. */
+.markdown {
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+
+.markdown > :first-child,
+.md-quote > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child,
+.md-quote > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown p,
+.markdown ul,
+.markdown ol {
+  margin: 0 0 10px;
+}
+
+.markdown ul,
+.markdown ol {
+  padding-left: 22px;
+}
+
+.markdown li > ul,
+.markdown li > ol,
+.markdown li > p {
+  margin: 4px 0;
+}
+
+.markdown .md-heading,
+.chat-reply-text .md-heading {
+  color: var(--fg);
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 18px 0 8px;
+}
+
+.markdown .md-h1 {
+  font-size: 20px;
+}
+
+.markdown .md-h2 {
+  font-size: 16px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.markdown .md-h3,
+.chat-reply-text .md-h1,
+.chat-reply-text .md-h2 {
+  font-size: 14px;
+}
+
+.markdown .md-h4,
+.markdown .md-h5,
+.markdown .md-h6,
+.chat-reply-text .md-h3,
+.chat-reply-text .md-h4,
+.chat-reply-text .md-h5,
+.chat-reply-text .md-h6 {
+  font-size: 13px;
+}
+
+.chat-reply-text .md-heading {
+  margin: 10px 0 6px;
+}
+
+.md-quote {
+  margin: 0 0 10px;
+  padding: 6px 12px;
+  border-left: 3px solid var(--border-strong);
+  background: var(--bg-sunken);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  color: var(--fg-muted);
+}
+
+.md-quote p {
+  margin: 0 0 6px;
+}
+
+.md-rule {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 14px 0;
+}
+
+.md-link {
+  text-decoration: underline;
+  text-decoration-color: var(--fg-faint);
+  text-underline-offset: 2px;
+}
+
 .text-form {
   display: flex;
   flex-direction: column;

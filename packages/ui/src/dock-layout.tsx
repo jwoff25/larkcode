@@ -1,8 +1,9 @@
+import type { HarnessView } from "@larkcode/rpc";
 import type { LayoutSetting, Phase } from "@larkcode/schema";
 import { type DockviewApi, DockviewReact, type DockviewReadyEvent, themeDark, themeLight } from "dockview-react";
 import { type FunctionComponent, useCallback, useEffect, useRef, useState } from "react";
 import type { ColorScheme } from "./highlight.js";
-import { applyDock, applyLayout, currentDock, layoutKey, type PanelId } from "./layout-presets.js";
+import { applyDock, applyLayout, currentDock, layoutKey, type PanelId, showPanel } from "./layout-presets.js";
 import { ChangesPanel } from "./panels/changes-panel.js";
 import { CodePanel } from "./panels/code-panel.js";
 import { DescriptionPanel } from "./panels/description-panel.js";
@@ -85,6 +86,52 @@ export function focusPanelFor(phase: Phase): PanelId {
   }
 }
 
+/** Something that has just become ready for the user, and the panel that shows it. */
+export interface FocusMoment {
+  panel: PanelId;
+  /** Changes whenever something new is ready, even when it's for the same panel (a revised spec, the next chunk). */
+  key: string;
+}
+
+/** The parts of the session that say what is ready. */
+export type FocusInputs = Pick<
+  HarnessView,
+  "phase" | "chunkId" | "spec" | "plan" | "replan" | "quiz" | "manualTests" | "review"
+>;
+
+/**
+ * What is ready for the user right now, or undefined while LarkCode is still working on it (writing the spec, the
+ * plan or the next chunk), so the panels aren't switched under the user before there's anything new to see.
+ */
+export function focusMomentFor(harness: FocusInputs): FocusMoment | undefined {
+  const { phase, chunkId } = harness;
+  switch (phase) {
+    case "INIT":
+    case "SPEC":
+    case "ANSWER_KEY":
+    case "PLAN":
+    case "GENERATE_CHUNK":
+    case "REPLAN":
+    case "CHECKPOINT":
+    case "REWIND":
+      return undefined;
+    case "SPEC_REVIEW":
+      return { panel: "spec", key: `${phase}|${harness.spec ?? ""}` };
+    case "PLAN_REVIEW":
+      return { panel: "plan", key: `${phase}|${JSON.stringify(harness.plan)}` };
+    case "REPLAN_REVIEW":
+      return { panel: "plan", key: `${phase}|${JSON.stringify(harness.replan)}` };
+    case "QUIZ":
+      return { panel: "quiz", key: `${phase}|${chunkId}|${harness.quiz?.rounds.length ?? 0}` };
+    case "VERIFY":
+      return { panel: "tests", key: `${phase}|${chunkId}|${harness.manualTests?.isWritten ?? false}` };
+    case "RECONCILE":
+      return { panel: "review", key: `${phase}|${chunkId}|${JSON.stringify(harness.review)}` };
+    default:
+      return { panel: focusPanelFor(phase), key: `${phase}|${chunkId}` };
+  }
+}
+
 /** The dock's state and how the Layout menu changes it. */
 export interface DockController {
   /** Undefined until the dock has rendered. */
@@ -157,16 +204,26 @@ export function useDockController(
 }
 
 /**
- * Dockable, tabbable panels (drag tabs to split or regroup). When the session moves to a phase that needs a
- * particular panel (the spec, the review, the plan), that panel comes to the front.
+ * Dockable, tabbable panels (drag tabs to split or regroup). Whenever something new is ready (the spec, the plan, a
+ * chunk, a quiz, the manual tests, a review of the user's edits), the panel that shows it comes to the front, even if
+ * the user had another tab open in its group.
  */
-export function DockLayout({ scheme, phase, dock }: { scheme: ColorScheme; phase: Phase; dock: DockController }) {
-  const focusId = focusPanelFor(phase);
+export function DockLayout({
+  scheme,
+  focus,
+  dock,
+}: {
+  scheme: ColorScheme;
+  focus: FocusMoment | undefined;
+  dock: DockController;
+}) {
   const { api } = dock;
+  const panel = focus?.panel;
+  const key = focus?.key;
 
   useEffect(() => {
-    api?.getPanel(focusId)?.api.setActive();
-  }, [api, focusId]);
+    if (api && panel && key !== undefined) showPanel(api, panel);
+  }, [api, panel, key]);
 
   return (
     <div className="dock">
