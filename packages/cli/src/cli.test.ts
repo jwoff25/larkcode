@@ -24,8 +24,11 @@ describe("larkcode CLI", () => {
     const { io, out, err } = await harness();
     expect(await run(["init", "--mode", "pro"], io)).toBe(0);
     expect(out[0]).toBe(`Initialized a git repository in ${io.cwd}`);
-    expect(out[1]).toBe("Created .harness/ (mode: pro)");
-    expect(out[2]).toMatch(/^Initial checkpoint [0-9a-f]{12} at refs\/larkcode\/checkpoints\/init$/);
+    expect(out[1]).toBe(
+      "Created .gitignore ignoring .harness/, .env, .env.*, .envrc, node_modules/, .DS_Store, !.env.example",
+    );
+    expect(out[2]).toBe("Created .harness/ (mode: pro)");
+    expect(out[3]).toMatch(/^Initial checkpoint [0-9a-f]{12} at refs\/larkcode\/checkpoints\/init$/);
     expect(err).toEqual([]);
     expect((await new HarnessStore(io.cwd).readConfig()).mode).toBe("pro");
   });

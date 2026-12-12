@@ -26,6 +26,7 @@ export * from "./model-check.js";
 export * from "./phases.js";
 export * from "./planning.js";
 export * from "./project-files.js";
+export * from "./project-git.js";
 export * from "./quiz.js";
 export * from "./quiz-grading.js";
 export * from "./quiz-prompt.js";

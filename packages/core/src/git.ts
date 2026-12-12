@@ -4,6 +4,7 @@ import { copyFile, lstat, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { CHECKPOINT_REF_PREFIX, LEGACY_REF_ROOT, REF_ROOT } from "@larkcode/schema";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
+import { HARNESS_DIR } from "./store.js";
 
 /** How long a single git command may run before it is killed. */
 export const DEFAULT_GIT_TIMEOUT_MS = 60_000;
@@ -101,7 +102,7 @@ export class GitHelper {
   }
 
   /**
-   * Snapshot the whole working tree (respecting .gitignore) as a commit whose parent is HEAD, and point
+   * Snapshot the whole working tree (respecting .gitignore, except that `.harness/` is always included) as a commit whose parent is HEAD, and point
    * `refs/larkcode/checkpoints/<label>` at it. Throws if `label` isn't a plain ref component.
    */
   async checkpoint(label: string, message: string): Promise<Checkpoint> {
@@ -113,6 +114,10 @@ export class GitHelper {
       const env = { ...identity, GIT_INDEX_FILE: tmpIndex };
       const g = (args: string[]) => this.git(args, { cwd: top, env });
       await g(["add", "--all", "--", "."]);
+      // LarkCode's own state goes into every checkpoint even though the project's .gitignore keeps it out of commits.
+      if (await exists(join(this.cwd, HARNESS_DIR))) {
+        await this.git(["add", "--all", "--force", "--", HARNESS_DIR], { env });
+      }
       const tree = await g(["write-tree"]);
       // Checkpoints are private refs; signing them would only add a pinentry prompt.
       const commitArgs = ["commit-tree", "--no-gpg-sign", tree, "-m", message];
@@ -488,4 +493,15 @@ function runGit(
     // Always close stdin, so a command that reads it never waits for input that isn't coming.
     child.stdin?.end(input);
   });
+}
+
+/** Whether anything (a file, folder or link) is at `path`. */
+async function exists(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch (err) {
+    if (hasErrorCode(err, "ENOENT") || hasErrorCode(err, "ENOTDIR")) return false;
+    throw err;
+  }
 }

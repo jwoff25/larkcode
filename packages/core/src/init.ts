@@ -4,6 +4,7 @@ import { type Config, defaultConfig, emptyPlan, type Mode, type Models } from "@
 import { writeAgentNotes } from "./agent-notes.js";
 import { LarkCodeError } from "./errors.js";
 import { type Checkpoint, GitHelper } from "./git.js";
+import { ensureProjectGit, type GitignoreResult } from "./project-git.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { HARNESS_DIR, HARNESS_FILES, HarnessStore } from "./store.js";
 import { CONVENTIONS_TEMPLATE, SPEC_TEMPLATE } from "./templates.js";
@@ -32,6 +33,8 @@ export interface InitResult {
   config: Config;
   /** True when `init` had to run `git init` because the project wasn't a repository. */
   createdRepo: boolean;
+  /** What happened to the project's `.gitignore` (see `ensureGitignore`). */
+  gitignore: GitignoreResult;
   checkpoint: Checkpoint;
   /** What happened to AGENTS.md, when `agentNotes` was set. */
   agentNotes?: "created" | "updated" | "unchanged";
@@ -55,9 +58,9 @@ export async function initHarness(projectRoot: string, options: InitOptions = {}
   if (existed) await assertNotReadOnly(store, "start the session over");
 
   await mkdir(root, { recursive: true });
+  // Before the checkpoint, so it leaves out .harness/, env files and installed packages from the start.
+  const { createdRepo, gitignore } = await ensureProjectGit(root, { signal: options.signal });
   const git = new GitHelper(root, { signal: options.signal });
-  const createdRepo = !(await git.isRepo());
-  if (createdRepo) await git.init();
 
   try {
     const config: Config = {
@@ -82,7 +85,7 @@ export async function initHarness(projectRoot: string, options: InitOptions = {}
     const checkpoint = await git.checkpoint(INIT_CHECKPOINT_LABEL, "LarkCode: initial checkpoint");
     await store.writeCursor({ chunkId: null, phase: "SPEC", approvedSha: checkpoint.sha, attempt: 0 });
     await store.appendLog({ ts: now().toISOString(), type: "checkpoint", ...checkpoint, chunkId: null });
-    return { harnessDir: store.dir, config, createdRepo, checkpoint, ...(agentNotes ? { agentNotes } : {}) };
+    return { harnessDir: store.dir, config, createdRepo, gitignore, checkpoint, ...(agentNotes ? { agentNotes } : {}) };
   } catch (err) {
     // Don't leave a half-initialized .harness/ behind that blocks the next attempt.
     if (!existed) await rm(store.dir, { recursive: true, force: true, maxRetries: 5 });

@@ -162,6 +162,7 @@ describe("the desktop session service", () => {
     });
     expect(setUp.view.harness?.settings.models.quizmaster?.provider).toBe("openai");
     expect(setUp.notices).toEqual([
+      "Created .gitignore ignoring .harness/, .env, .env.*, .envrc, node_modules/, .DS_Store, !.env.example",
       "Set up LarkCode in this project (mode: learn).",
       `Every role uses openai:${DEFAULT_SETUP_MODELS.openai}; change models in Settings….`,
       "Add your OPENAI_API_KEY under API keys… before you ask for a spec.",
@@ -189,6 +190,7 @@ describe("the desktop session service", () => {
       baseUrl: "https://open.bigmodel.cn/api/paas/v4",
     });
     expect(setUp.notices).toEqual([
+      "Created .gitignore ignoring .harness/, .env, .env.*, .envrc, node_modules/, .DS_Store, !.env.example",
       "Set up LarkCode in this project (mode: pro).",
       `Every role uses glm:${DEFAULT_SETUP_MODELS.glm}; change models in Settings….`,
     ]);

@@ -2,6 +2,7 @@ import { relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   defaultKeysFile,
+  gitignoreMessage,
   HarnessStore,
   hasProviderKey,
   initHarness,
@@ -95,6 +96,8 @@ export async function initCommand(args: string[], io: Io): Promise<number> {
   });
   const shown = relative(io.cwd, result.harnessDir) || ".harness";
   if (result.createdRepo) io.out(`Initialized a git repository in ${root}`);
+  const gitignoreNote = gitignoreMessage(result.gitignore);
+  if (gitignoreNote) io.out(gitignoreNote);
   io.out(`Created ${shown}/ (mode: ${result.config.mode})`);
   if (result.agentNotes) io.out(AGENT_NOTES_MESSAGES[result.agentNotes]);
   io.out(`Initial checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`);

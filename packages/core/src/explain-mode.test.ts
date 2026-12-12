@@ -88,6 +88,7 @@ describe("code browser", () => {
     await explainMessage(root, "Explain greet", { providerFor });
 
     expect(await listBrowsableFiles(root)).toEqual([
+      { path: ".gitignore", noteCount: 0 },
       { path: "README.md", noteCount: 0 },
       { path: "src/main.mjs", noteCount: 1 },
     ]);

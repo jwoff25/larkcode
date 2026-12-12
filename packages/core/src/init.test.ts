@@ -79,6 +79,24 @@ describe("initHarness", () => {
     expect(git(root, "rev-list", "--parents", "-n", "1", result.checkpoint.sha)).toBe(result.checkpoint.sha);
   });
 
+  it("ignores .harness/ and env files in .gitignore but still keeps .harness/ in the checkpoint", async () => {
+    const root = await repoWithCommit();
+    await writeFile(join(root, ".gitignore"), "dist/\n");
+    await writeFile(join(root, ".env.local"), "SECRET=1\n");
+    const result = await initHarness(root);
+
+    expect(result.gitignore.status).toBe("updated");
+    expect(result.gitignore.added).toEqual(expect.arrayContaining([".harness/", ".env", ".env.*"]));
+    expect(await readFile(join(root, ".gitignore"), "utf8")).toMatch(/^dist\/\n\n# Added by LarkCode/);
+    expect(git(root, "status", "--porcelain", "--untracked-files=all")).toBe("?? .gitignore");
+    const files = git(root, "ls-tree", "-r", "--name-only", result.checkpoint.sha).split("\n");
+    expect(files).toEqual(expect.arrayContaining([".gitignore", ".harness/config.json", ".harness/spec.md"]));
+    expect(files).not.toContain(".env.local");
+
+    // A forced re-init finds the rules already there.
+    expect((await initHarness(root, { force: true })).gitignore.status).toBe("unchanged");
+  });
+
   it("creates the project folder when it doesn't exist yet", async () => {
     const root = join(await tempDir(), "new", "project");
     const result = await initHarness(root);

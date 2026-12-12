@@ -48,7 +48,7 @@ larkcode doctor                 # checks the setup and says how to fix anything 
 
 ## Your first session
 
-1. Open the app and choose **Open a project folder…** (any git repository; make an empty one with `git init`).
+1. Open the app and choose **Open a project folder…** (any folder: LarkCode runs `git init` when it isn't a git repository yet, and adds `.harness/`, `.env` files and `node_modules/` to its `.gitignore`).
 2. Choose a mode: **Learn** explains everything and gates each chunk on a quiz, **Pro** is terse, **Custom** starts
    from neutral settings. Choose a provider: every role starts on its default model (change them later in
    **Settings…**, see [Models and providers](./models)).

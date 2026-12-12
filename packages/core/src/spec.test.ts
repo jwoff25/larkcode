@@ -54,7 +54,8 @@ describe("writeSpec", () => {
       { question: "Which file encoding?", answer: "(no answer: use your judgement and record it as an assumption)" },
     ]);
     expect(requests[0]?.messages[0]?.content).toContain('<file path="README.md">\n# Words');
-    expect(requests[0]?.messages[0]?.content).not.toContain(".harness");
+    expect(requests[0]?.messages[0]?.content).not.toContain('<file path=".harness');
+    expect(requests[0]?.messages[0]?.content).not.toMatch(/^\.harness\/\S/m);
     expect(requests[1]?.messages[0]?.content).toContain("Q: Count lines too?\nA: Words only");
     expect(requests[0]?.system).toContain("suggest 2 to 4 short answers");
     expect(await store.readText(HARNESS_FILES.spec)).toBe(renderSpec(result.draft, "count words"));

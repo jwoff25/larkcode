@@ -76,8 +76,8 @@ export function SetupScreen({ projectName, onOpenApiKeys, keysVersion }: Props) 
     <main className="start">
       <h1>{projectName}</h1>
       <p>
-        LarkCode isn't set up in this folder yet. Setting it up creates a .harness/ folder (and a git repository if
-        there isn't one).
+        LarkCode isn't set up in this folder yet. Setting it up creates a .harness/ folder, a git repository if there
+        isn't one, and .gitignore rules that keep .harness/, .env files and node_modules/ out of your commits.
       </p>
       <fieldset>
         <legend>How should LarkCode explain things?</legend>

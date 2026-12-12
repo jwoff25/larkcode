@@ -24,6 +24,7 @@ import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { type PlanningEvent, planSession } from "./planning.js";
+import { ensureGitignore } from "./project-git.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { approve } from "./session.js";
@@ -203,7 +204,8 @@ export type StartNewTaskOptions = SessionOptions;
 
 /**
  * Starts the next task in the same session once the last one is DONE: clears the finished task's request, spec,
- * plan, chunks and answer key from `.harness/` (the config, conventions, log and chat stay), takes a `new-task`
+ * plan, chunks and answer key from `.harness/` (the config, conventions, log and chat stay), adds any missing
+ * LarkCode rules to `.gitignore` (see `ensureGitignore`), takes a `new-task`
  * checkpoint of the project as it is, and moves to SPEC. Does nothing at SPEC.
  * @throws LarkCodeError at any other phase.
  */
@@ -223,6 +225,9 @@ export async function startNewTask(projectRoot: string, options: StartNewTaskOpt
     store.writePlan(emptyPlan()),
     store.writeText(HARNESS_FILES.spec, SPEC_TEMPLATE),
   ]);
+  // Between tasks no checkpoint is being compared with the working tree, so a project set up before LarkCode kept
+  // its own files out of git catches up here without its ignore rules looking like the user's edits.
+  await ensureGitignore(root);
   const git = new GitHelper(root, { signal: options.signal });
   const checkpoint = await git.checkpoint(NEW_TASK_CHECKPOINT_LABEL, "LarkCode: new task");
   await store.appendLog({ ts: now().toISOString(), type: "checkpoint", ...checkpoint, chunkId: null });

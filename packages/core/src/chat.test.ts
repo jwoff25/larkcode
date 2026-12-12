@@ -1,4 +1,4 @@
-import { access, mkdir, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { type ChatTurn, MAX_CHAT_STEPS, MAX_CHAT_TURNS, type Role } from "@larkcode/schema";
@@ -18,7 +18,7 @@ import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { BUILD_SCRIPT, CHECKS, deliveringProject, planned, SUM_V1 } from "./test-fixtures.js";
-import { makeRepoWithCommit, specDraftFixture, useTempDirs } from "./test-utils.js";
+import { git, makeRepoWithCommit, specDraftFixture, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
 
@@ -168,6 +168,21 @@ describe("startNewTask", () => {
     expect((await store.readConfig()).budget.targetMax).toBe(60);
     expect((await store.readChat()).turns).toHaveLength(1);
     expect((await store.readLog()).at(-1)).toMatchObject({ type: "transition", from: "DONE", to: "SPEC" });
+  });
+
+  it("catches up an older project's .gitignore before the new task's checkpoint", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    await rm(join(root, ".gitignore"), { force: true });
+    await writeFile(join(root, ".env"), "SECRET=1\n");
+    await store.writeCursor({ ...(await store.readCursor()), phase: "DONE", chunkId: null });
+
+    await startNewTask(root);
+
+    expect(await readFile(join(root, ".gitignore"), "utf8")).toContain(".env\n");
+    const { approvedSha } = await store.readCursor();
+    const files = git(root, "ls-tree", "-r", "--name-only", approvedSha ?? "").split("\n");
+    expect(files).toContain(".gitignore");
+    expect(files).not.toContain(".env");
   });
 
   it("does nothing at SPEC and refuses mid-task", async () => {

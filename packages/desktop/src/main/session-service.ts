@@ -11,6 +11,7 @@ import {
   EndpointTrustStore,
   endpointTrust,
   explainMessage,
+  gitignoreMessage,
   HarnessStore,
   hasProviderKey,
   initHarness,
@@ -492,6 +493,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         const environment = await env();
         const result = await initHarness(root, { mode, models, signal: ctx.signal });
         if (result.createdRepo) ctx.notices.push("Created a git repository for the project.");
+        const gitignoreNote = gitignoreMessage(result.gitignore);
+        if (gitignoreNote) ctx.notices.push(gitignoreNote);
         ctx.notices.push(`Set up LarkCode in this project (mode: ${result.config.mode}).`);
         if (!provider) {
           ctx.notices.push("Choose a model for each role in Settings… before you ask for a spec.");

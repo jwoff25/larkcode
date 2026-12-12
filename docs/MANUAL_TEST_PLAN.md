@@ -2314,3 +2314,42 @@ the form scrolling behind them. Both work: Cancel closes without saving, Save sa
 **Expected:** a note next to the buttons says LarkCode is still working (naming the step) and to save once it finishes
 or after you cancel it; `Save` is greyed out. `Cancel` and Escape close the dialog straight away and the running step
 carries on. Open Settings again after the step finishes: `Save` works and the note is gone.
+
+## Git repository and .gitignore on setup (GI)
+
+### GI-1 A plain folder gets a repository and ignore rules
+
+1. Make an empty folder that is not inside any git repository, add `.env` (`KEY=secret`), `.env.local`,
+   `.env.example` and a `node_modules/x.js`.
+2. Run `larkcode init --provider ollama` there (or open it in the app and set it up).
+
+**Expected:** the output (or the app's notices) says it initialized a git repository and created `.gitignore` ignoring
+`.harness/, .env, .env.*, .envrc, node_modules/, .DS_Store, !.env.example`. `git status --short` shows only
+`.gitignore` and `.env.example`; `.harness/`, `.env`, `.env.local` and `node_modules/` don't appear.
+
+### GI-2 An existing .gitignore is only appended to
+
+1. In a repository whose `.gitignore` already has your own lines, including `/.harness` and `.env*`, run
+   `larkcode init`.
+2. Run `larkcode init --force` again.
+
+**Expected:** every original line is still there, unchanged and in order. Below them, after a blank line, a
+`# Added by LarkCode...` comment and only the missing rules (`node_modules/`, `.DS_Store`). The second run says nothing
+about `.gitignore` and leaves the file byte-for-byte the same. A `.gitignore` with Windows (CRLF) line endings keeps
+them.
+
+### GI-3 Checkpoints still hold LarkCode's state
+
+1. After GI-1, run `git ls-tree -r --name-only refs/larkcode/checkpoints/init`.
+
+**Expected:** `.harness/config.json`, `.harness/spec.md` and the other state files are listed (checkpoints keep them on
+purpose); `.env`, `.env.local` and `node_modules/x.js` are not.
+
+### GI-4 An older project catches up at its next task
+
+1. In a project set up before this change (no LarkCode lines in `.gitignore`), finish a task so the session reaches
+   DONE, then send the app your next request (on the command line, `larkcode init --force` starts over and does the
+   same).
+
+**Expected:** the LarkCode rules are added to `.gitignore` as the new task starts, and the new task's first chunk
+doesn't treat `.gitignore` as one of your edits. Mid-task, opening the project changes nothing.
