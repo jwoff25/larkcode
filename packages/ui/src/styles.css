@@ -1829,6 +1829,25 @@ fieldset.segmented {
   width: min(720px, 94vw);
 }
 
+.dialog.settings .dialog-footer {
+  /* Cancel and Save stay in view at the bottom of the dialog however far its long form is scrolled. */
+  position: sticky;
+  bottom: -18px;
+  margin: 0 -22px -18px;
+  padding: 10px 22px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  background: var(--bg-elevated);
+  border-top: 1px solid var(--border);
+}
+
+.dialog-footer .footer-note {
+  margin: 0 auto 0 0;
+  font-size: 12.5px;
+}
+
 .dialog.settings fieldset {
   border: 1px solid var(--border);
   border-radius: 8px;

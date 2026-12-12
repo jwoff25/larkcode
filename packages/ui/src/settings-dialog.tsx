@@ -47,7 +47,10 @@ export function SettingsDialog({ settings, onClose }: Props) {
   const [errors, setErrors] = useState<FieldErrors>({});
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
-  const isBusy = state.busy !== undefined;
+  const [isSaving, setSaving] = useState(false);
+  // Another step (planning, a chunk, a chat reply) is running. Saving waits for it, but closing never does: the dialog
+  // can open at any time, so it must always be possible to leave it.
+  const otherStep = isSaving ? undefined : state.busy;
 
   // Move focus into the dialog when it opens, so Escape and Tab work from the start.
   useEffect(() => dialogRef.current?.focus(), []);
@@ -65,11 +68,14 @@ export function SettingsDialog({ settings, onClose }: Props) {
       return;
     }
     setErrors({});
-    if (await controls.run("Saving the settings", "session.saveSettings", { settings: parsed.settings })) onClose();
+    setSaving(true);
+    const saved = await controls.run("Saving the settings", "session.saveSettings", { settings: parsed.settings });
+    setSaving(false);
+    if (saved) onClose();
   };
 
   const closeOnEscape = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && !isBusy) onClose();
+    if (event.key === "Escape") onClose();
   };
 
   const errorCount = Object.keys(errors).length;
@@ -243,12 +249,17 @@ export function SettingsDialog({ settings, onClose }: Props) {
                 : `Fix the ${errorCount} fields marked to save.`}
             </p>
           ) : null}
-          <div className="actions">
-            <button type="button" onClick={onClose} disabled={isBusy}>
+          <div className="actions dialog-footer">
+            {otherStep !== undefined ? (
+              <p className="muted footer-note">
+                LarkCode is still working ({otherStep}). Save once that finishes, or after you cancel it.
+              </p>
+            ) : null}
+            <button type="button" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="primary" disabled={isBusy}>
-              Save
+            <button type="submit" className="primary" disabled={state.busy !== undefined}>
+              {isSaving ? "Saving…" : "Save"}
             </button>
           </div>
         </form>

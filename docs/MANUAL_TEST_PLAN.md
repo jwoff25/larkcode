@@ -2295,3 +2295,22 @@ opens when the spec is ready, and again when the revised spec is ready. The `Pla
 `Changes` when each chunk is ready, `Quiz` when the questions are ready, `Manual tests` when the tests are written,
 and `Review` when your edits are being reviewed. Asking a question in the chat that changes nothing leaves your tab
 alone. If you closed the panel that's needed, it reopens in the focused group.
+
+## Settings dialog buttons (SB)
+
+### SB-1 Cancel and Save are always in view
+
+1. Open a set-up project and open Settings (`Settings…` in the header, or CmdOrCtrl+,). Make the window small.
+2. Scroll the dialog from top to bottom.
+
+**Expected:** `Cancel` and `Save` stay pinned at the bottom right of the dialog the whole time, above a thin rule, with
+the form scrolling behind them. Both work: Cancel closes without saving, Save saves and closes.
+
+### SB-2 Settings can be closed while LarkCode is working
+
+1. Start something slow, such as `Write the plan` or a chat message, and open Settings while it runs.
+2. Change a field, then try `Save`, `Cancel` and Escape.
+
+**Expected:** a note next to the buttons says LarkCode is still working (naming the step) and to save once it finishes
+or after you cancel it; `Save` is greyed out. `Cancel` and Escape close the dialog straight away and the running step
+carries on. Open Settings again after the step finishes: `Save` works and the note is gone.

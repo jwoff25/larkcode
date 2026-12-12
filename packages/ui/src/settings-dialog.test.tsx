@@ -285,6 +285,22 @@ describe("the Settings dialog", () => {
     expect(handlers["session.saveSettings"]).not.toHaveBeenCalled();
   });
 
+  it("can always be closed while another step runs, and says why Save waits for it", async () => {
+    // Approving never finishes, as when a long plan is being written.
+    const { handlers } = await openApp(sessionView(), { "session.approve": vi.fn(() => new Promise<never>(() => {})) });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = await openSettings();
+
+    expect(within(dialog).getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+    expect(within(dialog).getByText(/LarkCode is still working/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+
+    fireEvent.keyDown(await openSettings(), { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    expect(handlers["session.saveSettings"]).not.toHaveBeenCalled();
+  });
+
   it("closes when another project is opened in the window, so it never saves to the wrong one", async () => {
     const other = { ...sessionView(), projectRoot: "/work/other", projectName: "other" };
     const { server, handlers } = await openApp(sessionView());
