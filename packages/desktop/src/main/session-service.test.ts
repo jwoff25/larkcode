@@ -431,7 +431,12 @@ describe("the desktop session service", () => {
     const answered: Promise<unknown>[] = [];
     const { handlers, sent } = start(
       root,
-      { planner: [{ questions: ["Which language?"] }, SPEC_DRAFT] },
+      {
+        planner: [
+          { questions: [{ question: "Which language?", suggestions: ["JavaScript", "TypeScript"] }] },
+          SPEC_DRAFT,
+        ],
+      },
       (notification) => {
         if (notification.name !== "session.question" || !handlersRef) return;
         const { questionId } = notification.params;
@@ -446,7 +451,7 @@ describe("the desktop session service", () => {
     await expect(Promise.all(answered)).resolves.toEqual([null]);
     expect(sent).toContainEqual({
       name: "session.question",
-      params: { questionId: "q1", question: "Which language?" },
+      params: { questionId: "q1", question: "Which language?", suggestions: ["JavaScript", "TypeScript"] },
     });
     expect(await readFile(join(root, ".harness", "spec.md"), "utf8")).toContain("Two constants");
   });
@@ -613,9 +618,13 @@ describe("the desktop session service", () => {
   it("cancels the action in progress", async () => {
     const root = await repo();
     let handlersRef: SessionService["handlers"] | undefined;
-    const { handlers } = start(root, { planner: [{ questions: ["Which language?"] }] }, (notification) => {
-      if (notification.name === "session.question") void handlersRef?.["session.cancel"]({});
-    });
+    const { handlers } = start(
+      root,
+      { planner: [{ questions: [{ question: "Which language?", suggestions: [] }] }] },
+      (notification) => {
+        if (notification.name === "session.question") void handlersRef?.["session.cancel"]({});
+      },
+    );
     handlersRef = handlers;
     await handlers["session.init"]({ mode: "learn" });
 
@@ -727,13 +736,13 @@ describe("the desktop session service", () => {
         {
           planner: [
             triage("quick", 1, "Small, but you asked for a plan."),
-            { questions: ["Which names?"] },
+            { questions: [{ question: "Which names?", suggestions: ["a and b", "x and y"] }] },
             SPEC_DRAFT,
           ],
         },
         (sent) => {
           if (sent.name === "session.question") {
-            void handlersRef?.["session.answerQuestion"]({ questionId: sent.params.questionId, answer: "a and b" });
+            void handlersRef?.["session.answerQuestion"]({ questionId: sent.params.questionId, answer: "1" });
           }
         },
       );
@@ -747,6 +756,7 @@ describe("the desktop session service", () => {
       expect(result.view.harness?.chat[0]?.steps).toEqual(
         expect.arrayContaining([
           { kind: "question", text: "Which names?" },
+          // The choice number is recorded as the suggestion it picks.
           { kind: "answer", text: "a and b" },
         ]),
       );

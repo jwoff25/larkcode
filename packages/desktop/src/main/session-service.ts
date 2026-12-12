@@ -31,6 +31,7 @@ import {
   reexplainChunk,
   reject,
   replan,
+  resolveSuggestedAnswer,
   saveLayout,
   saveSettings,
   setChatMode,
@@ -161,7 +162,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     return (role) => showingReasoning(providerForRole(config, role, { env: environment, trust }));
   };
 
-  const ask = (signal: AbortSignal) => (question: string) =>
+  const ask = (signal: AbortSignal) => (question: string, suggestions: readonly string[]) =>
     new Promise<string>((resolveAnswer, rejectAnswer) => {
       turn?.addStep("question", question);
       questionCount += 1;
@@ -171,12 +172,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         rejectAnswer(signal.reason);
       };
       signal.addEventListener("abort", onAbort, { once: true });
-      questions.set(questionId, (answer) => {
+      questions.set(questionId, (raw) => {
         signal.removeEventListener("abort", onAbort);
-        turn?.addStep("answer", answer.trim() || "(no answer)");
+        const answer = resolveSuggestedAnswer(raw, suggestions);
+        turn?.addStep("answer", answer || "(no answer)");
         resolveAnswer(answer);
       });
-      notify("session.question", { questionId, question });
+      notify("session.question", { questionId, question, suggestions: [...suggestions] });
     });
 
   /**

@@ -113,6 +113,12 @@ export const Question = (props: IconProps) => (
   </Icon>
 );
 
+export const Pencil = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M10.5 3 13 5.5 6 12.5l-3 .5.5-3L10.5 3Z" />
+  </Icon>
+);
+
 export const Alert = (props: IconProps) => (
   <Icon {...props}>
     <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.3h0" />

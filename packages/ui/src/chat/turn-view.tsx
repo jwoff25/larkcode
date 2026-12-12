@@ -1,6 +1,6 @@
 import type { ChatRoute, ChatStep, ChatTrigger, ChatTurn } from "@larkcode/schema";
 import { type ReactNode, useEffect, useState } from "react";
-import { Alert, Book, Check, ChevronRight, ListPlan, Question, Spinner, Wrench } from "../icons.js";
+import { Alert, Book, Check, ChevronRight, ListPlan, Pencil, Question, Spinner, Wrench } from "../icons.js";
 import type { LiveTurn, PendingQuestion } from "../use-session.js";
 import { Markdown } from "./markdown.js";
 
@@ -174,8 +174,20 @@ const OFFER_SETTLED = {
   dismissed: "Offer closed.",
 } as const;
 
+/** What the live turn can do with the planner's question. */
+export interface QuestionControls {
+  /** Sends an answer: a suggestion's text, or "" to let the planner decide. */
+  onAnswer: (answer: string) => void;
+  /** Moves to the chat box to type an answer of the user's own. */
+  onOther: () => void;
+}
+
 /** The turn in progress: what started it, the reasoning and steps so far, and the planner's question, if any. */
-export function LiveTurnView({ live, question }: { live: LiveTurn; question: PendingQuestion | undefined }) {
+export function LiveTurnView({
+  live,
+  question,
+  ...controls
+}: { live: LiveTurn; question: PendingQuestion | undefined } & QuestionControls) {
   const elapsed = useElapsed(live.startedAt);
   const steps: ChatStep[] = live.steps.map((text) => ({ kind: "step", text }));
   return (
@@ -185,13 +197,7 @@ export function LiveTurnView({ live, question }: { live: LiveTurn; question: Pen
         {live.reasoning ? <ReasoningView text={live.reasoning} isLive={!question} /> : null}
         {steps.length > 0 ? <StepsView steps={steps} isLive={!question} /> : null}
         {question ? (
-          <div className="chat-question" role="status">
-            <div className="chat-question-label">
-              <Question size={12} /> The planner has a question
-            </div>
-            <p>{question.question}</p>
-            <p className="chat-hint">Answer below, or leave it blank and the planner decides.</p>
-          </div>
+          <QuestionCard question={question} {...controls} />
         ) : (
           <div className="chat-working" role="status">
             <Spinner size={12} />
@@ -201,6 +207,55 @@ export function LiveTurnView({ live, question }: { live: LiveTurn; question: Pen
         )}
       </div>
     </article>
+  );
+}
+
+/**
+ * The planner's question: its suggested answers as numbered choices, then "Other" to type an answer of the user's
+ * own, and a way to let the planner decide.
+ */
+export function QuestionCard({ question, onAnswer, onOther }: { question: PendingQuestion } & QuestionControls) {
+  const { suggestions } = question;
+  const range = suggestions.length === 1 ? "1" : `1–${suggestions.length}`;
+  return (
+    <section className="chat-question" aria-label="The planner has a question">
+      <div className="chat-question-label">
+        <Question size={12} /> The planner has a question
+      </div>
+      <p className="chat-question-text">{question.question}</p>
+      {suggestions.length > 0 ? (
+        <>
+          <ol className="question-options">
+            {suggestions.map((suggestion, i) => (
+              <li key={suggestion}>
+                <button type="button" className="question-option" onClick={() => onAnswer(suggestion)}>
+                  <span className="question-option-key" aria-hidden="true">
+                    {i + 1}
+                  </span>
+                  <span>{suggestion}</span>
+                </button>
+              </li>
+            ))}
+            <li>
+              <button type="button" className="question-option is-other" onClick={onOther}>
+                <span className="question-option-key" aria-hidden="true">
+                  <Pencil size={11} />
+                </span>
+                <span>Other (type your own)</span>
+              </button>
+            </li>
+          </ol>
+          <div className="question-footer">
+            <span className="chat-hint question-hint">Pick one, or type {range} or your own answer below.</span>
+            <button type="button" className="ghost" onClick={() => onAnswer("")}>
+              Let the planner decide
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="chat-hint">Answer below, or leave it blank and the planner decides.</p>
+      )}
+    </section>
   );
 }
 

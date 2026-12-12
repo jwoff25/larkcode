@@ -67,7 +67,10 @@ function reconciliation(body: string): string {
 /** Answers each LarkCode prompt by recognising its system prompt. */
 function reply(request: RecordedRequest): string {
   const body = JSON.stringify(request.body);
-  if (body.includes("list the clarifying questions")) return JSON.stringify({ questions: ["Integers only?"] });
+  if (body.includes("list the clarifying questions"))
+    return JSON.stringify({
+      questions: [{ question: "Integers only?", suggestions: ["Integers only", "Decimals too"] }],
+    });
   if (body.includes("Write the design spec")) {
     return JSON.stringify({
       title: "Sum numbers",
@@ -134,15 +137,21 @@ async function project(): Promise<{ io: Io; out: string[]; err: string[]; reques
 
 describe("spec, approve, plan and status", () => {
   it("takes a one-sentence request to an approved spec and an approved, build-checked plan", async () => {
-    const { io, out, err } = await project();
+    const { io, out, err, requests } = await project();
     const asked: string[] = [];
     const ask = async (q: string) => {
       asked.push(q);
-      return "Yes";
+      return "2";
     };
 
     expect(await run(["spec", "sum", "a", "list", "of", "numbers"], { ...io, ask })).toBe(0);
-    expect(asked).toEqual(["Integers only?"]);
+    expect(asked).toEqual([
+      "Integers only?\n  1. Integers only\n  2. Decimals too\n" +
+        "(Type 1-2 to pick, or type your own answer. Press Enter to let the planner decide.)",
+    ]);
+    // The choice number reaches the planner as the suggestion it picks.
+    const specRequest = requests.find((r) => JSON.stringify(r.body).includes("Write the design spec"));
+    expect(JSON.stringify(specRequest?.body)).toContain("Q: Integers only?\\nA: Decimals too");
     expect(out.splice(0)).toEqual([
       "Asking the planner about your request...",
       "Wrote .harness/spec.md: Sum numbers",

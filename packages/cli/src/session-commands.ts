@@ -14,7 +14,7 @@ import {
 } from "@larkcode/core";
 import { assertNever, type CheckCommands, type Phase, type Plan, type PlanChunk, type Review } from "@larkcode/schema";
 import { continueAfterApproval } from "./chunk-commands.js";
-import { openStore, providersFor, singlePath } from "./command-utils.js";
+import { formatSpecQuestion, openStore, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 import { continueAfterDirectionChange } from "./replan-commands.js";
 import { printReconcileProgress, printReview } from "./review-commands.js";
@@ -41,9 +41,10 @@ export async function specCommand(args: string[], io: Io): Promise<number> {
       ? { kind: "feedback" as const, feedback: values.feedback }
       : { kind: "request" as const, request };
 
+  const ask = io.ask;
   const result = await writeSpec(root, source, {
     providerFor,
-    ask: io.ask,
+    ask: ask && ((question, suggestions) => ask(formatSpecQuestion(question, suggestions))),
     signal: io.signal,
     onStart: () =>
       io.out(source.kind === "request" ? "Asking the planner about your request..." : "Revising the spec..."),

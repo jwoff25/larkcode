@@ -171,7 +171,7 @@ describe("the workspace", () => {
       target: { value: "sum numbers" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    server.notify("session.question", { questionId: "q1", question: "Which language?" });
+    server.notify("session.question", { questionId: "q1", question: "Which language?", suggestions: [] });
     expect(await screen.findByText("Which language?")).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox", { name: "Your answer" }), { target: { value: "JavaScript" } });
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
@@ -181,6 +181,53 @@ describe("the workspace", () => {
     );
     expect(handlers["session.chat"]).toHaveBeenCalledWith({ message: "sum numbers", mode: "code" });
     expect(screen.queryByText("Which language?")).toBeNull();
+  });
+
+  it("offers the planner's suggested answers as numbered choices", async () => {
+    const view = sessionView(harnessView({ phase: "SPEC", presented: null, request: null }));
+    const { server, handlers } = await openApp(view, {
+      "session.chat": vi.fn(() => new Promise<ActionResult>(() => {})),
+    });
+    const ask = (questionId: string) =>
+      server.notify("session.question", {
+        questionId,
+        question: "Which stack?",
+        suggestions: ["React + Node", "Vue + Python", "Svelte + Go"],
+      });
+
+    fireEvent.change(await screen.findByRole("textbox", { name: "Message LarkCode" }), {
+      target: { value: "a todo app" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    ask("q1");
+    const card = await screen.findByRole("region", { name: "The planner has a question" });
+    expect(
+      within(card)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["1React + Node", "2Vue + Python", "3Svelte + Go", "Other (type your own)", "Let the planner decide"]);
+    fireEvent.click(within(card).getByRole("button", { name: "Vue + Python" }));
+    await waitFor(() =>
+      expect(handlers["session.answerQuestion"]).toHaveBeenCalledWith({ questionId: "q1", answer: "Vue + Python" }),
+    );
+    expect(screen.queryByText("Which stack?")).toBeNull();
+
+    // "Other" moves to the chat box for an answer of the user's own.
+    ask("q2");
+    fireEvent.click(await screen.findByRole("button", { name: "Other (type your own)" }));
+    const answerBox = screen.getByRole("textbox", { name: "Your answer" });
+    expect(document.activeElement).toBe(answerBox);
+    fireEvent.change(answerBox, { target: { value: "Solid" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    await waitFor(() =>
+      expect(handlers["session.answerQuestion"]).toHaveBeenCalledWith({ questionId: "q2", answer: "Solid" }),
+    );
+
+    ask("q3");
+    fireEvent.click(await screen.findByRole("button", { name: "Let the planner decide" }));
+    await waitFor(() =>
+      expect(handlers["session.answerQuestion"]).toHaveBeenCalledWith({ questionId: "q3", answer: "" }),
+    );
   });
 
   it("carries out menu commands the phase allows", async () => {

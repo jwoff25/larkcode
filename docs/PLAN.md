@@ -197,7 +197,8 @@ The CLI drives the first phases with `larkcode spec <request>`, `larkcode approv
 
 - **SPEC.** The planner sees the request and a snapshot of the project (git's file list without ignored files,
   `.harness/`, `.git/` or `.env` files; text contents up to a size budget). On a terminal it asks up to five
-  clarifying questions; otherwise it records its assumptions instead. The structured spec is rendered into `spec.md`,
+  clarifying questions, each with up to four suggested answers the user can pick by number or ignore for their own
+  answer (or leave blank to let the planner decide); otherwise it records its assumptions instead. The structured spec is rendered into `spec.md`,
   and the request is saved in `request.md`. The spec also proposes the project's `setup`, `build` and `test`
   commands (argument arrays, never shell strings), stored as `checks` in `config.json` where the user can change
   them. `larkcode spec --feedback` revises the spec from the current `spec.md`, including the user's own edits.

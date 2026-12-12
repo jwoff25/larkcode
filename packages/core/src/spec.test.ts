@@ -5,7 +5,7 @@ import { scriptedProvider } from "@larkcode/providers/testing";
 import { describe, expect, it } from "vitest";
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
-import { renderSpec, type SpecDraft, writeSpec } from "./spec.js";
+import { renderSpec, resolveSuggestedAnswer, type SpecDraft, SpecQuestionsSchema, writeSpec } from "./spec.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { specDraftFixture, useTempDirs } from "./test-utils.js";
 
@@ -25,13 +25,18 @@ describe("writeSpec", () => {
   it("asks the planner's questions, writes spec.md, request.md and the checks, and moves to SPEC_REVIEW", async () => {
     const { root, store } = await project();
     const { provider, requests } = scriptedProvider([
-      JSON.stringify({ questions: ["Count lines too?", "Which file encoding?"] }),
+      JSON.stringify({
+        questions: [
+          { question: "Count lines too?", suggestions: ["Words only", "Words and lines"] },
+          { question: "Which file encoding?", suggestions: [] },
+        ],
+      }),
       JSON.stringify(draft),
     ]);
-    const asked: string[] = [];
-    const ask = async (question: string) => {
-      asked.push(question);
-      return question.startsWith("Count") ? "No" : "  ";
+    const asked: [string, readonly string[]][] = [];
+    const ask = async (question: string, suggestions: readonly string[]) => {
+      asked.push([question, suggestions]);
+      return question.startsWith("Count") ? " 1 " : "  ";
     };
 
     const result = await writeSpec(
@@ -40,14 +45,18 @@ describe("writeSpec", () => {
       { providerFor: only(provider), ask },
     );
 
-    expect(asked).toEqual(["Count lines too?", "Which file encoding?"]);
+    expect(asked).toEqual([
+      ["Count lines too?", ["Words only", "Words and lines"]],
+      ["Which file encoding?", []],
+    ]);
     expect(result.answers).toEqual([
-      { question: "Count lines too?", answer: "No" },
+      { question: "Count lines too?", answer: "Words only" },
       { question: "Which file encoding?", answer: "(no answer: use your judgement and record it as an assumption)" },
     ]);
     expect(requests[0]?.messages[0]?.content).toContain('<file path="README.md">\n# Words');
     expect(requests[0]?.messages[0]?.content).not.toContain(".harness");
-    expect(requests[1]?.messages[0]?.content).toContain("Q: Count lines too?\nA: No");
+    expect(requests[1]?.messages[0]?.content).toContain("Q: Count lines too?\nA: Words only");
+    expect(requests[0]?.system).toContain("suggest 2 to 4 short answers");
     expect(await store.readText(HARNESS_FILES.spec)).toBe(renderSpec(result.draft, "count words"));
     expect(await store.readText(HARNESS_FILES.request)).toBe("count words\n");
     expect((await store.readConfig()).checks).toEqual({ build: ["node", "build.mjs"], test: ["node", "--test"] });
@@ -103,6 +112,34 @@ describe("writeSpec", () => {
     expect(error).toBeInstanceOf(LarkCodeError);
     expect(String(error)).toMatch(/Can't revise the spec now: the session is at SPEC\. Run "larkcode spec/);
     expect(requests).toEqual([]);
+  });
+});
+
+describe("resolveSuggestedAnswer", () => {
+  const suggestions = ["React", "Vue", "Svelte"];
+
+  it("reads a bare choice number as that suggestion", () => {
+    expect(resolveSuggestedAnswer("2", suggestions)).toBe("Vue");
+    expect(resolveSuggestedAnswer(" 3. ", suggestions)).toBe("Svelte");
+    expect(resolveSuggestedAnswer("(1)", suggestions)).toBe("React");
+  });
+
+  it("keeps the user's own words, a number out of range, and a blank answer", () => {
+    expect(resolveSuggestedAnswer("  Solid, please ", suggestions)).toBe("Solid, please");
+    expect(resolveSuggestedAnswer("2 of them", suggestions)).toBe("2 of them");
+    expect(resolveSuggestedAnswer("4", suggestions)).toBe("4");
+    expect(resolveSuggestedAnswer("0", suggestions)).toBe("0");
+    expect(resolveSuggestedAnswer("1", [])).toBe("1");
+    expect(resolveSuggestedAnswer("   ", suggestions)).toBe("");
+  });
+});
+
+describe("SpecQuestionsSchema", () => {
+  it("allows at most four suggestions per question", () => {
+    const question = (n: number) => ({ question: "Which?", suggestions: Array.from({ length: n }, (_, i) => `${i}`) });
+    expect(SpecQuestionsSchema.safeParse({ questions: [question(4)] }).success).toBe(true);
+    expect(SpecQuestionsSchema.safeParse({ questions: [question(5)] }).success).toBe(false);
+    expect(SpecQuestionsSchema.safeParse({ questions: ["Which?"] }).success).toBe(false);
   });
 });
 

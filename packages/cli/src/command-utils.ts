@@ -46,3 +46,18 @@ export function cliEndpointTrust(io: Io): EndpointTrust {
 export async function askYesNo(ask: (question: string) => Promise<string>, question: string): Promise<boolean> {
   return /^\s*y(es)?\s*$/i.test(await ask(question));
 }
+
+/**
+ * The planner's clarifying question as the terminal shows it: the question, then its suggested answers numbered from
+ * 1 and the ways to answer. `writeSpec` reads a bare number as that suggestion.
+ */
+export function formatSpecQuestion(question: string, suggestions: readonly string[]): string {
+  if (suggestions.length === 0) return `${question}\n(Type your answer, or press Enter to let the planner decide.)`;
+  const choices = suggestions.map((suggestion, i) => `  ${i + 1}. ${suggestion}`);
+  const range = suggestions.length === 1 ? "1" : `1-${suggestions.length}`;
+  return [
+    question,
+    ...choices,
+    `(Type ${range} to pick, or type your own answer. Press Enter to let the planner decide.)`,
+  ].join("\n");
+}

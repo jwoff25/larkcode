@@ -12,9 +12,19 @@ import { HARNESS_FILES, HarnessStore } from "./store.js";
 /** At most this many clarifying questions are asked before the spec is written. */
 export const MAX_SPEC_QUESTIONS = 5;
 
+/** At most this many suggested answers come with a clarifying question. */
+export const MAX_SUGGESTED_ANSWERS = 4;
+
+/** A clarifying question with the answers the planner suggests, most likely first (empty for an open question). */
+export const SpecQuestionSchema = z.strictObject({
+  question: z.string().min(1),
+  suggestions: z.array(z.string().trim().min(1).max(200)).max(MAX_SUGGESTED_ANSWERS),
+});
+export type SpecQuestion = z.infer<typeof SpecQuestionSchema>;
+
 /** The planner's clarifying questions about a request. An empty list means the request is clear enough. */
 export const SpecQuestionsSchema = z.strictObject({
-  questions: z.array(z.string().min(1)).max(MAX_SPEC_QUESTIONS),
+  questions: z.array(SpecQuestionSchema).max(MAX_SPEC_QUESTIONS),
 });
 export type SpecQuestions = z.infer<typeof SpecQuestionsSchema>;
 
@@ -64,8 +74,11 @@ export const specQuestionsPrompt: RolePrompt<Omit<SpecPromptInput, "answers" | "
   system:
     `${PLANNER_INTRO}\n\nBefore writing a spec, list the clarifying questions whose answers would change the design ` +
     `(at most ${MAX_SPEC_QUESTIONS}). Ask about scope, interfaces, inputs and outputs, and constraints, not about ` +
-    "details you can sensibly decide yourself. Each question should be answerable in a sentence. If the request is " +
-    "already clear, return an empty list.",
+    "details you can sensibly decide yourself. Each question should be answerable in a sentence. Ask one thing per " +
+    `question. For each, suggest 2 to ${MAX_SUGGESTED_ANSWERS} short answers the user can pick from (a few words ` +
+    "each, distinct from each other, the one you would choose first); the user can always type their own instead. " +
+    "Leave suggestions empty only when no sensible answer can be guessed, such as a name only the user knows. If " +
+    "the request is already clear, return an empty list.",
   schema: SpecQuestionsSchema,
   render: ({ request, project }) => [{ role: "user", content: `Request: ${request}\n\n${project}` }],
 };
@@ -116,10 +129,12 @@ export type SpecSource = { kind: "request"; request: string } | { kind: "feedbac
 export interface WriteSpecOptions extends SessionOptions {
   providerFor: (role: Role) => ModelProvider;
   /**
-   * Asks the user one clarifying question and returns the answer. Leave unset when nobody can answer (not a
-   * terminal); the planner then records its assumptions in the spec instead.
+   * Asks the user one clarifying question, with the planner's suggested answers to offer as numbered choices, and
+   * returns the answer: a suggestion's text, the user's own words, or "" to let the planner decide (a bare choice
+   * number such as "2" is read as that suggestion). Leave unset when nobody can answer (not a terminal); the planner
+   * then records its assumptions in the spec instead.
    */
-  ask?: (question: string) => Promise<string>;
+  ask?: (question: string, suggestions: readonly string[]) => Promise<string>;
   /** Called once the phase allows the step, before any model call, so a client can say what is happening. */
   onStart?: () => void;
   /** True for a quick change from the chat: no clarifying questions, and a short spec (see `startQuickChange`). */
@@ -205,11 +220,22 @@ async function askQuestions(
   const { value } = await runRole(planner, specQuestionsPrompt, input, { signal: options.signal });
   const answers: QuestionAndAnswer[] = [];
   // One at a time: each question waits for the user.
-  for (const question of value.questions) {
-    const answer = (await ask(question)).trim();
+  for (const { question, suggestions } of value.questions) {
+    const answer = resolveSuggestedAnswer(await ask(question, suggestions), suggestions);
     answers.push({ question, answer: answer || "(no answer: use your judgement and record it as an assumption)" });
   }
   return answers;
+}
+
+/**
+ * The answer the user meant: a bare choice number ("2", "2.", "(2)") picks that suggestion; anything else is the
+ * user's own answer, trimmed. "" means no answer.
+ */
+export function resolveSuggestedAnswer(answer: string, suggestions: readonly string[]): string {
+  const trimmed = answer.trim();
+  const choice = /^\(?(\d{1,2})[.)]?$/.exec(trimmed);
+  if (!choice) return trimmed;
+  return suggestions[Number(choice[1]) - 1] ?? trimmed;
 }
 
 /** Renders a spec draft as the Markdown in `spec.md`. */

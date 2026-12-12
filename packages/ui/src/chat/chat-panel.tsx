@@ -154,7 +154,14 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
                 onTakeOffer={(turnId, choice) => void controls.takeOffer(turnId, choice)}
               />
             ))}
-            {state.live ? <LiveTurnView live={state.live} question={question} /> : null}
+            {state.live ? (
+              <LiveTurnView
+                live={state.live}
+                question={question}
+                onAnswer={(answer) => void controls.answerQuestion(answer)}
+                onOther={() => input.current?.focus()}
+              />
+            ) : null}
           </div>
         )}
       </div>

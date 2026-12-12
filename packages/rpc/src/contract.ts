@@ -353,8 +353,16 @@ export const RPC_NOTIFICATIONS = {
   "session.progress": z.strictObject({ message: z.string().min(1) }),
   /** Reasoning a model streams during the action in progress, for models that show it. */
   "session.reasoning": z.strictObject({ delta: z.string().min(1) }),
-  /** The planner has a clarifying question; answer with `session.answerQuestion`. */
-  "session.question": z.strictObject({ questionId: z.string().min(1), question: z.string().min(1) }),
+  /**
+   * The planner has a clarifying question, with up to four suggested answers to offer as numbered choices (most
+   * likely first); answer with `session.answerQuestion`: a suggestion's text, the user's own words, or "" to let the
+   * planner decide.
+   */
+  "session.question": z.strictObject({
+    questionId: z.string().min(1),
+    question: z.string().min(1),
+    suggestions: z.array(z.string().min(1)).max(4),
+  }),
 } as const satisfies Record<string, z.ZodType>;
 
 export type MethodName = keyof typeof RPC_METHODS;

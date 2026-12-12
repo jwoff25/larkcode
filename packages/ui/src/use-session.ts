@@ -39,6 +39,8 @@ export type AppRequestMethod =
 export interface PendingQuestion {
   questionId: string;
   question: string;
+  /** The planner's suggested answers, most likely first; empty for an open question. */
+  suggestions: readonly string[];
 }
 
 /** The chat turn of the action in progress, as it streams in; it is saved to the chat when the action ends. */

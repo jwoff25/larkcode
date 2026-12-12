@@ -16,6 +16,9 @@ The first public release.
 
 ### Added
 
+- Suggested answers to the planner's questions: each clarifying question comes with up to four answers to pick from,
+  shown as numbered options in the app (with `Other (type your own)` and `Let the planner decide`) and as a numbered
+  list on the command line, where typing a number picks that answer.
 - Margin notes and a Code panel: approved chunks' explanations are kept on the code they explain and shown beside it in
   the new Code panel (every project file, syntax highlighted), until that code is changed or deleted. Explain mode
   (the third chat mode, `larkcode chat-mode explain`, `/lc-explain`) only explains the spec, plan and code, adds its

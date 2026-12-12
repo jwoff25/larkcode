@@ -2231,3 +2231,39 @@ and edits are checked as usual again.
    layout file).
 
 **Expected:** the layout loads, with the Code panel added as a tab beside Changes, and no layout warning.
+
+## Suggested answers to the planner's questions (SQ)
+
+The planner's clarifying questions come with up to four suggested answers to pick from, like Claude Code's questions.
+Use a project with a real planner model and a vague request such as `a todo app`, in Plan mode (or `larkcode spec`).
+
+### SQ-1 Picking a suggestion in the app
+
+1. In Plan mode, send `a todo app`. Wait for the yellow `The planner has a question` card.
+2. Click the second option.
+
+**Expected:** the card shows the question, then numbered options (`1`, `2`, ... up to 4, most likely first), a dashed
+`Other (type your own)` row, the hint `Pick one, or type 1–N or your own answer below.` and a `Let the planner decide`
+button, in both light and dark mode. Each option is a single, short answer. Clicking sends it at once: the card
+moves on to the next question (or the spec), and the turn's steps show the chosen option's text as your answer.
+
+### SQ-2 Other, a typed number, and letting the planner decide
+
+1. Start another request. On the first question click `Other (type your own)`, type an answer and press Enter.
+2. On the next question type just `1` in the chat box and press Enter.
+3. On the next, click `Let the planner decide`.
+
+**Expected:** `Other` puts the cursor in the chat box (labelled as your answer). Your own words are sent as typed. A
+bare `1` is recorded as option 1's text, not as "1". Letting the planner decide records `(no answer)`, and the spec
+lists that point under Assumptions. A question with no sensible suggestions (such as a project name) shows the old
+hint `Answer below, or leave it blank and the planner decides.` with no options.
+
+### SQ-3 Suggestions on the command line
+
+1. In a terminal, `larkcode spec "a todo app"`. Answer one question with a number, one with your own words, and one
+   by pressing Enter.
+
+**Expected:** each question is printed with its suggestions as `  1. ...` lines and
+`(Type 1-N to pick, or type your own answer. Press Enter to let the planner decide.)`. The number picks that
+suggestion (check `spec.md`'s decisions and assumptions reflect it), your own words are used as typed, and Enter
+leaves it to the planner.
