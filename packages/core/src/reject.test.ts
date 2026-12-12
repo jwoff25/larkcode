@@ -131,6 +131,22 @@ describe("nextChunk after a rejection: the alternative", () => {
     );
   });
 
+  it("keeps the alternative closest to the line budget when none fits, marking the plan entry", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    await presentChunk(root, { providerFor: deliveryModels(EXPLANATIONS).providerFor, env });
+    await reject(root);
+    const padded = (n: number) => alternativeReply(`${SUM_FUNCTION}${"// note\n".repeat(n)}`);
+    const models = deliveryModels([explanationReply("src/sum.mjs", 3, true)], [padded(100), padded(80), padded(90)]);
+    const { budget } = await store.readConfig();
+
+    const presented = await presentChunk(root, { providerFor: models.providerFor, env });
+
+    expect(presented.chunk.source).toBe("alternative");
+    expect(presented.planChunk).toMatchObject({ estLines: 83, overBudget: budget.targetMax });
+    expect((await store.readPlan()).chunks[0]).toMatchObject({ estLines: 83, overBudget: budget.targetMax });
+    expect(models.chunker.requests).toHaveLength(3);
+  });
+
   it("writes an alternative again, rather than the planned code, when the user steps back over a rejected chunk", async () => {
     const { root } = await deliveringProject(await tempDir());
     const { providerFor } = deliveryModels(EXPLANATIONS);

@@ -11,7 +11,7 @@ import {
   trustQuestion,
 } from "@larkcode/core";
 import type { ModelProvider } from "@larkcode/providers";
-import type { Role } from "@larkcode/schema";
+import type { PlanChunk, Role } from "@larkcode/schema";
 import type { Io } from "./io.js";
 
 /** The project root from a command's only, optional, positional argument. */
@@ -60,4 +60,9 @@ export function formatSpecQuestion(question: string, suggestions: readonly strin
     ...choices,
     `(Type ${range} to pick, or type your own answer. Press Enter to let the planner decide.)`,
   ].join("\n");
+}
+
+/** " [over its N-line budget]" for a chunk LarkCode kept over its line budget, otherwise "". */
+export function overBudgetTag(chunk: Pick<PlanChunk, "overBudget">): string {
+  return chunk.overBudget === undefined ? "" : ` [over its ${chunk.overBudget}-line budget]`;
 }

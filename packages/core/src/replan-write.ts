@@ -1,7 +1,7 @@
 import type { ModelProvider } from "@larkcode/providers";
-import type { ChunkId, PlanChunk, PlanDiffEntry, ReplanProposal, Stage } from "@larkcode/schema";
+import type { Budget, ChunkId, PlanChunk, PlanDiffEntry, ReplanProposal, Stage } from "@larkcode/schema";
 import { type CheckWorktree, describeFailure } from "./checks.js";
-import { budgetIssues } from "./chunk-plan.js";
+import { type BudgetCheck, checkBudget, type OversizeChunk, oversizeWarning, withOverBudget } from "./chunk-plan.js";
 import { LarkCodeError } from "./errors.js";
 import type { FileContent, GitHelper } from "./git.js";
 import { MAX_REPLAN_ROUNDS, type NewEntry, planDiff, type ReplanOutput, replannedChunks } from "./replan-plan.js";
@@ -12,7 +12,9 @@ import { runRole } from "./roles.js";
 export type ReplanEvent =
   | { type: "replan-writing"; round: number }
   | { type: "replan-checking"; chunkId: ChunkId; total: number }
-  | { type: "replan-failed"; round: number; issues: string[] };
+  | { type: "replan-failed"; round: number; issues: string[] }
+  /** No attempt fit the line budget, so LarkCode took the one closest to it; `message` says which chunks are over. */
+  | { type: "replan-oversize"; chunks: OversizeChunk[]; message: string };
 
 /** Where the re-plan's stages come from: the new base, and the old plan's chunks and stage commits. */
 export interface ReplanStageContext {
@@ -65,46 +67,69 @@ export interface WrittenReplan {
 
 /**
  * Has the chunker regenerate the affected chunks, stages the result, checks new chunks against the line budget and
- * every stage against the build, and sends problems back, up to `MAX_REPLAN_ROUNDS`.
- * @throws LarkCodeError when the chunker fails or no re-plan passes after the last round.
+ * every stage against the build, and sends problems back, up to `MAX_REPLAN_ROUNDS`. The line budget is best effort:
+ * when every attempt has new chunks over it, the attempt that builds and goes over by the fewest lines is kept, its
+ * oversized chunks marked `overBudget`.
+ * @throws LarkCodeError when the chunker fails or no re-plan builds after the last round.
  */
 export async function writeReplan(context: WriteReplanContext): Promise<WrittenReplan> {
   const { chunker, input, signal } = context;
   const onProgress = context.onProgress ?? (() => {});
   const prompt = replanPrompt(input.shape);
   let problems: ReplanPromptInput["problems"];
+  let closest: { value: ReplanOutput; staged: CommittedStage[]; sizes: BudgetCheck } | undefined;
   for (let round = 1; round <= MAX_REPLAN_ROUNDS; round++) {
     onProgress({ type: "replan-writing", round });
     const { value } = await runRole(chunker, prompt, { ...input, problems }, { signal });
     const staged = await commitReplanStages(context, value);
-    const newOnes = value.chunks.flatMap((entry, i) => (entry.kind === "new" ? [{ entry, i }] : []));
-    const issues = budgetIssues(
-      newOnes.map(({ entry }) => entry),
-      newOnes.map(({ i }) => staged[i]?.changedLines ?? 0),
-      input.budget,
-    );
-    if (issues.length === 0) {
+    const sizes = newChunkSizes(value, staged, input.budget);
+    const issues = [...sizes.empty];
+    // An oversized attempt is only worth building when it would beat the closest one so far.
+    if (issues.length === 0 && (closest === undefined || sizes.excess < closest.sizes.excess)) {
       const failure = await checkReplanStages(context.worktree, staged, onProgress);
-      if (failure === undefined) {
-        const unchanged = await unchangedIds(
-          context,
-          newOnes.map(({ entry }) => entry),
-        );
-        return {
-          output: value,
-          staged: toStaged(context, value, staged, undefined),
-          diff: planDiff(value, input.shape, unchanged),
-        };
-      }
-      issues.push(failure.message);
+      if (failure !== undefined) issues.push(failure.message);
+      else if (sizes.oversize.length === 0) return await written(context, value, staged, sizes);
+      else closest = { value, staged, sizes };
     }
+    issues.push(...sizes.oversize.map((o) => o.message));
     onProgress({ type: "replan-failed", round, issues });
     problems = { previous: value, issues };
+  }
+  if (closest !== undefined) {
+    const { oversize } = closest.sizes;
+    onProgress({ type: "replan-oversize", chunks: oversize, message: oversizeWarning(oversize) });
+    return await written(context, closest.value, closest.staged, closest.sizes);
   }
   throw new LarkCodeError(
     `No re-plan passed LarkCode's checks after ${MAX_REPLAN_ROUNDS} attempts:\n${(problems?.issues ?? []).map((i) => `  - ${i}`).join("\n")}\n` +
       'Run "larkcode replan" to try again, or "larkcode back" to reopen the chunk you approved.',
   );
+}
+
+/** The new chunks' sizes against the budget; kept chunks were checked when first planned. */
+function newChunkSizes(output: ReplanOutput, staged: readonly CommittedStage[], budget: Budget): BudgetCheck {
+  const newOnes = output.chunks.flatMap((entry, i) => (entry.kind === "new" ? [{ entry, i }] : []));
+  return checkBudget(
+    newOnes.map(({ entry }) => entry),
+    newOnes.map(({ i }) => staged[i]?.changedLines ?? 0),
+    budget,
+  );
+}
+
+async function written(
+  context: WriteReplanContext,
+  value: ReplanOutput,
+  staged: readonly CommittedStage[],
+  sizes: BudgetCheck,
+): Promise<WrittenReplan> {
+  const newEntries = value.chunks.flatMap((entry) => (entry.kind === "new" ? [entry] : []));
+  const unchanged = await unchangedIds(context, newEntries);
+  const overBudget = new Map(sizes.oversize.map((o) => [o.id, o.limit]));
+  return {
+    output: value,
+    staged: toStaged(context, value, staged, undefined, overBudget),
+    diff: planDiff(value, context.input.shape, unchanged),
+  };
 }
 
 interface CommittedStage {
@@ -176,13 +201,17 @@ function toStaged(
   output: ReplanOutput,
   staged: readonly CommittedStage[],
   failure: StagedReplan["failure"],
+  overBudget: ReadonlyMap<ChunkId, number> = new Map(),
 ): StagedReplan {
   const build = context.worktree.hasCommand("build") ? "passed" : "skipped";
+  const chunks = replannedChunks(
+    output,
+    context.remaining,
+    staged.map((s) => s.changedLines),
+  );
   return {
-    chunks: replannedChunks(
-      output,
-      context.remaining,
-      staged.map((s) => s.changedLines),
+    chunks: chunks.map((chunk, i) =>
+      output.chunks[i]?.kind === "new" ? withOverBudget(chunk, overBudget.get(chunk.id)) : chunk,
     ),
     stages: staged.map((s) => ({ chunkId: s.chunkId, sha: s.sha, changedLines: s.changedLines, build })),
     failure,

@@ -29,6 +29,11 @@ export const PlanChunkSchema = z.strictObject({
   status: ChunkStatusSchema,
   attempts: z.array(AttemptSchema),
   boilerplate: z.boolean(),
+  /**
+   * The line limit this chunk goes over, when the chunker couldn't split it under the budget and LarkCode kept the
+   * closest attempt rather than fail the plan. Absent for a chunk within budget.
+   */
+  overBudget: z.int().positive().optional(),
 });
 export type PlanChunk = z.infer<typeof PlanChunkSchema>;
 

@@ -272,6 +272,11 @@ code {
   text-transform: lowercase;
 }
 
+.badge.badge-warning {
+  border-color: var(--note-warning);
+  color: var(--note-warning);
+}
+
 .app {
   display: flex;
   flex-direction: column;

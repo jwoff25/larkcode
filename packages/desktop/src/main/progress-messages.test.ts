@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeProgress } from "./progress-messages.js";
+import { describeProgress, isOversizeEvent } from "./progress-messages.js";
 
 const chunk = {
   id: "002",
@@ -27,6 +27,17 @@ describe("describeProgress", () => {
     expect(describeProgress({ type: "answer-key-failed", round: 1, problem: "build failed\nat line 3" })).toBe(
       "build failed",
     );
+  });
+
+  it("says when LarkCode went with the attempt closest to the line budget", () => {
+    const event = {
+      type: "plan-oversize" as const,
+      chunks: [{ id: "019", lines: 328, limit: 70, message: "Chunk 019 changes 328 lines..." }],
+      message: "Couldn't split chunk 019 (328 lines, budget 70) under the line budget, so it stays bigger than usual.",
+    };
+    expect(describeProgress(event)).toBe(`Going with the closest attempt. ${event.message}`);
+    expect(isOversizeEvent(event)).toBe(true);
+    expect(isOversizeEvent({ type: "plan-failed", round: 1, issues: [] })).toBe(false);
   });
 
   it("skips steps that aren't worth showing", () => {

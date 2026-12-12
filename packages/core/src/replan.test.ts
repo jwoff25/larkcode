@@ -199,6 +199,34 @@ describe("minimal re-plan after a direction change", () => {
     );
   });
 
+  it("keeps the re-plan closest to the line budget when the chunker can't split a new chunk, and marks it", async () => {
+    const { root, store } = await changedDirectionInChunk3();
+    const padded = (n: number) => ({
+      ...replanReply,
+      chunks: [
+        {
+          ...replanReply.chunks[0],
+          contents: [{ path: "src/d.mjs", content: `${"// note\n".repeat(n)}${D_RENAMED}` }],
+        },
+        replanReply.chunks[1],
+      ],
+    });
+    const chunker = deliveryModels([], [padded(120), padded(90), padded(150)]);
+    const { budget } = await store.readConfig();
+
+    const result = await replan(root, { providerFor: chunker.providerFor, env });
+
+    expect(result.outcome).toBe("proposed");
+    if (result.outcome !== "proposed") return;
+    expect(chunker.chunker.requests).toHaveLength(3);
+    expect(chunker.chunker.requests[1]?.messages.at(-1)?.content).toContain(`over its budget of ${budget.targetMax}`);
+    expect(result.proposal.chunks[0]).toMatchObject({ id: "004", estLines: 92, overBudget: budget.targetMax });
+    expect(result.proposal.chunks[1]?.overBudget).toBeUndefined();
+
+    await approve(root);
+    expect((await store.readPlan()).chunks[3]).toMatchObject({ id: "004", overBudget: budget.targetMax });
+  });
+
   it("keeps the old plan when the user rejects the re-plan; the next chunk is rewritten to fit instead", async () => {
     const { root, store, options } = await changedDirectionInChunk3();
     const planBefore = await store.readPlan();

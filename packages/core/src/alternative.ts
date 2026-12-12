@@ -4,7 +4,7 @@ import { z } from "zod";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
 import { type CheckWorktree, describeFailure } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, MAX_CHUNK_CODE_ROUNDS, truncateDiff } from "./chunk-code.js";
-import { budgetIssues, chunkLineLimit } from "./chunk-plan.js";
+import { checkBudget, chunkLineLimit, type OversizeChunk, oversizeWarning, withOverBudget } from "./chunk-plan.js";
 import { LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import { type RolePrompt, runRole } from "./roles.js";
@@ -115,12 +115,14 @@ export interface WriteAlternativeContext {
 /**
  * Has the chunker write a different approach to a rejected chunk, commits it on `baseSha` (objects only), and checks
  * that it changes something, differs from every rejected attempt, fits the line budget and passes setup and build.
- * Problems go back to the chunker, up to `MAX_CHUNK_CODE_ROUNDS`.
+ * Problems go back to the chunker, up to `MAX_CHUNK_CODE_ROUNDS`. The line budget is best effort: when no alternative
+ * fits it, the one that builds and goes over by the fewest lines is kept, marked `overBudget`.
  * @throws LarkCodeError when the chunker fails or no alternative passes after the last round.
  */
 export async function writeAlternative(context: WriteAlternativeContext): Promise<CheckedAlternative> {
   const { chunker, git, worktree, baseSha, input, onProgress, signal } = context;
   let problems: AlternativePromptInput["problems"];
+  let closest: { result: CheckedAlternative; oversize: OversizeChunk[]; excess: number } | undefined;
   for (let round = 1; round <= MAX_CHUNK_CODE_ROUNDS; round++) {
     onProgress({ type: "chunk-rewriting", round });
     const { value } = await runRole(chunker, alternativePrompt, { ...input, problems }, { signal });
@@ -131,25 +133,31 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
     });
     const changedLines = await git.changedLines(baseSha, sha);
     const files = value.files.map((f) => f.path);
-    const planChunk: PlanChunk = {
-      ...input.chunk,
-      title: value.title,
-      intent: value.intent,
-      files,
-      estLines: changedLines,
-    };
-    const issues = budgetIssues([planChunk], [changedLines], input.budget);
+    const sizes = checkBudget([input.chunk], [changedLines], input.budget);
+    const planChunk = withOverBudget(
+      { ...input.chunk, title: value.title, intent: value.intent, files, estLines: changedLines },
+      sizes.oversize[0]?.limit,
+    );
+    const issues = [...sizes.empty];
     if (issues.length === 0 && (await repeatsRejected(git, sha, input.chunk.attempts, files))) {
       issues.push("That is the approach the user rejected. Write a different one.");
     }
-    if (issues.length === 0) {
+    // An oversized alternative is only worth building when it would beat the closest one so far.
+    if (issues.length === 0 && (closest === undefined || sizes.excess < closest.excess)) {
       onProgress({ type: "chunk-building" });
       const outcome = await worktree.run(sha, ["setup", "build"]);
-      if (outcome.ok) return { appliedSha: sha, planChunk };
-      issues.push(`After this chunk the project doesn't build. ${describeFailure(outcome)}`);
+      const result = { appliedSha: sha, planChunk };
+      if (!outcome.ok) issues.push(`After this chunk the project doesn't build. ${describeFailure(outcome)}`);
+      else if (sizes.oversize.length === 0) return result;
+      else closest = { result, oversize: sizes.oversize, excess: sizes.excess };
     }
+    issues.push(...sizes.oversize.map((o) => o.message));
     onProgress({ type: "chunk-rewrite-failed", round, issues });
     problems = { previous: value, issues };
+  }
+  if (closest !== undefined) {
+    onProgress({ type: "chunk-oversize", chunks: closest.oversize, message: oversizeWarning(closest.oversize) });
+    return closest.result;
   }
   throw new LarkCodeError(
     `No alternative to chunk ${input.chunk.id} passed LarkCode's checks after ${MAX_CHUNK_CODE_ROUNDS} attempts:\n` +

@@ -27,7 +27,7 @@ values before writing.
 | `quiz.mode`          | `off`, `optional` or `gated` (must pass before the next chunk)                                                                             |
 | `quiz.passThreshold` | The share of the quiz to get right to pass, from 0 to 1                                                                                    |
 | `manualTests.mode`   | `off`, `optional` or `gated` (check off every manual test before approving the chunk); absent means `off`                                  |
-| `budget`             | Changed lines per chunk: aim between `targetMin` and `targetMax`; boilerplate up to `boilerplateMax`                                       |
+| `budget`             | Changed lines per chunk: aim between `targetMin` and `targetMax`; boilerplate up to `boilerplateMax`. Best effort: a chunk the planner can't split is kept and flagged |
 | `models`             | The model for each role (see [Models and providers](./models))                                                                             |
 | `checks`             | The project's `setup`, `build` and `test` commands, as argument lists; written with the spec                                               |
 | `checks.timeoutMs`   | Time limit for each check command                                                                                                          |

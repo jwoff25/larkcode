@@ -14,7 +14,7 @@ import {
 } from "@larkcode/core";
 import { assertNever, type CheckCommands, type Phase, type Plan, type PlanChunk, type Review } from "@larkcode/schema";
 import { continueAfterApproval } from "./chunk-commands.js";
-import { formatSpecQuestion, openStore, providersFor, singlePath } from "./command-utils.js";
+import { formatSpecQuestion, openStore, overBudgetTag, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 import { continueAfterDirectionChange } from "./replan-commands.js";
 import { printReconcileProgress, printReview } from "./review-commands.js";
@@ -226,6 +226,9 @@ function printProgress(event: PlanningEvent, io: Io): void {
     case "plan-failed":
       for (const issue of event.issues) io.out(`  ${firstLine(issue)}`);
       return;
+    case "plan-oversize":
+      io.out(`Warning: ${event.message} They're marked in the plan.`);
+      return;
     default:
       assertNever(event);
   }
@@ -235,7 +238,7 @@ function printPlan(plan: Plan, isBuildChecked: boolean, io: Io): void {
   const total = plan.chunks.reduce((sum, chunk) => sum + chunk.estLines, 0);
   io.out(`Plan: ${plan.chunks.length} chunks, ${total} changed lines`);
   for (const chunk of plan.chunks) {
-    const tag = `${chunk.boilerplate ? " [boilerplate]" : ""}${statusTag(chunk)}`;
+    const tag = `${chunk.boilerplate ? " [boilerplate]" : ""}${overBudgetTag(chunk)}${statusTag(chunk)}`;
     io.out(`  ${chunk.id}  ${chunk.title}${tag} (${chunk.estLines} lines: ${chunk.files.join(", ")})`);
     io.out(`       ${chunk.intent}`);
   }

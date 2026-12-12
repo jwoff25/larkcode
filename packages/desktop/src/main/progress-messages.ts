@@ -33,6 +33,10 @@ export function describeProgress(event: ProgressEvent): string | undefined {
     case "replan-failed":
     case "chunk-rewrite-failed":
       return event.issues.map(firstLine).join("; ") || undefined;
+    case "plan-oversize":
+    case "replan-oversize":
+    case "chunk-oversize":
+      return `Going with the closest attempt. ${event.message}`;
     case "chunk-preparing":
       return PREPARING[event.source](`chunk ${event.chunk.id} of ${event.total}: ${event.chunk.title}`);
     case "chunk-rewriting":
@@ -60,6 +64,13 @@ export function describeProgress(event: ProgressEvent): string | undefined {
     default:
       return assertNever(event);
   }
+}
+
+/** Whether `event` says LarkCode kept chunks over the line budget because the chunker couldn't split them. */
+export function isOversizeEvent(
+  event: ProgressEvent,
+): event is Extract<ProgressEvent, { type: "plan-oversize" | "replan-oversize" | "chunk-oversize" }> {
+  return event.type === "plan-oversize" || event.type === "replan-oversize" || event.type === "chunk-oversize";
 }
 
 const PREPARING: Readonly<Record<ChunkSource, (what: string) => string>> = {

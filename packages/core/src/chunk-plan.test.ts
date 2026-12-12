@@ -1,12 +1,15 @@
-import { defaultConfig } from "@larkcode/schema";
+import { defaultConfig, type PlanChunk } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import {
   budgetIssues,
+  checkBudget,
   chunkContents,
   chunkIdAt,
   chunkPlanOutputSchema,
+  oversizeWarning,
   type PlannedChunk,
   planStructureIssues,
+  withOverBudget,
 } from "./chunk-plan.js";
 
 const chunk = (id: string, files: string[], extra: Partial<PlannedChunk> = {}): PlannedChunk => ({
@@ -19,6 +22,19 @@ const chunk = (id: string, files: string[], extra: Partial<PlannedChunk> = {}): 
   boilerplate: false,
   intermediate: [],
   ...extra,
+});
+
+const planChunk = (id: string): PlanChunk => ({
+  id,
+  title: `Chunk ${id}`,
+  intent: "Adds something.",
+  files: ["a"],
+  estLines: 80,
+  dependsOn: [],
+  verify: "npm test",
+  status: "pending",
+  attempts: [],
+  boilerplate: false,
 });
 
 const messages = (chunks: PlannedChunk[], answerKey: string[]) =>
@@ -109,7 +125,7 @@ describe("chunkContents", () => {
   });
 });
 
-describe("budgetIssues", () => {
+describe("checkBudget", () => {
   const budget = defaultConfig("custom").budget; // 30 / 70 / 150
 
   it("flags chunks over budget, with a higher limit for boilerplate, and chunks that change nothing", () => {
@@ -118,18 +134,59 @@ describe("budgetIssues", () => {
       chunk("002", ["b"], { boilerplate: true }),
       chunk("003", ["c"]),
       chunk("004", ["d"]),
+      chunk("005", ["e"], { boilerplate: true }),
     ];
-    expect(budgetIssues(chunks, [70, 150, 71, 0], budget)).toEqual([
-      "Chunk 003 changes 71 lines, over its budget of 70. Split it into smaller chunks, or mark it boilerplate if it is only scaffolding, config or data (limit 150).",
-      "Chunk 004 changes nothing; drop it or merge it into a neighbour.",
+    const check = checkBudget(chunks, [70, 150, 71, 0, 160], budget);
+    expect(check.empty).toEqual(["Chunk 004 changes nothing; drop it or merge it into a neighbour."]);
+    expect(check.oversize).toEqual([
+      {
+        id: "003",
+        lines: 71,
+        limit: 70,
+        message:
+          "Chunk 003 changes 71 lines, over its budget of 70. Split it into smaller chunks, or mark it boilerplate if it is only scaffolding, config or data (limit 150).",
+      },
+      {
+        id: "005",
+        lines: 160,
+        limit: 150,
+        message: "Chunk 005 changes 160 lines, over its budget of 150. Split it into smaller chunks.",
+      },
     ]);
-    expect(budgetIssues([chunk("001", ["a"], { boilerplate: true })], [151], budget)).toEqual([
-      "Chunk 001 changes 151 lines, over its budget of 150. Split it into smaller chunks.",
+    expect(check.excess).toBe(11);
+    expect(budgetIssues(chunks, [70, 150, 71, 0, 160], budget)).toEqual([
+      ...check.empty,
+      ...check.oversize.map((o) => o.message),
     ]);
   });
 
   it("allows small chunks under the target minimum", () => {
-    expect(budgetIssues([chunk("001", ["a"])], [3], budget)).toEqual([]);
+    expect(checkBudget([chunk("001", ["a"])], [3], budget)).toEqual({ empty: [], oversize: [], excess: 0 });
+  });
+});
+
+describe("oversizeWarning", () => {
+  it("names each chunk kept over budget with its size and limit", () => {
+    expect(oversizeWarning([{ id: "019", lines: 328, limit: 70 }])).toBe(
+      "Couldn't split chunk 019 (328 lines, budget 70) under the line budget, so it stays bigger than usual.",
+    );
+    expect(
+      oversizeWarning([
+        { id: "011", lines: 79, limit: 70 },
+        { id: "026", lines: 159, limit: 150 },
+      ]),
+    ).toBe(
+      "Couldn't split chunks 011 (79 lines, budget 70), 026 (159 lines, budget 150) under the line budget, so they stay bigger than usual.",
+    );
+  });
+});
+
+describe("withOverBudget", () => {
+  it("sets the limit a chunk goes over, and clears it when the chunk is within budget", () => {
+    const base = planChunk("001");
+    expect(withOverBudget(base, 70).overBudget).toBe(70);
+    expect(withOverBudget({ ...base, overBudget: 70 }, undefined)).toEqual(base);
+    expect("overBudget" in withOverBudget({ ...base, overBudget: 70 }, undefined)).toBe(false);
   });
 });
 

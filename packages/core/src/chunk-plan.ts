@@ -1,4 +1,4 @@
-import { type Budget, type ChunkId, ChunkIdSchema, type Plan } from "@larkcode/schema";
+import { type Budget, type ChunkId, ChunkIdSchema, type Plan, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { FileContentSchema, refineUniquePaths, WritablePathSchema } from "./answer-key.js";
 import type { FileContent } from "./git.js";
@@ -154,22 +154,76 @@ export function chunkLineLimit(chunk: Pick<PlannedChunk, "boilerplate">, budget:
   return chunk.boilerplate ? budget.boilerplateMax : budget.targetMax;
 }
 
-/** Problems with chunk sizes: over budget, or changing nothing at all. `changedLines[i]` belongs to `chunks[i]`. */
+/** A chunk that changes more lines than its budget allows. */
+export interface OversizeChunk {
+  id: ChunkId;
+  lines: number;
+  limit: number;
+  /** What to tell the chunker: by how much, and how to fix it. */
+  message: string;
+}
+
+/**
+ * Chunk sizes checked against the budget. A chunk that changes nothing is a real problem (`empty`); a chunk over its
+ * line budget is only a preference (`oversize`): LarkCode asks for a split, but takes the closest attempt when the
+ * chunker can't manage one. `excess` is how many lines the oversized chunks go over, summed, to compare attempts.
+ */
+export interface BudgetCheck {
+  empty: string[];
+  oversize: OversizeChunk[];
+  excess: number;
+}
+
+/** Checks chunk sizes against the budget. `changedLines[i]` belongs to `chunks[i]`. */
+export function checkBudget(
+  chunks: readonly Pick<PlannedChunk, "id" | "boilerplate">[],
+  changedLines: readonly number[],
+  budget: Budget,
+): BudgetCheck {
+  const empty: string[] = [];
+  const oversize: OversizeChunk[] = [];
+  chunks.forEach((chunk, i) => {
+    const lines = changedLines[i] ?? 0;
+    if (lines === 0) {
+      empty.push(`Chunk ${chunk.id} changes nothing; drop it or merge it into a neighbour.`);
+      return;
+    }
+    const limit = chunkLineLimit(chunk, budget);
+    if (lines <= limit) return;
+    const hint = chunk.boilerplate
+      ? "Split it into smaller chunks."
+      : `Split it into smaller chunks, or mark it boilerplate if it is only scaffolding, config or data (limit ${budget.boilerplateMax}).`;
+    oversize.push({
+      id: chunk.id,
+      lines,
+      limit,
+      message: `Chunk ${chunk.id} changes ${lines} lines, over its budget of ${limit}. ${hint}`,
+    });
+  });
+  return { empty, oversize, excess: oversize.reduce((sum, o) => sum + o.lines - o.limit, 0) };
+}
+
+/** Every size problem as a message for the chunker: chunks that change nothing, then chunks over budget. */
 export function budgetIssues(
   chunks: readonly Pick<PlannedChunk, "id" | "boilerplate">[],
   changedLines: readonly number[],
   budget: Budget,
 ): string[] {
-  return chunks.flatMap((chunk, i) => {
-    const lines = changedLines[i] ?? 0;
-    if (lines === 0) return [`Chunk ${chunk.id} changes nothing; drop it or merge it into a neighbour.`];
-    const limit = chunkLineLimit(chunk, budget);
-    if (lines <= limit) return [];
-    const hint = chunk.boilerplate
-      ? "Split it into smaller chunks."
-      : `Split it into smaller chunks, or mark it boilerplate if it is only scaffolding, config or data (limit ${budget.boilerplateMax}).`;
-    return [`Chunk ${chunk.id} changes ${lines} lines, over its budget of ${limit}. ${hint}`];
-  });
+  const { empty, oversize } = checkBudget(chunks, changedLines, budget);
+  return [...empty, ...oversize.map((o) => o.message)];
+}
+
+/** One line for the user: which chunks LarkCode kept over budget because the chunker couldn't split them. */
+export function oversizeWarning(oversize: readonly Pick<OversizeChunk, "id" | "lines" | "limit">[]): string {
+  const list = oversize.map((o) => `${o.id} (${o.lines} lines, budget ${o.limit})`).join(", ");
+  const one = oversize.length === 1;
+  return `Couldn't split ${one ? "chunk" : "chunks"} ${list} under the line budget, so ${one ? "it stays" : "they stay"} bigger than usual.`;
+}
+
+/** The chunk with `overBudget` set to `limit`, or without it when the chunk is within budget. */
+export function withOverBudget(chunk: PlanChunk, limit: number | undefined): PlanChunk {
+  const { overBudget: _, ...rest } = chunk;
+  return limit === undefined ? rest : { ...rest, overBudget: limit };
 }
 
 /** The most chunks a quick change from the chat should take; bigger requests get a full plan. */

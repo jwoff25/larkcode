@@ -86,6 +86,9 @@ function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
     case "chunk-rewrite-failed":
       for (const issue of event.issues) io.out(`  ${issue.split("\n")[0] ?? ""}`);
       return;
+    case "chunk-oversize":
+      io.out(`Warning: ${event.message}`);
+      return;
     case "chunk-explaining":
       io.out("Explaining it...");
       return;

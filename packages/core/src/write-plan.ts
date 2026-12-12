@@ -1,14 +1,18 @@
 import type { ModelProvider } from "@larkcode/providers";
-import type { CheckStatus, ChunkId, PlanChunk, Stage } from "@larkcode/schema";
+import type { Budget, CheckStatus, ChunkId, PlanChunk, Stage } from "@larkcode/schema";
 import { type CheckWorktree, describeFailure } from "./checks.js";
 import {
-  budgetIssues,
+  type BudgetCheck,
   type ChunkPlanPromptInput,
+  checkBudget,
   chunkContents,
   chunkIdAt,
   chunkPlanPrompt,
   MAX_PLAN_ROUNDS,
+  type OversizeChunk,
+  oversizeWarning,
   type PlannedChunk,
+  withOverBudget,
 } from "./chunk-plan.js";
 import { LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
@@ -18,7 +22,9 @@ import { runRole } from "./roles.js";
 export type PlanEvent =
   | { type: "plan-writing"; round: number }
   | { type: "plan-checking"; chunkId: ChunkId; total: number }
-  | { type: "plan-failed"; round: number; issues: string[] };
+  | { type: "plan-failed"; round: number; issues: string[] }
+  /** No attempt fit the line budget, so LarkCode took the one closest to it; `message` says which chunks are over. */
+  | { type: "plan-oversize"; chunks: OversizeChunk[]; message: string };
 
 /** What `writePlan` needs. */
 export interface WritePlanContext {
@@ -40,8 +46,9 @@ export interface CheckedPlan {
 /**
  * Has the chunker split the answer key into chunks, commits each chunk's result as a stage (chained from
  * `baseSha`), checks every stage against the line budget and the build command, and sends problems back to the
- * chunker, up to `MAX_PLAN_ROUNDS`.
- * @throws LarkCodeError when the chunker fails or no plan passes after the last round.
+ * chunker, up to `MAX_PLAN_ROUNDS`. The line budget is best effort: when every attempt has chunks over it, the
+ * attempt that builds and goes over by the fewest lines is kept, its oversized chunks marked `overBudget`.
+ * @throws LarkCodeError when the chunker fails or no plan builds after the last round.
  */
 export async function writePlan(context: WritePlanContext): Promise<CheckedPlan> {
   const { chunker, git, worktree, baseSha, input, onProgress, signal } = context;
@@ -49,23 +56,34 @@ export async function writePlan(context: WritePlanContext): Promise<CheckedPlan>
   const answerKey = new Map(input.answerKey.map((f) => [f.path, f.content]));
   const prompt = chunkPlanPrompt(answerKeyPaths);
   let problems: ChunkPlanPromptInput["problems"];
+  let closest: { chunks: PlannedChunk[]; staged: StagedChunk[]; sizes: BudgetCheck } | undefined;
 
   for (let round = 1; round <= MAX_PLAN_ROUNDS; round++) {
     onProgress({ type: "plan-writing", round });
     const { value } = await runRole(chunker, prompt, { ...input, problems }, { signal });
     const staged = await commitStages(git, baseSha, value.chunks, answerKey);
-    const issues = budgetIssues(
+    const sizes = checkBudget(
       value.chunks,
       staged.map((s) => s.changedLines),
       input.budget,
     );
-    if (issues.length === 0) {
+    const issues = [...sizes.empty];
+    // An oversized attempt is only worth building when it would beat the closest one so far.
+    if (issues.length === 0 && (closest === undefined || sizes.excess < closest.sizes.excess)) {
       const failure = await buildStages(worktree, value.chunks, staged, onProgress);
-      if (failure === undefined) return toCheckedPlan(value.chunks, staged, worktree.hasCommand("build"));
-      issues.push(failure);
+      if (failure !== undefined) issues.push(failure);
+      else if (sizes.oversize.length === 0)
+        return toCheckedPlan(value.chunks, staged, worktree.hasCommand("build"), input.budget);
+      else closest = { chunks: value.chunks, staged, sizes };
     }
+    issues.push(...sizes.oversize.map((o) => o.message));
     onProgress({ type: "plan-failed", round, issues });
     problems = { previous: value, issues };
+  }
+  if (closest !== undefined) {
+    const { oversize } = closest.sizes;
+    onProgress({ type: "plan-oversize", chunks: oversize, message: oversizeWarning(oversize) });
+    return toCheckedPlan(closest.chunks, closest.staged, worktree.hasCommand("build"), input.budget);
   }
   throw new LarkCodeError(
     `No plan passed LarkCode's checks after ${MAX_PLAN_ROUNDS} attempts:\n${(problems?.issues ?? []).map((i) => `  - ${i}`).join("\n")}\n` +
@@ -73,13 +91,18 @@ export async function writePlan(context: WritePlanContext): Promise<CheckedPlan>
   );
 }
 
+interface StagedChunk {
+  sha: string;
+  changedLines: number;
+}
+
 async function commitStages(
   git: GitHelper,
   baseSha: string,
   chunks: readonly PlannedChunk[],
   answerKey: ReadonlyMap<string, string>,
-): Promise<{ sha: string; changedLines: number }[]> {
-  const staged: { sha: string; changedLines: number }[] = [];
+): Promise<StagedChunk[]> {
+  const staged: StagedChunk[] = [];
   let parent = baseSha;
   // Sequential: each stage is committed on top of the one before.
   for (const [i, files] of chunkContents(chunks, answerKey).entries()) {
@@ -113,23 +136,35 @@ async function buildStages(
 
 function toCheckedPlan(
   chunks: readonly PlannedChunk[],
-  staged: readonly { sha: string; changedLines: number }[],
+  staged: readonly StagedChunk[],
   hasBuild: boolean,
+  budget: Budget,
 ): CheckedPlan {
   const build: CheckStatus = hasBuild ? "passed" : "skipped";
+  const sizes = checkBudget(
+    chunks,
+    staged.map((s) => s.changedLines),
+    budget,
+  );
+  const overBudget = new Map(sizes.oversize.map((o) => [o.id, o.limit]));
   return {
-    chunks: chunks.map((chunk, i) => ({
-      id: chunk.id,
-      title: chunk.title,
-      intent: chunk.intent,
-      files: chunk.files,
-      estLines: staged[i]?.changedLines ?? 0,
-      dependsOn: chunk.dependsOn,
-      verify: chunk.verify,
-      status: "pending",
-      attempts: [],
-      boilerplate: chunk.boilerplate,
-    })),
+    chunks: chunks.map((chunk, i) =>
+      withOverBudget(
+        {
+          id: chunk.id,
+          title: chunk.title,
+          intent: chunk.intent,
+          files: chunk.files,
+          estLines: staged[i]?.changedLines ?? 0,
+          dependsOn: chunk.dependsOn,
+          verify: chunk.verify,
+          status: "pending",
+          attempts: [],
+          boilerplate: chunk.boilerplate,
+        },
+        overBudget.get(chunk.id),
+      ),
+    ),
     stages: staged.map((stage, i) => ({
       chunkId: chunkIdAt(i),
       sha: stage.sha,

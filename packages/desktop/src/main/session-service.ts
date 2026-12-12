@@ -59,7 +59,7 @@ import {
   providerRegions,
   type Role,
 } from "@larkcode/schema";
-import { describeProgress, type ProgressEvent } from "./progress-messages.js";
+import { describeProgress, isOversizeEvent, type ProgressEvent } from "./progress-messages.js";
 import { readSessionView } from "./session-view.js";
 
 /** The `session.*` methods of the RPC contract. */
@@ -133,6 +133,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   let turn: ChatTurnBuilder | undefined;
   /** The resume journal of the action in progress (see `ResumeJournal`). */
   let journal: ResumeJournal | undefined;
+  /** The notices of the action in progress, which become its reply in the chat. */
+  let notices: string[] | undefined;
 
   /** Tells the client about a step of the action in progress, and records it in the action's chat turn. */
   const progress = (message: string): void => {
@@ -150,6 +152,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const onProgress = (event: ProgressEvent): void => {
     const message = describeProgress(event);
     if (message) progress(message);
+    // Kept over budget is worth a line in the reply, not just a step.
+    if (isOversizeEvent(event)) {
+      notices?.push(
+        event.type === "chunk-oversize" ? event.message : `${event.message} They're marked in the Plan panel.`,
+      );
+    }
   };
 
   /** Passes a model's streamed reasoning on to the client and the chat turn; each call starts a new block. */
@@ -236,6 +244,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       };
       turn = context.turn;
       journal = context.journal;
+      notices = context.notices;
       try {
         await action(context);
       } catch (err) {
@@ -248,6 +257,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       } finally {
         turn = undefined;
         journal = undefined;
+        notices = undefined;
       }
       await context.journal?.finish();
       if (context.turn) {

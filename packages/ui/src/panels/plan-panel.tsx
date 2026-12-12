@@ -27,8 +27,17 @@ export function PlanPanel() {
               {chunk.id} {chunk.title}
             </strong>
             {chunk.boilerplate ? <span className="badge">boilerplate</span> : null}
+            {chunk.overBudget === undefined ? null : (
+              <span
+                className="badge badge-warning"
+                title={`LarkCode couldn't split this chunk under its ${chunk.overBudget}-line budget, so it is bigger than usual.`}
+              >
+                over budget
+              </span>
+            )}
             <div className="muted">
-              {chunk.estLines} lines · {chunk.files.join(", ")}
+              {chunk.estLines} lines
+              {chunk.overBudget === undefined ? null : ` (budget ${chunk.overBudget})`} · {chunk.files.join(", ")}
             </div>
             <div>{chunk.intent}</div>
           </li>
