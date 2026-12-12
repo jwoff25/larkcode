@@ -122,6 +122,7 @@ export interface WriteAlternativeContext {
 export async function writeAlternative(context: WriteAlternativeContext): Promise<CheckedAlternative> {
   const { chunker, git, worktree, baseSha, input, onProgress, signal } = context;
   let problems: AlternativePromptInput["problems"];
+  let failures: string[] = [];
   for (let round = 1; round <= MAX_CHUNK_CODE_ROUNDS; round++) {
     onProgress({ type: "chunk-rewriting", round });
     const { value } = await runRole(chunker, alternativePrompt, { ...input, problems }, { signal });
@@ -152,14 +153,14 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
       }
       issues.push(`After this chunk the project doesn't build. ${describeFailure(outcome)}`);
     }
-    // Sizes are only feedback on a retry for a real problem; they never cause one.
-    issues.push(...sizes.oversize.map((o) => o.message));
+    // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
     onProgress({ type: "chunk-rewrite-failed", round, issues });
-    problems = { previous: value, issues };
+    failures = issues;
+    problems = { previous: value, issues: [...issues, ...sizes.oversize.map((o) => o.message)] };
   }
   throw new LarkCodeError(
     `No alternative to chunk ${input.chunk.id} passed LarkCode's checks after ${MAX_CHUNK_CODE_ROUNDS} attempts:\n` +
-      `${(problems?.issues ?? []).map((i) => `  - ${i}`).join("\n")}\n` +
+      `${failures.map((i) => `  - ${i}`).join("\n")}\n` +
       'Run "larkcode next" to try again, or "larkcode back" to return to the previous chunk.',
   );
 }

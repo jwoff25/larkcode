@@ -2426,8 +2426,8 @@ tags. The exit code is 0.
 1. Set a build command that always fails (`"checks": { "build": ["node", "-e", "process.exit(1)"] }`) and run
    `Write the plan` / `larkcode plan`.
 
-**Expected:** three attempts, then `No plan passed LarkCode's checks after 3 attempts`, naming the build failure, as
-before.
+**Expected:** three attempts, then `No plan passed LarkCode's checks after 3 attempts`, naming the build failure.
+Neither the error nor the attempt lines list `over its budget` chunks: sizes are never the reason a step fails.
 
 ### CB-4 Re-plans, rewrites and alternatives
 

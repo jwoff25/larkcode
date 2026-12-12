@@ -76,6 +76,7 @@ export async function writeReplan(context: WriteReplanContext): Promise<WrittenR
   const onProgress = context.onProgress ?? (() => {});
   const prompt = replanPrompt(input.shape);
   let problems: ReplanPromptInput["problems"];
+  let failures: string[] = [];
   for (let round = 1; round <= MAX_REPLAN_ROUNDS; round++) {
     onProgress({ type: "replan-writing", round });
     const { value } = await runRole(chunker, prompt, { ...input, problems }, { signal });
@@ -92,13 +93,13 @@ export async function writeReplan(context: WriteReplanContext): Promise<WrittenR
       }
       issues.push(failure.message);
     }
-    // Sizes are only feedback on a retry for a real problem; they never cause one.
-    issues.push(...sizes.oversize.map((o) => o.message));
+    // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
     onProgress({ type: "replan-failed", round, issues });
-    problems = { previous: value, issues };
+    failures = issues;
+    problems = { previous: value, issues: [...issues, ...sizes.oversize.map((o) => o.message)] };
   }
   throw new LarkCodeError(
-    `No re-plan passed LarkCode's checks after ${MAX_REPLAN_ROUNDS} attempts:\n${(problems?.issues ?? []).map((i) => `  - ${i}`).join("\n")}\n` +
+    `No re-plan passed LarkCode's checks after ${MAX_REPLAN_ROUNDS} attempts:\n${failures.map((i) => `  - ${i}`).join("\n")}\n` +
       'Run "larkcode replan" to try again, or "larkcode back" to reopen the chunk you approved.',
   );
 }

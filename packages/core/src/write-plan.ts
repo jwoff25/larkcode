@@ -55,6 +55,7 @@ export async function writePlan(context: WritePlanContext): Promise<CheckedPlan>
   const answerKey = new Map(input.answerKey.map((f) => [f.path, f.content]));
   const prompt = chunkPlanPrompt(answerKeyPaths);
   let problems: ChunkPlanPromptInput["problems"];
+  let failures: string[] = [];
 
   for (let round = 1; round <= MAX_PLAN_ROUNDS; round++) {
     onProgress({ type: "plan-writing", round });
@@ -76,13 +77,13 @@ export async function writePlan(context: WritePlanContext): Promise<CheckedPlan>
       }
       issues.push(failure);
     }
-    // Sizes are only feedback on a retry for a real problem; they never cause one.
-    issues.push(...sizes.oversize.map((o) => o.message));
+    // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
     onProgress({ type: "plan-failed", round, issues });
-    problems = { previous: value, issues };
+    failures = issues;
+    problems = { previous: value, issues: [...issues, ...sizes.oversize.map((o) => o.message)] };
   }
   throw new LarkCodeError(
-    `No plan passed LarkCode's checks after ${MAX_PLAN_ROUNDS} attempts:\n${(problems?.issues ?? []).map((i) => `  - ${i}`).join("\n")}\n` +
+    `No plan passed LarkCode's checks after ${MAX_PLAN_ROUNDS} attempts:\n${failures.map((i) => `  - ${i}`).join("\n")}\n` +
       `Run "larkcode plan" to try again.`,
   );
 }

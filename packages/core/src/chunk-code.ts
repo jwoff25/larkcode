@@ -153,6 +153,7 @@ export async function rewriteChunk(context: RewriteChunkContext): Promise<string
   const { chunker, git, worktree, baseSha, input, onProgress, signal } = context;
   const prompt = chunkCodePrompt(input.chunk);
   let problems: ChunkCodePromptInput["problems"];
+  let failures: string[] = [];
   for (let round = 1; round <= MAX_CHUNK_CODE_ROUNDS; round++) {
     onProgress({ type: "chunk-rewriting", round });
     const { value } = await runRole(chunker, prompt, { ...input, problems }, { signal });
@@ -173,17 +174,15 @@ export async function rewriteChunk(context: RewriteChunkContext): Promise<string
       }
       return sha;
     }
-    // Sizes are only feedback on a retry for a real problem; they never cause one.
-    const issues = [
-      `After this chunk the project doesn't build. ${describeFailure(outcome)}`,
-      ...sizes.oversize.map((o) => o.message),
-    ];
+    // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
+    const issues = [`After this chunk the project doesn't build. ${describeFailure(outcome)}`];
     onProgress({ type: "chunk-rewrite-failed", round, issues });
-    problems = { previous: value, issues };
+    failures = issues;
+    problems = { previous: value, issues: [...issues, ...sizes.oversize.map((o) => o.message)] };
   }
   throw new LarkCodeError(
     `Chunk ${input.chunk.id} couldn't be rewritten to fit your changes after ${MAX_CHUNK_CODE_ROUNDS} attempts:\n` +
-      `${(problems?.issues ?? []).map((i) => `  - ${i}`).join("\n")}\n` +
+      `${failures.map((i) => `  - ${i}`).join("\n")}\n` +
       `Run "larkcode next" to try again, or "larkcode back" to return to the previous chunk.`,
   );
 }

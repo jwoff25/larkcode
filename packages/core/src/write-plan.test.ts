@@ -110,12 +110,23 @@ describe("writePlan", () => {
     expect(feedback).toContain("Chunk 001 changes 6 lines, over its budget of 4");
   });
 
-  it("still fails when no attempt builds", async () => {
-    const { result, events } = await plan([misordered, misordered, misordered], needsA);
+  it("still fails when no attempt builds, naming only the real problem, not chunk sizes", async () => {
+    // Oversized (6 lines in chunk 001) and broken: b.mjs alone doesn't build.
+    const brokenAndBig = {
+      chunks: [
+        planned("001", ["src/b.mjs"], { intermediate: [{ path: "src/b.mjs", content: `${lines("b")}${lines("c")}` }] }),
+        planned("002", ["src/a.mjs", "src/b.mjs"]),
+      ],
+    };
+    const { result, events, chunker } = await plan([misordered, brokenAndBig, brokenAndBig], needsA);
     expect(result).toBeInstanceOf(LarkCodeError);
     expect(String(result)).toMatch(
       /No plan passed LarkCode's checks after 3 attempts:\n {2}- After chunk 001 the project doesn't build/,
     );
+    expect(String(result)).not.toContain("over its budget");
+    for (const e of events) if (e.type === "plan-failed") expect(e.issues.join()).not.toContain("over its budget");
     expect(events.some((e) => e.type === "plan-oversize")).toBe(false);
+    // The chunker still hears about the sizes when it retries.
+    expect(chunker.requests[2]?.messages.at(-1)?.content).toContain("over its budget of 4");
   });
 });
