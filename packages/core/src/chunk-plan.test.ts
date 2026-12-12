@@ -153,7 +153,6 @@ describe("checkBudget", () => {
         message: "Chunk 005 changes 160 lines, over its budget of 150. Split it into smaller chunks.",
       },
     ]);
-    expect(check.excess).toBe(11);
     expect(budgetIssues(chunks, [70, 150, 71, 0, 160], budget)).toEqual([
       ...check.empty,
       ...check.oversize.map((o) => o.message),
@@ -161,14 +160,14 @@ describe("checkBudget", () => {
   });
 
   it("allows small chunks under the target minimum", () => {
-    expect(checkBudget([chunk("001", ["a"])], [3], budget)).toEqual({ empty: [], oversize: [], excess: 0 });
+    expect(checkBudget([chunk("001", ["a"])], [3], budget)).toEqual({ empty: [], oversize: [] });
   });
 });
 
 describe("oversizeWarning", () => {
-  it("names each chunk kept over budget with its size and limit", () => {
+  it("names each chunk over budget with its size and limit", () => {
     expect(oversizeWarning([{ id: "019", lines: 328, limit: 70 }])).toBe(
-      "Couldn't split chunk 019 (328 lines, budget 70) under the line budget, so it stays bigger than usual.",
+      "Chunk 019 (328 lines, budget 70) is over the line budget, so it is bigger than usual.",
     );
     expect(
       oversizeWarning([
@@ -176,7 +175,7 @@ describe("oversizeWarning", () => {
         { id: "026", lines: 159, limit: 150 },
       ]),
     ).toBe(
-      "Couldn't split chunks 011 (79 lines, budget 70), 026 (159 lines, budget 150) under the line budget, so they stay bigger than usual.",
+      "Chunks 011 (79 lines, budget 70), 026 (159 lines, budget 150) are over the line budget, so they are bigger than usual.",
     );
   });
 });

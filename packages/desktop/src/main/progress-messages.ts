@@ -36,7 +36,7 @@ export function describeProgress(event: ProgressEvent): string | undefined {
     case "plan-oversize":
     case "replan-oversize":
     case "chunk-oversize":
-      return `Going with the closest attempt. ${event.message}`;
+      return event.message;
     case "chunk-preparing":
       return PREPARING[event.source](`chunk ${event.chunk.id} of ${event.total}: ${event.chunk.title}`);
     case "chunk-rewriting":

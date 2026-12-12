@@ -188,7 +188,7 @@ describe("the Plan panel", () => {
     const [first, second] = within(plan).getAllByRole("listitem");
     expect(within(first as HTMLElement).queryByText("over budget")).toBeNull();
     const badge = within(second as HTMLElement).getByText("over budget");
-    expect(badge.getAttribute("title")).toMatch(/couldn't split this chunk under its 70-line budget/);
+    expect(badge.getAttribute("title")).toMatch(/over its 70-line budget/);
     expect(within(second as HTMLElement).getByText(/88 lines \(budget 70\)/)).toBeTruthy();
   });
 

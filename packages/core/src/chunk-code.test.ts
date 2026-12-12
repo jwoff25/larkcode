@@ -62,33 +62,21 @@ describe("rewriteChunk", () => {
     }
   }
 
-  it("sends an over-budget rewrite back, then keeps the one closest to the budget", async () => {
-    const { root, result, events, chunker } = await rewrite([20, 12, 15]);
+  it("keeps an over-budget rewrite that builds, with a warning, rather than asking again", async () => {
+    const { root, result, events, chunker } = await rewrite([20]);
 
     expect(typeof result).toBe("string");
-    expect(git(root, "show", `${String(result)}:src/a.mjs`).split("\n")).toHaveLength(12);
-    expect(events.map((e) => e.type)).toEqual([
-      "chunk-rewriting",
-      "chunk-building",
-      "chunk-rewrite-failed",
-      "chunk-rewriting",
-      "chunk-building",
-      "chunk-rewrite-failed",
-      "chunk-rewriting",
-      // 15 lines is further over than 12, so it isn't even built.
-      "chunk-rewrite-failed",
-      "chunk-oversize",
-    ]);
+    expect(git(root, "show", `${String(result)}:src/a.mjs`).split("\n")).toHaveLength(20);
+    expect(events.map((e) => e.type)).toEqual(["chunk-rewriting", "chunk-building", "chunk-oversize"]);
     expect(events.at(-1)).toMatchObject({
-      message: "Couldn't split chunk 002 (12 lines, budget 10) under the line budget, so it stays bigger than usual.",
+      message: "Chunk 002 (20 lines, budget 10) is over the line budget, so it is bigger than usual.",
     });
-    expect(chunker.requests[1]?.messages.at(-1)?.content).toMatch(/^That chunk didn't pass LarkCode's checks:/);
-    expect(chunker.requests[1]?.messages.at(-1)?.content).toMatch(/20 lines, over its budget of 10/);
+    expect(chunker.requests).toHaveLength(1);
     expect(git(root, "status", "--porcelain")).toBe("");
   });
 
-  it("returns a rewrite within budget as soon as there is one", async () => {
-    const { result, events } = await rewrite([20, 5]);
+  it("returns a rewrite within budget without a warning", async () => {
+    const { result, events } = await rewrite([5]);
     expect(typeof result).toBe("string");
     expect(events.some((e) => e.type === "chunk-oversize")).toBe(false);
   });

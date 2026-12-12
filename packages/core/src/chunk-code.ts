@@ -126,7 +126,7 @@ export type ChunkCodeEvent =
   | { type: "chunk-rewriting"; round: number }
   | { type: "chunk-building" }
   | { type: "chunk-rewrite-failed"; round: number; issues: string[] }
-  /** No attempt fit the line budget, so LarkCode took the one closest to it; `message` says by how much. */
+  /** The kept attempt has chunks over the line budget; `message` says which, for the user. */
   | { type: "chunk-oversize"; chunks: OversizeChunk[]; message: string };
 
 /** What `rewriteChunk` needs. */
@@ -144,8 +144,8 @@ export interface RewriteChunkContext {
 /**
  * Has the chunker rewrite one chunk on top of the real code, commits the result on `baseSha` (objects only), and
  * checks it against the line budget and the setup and build commands. Problems go back to the chunker, up to
- * `MAX_CHUNK_CODE_ROUNDS`; the line budget is best effort, so when no rewrite fits it the one that builds and goes over
- * by the fewest lines is kept. Returns the commit, which is `baseSha`'s tree unchanged when the chunker found the
+ * `MAX_CHUNK_CODE_ROUNDS`. The line budget is best effort and never costs a round: an oversized rewrite that builds is
+ * kept, with a `chunk-oversize` event. Returns the commit, which is `baseSha`'s tree unchanged when the chunker found the
  * project already does what the chunk asks.
  * @throws LarkCodeError when the chunker fails or no rewrite passes after the last round.
  */
@@ -153,7 +153,6 @@ export async function rewriteChunk(context: RewriteChunkContext): Promise<string
   const { chunker, git, worktree, baseSha, input, onProgress, signal } = context;
   const prompt = chunkCodePrompt(input.chunk);
   let problems: ChunkCodePromptInput["problems"];
-  let closest: { sha: string; oversize: OversizeChunk[]; excess: number } | undefined;
   for (let round = 1; round <= MAX_CHUNK_CODE_ROUNDS; round++) {
     onProgress({ type: "chunk-rewriting", round });
     const { value } = await runRole(chunker, prompt, { ...input, problems }, { signal });
@@ -166,22 +165,21 @@ export async function rewriteChunk(context: RewriteChunkContext): Promise<string
     // No change means the project already has the chunk's code: the caller skips the chunk.
     if (changedLines === 0) return sha;
     const sizes = checkBudget([input.chunk], [changedLines], input.budget);
-    const issues: string[] = [];
-    // An oversized rewrite is only worth building when it would beat the closest one so far.
-    if (closest === undefined || sizes.excess < closest.excess) {
-      onProgress({ type: "chunk-building" });
-      const outcome = await worktree.run(sha, ["setup", "build"]);
-      if (!outcome.ok) issues.push(`After this chunk the project doesn't build. ${describeFailure(outcome)}`);
-      else if (sizes.oversize.length === 0) return sha;
-      else closest = { sha, oversize: sizes.oversize, excess: sizes.excess };
+    onProgress({ type: "chunk-building" });
+    const outcome = await worktree.run(sha, ["setup", "build"]);
+    if (outcome.ok) {
+      if (sizes.oversize.length > 0) {
+        onProgress({ type: "chunk-oversize", chunks: sizes.oversize, message: oversizeWarning(sizes.oversize) });
+      }
+      return sha;
     }
-    issues.push(...sizes.oversize.map((o) => o.message));
+    // Sizes are only feedback on a retry for a real problem; they never cause one.
+    const issues = [
+      `After this chunk the project doesn't build. ${describeFailure(outcome)}`,
+      ...sizes.oversize.map((o) => o.message),
+    ];
     onProgress({ type: "chunk-rewrite-failed", round, issues });
     problems = { previous: value, issues };
-  }
-  if (closest !== undefined) {
-    onProgress({ type: "chunk-oversize", chunks: closest.oversize, message: oversizeWarning(closest.oversize) });
-    return closest.sha;
   }
   throw new LarkCodeError(
     `Chunk ${input.chunk.id} couldn't be rewritten to fit your changes after ${MAX_CHUNK_CODE_ROUNDS} attempts:\n` +

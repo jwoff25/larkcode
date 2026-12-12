@@ -2399,40 +2399,41 @@ is resumable the same way.
 
 ## Best-effort chunk sizes (CB)
 
-The line budget is something the chunker aims for, not a reason to fail. To make it easy to miss, set a tiny budget
-first (Settings, or `larkcode config` / `.harness/config.json`: `"budget": { "targetMin": 1, "targetMax": 5,
-"boilerplateMax": 10 }`) and ask for a feature of a few files.
+The line budget is something the chunker aims for, not a reason to retry or fail: the first attempt that builds is
+kept. To make it easy to miss, set a tiny budget first (Settings, or `larkcode config` / `.harness/config.json`:
+`"budget": { "targetMin": 1, "targetMax": 5, "boilerplateMax": 10 }`) and ask for a feature of a few files.
 
-### CB-1 A plan that can't fit the budget still arrives (desktop)
+### CB-1 An oversized plan arrives on the first attempt (desktop)
 
 1. Approve a spec and press `Write the plan`.
 
-**Expected:** the steps show up to three attempts with lines like `Chunk 003 changes 12 lines, over its budget of 5`,
-then `Going with the closest attempt. Couldn't split chunks ...`. The step ends at plan review, not with an error. The
-reply repeats the warning and says the chunks are marked in the Plan panel, where each oversized chunk has an orange
-`over budget` badge (hover: why) and reads `N lines (budget 5)`. Chunks within budget have no badge.
+**Expected:** the steps show `Planning the chunks...` once (no `Re-planning the chunks (attempt 2)`), the build checks,
+then `Chunks 003 (12 lines, budget 5), ... are over the line budget, so they are bigger than usual.` The step ends at
+plan review, not with an error. The reply repeats the warning and says the chunks are marked in the Plan panel, where
+each oversized chunk has an orange `over budget` badge (hover: why) and reads `N lines (budget 5)`. Chunks within
+budget have no badge.
 
 ### CB-2 The same from the command line
 
 1. In a project at the answer key or plan step, run `larkcode plan`.
 
-**Expected:** after the failed attempts the CLI prints `Warning: Couldn't split chunks ... They're marked in the plan.`
-and the plan listing tags those chunks `[over its 5-line budget]`. `larkcode plan` again shows the same tags. The exit
-code is 0.
+**Expected:** one `Planning the chunks...` line, then `Warning: Chunks ... are over the line budget ... They're marked
+in the plan.` and the plan listing tags those chunks `[over its 5-line budget]`. `larkcode plan` again shows the same
+tags. The exit code is 0.
 
-### CB-3 Real problems still fail
+### CB-3 Real problems still retry and fail
 
 1. Set a build command that always fails (`"checks": { "build": ["node", "-e", "process.exit(1)"] }`) and run
    `Write the plan` / `larkcode plan`.
 
-**Expected:** after three attempts planning fails with `No plan passed LarkCode's checks after 3 attempts`, naming the
-build failure, as before. No plan is kept just because it was closest to the budget.
+**Expected:** three attempts, then `No plan passed LarkCode's checks after 3 attempts`, naming the build failure, as
+before.
 
 ### CB-4 Re-plans, rewrites and alternatives
 
 1. With the tiny budget, reject a chunk (so an alternative is written) and, separately, change direction in a chunk so
    LarkCode re-plans.
 
-**Expected:** neither step fails over size alone. A rewritten or alternative chunk that is still too big shows
-`Going with the closest attempt...` in the steps; an alternative or re-planned chunk kept over budget gets the
+**Expected:** neither step retries or fails over size alone (one attempt in the steps). An oversized result shows the
+`... over the line budget ...` warning in the steps; an alternative or re-planned chunk kept over budget gets the
 `over budget` badge (desktop) or the `[over its N-line budget]` tag (CLI re-plan listing).

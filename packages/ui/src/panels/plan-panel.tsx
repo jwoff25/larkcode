@@ -30,7 +30,7 @@ export function PlanPanel() {
             {chunk.overBudget === undefined ? null : (
               <span
                 className="badge badge-warning"
-                title={`LarkCode couldn't split this chunk under its ${chunk.overBudget}-line budget, so it is bigger than usual.`}
+                title={`This chunk is over its ${chunk.overBudget}-line budget, so it is bigger than usual.`}
               >
                 over budget
               </span>

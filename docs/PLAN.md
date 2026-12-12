@@ -218,7 +218,7 @@ The CLI drives the first phases with `larkcode spec <request>`, `larkcode approv
   problems back. It then commits each chunk's result as a chained stage commit
   (`refs/larkcode/answer-key/stages/NNN`), counts the changed lines per stage (`estLines` is that real count),
   checks the line budget, and runs the build command on every stage in order. Problems go back to the chunker, up
-  to three rounds; if only the line budget is still missed, the closest attempt that builds is kept (see Line budget). The last stage's tree is the answer key's tree.
+  to three rounds; chunks over the line budget alone don't cost a round (see Line budget). The last stage's tree is the answer key's tree.
 - **PLAN_REVIEW.** `larkcode plan` shows the plan; `larkcode plan --feedback` rewrites it (the answer key is kept);
   `larkcode approve` moves to GENERATE_CHUNK at chunk 001, where M3 takes over. The stage commits are the "matching
   part of the answer key" GENERATE_CHUNK uses.
@@ -354,7 +354,7 @@ the answer key, so stages see its full dependencies; ignored files (installed de
 are kept between checkouts, so a build tool that reads stale output from a later stage could pass a stage it
 shouldn't. Clean build commands (such as `tsc --noEmit`) avoid this.
 
-**Line budget:** the default target is 30–70 changed lines; boilerplate chunks may go up to about 150 and are flagged. Core counts the lines, and an oversized chunk goes back to the chunker to be split. User-authored lines don't count toward the budget. The budget is best effort: when every round (plan, re-plan, chunk rewrite or alternative) still has chunks over it, core keeps the attempt that builds and goes over by the fewest lines in total, records the limit on each oversized plan chunk (`overBudget`), and warns instead of failing. Only real problems fail a step: an invalid plan, a chunk that changes nothing, a build that breaks, an alternative that repeats the rejected code.
+**Line budget:** the default target is 30–70 changed lines; boilerplate chunks may go up to about 150 and are flagged. Core counts the lines. User-authored lines don't count toward the budget. The budget is best effort and never costs a round (retrying for size made planning far too slow): the first plan, re-plan, chunk rewrite or alternative that builds is kept even with chunks over budget; core records the limit on each oversized plan chunk (`overBudget`) and warns. Sizes are mentioned to the chunker only when a round is retried for a real problem. Only real problems fail a step: an invalid plan, a chunk that changes nothing, a build that breaks, an alternative that repeats the rejected code.
 
 **Modes:**
 

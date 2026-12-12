@@ -13,7 +13,7 @@ export type ReplanEvent =
   | { type: "replan-writing"; round: number }
   | { type: "replan-checking"; chunkId: ChunkId; total: number }
   | { type: "replan-failed"; round: number; issues: string[] }
-  /** No attempt fit the line budget, so LarkCode took the one closest to it; `message` says which chunks are over. */
+  /** The kept attempt has chunks over the line budget; `message` says which, for the user. */
   | { type: "replan-oversize"; chunks: OversizeChunk[]; message: string };
 
 /** Where the re-plan's stages come from: the new base, and the old plan's chunks and stage commits. */
@@ -67,9 +67,8 @@ export interface WrittenReplan {
 
 /**
  * Has the chunker regenerate the affected chunks, stages the result, checks new chunks against the line budget and
- * every stage against the build, and sends problems back, up to `MAX_REPLAN_ROUNDS`. The line budget is best effort:
- * when every attempt has new chunks over it, the attempt that builds and goes over by the fewest lines is kept, its
- * oversized chunks marked `overBudget`.
+ * every stage against the build, and sends problems back, up to `MAX_REPLAN_ROUNDS`. The line budget is best effort
+ * and never costs a round: the first attempt that builds is kept, its oversized new chunks marked `overBudget`.
  * @throws LarkCodeError when the chunker fails or no re-plan builds after the last round.
  */
 export async function writeReplan(context: WriteReplanContext): Promise<WrittenReplan> {
@@ -77,28 +76,26 @@ export async function writeReplan(context: WriteReplanContext): Promise<WrittenR
   const onProgress = context.onProgress ?? (() => {});
   const prompt = replanPrompt(input.shape);
   let problems: ReplanPromptInput["problems"];
-  let closest: { value: ReplanOutput; staged: CommittedStage[]; sizes: BudgetCheck } | undefined;
   for (let round = 1; round <= MAX_REPLAN_ROUNDS; round++) {
     onProgress({ type: "replan-writing", round });
     const { value } = await runRole(chunker, prompt, { ...input, problems }, { signal });
     const staged = await commitReplanStages(context, value);
     const sizes = newChunkSizes(value, staged, input.budget);
     const issues = [...sizes.empty];
-    // An oversized attempt is only worth building when it would beat the closest one so far.
-    if (issues.length === 0 && (closest === undefined || sizes.excess < closest.sizes.excess)) {
+    if (issues.length === 0) {
       const failure = await checkReplanStages(context.worktree, staged, onProgress);
-      if (failure !== undefined) issues.push(failure.message);
-      else if (sizes.oversize.length === 0) return await written(context, value, staged, sizes);
-      else closest = { value, staged, sizes };
+      if (failure === undefined) {
+        if (sizes.oversize.length > 0) {
+          onProgress({ type: "replan-oversize", chunks: sizes.oversize, message: oversizeWarning(sizes.oversize) });
+        }
+        return await written(context, value, staged, sizes);
+      }
+      issues.push(failure.message);
     }
+    // Sizes are only feedback on a retry for a real problem; they never cause one.
     issues.push(...sizes.oversize.map((o) => o.message));
     onProgress({ type: "replan-failed", round, issues });
     problems = { previous: value, issues };
-  }
-  if (closest !== undefined) {
-    const { oversize } = closest.sizes;
-    onProgress({ type: "replan-oversize", chunks: oversize, message: oversizeWarning(oversize) });
-    return await written(context, closest.value, closest.staged, closest.sizes);
   }
   throw new LarkCodeError(
     `No re-plan passed LarkCode's checks after ${MAX_REPLAN_ROUNDS} attempts:\n${(problems?.issues ?? []).map((i) => `  - ${i}`).join("\n")}\n` +

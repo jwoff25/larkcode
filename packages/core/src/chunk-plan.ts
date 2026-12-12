@@ -165,13 +165,11 @@ export interface OversizeChunk {
 
 /**
  * Chunk sizes checked against the budget. A chunk that changes nothing is a real problem (`empty`); a chunk over its
- * line budget is only a preference (`oversize`): LarkCode asks for a split, but takes the closest attempt when the
- * chunker can't manage one. `excess` is how many lines the oversized chunks go over, summed, to compare attempts.
+ * line budget is only flagged (`oversize`): LarkCode keeps it and warns, rather than spend another round on a split.
  */
 export interface BudgetCheck {
   empty: string[];
   oversize: OversizeChunk[];
-  excess: number;
 }
 
 /** Checks chunk sizes against the budget. `changedLines[i]` belongs to `chunks[i]`. */
@@ -200,7 +198,7 @@ export function checkBudget(
       message: `Chunk ${chunk.id} changes ${lines} lines, over its budget of ${limit}. ${hint}`,
     });
   });
-  return { empty, oversize, excess: oversize.reduce((sum, o) => sum + o.lines - o.limit, 0) };
+  return { empty, oversize };
 }
 
 /** Every size problem as a message for the chunker: chunks that change nothing, then chunks over budget. */
@@ -213,11 +211,11 @@ export function budgetIssues(
   return [...empty, ...oversize.map((o) => o.message)];
 }
 
-/** One line for the user: which chunks LarkCode kept over budget because the chunker couldn't split them. */
+/** One line for the user: which chunks LarkCode kept even though they are over the line budget. */
 export function oversizeWarning(oversize: readonly Pick<OversizeChunk, "id" | "lines" | "limit">[]): string {
   const list = oversize.map((o) => `${o.id} (${o.lines} lines, budget ${o.limit})`).join(", ");
   const one = oversize.length === 1;
-  return `Couldn't split ${one ? "chunk" : "chunks"} ${list} under the line budget, so ${one ? "it stays" : "they stay"} bigger than usual.`;
+  return `${one ? "Chunk" : "Chunks"} ${list} ${one ? "is" : "are"} over the line budget, so ${one ? "it is" : "they are"} bigger than usual.`;
 }
 
 /** The chunk with `overBudget` set to `limit`, or without it when the chunk is within budget. */

@@ -199,7 +199,7 @@ describe("minimal re-plan after a direction change", () => {
     );
   });
 
-  it("keeps the re-plan closest to the line budget when the chunker can't split a new chunk, and marks it", async () => {
+  it("keeps a re-plan whose new chunk is over the line budget, marking it, without asking again", async () => {
     const { root, store } = await changedDirectionInChunk3();
     const padded = (n: number) => ({
       ...replanReply,
@@ -211,15 +211,14 @@ describe("minimal re-plan after a direction change", () => {
         replanReply.chunks[1],
       ],
     });
-    const chunker = deliveryModels([], [padded(120), padded(90), padded(150)]);
+    const chunker = deliveryModels([], [padded(90)]);
     const { budget } = await store.readConfig();
 
     const result = await replan(root, { providerFor: chunker.providerFor, env });
 
     expect(result.outcome).toBe("proposed");
     if (result.outcome !== "proposed") return;
-    expect(chunker.chunker.requests).toHaveLength(3);
-    expect(chunker.chunker.requests[1]?.messages.at(-1)?.content).toContain(`over its budget of ${budget.targetMax}`);
+    expect(chunker.chunker.requests).toHaveLength(1);
     expect(result.proposal.chunks[0]).toMatchObject({ id: "004", estLines: 92, overBudget: budget.targetMax });
     expect(result.proposal.chunks[1]?.overBudget).toBeUndefined();
 

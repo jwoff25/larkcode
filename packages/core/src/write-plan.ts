@@ -2,7 +2,6 @@ import type { ModelProvider } from "@larkcode/providers";
 import type { Budget, CheckStatus, ChunkId, PlanChunk, Stage } from "@larkcode/schema";
 import { type CheckWorktree, describeFailure } from "./checks.js";
 import {
-  type BudgetCheck,
   type ChunkPlanPromptInput,
   checkBudget,
   chunkContents,
@@ -23,7 +22,7 @@ export type PlanEvent =
   | { type: "plan-writing"; round: number }
   | { type: "plan-checking"; chunkId: ChunkId; total: number }
   | { type: "plan-failed"; round: number; issues: string[] }
-  /** No attempt fit the line budget, so LarkCode took the one closest to it; `message` says which chunks are over. */
+  /** The kept attempt has chunks over the line budget; `message` says which, for the user. */
   | { type: "plan-oversize"; chunks: OversizeChunk[]; message: string };
 
 /** What `writePlan` needs. */
@@ -46,8 +45,8 @@ export interface CheckedPlan {
 /**
  * Has the chunker split the answer key into chunks, commits each chunk's result as a stage (chained from
  * `baseSha`), checks every stage against the line budget and the build command, and sends problems back to the
- * chunker, up to `MAX_PLAN_ROUNDS`. The line budget is best effort: when every attempt has chunks over it, the
- * attempt that builds and goes over by the fewest lines is kept, its oversized chunks marked `overBudget`.
+ * chunker, up to `MAX_PLAN_ROUNDS`. The line budget is best effort and never costs a round: the first attempt that
+ * builds is kept, its oversized chunks marked `overBudget` and reported with a `plan-oversize` event.
  * @throws LarkCodeError when the chunker fails or no plan builds after the last round.
  */
 export async function writePlan(context: WritePlanContext): Promise<CheckedPlan> {
@@ -56,7 +55,6 @@ export async function writePlan(context: WritePlanContext): Promise<CheckedPlan>
   const answerKey = new Map(input.answerKey.map((f) => [f.path, f.content]));
   const prompt = chunkPlanPrompt(answerKeyPaths);
   let problems: ChunkPlanPromptInput["problems"];
-  let closest: { chunks: PlannedChunk[]; staged: StagedChunk[]; sizes: BudgetCheck } | undefined;
 
   for (let round = 1; round <= MAX_PLAN_ROUNDS; round++) {
     onProgress({ type: "plan-writing", round });
@@ -68,22 +66,20 @@ export async function writePlan(context: WritePlanContext): Promise<CheckedPlan>
       input.budget,
     );
     const issues = [...sizes.empty];
-    // An oversized attempt is only worth building when it would beat the closest one so far.
-    if (issues.length === 0 && (closest === undefined || sizes.excess < closest.sizes.excess)) {
+    if (issues.length === 0) {
       const failure = await buildStages(worktree, value.chunks, staged, onProgress);
-      if (failure !== undefined) issues.push(failure);
-      else if (sizes.oversize.length === 0)
+      if (failure === undefined) {
+        if (sizes.oversize.length > 0) {
+          onProgress({ type: "plan-oversize", chunks: sizes.oversize, message: oversizeWarning(sizes.oversize) });
+        }
         return toCheckedPlan(value.chunks, staged, worktree.hasCommand("build"), input.budget);
-      else closest = { chunks: value.chunks, staged, sizes };
+      }
+      issues.push(failure);
     }
+    // Sizes are only feedback on a retry for a real problem; they never cause one.
     issues.push(...sizes.oversize.map((o) => o.message));
     onProgress({ type: "plan-failed", round, issues });
     problems = { previous: value, issues };
-  }
-  if (closest !== undefined) {
-    const { oversize } = closest.sizes;
-    onProgress({ type: "plan-oversize", chunks: oversize, message: oversizeWarning(oversize) });
-    return toCheckedPlan(closest.chunks, closest.staged, worktree.hasCommand("build"), input.budget);
   }
   throw new LarkCodeError(
     `No plan passed LarkCode's checks after ${MAX_PLAN_ROUNDS} attempts:\n${(problems?.issues ?? []).map((i) => `  - ${i}`).join("\n")}\n` +

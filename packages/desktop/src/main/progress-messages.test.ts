@@ -29,13 +29,13 @@ describe("describeProgress", () => {
     );
   });
 
-  it("says when LarkCode went with the attempt closest to the line budget", () => {
+  it("says when LarkCode kept chunks over the line budget", () => {
     const event = {
       type: "plan-oversize" as const,
       chunks: [{ id: "019", lines: 328, limit: 70, message: "Chunk 019 changes 328 lines..." }],
-      message: "Couldn't split chunk 019 (328 lines, budget 70) under the line budget, so it stays bigger than usual.",
+      message: "Chunk 019 (328 lines, budget 70) is over the line budget, so it is bigger than usual.",
     };
-    expect(describeProgress(event)).toBe(`Going with the closest attempt. ${event.message}`);
+    expect(describeProgress(event)).toBe(event.message);
     expect(isOversizeEvent(event)).toBe(true);
     expect(isOversizeEvent({ type: "plan-failed", round: 1, issues: [] })).toBe(false);
   });
