@@ -16,6 +16,51 @@ export const MAX_CHECK_OUTPUT_CHARS = 8_000;
 /** Environment variables whose names look like credentials. Check commands run model-written code. */
 const SECRET_NAME_PATTERN = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|PRIVATE|COOKIE/i;
 
+/**
+ * Files that say which dependencies a project installs. When one changes (or a project is first checked out), the
+ * setup command must run again before a build means anything.
+ */
+const DEPENDENCY_MANIFESTS = new Set([
+  "package.json",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+  "requirements.txt",
+  "pyproject.toml",
+  "poetry.lock",
+  "uv.lock",
+  "Pipfile",
+  "Pipfile.lock",
+  "setup.py",
+  "setup.cfg",
+  "Cargo.toml",
+  "Cargo.lock",
+  "go.mod",
+  "go.sum",
+  "Gemfile",
+  "Gemfile.lock",
+  "composer.json",
+  "composer.lock",
+  "pom.xml",
+  "build.gradle",
+  "build.gradle.kts",
+  "settings.gradle",
+  "settings.gradle.kts",
+  "Package.swift",
+  "pubspec.yaml",
+  "mix.exs",
+]);
+
+/** Whether `path` is a dependency manifest or lock file (see `DEPENDENCY_MANIFESTS`), at any depth. */
+export function isDependencyManifest(path: string): boolean {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return DEPENDENCY_MANIFESTS.has(name) || /^requirements.*\.txt$/.test(name) || name.endsWith(".csproj");
+}
+
 /** A check command, in the order they run. */
 export type CheckStep = "setup" | "build" | "test";
 
@@ -131,6 +176,52 @@ export type CheckOutcome =
   | { ok: false; step: CheckStep; command: Command; result: CommandResult };
 
 /**
+ * Output that says the environment, not the code, is at fault: a program that isn't installed or dependencies that
+ * were never installed. Asking a model for different code can't fix these.
+ */
+const ENVIRONMENT_FAILURE_PATTERN =
+  /command not found|is not recognized as an internal or external command|spawn ENOENT|node_modules missing|did you mean to install|Could not run "|No module named|cannot find (?:the )?(?:path|program)/i;
+
+/** Whether a failed check looks like a missing tool or uninstalled dependencies rather than broken code. */
+export function isEnvironmentFailure(outcome: Extract<CheckOutcome, { ok: false }>): boolean {
+  return outcome.result.exitCode === 127 || ENVIRONMENT_FAILURE_PATTERN.test(outcome.result.output);
+}
+
+/**
+ * `worktree.run`, but a check command that can't be started at all (not installed, not on PATH) comes back as a
+ * failed outcome with exit code 127, like a shell's "command not found", instead of throwing.
+ */
+export async function runChecks(
+  worktree: Pick<CheckWorktree, "run" | "commandFor">,
+  sha: string,
+  steps: readonly CheckStep[],
+): Promise<CheckOutcome> {
+  try {
+    return await worktree.run(sha, steps);
+  } catch (err) {
+    if (!(err instanceof LarkCodeError) || !err.message.startsWith("Could not run")) throw err;
+    const step = steps.find((s) => worktree.commandFor(s) !== undefined) ?? steps[0] ?? "build";
+    return {
+      ok: false,
+      step,
+      command: worktree.commandFor(step) ?? [],
+      result: { exitCode: 127, timedOut: false, output: err.message },
+    };
+  }
+}
+
+/** The first line of a failed check's output worth showing: the error, not the command's echo. */
+export function failureSummary(outcome: Extract<CheckOutcome, { ok: false }>): string {
+  const lines = outcome.result.output
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith(">") && !/^(Scope:|.* build\$ |.* build: Done$)/.test(line));
+  const error = lines.find((line) => /error|not found|cannot|failed|missing|ENOENT/i.test(line)) ?? lines.at(-1);
+  const how = outcome.result.timedOut ? "timed out" : `failed (exit code ${outcome.result.exitCode})`;
+  return `The ${outcome.step} command \`${outcome.command.join(" ")}\` ${how}${error ? `: ${error}` : ""}`;
+}
+
+/**
  * Remembers how checks ended, so a step that is run again after being interrupted doesn't rerun checks it had
  * finished. `key` names exactly what ran: the files, the steps and their commands.
  */
@@ -156,6 +247,8 @@ export interface CheckWorktreeOptions {
 export class CheckWorktree {
   private dir: string | undefined;
   private projectDir: string | undefined;
+  /** The dependency manifests (path and blob id) the setup command last ran against in this worktree. */
+  private setUpFor: string | undefined;
 
   constructor(
     private readonly git: GitHelper,
@@ -167,6 +260,11 @@ export class CheckWorktree {
     return this.options.checks?.[step] !== undefined;
   }
 
+  /** The configured command for `step`, if any. */
+  commandFor(step: CheckStep): Command | undefined {
+    return this.options.checks?.[step];
+  }
+
   /** Checks out `sha` in the worktree and runs `steps` in order, stopping at the first failure. */
   async run(sha: string, steps: readonly CheckStep[]): Promise<CheckOutcome> {
     const { cache, checks } = this.options;
@@ -176,10 +274,21 @@ export class CheckWorktree {
     return cache.remember(key, () => this.runUncached(sha, steps));
   }
 
-  private async runUncached(sha: string, steps: readonly CheckStep[]): Promise<CheckOutcome> {
+  /**
+   * Runs `steps` for real. Setup follows the dependencies rather than the caller: it runs before a build or test
+   * whenever the worktree hasn't been set up for `sha`'s dependency manifests yet (a fresh worktree, a resumed step
+   * whose earlier setup came from the cache, or a chunk that adds a package), and is skipped when it already has.
+   */
+  private async runUncached(sha: string, requested: readonly CheckStep[]): Promise<CheckOutcome> {
     const dir = await this.checkout(sha);
+    const manifests = await this.manifestsAt(sha);
+    const needsSetup = this.hasCommand("setup") && manifests !== this.setUpFor;
+    const others = requested.filter((step) => step !== "setup");
+    const steps: CheckStep[] =
+      needsSetup && (others.length > 0 || requested.includes("setup")) ? ["setup", ...others] : others;
     const passed: CheckStep[] = [];
     const skipped: CheckStep[] = [];
+    if (requested.includes("setup") && !steps.includes("setup")) passed.push("setup");
     for (const step of steps) {
       const command = this.options.checks?.[step];
       if (!command) {
@@ -192,10 +301,19 @@ export class CheckWorktree {
         timeoutMs: this.options.checks?.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
         signal: this.options.signal,
       });
-      if (result.exitCode !== 0) return { ok: false, step, command, result };
+      if (result.exitCode !== 0) {
+        if (step === "setup") this.setUpFor = undefined;
+        return { ok: false, step, command, result };
+      }
+      if (step === "setup") this.setUpFor = manifests;
       passed.push(step);
     }
     return { ok: true, passed, skipped };
+  }
+
+  private async manifestsAt(sha: string): Promise<string> {
+    const ids = await this.git.blobIds(sha);
+    return JSON.stringify([...ids].filter(([path]) => isDependencyManifest(path)).sort());
   }
 
   /** Removes the worktree and its folder. Safe to call more than once, or when it was never created. */
@@ -204,6 +322,7 @@ export class CheckWorktree {
     if (dir === undefined) return;
     this.dir = undefined;
     this.projectDir = undefined;
+    this.setUpFor = undefined;
     try {
       // Without the session's signal: after Ctrl-C the cleanup must still run, or git keeps a stale worktree entry.
       await new GitHelper(this.git.cwd).removeWorktree(dir);

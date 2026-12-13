@@ -349,12 +349,15 @@ re-staged; a new chunk may not change a file that a later kept chunk changes; an
 files and `dependsOn`, not from intent.
 
 Check commands run without a shell. On Windows they go through `cross-spawn`, so bare names such as `npm` resolve
-through PATHEXT and `.cmd` shims work with each argument escaped. Known limits: setup runs once per worktree, on
-the answer key, so stages see its full dependencies; ignored files (installed dependencies, but also build output)
+through PATHEXT and `.cmd` shims work with each argument escaped. The worktree runs setup on
+its own before the first build or test, and again whenever the checked-out commit's dependency manifests or lock files
+(`package.json`, `pnpm-lock.yaml`, `requirements.txt`, `go.mod`, ...) differ from the last setup, so a fresh worktree
+(such as planning from a kept answer key) or a chunk that adds a package is installed first; a setup asked for with
+unchanged manifests is skipped. Known limit: ignored files (installed dependencies, but also build output)
 are kept between checkouts, so a build tool that reads stale output from a later stage could pass a stage it
 shouldn't. Clean build commands (such as `tsc --noEmit`) avoid this.
 
-**Line budget:** the default target is 30–70 changed lines; boilerplate chunks may go up to about 150 and are flagged. Core counts the lines. User-authored lines don't count toward the budget. The budget is best effort and never costs a round (retrying for size made planning far too slow): the first plan, re-plan, chunk rewrite or alternative that builds is kept even with chunks over budget; core records the limit on each oversized plan chunk (`overBudget`) and warns. Sizes are mentioned to the chunker only when a round is retried for a real problem. Only real problems fail a step: an invalid plan, a chunk that changes nothing, a build that breaks, an alternative that repeats the rejected code.
+**Line budget:** the default target is 30–70 changed lines; boilerplate chunks may go up to about 150 and are flagged. Core counts the lines. User-authored lines don't count toward the budget. The budget is best effort and never costs a round (retrying for size made planning far too slow): the first plan, re-plan, chunk rewrite or alternative that builds is kept even with chunks over budget; core records the limit on each oversized plan chunk (`overBudget`) and warns. Sizes are mentioned to the chunker only when a round is retried for a real problem. Checks never stop a plan from being written either: the answer key and the plan retry real build or test failures up to three times, but a failure that comes from the environment (a missing tool, uninstalled dependencies: "command not found", exit code 127, "node_modules missing") isn't retried, and after the last round LarkCode keeps the last answer key (its failing check marked `failed`) and the plan attempt that builds furthest (stages from the failure on marked `failed` / `unchecked`), with a warning. Only a model that can't answer or a plan whose every attempt has a chunk that changes nothing still fails planning. Re-plans, rewrites and alternatives still fail on a broken build.
 
 **Modes:**
 

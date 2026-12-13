@@ -1,7 +1,18 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CheckWorktree, describeFailure, MAX_CHECK_OUTPUT_CHARS, runCommand, scrubEnv } from "./checks.js";
+import {
+  type CheckOutcome,
+  CheckWorktree,
+  describeFailure,
+  failureSummary,
+  isDependencyManifest,
+  isEnvironmentFailure,
+  MAX_CHECK_OUTPUT_CHARS,
+  runChecks,
+  runCommand,
+  scrubEnv,
+} from "./checks.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
@@ -170,5 +181,117 @@ describe("CheckWorktree", () => {
     expect(worktree.hasCommand("build")).toBe(true);
     expect(worktree.hasCommand("test")).toBe(false);
     expect(new CheckWorktree(new GitHelper("."), { checks: undefined, env: {} }).hasCommand("build")).toBe(false);
+  });
+});
+
+describe("isDependencyManifest", () => {
+  it("recognises manifests and lock files at any depth, and nothing else", () => {
+    for (const path of ["package.json", "server/package.json", "pnpm-lock.yaml", "requirements-dev.txt", "go.mod"])
+      expect(isDependencyManifest(path)).toBe(true);
+    for (const path of ["src/package.ts", "README.md", "server/src/index.ts", "tsconfig.json"])
+      expect(isDependencyManifest(path)).toBe(false);
+  });
+});
+
+describe("CheckWorktree setup", () => {
+  /** Setup records each run in a log outside the worktree and writes deps/installed; build needs that file. */
+  async function project() {
+    const root = await makeRepoWithCommit(await tempDir());
+    const log = join(await tempDir(), "setup.log");
+    const helper = new GitHelper(root);
+    const commit = (files: { path: string; content: string }[], base = "HEAD") =>
+      helper.commitFiles({ base, files, message: "change" });
+    // Installed dependencies are ignored, as node_modules is, so checkouts keep them.
+    const v1 = await commit([
+      { path: "package.json", content: '{"dependencies":{}}' },
+      { path: ".gitignore", content: "deps/\n" },
+    ]);
+    const sameDeps = await commit([{ path: "src/a.js", content: "1" }], v1);
+    const newPackage = await commit([{ path: "server/package.json", content: '{"dependencies":{"x":"1"}}' }], sameDeps);
+    const checks = {
+      setup: [
+        node,
+        "-e",
+        `const fs=require('fs');fs.appendFileSync(${JSON.stringify(log)},'x');fs.mkdirSync('deps',{recursive:true});fs.writeFileSync('deps/installed','')`,
+      ],
+      build: [node, "-e", "require('fs').accessSync('deps/installed')"],
+    };
+    const worktree = new CheckWorktree(helper, { checks, env: { PATH: process.env.PATH ?? "" } });
+    const setupRuns = async () => (await readFile(log, "utf8").catch(() => "")).length;
+    return { worktree, v1, sameDeps, newPackage, setupRuns };
+  }
+
+  it("runs setup before the first build even when only the build was asked for", async () => {
+    const { worktree, v1, setupRuns } = await project();
+    try {
+      expect(await worktree.run(v1, ["build"])).toEqual({ ok: true, passed: ["setup", "build"], skipped: [] });
+      expect(await setupRuns()).toBe(1);
+    } finally {
+      await worktree.dispose();
+    }
+  });
+
+  it("runs setup again only when the dependency manifests change", async () => {
+    const { worktree, v1, sameDeps, newPackage, setupRuns } = await project();
+    try {
+      await worktree.run(v1, ["setup", "build"]);
+      expect(await worktree.run(sameDeps, ["setup", "build"])).toEqual({
+        ok: true,
+        passed: ["setup", "build"],
+        skipped: [],
+      });
+      expect(await setupRuns()).toBe(1);
+      expect((await worktree.run(newPackage, ["build"])).ok).toBe(true);
+      expect(await setupRuns()).toBe(2);
+    } finally {
+      await worktree.dispose();
+    }
+  });
+});
+
+describe("telling environment failures from broken code", () => {
+  const failed = (output: string, exitCode = 1): Extract<CheckOutcome, { ok: false }> => ({
+    ok: false,
+    step: "build",
+    command: ["pnpm", "build"],
+    result: { exitCode, timedOut: false, output },
+  });
+  const PRISMA = `> debate-courtroom@ build /tmp/x
+> pnpm -r build
+
+Scope: 2 of 3 workspace projects
+shared build$ tsc
+shared build: Done
+server build$ prisma generate && tsc
+server build: sh: prisma: command not found
+ WARN  Local package.json exists, but node_modules missing, did you mean to install?`;
+
+  it("spots missing tools and uninstalled dependencies, but not compile errors", () => {
+    expect(isEnvironmentFailure(failed(PRISMA))).toBe(true);
+    expect(isEnvironmentFailure(failed("whatever", 127))).toBe(true);
+    expect(isEnvironmentFailure(failed("'tsc' is not recognized as an internal or external command"))).toBe(true);
+    expect(isEnvironmentFailure(failed("src/a.ts(3,1): error TS2304: Cannot find name 'x'."))).toBe(false);
+  });
+
+  it("sums a failure up in one line, from the error rather than the command echo", () => {
+    expect(failureSummary(failed(PRISMA))).toBe(
+      "The build command `pnpm build` failed (exit code 1): server build: sh: prisma: command not found",
+    );
+  });
+
+  it("turns a program that can't start into a failed outcome", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const worktree = new CheckWorktree(new GitHelper(root), {
+      checks: { build: ["larkcode-no-such-program"] },
+      env: { PATH: process.env.PATH ?? "" },
+    });
+    try {
+      const outcome = await runChecks(worktree, git(root, "rev-parse", "HEAD"), ["setup", "build"]);
+      expect(outcome).toMatchObject({ ok: false, step: "build", result: { exitCode: 127 } });
+      if (outcome.ok) return;
+      expect(isEnvironmentFailure(outcome)).toBe(true);
+    } finally {
+      await worktree.dispose();
+    }
   });
 });

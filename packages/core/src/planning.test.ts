@@ -61,6 +61,14 @@ const goodPlan = {
     planned("003", ["src/sum.mjs", "test.mjs"], { dependsOn: ["002"] }),
   ],
 };
+/** Chunk 002 writes sum.mjs exactly as chunk 001 left it, so it changes nothing. */
+const emptyChunkPlan = {
+  chunks: [
+    planned("001", ["src/sum.mjs"], { intermediate: [{ path: "src/sum.mjs", content: SUM_V1 }] }),
+    planned("002", ["src/sum.mjs"], { dependsOn: ["001"], intermediate: [{ path: "src/sum.mjs", content: SUM_V1 }] }),
+    planned("003", ["src/sum.mjs", "src/main.mjs", "test.mjs"], { dependsOn: ["002"] }),
+  ],
+};
 /** main.mjs before the sum.mjs it imports: the project doesn't build after chunk 001. */
 const misorderedPlan = { chunks: [planned("001", ["src/main.mjs"]), planned("002", ["src/sum.mjs", "test.mjs"])] };
 
@@ -193,12 +201,14 @@ describe("planSession", () => {
 
   it("keeps the answer key when planning fails, and plans from it on the next run", async () => {
     const { root, store } = await approvedProject(fullChecks);
-    const first = models([goodKey], [misorderedPlan, misorderedPlan, misorderedPlan]);
+    const first = models([goodKey], [emptyChunkPlan, emptyChunkPlan, emptyChunkPlan]);
 
     const error = await planSession(root, { providerFor: first.providerFor, env }).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(LarkCodeError);
-    expect(String(error)).toMatch(/No plan passed LarkCode's checks after 3 attempts:\n {2}- After chunk 001/);
+    expect(String(error)).toMatch(
+      /No plan passed LarkCode's checks after 3 attempts:\n {2}- Chunk 002 changes nothing/,
+    );
     expect((await store.readCursor()).phase).toBe("PLAN");
     expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);
 
@@ -212,14 +222,43 @@ describe("planSession", () => {
     expect((await store.readCursor()).phase).toBe("PLAN_REVIEW");
   });
 
-  it("gives up on an answer key that keeps failing, staying at ANSWER_KEY", async () => {
+  it("keeps an answer key that keeps failing its checks, with a warning, and still writes the plan", async () => {
     const { root, store } = await approvedProject(fullChecks);
-    const { providerFor } = models([brokenKey, brokenKey, brokenKey], []);
+    const { planner, providerFor } = models([brokenKey, brokenKey, brokenKey], [goodPlan]);
+    const events: PlanningEvent[] = [];
 
-    await expect(planSession(root, { providerFor, env })).rejects.toThrow(
-      /The answer key still failed its checks after 3 attempts, so no plan was written\. The test command/,
-    );
-    expect((await store.readCursor()).phase).toBe("ANSWER_KEY");
+    const result = await planSession(root, { providerFor, env, onProgress: (e) => events.push(e) });
+
+    expect(planner.requests).toHaveLength(3);
+    expect(result.answerKey.checks).toEqual({ build: "passed", test: "failed" });
+    expect(events).toContainEqual({
+      type: "answer-key-unchecked",
+      message: expect.stringMatching(
+        /^The answer key still failed its checks \(The test command `.*` failed \(exit code 1\): total is wrong\)/,
+      ),
+    });
+    expect(result.plan.chunks).toHaveLength(3);
+    expect((await store.readCursor()).phase).toBe("PLAN_REVIEW");
+  });
+
+  it("doesn't retry checks that can't run, and writes the plan without them", async () => {
+    const { root, store } = await approvedProject({ build: ["larkcode-no-such-program"], test: [node, "test.mjs"] });
+    const { planner, chunker, providerFor } = models([goodKey], [goodPlan]);
+    const events: PlanningEvent[] = [];
+
+    const result = await planSession(root, { providerFor, env, onProgress: (e) => events.push(e) });
+
+    // One answer key and one plan: a missing program isn't something new code can fix.
+    expect(planner.requests).toHaveLength(1);
+    expect(chunker.requests).toHaveLength(1);
+    expect(result.answerKey.checks).toEqual({ build: "failed", test: "unchecked" });
+    expect(result.answerKey.stages.map((s) => s.build)).toEqual(["failed", "unchecked", "unchecked"]);
+    const warnings = events.filter((e) => e.type === "answer-key-unchecked" || e.type === "plan-unchecked");
+    expect(warnings.map((e) => e.message)).toEqual([
+      expect.stringMatching(/^LarkCode couldn't run the answer key's checks \(.*larkcode-no-such-program/),
+      expect.stringMatching(/^LarkCode couldn't run the build check from chunk 001 on/),
+    ]);
+    expect((await store.readCursor()).phase).toBe("PLAN_REVIEW");
   });
 
   it("rewrites the plan from feedback at PLAN_REVIEW and replaces the stage refs", async () => {

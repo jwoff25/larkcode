@@ -182,7 +182,7 @@ async function checkReplanStages(
   if (!worktree.hasCommand("build")) return undefined;
   for (const [i, stage] of staged.entries()) {
     onProgress?.({ type: "replan-checking", chunkId: stage.chunkId, total: staged.length });
-    // Setup once, on the first stage; installed dependencies stay in the worktree for the rest.
+    // The worktree also reruns setup by itself whenever a stage changes the dependency manifests.
     const outcome = await worktree.run(stage.sha, i === 0 ? ["setup", "build"] : ["build"]);
     if (!outcome.ok) {
       return {

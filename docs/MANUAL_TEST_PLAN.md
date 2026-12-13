@@ -2421,13 +2421,15 @@ budget have no badge.
 in the plan.` and the plan listing tags those chunks `[over its 5-line budget]`. `larkcode plan` again shows the same
 tags. The exit code is 0.
 
-### CB-3 Real problems still retry and fail
+### CB-3 A build that keeps failing doesn't stop the plan
 
 1. Set a build command that always fails (`"checks": { "build": ["node", "-e", "process.exit(1)"] }`) and run
    `Write the plan` / `larkcode plan`.
 
-**Expected:** three attempts, then `No plan passed LarkCode's checks after 3 attempts`, naming the build failure.
-Neither the error nor the attempt lines list `over its budget` chunks: sizes are never the reason a step fails.
+**Expected:** the answer key is tried three times, then a warning says it still failed its checks and planning goes
+on. The plan is tried three times, then kept with a warning like `After chunk 001 the project still didn't build
+(...). The plan is written anyway`. The step ends at plan review (CLI: exit code 0, last line says which chunk failed
+its build check). No attempt line lists `over its budget` chunks.
 
 ### CB-4 Re-plans, rewrites and alternatives
 
@@ -2437,3 +2439,22 @@ Neither the error nor the attempt lines list `over its budget` chunks: sizes are
 **Expected:** neither step retries or fails over size alone (one attempt in the steps). An oversized result shows the
 `... over the line budget ...` warning in the steps; an alternative or re-planned chunk kept over budget gets the
 `over budget` badge (desktop) or the `[over its N-line budget]` tag (CLI re-plan listing).
+
+### CB-5 Plan builds install dependencies first
+
+1. In a pnpm (or npm) project with a `setup` check such as `pnpm install`, get to the answer key, then press
+   `Cancel` during `Planning the chunks...` (or let planning fail) so the answer key is kept.
+2. Press `Write the plan` again. Use a request where a later chunk adds a new package or dependency (for example a
+   `server/package.json` using `prisma`).
+
+**Expected:** no build step fails with `command not found` or `node_modules missing, did you mean to install?`. The
+setup command runs before the first stage's build and again after the chunk that changes a `package.json` or lock file.
+
+### CB-6 A check that can't run isn't retried
+
+1. Set a build command for a program that isn't installed (`"checks": { "build": ["no-such-tool"] }`), then run
+   `Write the plan` / `larkcode plan`.
+
+**Expected:** one answer key attempt and one plan attempt (no "attempt 2"), each followed by a warning that LarkCode
+couldn't run the check, that it looks like the environment rather than the code, and to check the "checks" commands in
+Settings. The plan is written and reaches plan review.

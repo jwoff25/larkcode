@@ -59,7 +59,7 @@ import {
   providerRegions,
   type Role,
 } from "@larkcode/schema";
-import { describeProgress, isOversizeEvent, type ProgressEvent } from "./progress-messages.js";
+import { describeProgress, isWarningEvent, type ProgressEvent } from "./progress-messages.js";
 import { readSessionView } from "./session-view.js";
 
 /** The `session.*` methods of the RPC contract. */
@@ -152,11 +152,10 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const onProgress = (event: ProgressEvent): void => {
     const message = describeProgress(event);
     if (message) progress(message);
-    // Kept over budget is worth a line in the reply, not just a step.
-    if (isOversizeEvent(event)) {
-      notices?.push(
-        event.type === "chunk-oversize" ? event.message : `${event.message} They're marked in the Plan panel.`,
-      );
+    // A warning is worth a line in the reply, not just a step.
+    if (isWarningEvent(event)) {
+      const isMarked = event.type === "plan-oversize" || event.type === "replan-oversize";
+      notices?.push(isMarked ? `${event.message} They're marked in the Plan panel.` : event.message);
     }
   };
 

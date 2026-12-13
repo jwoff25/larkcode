@@ -1,7 +1,8 @@
 import type { ModelProvider } from "@larkcode/providers";
 import type { Budget, CheckStatus, ChunkId, PlanChunk, Stage } from "@larkcode/schema";
-import { type CheckWorktree, describeFailure } from "./checks.js";
+import { type CheckWorktree, describeFailure, failureSummary, isEnvironmentFailure, runChecks } from "./checks.js";
 import {
+  type BudgetCheck,
   type ChunkPlanPromptInput,
   checkBudget,
   chunkContents,
@@ -23,7 +24,9 @@ export type PlanEvent =
   | { type: "plan-checking"; chunkId: ChunkId; total: number }
   | { type: "plan-failed"; round: number; issues: string[] }
   /** The kept attempt has chunks over the line budget; `message` says which, for the user. */
-  | { type: "plan-oversize"; chunks: OversizeChunk[]; message: string };
+  | { type: "plan-oversize"; chunks: OversizeChunk[]; message: string }
+  /** No attempt built all the way, so LarkCode kept the one that got furthest; `chunkId` is where it stopped. */
+  | { type: "plan-unchecked"; chunkId: ChunkId; message: string };
 
 /** What `writePlan` needs. */
 export interface WritePlanContext {
@@ -45,9 +48,11 @@ export interface CheckedPlan {
 /**
  * Has the chunker split the answer key into chunks, commits each chunk's result as a stage (chained from
  * `baseSha`), checks every stage against the line budget and the build command, and sends problems back to the
- * chunker, up to `MAX_PLAN_ROUNDS`. The line budget is best effort and never costs a round: the first attempt that
- * builds is kept, its oversized chunks marked `overBudget` and reported with a `plan-oversize` event.
- * @throws LarkCodeError when the chunker fails or no plan builds after the last round.
+ * chunker, up to `MAX_PLAN_ROUNDS`. Checks never stop the plan being written: the line budget never costs a round
+ * (oversized chunks are marked `overBudget`), a build that fails because of the environment (a missing tool,
+ * uninstalled dependencies) isn't retried, and when no attempt builds all the way the one that builds furthest is
+ * kept, its stages from the failure on marked `failed` / `unchecked` and reported with a `plan-unchecked` event.
+ * @throws LarkCodeError when the chunker fails, or every attempt has a chunk that changes nothing.
  */
 export async function writePlan(context: WritePlanContext): Promise<CheckedPlan> {
   const { chunker, git, worktree, baseSha, input, onProgress, signal } = context;
@@ -56,6 +61,10 @@ export async function writePlan(context: WritePlanContext): Promise<CheckedPlan>
   const prompt = chunkPlanPrompt(answerKeyPaths);
   let problems: ChunkPlanPromptInput["problems"];
   let failures: string[] = [];
+  /** The attempt that built furthest, kept if none builds all the way. */
+  let furthest:
+    | { chunks: PlannedChunk[]; staged: StagedChunk[]; sizes: BudgetCheck; failure: StageFailure }
+    | undefined;
 
   for (let round = 1; round <= MAX_PLAN_ROUNDS; round++) {
     onProgress({ type: "plan-writing", round });
@@ -70,21 +79,50 @@ export async function writePlan(context: WritePlanContext): Promise<CheckedPlan>
     if (issues.length === 0) {
       const failure = await buildStages(worktree, value.chunks, staged, onProgress);
       if (failure === undefined) {
-        if (sizes.oversize.length > 0) {
-          onProgress({ type: "plan-oversize", chunks: sizes.oversize, message: oversizeWarning(sizes.oversize) });
-        }
+        warnOversize(sizes, onProgress);
         return toCheckedPlan(value.chunks, staged, worktree.hasCommand("build"), input.budget);
       }
-      issues.push(failure);
+      if (furthest === undefined || failure.index > furthest.failure.index) {
+        furthest = { chunks: value.chunks, staged, sizes, failure };
+      }
+      // Different code can't install a missing tool, so another round would only fail the same way.
+      if (failure.isEnvironment) break;
+      issues.push(failure.message);
     }
-    // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
+    // Only real problems are reported; sizes just ride along as feedback for the retry.
     onProgress({ type: "plan-failed", round, issues });
     failures = issues;
     problems = { previous: value, issues: [...issues, ...sizes.oversize.map((o) => o.message)] };
   }
+  if (furthest !== undefined) {
+    const { chunks, staged, sizes, failure } = furthest;
+    onProgress({ type: "plan-unchecked", chunkId: chunkIdAt(failure.index), message: uncheckedWarning(failure) });
+    warnOversize(sizes, onProgress);
+    return toCheckedPlan(chunks, staged, true, input.budget, failure.index);
+  }
   throw new LarkCodeError(
     `No plan passed LarkCode's checks after ${MAX_PLAN_ROUNDS} attempts:\n${failures.map((i) => `  - ${i}`).join("\n")}\n` +
       `Run "larkcode plan" to try again.`,
+  );
+}
+
+function warnOversize(sizes: BudgetCheck, onProgress: (event: PlanEvent) => void): void {
+  if (sizes.oversize.length === 0) return;
+  onProgress({ type: "plan-oversize", chunks: sizes.oversize, message: oversizeWarning(sizes.oversize) });
+}
+
+/** What to tell the user when the kept plan doesn't build all the way. */
+function uncheckedWarning(failure: StageFailure): string {
+  const chunkId = chunkIdAt(failure.index);
+  if (failure.isEnvironment) {
+    return (
+      `LarkCode couldn't run the build check from chunk ${chunkId} on (${failure.summary}). That looks like the ` +
+      `environment rather than the code, so the plan is written without it. Check the "checks" commands in Settings.`
+    );
+  }
+  return (
+    `After chunk ${chunkId} the project still didn't build (${failure.summary}). The plan is written anyway; ` +
+    `chunks from ${chunkId} on are unchecked, so expect to fix the build when you get there.`
   );
 }
 
@@ -114,19 +152,36 @@ async function commitStages(
   return staged;
 }
 
-/** Runs the build on every stage in order; returns a description of the first failure, if any. */
+/** The first stage that didn't build. */
+interface StageFailure {
+  index: number;
+  /** For the chunker: the whole failure, with the build output. */
+  message: string;
+  /** For the user: one line. */
+  summary: string;
+  isEnvironment: boolean;
+}
+
+/** Runs the build on every stage in order; returns the first failure, if any. */
 async function buildStages(
   worktree: CheckWorktree,
   chunks: readonly PlannedChunk[],
   staged: readonly { sha: string }[],
   onProgress: (event: PlanEvent) => void,
-): Promise<string | undefined> {
+): Promise<StageFailure | undefined> {
   if (!worktree.hasCommand("build")) return undefined;
   for (const [i, stage] of staged.entries()) {
     const chunkId = chunkIdAt(i);
     onProgress({ type: "plan-checking", chunkId, total: chunks.length });
-    const outcome = await worktree.run(stage.sha, ["build"]);
-    if (!outcome.ok) return `After chunk ${chunkId} the project doesn't build. ${describeFailure(outcome)}`;
+    const outcome = await runChecks(worktree, stage.sha, ["build"]);
+    if (!outcome.ok) {
+      return {
+        index: i,
+        message: `After chunk ${chunkId} the project doesn't build. ${describeFailure(outcome)}`,
+        summary: failureSummary(outcome),
+        isEnvironment: isEnvironmentFailure(outcome),
+      };
+    }
   }
   return undefined;
 }
@@ -136,8 +191,10 @@ function toCheckedPlan(
   staged: readonly StagedChunk[],
   hasBuild: boolean,
   budget: Budget,
+  failedAt = Number.POSITIVE_INFINITY,
 ): CheckedPlan {
-  const build: CheckStatus = hasBuild ? "passed" : "skipped";
+  const build = (i: number): CheckStatus =>
+    !hasBuild ? "skipped" : i < failedAt ? "passed" : i === failedAt ? "failed" : "unchecked";
   const sizes = checkBudget(
     chunks,
     staged.map((s) => s.changedLines),
@@ -166,7 +223,7 @@ function toCheckedPlan(
       chunkId: chunkIdAt(i),
       sha: stage.sha,
       changedLines: stage.changedLines,
-      build,
+      build: build(i),
     })),
   };
 }

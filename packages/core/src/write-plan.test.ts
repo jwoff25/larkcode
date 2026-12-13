@@ -32,8 +32,14 @@ const planned = (id: string, files: string[], extra: Partial<PlannedChunk> = {})
 
 /** One chunk for both files: 6 lines, 2 over budget. */
 const oneChunk = { chunks: [planned("001", ["src/a.mjs", "src/b.mjs"])] };
-/** b.mjs before the a.mjs the build needs: 3 lines each, but the build fails after chunk 001. */
-const misordered = { chunks: [planned("001", ["src/b.mjs"]), planned("002", ["src/a.mjs"])] };
+/** Chunk 002 writes a.mjs exactly as chunk 001 left it, so it changes nothing. */
+const withEmptyChunk = {
+  chunks: [
+    planned("001", ["src/a.mjs"], { intermediate: [{ path: "src/a.mjs", content: "export const a1 = 1;\n" }] }),
+    planned("002", ["src/a.mjs"], { intermediate: [{ path: "src/a.mjs", content: "export const a1 = 1;\n" }] }),
+    planned("003", ["src/a.mjs", "src/b.mjs"]),
+  ],
+};
 /** a.mjs, then b.mjs: within budget. */
 const split = { chunks: [planned("001", ["src/a.mjs"]), planned("002", ["src/b.mjs"])] };
 
@@ -110,23 +116,47 @@ describe("writePlan", () => {
     expect(feedback).toContain("Chunk 001 changes 6 lines, over its budget of 4");
   });
 
-  it("still fails when no attempt builds, naming only the real problem, not chunk sizes", async () => {
-    // Oversized (6 lines in chunk 001) and broken: b.mjs alone doesn't build.
+  it("keeps the attempt that builds furthest when none builds all the way, with a warning", async () => {
+    // Oversized, and fails at chunk 001: b.mjs comes before the a.mjs the build needs.
     const brokenAndBig = {
       chunks: [
         planned("001", ["src/b.mjs"], { intermediate: [{ path: "src/b.mjs", content: `${lines("b")}${lines("c")}` }] }),
         planned("002", ["src/a.mjs", "src/b.mjs"]),
       ],
     };
-    const { result, events, chunker } = await plan([misordered, brokenAndBig, brokenAndBig], needsA);
-    expect(result).toBeInstanceOf(LarkCodeError);
-    expect(String(result)).toMatch(
-      /No plan passed LarkCode's checks after 3 attempts:\n {2}- After chunk 001 the project doesn't build/,
-    );
-    expect(String(result)).not.toContain("over its budget");
+    // Needs a.mjs, and breaks as soon as b.mjs exists: `split` gets to chunk 002, the others stop at 001.
+    const breaksOnB = {
+      build: [
+        node,
+        "-e",
+        "const fs = require('fs'); fs.accessSync('src/a.mjs'); if (fs.existsSync('src/b.mjs')) process.exit(1)",
+      ],
+    };
+    const { result, events, chunker } = await plan([brokenAndBig, split, oneChunk], breaksOnB);
+
+    expect(result).not.toBeInstanceOf(Error);
+    if (result instanceof Error) return;
+    expect(chunker.requests).toHaveLength(3);
+    expect(result.chunks.map((c) => [c.id, c.files])).toEqual([
+      ["001", ["src/a.mjs"]],
+      ["002", ["src/b.mjs"]],
+    ]);
+    expect(result.stages.map((s) => s.build)).toEqual(["passed", "failed"]);
+    expect(events.at(-1)).toEqual({
+      type: "plan-unchecked",
+      chunkId: "002",
+      message: expect.stringMatching(
+        /^After chunk 002 the project still didn't build \(The build command `.*` failed \(exit code 1\)\)\. The plan is written anyway/,
+      ),
+    });
+    // Sizes aren't problems, but the chunker still hears about them when it retries.
     for (const e of events) if (e.type === "plan-failed") expect(e.issues.join()).not.toContain("over its budget");
-    expect(events.some((e) => e.type === "plan-oversize")).toBe(false);
-    // The chunker still hears about the sizes when it retries.
-    expect(chunker.requests[2]?.messages.at(-1)?.content).toContain("over its budget of 4");
+    expect(chunker.requests[1]?.messages.at(-1)?.content).toContain("over its budget of 4");
+  });
+
+  it("still fails when every attempt has a chunk that changes nothing", async () => {
+    const { result } = await plan([withEmptyChunk, withEmptyChunk, withEmptyChunk]);
+    expect(result).toBeInstanceOf(LarkCodeError);
+    expect(String(result)).toMatch(/after 3 attempts:\n {2}- Chunk 002 changes nothing/);
   });
 });

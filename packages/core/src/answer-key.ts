@@ -1,8 +1,15 @@
 import type { ModelProvider } from "@larkcode/providers";
 import { type CheckCommands, type CheckStatus, ProjectPathSchema } from "@larkcode/schema";
 import { z } from "zod";
-import { type CheckOutcome, type CheckStep, type CheckWorktree, describeFailure } from "./checks.js";
-import { LarkCodeError } from "./errors.js";
+import {
+  type CheckOutcome,
+  type CheckStep,
+  type CheckWorktree,
+  describeFailure,
+  failureSummary,
+  isEnvironmentFailure,
+  runChecks,
+} from "./checks.js";
 import type { FileContent, GitHelper } from "./git.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { isPrivatePath, renderFile } from "./snapshot.js";
@@ -87,7 +94,9 @@ export interface CheckedAnswerKey {
 /** Progress reported while the answer key is written and checked. */
 export type AnswerKeyEvent =
   | { type: "answer-key-writing"; round: number }
-  | { type: "answer-key-failed"; round: number; problem: string };
+  | { type: "answer-key-failed"; round: number; problem: string }
+  /** No answer key passed its checks, so LarkCode kept the last one; `message` says why, for the user. */
+  | { type: "answer-key-unchecked"; message: string };
 
 /** What `writeAnswerKey` needs. */
 export interface WriteAnswerKeyContext {
@@ -103,27 +112,56 @@ export interface WriteAnswerKeyContext {
 /**
  * Has the planner write the answer key, commits it on top of `baseSha` (objects only, nothing in the working tree)
  * and runs setup, build and test on it. A failing check goes back to the planner, up to `MAX_ANSWER_KEY_ROUNDS`.
- * @throws LarkCodeError when the planner fails or the answer key still fails its checks after the last round.
+ * Checks never stop the plan being written: a failure that comes from the environment (a missing tool, uninstalled
+ * dependencies) isn't retried, and after the last round the last answer key is kept with its failing check marked
+ * `failed`, reported with an `answer-key-unchecked` event.
+ * @throws LarkCodeError when the planner fails.
  */
 export async function writeAnswerKey(context: WriteAnswerKeyContext): Promise<CheckedAnswerKey> {
   const { planner, git, worktree, baseSha, input, onProgress, signal } = context;
   let failure: AnswerKeyPromptInput["failure"];
+  let last: { sha: string; files: FileContent[]; outcome: Extract<CheckOutcome, { ok: false }> } | undefined;
   for (let round = 1; round <= MAX_ANSWER_KEY_ROUNDS; round++) {
     onProgress({ type: "answer-key-writing", round });
     const { value } = await runRole(planner, answerKeyPrompt, { ...input, failure }, { signal });
     const sha = await git.commitFiles({ base: baseSha, files: value.files, message: "LarkCode: answer key" });
-    const outcome = await worktree.run(sha, ANSWER_KEY_STEPS);
+    const outcome = await runChecks(worktree, sha, ANSWER_KEY_STEPS);
     if (outcome.ok)
       return { sha, files: value.files, checks: { build: status(outcome, "build"), test: status(outcome, "test") } };
     const problem = describeFailure(outcome);
     onProgress({ type: "answer-key-failed", round, problem });
+    last = { sha, files: value.files, outcome };
+    // Different code can't install a missing tool, so another round would only fail the same way.
+    if (isEnvironmentFailure(outcome)) break;
     failure = { files: value.files, problem };
   }
-  throw new LarkCodeError(
-    `The answer key still failed its checks after ${MAX_ANSWER_KEY_ROUNDS} attempts, so no plan was written. ` +
-      `${failure?.problem ?? ""}\nIf the check commands are wrong, fix "checks" in .harness/config.json and run ` +
-      `"larkcode plan" again.`,
-  );
+  if (last === undefined) throw new Error("writeAnswerKey: no round ran");
+  const { outcome } = last;
+  const summary = failureSummary(outcome);
+  onProgress({
+    type: "answer-key-unchecked",
+    message: isEnvironmentFailure(outcome)
+      ? `LarkCode couldn't run the answer key's checks (${summary}). That looks like the environment rather than ` +
+        `the code, so planning goes on without them. Check the "checks" commands in Settings.`
+      : `The answer key still failed its checks (${summary}). Planning goes on with it anyway, so expect to fix ` +
+        "that when the chunks get there.",
+  });
+  return {
+    sha: last.sha,
+    files: last.files,
+    checks: { build: failedStatus(worktree, outcome, "build"), test: failedStatus(worktree, outcome, "test") },
+  };
+}
+
+/** A check's status when `outcome.step` failed: earlier steps passed, later ones never ran. */
+function failedStatus(
+  worktree: Pick<CheckWorktree, "hasCommand">,
+  outcome: Extract<CheckOutcome, { ok: false }>,
+  step: CheckStep,
+): CheckStatus {
+  if (!worktree.hasCommand(step)) return "skipped";
+  const order = ANSWER_KEY_STEPS.indexOf(step) - ANSWER_KEY_STEPS.indexOf(outcome.step);
+  return order < 0 ? "passed" : order === 0 ? "failed" : "unchecked";
 }
 
 function status(outcome: Extract<CheckOutcome, { ok: true }>, step: CheckStep): CheckStatus {

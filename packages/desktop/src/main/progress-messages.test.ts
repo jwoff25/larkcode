@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeProgress, isOversizeEvent } from "./progress-messages.js";
+import { describeProgress, isWarningEvent } from "./progress-messages.js";
 
 const chunk = {
   id: "002",
@@ -36,8 +36,12 @@ describe("describeProgress", () => {
       message: "Chunk 019 (328 lines, budget 70) is over the line budget, so it is bigger than usual.",
     };
     expect(describeProgress(event)).toBe(event.message);
-    expect(isOversizeEvent(event)).toBe(true);
-    expect(isOversizeEvent({ type: "plan-failed", round: 1, issues: [] })).toBe(false);
+    expect(isWarningEvent(event)).toBe(true);
+    expect(isWarningEvent({ type: "plan-failed", round: 1, issues: [] })).toBe(false);
+    const unchecked = { type: "plan-unchecked" as const, chunkId: "009", message: "After chunk 009 ..." };
+    expect(describeProgress(unchecked)).toBe("After chunk 009 ...");
+    expect(isWarningEvent(unchecked)).toBe(true);
+    expect(isWarningEvent({ type: "answer-key-unchecked", message: "x" })).toBe(true);
   });
 
   it("skips steps that aren't worth showing", () => {

@@ -33,6 +33,8 @@ export function describeProgress(event: ProgressEvent): string | undefined {
     case "replan-failed":
     case "chunk-rewrite-failed":
       return event.issues.map(firstLine).join("; ") || undefined;
+    case "answer-key-unchecked":
+    case "plan-unchecked":
     case "plan-oversize":
     case "replan-oversize":
     case "chunk-oversize":
@@ -66,11 +68,23 @@ export function describeProgress(event: ProgressEvent): string | undefined {
   }
 }
 
-/** Whether `event` says LarkCode kept chunks over the line budget because the chunker couldn't split them. */
-export function isOversizeEvent(
-  event: ProgressEvent,
-): event is Extract<ProgressEvent, { type: "plan-oversize" | "replan-oversize" | "chunk-oversize" }> {
-  return event.type === "plan-oversize" || event.type === "replan-oversize" || event.type === "chunk-oversize";
+const WARNING_EVENTS = new Set<ProgressEvent["type"]>([
+  "plan-oversize",
+  "replan-oversize",
+  "chunk-oversize",
+  "plan-unchecked",
+  "answer-key-unchecked",
+]);
+
+/** A warning: LarkCode kept going past a check (line budget, build) rather than stop the step. */
+export type WarningEvent = Extract<
+  ProgressEvent,
+  { type: "plan-oversize" | "replan-oversize" | "chunk-oversize" | "plan-unchecked" | "answer-key-unchecked" }
+>;
+
+/** Whether `event` is a warning worth repeating in the step's reply, not just showing as a step. */
+export function isWarningEvent(event: ProgressEvent): event is WarningEvent {
+  return WARNING_EVENTS.has(event.type);
 }
 
 const PREPARING: Readonly<Record<ChunkSource, (what: string) => string>> = {

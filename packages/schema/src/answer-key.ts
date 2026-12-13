@@ -7,8 +7,11 @@ export const ANSWER_KEY_REF = `${REF_ROOT}answer-key/final`;
 /** Per-chunk stage commits live under this prefix, one ref per chunk id. */
 export const ANSWER_KEY_STAGE_REF_PREFIX = `${REF_ROOT}answer-key/stages/`;
 
-/** Whether a check command ran and passed, or was skipped because the config has no command for it. */
-export const CheckStatusSchema = z.enum(["passed", "skipped"]);
+/**
+ * How a check went: it ran and passed; it was skipped because the config has no command for it; it ran and failed
+ * (LarkCode kept the result anyway, rather than stop the plan); or it wasn't run because an earlier check failed.
+ */
+export const CheckStatusSchema = z.enum(["passed", "skipped", "failed", "unchecked"]);
 export type CheckStatus = z.infer<typeof CheckStatusSchema>;
 
 /**

@@ -190,6 +190,19 @@ export class GitHelper {
       .map((entry) => entry.slice(entry.indexOf("\t") + 1));
   }
 
+  /** Each file path in commit `sha` below `cwd` (relative to `cwd`) mapped to its blob id. */
+  async blobIds(sha: string): Promise<Map<string, string>> {
+    const listing = await this.git(["ls-tree", "-r", "-z", sha]);
+    const ids = new Map<string, string>();
+    for (const entry of listing.split("\0")) {
+      // Each entry is "<mode> <type> <object>\t<path>".
+      const [meta, path] = entry.split("\t");
+      const [, type, id] = meta?.split(" ") ?? [];
+      if (path !== undefined && type === "blob" && id !== undefined) ids.set(path, id);
+    }
+    return ids;
+  }
+
   /** Points `ref` at `sha`, creating the ref if needed. */
   async updateRef(ref: string, sha: string): Promise<void> {
     await this.git(["update-ref", ref, sha]);

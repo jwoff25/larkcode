@@ -12,7 +12,15 @@ import {
   planSession,
   writeSpec,
 } from "@larkcode/core";
-import { assertNever, type CheckCommands, type Phase, type Plan, type PlanChunk, type Review } from "@larkcode/schema";
+import {
+  assertNever,
+  type CheckCommands,
+  type Phase,
+  type Plan,
+  type PlanChunk,
+  type Review,
+  type Stage,
+} from "@larkcode/schema";
 import { continueAfterApproval } from "./chunk-commands.js";
 import { formatSpecQuestion, openStore, overBudgetTag, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
@@ -119,7 +127,7 @@ export async function planCommand(args: string[], io: Io): Promise<number> {
   const isPlanned = !["INIT", "SPEC", "SPEC_REVIEW", "ANSWER_KEY", "PLAN"].includes(cursor.phase);
   if (isPlanned && values.feedback === undefined) {
     const [plan, answerKey] = await Promise.all([store.readPlan(), store.readAnswerKey()]);
-    printPlan(plan, answerKey.stages[0]?.build === "passed", io);
+    printPlan(plan, answerKey.stages, io);
     io.out(`Next: ${nextStepHint(cursor.phase)}`);
     return 0;
   }
@@ -132,7 +140,7 @@ export async function planCommand(args: string[], io: Io): Promise<number> {
     onProgress: (event) => printProgress(event, io),
     signal: io.signal,
   });
-  printPlan(result.plan, result.answerKey.stages[0]?.build === "passed", io);
+  printPlan(result.plan, result.answerKey.stages, io);
   io.out(`Next: ${nextStepHint("PLAN_REVIEW")}`);
   return 0;
 }
@@ -226,6 +234,10 @@ function printProgress(event: PlanningEvent, io: Io): void {
     case "plan-failed":
       for (const issue of event.issues) io.out(`  ${firstLine(issue)}`);
       return;
+    case "answer-key-unchecked":
+    case "plan-unchecked":
+      io.out(`Warning: ${event.message}`);
+      return;
     case "plan-oversize":
       io.out(`Warning: ${event.message} They're marked in the plan.`);
       return;
@@ -234,7 +246,7 @@ function printProgress(event: PlanningEvent, io: Io): void {
   }
 }
 
-function printPlan(plan: Plan, isBuildChecked: boolean, io: Io): void {
+function printPlan(plan: Plan, stages: readonly Stage[], io: Io): void {
   const total = plan.chunks.reduce((sum, chunk) => sum + chunk.estLines, 0);
   io.out(`Plan: ${plan.chunks.length} chunks, ${total} changed lines`);
   for (const chunk of plan.chunks) {
@@ -242,11 +254,18 @@ function printPlan(plan: Plan, isBuildChecked: boolean, io: Io): void {
     io.out(`  ${chunk.id}  ${chunk.title}${tag} (${chunk.estLines} lines: ${chunk.files.join(", ")})`);
     io.out(`       ${chunk.intent}`);
   }
-  io.out(
-    isBuildChecked
-      ? "The project builds after every chunk, applied in order."
-      : "No build command is set, so the chunks weren't build-checked.",
-  );
+  io.out(buildSummary(stages));
+}
+
+/** One line on how the plan's build checks went. */
+function buildSummary(stages: readonly Stage[]): string {
+  const failed = stages.find((stage) => stage.build === "failed");
+  if (failed !== undefined) {
+    return `The project builds up to chunk ${failed.chunkId}, which failed its build check; later chunks are unchecked.`;
+  }
+  return stages[0]?.build === "passed"
+    ? "The project builds after every chunk, applied in order."
+    : "No build command is set, so the chunks weren't build-checked.";
 }
 
 /** Shows where delivery is; a pending chunk, the only status before delivery starts, gets no tag. */
