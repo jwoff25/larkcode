@@ -17,6 +17,7 @@ import {
 import electronUpdater from "electron-updater";
 import { RPC_CHANNEL } from "../shared/ipc.js";
 import { ApiKeyStore, safeStorageCipher } from "./api-key-store.js";
+import { sourceRunIconPath } from "./app-icon.js";
 import { addLineOnce, appLocationProblem, cliBinDir, installCliLauncher, pathSetup } from "./cli-install.js";
 import { OpenProjects } from "./open-projects.js";
 import { RecentProjectsStore } from "./recent-projects.js";
@@ -32,6 +33,8 @@ const RENDERER_FILE = fileURLToPath(new URL("../renderer/index.html", import.met
 /** Set by electron-vite in development: the renderer's dev server. */
 const DEV_SERVER_URL = process.env.ELECTRON_RENDERER_URL;
 const APP_URL = DEV_SERVER_URL ?? new URL(`file://${RENDERER_FILE}`).href;
+/** The lark icon when running from source, where Electron would otherwise show its own logo; packaged apps have it. */
+const SOURCE_RUN_ICON = sourceRunIconPath(app.isPackaged, new URL(".", import.meta.url));
 
 /** Each open window's connection, by its webContents id: where incoming IPC goes, and how to notify its page. */
 const connections = new Map<number, { deliver: (message: unknown) => void; notify: RpcServer["notify"] }>();
@@ -68,6 +71,7 @@ function createWindow(): BrowserWindow {
     minWidth: 800,
     minHeight: 500,
     show: false,
+    ...(SOURCE_RUN_ICON ? { icon: SOURCE_RUN_ICON } : {}),
     webPreferences: secureWebPreferences(PRELOAD_PATH),
   });
   const contents = window.webContents;
@@ -330,6 +334,8 @@ function buildMenu(): Menu {
 }
 
 void app.whenReady().then(() => {
+  // On macOS the dock shows the app bundle's icon, which is Electron's when running from source.
+  if (SOURCE_RUN_ICON && process.platform === "darwin") app.dock?.setIcon(SOURCE_RUN_ICON);
   // The app asks for no permissions (camera, notifications, clipboard reads...), so every request is refused.
   electronSession.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   electronSession.defaultSession.setPermissionCheckHandler(() => false);
