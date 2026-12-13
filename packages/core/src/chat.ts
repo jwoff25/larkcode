@@ -32,6 +32,7 @@ import { readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapsh
 import { writeSpec } from "./spec.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { SPEC_TEMPLATE } from "./templates.js";
+import { writingGuide } from "./writing-guide.js";
 
 /** Phases where a chat message can start new work; elsewhere a task is under way and the chat only answers. */
 export const CHAT_IDLE_PHASES: readonly Phase[] = ["SPEC", "DONE"];
@@ -90,7 +91,8 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "assessment is your reasoning in two to four sentences: what is asked, which files it touches and roughly how " +
     "many lines. estimatedChunks is your estimate of the chunks it takes (0 for a question). When a task is " +
     "already under way, only answer: say that new work can start once the current task is finished. Be direct " +
-    "and concise; write like a senior engineer pairing with the user.",
+    "and concise; write like a senior engineer pairing with the user.\n\n" +
+    writingGuide("chat"),
   schema: TriageSchema,
   render: ({ message, mode, project, history, task, budget }) => {
     const parts = [

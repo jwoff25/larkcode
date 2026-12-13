@@ -1,0 +1,95 @@
+/**
+ * How LarkCode's models should write. The principles come from the Mayfield Handbook of Technical & Scientific
+ * Writing (https://www.mit.edu/course/21/21.guide/toc.htm), distilled into rules a model can follow. Every prompt
+ * whose output a person reads includes `writingGuide(kind)`: the shared principles, then the rules for that kind of
+ * document.
+ */
+
+/** The kinds of writing LarkCode's models do, each with its own rules on top of the shared principles. */
+export type WritingKind =
+  | "spec"
+  | "questions"
+  | "plan"
+  | "explanation"
+  | "chat"
+  | "quiz"
+  | "review"
+  | "manual-tests"
+  | "code";
+
+/**
+ * The shared principles. Accuracy, clarity, conciseness, coherence and appropriateness are the handbook's five
+ * criteria for effective technical writing; the rest is its advice on paragraphs, sentences and words.
+ */
+export const WRITING_PRINCIPLES = [
+  "How to write (for every word a person will read):",
+  "- Purpose and reader first. Know what the text must achieve and who reads it: what they already know, why they " +
+    "are reading, and what they will do next. Set the depth and the pace of new information to fit them.",
+  "- Accurate. Say only what the code, the spec or the project shows. Use exact names, numbers and paths. When you " +
+    "are unsure or making an assumption, say so plainly instead of guessing.",
+  "- Clear. Lead with the main point, then the detail. Prefer short, direct sentences with a person or a component " +
+    'as the subject and an active verb ("the parser rejects empty input", not "rejection of empty input is ' +
+    'performed"). Use verbs rather than nouns made from verbs. Split overloaded sentences that carry several ideas.',
+  '- Concise. Include only what the reader needs for this purpose. Cut filler ("it should be noted that", "in ' +
+    'order to", "basically"), repetition and throat-clearing. A short list or a diagram beats a long paragraph when ' +
+    "it shows the same thing.",
+  "- Coherent. One idea per paragraph, stated in its first sentence; every other sentence supports it. Order " +
+    "ideas so each builds on the one before (known before new, cause before effect, general before specific) and " +
+    "link them with transitions (because, so, then, however). Keep terms consistent: once something has a name, " +
+    "always use that name.",
+  "- Appropriate. Match the reader's expertise: define a technical term the first time you use it unless the " +
+    'reader surely knows it, and don\'t explain what they surely know. No ornate or vague words ("leverage", ' +
+    '"robust", "various", "etc."); name the concrete thing. Avoid strings of stacked nouns ("user session token ' +
+    'cache key"); use prepositions to show how the words relate. Keep items in a list parallel in form.',
+  "- Structured. Give longer text a recognisable shape: headings that say what follows, the problem before the " +
+    "solution, lists for steps and options, tables for comparisons.",
+].join("\n");
+
+const KIND_RULES: Record<WritingKind, string> = {
+  spec:
+    "Writing the spec (a design document the user approves before any code exists):\n" +
+    "- The goal is a problem statement: the problem and its context, the approach, and the scope, so the reader " +
+    "sees why the work matters and where it stops.\n" +
+    "- In the design, give the big picture before the parts: the components and how they connect, then each " +
+    "component's interface, data shapes and error handling, then the testing approach. Use headings.\n" +
+    "- State design criteria as short, specific goals, the must-haves before the nice-to-haves.\n" +
+    '- Refer to each diagram by its number in the text ("Figure 1 shows ...") and say what it shows; a diagram ' +
+    "supports the prose and never replaces the explanation of why.\n" +
+    "- Each decision names the choice, the alternative, and why the choice won.",
+  questions:
+    "Writing clarifying questions: one question per item, short, concrete and answerable in a sentence. Say what " +
+    "the answer changes when that is not obvious. Suggested answers are parallel in form and distinct from each " +
+    "other.",
+  plan:
+    "Writing the plan: a chunk's title names its main purpose in a few words; its intent says what it adds and " +
+    "why, in one or two plain sentences a reviewer can check against the code. Use the same names for the same " +
+    "things across chunks.",
+  explanation:
+    "Writing explanations: start with what the code does and why it exists, then how it works. Explain the " +
+    "reasoning behind a choice, not only the choice. Tie each point to the specific lines or names it is about. " +
+    "Each note must make sense on its own, read beside its code without anything else. Use an example or an " +
+    "analogy when a concept is new to the reader.",
+  chat:
+    "Writing chat replies: answer the question in the first sentence, then give only the support the reader " +
+    "needs. Use short paragraphs or a list; light Markdown only.",
+  quiz:
+    "Writing quiz questions: test one concept per question, in plain words, with no trick wording or double " +
+    "negatives. Multiple-choice options are parallel, similar in length and plausible, with exactly one right " +
+    "answer. A re-explanation takes a new angle (a worked example, an analogy, a contrast) rather than repeating " +
+    "the first explanation. Each choice's why speaks to a learner who picked it: specific and kind, pointing to " +
+    "the line or concept, not the person.",
+  review:
+    "Writing about the user's edits: describe what the edit does and its effect in neutral, specific terms, " +
+    "citing the file and the change. A question to the user asks one thing and offers the likely answers.",
+  "manual-tests":
+    "Writing manual tests: a title that names what is checked; numbered steps, one action each, with exact " +
+    "commands and inputs; an expected result the user can compare with what they see.",
+  code:
+    "Writing code comments and summaries: comment why, not what; keep each comment true to the code beside it; " +
+    "use the same terms as the spec.",
+};
+
+/** The shared writing principles followed by the rules for `kind`, ready to append to a system prompt. */
+export function writingGuide(kind: WritingKind): string {
+  return `${WRITING_PRINCIPLES}\n\n${KIND_RULES[kind]}`;
+}

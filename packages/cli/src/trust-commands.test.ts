@@ -22,6 +22,10 @@ const SPEC = JSON.stringify({
   title: "Sum",
   goal: "Add.",
   design: "src/sum.mjs.",
+  diagrams: [
+    { kind: "architecture", title: "Parts", caption: "The parts.", mermaid: "flowchart LR\n  main --> sum" },
+    { kind: "sequence", title: "Run", caption: "A run.", mermaid: "sequenceDiagram\n  User->>main: run" },
+  ],
   assumptions: [],
   outOfScope: [],
   decisions: [],

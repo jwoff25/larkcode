@@ -16,6 +16,13 @@ The first public release.
 
 ### Added
 
+- Writing guidelines for every model: specs, plans, explanations, margin notes, chat and Explain mode answers,
+  quizzes, reviews and manual tests follow principles distilled from the MIT Mayfield Handbook of Technical &
+  Scientific Writing (purpose and reader first; accurate, clear, concise, coherent and appropriate prose).
+- Design diagrams in the spec: a full spec's Design section has an architecture diagram and a UML sequence, activity
+  or state diagram for each user flow, as numbered Mermaid figures with captions. The planner is asked once more when
+  it leaves them out. The desktop app draws fenced `mermaid` code blocks wherever it shows Markdown, in light and dark,
+  and shows the source with the reason when a diagram can't be drawn.
 - Every quiz question is now multiple choice, written with its answer and a reason for each choice, so answers are
   graded instantly on your machine with no model call. Code questions (what it prints, which line has the bug, what
   would break) show a snippet with the choices, and the choices are shuffled so the answer isn't always A. A wrong

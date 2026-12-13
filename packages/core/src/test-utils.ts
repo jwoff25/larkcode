@@ -38,7 +38,21 @@ export function specDraftFixture(checks: Record<string, string[]> = {}): Record<
   return {
     title: "Word counter",
     goal: "Count the words in a file.",
-    design: "- `src/count.mjs` exports `countWords(text)`.",
+    design: "- `src/count.mjs` exports `countWords(text)`. Figure 1 shows the parts; Figure 2 the command's flow.",
+    diagrams: [
+      {
+        kind: "architecture",
+        title: "Word counter parts",
+        caption: "The CLI reads the file and passes its text to countWords.",
+        mermaid: 'flowchart LR\n  cli["CLI"] -->|file text| count["countWords"]',
+      },
+      {
+        kind: "sequence",
+        title: "Counting a file",
+        caption: "The user runs the command and gets a count.",
+        mermaid: "sequenceDiagram\n  actor User\n  User->>CLI: count words.txt\n  CLI-->>User: 42",
+      },
+    ],
     assumptions: ["Words are separated by whitespace."],
     outOfScope: ["Unicode word boundaries"],
     decisions: [{ decision: "No dependencies", reason: "The task is small." }],

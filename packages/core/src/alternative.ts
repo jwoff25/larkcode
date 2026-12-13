@@ -9,6 +9,7 @@ import { LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { renderFile } from "./snapshot.js";
+import { writingGuide } from "./writing-guide.js";
 
 /** The chunker's alternative to a rejected chunk: a different approach, and the files that implement it. */
 export const AlternativeOutputSchema = z.strictObject({
@@ -57,7 +58,9 @@ export const alternativePrompt: RolePrompt<AlternativePromptInput, AlternativeOu
     "- Return the full new contents of each file you change. Stay within the line budget, and leave the project " +
     "building.\n" +
     "- Follow the conventions the user's edits taught.\n" +
-    CHUNK_TITLE_RULE,
+    CHUNK_TITLE_RULE +
+    "\n\n" +
+    writingGuide("code"),
   schema: AlternativeOutputSchema,
   render: (input) => renderAlternativeMessages(input),
 };

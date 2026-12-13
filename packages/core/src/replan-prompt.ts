@@ -5,6 +5,7 @@ import type { FileContent } from "./git.js";
 import { nextFreeChunkId, type ReplanOutput, type ReplanShape, replanOutputSchema } from "./replan-plan.js";
 import type { RolePrompt } from "./roles.js";
 import { renderFile } from "./snapshot.js";
+import { writingGuide } from "./writing-guide.js";
 
 /** Input to the re-plan prompt. */
 export interface ReplanPromptInput {
@@ -47,7 +48,9 @@ export function replanPrompt(shape: ReplanShape): RolePrompt<ReplanPromptInput, 
       "order must leave the project building after every chunk. Don't change files a later kept chunk changes.\n" +
       "- Size new chunks to the line budget; one concept per chunk. dependsOn lists earlier chunks a chunk builds on. " +
       "reason says in one sentence why the chunk changed, for the user.\n" +
-      CHUNK_TITLE_RULE,
+      CHUNK_TITLE_RULE +
+      "\n\n" +
+      writingGuide("plan"),
     schema: replanOutputSchema(shape),
     render: (input) => renderReplanMessages(input),
   };

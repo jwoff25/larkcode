@@ -4,6 +4,7 @@ import { FileContentSchema, refineUniquePaths, WritablePathSchema } from "./answ
 import type { FileContent } from "./git.js";
 import type { RolePrompt } from "./roles.js";
 import { renderFile } from "./snapshot.js";
+import { writingGuide } from "./writing-guide.js";
 
 /** The most chunks one plan may have. A request that needs more should be split into several sessions. */
 export const MAX_PLAN_CHUNKS = 40;
@@ -273,7 +274,8 @@ export function chunkPlanPrompt(answerKeyPaths: readonly string[]): RolePrompt<C
       "must build.\n" +
       `${CHUNK_TITLE_RULE}\n` +
       "- intent says what the chunk adds and why, in one or two sentences; verify is a command or a plain check " +
-      "the user can run after the chunk.",
+      "the user can run after the chunk.\n\n" +
+      writingGuide("plan"),
     schema: chunkPlanOutputSchema(answerKeyPaths),
     render: (input) => renderPlanMessages(input),
   };

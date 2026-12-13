@@ -2533,3 +2533,58 @@ each question's `correct` points at the right choice in the shuffled order shown
 
 **Expected:** no error. The old quiz is set aside: the Quiz panel offers `Take the quiz` (CLI: `Writing the quiz...`)
 and the new round is all multiple choice, saved over the old file.
+
+## Writing guidelines and design diagrams (WD)
+
+Every prompt whose output a person reads now carries writing principles distilled from the MIT Mayfield Handbook of
+Technical & Scientific Writing (`packages/core/src/writing-guide.ts`). A full spec's Design section holds an
+architecture diagram and UML diagrams of the user flows, as numbered Mermaid figures, and the app draws them.
+
+### WD-1 A full spec has an architecture diagram and flow diagrams
+
+1. In a project with a real model, switch the chat to Plan mode and ask for a feature with a user flow (for example
+   `Add a login form that checks the password and shows an error on failure`). Answer the planner's questions.
+2. Open the Spec panel (or `.harness/spec.md` after `larkcode spec "..."`).
+
+**Expected:** under `## Design`, after the text, `### Figure 1: ...` is an architecture diagram (top to bottom) and at
+least one later figure is a sequence, activity or state diagram of the user flow, with the user as a participant or
+start. Each figure has an italic kind label and a caption under it, and the design text refers to the figures by
+number. In `spec.md` each diagram is a fenced `mermaid` code block.
+
+### WD-2 The app draws the diagrams, in light and dark
+
+1. With the spec from WD-1 open in the Spec panel, switch the operating system between light and dark mode.
+
+**Expected:** each figure is drawn as a diagram (not shown as code), in colours that suit the current mode, and redrawn
+when the mode changes. A diagram wider than the panel scrolls sideways rather than shrinking its text. `Diagram source`
+under each one opens its Mermaid source.
+
+### WD-3 A diagram Mermaid can't draw falls back to its source
+
+1. At spec review, edit `.harness/spec.md` and break one diagram (for example end a line with `a -->`). Reopen the
+   project or ask for a small spec change so the panel reloads.
+
+**Expected:** that figure says `This diagram couldn't be drawn, so its source is shown. Parse error on line N.` with
+the source below it; the other figures still draw and nothing else in the panel breaks.
+
+### WD-4 Quick changes don't need diagrams
+
+1. In Code mode, ask for a small change (`Add a --verbose flag`).
+
+**Expected:** the change goes straight to chunks as before, with no extra planner call for missing diagrams.
+
+### WD-5 Writing reads plainly
+
+1. Go through one feature end to end in learn mode: spec, plan, chunk explanations, a quiz, a chat answer and an
+   Explain mode answer.
+
+**Expected:** the text leads with the main point, uses short active sentences and the project's own names, defines
+technical terms on first use, and has no filler ("it should be noted", "leverage", "robust", "various"). Chunk titles
+name their purpose; quiz options are parallel and similar in length.
+
+### WD-6 Claude Code gets the same advice
+
+1. In a LarkCode project, run `larkcode init --agent-notes` (or start Claude Code with the plugin installed).
+
+**Expected:** the LarkCode section in `AGENTS.md` (and the plugin's session-start context) includes the bullet `When
+you explain the spec, the plan or the code, write the way LarkCode does: ...`.

@@ -5,7 +5,15 @@ import { scriptedProvider } from "@larkcode/providers/testing";
 import { describe, expect, it } from "vitest";
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
-import { renderSpec, resolveSuggestedAnswer, type SpecDraft, SpecQuestionsSchema, writeSpec } from "./spec.js";
+import {
+  missingDiagrams,
+  renderSpec,
+  resolveSuggestedAnswer,
+  SpecDiagramSchema,
+  type SpecDraft,
+  SpecQuestionsSchema,
+  writeSpec,
+} from "./spec.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { specDraftFixture, useTempDirs } from "./test-utils.js";
 
@@ -102,6 +110,52 @@ describe("writeSpec", () => {
     expect((await store.readCursor()).phase).toBe("SPEC_REVIEW");
   });
 
+  it("asks once more when a full spec leaves out its architecture or flow diagrams", async () => {
+    const { root, store } = await project();
+    const bare = { ...draft, diagrams: [] };
+    const { provider, requests } = scriptedProvider([JSON.stringify(bare), JSON.stringify(draft)]);
+
+    const result = await writeSpec(root, { kind: "request", request: "count words" }, { providerFor: only(provider) });
+
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.messages[1]).toEqual({ role: "assistant", content: JSON.stringify(bare) });
+    expect(requests[1]?.messages[2]?.content).toMatch(/needs an architecture diagram .* and a UML sequence/);
+    expect(result.draft.diagrams).toHaveLength(2);
+    expect(await store.readText(HARNESS_FILES.spec)).toContain("### Figure 2: Counting a file\n\n```mermaid\n");
+  });
+
+  it("keeps the first spec when the second try for diagrams fails", async () => {
+    const { root, store } = await project();
+    const bare = { ...draft, diagrams: [] };
+    const { provider } = scriptedProvider([JSON.stringify(bare), "not json", "not json", "not json", "not json"]);
+
+    const result = await writeSpec(root, { kind: "request", request: "count words" }, { providerFor: only(provider) });
+
+    expect(result.draft.diagrams).toEqual([]);
+    expect((await store.readCursor()).phase).toBe("SPEC_REVIEW");
+  });
+
+  it("doesn't ask for diagrams in a quick change", async () => {
+    const { root } = await project();
+    const { provider, requests } = scriptedProvider([JSON.stringify({ ...draft, diagrams: [] })]);
+
+    await writeSpec(root, { kind: "request", request: "count words" }, { providerFor: only(provider), quick: true });
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.messages[0]?.content).toContain("Diagrams are optional for a quick change");
+  });
+
+  it("gives the planner the writing principles and the diagram rules", async () => {
+    const { root } = await project();
+    const { provider, requests } = scriptedProvider([JSON.stringify(draft)]);
+
+    await writeSpec(root, { kind: "request", request: "count words" }, { providerFor: only(provider) });
+
+    expect(requests[0]?.system).toContain("How to write");
+    expect(requests[0]?.system).toContain("The goal is a problem statement");
+    expect(requests[0]?.system).toContain("One architecture diagram first");
+  });
+
   it("refuses feedback before a spec exists, without calling the model", async () => {
     const { root } = await project();
     const { provider, requests } = scriptedProvider([]);
@@ -144,12 +198,52 @@ describe("SpecQuestionsSchema", () => {
   });
 });
 
+describe("SpecDiagramSchema", () => {
+  const diagram = (kind: string, mermaid: string) => ({ kind, title: "T", caption: "C", mermaid });
+
+  it("accepts the Mermaid types that fit each kind, after comments", () => {
+    expect(SpecDiagramSchema.safeParse(diagram("architecture", "%% parts\ngraph TD\n a-->b")).success).toBe(true);
+    expect(SpecDiagramSchema.safeParse(diagram("activity", "flowchart TD\n a-->b")).success).toBe(true);
+    expect(SpecDiagramSchema.safeParse(diagram("state", "stateDiagram-v2\n [*] --> A")).success).toBe(true);
+    expect(SpecDiagramSchema.safeParse(diagram("class", "classDiagram\n class A")).success).toBe(true);
+  });
+
+  it("rejects a mismatched type or fenced source, saying why", () => {
+    const wrong = SpecDiagramSchema.safeParse(diagram("sequence", "flowchart TD\n a-->b"));
+    expect(wrong.error?.issues[0]?.message).toBe(
+      'A sequence diagram must start with "sequenceDiagram", not "flowchart".',
+    );
+    expect(SpecDiagramSchema.safeParse(diagram("architecture", "```mermaid\nflowchart TD\n```")).success).toBe(false);
+  });
+});
+
+describe("missingDiagrams", () => {
+  const base = specDraftFixture() as unknown as SpecDraft;
+
+  it("is undefined when there is an architecture and a flow diagram", () => {
+    expect(missingDiagrams(base)).toBeUndefined();
+  });
+
+  it("names what is missing", () => {
+    const onlyFlow = { ...base, diagrams: base.diagrams.filter((d) => d.kind !== "architecture") };
+    expect(missingDiagrams(onlyFlow)).toBe(
+      "The spec's design needs an architecture diagram of the components and how they connect.",
+    );
+    const onlyArchitecture = { ...base, diagrams: base.diagrams.filter((d) => d.kind === "architecture") };
+    expect(missingDiagrams(onlyArchitecture)).toMatch(/needs a UML sequence, activity or state diagram/);
+  });
+});
+
 describe("renderSpec", () => {
   it("renders every section, quoting the request and showing unset checks", () => {
     const value: SpecDraft = {
       title: "T",
       goal: "G",
       design: "D",
+      diagrams: [
+        { kind: "architecture", title: "Parts", caption: "How they connect.", mermaid: "flowchart LR\n  a --> b" },
+        { kind: "sequence", title: "Use", caption: "A run.", mermaid: "sequenceDiagram\n  A->>B: hi" },
+      ],
       assumptions: [],
       outOfScope: ["X"],
       decisions: [{ decision: "A", reason: "B" }],
@@ -161,6 +255,8 @@ describe("renderSpec", () => {
         "> **Request**\n>\n> line one\n> line two",
         "## Goal\n\nG",
         "## Design\n\nD",
+        "### Figure 1: Parts\n\n```mermaid\nflowchart LR\n  a --> b\n```\n\n_Architecture._ How they connect.",
+        "### Figure 2: Use\n\n```mermaid\nsequenceDiagram\n  A->>B: hi\n```\n\n_Sequence diagram._ A run.",
         "## Assumptions\n\n_None._",
         "## Out of scope\n\n- X",
         "## Checks\n\nThese run in a temporary copy of the project to check the answer key and that every chunk builds. Change them under `checks` in `.harness/config.json`.\n\n- setup: not set\n- build: not set\n- test: `npm test`",

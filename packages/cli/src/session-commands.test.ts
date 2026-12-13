@@ -76,6 +76,10 @@ function reply(request: RecordedRequest): string {
       title: "Sum numbers",
       goal: "Add up a list.",
       design: "src/sum.mjs and src/main.mjs.",
+      diagrams: [
+        { kind: "architecture", title: "Parts", caption: "The parts.", mermaid: "flowchart LR\n  main --> sum" },
+        { kind: "sequence", title: "Run", caption: "A run.", mermaid: "sequenceDiagram\n  User->>main: run" },
+      ],
       assumptions: [],
       outOfScope: [],
       decisions: [],

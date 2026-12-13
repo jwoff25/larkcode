@@ -3,6 +3,7 @@ import { z } from "zod";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
 import type { RolePrompt } from "./roles.js";
 import { renderFile } from "./snapshot.js";
+import { writingGuide } from "./writing-guide.js";
 
 /** The longest hunk shown to the reconciler; the rest is cut. */
 export const MAX_HUNK_CHARS = 4_000;
@@ -148,7 +149,8 @@ export function reconcilePrompt(options: ReconcilerSchemaOptions): RolePrompt<Re
       "decisions-log entry.\n" +
       "- ambiguous: you can't tell. Ask the user one short question.\n" +
       "confidence is how sure you are of the category, from 0 to 1. Be honest: LarkCode asks the user when you " +
-      "aren't sure.",
+      "aren't sure.\n\n" +
+      writingGuide("review"),
     schema: reconcilerOutputSchema(options),
     render: (input) => [{ role: "user", content: renderReconcileInput(input) }],
   };

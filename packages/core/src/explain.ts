@@ -1,6 +1,7 @@
 import { AnnotationSchema, type Config, type PlanChunk, WhyNoteSchema } from "@larkcode/schema";
 import { z } from "zod";
 import type { RolePrompt } from "./roles.js";
+import { writingGuide } from "./writing-guide.js";
 
 /** The explainer's notes on one chunk. Core adds the code changes, the ids and the next chunk's title. */
 const ExplanationShapeSchema = z.strictObject({
@@ -90,7 +91,8 @@ export function explainPrompt(
       "design choice) or warning (a pitfall or limitation).\n" +
       "- whyNotes: the design decisions in this chunk, each with the alternative considered and why it lost.\n" +
       "- next: how the next chunk builds on this one, or null for the last chunk.\n" +
-      "Explain only what the chunk's code shows; don't reveal code from later chunks.",
+      "Explain only what the chunk's code shows; don't reveal code from later chunks.\n\n" +
+      writingGuide("explanation"),
     schema: explanationSchema(files, hasNext),
     render: (input) => [{ role: "user", content: renderExplainInput(input) }],
   };

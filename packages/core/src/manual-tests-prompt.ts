@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 import { type ExplainedFile, numberLines } from "./explain.js";
 import type { RolePrompt } from "./roles.js";
+import { writingGuide } from "./writing-guide.js";
 
 const ManualTestsDraftShapeSchema = z.strictObject({
   note: z.string().min(1).nullable(),
@@ -65,7 +66,8 @@ export const manualTestsPrompt: RolePrompt<ManualTestsInput, ManualTestsDraft> =
     "no features from later chunks. Prefer a few sharp tests over many.\n" +
     "note: anything needed before the tests (such as starting the dev server), or null. When the chunk can't be " +
     "tried by hand yet (a type or helper nothing uses, say), give no tests and use note to say why and when it " +
-    "can be.",
+    "can be.\n\n" +
+    writingGuide("manual-tests"),
   schema: manualTestsDraftSchema,
   render: (input) => [{ role: "user", content: renderManualTestsInput(input) }],
 };

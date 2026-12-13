@@ -839,6 +839,41 @@ body.is-resizing .splitter::after {
   margin: 0 0 8px;
 }
 
+/* A ```mermaid block, drawn as an image (see chat/mermaid-diagram.tsx). */
+.md-diagram {
+  margin: 0 0 8px;
+}
+
+/* Diagrams show at their natural size so their labels stay readable; a wide one scrolls sideways. */
+.md-diagram-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.md-diagram-image {
+  display: block;
+  max-width: none;
+  height: auto;
+  padding: 8px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.md-diagram-drawing,
+.md-diagram-error {
+  color: var(--fg-muted);
+  font-size: 12px;
+  margin: 0 0 4px;
+}
+
+.md-diagram-source summary {
+  color: var(--fg-muted);
+  font-size: 12px;
+  cursor: pointer;
+  margin-top: 4px;
+}
+
 .chat-error {
   color: var(--error-fg);
 }

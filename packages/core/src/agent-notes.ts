@@ -32,6 +32,9 @@ the \`larkcode\` commands for the user and help them understand the code, not to
 - When \`larkcode status\` says the chat is in explain mode, the session is strictly read-only: only read and explain
   the spec, the plan and the code. Don't edit files or run other commands; \`larkcode chat-mode code\` leaves it, when
   the user asks.
+- When you explain the spec, the plan or the code, write the way LarkCode does: lead with the main point, say only
+  what the files show, use short active sentences and the project's own names, define a term the first time you use
+  it, and leave out what the user doesn't need.
 - \`larkcode plan\` and \`larkcode approve\` can take minutes (they call models and run the project's checks); allow
   them a long timeout. Pass the user's words to commands as single, quoted arguments.
 `;

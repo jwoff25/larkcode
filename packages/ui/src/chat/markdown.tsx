@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { MermaidDiagram } from "./mermaid-diagram.js";
 
 /** One item of a Markdown list: its first paragraph, then anything nested under it (more paragraphs, sub-lists). */
 export interface MarkdownListItem {
@@ -14,12 +15,13 @@ export type MarkdownBlock =
   | { kind: "paragraph"; text: string }
   | { kind: "heading"; level: 1 | 2 | 3 | 4 | 5 | 6; text: string }
   | { kind: "list"; ordered: boolean; start: number; items: MarkdownListItem[] }
-  | { kind: "code"; text: string }
+  | { kind: "code"; text: string; lang?: string }
   | { kind: "quote"; blocks: MarkdownBlock[] }
   | { kind: "table"; align: readonly TableAlign[]; header: string[]; rows: string[][] }
   | { kind: "rule" };
 
-const FENCE = /^ {0,3}(```|~~~)/;
+/** A code fence; the first word of its info string (```ts, ```mermaid) is the language. */
+const FENCE = /^ {0,3}(```|~~~)[ \t]*([^\s`]*)/;
 const HEADING = /^ {0,3}(#{1,6})(?:\s+(.*?))?\s*$/;
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const QUOTE = /^ {0,3}> ?/;
@@ -103,7 +105,8 @@ export function parseBlocks(text: string): MarkdownBlock[] {
       const marker = fence[1] ?? "```";
       const code: string[] = [];
       for (i++; i < lines.length && !(lines[i] ?? "").trimStart().startsWith(marker); i++) code.push(lines[i] ?? "");
-      blocks.push({ kind: "code", text: code.join("\n") });
+      const lang = fence[2]?.toLowerCase();
+      blocks.push(lang ? { kind: "code", text: code.join("\n"), lang } : { kind: "code", text: code.join("\n") });
       i++;
       continue;
     }
@@ -342,6 +345,7 @@ function renderBlocks(blocks: readonly MarkdownBlock[], keyPrefix: string): Reac
     const key = `${keyPrefix}${block.kind}-${i}`;
     switch (block.kind) {
       case "code":
+        if (block.lang === "mermaid") return <MermaidDiagram key={key} source={block.text} />;
         return (
           <pre key={key} className="md-code">
             {block.text}

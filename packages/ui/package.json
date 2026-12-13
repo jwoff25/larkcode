@@ -25,6 +25,7 @@
     "@larkcode/rpc": "workspace:*",
     "@larkcode/schema": "workspace:*",
     "dockview-react": "8.8.3",
+    "mermaid": "12.4.1",
     "react": "19.2.9",
     "react-dom": "19.2.9",
     "shiki": "4.5.0"

@@ -203,6 +203,16 @@ The CLI drives the first phases with `larkcode spec <request>`, `larkcode approv
   and the request is saved in `request.md`. The spec also proposes the project's `setup`, `build` and `test`
   commands (argument arrays, never shell strings), stored as `checks` in `config.json` where the user can change
   them. `larkcode spec --feedback` revises the spec from the current `spec.md`, including the user's own edits.
+  The spec is also the design document: its Design section ends with numbered Mermaid figures, an architecture
+  diagram first, then a UML sequence, activity or state diagram for each user flow (a class diagram when types are
+  central). Core checks each diagram's Mermaid type against its kind, and asks the planner once more when a full spec
+  leaves out the architecture or flow diagrams; if that fails too, the spec is kept without them. Quick changes need
+  no diagrams. The desktop app draws fenced `mermaid` code blocks as images (Mermaid loaded on first use, strict
+  security level, SVG text labels), so the renderer's content security policy stays unchanged.
+- **Writing.** Every prompt whose output a person reads ends with `writingGuide(kind)` (`writing-guide.ts`): shared
+  principles distilled from the MIT Mayfield Handbook of Technical & Scientific Writing (purpose and reader;
+  accuracy, clarity, conciseness, coherence, appropriateness; paragraphs, sentences, words), then rules for that kind
+  of text (spec, questions, plan, explanation, chat, quiz, review, manual tests, code comments).
 - **Approval** of the spec takes the `spec` checkpoint. The answer key and every stage build on that commit.
 - **ANSWER_KEY.** The planner writes every file it adds or changes, in full. Core commits them on top of the
   checkpoint with a throwaway index (objects only: the working tree, HEAD and index are untouched) and points

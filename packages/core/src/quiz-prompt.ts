@@ -2,6 +2,7 @@ import { type Chunk, type Config, type PlanChunk, type QuizQuestion, QuizQuestio
 import { z } from "zod";
 import { type ExplainedFile, numberLines } from "./explain.js";
 import type { RolePrompt } from "./roles.js";
+import { writingGuide } from "./writing-guide.js";
 
 /** The most questions in one round. */
 export const MAX_QUIZ_QUESTIONS = 6;
@@ -115,7 +116,8 @@ export function quizRoundPrompt(context: QuizRoundContext): RolePrompt<QuizRound
       "from an earlier round.\n" +
       "After a failed round, reexplanation explains each missed concept again in a different way from the chunk's " +
       "explanation (another angle, an analogy, a worked example), and the new questions check those concepts again. " +
-      "Otherwise reexplanation is null.",
+      "Otherwise reexplanation is null.\n\n" +
+      writingGuide("quiz"),
     schema: quizRoundSchema(context),
     render: (input) => [{ role: "user", content: renderRoundInput(input) }],
   };

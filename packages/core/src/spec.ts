@@ -1,13 +1,15 @@
 import { resolve } from "node:path";
-import type { ModelProvider } from "@larkcode/providers";
+import type { Message, ModelProvider } from "@larkcode/providers";
 import { type CheckCommands, CheckCommandsSchema, type Role } from "@larkcode/schema";
 import { z } from "zod";
+import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
+import { writingGuide } from "./writing-guide.js";
 
 /** At most this many clarifying questions are asked before the spec is written. */
 export const MAX_SPEC_QUESTIONS = 5;
@@ -28,12 +30,67 @@ export const SpecQuestionsSchema = z.strictObject({
 });
 export type SpecQuestions = z.infer<typeof SpecQuestionsSchema>;
 
+/** At most this many diagrams go in a spec. */
+export const MAX_SPEC_DIAGRAMS = 8;
+
+/**
+ * The kinds of diagram a spec's design can hold: the architecture (components and how they connect) and UML
+ * diagrams of how things happen (sequence, activity, state) or how types relate (class).
+ */
+export const DIAGRAM_KINDS = ["architecture", "sequence", "activity", "state", "class"] as const;
+export type DiagramKind = (typeof DIAGRAM_KINDS)[number];
+
+/** The Mermaid diagram types each kind may be drawn with, by the source's first word. */
+const MERMAID_TYPES: Record<DiagramKind, readonly string[]> = {
+  architecture: ["flowchart", "graph"],
+  sequence: ["sequenceDiagram"],
+  activity: ["flowchart", "graph"],
+  state: ["stateDiagram-v2", "stateDiagram"],
+  class: ["classDiagram"],
+};
+
+/** The diagram kinds that show a flow: what happens, step by step, when someone uses the feature. */
+export const FLOW_DIAGRAM_KINDS: readonly DiagramKind[] = ["sequence", "activity", "state"];
+
+/** The Mermaid diagram type `source` declares: its first word, skipping blank lines and `%%` comments. */
+export function mermaidType(source: string): string | undefined {
+  const line = source.split("\n").find((l) => l.trim() !== "" && !l.trim().startsWith("%%"));
+  return line?.trim().split(/\s+/)[0];
+}
+
+/** A diagram in the spec's design, written as Mermaid source. */
+export const SpecDiagramSchema = z
+  .strictObject({
+    kind: z.enum(DIAGRAM_KINDS),
+    title: z.string().trim().min(1).max(100),
+    /** One or two sentences on what the diagram shows. */
+    caption: z.string().trim().min(1),
+    mermaid: z.string().trim().min(1),
+  })
+  .superRefine((diagram, ctx) => {
+    const type = mermaidType(diagram.mermaid);
+    const allowed = MERMAID_TYPES[diagram.kind];
+    if (type === undefined || !allowed.includes(type)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["mermaid"],
+        message: `A ${diagram.kind} diagram must start with ${allowed.map((t) => `"${t}"`).join(" or ")}, not "${type ?? ""}".`,
+      });
+    }
+    if (diagram.mermaid.includes("```")) {
+      ctx.addIssue({ code: "custom", path: ["mermaid"], message: "Give the bare Mermaid source, without ``` fences." });
+    }
+  });
+export type SpecDiagram = z.infer<typeof SpecDiagramSchema>;
+
 /** The planner's spec, which core renders into `spec.md`. */
 export const SpecDraftSchema = z.strictObject({
   title: z.string().min(1).max(100),
   goal: z.string().min(1),
   /** Markdown: components, data shapes, interfaces, error handling, testing approach. */
   design: z.string().min(1),
+  /** The design's diagrams, numbered as figures in this order: the architecture first, then the flows. */
+  diagrams: z.array(SpecDiagramSchema).max(MAX_SPEC_DIAGRAMS),
   assumptions: z.array(z.string().min(1)),
   outOfScope: z.array(z.string().min(1)),
   decisions: z.array(z.strictObject({ decision: z.string().min(1), reason: z.string().min(1) })),
@@ -61,11 +118,32 @@ export interface SpecPromptInput {
   revision?: { spec: string; checks: CheckCommands | undefined; feedback: string };
   /** True for a quick change from the chat: a short spec, approved without review. */
   quick?: boolean;
+  /** Set when the planner's draft left out required diagrams: that draft, and what is missing. */
+  missing?: { draft: SpecDraft; problem: string };
 }
 
 const PLANNER_INTRO =
   "You are the planner in LarkCode, a coding harness that does the opposite of vibe coding: it designs the whole " +
   "solution first, then delivers it to a human in small, reviewed chunks of about 50 lines, with explanations.";
+
+/** How the planner draws the design's diagrams; part of the spec prompt. */
+const DIAGRAM_RULES =
+  "diagrams illustrate the design, written as Mermaid source (no ``` fences). They are numbered as figures in " +
+  "the order given. Include:\n" +
+  "- One architecture diagram first: a Mermaid flowchart TD (top to bottom, so it fits a narrow panel) of the " +
+  "components (modules, files, services, stores, external systems) and how they connect, with each arrow " +
+  "labelled by what flows along it. Group related parts in subgraphs. Show the new or changed parts and only the " +
+  "existing parts they touch.\n" +
+  "- A UML diagram for each user flow: something a person does with the feature from start to finish (running a " +
+  "command, filling in a form, calling an API). Use a sequenceDiagram when several components exchange " +
+  "messages, with the user as the first participant; an activity diagram (a flowchart from start to end, with " +
+  "decisions as {diamond} nodes) when the flow is mostly steps and branches; a stateDiagram-v2 when something " +
+  "moves through states. Show the main path and the important error paths. If the change has no user-facing flow " +
+  "(an internal library, say), draw its main call flow instead.\n" +
+  "- A classDiagram only when new types and their relationships are central to the design.\n" +
+  "Keep each diagram small enough to read (about 12 nodes or participants at most; split a bigger one). Use the " +
+  "same names as the design text. Put labels with spaces or punctuation in double quotes, such as " +
+  'A["Parse input (CLI)"]; never leave parentheses, brackets or semicolons in an unquoted label.';
 
 /** Asks the planner what it needs to know before writing a spec. */
 export const specQuestionsPrompt: RolePrompt<Omit<SpecPromptInput, "answers" | "revision">, SpecQuestions> = {
@@ -78,7 +156,8 @@ export const specQuestionsPrompt: RolePrompt<Omit<SpecPromptInput, "answers" | "
     `question. For each, suggest 2 to ${MAX_SUGGESTED_ANSWERS} short answers the user can pick from (a few words ` +
     "each, distinct from each other, the one you would choose first); the user can always type their own instead. " +
     "Leave suggestions empty only when no sensible answer can be guessed, such as a name only the user knows. If " +
-    "the request is already clear, return an empty list.",
+    "the request is already clear, return an empty list.\n\n" +
+    writingGuide("questions"),
   schema: SpecQuestionsSchema,
   render: ({ request, project }) => [{ role: "user", content: `Request: ${request}\n\n${project}` }],
 };
@@ -94,17 +173,20 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     "the existing project's language, layout and style. Keep the scope to what was asked; list sensible extras " +
     "under outOfScope rather than building them. Record each assumption you made and each real design choice " +
     "(with the reason) in decisions.\n\n" +
+    `${DIAGRAM_RULES}\n\n` +
     "checks are the project's own commands, each a program and its arguments with no shell (for example " +
     '["npm", "test"]): setup installs dependencies in a fresh copy of the project, build compiles or type-checks ' +
     "it, test runs the tests. Use the commands the project already has where they exist. Leave one out only when " +
-    "the project has no such step.",
+    "the project has no such step.\n\n" +
+    writingGuide("spec"),
   schema: SpecDraftSchema,
-  render: ({ request, project, answers, revision, quick }) => {
+  render: ({ request, project, answers, revision, quick, missing }) => {
     const parts = [`Request: ${request}`, project];
     if (quick) {
       parts.push(
         "This is a quick change the user asked for in chat, delivered in one to a few small chunks without a " +
-          "spec review. Keep the spec short (a few lines per section) and the change as small as the request allows.",
+          "spec review. Keep the spec short (a few lines per section) and the change as small as the request allows. " +
+          "Diagrams are optional for a quick change: add one only if it makes the change clearer.",
       );
     }
     if (answers.length > 0) {
@@ -118,9 +200,32 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
           `Revise it to address this feedback: ${revision.feedback}`,
       );
     }
-    return [{ role: "user", content: parts.join("\n\n") }];
+    const messages: Message[] = [{ role: "user", content: parts.join("\n\n") }];
+    if (!missing) return messages;
+    return [
+      ...messages,
+      { role: "assistant", content: JSON.stringify(missing.draft) },
+      {
+        role: "user",
+        content: `${missing.problem} Return the whole spec again with those diagrams added, and refer to them by figure number in the design.`,
+      },
+    ];
   },
 };
+
+/**
+ * What a full spec's diagrams are missing: an architecture diagram and a diagram of at least one flow. Undefined when
+ * nothing is.
+ */
+export function missingDiagrams(draft: SpecDraft): string | undefined {
+  const kinds = new Set(draft.diagrams.map((d) => d.kind));
+  const missing: string[] = [];
+  if (!kinds.has("architecture")) missing.push("an architecture diagram of the components and how they connect");
+  if (!FLOW_DIAGRAM_KINDS.some((kind) => kinds.has(kind))) {
+    missing.push("a UML sequence, activity or state diagram for each user flow");
+  }
+  return missing.length === 0 ? undefined : `The spec's design needs ${missing.join(" and ")}.`;
+}
 
 /** What to write the spec from: a new request, or feedback on the current spec. */
 export type SpecSource = { kind: "request"; request: string } | { kind: "feedback"; feedback: string };
@@ -194,12 +299,18 @@ export async function writeSpec(
     revision = { spec, checks, feedback: source.feedback };
   }
 
-  const { value: draft } = await runRole(
-    planner,
-    specDraftPrompt,
-    { request, project, answers, revision, quick: options.quick },
-    roleOptions,
-  );
+  const input: SpecPromptInput = { request, project, answers, revision, quick: options.quick };
+  let { value: draft } = await runRole(planner, specDraftPrompt, input, roleOptions);
+  const problem = options.quick ? undefined : missingDiagrams(draft);
+  if (problem) {
+    // One more try for the diagrams; a spec without them is still worth reviewing, so keep the first one if it fails.
+    try {
+      const retry = await runRole(planner, specDraftPrompt, { ...input, missing: { draft, problem } }, roleOptions);
+      draft = retry.value;
+    } catch (err) {
+      if (!(err instanceof LarkCodeError) || options.signal?.aborted) throw err;
+    }
+  }
   await Promise.all([
     store.writeText(HARNESS_FILES.request, `${request}\n`),
     store.writeText(HARNESS_FILES.spec, renderSpec(draft, request)),
@@ -249,7 +360,7 @@ export function renderSpec(draft: SpecDraft, request: string): string {
     `# ${draft.title}`,
     `> **Request**\n>\n${quoted}`,
     `## Goal\n\n${draft.goal.trim()}`,
-    `## Design\n\n${draft.design.trim()}`,
+    renderDesign(draft),
     `## Assumptions\n\n${bullets(draft.assumptions)}`,
     `## Out of scope\n\n${bullets(draft.outOfScope)}`,
     `## Checks\n\nThese run in a temporary copy of the project to check the answer key and that every chunk builds. ` +
@@ -259,6 +370,23 @@ export function renderSpec(draft: SpecDraft, request: string): string {
     .join("\n\n")
     .concat("\n");
 }
+
+/** The design section: the planner's text, then each diagram as a numbered figure in a ```mermaid block. */
+function renderDesign(draft: SpecDraft): string {
+  const figures = draft.diagrams.map(
+    (d, i) =>
+      `### Figure ${i + 1}: ${d.title}\n\n\`\`\`mermaid\n${d.mermaid.trim()}\n\`\`\`\n\n_${DIAGRAM_LABELS[d.kind]}._ ${d.caption}`,
+  );
+  return [`## Design\n\n${draft.design.trim()}`, ...figures].join("\n\n");
+}
+
+const DIAGRAM_LABELS: Record<DiagramKind, string> = {
+  architecture: "Architecture",
+  sequence: "Sequence diagram",
+  activity: "Activity diagram",
+  state: "State diagram",
+  class: "Class diagram",
+};
 
 function renderChecks(checks: CheckCommands): string {
   return (["setup", "build", "test"] as const)

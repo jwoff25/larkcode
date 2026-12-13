@@ -12,6 +12,7 @@ import { type RolePrompt, runRole } from "./roles.js";
 import { type ProjectSnapshot, readProjectSnapshot, workingTreeReader } from "./snapshot.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { SPEC_TEMPLATE } from "./templates.js";
+import { writingGuide } from "./writing-guide.js";
 
 /** Most notes one explain-mode answer may save. */
 export const MAX_EXPLAIN_NOTES = 24;
@@ -75,7 +76,8 @@ export function explainModePrompt(snapshot: ProjectSnapshot): RolePrompt<Explain
       "numbers). Notes are saved and shown beside that code in the code browser for as long as it stays the same, " +
       "so each must make sense on its own, without the chat. kind is block (what a block does), line (one tricky " +
       "line), why (a design choice) or warning (a pitfall or limitation). Leave notes empty when the answer isn't " +
-      "about specific code, such as a question about the spec or the plan.",
+      "about specific code, such as a question about the spec or the plan.\n\n" +
+      writingGuide("explanation"),
     schema: explainAnswerSchema(snapshot),
     render: (input) => [{ role: "user", content: renderExplainModeInput(input) }],
   };

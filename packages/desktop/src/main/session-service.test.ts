@@ -23,6 +23,10 @@ const SPEC_DRAFT = {
   title: "Two constants",
   goal: "Export a and b.",
   design: "- `src/a.mjs` exports `a`; `src/b.mjs` exports `b`.",
+  diagrams: [
+    { kind: "architecture", title: "Parts", caption: "The parts.", mermaid: "flowchart LR\n  main --> sum" },
+    { kind: "sequence", title: "Run", caption: "A run.", mermaid: "sequenceDiagram\n  User->>main: run" },
+  ],
   assumptions: [],
   outOfScope: [],
   decisions: [],
