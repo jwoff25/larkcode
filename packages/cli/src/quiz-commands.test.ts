@@ -3,12 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HarnessStore } from "@larkcode/core";
 import { fakeModelServer, type RecordedRequest } from "@larkcode/providers/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { run } from "./cli.js";
 import type { Io } from "./io.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true, maxRetries: 5 })));
 });
 
@@ -30,7 +31,7 @@ const planned = (id: string, files: string[], dependsOn: string[] = []) => ({
   intermediate: [],
 });
 
-/** A one-question round: the first asks about sum, the retry (after a failure) about its export. */
+/** A one-question round: the first asks about sum (with a snippet), the retry (after a failure) about its export. */
 function quizRound(body: string): string {
   const isRetry = body.includes("They missed");
   return JSON.stringify({
@@ -40,7 +41,8 @@ function quizRound(body: string): string {
         kind: "multiple-choice",
         prompt: isRetry ? "How is sum made available to other files?" : "What does sum(2, 3) return?",
         concept: isRetry ? "exports" : "arrow functions",
-        choices: isRetry ? ["export", "global"] : ["5", "23"],
+        code: isRetry ? null : "sum(2, 3);",
+        choices: (isRetry ? ["export", "global"] : ["5", "23"]).map((text) => ({ text, why: `Why ${text}.` })),
         correct: 0,
         explanation: isRetry ? "It is exported." : "It adds.",
       },
@@ -113,6 +115,8 @@ async function quizProject(): Promise<{ io: Io; out: string[]; err: string[] }> 
   expect(err).toEqual([]);
   expect(out.at(-1)).toMatch(/^Next: The chunk is in your files\. Take its quiz with "larkcode quiz"/);
   out.length = 0;
+  // Leave the choices in the order the quizmaster wrote them.
+  vi.spyOn(Math, "random").mockReturnValue(0.999_999);
   return { io, out, err };
 }
 
@@ -132,6 +136,7 @@ describe("larkcode quiz", () => {
       'Quiz on "Chunk 001":',
       "",
       "1. What does sum(2, 3) return?",
+      "   1 | sum(2, 3);",
       "   A) 5",
       "   B) 23",
       "",
@@ -140,13 +145,12 @@ describe("larkcode quiz", () => {
 
     expect(await run(["quiz", "answer", "b"], io)).toBe(0);
     expect(out.splice(0)).toEqual([
-      "Grading your answers...",
       "",
       "Score: 0%",
       "",
       "1. Not quite: What does sum(2, 3) return?",
-      "   Your answer: B",
-      "   The answer is A. It adds.",
+      "   Your answer: B) 23",
+      "   Why 23. The answer is A. It adds.",
       "",
       'Not passed yet: 0%, and 80% passes. Run "larkcode quiz" for new questions, with what you missed explained another way.',
     ]);
@@ -169,12 +173,11 @@ describe("larkcode quiz", () => {
       "1. How is sum made available to other files?",
       "   A) export",
       "   B) global",
-      "Grading your answers...",
       "",
       "Score: 100%",
       "",
       "1. Right: How is sum made available to other files?",
-      "   Your answer: A",
+      "   Your answer: A) export",
       "   It is exported.",
       "",
       'You passed the quiz on "Chunk 001".',

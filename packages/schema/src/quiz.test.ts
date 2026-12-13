@@ -1,11 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { LogEventSchema, type QuizQuestion, QuizQuestionSchema, type QuizRound, QuizSchema } from "./index.js";
+import {
+  isLegacyQuiz,
+  LogEventSchema,
+  type QuizQuestion,
+  QuizQuestionSchema,
+  type QuizRound,
+  QuizSchema,
+} from "./index.js";
 
 const multipleChoice: QuizQuestion = {
   kind: "multiple-choice",
   prompt: "What does sum(2, 3) return?",
   concept: "arrow functions",
-  choices: ["5", "23", "undefined"],
+  code: null,
+  choices: [
+    { text: "5", why: "It returns a + b." },
+    { text: "23", why: "Both are numbers, so + adds." },
+    { text: "undefined", why: "An expression body is returned." },
+  ],
   correct: 0,
   explanation: "The arrow function returns a + b.",
 };
@@ -24,55 +36,32 @@ const graded = (passed: boolean): QuizRound => ({
 const quiz = (rounds: QuizRound[]) => ({ chunkId: "003", appliedSha: "a".repeat(40), rounds });
 
 describe("quiz questions", () => {
-  it("accepts every kind", () => {
-    const questions: QuizQuestion[] = [
-      multipleChoice,
-      {
-        kind: "predict-output",
-        prompt: "What does this print?",
-        concept: "reduce",
-        code: "console.log([1, 2].reduce((a, b) => a + b, 0));",
-        answer: "3",
-        alsoAccept: [],
-        explanation: "1 + 2.",
-      },
-      {
-        kind: "spot-the-bug",
-        prompt: "Which line has the bug?",
-        concept: "off-by-one",
-        file: "src/sum.mjs",
-        code: "export const sum = (a, b) => a - b;\n",
-        bugLines: [1],
-        explanation: "It subtracts.",
-      },
-      {
-        kind: "explain-line",
-        prompt: "Explain line 2.",
-        concept: "reduce",
-        file: "src/main.mjs",
-        range: { startLine: 2, endLine: 2 },
-        rubric: ["sums the list"],
-      },
-      {
-        kind: "what-would-break",
-        prompt: "What breaks if sum is renamed?",
-        concept: "imports",
-        rubric: ["main.mjs imports it by name"],
-      },
-    ];
-    for (const question of questions) expect(QuizQuestionSchema.parse(question)).toEqual(question);
+  it("accepts a multiple-choice question, with or without a snippet", () => {
+    expect(QuizQuestionSchema.parse(multipleChoice)).toEqual(multipleChoice);
+    const withCode = { ...multipleChoice, code: "console.log(sum(2, 3));" };
+    expect(QuizQuestionSchema.parse(withCode)).toEqual(withCode);
   });
 
-  it("rejects a multiple-choice question with one choice, or a rubric-graded question without a rubric", () => {
-    expect(QuizQuestionSchema.safeParse({ ...multipleChoice, choices: ["5"] }).success).toBe(false);
+  it("rejects one choice, a choice without its reason, or another kind of question", () => {
+    expect(QuizQuestionSchema.safeParse({ ...multipleChoice, choices: [multipleChoice.choices[0]] }).success).toBe(
+      false,
+    );
+    expect(QuizQuestionSchema.safeParse({ ...multipleChoice, choices: ["5", "23"] }).success).toBe(false);
     expect(
-      QuizQuestionSchema.safeParse({ kind: "what-would-break", prompt: "Why?", concept: "x", rubric: [] }).success,
+      QuizQuestionSchema.safeParse({ kind: "what-would-break", prompt: "Why?", concept: "x", rubric: ["y"] }).success,
     ).toBe(false);
   });
+});
 
-  it("rejects a spot-the-bug question outside the project", () => {
-    const question = { ...multipleChoice, kind: "spot-the-bug", file: "../x.js", code: "x", bugLines: [1] };
-    expect(QuizQuestionSchema.safeParse(question).success).toBe(false);
+describe("isLegacyQuiz", () => {
+  it("spots quizzes with free-text questions or plain-string choices", () => {
+    const open = (question: unknown) => ({ ...quiz([]), rounds: [{ questions: [question] }] });
+    expect(isLegacyQuiz(open({ kind: "explain-line", prompt: "Explain." }))).toBe(true);
+    expect(isLegacyQuiz(open({ kind: "multiple-choice", code: null, choices: ["5", "23"] }))).toBe(true);
+    const { code: _code, ...withoutCode } = multipleChoice;
+    expect(isLegacyQuiz(open(withoutCode))).toBe(true);
+    expect(isLegacyQuiz(quiz([graded(true)]))).toBe(false);
+    expect(isLegacyQuiz("not a quiz")).toBe(false);
   });
 });
 

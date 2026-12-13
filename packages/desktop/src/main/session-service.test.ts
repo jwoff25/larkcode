@@ -68,6 +68,7 @@ function models(replies: Partial<Record<Role, unknown[]>>): (role: Role) => Mode
 const dirs: string[] = [];
 const services: SessionService[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const service of services.splice(0)) service.dispose();
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 5 })));
 });
@@ -498,15 +499,21 @@ describe("the desktop session service", () => {
 
   it("gates a chunk on its quiz, keeping the open round's answers out of the view until it is graded", async () => {
     const root = await repo();
+    // Leave the choices in the order written, so "B" stays wrong in the first round and right in the second.
+    vi.spyOn(Math, "random").mockReturnValue(0.999_999);
     const question = {
       kind: "multiple-choice",
       prompt: "What is a?",
       concept: "constants",
-      choices: ["1", "2"],
+      code: null,
+      choices: [
+        { text: "1", why: "a is 1." },
+        { text: "2", why: "That is b." },
+      ],
       correct: 0,
       explanation: "a is 1.",
     };
-    const retry = { ...question, prompt: "What does a hold?", choices: ["2", "1"], correct: 1 };
+    const retry = { ...question, prompt: "What does a hold?", choices: [...question.choices].reverse(), correct: 1 };
     const { handlers, presented, sent } = await presentFirstChunk(
       root,
       {
@@ -530,7 +537,9 @@ describe("the desktop session service", () => {
       {
         graded: false,
         reexplanation: null,
-        questions: [{ kind: "multiple-choice", prompt: "What is a?", concept: "constants", choices: ["1", "2"] }],
+        questions: [
+          { kind: "multiple-choice", prompt: "What is a?", concept: "constants", code: null, choices: ["1", "2"] },
+        ],
       },
     ]);
     expect(sent.map((s) => s.params)).toContainEqual({ message: "Writing the quiz..." });

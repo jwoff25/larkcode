@@ -637,11 +637,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       }),
     "session.submitQuiz": ({ answers }) =>
       act("Submit quiz answers", async (ctx) => {
-        const { result } = await submitQuiz(root, answers, {
-          providerFor: await providers(),
-          onProgress,
-          signal: ctx.signal,
-        });
+        const { result } = await submitQuiz(root, answers, { signal: ctx.signal });
         ctx.notices.push(
           result.passed
             ? `You passed the quiz (${percent(result.score)}). Approve the chunk when you're ready.`

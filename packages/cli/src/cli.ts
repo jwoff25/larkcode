@@ -95,11 +95,11 @@ Working on a project:
   replan [path]  Update the rest of the plan after a change of direction, or show
                  the proposed plan diff
                    --feedback <text>           Revise the proposed re-plan
-  quiz           Take the quiz on the current chunk (on a terminal it asks each
-                 question, then grades your answers); after a failed round, run
-                 it again for new questions
-    answer <answer>...         Answer every question at once, in order
-                               (a letter, a line number or your own words)
+  quiz           Take the multiple-choice quiz on the current chunk (on a
+                 terminal it asks each question, then grades your answers);
+                 after a failed round, run it again for new questions
+    answer <answer>...         Answer every question at once, in order, each
+                               with a choice's letter (A, B...)
     skip                       Skip the quiz, where quizzes are optional
   verify         Get manual tests for the current chunk, to try by hand (on a
                  terminal it asks about each one); check them off, then approve

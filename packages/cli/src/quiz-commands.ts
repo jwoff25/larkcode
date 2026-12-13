@@ -1,7 +1,6 @@
 import { parseArgs } from "node:util";
 import {
   choiceLetter,
-  isCodeGraded,
   LarkCodeError,
   nextStepHint,
   type QuizEvent,
@@ -11,7 +10,7 @@ import {
   startQuiz,
   submitQuiz,
 } from "@larkcode/core";
-import { assertNever, chunkName, type QuizQuestion, type QuizResult, type QuizRound } from "@larkcode/schema";
+import { chunkName, type QuizQuestion, type QuizResult, type QuizRound } from "@larkcode/schema";
 import { printNotes } from "./chunk-commands.js";
 import { openStore, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
@@ -44,7 +43,7 @@ export async function quizCommand(args: string[], io: Io): Promise<number> {
       }
       const responses: string[] = [];
       for (const [i, question] of state.round.questions.entries()) {
-        responses.push(await io.ask(`Answer ${i + 1}${answerHint(question)}: `));
+        responses.push(await io.ask(`Answer ${i + 1} (A-${choiceLetter(question.choices.length - 1)}): `));
       }
       return gradeAndPrint(root, responses, io);
     }
@@ -64,12 +63,7 @@ export async function quizCommand(args: string[], io: Io): Promise<number> {
 
 async function gradeAndPrint(root: string, responses: readonly string[], io: Io): Promise<number> {
   const store = await openStore(root);
-  const providerFor = await providersFor(store, io);
-  const graded = await submitQuiz(root, responses, {
-    providerFor,
-    onProgress: (event) => printQuizProgress(event, io),
-    signal: io.signal,
-  });
+  const graded = await submitQuiz(root, responses, { signal: io.signal });
   printResult(graded.round, graded.result, io);
   io.out("");
   if (graded.result.passed) {
@@ -108,16 +102,7 @@ export async function reexplainCommand(args: string[], io: Io): Promise<number> 
 }
 
 function printQuizProgress(event: QuizEvent, io: Io): void {
-  switch (event.type) {
-    case "quiz-writing":
-      io.out(event.round === 1 ? "Writing the quiz..." : "Writing new questions...");
-      return;
-    case "quiz-grading":
-      io.out("Grading your answers...");
-      return;
-    default:
-      assertNever(event);
-  }
+  io.out(event.round === 1 ? "Writing the quiz..." : "Writing new questions...");
 }
 
 function printRound(state: QuizRoundState, name: string, io: Io): void {
@@ -136,39 +121,12 @@ function printRound(state: QuizRoundState, name: string, io: Io): void {
   });
 }
 
-/** What the user needs besides the prompt: the choices, the code, the lines to explain. */
+/** What the user needs besides the prompt: the snippet, numbered, and the choices. */
 function questionDetails(question: QuizQuestion): string[] {
-  switch (question.kind) {
-    case "multiple-choice":
-      return question.choices.map((choice, i) => `${choiceLetter(i)}) ${choice}`);
-    case "predict-output":
-      return codeLines(question.code);
-    case "spot-the-bug":
-      return [`From ${question.file}:`, ...numbered(question.code)];
-    case "explain-line": {
-      const { startLine, endLine } = question.range;
-      return [`${question.file}, ${startLine === endLine ? `line ${startLine}` : `lines ${startLine}-${endLine}`}`];
-    }
-    case "what-would-break":
-      return [];
-    default:
-      return assertNever(question);
-  }
-}
-
-function answerHint(question: QuizQuestion): string {
-  switch (question.kind) {
-    case "multiple-choice":
-      return ` (A-${choiceLetter(question.choices.length - 1)})`;
-    case "spot-the-bug":
-      return " (line number)";
-    case "predict-output":
-    case "explain-line":
-    case "what-would-break":
-      return "";
-    default:
-      return assertNever(question);
-  }
+  return [
+    ...(question.code === null ? [] : numbered(question.code)),
+    ...question.choices.map((choice, i) => `${choiceLetter(i)}) ${choice.text}`),
+  ];
 }
 
 function printResult(round: QuizRound, result: QuizResult, io: Io): void {
@@ -179,24 +137,20 @@ function printResult(round: QuizRound, result: QuizResult, io: Io): void {
     if (!answer) return;
     io.out("");
     io.out(`${i + 1}. ${VERDICT_LABELS[answer.verdict]}: ${question.prompt}`);
-    io.out(`   Your answer: ${answer.response}`);
+    const picked = question.choices[answer.response.charCodeAt(0) - 65];
+    io.out(`   Your answer: ${answer.response}${picked ? `) ${picked.text}` : ""}`);
     io.out(`   ${answer.feedback}`);
-    if (!isCodeGraded(question)) io.out(`   A good answer: ${question.rubric.join("; ")}`);
   });
 }
 
-const VERDICT_LABELS = { correct: "Right", partial: "Partly right", incorrect: "Not quite" } as const;
+const VERDICT_LABELS = { correct: "Right", incorrect: "Not quite" } as const;
 
 function percent(fraction: number): string {
   return `${Math.round(fraction * 100)}%`;
 }
 
-function codeLines(code: string): string[] {
-  return code.replace(/\n$/, "").split("\n");
-}
-
 function numbered(code: string): string[] {
-  const lines = codeLines(code);
+  const lines = code.replace(/\n$/, "").split("\n");
   const width = String(lines.length).length;
   return lines.map((line, i) => `${String(i + 1).padStart(width)} | ${line}`);
 }

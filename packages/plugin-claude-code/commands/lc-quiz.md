@@ -8,7 +8,8 @@ allowed-tools: Bash(larkcode *)
 The user's arguments: $ARGUMENTS
 
 If they said `skip`, run `larkcode quiz skip` (only allowed where quizzes are optional). Otherwise run `larkcode quiz`
-(long timeout: it calls the quizmaster) and ask the user each question exactly as written. Don't hint at the answers,
-explain them in advance, or answer for the user: the quiz checks their understanding. Collect their answers, then run
-`larkcode quiz answer "<answer 1>" "<answer 2>" ...` in order (a letter, a line number or their own words, each one
-quoted). Show the grades and feedback. After a failed round, offer `/lc-reexplain` and another `/lc-quiz`.
+(long timeout: it calls the quizmaster) and show the user each question exactly as written, with its code and its
+lettered choices. Every question is multiple choice. Don't hint at the answers, explain them in advance, answer for the
+user, or read `.harness/` for them: the quiz checks their understanding. Collect one letter per question, then run
+`larkcode quiz answer <letter 1> <letter 2> ...` in order. Grading is instant (no model call). Show the grades and
+feedback. After a failed round, offer `/lc-reexplain` and another `/lc-quiz`.

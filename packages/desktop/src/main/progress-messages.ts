@@ -63,8 +63,6 @@ export function describeProgress(event: ProgressEvent): string | undefined {
       return event.round === 1 ? "Writing the quiz..." : "Writing new questions...";
     case "manual-tests-writing":
       return "Writing manual tests...";
-    case "quiz-grading":
-      return "Grading your answers...";
     default:
       return assertNever(event);
   }

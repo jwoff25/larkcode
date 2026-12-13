@@ -1,35 +1,26 @@
 import { resolve } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
-import type {
-  Chunk,
-  Cursor,
-  GradedAnswer,
-  Quiz,
-  QuizQuestion,
-  QuizResult,
-  QuizRound,
-  Role,
-  Verdict,
-} from "@larkcode/schema";
+import type { Chunk, Cursor, GradedAnswer, Quiz, QuizQuestion, QuizResult, QuizRound, Role } from "@larkcode/schema";
 import { chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { explainedFiles } from "./chunk-writer.js";
 import { LarkCodeError } from "./errors.js";
-import { numberLines } from "./explain.js";
 import { GitHelper } from "./git.js";
 import { moveTo, phaseAfterQuiz, requirePhase, type SessionOptions } from "./phases.js";
-import { gradeByCode, isCodeGraded, parseResponse, type RubricQuestion, scoreOf } from "./quiz-grading.js";
-import { type MissedQuestion, quizGradingPrompt, quizRoundPrompt, type RubricAnswer } from "./quiz-prompt.js";
+import { gradeAnswer, parseResponse, scoreOf, shuffleChoices } from "./quiz-grading.js";
+import { type MissedQuestion, quizRoundPrompt } from "./quiz-prompt.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { runRole } from "./roles.js";
 import { HarnessStore } from "./store.js";
 
-/** Progress while a quiz round is written or graded, for a client to show. */
-export type QuizEvent = { type: "quiz-writing"; round: number } | { type: "quiz-grading" };
+/** Progress while a quiz round is written, for a client to show. */
+export type QuizEvent = { type: "quiz-writing"; round: number };
 
-/** Options for the quiz steps that call the quizmaster. */
+/** Options for `startQuiz`, which calls the quizmaster. */
 export interface QuizOptions extends SessionOptions {
   providerFor: (role: Role) => ModelProvider;
   onProgress?: (event: QuizEvent) => void;
+  /** Shuffles each question's choices; numbers in [0, 1) like the default, `Math.random`. */
+  random?: () => number;
 }
 
 /** Where a chunk's quiz stands. */
@@ -97,11 +88,16 @@ export async function startQuiz(projectRoot: string, options: QuizOptions): Prom
   const missed = last?.result ? missedQuestions(last) : [];
   const { value: draft } = await runRole(
     options.providerFor("quizmaster"),
-    quizRoundPrompt({ files, previousPrompts, needsReexplanation: missed.length > 0 }),
+    quizRoundPrompt({ previousPrompts, needsReexplanation: missed.length > 0 }),
     { depth: config.depth, planChunk, chunk, files, edits, previousPrompts, missed },
     { signal: options.signal },
   );
-  const round: QuizRound = { reexplanation: draft.reexplanation, questions: draft.questions, result: null };
+  const random = options.random ?? Math.random;
+  const round: QuizRound = {
+    reexplanation: draft.reexplanation,
+    questions: draft.questions.map((question) => shuffleChoices(question, random)),
+    result: null,
+  };
   await store.writeQuiz({ chunkId: chunk.id, appliedSha: chunk.appliedSha, rounds: [...previous, round] });
   return { chunkId: chunk.id, round, roundNumber, isNew: true };
 }
@@ -124,16 +120,16 @@ function missedQuestions(round: QuizRound): MissedQuestion[] {
 }
 
 /**
- * Grades the user's answers to the open round, one per question in order: multiple choice, predict the output and
- * spot the bug by code, the rest by the quizmaster against their rubrics. Passing (a score at or above the pass
- * threshold) moves the session on, to VERIFY when manual tests are on, else AWAIT_DECISION; after a failure `startQuiz` writes new questions.
- * @throws LarkCodeError at the wrong phase, with no open round, when an answer is missing or doesn't fit its question
- * (nothing is graded then), or when the quizmaster fails.
+ * Grades the user's answers to the open round, one per question in order, against the answers written with the
+ * questions: no model call. Passing (a score at or above the pass threshold) moves the session on, to VERIFY when
+ * manual tests are on, else AWAIT_DECISION; after a failure `startQuiz` writes new questions.
+ * @throws LarkCodeError at the wrong phase, with no open round, or when an answer is missing or names no choice
+ * (nothing is graded then).
  */
 export async function submitQuiz(
   projectRoot: string,
   responses: readonly string[],
-  options: QuizOptions,
+  options: SessionOptions = {},
 ): Promise<QuizRoundState & { result: QuizResult }> {
   await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "grade a quiz");
   const root = resolve(projectRoot);
@@ -151,21 +147,9 @@ export async function submitQuiz(
     );
   }
   const parsed = parseResponses(open.questions, responses);
-
-  options.onProgress?.({ type: "quiz-grading" });
-  // Only explain-line answers need the chunk's files, to show the grader the lines.
-  const files = open.questions.some((q) => q.kind === "explain-line")
-    ? await explainedFiles(new GitHelper(root, { signal: options.signal }), chunk.baseSha, chunk.appliedSha)
-    : [];
-  const rubricGrades = await gradeRubricAnswers(open.questions, parsed, {
-    options,
-    contents: new Map(files.flatMap((f) => (f.content === undefined ? [] : [[f.path, f.content] as const]))),
-  });
   const answers: GradedAnswer[] = open.questions.map((question, i) => {
     const response = parsed[i] ?? "";
-    const grade = isCodeGraded(question) ? gradeByCode(question, response) : rubricGrades.get(i + 1);
-    if (!grade) throw new Error(`submitQuiz: question ${i + 1} has no grade`);
-    return { response, ...grade };
+    return { response, ...gradeAnswer(question, response) };
   });
   const score = scoreOf(answers.map((a) => a.verdict));
   const { passThreshold } = config.quiz;
@@ -201,37 +185,6 @@ function parseResponses(questions: readonly QuizQuestion[], responses: readonly 
   });
   if (problems.length > 0) throw new LarkCodeError(problems.join(" "));
   return parsed;
-}
-
-/** Grades the rubric questions' answers in one quizmaster call (none when there are no such questions). */
-async function gradeRubricAnswers(
-  questions: readonly QuizQuestion[],
-  responses: readonly string[],
-  context: { options: QuizOptions; contents: ReadonlyMap<string, string> },
-): Promise<Map<number, { verdict: Verdict; feedback: string }>> {
-  const toGrade: RubricAnswer[] = questions.flatMap((question, i) =>
-    isCodeGraded(question)
-      ? []
-      : [{ number: i + 1, question, excerpt: excerptFor(question, context.contents), response: responses[i] ?? "" }],
-  );
-  if (toGrade.length === 0) return new Map();
-  const numbers = toGrade.map((a) => a.number);
-  const { value } = await runRole(context.options.providerFor("quizmaster"), quizGradingPrompt(numbers), toGrade, {
-    signal: context.options.signal,
-  });
-  return new Map(value.grades.map((g) => [g.question, { verdict: g.verdict, feedback: g.feedback }]));
-}
-
-/** For explain-line: the lines asked about, numbered as the user saw them. */
-function excerptFor(question: RubricQuestion, contents: ReadonlyMap<string, string>): string | undefined {
-  if (question.kind !== "explain-line") return undefined;
-  const content = contents.get(question.file);
-  if (content === undefined) return undefined;
-  const { startLine, endLine } = question.range;
-  return numberLines(content)
-    .split("\n")
-    .slice(startLine - 1, endLine)
-    .join("\n");
 }
 
 /**

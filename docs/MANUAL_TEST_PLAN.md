@@ -1017,15 +1017,14 @@ changes in `.harness/cursor.json`.
 ### M7-2 Taking the quiz on a terminal
 
 1. Run `larkcode quiz` in a terminal.
-2. Answer every question: a letter for multiple choice, a line number for spot the bug, your own words otherwise.
-   Get at least one wrong on purpose.
+2. Answer every question with a choice's letter. Get at least one wrong on purpose.
 
-**Expected:** `Writing the quiz...`, then 2 to 6 numbered questions about chunk 001 only (learn mode asks 3 to 5): a
-mix of multiple choice (lettered choices), predict the output (with a snippet), spot the bug (a numbered excerpt of a
-chunk file with a bug put in), explain a line (names the file and lines) and "what would break if...". Each prompt
-says what to type (`Answer 1 (A-C):`, `(line number)`). After the last answer: `Grading your answers...`, a score,
-and for each question `Right`, `Partly right` or `Not quite`, your answer, feedback (for multiple choice, predict the
-output and spot the bug: the right answer and why), and for free-text questions `A good answer: ...` with the rubric.
+**Expected:** `Writing the quiz...`, then 2 to 6 numbered multiple-choice questions about chunk 001 only (learn mode
+asks 3 to 5), each with lettered choices (`A) ...`, usually 3 or 4) and, for questions about code (what a snippet
+prints, which line holds a bug, what a line does), a numbered snippet above the choices. Each prompt reads
+`Answer 1 (A-D):`. Right after the last answer (no `Grading...` line, no wait): a score, and for each question
+`Right` or `Not quite`, your answer with its text (`Your answer: B) ...`) and feedback: for a wrong answer why the
+choice you picked is wrong, then `The answer is X.` and why.
 A score under the threshold ends with `Not passed yet: ...%, and 80% passes. Run "larkcode quiz" for new questions...`
 and the session stays at QUIZ. `.harness/chunks/001/quiz.json` holds the round with your answers, and
 `.harness/log.jsonl` ends with a `quiz` event (`outcome: "failed"`, round 1, the score).
@@ -1043,7 +1042,7 @@ chunk ...`; status shows `AWAIT_DECISION`, and `larkcode approve` approves the c
 
 1. At a new chunk's quiz, run `larkcode quiz < /dev/null` (or pipe it), then `larkcode quiz` again.
 2. Run `larkcode quiz answer A` with too few answers, then with a letter that isn't a choice, then with one valid
-   answer per question (quote free-text answers).
+   letter per question.
 
 **Expected:** step 1 prints the round and `Answer with: larkcode quiz answer <1> <2> ...`; the second run shows the
 same questions without writing new ones (no `Writing the quiz...`). Step 2 refuses the first two with `The quiz has N
@@ -1102,10 +1101,10 @@ no quiz started (a new quiz, since the code changed). Back takes it out of your 
 
 **Expected:** step 1 brings the Quiz panel to the front; the actions bar offers Take the quiz, Re-explain, Reject…
 and Back, but no Approve and no Skip the quiz. In step 2 `Check my answers` stays disabled until every question has
-an answer; multiple choice uses radio buttons, spot the bug shows the numbered excerpt and a line-number field,
-explain a line shows the lines from the file. No answer or rubric is visible before grading (in DevTools, the view's
-open round has no `correct`, `answer`, `bugLines` or `rubric`). After grading: the score against the threshold, a
-badge per question with your answer and feedback, rubrics for free-text questions, and `New questions`. Step 3 shows
+an answer; every question is a set of radio buttons (`A) ...`), with a numbered snippet above them when the question
+is about code, and there are no text boxes. No answer is visible before grading (in DevTools, the view's open round
+has no `correct`, `explanation` or `why`; choices are plain text). Grading is instant. After grading: the score
+against the threshold, a badge per question with the choice you picked and feedback, and `New questions`. Step 3 shows
 `What you missed, explained another way`, the first round folded away under `Round 1: ...%`, and after passing the
 status line says `You passed the quiz (...)`, the actions bar shows Approve, and approving presents chunk 002 at its
 quiz.
@@ -1225,8 +1224,8 @@ or a question in `/lc-review`), approves the chunk and Claude presents chunk 002
 1. In a learn-mode project, reach a chunk's quiz and run `/lc-quiz`. Ask Claude for the answer to one question.
 2. Answer the questions, one wrong.
 
-**Expected:** Claude asks each question as written and won't give or hint at answers. It runs `larkcode quiz answer
-"..." "..."` with your answers in order and shows the grades. After the failed round it offers `/lc-reexplain` and
+**Expected:** Claude shows each question as written, with its snippet and lettered choices, and won't give or hint at
+answers. It runs `larkcode quiz answer <letter> <letter> ...` with your answers in order and shows the grades. After the failed round it offers `/lc-reexplain` and
 another `/lc-quiz`; a passing round moves to approval. `/lc-quiz skip` is refused while quizzes are gated.
 
 ### M8-11 Reject, back, review and re-plan
@@ -2497,3 +2496,40 @@ test headings, the review panel, the re-plan proposal, progress lines ("Preparin
 Code panel note captions (`From "<title>"`) and the CLI's output all name the chunk by its title. Nothing says
 "chunk 001" (or any other chunk number). A decision made during a chunk is logged in the spec as
 `Changed during "<title>"`.
+
+## Multiple-choice quizzes (MQ)
+
+Every quiz question is multiple choice. The quizmaster writes each question with its right answer, a reason for every
+choice and an explanation, so grading happens on your machine with no model call. Use a learn-mode project (quizzes
+gated) with a real `quizmaster` model.
+
+### MQ-1 Only multiple choice, with code where it helps
+
+1. Reach a chunk's quiz and run `larkcode quiz` (or `Take the quiz` in the app).
+
+**Expected:** every question has lettered choices; none asks you to type an answer. Questions about code (what
+something prints, which line holds a bug, what a line does, what would break) show the code as a numbered snippet.
+No question uses "all of the above" or "both A and B".
+
+### MQ-2 Grading makes no model call
+
+1. Answer the round, one wrong, with the network off (or the quizmaster's server stopped) after the questions appear.
+
+**Expected:** the answers are graded at once (no `Grading your answers...` step in the CLI or the app's steps), and
+the wrong one's feedback starts with why the choice you picked is wrong, then `The answer is X.` and the explanation.
+With the network back, `New questions` / `larkcode quiz` writes round 2 as usual.
+
+### MQ-3 The right answer isn't always A
+
+1. Take three or four rounds across chunks and note which letter was right each time.
+
+**Expected:** the right letters are spread across A to D, not always the first. In `.harness/chunks/NNN/quiz.json`
+each question's `correct` points at the right choice in the shuffled order shown.
+
+### MQ-4 A quiz from an older version
+
+1. In a project with a quiz waiting from before this change (with free-text questions in
+   `.harness/chunks/NNN/quiz.json`), open it in the app or run `larkcode quiz`.
+
+**Expected:** no error. The old quiz is set aside: the Quiz panel offers `Take the quiz` (CLI: `Writing the quiz...`)
+and the new round is all multiple choice, saved over the old file.

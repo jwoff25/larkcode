@@ -20,7 +20,6 @@ import type {
   SessionView,
 } from "@larkcode/rpc";
 import {
-  assertNever,
   type Chunk,
   type Config,
   type Cursor,
@@ -102,7 +101,7 @@ async function readChunkFiles(store: HarnessStore, chunk: Chunk): Promise<ChunkF
   );
 }
 
-/** The quiz as the UI may show it: an open round's answers and rubrics stay hidden until it is graded. */
+/** The quiz as the UI may show it: an open round's answers and reasons stay hidden until it is graded. */
 export function toQuizView(config: Config, quiz: Quiz | undefined): QuizView {
   return {
     mode: config.quiz.mode,
@@ -128,27 +127,8 @@ function toRoundView(round: QuizRound): QuizRoundView {
 }
 
 function toQuestionPrompt(question: QuizQuestion): QuizQuestionPrompt {
-  switch (question.kind) {
-    case "multiple-choice": {
-      const { correct: _correct, explanation: _explanation, ...prompt } = question;
-      return prompt;
-    }
-    case "predict-output": {
-      const { answer: _answer, alsoAccept: _alsoAccept, explanation: _explanation, ...prompt } = question;
-      return prompt;
-    }
-    case "spot-the-bug": {
-      const { bugLines: _bugLines, explanation: _explanation, ...prompt } = question;
-      return prompt;
-    }
-    case "explain-line":
-    case "what-would-break": {
-      const { rubric: _rubric, ...prompt } = question;
-      return prompt;
-    }
-    default:
-      return assertNever(question);
-  }
+  const { correct: _correct, explanation: _explanation, choices, ...prompt } = question;
+  return { ...prompt, choices: choices.map((choice) => choice.text) };
 }
 
 /** A `.harness/` text file, or null when it hasn't been written yet. */

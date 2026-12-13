@@ -6,19 +6,17 @@ import {
   ChunkSchema,
   EditCategorySchema,
   EnvVarNameSchema,
-  ExplainLineQuestionSchema,
   LayoutFileSchema,
   LayoutSettingSchema,
   ManualTestModeSchema,
   ManualTestSchema,
   MarginNoteSchema,
   ModeSchema,
-  MultipleChoiceQuestionSchema,
   PhaseSchema,
   PlanSchema,
-  PredictOutputQuestionSchema,
   ProjectPathSchema,
   ProjectSettingsSchema,
+  QuizChoiceSchema,
   QuizModeSchema,
   QuizQuestionSchema,
   QuizResultSchema,
@@ -27,8 +25,6 @@ import {
   ReviewSchema,
   RoleSchema,
   SetupProviderSchema,
-  SpotTheBugQuestionSchema,
-  WhatWouldBreakQuestionSchema,
 } from "@larkcode/schema";
 import { z } from "zod";
 
@@ -50,14 +46,13 @@ export const PresentedChunkViewSchema = z.strictObject({
 });
 export type PresentedChunkView = z.infer<typeof PresentedChunkViewSchema>;
 
-/** A quiz question as the user sees it before answering: without its answer, explanation or rubric. */
-export const QuizQuestionPromptSchema = z.discriminatedUnion("kind", [
-  MultipleChoiceQuestionSchema.omit({ correct: true, explanation: true }),
-  PredictOutputQuestionSchema.omit({ answer: true, alsoAccept: true, explanation: true }),
-  SpotTheBugQuestionSchema.omit({ bugLines: true, explanation: true }),
-  ExplainLineQuestionSchema.omit({ rubric: true }),
-  WhatWouldBreakQuestionSchema.omit({ rubric: true }),
-]);
+/**
+ * A quiz question as the user sees it before answering: the choices' text only, without the right answer, the
+ * explanation or why each choice is right or wrong.
+ */
+export const QuizQuestionPromptSchema = QuizQuestionSchema.omit({ correct: true, explanation: true }).extend({
+  choices: z.array(QuizChoiceSchema.shape.text).min(2).max(6),
+});
 export type QuizQuestionPrompt = z.infer<typeof QuizQuestionPromptSchema>;
 
 /** One quiz round: open (questions only, so the answers stay hidden) or graded (with answers and the result). */

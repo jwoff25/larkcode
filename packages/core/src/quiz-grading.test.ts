@@ -1,95 +1,66 @@
 import type { QuizQuestion } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
-import { choiceLetter, gradeByCode, isCodeGraded, parseResponse, scoreOf } from "./quiz-grading.js";
+import { choiceLetter, gradeAnswer, parseResponse, scoreOf, shuffleChoices } from "./quiz-grading.js";
 
-const choice: Extract<QuizQuestion, { kind: "multiple-choice" }> = {
+const question: QuizQuestion = {
   kind: "multiple-choice",
   prompt: "What does sum(2, 3) return?",
   concept: "arrow functions",
-  choices: ["5", "23", "undefined"],
+  code: null,
+  choices: [
+    { text: "5", why: "The body a + b is returned." },
+    { text: "23", why: "That would be string concatenation, but both are numbers." },
+    { text: "undefined", why: "An arrow function with an expression body returns it." },
+  ],
   correct: 0,
   explanation: "The arrow function returns a + b.",
 };
-const predict: Extract<QuizQuestion, { kind: "predict-output" }> = {
-  kind: "predict-output",
-  prompt: "What does this print?",
-  concept: "reduce",
-  code: "console.log(total([1, 2]))",
-  answer: "[ 1, 2 ]",
-  alsoAccept: ["[1, 2]"],
-  explanation: "It prints the array.",
-};
-const bug: Extract<QuizQuestion, { kind: "spot-the-bug" }> = {
-  kind: "spot-the-bug",
-  prompt: "Which line has the bug?",
-  concept: "operators",
-  file: "src/sum.mjs",
-  code: "// sum\nexport const sum = (a, b) => a - b;\n",
-  bugLines: [2],
-  explanation: "It subtracts instead of adding.",
-};
-const explain: QuizQuestion = {
-  kind: "explain-line",
-  prompt: "Explain line 1.",
-  concept: "exports",
-  file: "src/sum.mjs",
-  range: { startLine: 1, endLine: 1 },
-  rubric: ["exports sum"],
-};
 
 describe("parseResponse", () => {
-  it("takes a choice as a letter in either case or a 1-based number, and stores the letter", () => {
-    expect(parseResponse(choice, " b ")).toEqual({ ok: true, value: "B" });
-    expect(parseResponse(choice, "3")).toEqual({ ok: true, value: "C" });
-    expect(parseResponse(choice, "D")).toEqual({ ok: false, error: "must be one of the choices, A to C" });
-    expect(parseResponse(choice, "0")).toMatchObject({ ok: false });
-  });
-
-  it("takes a line number inside the excerpt for spot the bug", () => {
-    expect(parseResponse(bug, "2")).toEqual({ ok: true, value: "2" });
-    expect(parseResponse(bug, "3")).toEqual({ ok: false, error: "must be a line number from 1 to 2" });
-    expect(parseResponse(bug, "two")).toMatchObject({ ok: false });
-  });
-
-  it("trims free text and refuses an empty answer", () => {
-    expect(parseResponse(explain, "  it exports sum \n")).toEqual({ ok: true, value: "it exports sum" });
-    expect(parseResponse(explain, "   ")).toEqual({ ok: false, error: "is empty" });
+  it("takes a choice as a letter in either case or a 1-based number, and returns the letter", () => {
+    expect(parseResponse(question, " b ")).toEqual({ ok: true, value: "B" });
+    expect(parseResponse(question, "3")).toEqual({ ok: true, value: "C" });
+    expect(parseResponse(question, "D")).toEqual({ ok: false, error: "must be one of the choices, A to C" });
+    expect(parseResponse(question, "0")).toMatchObject({ ok: false });
+    expect(parseResponse(question, "five")).toMatchObject({ ok: false });
+    expect(parseResponse(question, "   ")).toEqual({ ok: false, error: "is empty" });
   });
 });
 
-describe("gradeByCode", () => {
-  it("grades a choice, naming the right one when it is wrong", () => {
-    expect(gradeByCode(choice, "A")).toEqual({ verdict: "correct", feedback: choice.explanation });
-    expect(gradeByCode(choice, "B")).toEqual({
-      verdict: "incorrect",
-      feedback: "The answer is A. The arrow function returns a + b.",
-    });
+describe("gradeAnswer", () => {
+  it("grades the right choice correct with the explanation", () => {
+    expect(gradeAnswer(question, "A")).toEqual({ verdict: "correct", feedback: question.explanation });
   });
 
-  it("matches predicted output ignoring extra whitespace, and accepts the listed alternatives", () => {
-    expect(gradeByCode(predict, "[  1,\n2 ]").verdict).toBe("correct");
-    expect(gradeByCode(predict, "[1, 2]").verdict).toBe("correct");
-    expect(gradeByCode(predict, "[1,2]").verdict).toBe("incorrect");
-    expect(gradeByCode(predict, "3").feedback).toBe("The answer is [ 1, 2 ]. It prints the array.");
+  it("says why a wrong choice is wrong, then which is right and why", () => {
+    expect(gradeAnswer(question, "B")).toEqual({
+      verdict: "incorrect",
+      feedback:
+        "That would be string concatenation, but both are numbers. The answer is A. The arrow function returns a + b.",
+    });
+  });
+});
+
+describe("shuffleChoices", () => {
+  it("reorders the choices and moves the right answer's index with them", () => {
+    // With random always 0, each swap takes the first element: [0,1,2] -> [1,2,0].
+    const shuffled = shuffleChoices(question, () => 0);
+    expect(shuffled.choices.map((c) => c.text)).toEqual(["23", "undefined", "5"]);
+    expect(shuffled.correct).toBe(2);
+    expect(gradeAnswer(shuffled, "C").verdict).toBe("correct");
   });
 
-  it("grades the line named for spot the bug", () => {
-    expect(gradeByCode(bug, "2").verdict).toBe("correct");
-    expect(gradeByCode(bug, "1")).toEqual({
-      verdict: "incorrect",
-      feedback: "The bug is on line 2. It subtracts instead of adding.",
-    });
+  it("keeps every choice exactly once", () => {
+    const shuffled = shuffleChoices(question, Math.random);
+    expect(shuffled.choices.map((c) => c.text).sort()).toEqual(["23", "5", "undefined"]);
+    expect(shuffled.choices[shuffled.correct]?.text).toBe("5");
   });
 });
 
 describe("scoring", () => {
-  it("averages correct (1), partial (0.5) and incorrect (0)", () => {
-    expect(scoreOf(["correct", "partial", "incorrect", "correct"])).toBe(0.625);
+  it("averages correct (1) and incorrect (0)", () => {
+    expect(scoreOf(["correct", "incorrect", "correct", "correct"])).toBe(0.75);
     expect(scoreOf([])).toBe(0);
-  });
-
-  it("tells code-graded questions from rubric ones", () => {
-    expect([choice, predict, bug, explain].map(isCodeGraded)).toEqual([true, true, true, false]);
   });
 
   it("letters choices from A", () => {

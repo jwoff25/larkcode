@@ -1,18 +1,18 @@
-import type { ChunkFile, QuizQuestionPrompt, QuizRoundView } from "@larkcode/rpc";
-import { assertNever, chunkName, type QuizQuestion, type QuizResult, type Verdict } from "@larkcode/schema";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import type { QuizQuestionPrompt, QuizRoundView } from "@larkcode/rpc";
+import { chunkName, type QuizQuestion, type QuizResult, type Verdict } from "@larkcode/schema";
+import { type FormEvent, useId, useState } from "react";
 import { InlineMarkdown, Markdown } from "../chat/markdown.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 
 const VERDICT_LABELS: Readonly<Record<Verdict, string>> = {
   correct: "Right",
-  partial: "Partly right",
   incorrect: "Not quite",
 };
 
 /**
- * The quiz on the presented chunk: start it, answer the open round, and see each graded round with what was right,
- * the explanations and the rubrics. After a failed round, new questions come with what was missed explained again.
+ * The quiz on the presented chunk: start it, pick an answer to each multiple-choice question of the open round, and
+ * see each graded round with what was right and why. After a failed round, new questions come with what was missed
+ * explained again.
  */
 export function QuizPanel() {
   const { harness, isBusy } = useHarness();
@@ -68,7 +68,6 @@ export function QuizPanel() {
           key={rounds.length}
           round={last}
           number={rounds.length}
-          files={presented.files}
           passThreshold={quiz.passThreshold}
           canRetry={phase === "QUIZ"}
           onRetry={startQuiz}
@@ -82,7 +81,6 @@ export function QuizPanel() {
 type LastRoundProps = {
   round: QuizRoundView;
   number: number;
-  files: readonly ChunkFile[];
   passThreshold: number;
   /** True while the session is at QUIZ, so the round's outcome still needs acting on. */
   canRetry: boolean;
@@ -90,7 +88,7 @@ type LastRoundProps = {
   onContinue: () => void;
 };
 
-function LastRound({ round, number, files, passThreshold, canRetry, onRetry, onContinue }: LastRoundProps) {
+function LastRound({ round, number, passThreshold, canRetry, onRetry, onContinue }: LastRoundProps) {
   const { isBusy } = useHarness();
   return (
     <section aria-label={`Round ${number}`}>
@@ -125,13 +123,13 @@ function LastRound({ round, number, files, passThreshold, canRetry, onRetry, onC
           ) : null}
         </>
       ) : (
-        <AnswerForm questions={round.questions} files={files} />
+        <AnswerForm questions={round.questions} />
       )}
     </section>
   );
 }
 
-function AnswerForm({ questions, files }: { questions: readonly QuizQuestionPrompt[]; files: readonly ChunkFile[] }) {
+function AnswerForm({ questions }: { questions: readonly QuizQuestionPrompt[] }) {
   const { controls } = useSessionContext();
   const { isBusy } = useHarness();
   const [answers, setAnswers] = useState<string[]>(() => questions.map(() => ""));
@@ -148,7 +146,6 @@ function AnswerForm({ questions, files }: { questions: readonly QuizQuestionProm
           <li key={question.prompt}>
             <QuestionInput
               question={question}
-              files={files}
               value={answers[i] ?? ""}
               disabled={isBusy}
               onChange={(value) => setAnswers((current) => current.map((a, j) => (j === i ? value : a)))}
@@ -165,110 +162,36 @@ function AnswerForm({ questions, files }: { questions: readonly QuizQuestionProm
 
 type QuestionInputProps = {
   question: QuizQuestionPrompt;
-  files: readonly ChunkFile[];
   value: string;
   disabled: boolean;
   onChange: (value: string) => void;
 };
 
-function QuestionInput({ question, files, value, disabled, onChange }: QuestionInputProps) {
+function QuestionInput({ question, value, disabled, onChange }: QuestionInputProps) {
   const id = useId();
-  switch (question.kind) {
-    case "multiple-choice":
-      return (
-        <fieldset>
-          <legend>
-            <InlineMarkdown text={question.prompt} />
-          </legend>
-          {question.choices.map((choice, i) => {
-            const letter = choiceLetter(i);
-            return (
-              <label key={choice} className="choice">
-                <input
-                  type="radio"
-                  name={id}
-                  value={letter}
-                  checked={value === letter}
-                  disabled={disabled}
-                  onChange={() => onChange(letter)}
-                />{" "}
-                {letter}) <InlineMarkdown text={choice} />
-              </label>
-            );
-          })}
-        </fieldset>
-      );
-    case "predict-output":
-      return (
-        <TextAnswer id={id} label={question.prompt} value={value} disabled={disabled} onChange={onChange} isShort>
-          <pre className="code">{question.code}</pre>
-        </TextAnswer>
-      );
-    case "spot-the-bug":
-      return (
-        <div>
-          <p>
-            <label htmlFor={id}>
-              <InlineMarkdown text={question.prompt} />
-            </label>
-          </p>
-          <p className="muted">From {question.file}:</p>
-          <pre className="code">{numbered(question.code)}</pre>
-          <input
-            id={id}
-            type="number"
-            min={1}
-            placeholder="Line number"
-            value={value}
-            disabled={disabled}
-            onChange={(event) => onChange(event.target.value)}
-          />
-        </div>
-      );
-    case "explain-line":
-      return (
-        <TextAnswer id={id} label={question.prompt} value={value} disabled={disabled} onChange={onChange}>
-          <pre className="code">{linesOf(files, question.file, question.range)}</pre>
-        </TextAnswer>
-      );
-    case "what-would-break":
-      return <TextAnswer id={id} label={question.prompt} value={value} disabled={disabled} onChange={onChange} />;
-    default:
-      return assertNever(question);
-  }
-}
-
-type TextAnswerProps = {
-  id: string;
-  label: string;
-  value: string;
-  disabled: boolean;
-  onChange: (value: string) => void;
-  isShort?: boolean;
-  children?: ReactNode;
-};
-
-function TextAnswer({ id, label, value, disabled, onChange, isShort = false, children }: TextAnswerProps) {
   return (
-    <div>
-      <p>
-        <label htmlFor={id}>
-          <InlineMarkdown text={label} />
-        </label>
-      </p>
-      {children}
-      {isShort ? (
-        <input id={id} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
-      ) : (
-        <textarea
-          id={id}
-          rows={3}
-          value={value}
-          disabled={disabled}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      )}
-    </div>
+    <fieldset>
+      <legend>
+        <InlineMarkdown text={question.prompt} />
+      </legend>
+      {question.code === null ? null : <pre className="code">{numbered(question.code)}</pre>}
+      {question.choices.map((choice, i) => {
+        const letter = choiceLetter(i);
+        return (
+          <label key={choice} className="choice">
+            <input
+              type="radio"
+              name={id}
+              value={letter}
+              checked={value === letter}
+              disabled={disabled}
+              onChange={() => onChange(letter)}
+            />{" "}
+            {letter}) <InlineMarkdown text={choice} />
+          </label>
+        );
+      })}
+    </fieldset>
   );
 }
 
@@ -284,17 +207,17 @@ function GradedRound({ questions, result }: { questions: readonly QuizQuestion[]
             <strong>
               <InlineMarkdown text={question.prompt} />
             </strong>
+            {question.code === null ? null : <pre className="code">{numbered(question.code)}</pre>}
             <p>
-              Your answer: <span className="prose">{answer.response}</span>
+              Your answer:{" "}
+              <span className="prose">
+                {answer.response}){" "}
+                <InlineMarkdown text={question.choices[answer.response.charCodeAt(0) - 65]?.text ?? ""} />
+              </span>
             </p>
             <div className="markdown">
               <Markdown text={answer.feedback} />
             </div>
-            {question.kind === "explain-line" || question.kind === "what-would-break" ? (
-              <p className="muted">
-                A good answer: <InlineMarkdown text={question.rubric.join("; ")} />
-              </p>
-            ) : null}
           </li>
         );
       })}
@@ -314,15 +237,4 @@ function numbered(code: string): string {
   const lines = code.replace(/\n$/, "").split("\n");
   const width = String(lines.length).length;
   return lines.map((line, i) => `${String(i + 1).padStart(width)} | ${line}`).join("\n");
-}
-
-/** The lines `range` covers in the chunk's version of `file`, numbered as in the file. */
-function linesOf(files: readonly ChunkFile[], file: string, range: { startLine: number; endLine: number }): string {
-  const content = files.find((f) => f.file === file)?.content ?? "";
-  const lines = content.split("\n");
-  const width = String(range.endLine).length;
-  return lines
-    .slice(range.startLine - 1, range.endLine)
-    .map((line, i) => `${String(range.startLine + i).padStart(width)} | ${line}`)
-    .join("\n");
 }

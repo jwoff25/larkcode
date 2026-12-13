@@ -16,6 +16,11 @@ The first public release.
 
 ### Added
 
+- Every quiz question is now multiple choice, written with its answer and a reason for each choice, so answers are
+  graded instantly on your machine with no model call. Code questions (what it prints, which line has the bug, what
+  would break) show a snippet with the choices, and the choices are shuffled so the answer isn't always A. A wrong
+  answer's feedback says why the choice you picked is wrong. Quizzes left open from earlier versions are replaced
+  with a new one.
 - Suggested answers to the planner's questions: each clarifying question comes with up to four answers to pick from,
   shown as numbered options in the app (with `Other (type your own)` and `Let the planner decide`) and as a numbered
   list on the command line, where typing a number picks that answer.
@@ -45,7 +50,7 @@ The first public release.
   never repeat), and back.
 - Reconciliation of your edits: completions, bug flags you accept or reject, conventions, skipped chunks, questions,
   and a minimal re-plan with a plan diff when you change direction.
-- Quiz mode: multiple choice, predict the output, spot the bug, explain a line and what would break; optional or gated,
+- Quiz mode: multiple-choice questions on the chunk (what it prints, spot the bug, what a line does, what would break); optional or gated,
   with "explain it another way".
 - Manual tests: after a chunk (and its quiz), the explainer suggests checks to try by hand, which you tick off before
   approving; off, optional or gated, in the CLI (`larkcode verify`), the app's Manual tests panel and `/lc-verify`.

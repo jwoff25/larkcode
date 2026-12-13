@@ -1,4 +1,4 @@
-import type { HarnessView, MethodHandlers, SessionView } from "@larkcode/rpc";
+import type { HarnessView, MethodHandlers, QuizQuestionPrompt, SessionView } from "@larkcode/rpc";
 import type { Review } from "@larkcode/schema";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -218,19 +218,26 @@ describe("the Plan panel", () => {
 });
 
 describe("the Quiz panel", () => {
-  const choice = {
-    kind: "multiple-choice" as const,
+  const choice: QuizQuestionPrompt = {
+    kind: "multiple-choice",
     prompt: "What does sum(2, 3) return?",
     concept: "addition",
+    code: null,
     choices: ["5", "23"],
   };
-  const explain = {
-    kind: "explain-line" as const,
-    prompt: "Explain line 2.",
+  const lines: QuizQuestionPrompt = {
+    kind: "multiple-choice",
+    prompt: "What does line 2 do?",
     concept: "return",
-    file: "src/sum.js",
-    range: { startLine: 2, endLine: 2 },
+    code: "export function sum(a, b) {\n  return a + b;\n}\n",
+    choices: ["Returns the total", "Logs the total"],
   };
+  const graded = (question: QuizQuestionPrompt) => ({
+    ...question,
+    choices: question.choices.map((text) => ({ text, why: `Why ${text}.` })),
+    correct: 0,
+    explanation: "It adds.",
+  });
 
   it("starts a gated quiz from the actions bar, with no way to skip or approve", async () => {
     const { handlers } = await openApp(sessionView(harnessView({ phase: "QUIZ" })));
@@ -253,14 +260,14 @@ describe("the Quiz panel", () => {
     await waitFor(() => expect(handlers["session.skipQuiz"]).toHaveBeenCalledWith({}));
   });
 
-  it("sends the answers once every question is answered, showing the lines a question is about", async () => {
+  it("sends the picked letters once every question is answered, showing a question's code", async () => {
     const view = sessionView(
       harnessView({
         phase: "QUIZ",
         quiz: {
           mode: "gated",
           passThreshold: 0.8,
-          rounds: [{ graded: false, reexplanation: null, questions: [choice, explain] }],
+          rounds: [{ graded: false, reexplanation: null, questions: [choice, lines] }],
         },
       }),
     );
@@ -269,20 +276,17 @@ describe("the Quiz panel", () => {
     const check = within(quiz).getByRole("button", { name: "Check my answers" });
 
     expect(screen.getByRole("button", { name: "Take the quiz" }).hasAttribute("disabled")).toBe(true);
-    expect(within(quiz).getByText("2 |   return a + b;", { normalizer: (text) => text })).toBeTruthy();
+    expect(within(quiz).getByText(/2 \| {3}return a \+ b;/, { normalizer: (text) => text })).toBeTruthy();
+    expect(within(quiz).queryByRole("textbox")).toBeNull();
     fireEvent.click(within(quiz).getByRole("radio", { name: "A) 5" }));
     expect(check.hasAttribute("disabled")).toBe(true);
-    fireEvent.change(within(quiz).getByRole("textbox", { name: "Explain line 2." }), {
-      target: { value: "Returns the total." },
-    });
+    fireEvent.click(within(quiz).getByRole("radio", { name: "B) Logs the total" }));
     fireEvent.click(check);
 
-    await waitFor(() =>
-      expect(handlers["session.submitQuiz"]).toHaveBeenCalledWith({ answers: ["A", "Returns the total."] }),
-    );
+    await waitFor(() => expect(handlers["session.submitQuiz"]).toHaveBeenCalledWith({ answers: ["A", "B"] }));
   });
 
-  it("shows a failed round's results with the rubric, and asks for new questions", async () => {
+  it("shows a failed round's results with the picked choice and why, and asks for new questions", async () => {
     const view = sessionView(
       harnessView({
         phase: "QUIZ",
@@ -293,16 +297,13 @@ describe("the Quiz panel", () => {
             {
               graded: true,
               reexplanation: null,
-              questions: [
-                { ...choice, correct: 0, explanation: "It adds." },
-                { ...explain, rubric: ["returns the sum"] },
-              ],
+              questions: [graded(choice), graded(lines)],
               result: {
                 answers: [
-                  { response: "B", verdict: "incorrect", feedback: "The answer is A. It adds." },
-                  { response: "Something.", verdict: "partial", feedback: "Close." },
+                  { response: "B", verdict: "incorrect", feedback: "Why 23. The answer is A. It adds." },
+                  { response: "A", verdict: "correct", feedback: "It adds." },
                 ],
-                score: 0.25,
+                score: 0.5,
                 passThreshold: 0.8,
                 passed: false,
               },
@@ -314,9 +315,9 @@ describe("the Quiz panel", () => {
     const { handlers } = await openApp(view);
     const quiz = await screen.findByRole("region", { name: "Quiz" });
 
-    expect(within(quiz).getByText("Not passed yet: 25%")).toBeTruthy();
-    expect(within(quiz).getByText("The answer is A. It adds.")).toBeTruthy();
-    expect(within(quiz).getByText("A good answer: returns the sum")).toBeTruthy();
+    expect(within(quiz).getByText("Not passed yet: 50%")).toBeTruthy();
+    expect(within(quiz).getByText("B) 23")).toBeTruthy();
+    expect(within(quiz).getByText("Why 23. The answer is A. It adds.")).toBeTruthy();
     fireEvent.click(within(quiz).getByRole("button", { name: "New questions" }));
     await waitFor(() => expect(handlers["session.startQuiz"]).toHaveBeenCalledWith({}));
   });
@@ -332,7 +333,7 @@ describe("the Quiz panel", () => {
             {
               graded: true,
               reexplanation: null,
-              questions: [{ ...choice, correct: 0, explanation: "It adds." }],
+              questions: [graded(choice)],
               result: {
                 answers: [{ response: "A", verdict: "correct", feedback: "It adds." }],
                 score: 1,

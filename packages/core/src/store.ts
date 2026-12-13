@@ -15,6 +15,7 @@ import {
   CursorSchema,
   emptyChat,
   emptyMarginNotes,
+  isLegacyQuiz,
   type LogEvent,
   LogEventSchema,
   type ManualTests,
@@ -219,7 +220,10 @@ export class HarnessStore {
     return this.writeJson(reviewFile(review.chunkId), ReviewSchema, review);
   }
 
-  /** Reads and validates `chunks/<id>/quiz.json`, or returns undefined when the chunk has no quiz yet. */
+  /**
+   * Reads and validates `chunks/<id>/quiz.json`, or returns undefined when the chunk has no quiz yet or only one
+   * written before every question was multiple choice (the chunk then gets a new quiz).
+   */
   async tryReadQuiz(id: ChunkId): Promise<Quiz | undefined> {
     try {
       await access(this.path(quizFile(id)));
@@ -227,7 +231,7 @@ export class HarnessStore {
       if (hasErrorCode(err, "ENOENT")) return undefined;
       throw err;
     }
-    return this.readJson(quizFile(id), QuizSchema);
+    return this.readJson(quizFile(id), QuizSchema, { isStale: isLegacyQuiz });
   }
 
   /** Validates and atomically writes `chunks/<id>/quiz.json`. */
@@ -296,7 +300,17 @@ export class HarnessStore {
     return events;
   }
 
-  private async readJson<S extends z.ZodType>(file: string, schema: S): Promise<z.output<S>> {
+  private async readJson<S extends z.ZodType>(file: string, schema: S): Promise<z.output<S>>;
+  private async readJson<S extends z.ZodType>(
+    file: string,
+    schema: S,
+    options: { isStale: (raw: unknown) => boolean },
+  ): Promise<z.output<S> | undefined>;
+  private async readJson<S extends z.ZodType>(
+    file: string,
+    schema: S,
+    options?: { isStale: (raw: unknown) => boolean },
+  ): Promise<z.output<S> | undefined> {
     let raw: unknown;
     try {
       raw = JSON.parse(await this.readText(file));
@@ -305,6 +319,7 @@ export class HarnessStore {
       if (err instanceof SyntaxError) throw new HarnessValidationError(file, err.message, { cause: err });
       throw err;
     }
+    if (options?.isStale(raw)) return undefined;
     const parsed = schema.safeParse(raw);
     if (!parsed.success) throw new HarnessValidationError(file, formatIssues(parsed.error));
     return parsed.data;

@@ -1,15 +1,6 @@
-import {
-  assertNever,
-  type Chunk,
-  type Config,
-  type PlanChunk,
-  type QuizQuestion,
-  QuizQuestionSchema,
-  VerdictSchema,
-} from "@larkcode/schema";
+import { type Chunk, type Config, type PlanChunk, type QuizQuestion, QuizQuestionSchema } from "@larkcode/schema";
 import { z } from "zod";
-import { countLines, type ExplainedFile, numberLines } from "./explain.js";
-import type { RubricQuestion } from "./quiz-grading.js";
+import { type ExplainedFile, numberLines } from "./explain.js";
 import type { RolePrompt } from "./roles.js";
 
 /** The most questions in one round. */
@@ -24,8 +15,6 @@ export type QuizRoundDraft = z.infer<typeof QuizRoundDraftShapeSchema>;
 
 /** What a round's questions are checked against. */
 export interface QuizRoundContext {
-  /** The chunk's files as they read with the chunk applied. */
-  files: readonly ExplainedFile[];
   /** Every question asked in earlier rounds; none may be asked again. */
   previousPrompts: readonly string[];
   /** True after a failed round: the round must start by explaining the missed concepts again. */
@@ -33,14 +22,10 @@ export interface QuizRoundContext {
 }
 
 /**
- * The round's schema: answers must be possible (a right choice that exists, distinct choices, bug lines inside the
- * excerpt, lines that exist in a file the chunk changed), a spot-the-bug excerpt must differ from the real code, no
- * question may repeat an earlier one, and a re-explanation comes exactly after a failed round.
+ * The round's schema: answers must be possible (a right choice that exists, distinct choices), no question may
+ * repeat an earlier one, and a re-explanation comes exactly after a failed round.
  */
 export function quizRoundSchema(context: QuizRoundContext): z.ZodType<QuizRoundDraft> {
-  const contents = new Map(
-    context.files.flatMap((f) => (f.content === undefined ? [] : [[f.path, f.content] as const])),
-  );
   const asked = new Set(context.previousPrompts.map(normalisePrompt));
   return QuizRoundDraftShapeSchema.superRefine((draft, ctx) => {
     if (context.needsReexplanation !== (draft.reexplanation !== null)) {
@@ -63,56 +48,22 @@ export function quizRoundSchema(context: QuizRoundContext): z.ZodType<QuizRoundD
         });
       }
       seen.add(prompt);
-      for (const problem of questionProblems(question, contents)) {
+      for (const problem of questionProblems(question)) {
         ctx.addIssue({ code: "custom", path: ["questions", i, problem.path], message: problem.message });
       }
     });
   });
 }
 
-function questionProblems(
-  question: QuizQuestion,
-  contents: ReadonlyMap<string, string>,
-): Array<{ path: string; message: string }> {
-  const files = [...contents.keys()].join(", ");
-  switch (question.kind) {
-    case "multiple-choice": {
-      const problems: Array<{ path: string; message: string }> = [];
-      if (question.correct >= question.choices.length) {
-        problems.push({ path: "correct", message: `there are ${question.choices.length} choices, numbered from 0` });
-      }
-      if (new Set(question.choices.map((c) => c.trim())).size !== question.choices.length) {
-        problems.push({ path: "choices", message: "every choice must be different" });
-      }
-      return problems;
-    }
-    case "spot-the-bug": {
-      const content = contents.get(question.file);
-      if (content === undefined) return [{ path: "file", message: `use one of the chunk's files: ${files}` }];
-      const lines = countLines(question.code);
-      const problems: Array<{ path: string; message: string }> = [];
-      if (question.bugLines.some((line) => line > lines)) {
-        problems.push({ path: "bugLines", message: `the excerpt has lines 1 to ${lines}` });
-      }
-      if (content.includes(question.code.trim())) {
-        problems.push({ path: "code", message: "the excerpt is the real code; put a bug in it" });
-      }
-      return problems;
-    }
-    case "explain-line": {
-      const content = contents.get(question.file);
-      if (content === undefined) return [{ path: "file", message: `use one of the chunk's files: ${files}` }];
-      const lines = countLines(content);
-      return question.range.endLine > lines
-        ? [{ path: "range", message: `${question.file} has lines 1 to ${lines}; the range must be inside that` }]
-        : [];
-    }
-    case "predict-output":
-    case "what-would-break":
-      return [];
-    default:
-      return assertNever(question);
+function questionProblems(question: QuizQuestion): Array<{ path: string; message: string }> {
+  const problems: Array<{ path: string; message: string }> = [];
+  if (question.correct >= question.choices.length) {
+    problems.push({ path: "correct", message: `there are ${question.choices.length} choices, numbered from 0` });
   }
+  if (new Set(question.choices.map((c) => c.text.trim().toLowerCase())).size !== question.choices.length) {
+    problems.push({ path: "choices", message: "every choice must be different" });
+  }
+  return problems;
 }
 
 /** Questions compared without case or extra whitespace, so rewording only the spacing doesn't count as new. */
@@ -147,15 +98,18 @@ export function quizRoundPrompt(context: QuizRoundContext): RolePrompt<QuizRound
     system:
       "You are the quizmaster in LarkCode, a coding harness that delivers code to a human in small chunks. Before " +
       "they move on, you check that they understood the chunk they were just shown.\n\n" +
-      "Write questions about this chunk only, answerable from its code and explanation. Mix the kinds:\n" +
-      "- multiple-choice: choices (2 to 6) and the 0-based index of the right one.\n" +
-      "- predict-output: a short snippet using the chunk's code; answer is exactly what it prints or returns, with " +
-      "alsoAccept listing other ways of writing the same value.\n" +
-      "- spot-the-bug: an excerpt of one of the chunk's files with one bug put in; bugLines are the excerpt's line " +
-      "numbers (from 1) that hold it. The excerpt must differ from the real code.\n" +
-      "- explain-line: lines of a file (numbered as shown) to explain in their own words; rubric lists the points a " +
-      "good answer makes.\n" +
-      '- what-would-break: "what would break if..." about a change to the code; rubric lists the points.\n' +
+      "Write multiple-choice questions about this chunk only, answerable from its code and explanation. Each " +
+      "question has 3 or 4 choices (2 to 6 allowed), exactly one of them right, and correct is its 0-based index. " +
+      "Make the wrong choices plausible: mistakes a learner who half-understood the chunk would really make, not " +
+      "jokes or obvious fillers. Every choice has why: one or two sentences on why it is right or wrong, written to " +
+      "a learner who picked it. explanation says why the right choice is right. Answers are checked against what " +
+      "you write here, with no second look, so make sure the right choice really is right and the others are " +
+      "really wrong.\n" +
+      "Vary what the questions ask: what a snippet prints or returns, which line of an excerpt holds a bug you put " +
+      "in, what a line does, what would break if the code changed. Put the snippet or excerpt in code; the user sees " +
+      "it with its lines numbered from 1, so name lines by those numbers. Otherwise code is null. The choices are " +
+      'shown in a shuffled order, so never write "all of the above", "both A and B" or anything else that depends ' +
+      "on their order.\n" +
       "Every question names the concept it checks. Use the annotations and why-notes, and when the user has edited " +
       'the chunk, ask about their edits too ("you changed X to Y; what does that affect?"). Never repeat a question ' +
       "from an earlier round.\n" +
@@ -199,73 +153,4 @@ function renderRoundInput(input: QuizRoundInput): string {
     );
   }
   return parts.join("\n\n");
-}
-
-const GradingShapeSchema = z.strictObject({
-  grades: z.array(
-    z.strictObject({
-      /** The question's number, as given. */
-      question: z.int().positive(),
-      verdict: VerdictSchema,
-      /** One or two sentences to the user on what their answer got right and what it missed. */
-      feedback: z.string().min(1),
-    }),
-  ),
-});
-/** The quizmaster's grades for the answers graded against a rubric. */
-export type Grading = z.infer<typeof GradingShapeSchema>;
-
-/** The grading schema: exactly one grade per question number in `numbers`. */
-export function gradingSchema(numbers: readonly number[]): z.ZodType<Grading> {
-  return GradingShapeSchema.superRefine((grading, ctx) => {
-    const given = grading.grades.map((g) => g.question);
-    const missing = numbers.filter((n) => !given.includes(n));
-    const extra = given.filter((n, i) => !numbers.includes(n) || given.indexOf(n) !== i);
-    if (missing.length > 0 || extra.length > 0) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["grades"],
-        message: `grade each of questions ${numbers.join(", ")} exactly once`,
-      });
-    }
-  });
-}
-
-/** One answer to grade against its question's rubric. */
-export interface RubricAnswer {
-  /** 1-based question number in the round. */
-  number: number;
-  question: RubricQuestion;
-  /** For explain-line: the lines being explained. */
-  excerpt: string | undefined;
-  response: string;
-}
-
-/** The quizmaster's prompt for grading free-text answers against their rubrics. */
-export function quizGradingPrompt(numbers: readonly number[]): RolePrompt<readonly RubricAnswer[], Grading> {
-  return {
-    role: "quizmaster",
-    name: "quiz_grading",
-    system:
-      "You are the quizmaster in LarkCode, grading a learner's answers about code they were just shown. Grade each " +
-      "answer against its rubric: correct when it makes the rubric's points (in any words), partial when it makes " +
-      "some of them or is right but vague, incorrect when it is wrong or misses the point. Judge understanding, not " +
-      "spelling or style. The feedback speaks to the learner: what they got right and what they missed.",
-    schema: gradingSchema(numbers),
-    render: (answers) => [
-      {
-        role: "user",
-        content: answers
-          .map(({ number, question, excerpt, response }) =>
-            [
-              `Question ${number}: ${question.prompt}`,
-              ...(excerpt === undefined ? [] : [`The lines:\n${excerpt}`]),
-              `Rubric:\n${question.rubric.map((point) => `- ${point}`).join("\n")}`,
-              `Answer:\n${response}`,
-            ].join("\n"),
-          )
-          .join("\n\n"),
-      },
-    ],
-  };
 }

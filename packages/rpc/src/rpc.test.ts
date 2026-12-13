@@ -222,7 +222,13 @@ describe("RPC over a memory transport", () => {
 });
 
 describe("the quiz view", () => {
-  const prompt = { kind: "multiple-choice", prompt: "What is a?", concept: "constants", choices: ["1", "2"] };
+  const prompt = {
+    kind: "multiple-choice",
+    prompt: "What is a?",
+    concept: "constants",
+    code: null,
+    choices: ["1", "2"],
+  };
 
   it("accepts an open round's questions without their answers", () => {
     const round = { graded: false, reexplanation: null, questions: [prompt] };
@@ -230,12 +236,13 @@ describe("the quiz view", () => {
   });
 
   it("refuses an open round that carries an answer, so it can't reach the UI by mistake", () => {
-    const leaky = {
-      graded: false,
-      reexplanation: null,
-      questions: [{ ...prompt, correct: 0, explanation: "a is 1." }],
-    };
-    expect(QuizRoundViewSchema.safeParse(leaky).success).toBe(false);
+    const leaky = (question: object) => ({ graded: false, reexplanation: null, questions: [question] });
+    expect(QuizRoundViewSchema.safeParse(leaky({ ...prompt, correct: 0, explanation: "a is 1." })).success).toBe(false);
+    const reasons = [
+      { text: "1", why: "a is 1." },
+      { text: "2", why: "That is b." },
+    ];
+    expect(QuizRoundViewSchema.safeParse(leaky({ ...prompt, choices: reasons })).success).toBe(false);
   });
 });
 

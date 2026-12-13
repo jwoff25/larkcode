@@ -399,9 +399,9 @@ Diff the expected state against the working tree, and have the reconciler classi
 ## 6. Quiz mode
 
 - **Settings:** `off` | `optional` (offered but skippable) | `gated` (must pass to continue).
-- **Question types:** multiple choice, predict the output or return value, spot the bug (in a mutated copy of the chunk), explain this line in your own words, and "what would break if…".
+- **Question types:** every question is multiple choice. Questions still cover predicting the output or return value, spotting the bug (in a mutated copy of the chunk), what a line does and "what would break if…", each asked with choices and, where it helps, a code snippet.
 - **Sources:** the chunk's annotations, the why-notes, **and the user's own edits** ("you changed X to Y; what does that affect?").
-- **Grading:** multiple-choice and predict-output questions are checked by code. Free-text answers are graded by the model against a rubric generated alongside the question, and the rubric is shown with the result.
+- **Grading:** the quizmaster writes each question with its right answer, why every choice is right or wrong, and an explanation, so answers are checked by code with no model call.
 - **Gating:** the default pass threshold is 80%. On a failure, the harness re-explains the missed concepts (with a different explanation) and generates new questions; it never repeats the same ones.
 - **Experienced devs** can use `optional` mode as a quick sanity check.
 - Results are stored in `chunks/NNN/quiz.json` for progress tracking.
@@ -415,18 +415,18 @@ with the Quiz panel.
 
 - **Writing a round.** `startQuiz` has the quizmaster write a round from the chunk's files as they read with it
   applied (numbered), its explanation (summary, annotations, why-notes) and the user's edits to it, if any (a diff
-  from `appliedSha` to a `chunk-NNN-quiz` snapshot). Learn depth asks 3 to 5 questions, brief 2 or 3, at most 6. Each
-  question names the concept it checks. The schema refuses questions that can't be answered (a right choice that
-  doesn't exist, repeated choices, bug lines outside the excerpt, explain-line ranges outside the file, files the
-  chunk didn't change), a spot-the-bug excerpt that is the real code, and any question asked in an earlier round;
-  problems go back to the model through the usual retry. While a round waits for answers, asking again shows it
-  without a model call.
+  from `appliedSha` to a `chunk-NNN-quiz` snapshot). Learn depth asks 3 to 5 questions, brief 2 or 3, at most 6. Every
+  question is multiple choice: a prompt, the concept it checks, an optional `code` snippet (shown numbered), 2 to 6
+  `choices` each with `why` it is right or wrong, the index of the `correct` one and an `explanation`. The schema
+  refuses a right choice that doesn't exist, repeated choices and any question asked in an earlier round; problems go
+  back to the model through the usual retry. Core then shuffles each question's choices (the model tends to put the
+  answer first), so prompts tell the model never to write order-dependent choices. While a round waits for answers,
+  asking again shows it without a model call. A `quiz.json` from before every question was multiple choice is set
+  aside on read (`isLegacyQuiz`) and the chunk gets a new quiz.
 - **Grading.** `submitQuiz` takes one answer per question and checks them all before grading anything: a choice by
-  letter or number (stored as the letter), a line number inside the excerpt, non-empty text. Multiple choice, predict
-  the output (whitespace-insensitive, against the answer and `alsoAccept`) and spot the bug (any of `bugLines`) are
-  graded by code. Explain-line and what-would-break answers go to the quizmaster in one call with their rubrics (and,
-  for explain-line, the lines), which returns correct, partial or incorrect with feedback for each. Correct is worth
-  1, partial 0.5, incorrect 0; the score is the mean, and the round passes at `passThreshold` or above. The result is
+  letter or 1-based number, stored as the letter. Grading is local, with no model call: a right answer gets the
+  explanation as feedback, a wrong one the picked choice's `why`, then the right letter and the explanation. Correct
+  is worth 1, incorrect 0; the score is the mean, and the round passes at `passThreshold` or above. The result is
   saved in the round with the threshold used, and a `quiz` event (passed or failed, round, score) goes to the log.
 - **Gating.** Passing moves the session to AWAIT_DECISION. After a failure the session stays at QUIZ, and the next
   `startQuiz` writes a new round: it is shown every earlier question (never to be repeated) and the missed ones with
@@ -443,7 +443,7 @@ with the Quiz panel.
   shown the explanation the user already read and asked for another angle, aimed at the focus when given. The new
   summary, annotations and why-notes replace the old ones in `chunk.json`; the code and any open quiz round stay.
 - **In the app.** The view carries the quiz with the settings; an open round's questions travel without their
-  answers, explanations or rubrics (the RPC schema refuses them), which arrive once the round is graded. The Quiz
+  answers, explanations or the reasons for each choice (choices are plain text; the RPC schema refuses the rest), which arrive once the round is graded. The Quiz
   panel shares the Description panel's group and comes to the front at QUIZ. The actions bar at QUIZ offers Take the
   quiz, Skip the quiz (only when optional), Re-explain, Reject… and Back; Re-explain is also on the chunk's decision
   and in the Session menu (Cmd/Ctrl+Shift+E).
