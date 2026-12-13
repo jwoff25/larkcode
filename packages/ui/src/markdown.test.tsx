@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { AnnotatedCode } from "./annotated-code.js";
 import { App } from "./app.js";
-import { Markdown, parseBlocks } from "./chat/markdown.js";
-import { fakeSession, harnessView, sessionView } from "./test-fixtures.js";
+import { InlineMarkdown, Markdown, parseBlocks } from "./chat/markdown.js";
+import { QuestionCard } from "./chat/turn-view.js";
+import { fakeSession, harnessView, planChunk, sessionView } from "./test-fixtures.js";
 
 /** A spec as core's `renderSpec` writes it. */
 const SPEC = [
@@ -88,6 +90,119 @@ describe("Markdown", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("b")).toBeNull();
     expect(container.textContent).toContain("<img src=x onerror=alert(1)>");
+  });
+});
+
+describe("inline Markdown", () => {
+  const html = (text: string) => render(<InlineMarkdown text={text} />).container.innerHTML;
+
+  it("lets code spans win, so stars and underscores inside them stay literal", () => {
+    expect(html("run `a*b*c` then *go*")).toBe("run <code>a*b*c</code> then <em>go</em>");
+    expect(html("**use `x_y`**")).toBe("<strong>use <code>x_y</code></strong>");
+    expect(html("`` a`b ``")).toBe("<code>a`b</code>");
+    expect(html("an ` unclosed tick")).toBe("an ` unclosed tick");
+  });
+
+  it("only styles text wrapped tightly in its markers, never maths or snake_case", () => {
+    expect(html("2 * 3 * 4")).toBe("2 * 3 * 4");
+    expect(html("my_var_name and __init__")).toBe("my_var_name and <strong>init</strong>");
+    expect(html("_quiet_ and ~~old~~")).toBe("<em>quiet</em> and <del>old</del>");
+    expect(html("*a **b** c*")).toBe("<em>a <strong>b</strong> c</em>");
+  });
+
+  it("honours backslash escapes and lets emphasis run onto the next line", () => {
+    expect(html("\\*not italic\\* and \\`not code`")).toBe("*not italic* and `not code`");
+    expect(html("**bold\nacross**")).toBe("<strong>bold\nacross</strong>");
+  });
+});
+
+describe("tables", () => {
+  it("parses pipe tables with alignment, escaped pipes and pipes inside code", () => {
+    expect(parseBlocks("Intro\n| Name | Use |\n|:--|--:|\n| `a|b` | x \\| y |\n| short |")).toEqual([
+      { kind: "paragraph", text: "Intro" },
+      {
+        kind: "table",
+        align: ["left", "right"],
+        header: ["Name", "Use"],
+        rows: [
+          ["`a|b`", "x | y"],
+          ["short", ""],
+        ],
+      },
+    ]);
+  });
+
+  it("renders a table with inline styles in its cells, and leaves a lone pipe line as text", () => {
+    const { container } = render(
+      <Markdown text={"| Flag | Effect |\n| --- | --- |\n| `--force` | **overwrites** |"} />,
+    );
+    expect(container.querySelector("th")?.textContent).toBe("Flag");
+    expect(container.querySelector("td code")?.textContent).toBe("--force");
+    expect(container.querySelector("td strong")?.textContent).toBe("overwrites");
+    expect(parseBlocks("a | b\n---")).toEqual([{ kind: "paragraph", text: "a | b" }, { kind: "rule" }]);
+  });
+});
+
+describe("margin notes", () => {
+  it("render the note's Markdown instead of showing backticks and stars", () => {
+    const text =
+      "`shamefully-hoist=true` tells pnpm to flatten dependencies. A package can only import its *declared* " +
+      "dependencies.\n\n- Vite plugins\n- dynamic `require`";
+    const { container } = render(
+      <AnnotatedCode
+        file=".npmrc"
+        rows={[{ key: "l1", kind: "line", text: "shamefully-hoist=true", newLine: 1 }]}
+        annotations={[
+          { index: 0, annotation: { file: ".npmrc", range: { startLine: 1, endLine: 1 }, kind: "line", text } },
+        ]}
+        tokens={undefined}
+      />,
+    );
+    const row = screen.getByText("shamefully-hoist=true", { selector: "td *, td" }).closest("tr");
+    if (!row) throw new Error("no row for line 1");
+    fireEvent.mouseEnter(row);
+    const note = container.querySelector(".note-card .note") as HTMLElement;
+    expect(note.querySelector("code")?.textContent).toBe("shamefully-hoist=true");
+    expect(note.querySelector("em")?.textContent).toBe("declared");
+    expect(within(note).getAllByRole("listitem")).toHaveLength(2);
+    expect(note.textContent).not.toMatch(/[`*]/);
+  });
+});
+
+describe("model-written text elsewhere", () => {
+  it("renders Markdown in the planner's question and its suggested answers", () => {
+    const { container } = render(
+      <QuestionCard
+        question={{
+          questionId: "q1",
+          question: "Which store?\n\n- **SQLite**: one file\n- `Postgres`: a server",
+          suggestions: ["Use `better-sqlite3`"],
+        }}
+        onAnswer={() => {}}
+        onOther={() => {}}
+      />,
+    );
+    const question = container.querySelector(".chat-question-text") as HTMLElement;
+    expect(question.querySelector("strong")?.textContent).toBe("SQLite");
+    expect(within(question).getAllByRole("listitem")).toHaveLength(2);
+    const option = screen.getByRole("button", { name: /better-sqlite3/ });
+    expect(option.querySelector("code")?.textContent).toBe("better-sqlite3");
+    expect(container.textContent).not.toMatch(/[`*]/);
+  });
+
+  it("renders Markdown in the Plan panel's chunk titles and intents", async () => {
+    const chunk = { ...planChunk("001"), title: "Add the `sum` helper", intent: "Uses **reduce**, not a loop." };
+    const view = sessionView(
+      harnessView({ phase: "PLAN_REVIEW", chunkId: null, presented: null, plan: { chunks: [chunk] } }),
+    );
+    const session = fakeSession({ "app.chooseProject": vi.fn(async () => view) });
+    render(<App client={session.client} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open a project folder…" }));
+    const plan = await screen.findByRole("region", { name: "Plan" });
+
+    expect(within(plan).getByText("sum", { selector: "code" })).toBeTruthy();
+    expect(within(plan).getByText("reduce", { selector: "strong" })).toBeTruthy();
+    expect(plan.textContent).not.toMatch(/[`*]/);
   });
 });
 

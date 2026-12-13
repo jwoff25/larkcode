@@ -744,7 +744,6 @@ body.is-resizing .splitter::after {
 
 .chat-reasoning-text {
   margin: 0;
-  white-space: pre-wrap;
   font-size: 12.5px;
   line-height: 1.55;
   color: var(--fg-muted);
@@ -1466,6 +1465,29 @@ body.is-resizing .splitter::after {
   margin: 14px 0;
 }
 
+.md-table-wrap {
+  overflow-x: auto;
+  margin: 0 0 10px;
+}
+
+.md-table {
+  border-collapse: collapse;
+  font-size: 0.95em;
+}
+
+.md-table th,
+.md-table td {
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.md-table th {
+  background: var(--bg-sunken);
+  font-weight: 600;
+}
+
 .md-link {
   text-decoration: underline;
   text-decoration-color: var(--fg-faint);
@@ -1518,6 +1540,10 @@ body.is-resizing .splitter::after {
 
 .note-card p {
   margin: 4px 0;
+}
+
+.note-text {
+  margin-top: 4px;
 }
 
 .note {

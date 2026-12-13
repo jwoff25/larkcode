@@ -2268,7 +2268,7 @@ hint `Answer below, or leave it blank and the planner decides.` with no options.
 suggestion (check `spec.md`'s decisions and assumptions reflect it), your own words are used as typed, and Enter
 leaves it to the planner.
 
-## Markdown panels and opening the ready tab (MD)
+## Markdown rendering and opening the ready tab (MD)
 
 ### MD-1 The spec renders as Markdown
 
@@ -2295,6 +2295,21 @@ opens when the spec is ready, and again when the revised spec is ready. The `Pla
 `Changes` when each chunk is ready, `Quiz` when the questions are ready, `Manual tests` when the tests are written,
 and `Review` when your edits are being reviewed. Asking a question in the chat that changes nothing leaves your tab
 alone. If you closed the panel that's needed, it reopens in the focused group.
+
+### MD-3 Every explanation renders as Markdown
+
+1. In Explain mode, ask `explain .npmrc line by line, with a table of each setting and a short code example` (any
+   file works). Then open the `Code` panel on that file and hover or click a line with a margin note.
+2. In Plan mode, ask for something the planner has to ask about, and look at its question and suggested answers.
+   Open `Thought process` on a finished turn.
+3. Go through a full chunk: the Plan panel, the chunk's Description (title, notes, Why), `Changes` hover notes,
+   `After this`, the quiz (questions, choices, feedback after grading), the manual tests, and a review of a hand edit.
+
+**Expected:** nowhere shows raw Markdown. `code` is monospace in a grey box, **bold** is bold, _italic_ is italic,
+lists are bulleted or numbered, fenced code is a grey block, and a `| a | b |` table is a bordered table with a
+shaded header. Stars in maths (`2 * 3 * 4`), underscores in names (`my_var_name`) and anything inside backticks stay
+exactly as written. HTML in a reply (`<b>`, `<img>`) shows as text, and links show their text with the address as a
+tooltip but do nothing when clicked.
 
 ## Settings dialog buttons (SB)
 

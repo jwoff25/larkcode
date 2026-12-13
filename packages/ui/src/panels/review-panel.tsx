@@ -1,6 +1,7 @@
 import type { EditCategory, Proposal, Review, ReviewItem } from "@larkcode/schema";
 import { assertNever, EditCategorySchema } from "@larkcode/schema";
 import { useId, useState } from "react";
+import { InlineMarkdown, Markdown } from "../chat/markdown.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 
 const CATEGORY_LABELS: Readonly<Record<ReviewItem["category"], string>> = {
@@ -45,7 +46,10 @@ function ReviewItemView({ number, item, review }: { number: number; item: Review
   return (
     <li>
       <span className={`badge category-${item.category}`}>{CATEGORY_LABELS[item.category]}</span>{" "}
-      <strong>{item.summary}</strong> <span className="muted">({files.join(", ")})</span>
+      <strong>
+        <InlineMarkdown text={item.summary} />
+      </strong>{" "}
+      <span className="muted">({files.join(", ")})</span>
       <ItemDetails number={number} item={item} review={review} />
     </li>
   );
@@ -54,12 +58,16 @@ function ReviewItemView({ number, item, review }: { number: number; item: Review
 function ItemDetails({ number, item, review }: { number: number; item: ReviewItem; review: Review }) {
   switch (item.category) {
     case "style":
-      return <p>Added to the project's conventions on approval: {item.convention}</p>;
+      return (
+        <p>
+          Added to the project's conventions on approval: <InlineMarkdown text={item.convention} />
+        </p>
+      );
     case "direction-change":
       return (
         <p>
-          Added to the spec's decisions log on approval: {item.specChange} After approval, LarkCode re-plans the later
-          chunks that depend on it.
+          Added to the spec's decisions log on approval: <InlineMarkdown text={item.specChange} /> After approval,
+          LarkCode re-plans the later chunks that depend on it.
         </p>
       );
     case "early-work":
@@ -73,7 +81,9 @@ function ItemDetails({ number, item, review }: { number: number; item: ReviewIte
     case "bug":
       return (
         <>
-          <p>{item.problem}</p>
+          <div className="markdown">
+            <Markdown text={item.problem} />
+          </div>
           <ProposalView
             number={number}
             what="fix"
@@ -86,7 +96,9 @@ function ItemDetails({ number, item, review }: { number: number; item: ReviewIte
     case "partial":
       return (
         <>
-          <p>Missing: {item.missing}</p>
+          <p>
+            Missing: <InlineMarkdown text={item.missing} />
+          </p>
           <ProposalView
             number={number}
             what="completion"
@@ -176,7 +188,9 @@ function AmbiguousItem({
   const id = useId();
   return (
     <div className="question">
-      <p>{question}</p>
+      <div className="markdown">
+        <Markdown text={question} />
+      </div>
       {review.hunks
         .filter((h) => hunks.includes(h.id))
         .map((hunk) => (

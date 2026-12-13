@@ -6,6 +6,9 @@ export interface MarkdownListItem {
   children: MarkdownBlock[];
 }
 
+/** How a table column is aligned; undefined leaves it to the stylesheet. */
+export type TableAlign = "left" | "center" | "right" | undefined;
+
 /** A block of Markdown text, as `parseBlocks` understands it. */
 export type MarkdownBlock =
   | { kind: "paragraph"; text: string }
@@ -13,6 +16,7 @@ export type MarkdownBlock =
   | { kind: "list"; ordered: boolean; start: number; items: MarkdownListItem[] }
   | { kind: "code"; text: string }
   | { kind: "quote"; blocks: MarkdownBlock[] }
+  | { kind: "table"; align: readonly TableAlign[]; header: string[]; rows: string[][] }
   | { kind: "rule" };
 
 const FENCE = /^ {0,3}(```|~~~)/;
@@ -20,6 +24,47 @@ const HEADING = /^ {0,3}(#{1,6})(?:\s+(.*?))?\s*$/;
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const QUOTE = /^ {0,3}> ?/;
 const LIST_ITEM = /^( {0,3})([-*+]|(\d{1,9})[.)])(?:[ \t]+|$)/;
+/** A table's second line: `---`, `:--`, `--:` or `:-:` per column, split by pipes. */
+const TABLE_DELIMITER = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
+/** A table row's cells: split on pipes that aren't escaped or inside a code span, outer pipes dropped. */
+function tableCells(line: string): string[] {
+  const cells: string[] = [];
+  let cell = "";
+  let inCode = false;
+  const row = line.trim().replace(/^\|/, "");
+  for (let i = 0; i < row.length; i++) {
+    const char = row[i];
+    if (char === "\\" && row[i + 1] === "|") {
+      cell += "|";
+      i++;
+    } else if (char === "`") {
+      inCode = !inCode;
+      cell += char;
+    } else if (char === "|" && !inCode) {
+      cells.push(cell.trim());
+      cell = "";
+    } else cell += char;
+  }
+  if (cell.trim() !== "" || !row.endsWith("|")) cells.push(cell.trim());
+  return cells;
+}
+
+/** Whether `lines[i]` is a table's header row: it has a pipe, and the line under it is a delimiter row. */
+function startsTable(lines: readonly string[], i: number): boolean {
+  const delimiter = lines[i + 1] ?? "";
+  if (!(lines[i] ?? "").includes("|") || !TABLE_DELIMITER.test(delimiter)) return false;
+  // A lone `---` under text would be a rule; a table needs a pipe in the delimiter row too.
+  return delimiter.includes("|") && tableCells(delimiter).length === tableCells(lines[i] ?? "").length;
+}
+
+function columnAlign(cell: string): TableAlign {
+  const left = cell.startsWith(":");
+  const right = cell.endsWith(":");
+  if (left && right) return "center";
+  if (right) return "right";
+  return left ? "left" : undefined;
+}
 
 /** Whether `line` opens a block of its own, so it can't continue the paragraph or list item above it. */
 function startsBlock(line: string): boolean {
@@ -37,7 +82,7 @@ function headingText(raw: string | undefined): string {
 
 /**
  * Splits Markdown into blocks: paragraphs, `#` headings, `-`/`*`/`1.` lists (nested by indenting), `>` quotes,
- * ``` fences and `---` rules. Tables and HTML aren't understood and stay plain text; nothing is ever rendered as HTML.
+ * ``` fences, `---` rules and pipe tables. HTML isn't understood and stays plain text; nothing is ever rendered as HTML.
  */
 export function parseBlocks(text: string): MarkdownBlock[] {
   const lines = text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n");
@@ -76,6 +121,19 @@ export function parseBlocks(text: string): MarkdownBlock[] {
       flush();
       blocks.push({ kind: "rule" });
       i++;
+      continue;
+    }
+
+    if (startsTable(lines, i)) {
+      flush();
+      const header = tableCells(line);
+      const align = tableCells(lines[i + 1] ?? "").map(columnAlign);
+      const rows: string[][] = [];
+      for (i += 2; i < lines.length && (lines[i] ?? "").trim() !== "" && !startsBlock(lines[i] ?? ""); i++) {
+        const cells = tableCells(lines[i] ?? "");
+        rows.push(header.map((_, column) => cells[column] ?? ""));
+      }
+      blocks.push({ kind: "table", align, header, rows });
       continue;
     }
 
@@ -162,38 +220,120 @@ function parseList(lines: readonly string[], start: number, blocks: MarkdownBloc
   return i;
 }
 
-const INLINE =
-  /`([^`\n]+)`|\*\*(?=\S)(.+?)\*\*|__(?=\S)(.+?)__|~~(?=\S)(.+?)~~|\*(?=[^\s*])(.+?)\*|(?<![\w])_(?=[^\s_])(.+?)_(?![\w])|\[([^\]\n]+)\]\(([^)\s]*)(?:\s+"[^"]*")?\)/g;
+/** Characters a backslash makes literal, as in CommonMark: `\*` is a star, not emphasis. */
+const ESCAPABLE = /^[!-/:-@[-`{-~]$/;
+/** Text that may run onto the next line but not past a blank one. */
+const SPAN = String.raw`((?:[^\n]|\n(?!\n))+?)`;
+
+/** Inline styles other than code spans, each tried where its opening character appears. */
+const INLINE_STYLES: readonly { open: string; pattern: RegExp; tag: "strong" | "em" | "del"; wordEdge?: boolean }[] = [
+  { open: "*", pattern: new RegExp(String.raw`\*\*(?=\S)${SPAN}(?<=\S)\*\*`, "y"), tag: "strong" },
+  { open: "*", pattern: new RegExp(String.raw`\*(?=[^\s*])${SPAN}(?<=[^\s*])\*(?!\*)`, "y"), tag: "em" },
+  {
+    open: "_",
+    pattern: new RegExp(String.raw`__(?=\S)${SPAN}(?<=\S)__(?![\p{L}\p{N}_])`, "yu"),
+    tag: "strong",
+    wordEdge: true,
+  },
+  {
+    open: "_",
+    pattern: new RegExp(String.raw`_(?=[^\s_])${SPAN}(?<=[^\s_])_(?![\p{L}\p{N}_])`, "yu"),
+    tag: "em",
+    wordEdge: true,
+  },
+  { open: "~", pattern: new RegExp(String.raw`~~(?=\S)${SPAN}(?<=\S)~~`, "y"), tag: "del" },
+];
+const LINK = /\[((?:[^\]\n\\]|\\.)+)\]\(<?([^)\s>]*)>?(?:\s+"[^"]*")?\)/y;
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+/** Where the code span opened by the backtick run at `start` ends, or undefined when nothing closes it. */
+function codeSpanAt(text: string, start: number): { code: string; end: number } | undefined {
+  let run = 0;
+  while (text[start + run] === "`") run++;
+  const fence = "`".repeat(run);
+  let from = start + run;
+  while (from < text.length) {
+    const close = text.indexOf(fence, from);
+    if (close < 0) return undefined;
+    let after = close + run;
+    if (text[after] !== "`") {
+      let code = text.slice(start + run, close).replace(/\n/g, " ");
+      // One space on both sides is padding, so a span can start or end with a backtick: "`` `a` ``".
+      if (code.length > 2 && code.startsWith(" ") && code.endsWith(" ") && code.trim() !== "") code = code.slice(1, -1);
+      return { code, end: after };
+    }
+    while (text[after] === "`") after++;
+    from = after;
+  }
+  return undefined;
+}
 
 /**
- * Inline Markdown as React nodes: `code`, **bold**, *italic*, ~~struck~~ and [links](url). A link shows its text
- * with the address as a tooltip but isn't followed, so nothing in a model's reply can navigate the app. Never renders
- * HTML from the text.
+ * Inline Markdown as React nodes: `code`, **bold**, *italic*, ~~struck~~, [links](url) and backslash escapes. Code
+ * spans win over everything else, so `a*b` in backticks stays literal; emphasis needs text right inside its markers,
+ * so `2 * 3 * 4` stays as typed, and `snake_case_names` aren't italicised. A link shows its text with the address as
+ * a tooltip but isn't followed, so nothing in a model's reply can navigate the app. Never renders HTML from the text.
  */
 export function renderInline(text: string, keyPrefix = ""): ReactNode[] {
   const nodes: ReactNode[] = [];
-  let last = 0;
-  for (const match of text.matchAll(INLINE)) {
-    const index = match.index ?? 0;
-    if (index > last) nodes.push(text.slice(last, index));
-    const key = `${keyPrefix}${index}`;
-    const [, code, bold, boldUnderscore, struck, em, emUnderscore, linkText, href] = match;
-    if (code !== undefined) nodes.push(<code key={key}>{code}</code>);
-    else if (bold !== undefined || boldUnderscore !== undefined) {
-      nodes.push(<strong key={key}>{renderInline(bold ?? boldUnderscore ?? "", `${key}-`)}</strong>);
-    } else if (struck !== undefined) nodes.push(<del key={key}>{renderInline(struck, `${key}-`)}</del>);
-    else if (em !== undefined || emUnderscore !== undefined) {
-      nodes.push(<em key={key}>{renderInline(em ?? emUnderscore ?? "", `${key}-`)}</em>);
-    } else {
-      nodes.push(
-        <span key={key} className="md-link" title={href}>
-          {renderInline(linkText ?? "", `${key}-`)}
-        </span>,
-      );
+  let plain = "";
+  const push = (node: ReactNode) => {
+    if (plain !== "") nodes.push(plain);
+    plain = "";
+    nodes.push(node);
+  };
+  let i = 0;
+  while (i < text.length) {
+    const char = text[i] ?? "";
+    const key = `${keyPrefix}${i}`;
+    if (char === "\\" && ESCAPABLE.test(text[i + 1] ?? "")) {
+      plain += text[i + 1];
+      i += 2;
+      continue;
     }
-    last = index + match[0].length;
+    if (char === "`") {
+      const span = codeSpanAt(text, i);
+      if (span) {
+        push(<code key={key}>{span.code}</code>);
+        i = span.end;
+      } else {
+        // An unclosed run of backticks is text, all of it.
+        while (text[i] === "`") plain += text[i++];
+      }
+      continue;
+    }
+    if (char === "[") {
+      LINK.lastIndex = i;
+      const link = LINK.exec(text);
+      if (link) {
+        push(
+          <span key={key} className="md-link" title={link[2]}>
+            {renderInline(link[1] ?? "", `${key}-`)}
+          </span>,
+        );
+        i += link[0].length;
+        continue;
+      }
+    }
+    const style = INLINE_STYLES.find(({ open, pattern, wordEdge }) => {
+      if (open !== char || (wordEdge && i > 0 && WORD_CHAR.test(text[i - 1] ?? ""))) return false;
+      pattern.lastIndex = i;
+      return pattern.test(text);
+    });
+    if (style) {
+      style.pattern.lastIndex = i;
+      const match = style.pattern.exec(text);
+      if (match) {
+        const Tag = style.tag;
+        push(<Tag key={key}>{renderInline(match[1] ?? "", `${key}-`)}</Tag>);
+        i += match[0].length;
+        continue;
+      }
+    }
+    plain += char;
+    i++;
   }
-  if (last < text.length) nodes.push(text.slice(last));
+  if (plain !== "") nodes.push(plain);
   return nodes;
 }
 
@@ -223,6 +363,36 @@ function renderBlocks(blocks: readonly MarkdownBlock[], keyPrefix: string): Reac
         );
       case "rule":
         return <hr key={key} className="md-rule" />;
+      case "table":
+        return (
+          <div key={key} className="md-table-wrap">
+            <table className="md-table">
+              <thead>
+                <tr>
+                  {block.header.map((cell, j) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: columns are fixed once written; their position is their identity.
+                    <th key={j} style={{ textAlign: block.align[j] }}>
+                      {renderInline(cell)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {block.rows.map((row, r) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: rows are fixed once written and may repeat, so their position is part of their identity.
+                  <tr key={r}>
+                    {row.map((cell, j) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: columns are fixed once written; their position is their identity.
+                      <td key={j} style={{ textAlign: block.align[j] }}>
+                        {renderInline(cell)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
       case "list": {
         const items = block.items.map((item, j) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed once written and may repeat an entry, so its position is part of its identity.
@@ -245,7 +415,18 @@ function renderBlocks(blocks: readonly MarkdownBlock[], keyPrefix: string): Reac
   });
 }
 
-/** Markdown text (a chat reply, the spec) rendered with `parseBlocks` and `renderInline`. */
+/**
+ * Model-written Markdown (a chat reply, the spec, a note) rendered with `parseBlocks` and `renderInline`. Put it in a
+ * `.markdown` box (or `.chat-reply-text`) so its blocks are spaced.
+ */
 export function Markdown({ text }: { text: string }) {
   return <>{renderBlocks(parseBlocks(text), "")}</>;
+}
+
+/**
+ * One line of model-written text (a title, a label, a list entry) with its inline Markdown rendered: `code`,
+ * **bold**, *italic*. For places where a block (a paragraph, a list) can't go, such as inside a label or a button.
+ */
+export function InlineMarkdown({ text }: { text: string }) {
+  return <>{renderInline(text)}</>;
 }

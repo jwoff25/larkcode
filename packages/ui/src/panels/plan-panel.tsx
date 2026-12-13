@@ -1,4 +1,5 @@
 import type { PlanDiffEntry } from "@larkcode/schema";
+import { InlineMarkdown } from "../chat/markdown.js";
 import { useHarness } from "../session-context.js";
 
 const DIFF_LABELS: Readonly<Record<PlanDiffEntry["kind"], string>> = {
@@ -24,13 +25,15 @@ export function PlanPanel() {
           <li key={chunk.id} className={chunk.id === chunkId ? "is-current" : undefined}>
             <span className={`status status-${chunk.status}`}>{chunk.status}</span>{" "}
             <strong>
-              {chunk.id} {chunk.title}
+              {chunk.id} <InlineMarkdown text={chunk.title} />
             </strong>
             {chunk.boilerplate ? <span className="badge">boilerplate</span> : null}
             <div className="muted">
               {chunk.estLines} lines · {chunk.files.join(", ")}
             </div>
-            <div>{chunk.intent}</div>
+            <div>
+              <InlineMarkdown text={chunk.intent} />
+            </div>
           </li>
         ))}
       </ol>
@@ -42,14 +45,21 @@ export function PlanPanel() {
           <h2>Proposed changes after chunk {replan.chunkId}</h2>
           <ul>
             {replan.reasons.map((reason) => (
-              <li key={reason}>{reason}</li>
+              <li key={reason}>
+                <InlineMarkdown text={reason} />
+              </li>
             ))}
           </ul>
           <ul className="plan-diff">
             {proposal.diff.map((entry) => (
               <li key={`${entry.kind}:${entry.chunkId}`} className={`diff-${entry.kind}`}>
-                <span className="badge">{DIFF_LABELS[entry.kind]}</span> {entry.chunkId} {entry.title}
-                {entry.kind === "unchanged" ? null : `: ${entry.reason}`}
+                <span className="badge">{DIFF_LABELS[entry.kind]}</span> {entry.chunkId}{" "}
+                <InlineMarkdown text={entry.title} />
+                {entry.kind === "unchanged" ? null : (
+                  <>
+                    : <InlineMarkdown text={entry.reason} />
+                  </>
+                )}
               </li>
             ))}
           </ul>

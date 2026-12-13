@@ -2,7 +2,7 @@ import type { ChatRoute, ChatStep, ChatTrigger, ChatTurn } from "@larkcode/schem
 import { type ReactNode, useEffect, useState } from "react";
 import { Alert, Book, Check, ChevronRight, ListPlan, Pencil, Question, Spinner, Wrench } from "../icons.js";
 import type { LiveTurn, PendingQuestion } from "../use-session.js";
-import { Markdown } from "./markdown.js";
+import { InlineMarkdown, Markdown } from "./markdown.js";
 
 const ROUTE_LABELS: Readonly<Record<ChatRoute, string>> = {
   answer: "Answered",
@@ -77,7 +77,9 @@ function ReasoningView({ text, isLive }: { text: string; isLive?: boolean }) {
       icon={isLive ? <Spinner size={12} /> : <ThoughtIcon />}
       summary={isLive ? "Thinking…" : "Thought process"}
     >
-      <p className="chat-reasoning-text">{text}</p>
+      <div className="markdown chat-reasoning-text">
+        <Markdown text={text} />
+      </div>
     </Collapsible>
   );
 }
@@ -99,7 +101,7 @@ function StepIcon({ kind }: { kind: ChatStep["kind"] }) {
 function StepsView({ steps, isLive }: { steps: readonly ChatStep[]; isLive?: boolean }) {
   const count = steps.length;
   const latest = steps.at(-1)?.text;
-  const summary = isLive && latest ? latest : `${count} step${count === 1 ? "" : "s"}`;
+  const summary = isLive && latest ? <InlineMarkdown text={latest} /> : `${count} step${count === 1 ? "" : "s"}`;
   return (
     <Collapsible className="chat-steps" icon={isLive ? <Spinner size={12} /> : <Wrench size={12} />} summary={summary}>
       <ol className="chat-step-list">
@@ -113,7 +115,9 @@ function StepsView({ steps, isLive }: { steps: readonly ChatStep[]; isLive?: boo
                 <StepIcon kind={step.kind} />
               )}
             </span>
-            <span>{step.text}</span>
+            <span>
+              <InlineMarkdown text={step.text} />
+            </span>
           </li>
         ))}
       </ol>
@@ -222,7 +226,9 @@ export function QuestionCard({ question, onAnswer, onOther }: { question: Pendin
       <div className="chat-question-label">
         <Question size={12} /> The planner has a question
       </div>
-      <p className="chat-question-text">{question.question}</p>
+      <div className="markdown chat-question-text">
+        <Markdown text={question.question} />
+      </div>
       {suggestions.length > 0 ? (
         <>
           <ol className="question-options">
@@ -232,7 +238,9 @@ export function QuestionCard({ question, onAnswer, onOther }: { question: Pendin
                   <span className="question-option-key" aria-hidden="true">
                     {i + 1}
                   </span>
-                  <span>{suggestion}</span>
+                  <span>
+                    <InlineMarkdown text={suggestion} />
+                  </span>
                 </button>
               </li>
             ))}

@@ -1,4 +1,4 @@
-import { Markdown } from "../chat/markdown.js";
+import { InlineMarkdown, Markdown } from "../chat/markdown.js";
 import { useHarness } from "../session-context.js";
 
 /** What comes after the current chunk, and where the session is in the plan. */
@@ -19,7 +19,9 @@ export function NextPanel() {
       )}
       {presented?.chunk.next ? (
         <>
-          <h2>After this: {presented.chunk.next.title}</h2>
+          <h2>
+            After this: <InlineMarkdown text={presented.chunk.next.title} />
+          </h2>
           <div className="markdown">
             <Markdown text={presented.chunk.next.summary} />
           </div>

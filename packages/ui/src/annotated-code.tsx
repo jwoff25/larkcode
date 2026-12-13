@@ -1,6 +1,7 @@
 import type { Annotation } from "@larkcode/schema";
 import { useState } from "react";
 import { annotationsAtLine, describeRange, type IndexedAnnotation } from "./annotations.js";
+import { Markdown } from "./chat/markdown.js";
 import type { CodeToken } from "./highlight.js";
 
 /** One displayed line: a diff row or a line of the full file. Rows on the new file's side carry `newLine`. */
@@ -59,7 +60,9 @@ export function AnnotatedCode({ file, rows, annotations, tokens, captionFor }: P
                   {pinnedLine !== undefined ? " (pinned)" : ""}
                 </strong>
                 {caption ? <span className="note-caption">{caption}</span> : null}
-                <p>{annotation.text}</p>
+                <div className="markdown note-text">
+                  <Markdown text={annotation.text} />
+                </div>
               </div>
             );
           })

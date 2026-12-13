@@ -1,6 +1,6 @@
 import type { ChunkSource } from "@larkcode/schema";
 import { describeRange } from "../annotations.js";
-import { Markdown } from "../chat/markdown.js";
+import { InlineMarkdown, Markdown } from "../chat/markdown.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 import { TextForm } from "../text-form.js";
 
@@ -28,7 +28,7 @@ export function DescriptionPanel() {
   return (
     <div className="panel description">
       <h2>
-        Chunk {chunk.id}: {title}
+        Chunk {chunk.id}: <InlineMarkdown text={title} />
       </h2>
       {sourceNote ? <p className="badge">{sourceNote}</p> : null}
       <div className="markdown">
@@ -45,7 +45,8 @@ export function DescriptionPanel() {
                 <code>
                   {annotation.file}, {describeRange(annotation.range)}
                 </code>{" "}
-                <span className={`kind kind-${annotation.kind}`}>{annotation.kind}</span> {annotation.text}
+                <span className={`kind kind-${annotation.kind}`}>{annotation.kind}</span>{" "}
+                <InlineMarkdown text={annotation.text} />
               </li>
             ))}
           </ul>
@@ -57,7 +58,10 @@ export function DescriptionPanel() {
           <ul>
             {chunk.whyNotes.map((note) => (
               <li key={note.decision}>
-                <strong>{note.decision}</strong>, not {note.alternative}: {note.reason}
+                <strong>
+                  <InlineMarkdown text={note.decision} />
+                </strong>
+                , not <InlineMarkdown text={note.alternative} />: <InlineMarkdown text={note.reason} />
               </li>
             ))}
           </ul>

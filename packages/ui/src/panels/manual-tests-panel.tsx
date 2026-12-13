@@ -1,6 +1,6 @@
 import type { ManualTestsView } from "@larkcode/rpc";
 import { useId } from "react";
-import { Markdown } from "../chat/markdown.js";
+import { InlineMarkdown, Markdown } from "../chat/markdown.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 
 /**
@@ -88,17 +88,19 @@ function Checklist({ manualTests, canCheck }: { manualTests: ManualTestsView; ca
                       disabled={!canCheck}
                       onChange={(event) => setChecked(i + 1, event.target.checked)}
                     />
-                    <label htmlFor={id}>{test.title}</label>
+                    <label htmlFor={id}>
+                      <InlineMarkdown text={test.title} />
+                    </label>
                   </div>
                   <ol className="manual-test-steps">
                     {keyedSteps(test.steps).map(({ key, step }) => (
                       <li key={key} className="prose">
-                        {step}
+                        <InlineMarkdown text={step} />
                       </li>
                     ))}
                   </ol>
                   <p className="prose">
-                    <strong>Expect:</strong> {test.expected}
+                    <strong>Expect:</strong> <InlineMarkdown text={test.expected} />
                   </p>
                 </li>
               );

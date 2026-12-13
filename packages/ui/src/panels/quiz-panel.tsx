@@ -1,7 +1,7 @@
 import type { ChunkFile, QuizQuestionPrompt, QuizRoundView } from "@larkcode/rpc";
 import { assertNever, type QuizQuestion, type QuizResult, type Verdict } from "@larkcode/schema";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
-import { Markdown } from "../chat/markdown.js";
+import { InlineMarkdown, Markdown } from "../chat/markdown.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 
 const VERDICT_LABELS: Readonly<Record<Verdict, string>> = {
@@ -175,7 +175,9 @@ function QuestionInput({ question, files, value, disabled, onChange }: QuestionI
     case "multiple-choice":
       return (
         <fieldset>
-          <legend>{question.prompt}</legend>
+          <legend>
+            <InlineMarkdown text={question.prompt} />
+          </legend>
           {question.choices.map((choice, i) => {
             const letter = choiceLetter(i);
             return (
@@ -188,7 +190,7 @@ function QuestionInput({ question, files, value, disabled, onChange }: QuestionI
                   disabled={disabled}
                   onChange={() => onChange(letter)}
                 />{" "}
-                {letter}) {choice}
+                {letter}) <InlineMarkdown text={choice} />
               </label>
             );
           })}
@@ -204,7 +206,9 @@ function QuestionInput({ question, files, value, disabled, onChange }: QuestionI
       return (
         <div>
           <p>
-            <label htmlFor={id}>{question.prompt}</label>
+            <label htmlFor={id}>
+              <InlineMarkdown text={question.prompt} />
+            </label>
           </p>
           <p className="muted">From {question.file}:</p>
           <pre className="code">{numbered(question.code)}</pre>
@@ -246,7 +250,9 @@ function TextAnswer({ id, label, value, disabled, onChange, isShort = false, chi
   return (
     <div>
       <p>
-        <label htmlFor={id}>{label}</label>
+        <label htmlFor={id}>
+          <InlineMarkdown text={label} />
+        </label>
       </p>
       {children}
       {isShort ? (
@@ -273,13 +279,19 @@ function GradedRound({ questions, result }: { questions: readonly QuizQuestion[]
         return (
           <li key={question.prompt}>
             <span className={`badge verdict-${answer.verdict}`}>{VERDICT_LABELS[answer.verdict]}</span>{" "}
-            <strong>{question.prompt}</strong>
+            <strong>
+              <InlineMarkdown text={question.prompt} />
+            </strong>
             <p>
               Your answer: <span className="prose">{answer.response}</span>
             </p>
-            <p>{answer.feedback}</p>
+            <div className="markdown">
+              <Markdown text={answer.feedback} />
+            </div>
             {question.kind === "explain-line" || question.kind === "what-would-break" ? (
-              <p className="muted">A good answer: {question.rubric.join("; ")}</p>
+              <p className="muted">
+                A good answer: <InlineMarkdown text={question.rubric.join("; ")} />
+              </p>
             ) : null}
           </li>
         );
