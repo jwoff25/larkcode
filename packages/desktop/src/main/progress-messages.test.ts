@@ -29,14 +29,14 @@ describe("describeProgress", () => {
     );
   });
 
-  it("says when LarkCode kept chunks over the line budget", () => {
+  it("keeps the line budget to itself, but warns when a check failed and the plan went on", () => {
     const event = {
       type: "plan-oversize" as const,
       chunks: [{ id: "019", lines: 328, limit: 70, message: "Chunk 019 changes 328 lines..." }],
       message: "Chunk 019 (328 lines, budget 70) is over the line budget, so it is bigger than usual.",
     };
-    expect(describeProgress(event)).toBe(event.message);
-    expect(isWarningEvent(event)).toBe(true);
+    expect(describeProgress(event)).toBeUndefined();
+    expect(isWarningEvent(event)).toBe(false);
     expect(isWarningEvent({ type: "plan-failed", round: 1, issues: [] })).toBe(false);
     const unchecked = { type: "plan-unchecked" as const, chunkId: "009", message: "After chunk 009 ..." };
     expect(describeProgress(unchecked)).toBe("After chunk 009 ...");

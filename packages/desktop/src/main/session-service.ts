@@ -153,10 +153,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const message = describeProgress(event);
     if (message) progress(message);
     // A warning is worth a line in the reply, not just a step.
-    if (isWarningEvent(event)) {
-      const isMarked = event.type === "plan-oversize" || event.type === "replan-oversize";
-      notices?.push(isMarked ? `${event.message} They're marked in the Plan panel.` : event.message);
-    }
+    if (isWarningEvent(event)) notices?.push(event.message);
   };
 
   /** Passes a model's streamed reasoning on to the client and the chat turn; each call starts a new block. */

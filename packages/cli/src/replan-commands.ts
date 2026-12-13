@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { LarkCodeError, nextStepHint, type ReplanEvent, reject, replan } from "@larkcode/core";
 import { assertNever, type PlanDiffEntry, type Replan, type ReplanProposal } from "@larkcode/schema";
 import { continueAfterApproval } from "./chunk-commands.js";
-import { openStore, overBudgetTag, providersFor } from "./command-utils.js";
+import { openStore, providersFor } from "./command-utils.js";
 import type { Io } from "./io.js";
 
 const REASON_QUESTION =
@@ -122,7 +122,7 @@ export function printReplan(replan: Replan, proposal: ReplanProposal, io: Io): v
   io.out("");
   io.out(`New plan after chunk ${replan.chunkId}:`);
   for (const chunk of proposal.chunks)
-    io.out(`  ${chunk.id}  ${chunk.title}${overBudgetTag(chunk)} (${chunk.estLines} lines: ${chunk.files.join(", ")})`);
+    io.out(`  ${chunk.id}  ${chunk.title} (${chunk.estLines} lines: ${chunk.files.join(", ")})`);
   const { chunksModified, chunksAdded, chunksRemoved, answerKeyLines } = proposal.drift;
   io.out(
     `Drift: ${chunksModified} modified, ${chunksAdded} added, ${chunksRemoved} removed; ${answerKeyLines} answer-key line${answerKeyLines === 1 ? "" : "s"} changed.`,
@@ -161,7 +161,7 @@ function printReplanProgress(event: ReplanEvent, io: Io): void {
       for (const issue of event.issues) io.out(`  ${issue.split("\n")[0] ?? ""}`);
       return;
     case "replan-oversize":
-      io.out(`Warning: ${event.message} They're marked in the plan.`);
+      // The line budget is the chunker's guidance only; the user doesn't need to hear about it.
       return;
     default:
       assertNever(event);

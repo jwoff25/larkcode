@@ -35,10 +35,12 @@ export function describeProgress(event: ProgressEvent): string | undefined {
       return event.issues.map(firstLine).join("; ") || undefined;
     case "answer-key-unchecked":
     case "plan-unchecked":
+      return event.message;
+    // The line budget is the chunker's guidance only; the user doesn't need to hear about it.
     case "plan-oversize":
     case "replan-oversize":
     case "chunk-oversize":
-      return event.message;
+      return undefined;
     case "chunk-preparing":
       return PREPARING[event.source](`chunk ${event.chunk.id} of ${event.total}: ${event.chunk.title}`);
     case "chunk-rewriting":
@@ -68,19 +70,10 @@ export function describeProgress(event: ProgressEvent): string | undefined {
   }
 }
 
-const WARNING_EVENTS = new Set<ProgressEvent["type"]>([
-  "plan-oversize",
-  "replan-oversize",
-  "chunk-oversize",
-  "plan-unchecked",
-  "answer-key-unchecked",
-]);
+const WARNING_EVENTS = new Set<ProgressEvent["type"]>(["plan-unchecked", "answer-key-unchecked"]);
 
-/** A warning: LarkCode kept going past a check (line budget, build) rather than stop the step. */
-export type WarningEvent = Extract<
-  ProgressEvent,
-  { type: "plan-oversize" | "replan-oversize" | "chunk-oversize" | "plan-unchecked" | "answer-key-unchecked" }
->;
+/** A warning: LarkCode kept going past a failed check rather than stop the step. */
+export type WarningEvent = Extract<ProgressEvent, { type: "plan-unchecked" | "answer-key-unchecked" }>;
 
 /** Whether `event` is a warning worth repeating in the step's reply, not just showing as a step. */
 export function isWarningEvent(event: ProgressEvent): event is WarningEvent {

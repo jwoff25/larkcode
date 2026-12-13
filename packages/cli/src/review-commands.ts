@@ -174,7 +174,7 @@ export function printReconcileProgress(event: ReconcileEvent, io: Io): void {
       for (const issue of event.issues) io.out(`  ${issue.split("\n")[0] ?? ""}`);
       return;
     case "chunk-oversize":
-      io.out(`Warning: ${event.message}`);
+      // The line budget is the chunker's guidance only; the user doesn't need to hear about it.
       return;
     default:
       assertNever(event);

@@ -20,18 +20,18 @@ values before writing.
 }
 ```
 
-| Field                | Meaning                                                                                                                                                               |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mode`               | `learn`, `pro` or `custom`: the preset the other settings started from                                                                                                |
-| `depth`              | `teach` (full explanations) or `brief`                                                                                                                                |
-| `quiz.mode`          | `off`, `optional` or `gated` (must pass before the next chunk)                                                                                                        |
-| `quiz.passThreshold` | The share of the quiz to get right to pass, from 0 to 1                                                                                                               |
-| `manualTests.mode`   | `off`, `optional` or `gated` (check off every manual test before approving the chunk); absent means `off`                                                             |
-| `budget`             | Changed lines per chunk: aim between `targetMin` and `targetMax`; boilerplate up to `boilerplateMax`. Best effort: oversized chunks are kept and flagged, not retried |
-| `models`             | The model for each role (see [Models and providers](./models))                                                                                                        |
-| `checks`             | The project's `setup`, `build` and `test` commands, as argument lists; written with the spec                                                                          |
-| `checks.timeoutMs`   | Time limit for each check command                                                                                                                                     |
-| `layout`             | The desktop app's panels: `{ "preset": "learner" \| "pro" \| "minimal" }`, or `{ "preset": "custom", "dock": { ... } }` saved from the app                            |
+| Field                | Meaning                                                                                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`               | `learn`, `pro` or `custom`: the preset the other settings started from                                                                                                    |
+| `depth`              | `teach` (full explanations) or `brief`                                                                                                                                    |
+| `quiz.mode`          | `off`, `optional` or `gated` (must pass before the next chunk)                                                                                                            |
+| `quiz.passThreshold` | The share of the quiz to get right to pass, from 0 to 1                                                                                                                   |
+| `manualTests.mode`   | `off`, `optional` or `gated` (check off every manual test before approving the chunk); absent means `off`                                                                 |
+| `budget`             | Changed lines per chunk: aim between `targetMin` and `targetMax`; boilerplate up to `boilerplateMax`. Guidance for the planner: a chunk that ends up bigger is kept as is |
+| `models`             | The model for each role (see [Models and providers](./models))                                                                                                            |
+| `checks`             | The project's `setup`, `build` and `test` commands, as argument lists; written with the spec                                                                              |
+| `checks.timeoutMs`   | Time limit for each check command                                                                                                                                         |
+| `layout`             | The desktop app's panels: `{ "preset": "learner" \| "pro" \| "minimal" }`, or `{ "preset": "custom", "dock": { ... } }` saved from the app                                |
 
 The rest of `.harness/` (the spec, plan, chunks, reviews and log) is written by LarkCode. Edit `spec.md` freely before
 approving it; leave the JSON files to LarkCode.

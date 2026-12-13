@@ -177,21 +177,6 @@ describe("the Plan panel", () => {
     );
   });
 
-  it("flags a chunk LarkCode kept over its line budget", async () => {
-    const big = { ...planChunk("002"), estLines: 88, overBudget: 70 };
-    const view = sessionView(
-      harnessView({ phase: "PLAN_REVIEW", chunkId: null, presented: null, plan: { chunks: [planChunk("001"), big] } }),
-    );
-    await openApp(view);
-    const plan = await screen.findByRole("region", { name: "Plan" });
-
-    const [first, second] = within(plan).getAllByRole("listitem");
-    expect(within(first as HTMLElement).queryByText("over budget")).toBeNull();
-    const badge = within(second as HTMLElement).getByText("over budget");
-    expect(badge.getAttribute("title")).toMatch(/over its 70-line budget/);
-    expect(within(second as HTMLElement).getByText(/88 lines \(budget 70\)/)).toBeTruthy();
-  });
-
   it("shows the proposed re-plan with its diff and drift", async () => {
     const view = sessionView(
       harnessView({

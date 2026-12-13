@@ -2407,19 +2407,16 @@ kept. To make it easy to miss, set a tiny budget first (Settings, or `larkcode c
 
 1. Approve a spec and press `Write the plan`.
 
-**Expected:** the steps show `Planning the chunks...` once (no `Re-planning the chunks (attempt 2)`), the build checks,
-then `Chunks 003 (12 lines, budget 5), ... are over the line budget, so they are bigger than usual.` The step ends at
-plan review, not with an error. The reply repeats the warning and says the chunks are marked in the Plan panel, where
-each oversized chunk has an orange `over budget` badge (hover: why) and reads `N lines (budget 5)`. Chunks within
-budget have no badge.
+**Expected:** the steps show `Planning the chunks...` once (no `Re-planning the chunks (attempt 2)`), then the build
+checks, and the step ends at plan review. Nothing mentions the line budget: no warning in the steps or reply, and no
+badge or budget text in the Plan panel (each chunk just reads `N lines · files`).
 
 ### CB-2 The same from the command line
 
 1. In a project at the answer key or plan step, run `larkcode plan`.
 
-**Expected:** one `Planning the chunks...` line, then `Warning: Chunks ... are over the line budget ... They're marked
-in the plan.` and the plan listing tags those chunks `[over its 5-line budget]`. `larkcode plan` again shows the same
-tags. The exit code is 0.
+**Expected:** one `Planning the chunks...` line, no warning about the line budget, and no budget tags in the plan
+listing. The exit code is 0.
 
 ### CB-3 A build that keeps failing doesn't stop the plan
 
@@ -2436,9 +2433,8 @@ its build check). No attempt line lists `over its budget` chunks.
 1. With the tiny budget, reject a chunk (so an alternative is written) and, separately, change direction in a chunk so
    LarkCode re-plans.
 
-**Expected:** neither step retries or fails over size alone (one attempt in the steps). An oversized result shows the
-`... over the line budget ...` warning in the steps; an alternative or re-planned chunk kept over budget gets the
-`over budget` badge (desktop) or the `[over its N-line budget]` tag (CLI re-plan listing).
+**Expected:** neither step retries or fails over size alone (one attempt in the steps), and nothing mentions the line
+budget.
 
 ### CB-5 Plan builds install dependencies first
 

@@ -22,7 +22,7 @@ import {
   type Stage,
 } from "@larkcode/schema";
 import { continueAfterApproval } from "./chunk-commands.js";
-import { formatSpecQuestion, openStore, overBudgetTag, providersFor, singlePath } from "./command-utils.js";
+import { formatSpecQuestion, openStore, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 import { continueAfterDirectionChange } from "./replan-commands.js";
 import { printReconcileProgress, printReview } from "./review-commands.js";
@@ -239,7 +239,7 @@ function printProgress(event: PlanningEvent, io: Io): void {
       io.out(`Warning: ${event.message}`);
       return;
     case "plan-oversize":
-      io.out(`Warning: ${event.message} They're marked in the plan.`);
+      // The line budget is the chunker's guidance only; the user doesn't need to hear about it.
       return;
     default:
       assertNever(event);
@@ -250,7 +250,7 @@ function printPlan(plan: Plan, stages: readonly Stage[], io: Io): void {
   const total = plan.chunks.reduce((sum, chunk) => sum + chunk.estLines, 0);
   io.out(`Plan: ${plan.chunks.length} chunks, ${total} changed lines`);
   for (const chunk of plan.chunks) {
-    const tag = `${chunk.boilerplate ? " [boilerplate]" : ""}${overBudgetTag(chunk)}${statusTag(chunk)}`;
+    const tag = `${chunk.boilerplate ? " [boilerplate]" : ""}${statusTag(chunk)}`;
     io.out(`  ${chunk.id}  ${chunk.title}${tag} (${chunk.estLines} lines: ${chunk.files.join(", ")})`);
     io.out(`       ${chunk.intent}`);
   }
