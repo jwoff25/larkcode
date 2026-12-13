@@ -176,7 +176,8 @@ describe("the chat", () => {
   it("shows the next step above the chat box, and nothing to do while it waits for a message", async () => {
     await openApp(sessionView());
     const card = screen.getByRole("region", { name: "Next step" });
-    expect(within(card).getByText("Chunk 1 of 2")).toBeTruthy();
+    expect(within(card).getByText("1 of 2")).toBeTruthy();
+    expect(within(card).getByText("Chunk 001 title")).toBeTruthy();
     expect(within(card).getByRole("button", { name: "Approve" })).toBeTruthy();
     expect(messageBox().getAttribute("placeholder")).toBe("Ask about this chunk or the plan…");
   });

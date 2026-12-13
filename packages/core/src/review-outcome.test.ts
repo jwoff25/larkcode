@@ -80,19 +80,19 @@ describe("withDecisions", () => {
   it("appends entries to the decisions log at the end of the spec", () => {
     const spec = "# Spec\n\n## Decisions log\n\n- **No deps**: small.\n";
 
-    expect(withDecisions(spec, "003", ["Use JSON, not YAML."])).toBe(
-      "# Spec\n\n## Decisions log\n\n- **No deps**: small.\n- **Changed during chunk 003**: Use JSON, not YAML.\n",
+    expect(withDecisions(spec, "Save settings as JSON", ["Use JSON, not YAML."])).toBe(
+      '# Spec\n\n## Decisions log\n\n- **No deps**: small.\n- **Changed during "Save settings as JSON"**: Use JSON, not YAML.\n',
     );
   });
 
   it("adds a decisions log when the user removed it", () => {
-    expect(withDecisions("# Spec\n", "001", ["X."])).toBe(
-      "# Spec\n\n## Decisions log\n- **Changed during chunk 001**: X.\n",
+    expect(withDecisions("# Spec\n", "Add the sum command", ["X."])).toBe(
+      '# Spec\n\n## Decisions log\n- **Changed during "Add the sum command"**: X.\n',
     );
   });
 
   it("returns the spec unchanged with no changes", () => {
-    expect(withDecisions("# Spec\n", "001", [])).toBe("# Spec\n");
+    expect(withDecisions("# Spec\n", "Add the sum command", [])).toBe("# Spec\n");
   });
 });
 

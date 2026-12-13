@@ -1,16 +1,20 @@
 import { defaultConfig, type PlanChunk } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
+import { alternativePrompt } from "./alternative.js";
 import {
   budgetIssues,
+  CHUNK_TITLE_RULE,
   checkBudget,
   chunkContents,
   chunkIdAt,
   chunkPlanOutputSchema,
+  chunkPlanPrompt,
   oversizeWarning,
   type PlannedChunk,
   planStructureIssues,
   withOverBudget,
 } from "./chunk-plan.js";
+import { replanPrompt } from "./replan-prompt.js";
 
 const chunk = (id: string, files: string[], extra: Partial<PlannedChunk> = {}): PlannedChunk => ({
   id,
@@ -192,5 +196,15 @@ describe("withOverBudget", () => {
 describe("chunkIdAt", () => {
   it("zero-pads chunk numbers", () => {
     expect([0, 9, 99].map(chunkIdAt)).toEqual(["001", "010", "100"]);
+  });
+});
+
+describe("chunk titles", () => {
+  it("asks every chunker prompt for a title that names the chunk's purpose, since users see it instead of the number", () => {
+    expect(CHUNK_TITLE_RULE).toMatch(/main purpose/);
+    expect(CHUNK_TITLE_RULE).toMatch(/no chunk number/);
+    expect(chunkPlanPrompt([]).system).toContain(CHUNK_TITLE_RULE);
+    expect(replanPrompt({ done: [], remaining: [], affected: [] }).system).toContain(CHUNK_TITLE_RULE);
+    expect(alternativePrompt.system).toContain(CHUNK_TITLE_RULE);
   });
 });

@@ -89,7 +89,7 @@ async function chunkEditDecision(
   const { planChunk } = currentChunk(plan, cursor);
   const chunk = await store.readChunk(planChunk.id);
   const files = [...new Set([...planChunk.files, ...chunk.changes.map((change) => change.file)])];
-  const label = `chunk ${planChunk.id} (${planChunk.title})`;
+  const label = `the current chunk ("${planChunk.title}")`;
   if (!files.includes(write.path)) {
     return {
       allowed: false,

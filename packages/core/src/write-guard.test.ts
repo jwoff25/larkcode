@@ -38,7 +38,7 @@ describe("checkWrite", () => {
 
     expect(decision.allowed).toBe(false);
     expect(reasonOf(decision)).toContain(
-      "src/main.mjs isn't part of chunk 001 (Chunk 001), which changes only src/sum.mjs",
+      'src/main.mjs isn\'t part of the current chunk ("Chunk 001"), which changes only src/sum.mjs',
     );
   });
 
@@ -49,7 +49,7 @@ describe("checkWrite", () => {
 
     expect(decision.allowed).toBe(false);
     // 60 lines added, the chunk's one line removed.
-    expect(reasonOf(decision)).toContain("61 changed lines on top of chunk 001 (Chunk 001)");
+    expect(reasonOf(decision)).toContain('61 changed lines on top of the current chunk ("Chunk 001")');
     expect(reasonOf(decision)).toContain("over the chunk budget of 50");
   });
 

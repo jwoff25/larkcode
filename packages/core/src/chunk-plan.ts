@@ -33,6 +33,16 @@ export const PlannedChunkSchema = z.strictObject({
 });
 export type PlannedChunk = z.infer<typeof PlannedChunkSchema>;
 
+/**
+ * How the chunker names a chunk. The title is what the user sees instead of the chunk's number everywhere, so it must
+ * say what the chunk is for, not which file or module it touches.
+ */
+export const CHUNK_TITLE_RULE =
+  "- title names the chunk's main purpose: what it accomplishes for the feature, in a short phrase (3 to 8 words) " +
+  'that starts with a verb, such as "Let the AI judge score each round" or "Save drafts when the user leaves". ' +
+  'Not a file, module or class name ("AI judge service", "utils.ts") and no chunk number: the user sees the title ' +
+  "instead of the number, so every title in a plan must be different.";
+
 /** The chunker's plan. */
 export interface ChunkPlanOutput {
   chunks: PlannedChunk[];
@@ -261,6 +271,7 @@ export function chunkPlanPrompt(answerKeyPaths: readonly string[]): RolePrompt<C
       "- When several chunks build up one file, every chunk except the last one to touch it gives that file's " +
       "full contents after the chunk in intermediate. Leave intermediate empty otherwise. Intermediate contents " +
       "must build.\n" +
+      `${CHUNK_TITLE_RULE}\n` +
       "- intent says what the chunk adds and why, in one or two sentences; verify is a command or a plain check " +
       "the user can run after the chunk.",
     schema: chunkPlanOutputSchema(answerKeyPaths),

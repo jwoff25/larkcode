@@ -77,7 +77,7 @@ export async function unapplyChunk(
   const edited = targets.filter((t) => t.current !== t.after && t.current !== t.before).map((t) => t.file);
   if (edited.length > 0 && onEdits === "refuse") {
     throw new LarkCodeError(
-      `You've changed ${edited.join(", ")} since chunk ${chunk.id} was presented, and ${action === "back" ? "going back" : "rejecting it"} would undo those changes. ` +
+      `You've changed ${edited.join(", ")} since this chunk was presented, and ${action === "back" ? "going back" : "rejecting it"} would undo those changes. ` +
         `Approve the chunk to keep them, or add --discard-edits (as in "larkcode ${action} --discard-edits") to lose them.`,
     );
   }

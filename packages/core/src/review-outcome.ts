@@ -1,4 +1,4 @@
-import type { Chunk, ChunkId, Plan, PlanChunk, ReplanTrigger, Review, ReviewItem } from "@larkcode/schema";
+import type { Chunk, Plan, PlanChunk, ReplanTrigger, Review, ReviewItem } from "@larkcode/schema";
 
 /** A review item that still needs the user: an open question, or a proposal they haven't accepted or rejected. */
 export interface PendingItem {
@@ -45,9 +45,9 @@ export function withConventions(text: string, conventions: readonly string[]): s
  * `spec.md` with each spec change added to the end of its "Decisions log" section (which is the last section that
  * LarkCode writes), or to a new one when the user removed it.
  */
-export function withDecisions(spec: string, chunkId: ChunkId, changes: readonly string[]): string {
+export function withDecisions(spec: string, chunkTitle: string, changes: readonly string[]): string {
   // Approving the same chunk again (after "larkcode back") must not log the same decision twice.
-  const fresh = [...new Set(changes.map((change) => `- **Changed during chunk ${chunkId}**: ${change.trim()}`))].filter(
+  const fresh = [...new Set(changes.map((change) => `- **Changed during "${chunkTitle}"**: ${change.trim()}`))].filter(
     (entry) => !`${spec}\n`.includes(`${entry}\n`),
   );
   if (fresh.length === 0) return spec;

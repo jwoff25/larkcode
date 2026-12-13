@@ -11,7 +11,7 @@ import { runRole } from "./roles.js";
 /** Progress reported while a re-plan is written and checked. */
 export type ReplanEvent =
   | { type: "replan-writing"; round: number }
-  | { type: "replan-checking"; chunkId: ChunkId; total: number }
+  | { type: "replan-checking"; chunkId: ChunkId; title: string; total: number }
   | { type: "replan-failed"; round: number; issues: string[] }
   /** The kept attempt has chunks over the line budget; `message` says which, for the user. */
   | { type: "replan-oversize"; chunks: OversizeChunk[]; message: string };
@@ -132,6 +132,7 @@ async function written(
 
 interface CommittedStage {
   chunkId: ChunkId;
+  title: string;
   sha: string;
   changedLines: number;
 }
@@ -144,12 +145,13 @@ async function commitReplanStages(context: ReplanStageContext, output: ReplanOut
   // Sequential: each stage is committed on top of the one before.
   for (const entry of output.chunks) {
     const files = entry.kind === "new" ? entry.contents : await keptFiles(git, byId.get(entry.id), stageOf);
+    const title = entry.kind === "new" ? entry.title : (byId.get(entry.id)?.title ?? entry.id);
     if (files === undefined) {
-      staged.push({ chunkId: entry.id, sha: parent, changedLines: 0 });
+      staged.push({ chunkId: entry.id, title, sha: parent, changedLines: 0 });
       continue;
     }
     const sha = await git.commitFiles({ base: parent, files, message: `LarkCode: answer key after chunk ${entry.id}` });
-    staged.push({ chunkId: entry.id, sha, changedLines: await git.changedLines(parent, sha) });
+    staged.push({ chunkId: entry.id, title, sha, changedLines: await git.changedLines(parent, sha) });
     parent = sha;
   }
   return staged;
@@ -181,7 +183,7 @@ async function checkReplanStages(
 ): Promise<StagedReplan["failure"]> {
   if (!worktree.hasCommand("build")) return undefined;
   for (const [i, stage] of staged.entries()) {
-    onProgress?.({ type: "replan-checking", chunkId: stage.chunkId, total: staged.length });
+    onProgress?.({ type: "replan-checking", chunkId: stage.chunkId, title: stage.title, total: staged.length });
     // The worktree also reruns setup by itself whenever a stage changes the dependency manifests.
     const outcome = await worktree.run(stage.sha, i === 0 ? ["setup", "build"] : ["build"]);
     if (!outcome.ok) {

@@ -2439,7 +2439,7 @@ listing. The exit code is 0.
    `Write the plan` / `larkcode plan`.
 
 **Expected:** the answer key is tried three times, then a warning says it still failed its checks and planning goes
-on. The plan is tried three times, then kept with a warning like `After chunk 001 the project still didn't build
+on. The plan is tried three times, then kept with a warning like `After "<chunk title>" the project still didn't build
 (...). The plan is written anyway`. The step ends at plan review (CLI: exit code 0, last line says which chunk failed
 its build check). No attempt line lists `over its budget` chunks.
 
@@ -2469,3 +2469,31 @@ setup command runs before the first stage's build and again after the chunk that
 **Expected:** one answer key attempt and one plan attempt (no "attempt 2"), each followed by a warning that LarkCode
 couldn't run the check, that it looks like the environment rather than the code, and to check the "checks" commands in
 Settings. The plan is written and reaches plan review.
+
+## Chunks named by their purpose (CN)
+
+The chunker gives every chunk a title that says what it accomplishes for the feature (a short phrase starting with a
+verb, such as "Let the AI judge score each round"), and LarkCode calls chunks by that title instead of "chunk 001".
+
+### CN-1 Titles say what each chunk is for
+
+1. Start a new task with a real model (for example "add an AI judge that scores each debate round") and get to plan
+   review, in the app and with `larkcode plan`.
+
+**Expected:** every chunk's title is a short purpose phrase that starts with a verb ("Score each round with the AI
+judge"), not a file, module or class name ("AI judge service", "judge.ts"), and no two titles are the same. The Plan
+panel shows each chunk as its title, with no `001`/`002` in front; `larkcode plan` lists them as `1. <title>`,
+`2. <title>`.
+
+### CN-2 Messages use the title, not the number
+
+1. Approve the plan, then approve, go back, reject and (with gated manual tests or quizzes on) verify and quiz a chunk.
+2. Edit a chunk's file so the review flags it as early work for a later chunk, and change direction so LarkCode
+   re-plans.
+
+**Expected:** the decision card shows `1 of N` plus the chunk's title; the Explanation panel heading, the quiz and manual
+test headings, the review panel, the re-plan proposal, progress lines ("Preparing "<title>"...", "Building after
+"<title>"..."), chat notices ("Approved **<title>**.", "Rejected **<title>** ..."), the Approve button's chat label,
+Code panel note captions (`From "<title>"`) and the CLI's output all name the chunk by its title. Nothing says
+"chunk 001" (or any other chunk number). A decision made during a chunk is logged in the spec as
+`Changed during "<title>"`.

@@ -108,7 +108,7 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
     await takeBackWrittenFiles(root, git, chunk);
     await moveTo(store, cursor, "GENERATE_CHUNK", { now });
     throw new LarkCodeError(
-      `${conflict} changed while chunk ${planChunk.id} was being written, so LarkCode didn't overwrite it. ` +
+      `${conflict} changed while "${planChunk.title}" was being written, so LarkCode didn't overwrite it. ` +
         'Run "larkcode next" to write the chunk again on top of your change.',
     );
   }

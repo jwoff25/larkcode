@@ -1,5 +1,5 @@
 import type { EditCategory, Proposal, Review, ReviewItem } from "@larkcode/schema";
-import { assertNever, EditCategorySchema } from "@larkcode/schema";
+import { assertNever, chunkName, EditCategorySchema } from "@larkcode/schema";
 import { useId, useState } from "react";
 import { InlineMarkdown, Markdown } from "../chat/markdown.js";
 import { useHarness, useSessionContext } from "../session-context.js";
@@ -26,7 +26,9 @@ export function ReviewPanel() {
   }
   return (
     <div className="panel review">
-      <h2>Your edits to chunk {review.chunkId}</h2>
+      <h2>
+        Your edits to “<InlineMarkdown text={chunkName(harness.plan, review.chunkId)} />”
+      </h2>
       <p>
         {pendingReviewItems.length === 0
           ? "Nothing here needs you. Approve the chunk to finish."
@@ -56,6 +58,7 @@ function ReviewItemView({ number, item, review }: { number: number; item: Review
 }
 
 function ItemDetails({ number, item, review }: { number: number; item: ReviewItem; review: Review }) {
+  const { harness } = useHarness();
   switch (item.category) {
     case "style":
       return (
@@ -74,8 +77,8 @@ function ItemDetails({ number, item, review }: { number: number; item: ReviewIte
       return (
         <p>
           {item.completeness === "full"
-            ? `Chunk ${item.chunkId}, done in full: that chunk will be skipped.`
-            : `Part of chunk ${item.chunkId}, done early: that chunk will be rewritten to build on it.`}
+            ? `“${chunkName(harness.plan, item.chunkId)}”, done in full: that chunk will be skipped.`
+            : `Part of “${chunkName(harness.plan, item.chunkId)}”, done early: that chunk will be rewritten to build on it.`}
         </p>
       );
     case "bug":

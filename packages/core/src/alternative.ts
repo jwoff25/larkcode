@@ -4,7 +4,7 @@ import { z } from "zod";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
 import { type CheckWorktree, describeFailure } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, MAX_CHUNK_CODE_ROUNDS, truncateDiff } from "./chunk-code.js";
-import { checkBudget, chunkLineLimit, oversizeWarning, withOverBudget } from "./chunk-plan.js";
+import { CHUNK_TITLE_RULE, checkBudget, chunkLineLimit, oversizeWarning, withOverBudget } from "./chunk-plan.js";
 import { LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import { type RolePrompt, runRole } from "./roles.js";
@@ -56,7 +56,8 @@ export const alternativePrompt: RolePrompt<AlternativePromptInput, AlternativeOu
     "intent and files to fit the new approach, but keep what later chunks rely on working where you can.\n" +
     "- Return the full new contents of each file you change. Stay within the line budget, and leave the project " +
     "building.\n" +
-    "- Follow the conventions the user's edits taught.",
+    "- Follow the conventions the user's edits taught.\n" +
+    CHUNK_TITLE_RULE,
   schema: AlternativeOutputSchema,
   render: (input) => renderAlternativeMessages(input),
 };

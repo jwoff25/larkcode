@@ -9,7 +9,15 @@ import {
   pendingItems,
   type ReconcileEvent,
 } from "@larkcode/core";
-import { assertNever, type EditCategory, EditCategorySchema, type Review, type ReviewItem } from "@larkcode/schema";
+import {
+  assertNever,
+  chunkName,
+  type EditCategory,
+  EditCategorySchema,
+  type Plan,
+  type Review,
+  type ReviewItem,
+} from "@larkcode/schema";
 import { openStore, providersFor } from "./command-utils.js";
 import type { Io } from "./io.js";
 
@@ -33,8 +41,9 @@ export async function reviewCommand(args: string[], io: Io): Promise<number> {
         `There is no review open: the session is at ${cursor.phase}. ${nextStepHint(cursor.phase)}`,
       );
     }
-    const { planChunk } = currentChunk(await store.readPlan(), cursor);
-    printReview(await store.readReview(planChunk.id), io);
+    const plan = await store.readPlan();
+    const { planChunk } = currentChunk(plan, cursor);
+    printReview(await store.readReview(planChunk.id), plan, io);
     return 0;
   }
   const itemNumber = parseItemNumber(numberText);
@@ -64,7 +73,7 @@ export async function reviewCommand(args: string[], io: Io): Promise<number> {
     default:
       throw new LarkCodeError(USAGE);
   }
-  printReview(review, io);
+  printReview(review, await store.readPlan(), io);
   return 0;
 }
 
@@ -72,11 +81,16 @@ export async function reviewCommand(args: string[], io: Io): Promise<number> {
  * Prints the review: every item, what LarkCode will do with it, and what still needs the user. `approved` is set
  * when the chunk was approved along with the review, so there is no approve step left to point at.
  */
-export function printReview(review: Review, io: Io, options: { approved?: boolean } = {}): void {
+export function printReview(
+  review: Review,
+  plan: Pick<Plan, "chunks">,
+  io: Io,
+  options: { approved?: boolean } = {},
+): void {
   io.out("");
-  io.out(`LarkCode reviewed your edits to chunk ${review.chunkId}:`);
+  io.out(`LarkCode reviewed your edits to "${chunkName(plan, review.chunkId)}":`);
   review.items.forEach((item, i) => {
-    printItem(i + 1, item, review, io);
+    printItem(i + 1, item, review, plan, io);
   });
   const pending = pendingItems(review);
   io.out("");
@@ -91,7 +105,7 @@ export function printReview(review: Review, io: Io, options: { approved?: boolea
   io.out(`${pending.length} item${pending.length === 1 ? " needs" : "s need"} you before the chunk can be approved.`);
 }
 
-function printItem(number: number, item: ReviewItem, review: Review, io: Io): void {
+function printItem(number: number, item: ReviewItem, review: Review, plan: Pick<Plan, "chunks">, io: Io): void {
   const files = [...new Set(review.hunks.filter((h) => item.hunks.includes(h.id)).map((h) => h.file))].join(", ");
   io.out("");
   io.out(`${number}. ${item.summary} (${files})`);
@@ -106,8 +120,8 @@ function printItem(number: number, item: ReviewItem, review: Review, io: Io): vo
     case "early-work":
       io.out(
         item.completeness === "full"
-          ? `   Work from chunk ${item.chunkId}, done in full: that chunk will be skipped.`
-          : `   Part of chunk ${item.chunkId}, done early: that chunk will be rewritten to build on it.`,
+          ? `   Work from "${chunkName(plan, item.chunkId)}", done in full: that chunk will be skipped.`
+          : `   Part of "${chunkName(plan, item.chunkId)}", done early: that chunk will be rewritten to build on it.`,
       );
       return;
     case "bug":

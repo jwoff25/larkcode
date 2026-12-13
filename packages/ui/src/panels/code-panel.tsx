@@ -1,5 +1,5 @@
 import type { BrowsableFileView, BrowsedFileView } from "@larkcode/rpc";
-import type { MarginNote } from "@larkcode/schema";
+import type { MarginNote, Plan } from "@larkcode/schema";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnnotatedCode, type CodeRow } from "../annotated-code.js";
 import { ChevronDown, ChevronRight, FileIcon, Folder } from "../icons.js";
@@ -49,9 +49,11 @@ export function buildTree(files: readonly BrowsableFileView[]): TreeNode[] {
   return sort(root.children ?? []);
 }
 
-/** Where each note came from, for its caption. */
-function noteSource(note: MarginNote): string {
-  return note.source === "chunk" ? `From chunk ${note.chunkId ?? "?"}` : "From explain mode";
+/** Where each note came from, for its caption: the chunk's title while the plan still has it. */
+function noteSource(note: MarginNote, plan: Pick<Plan, "chunks">): string {
+  if (note.source !== "chunk") return "From explain mode";
+  const title = note.chunkId === undefined ? undefined : plan.chunks.find((c) => c.id === note.chunkId)?.title;
+  return title === undefined ? "From an earlier chunk" : `From “${title}”`;
 }
 
 /**
@@ -210,6 +212,7 @@ function FileView({
   /** The session view: a new one (after any action) reads the file again. */
   view: unknown;
 }) {
+  const { harness } = useHarness();
   const [file, setFile] = useState<BrowsedFileView | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
 
@@ -266,7 +269,7 @@ function FileView({
           tokens={tokens}
           captionFor={(index) => {
             const note = notes[index];
-            return note ? noteSource(note) : undefined;
+            return note ? noteSource(note, harness.plan) : undefined;
           }}
         />
       )}

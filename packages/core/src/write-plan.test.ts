@@ -146,7 +146,7 @@ describe("writePlan", () => {
       type: "plan-unchecked",
       chunkId: "002",
       message: expect.stringMatching(
-        /^After chunk 002 the project still didn't build \(The build command `.*` failed \(exit code 1\)\)\. The plan is written anyway/,
+        /^After "Chunk 002" the project still didn't build \(The build command `.*` failed \(exit code 1\)\)\. The plan is written anyway/,
       ),
     });
     // Sizes aren't problems, but the chunker still hears about them when it retries.

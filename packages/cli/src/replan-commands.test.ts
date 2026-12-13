@@ -149,46 +149,42 @@ describe("larkcode reject and replan", () => {
 
     expect(await run(["reject", "--reason", "too terse"], io)).toBe(0);
     expect(out.slice(0, 5)).toEqual([
-      "Rejected chunk 001 and took it out of your files (src/sum.mjs).",
+      'Rejected "Chunk 001" and took it out of your files (src/sum.mjs).',
       'LarkCode will remember why ("too terse") and won\'t offer that approach again.',
-      "Writing a different approach to chunk 001 of 2: Chunk 001...",
+      'Writing a different approach to "Chunk 001"...',
       "  Building...",
       "Explaining it...",
     ]);
-    expect(out).toContain("Chunk 001 (1 of 2): Add sum as a function");
+    expect(out).toContain("Add sum as a function (1 of 2)");
     expect(out).toContain("(A different approach, since you rejected the last one.)");
     expect(await readFile(join(io.cwd, "src", "sum.mjs"), "utf8")).toBe(SUM_FUNCTION);
     out.length = 0;
 
     expect(await run(["approve"], io)).toBe(0);
     expect(out).toEqual([
-      expect.stringMatching(/^Approved chunk 001\. Checkpoint [0-9a-f]{12}/),
+      expect.stringMatching(/^Approved "Add sum as a function"\. Checkpoint [0-9a-f]{12}/),
       "You changed direction, so LarkCode is updating the rest of the plan...",
-      "  Building after chunk 002...",
+      '  Building after "Total the list"...',
       "",
-      "Re-plan after chunk 001. What changed:",
+      'Re-plan after "Add sum as a function". What changed:',
       '  - Rejected "Adds src/sum.mjs." (too terse); went with: Add sum as a function. Declares sum with the function keyword.',
       "",
-      "Affected chunks: 002. Every other chunk stays as it was.",
-      "  ~ 002  Total the list: Builds on the sum function.",
+      'Affected chunks: "Chunk 002". Every other chunk stays as it was.',
+      "  ~ Total the list: Builds on the sum function.",
       "",
-      "New plan after chunk 001:",
-      "  002  Total the list (4 lines: src/main.mjs, test.mjs)",
+      'New plan after "Add sum as a function":',
+      "  - Total the list (4 lines: src/main.mjs, test.mjs)",
       "Drift: 1 modified, 0 added, 0 removed; 4 answer-key lines changed.",
       expect.stringMatching(/^Next: Look over the plan changes with "larkcode replan"/),
     ]);
     out.length = 0;
 
     expect(await run(["replan"], io)).toBe(0);
-    expect(out).toContain("  ~ 002  Total the list: Builds on the sum function.");
+    expect(out).toContain("  ~ Total the list: Builds on the sum function.");
     out.length = 0;
 
     expect(await run(["approve"], io)).toBe(0);
-    expect(out.slice(0, 3)).toEqual([
-      "Updated the plan.",
-      "Preparing chunk 002 of 2: Total the list...",
-      "Explaining it...",
-    ]);
+    expect(out.slice(0, 3)).toEqual(["Updated the plan.", 'Preparing "Total the list"...', "Explaining it..."]);
     expect(err).toEqual([]);
     expect((await store.readCursor()).phase).toBe("AWAIT_DECISION");
   });
@@ -217,7 +213,7 @@ describe("larkcode reject and replan", () => {
 
     expect(out.slice(0, 2)).toEqual([
       "Kept the old plan. Later chunks will be rewritten to fit your code as they come.",
-      expect.stringMatching(/^Preparing chunk 002 of 2: Chunk 002\. The project has changed since the plan was made/),
+      expect.stringMatching(/^Preparing "Chunk 002"\. The project has changed since the plan was made/),
     ]);
     expect((await store.readReplan()).status).toBe("declined");
   });

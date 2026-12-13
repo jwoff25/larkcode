@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { back, type DeliveryEvent, LarkCodeError, nextChunk, nextStepHint, type PresentedChunk } from "@larkcode/core";
-import { assertNever, type Chunk, type ChunkSource } from "@larkcode/schema";
+import { assertNever, type Chunk, type ChunkSource, chunkName } from "@larkcode/schema";
 import { openStore, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 
@@ -34,16 +34,18 @@ export async function backCommand(args: string[], io: Io): Promise<number> {
     options: { "discard-edits": { type: "boolean", default: false } },
   });
   const root = singlePath("back", positionals, io);
-  await openStore(root);
+  const store = await openStore(root);
   const result = await back(root, { discardEdits: values["discard-edits"], signal: io.signal });
   if (result.leftReview) {
     io.out("Left the review of your edits; your files are as they were.");
   }
   if (result.undone) {
-    io.out(`Took chunk ${result.undone.chunkId} out of your files (${result.undone.files.join(", ")}).`);
+    io.out(
+      `Took "${chunkName(await store.readPlan(), result.undone.chunkId)}" out of your files (${result.undone.files.join(", ")}).`,
+    );
   }
   if (result.reopened) {
-    io.out(`Chunk ${result.reopened.id} (${result.reopened.title}) is waiting for your decision again.`);
+    io.out(`"${result.reopened.title}" is waiting for your decision again.`);
     io.out(`Next: ${nextStepHint("AWAIT_DECISION")}`);
   } else {
     io.out("Back at the plan, before the first chunk.");
@@ -73,7 +75,7 @@ async function presentNext(root: string, io: Io): Promise<void> {
 function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
   switch (event.type) {
     case "chunk-preparing": {
-      const what = `chunk ${event.chunk.id} of ${event.total}: ${event.chunk.title}`;
+      const what = `"${event.chunk.title}"`;
       io.out(PREPARING[event.source](what));
       return;
     }
@@ -93,7 +95,7 @@ function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
       io.out("Explaining it...");
       return;
     case "chunk-skipped":
-      io.out(`Skipping chunk ${event.chunk.id} (${event.chunk.title}): your code already does it.`);
+      io.out(`Skipping "${event.chunk.title}": your code already does it.`);
       return;
     default:
       assertNever(event);
@@ -110,7 +112,7 @@ const PREPARING: Readonly<Record<ChunkSource, (what: string) => string>> = {
 function printChunk(presented: PresentedChunk, io: Io): void {
   const { chunk, planChunk, position, total } = presented;
   io.out("");
-  io.out(`Chunk ${chunk.id} (${position} of ${total}): ${planChunk.title}`);
+  io.out(`${planChunk.title} (${position} of ${total})`);
   if (chunk.source === "regenerated") io.out("(Rewritten to fit your changes to the project.)");
   if (chunk.source === "alternative") io.out("(A different approach, since you rejected the last one.)");
   io.out("");

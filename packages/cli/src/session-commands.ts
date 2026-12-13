@@ -15,6 +15,7 @@ import {
 import {
   assertNever,
   type CheckCommands,
+  chunkName,
   type Phase,
   type Plan,
   type PlanChunk,
@@ -86,22 +87,24 @@ export async function approveCommand(args: string[], io: Io): Promise<number> {
       io.out(`Approved the plan (${result.chunkCount} chunks).`);
       return await continueAfterApproval(root, io);
     case "review-pending":
-      printReview(result.review, io);
+      printReview(result.review, await store.readPlan(), io);
       io.out(`Next: ${nextStepHint("RECONCILE")}`);
       return 0;
-    case "chunk":
-      if (result.review) printReview(result.review, io, { approved: true });
+    case "chunk": {
+      const plan = await store.readPlan();
+      if (result.review) printReview(result.review, plan, io, { approved: true });
       io.out(
-        `Approved chunk ${result.chunkId}. Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`,
+        `Approved "${chunkName(plan, result.chunkId)}". Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`,
       );
       if (result.hasEdits) io.out("Your own changes are kept in the checkpoint, and later chunks build on them.");
       for (const chunk of skippedLater(result.review))
-        io.out(`Chunk ${chunk} will be skipped: you've already written it.`);
+        io.out(`"${chunkName(plan, chunk)}" will be skipped: you've already written it.`);
       if (result.replanning) return await continueAfterDirectionChange(root, io);
       if (result.nextChunk) return await continueAfterApproval(root, io);
       io.out("That was the last chunk: the whole plan is built.");
       io.out(`Next: ${nextStepHint("DONE")}`);
       return 0;
+    }
     case "replan":
       io.out("Updated the plan.");
       if (result.nextChunk) return await continueAfterApproval(root, io);
@@ -171,12 +174,12 @@ export async function statusLines(store: HarnessStore): Promise<string[]> {
   }
   const { plan, chunk } = status;
   if (plan.total > 0) {
-    const current = chunk ? `, at chunk ${chunk.id}: ${chunk.title}` : "";
+    const current = chunk ? `, at "${chunk.title}"` : "";
     const skippedText = plan.skipped > 0 ? `, ${plan.skipped} skipped (you wrote them)` : "";
     lines.push(`Plan: ${plan.total} chunks, ${plan.approved} approved${skippedText}${current}`);
   }
   if (chunk && CHUNK_EDIT_PHASES.includes(status.phase)) {
-    lines.push(`Chunk ${chunk.id} changes ${chunk.files.join(", ")} (line budget ${chunk.lineBudget}).`);
+    lines.push(`This chunk changes ${chunk.files.join(", ")} (line budget ${chunk.lineBudget}).`);
   }
   lines.push(`Next: ${status.next}`);
   return lines;
@@ -229,7 +232,7 @@ function printProgress(event: PlanningEvent, io: Io): void {
       io.out(event.round === 1 ? "Planning the chunks..." : `Re-planning (attempt ${event.round})...`);
       return;
     case "plan-checking":
-      io.out(`  Building after chunk ${event.chunkId} of ${event.total}...`);
+      io.out(`  Building after "${event.title}"...`);
       return;
     case "plan-failed":
       for (const issue of event.issues) io.out(`  ${firstLine(issue)}`);
@@ -249,19 +252,19 @@ function printProgress(event: PlanningEvent, io: Io): void {
 function printPlan(plan: Plan, stages: readonly Stage[], io: Io): void {
   const total = plan.chunks.reduce((sum, chunk) => sum + chunk.estLines, 0);
   io.out(`Plan: ${plan.chunks.length} chunks, ${total} changed lines`);
-  for (const chunk of plan.chunks) {
+  for (const [i, chunk] of plan.chunks.entries()) {
     const tag = `${chunk.boilerplate ? " [boilerplate]" : ""}${statusTag(chunk)}`;
-    io.out(`  ${chunk.id}  ${chunk.title}${tag} (${chunk.estLines} lines: ${chunk.files.join(", ")})`);
+    io.out(`  ${i + 1}. ${chunk.title}${tag} (${chunk.estLines} lines: ${chunk.files.join(", ")})`);
     io.out(`       ${chunk.intent}`);
   }
-  io.out(buildSummary(stages));
+  io.out(buildSummary(plan, stages));
 }
 
 /** One line on how the plan's build checks went. */
-function buildSummary(stages: readonly Stage[]): string {
+function buildSummary(plan: Plan, stages: readonly Stage[]): string {
   const failed = stages.find((stage) => stage.build === "failed");
   if (failed !== undefined) {
-    return `The project builds up to chunk ${failed.chunkId}, which failed its build check; later chunks are unchecked.`;
+    return `The project builds up to "${chunkName(plan, failed.chunkId)}", which failed its build check; later chunks are unchecked.`;
   }
   return stages[0]?.build === "passed"
     ? "The project builds after every chunk, applied in order."

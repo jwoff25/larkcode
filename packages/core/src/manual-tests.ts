@@ -104,14 +104,14 @@ export async function checkManualTests(projectRoot: string, input: CheckManualTe
   const { planChunk } = currentChunk(await store.readPlan(), cursor);
   const manualTests = await readCurrentManualTests(store, await store.readChunk(planChunk.id));
   if (!manualTests) {
-    throw new LarkCodeError(`Chunk ${planChunk.id} has no manual tests yet. Run "larkcode verify" to get them.`);
+    throw new LarkCodeError(`"${planChunk.title}" has no manual tests yet. Run "larkcode verify" to get them.`);
   }
   const count = manualTests.tests.length;
   const unknown = input.numbers.filter((n) => !Number.isInteger(n) || n < 1 || n > count);
   if (input.numbers.length === 0 || unknown.length > 0) {
     throw new LarkCodeError(
       count === 0
-        ? `Chunk ${planChunk.id} has nothing to test by hand: run "larkcode approve".`
+        ? `"${planChunk.title}" has nothing to test by hand: run "larkcode approve".`
         : `Give test numbers from 1 to ${count}${unknown.length > 0 ? ` (not ${unknown.join(", ")})` : ""}.`,
     );
   }
@@ -148,23 +148,23 @@ export async function leaveManualTests(
     });
     return moveTo(store, cursor, "AWAIT_DECISION", options);
   }
-  if (manualTestMode(config) === "gated") throw manualTestsToDoError(planChunk.id, manualTests);
+  if (manualTestMode(config) === "gated") throw manualTestsToDoError(planChunk.title, manualTests);
   await store.appendLog({ ts, type: "manual-tests", chunkId: planChunk.id, outcome: "skipped" });
   return moveTo(store, cursor, "AWAIT_DECISION", options);
 }
 
-/** What's left before a chunk with gated manual tests can be approved. */
-export function manualTestsToDoError(chunkId: string, manualTests: ManualTests | undefined): LarkCodeError {
+/** What's left before a chunk (named by its title) with gated manual tests can be approved. */
+export function manualTestsToDoError(title: string, manualTests: ManualTests | undefined): LarkCodeError {
   const howToTurnOff =
     '(To make manual tests optional, set "manualTests": { "mode": "optional" } in .harness/config.json.)';
   if (!manualTests) {
     return new LarkCodeError(
-      `Chunk ${chunkId} has manual tests to check off before you can approve it: run "larkcode verify". ${howToTurnOff}`,
+      `"${title}" has manual tests to check off before you can approve it: run "larkcode verify". ${howToTurnOff}`,
     );
   }
   const open = manualTests.tests.flatMap((test, i) => (test.checked ? [] : [i + 1]));
   return new LarkCodeError(
-    `Check off every manual test on chunk ${chunkId} before you approve it (still to do: ${open.join(", ")}). ` +
+    `Check off every manual test on "${title}" before you approve it (still to do: ${open.join(", ")}). ` +
       `Run "larkcode verify" to see them. If one fails, fix the code or "larkcode reject" the chunk. ${howToTurnOff}`,
   );
 }

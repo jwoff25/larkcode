@@ -149,7 +149,7 @@ describe("larkcode hook pre-tool-use", () => {
 
     expect(result).toEqual({
       code: 0,
-      output: denial(expect.stringContaining("src/main.mjs isn't part of chunk 001 (Chunk 001)")),
+      output: denial(expect.stringContaining('src/main.mjs isn\'t part of the current chunk ("Chunk 001")')),
     });
   });
 
@@ -172,7 +172,7 @@ describe("larkcode hook pre-tool-use", () => {
 
     const result = await preToolUse(io, "NotebookEdit", { notebook_path: join(io.cwd, "analysis.ipynb") });
 
-    expect(result.output).toEqual(denial(expect.stringContaining("analysis.ipynb isn't part of chunk 001")));
+    expect(result.output).toEqual(denial(expect.stringContaining("analysis.ipynb isn't part of the current chunk")));
   });
 
   it("ignores tools that don't write files", async () => {
@@ -287,7 +287,7 @@ describe("larkcode hook session-start", () => {
     const context: string = output.hookSpecificOutput.additionalContext;
     expect(context.startsWith(AGENT_NOTES)).toBe(true);
     expect(context).toContain("Phase: AWAIT_DECISION");
-    expect(context).toContain("Chunk 001 changes src/sum.mjs (line budget 70).");
+    expect(context).toContain("This chunk changes src/sum.mjs (line budget 70).");
   });
 
   it("stays silent outside a LarkCode project", async () => {

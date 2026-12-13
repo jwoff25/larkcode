@@ -7,6 +7,7 @@ import {
   ChunkSchema,
   ConfigSchema,
   CursorSchema,
+  chunkName,
   DEFAULT_SETUP_MODELS,
   defaultConfig,
   emptyPlan,
@@ -179,6 +180,12 @@ describe("plan", () => {
   it("accepts the example entry from PLAN.md", () => {
     expect(PlanSchema.parse({ chunks: [chunk("002"), chunk("003", ["002"])] }).chunks).toHaveLength(2);
     expect(PlanSchema.parse(emptyPlan())).toEqual({ chunks: [] });
+  });
+
+  it("names a chunk by its title, and by its number only when the plan doesn't have it", () => {
+    const plan = { chunks: [{ ...chunk("001"), title: "Let the AI judge score each round" }] };
+    expect(chunkName(plan, "001")).toBe("Let the AI judge score each round");
+    expect(chunkName(plan, "002")).toBe("chunk 002");
   });
 
   it("rejects duplicate ids and forward dependencies", () => {

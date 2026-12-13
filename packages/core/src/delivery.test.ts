@@ -185,7 +185,7 @@ describe("nextChunk and approve: the approval loop", () => {
     const error = await presentChunk(root, { providerFor: () => explainer, env }).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(LarkCodeError);
-    expect(String(error)).toMatch(/src\/sum\.mjs changed while chunk 001 was being written/);
+    expect(String(error)).toMatch(/src\/sum\.mjs changed while "Chunk 001" was being written/);
     expect(await readProjectFile(root, "src/sum.mjs")).toBe(yours);
     expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "001" });
   });
@@ -219,7 +219,7 @@ describe("nextChunk and approve: the approval loop", () => {
     await store.writeCursor({ ...(await store.readCursor()), phase: "PRESENT" });
 
     await expect(presentChunk(root, { ...deliveryModels([]), env })).rejects.toThrow(
-      /test\.mjs changed while chunk 003 was being written/,
+      /test\.mjs changed while "Chunk 003" was being written/,
     );
 
     expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_V1);

@@ -129,7 +129,7 @@ describe("larkcode quiz", () => {
     expect(out.splice(0)).toEqual([
       "Writing the quiz...",
       "",
-      "Quiz on chunk 001:",
+      'Quiz on "Chunk 001":',
       "",
       "1. What does sum(2, 3) return?",
       "   A) 5",
@@ -164,7 +164,7 @@ describe("larkcode quiz", () => {
       "What you missed, explained another way:",
       "sum is a function value bound to a name.",
       "",
-      "Quiz on chunk 001 (round 2):",
+      'Quiz on "Chunk 001" (round 2):',
       "",
       "1. How is sum made available to other files?",
       "   A) export",
@@ -177,7 +177,7 @@ describe("larkcode quiz", () => {
       "   Your answer: A",
       "   It is exported.",
       "",
-      "You passed the quiz on chunk 001.",
+      'You passed the quiz on "Chunk 001".',
       expect.stringMatching(/^Next: Review the chunk/),
     ]);
 

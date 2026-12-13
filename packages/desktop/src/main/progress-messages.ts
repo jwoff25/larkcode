@@ -28,7 +28,7 @@ export function describeProgress(event: ProgressEvent): string | undefined {
       return event.round === 1 ? "Planning the chunks..." : `Re-planning the chunks (attempt ${event.round})...`;
     case "plan-checking":
     case "replan-checking":
-      return `Building after chunk ${event.chunkId}...`;
+      return `Building after "${event.title}"...`;
     case "plan-failed":
     case "replan-failed":
     case "chunk-rewrite-failed":
@@ -42,7 +42,7 @@ export function describeProgress(event: ProgressEvent): string | undefined {
     case "chunk-oversize":
       return undefined;
     case "chunk-preparing":
-      return PREPARING[event.source](`chunk ${event.chunk.id} of ${event.total}: ${event.chunk.title}`);
+      return PREPARING[event.source](`"${event.chunk.title}"`);
     case "chunk-rewriting":
       return event.round > 1 ? `Rewriting the chunk (attempt ${event.round})...` : undefined;
     case "chunk-building":
@@ -50,7 +50,7 @@ export function describeProgress(event: ProgressEvent): string | undefined {
     case "chunk-explaining":
       return "Explaining it...";
     case "chunk-skipped":
-      return `Skipping chunk ${event.chunk.id} (${event.chunk.title}): your code already does it.`;
+      return `Skipping "${event.chunk.title}": your code already does it.`;
     case "edits-classifying":
       return `You edited the chunk. Reviewing your edits (${plural(event.hunkCount, "change")})...`;
     case "fix-checking":

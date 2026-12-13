@@ -62,7 +62,7 @@ export async function approve(projectRoot: string, options: ApproveOptions = {})
     // before skipping the quiz rather than leave the session halfway.
     if (manualTestMode(await store.readConfig()) === "gated") {
       throw new LarkCodeError(
-        `Chunk ${cursor.chunkId} has manual tests to check off after its quiz. Take the quiz ("larkcode quiz") or ` +
+        `This chunk has manual tests to check off after its quiz. Take the quiz ("larkcode quiz") or ` +
           'skip it where quizzes are optional ("larkcode quiz skip"), then run "larkcode verify".',
       );
     }

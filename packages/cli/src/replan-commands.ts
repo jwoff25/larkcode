@@ -1,7 +1,14 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { LarkCodeError, nextStepHint, type ReplanEvent, reject, replan } from "@larkcode/core";
-import { assertNever, type PlanDiffEntry, type Replan, type ReplanProposal } from "@larkcode/schema";
+import {
+  assertNever,
+  chunkName,
+  type Plan,
+  type PlanDiffEntry,
+  type Replan,
+  type ReplanProposal,
+} from "@larkcode/schema";
 import { continueAfterApproval } from "./chunk-commands.js";
 import { openStore, providersFor } from "./command-utils.js";
 import type { Io } from "./io.js";
@@ -34,7 +41,9 @@ export async function rejectCommand(args: string[], io: Io): Promise<number> {
     io.out(`Next: ${nextStepHint("DONE")}`);
     return 0;
   }
-  io.out(`Rejected chunk ${result.chunkId} and took it out of your files (${result.files.join(", ")}).`);
+  io.out(
+    `Rejected "${chunkName(await store.readPlan(), result.chunkId)}" and took it out of your files (${result.files.join(", ")}).`,
+  );
   io.out(
     result.attempt.reason
       ? `LarkCode will remember why ("${result.attempt.reason}") and won't offer that approach again.`
@@ -61,7 +70,7 @@ export async function replanCommand(args: string[], io: Io): Promise<number> {
     const current = await store.readReplan();
     if (!current.proposal)
       throw new LarkCodeError('The re-plan has no proposal yet. Run "larkcode replan --feedback <changes>".');
-    printReplan(current, current.proposal, io);
+    printReplan(current, current.proposal, await store.readPlan(), io);
     io.out(`Next: ${nextStepHint("REPLAN_REVIEW")}`);
     return 0;
   }
@@ -100,7 +109,7 @@ async function runReplan(root: string, io: Io, feedback: string | undefined): Pr
     signal: io.signal,
   });
   if (result.outcome === "proposed") {
-    printReplan(result.replan, result.proposal, io);
+    printReplan(result.replan, result.proposal, await store.readPlan(), io);
     io.out(`Next: ${nextStepHint("REPLAN_REVIEW")}`);
     return 0;
   }
@@ -111,18 +120,19 @@ async function runReplan(root: string, io: Io, feedback: string | undefined): Pr
 }
 
 /** Prints a proposed re-plan: what changed, the plan diff and the drift. */
-export function printReplan(replan: Replan, proposal: ReplanProposal, io: Io): void {
+export function printReplan(replan: Replan, proposal: ReplanProposal, plan: Pick<Plan, "chunks">, io: Io): void {
+  const trigger = chunkName(plan, replan.chunkId);
   io.out("");
-  io.out(`Re-plan after chunk ${replan.chunkId}. What changed:`);
+  io.out(`Re-plan after "${trigger}". What changed:`);
   for (const reason of replan.reasons) io.out(`  - ${reason}`);
   io.out("");
-  io.out(`Affected chunks: ${proposal.affected.join(", ") || "none"}. Every other chunk stays as it was.`);
-  for (const entry of proposal.diff)
-    io.out(`  ${DIFF_MARKS[entry.kind]} ${entry.chunkId}  ${entry.title}: ${diffNote(entry)}`);
+  const affected = proposal.affected.map((id) => `"${chunkName(plan, id)}"`);
+  io.out(`Affected chunks: ${affected.join(", ") || "none"}. Every other chunk stays as it was.`);
+  for (const entry of proposal.diff) io.out(`  ${DIFF_MARKS[entry.kind]} ${entry.title}: ${diffNote(entry)}`);
   io.out("");
-  io.out(`New plan after chunk ${replan.chunkId}:`);
+  io.out(`New plan after "${trigger}":`);
   for (const chunk of proposal.chunks)
-    io.out(`  ${chunk.id}  ${chunk.title} (${chunk.estLines} lines: ${chunk.files.join(", ")})`);
+    io.out(`  - ${chunk.title} (${chunk.estLines} lines: ${chunk.files.join(", ")})`);
   const { chunksModified, chunksAdded, chunksRemoved, answerKeyLines } = proposal.drift;
   io.out(
     `Drift: ${chunksModified} modified, ${chunksAdded} added, ${chunksRemoved} removed; ${answerKeyLines} answer-key line${answerKeyLines === 1 ? "" : "s"} changed.`,
@@ -155,7 +165,7 @@ function printReplanProgress(event: ReplanEvent, io: Io): void {
       if (event.round > 1) io.out(`  Re-planning (attempt ${event.round})...`);
       return;
     case "replan-checking":
-      io.out(`  Building after chunk ${event.chunkId}...`);
+      io.out(`  Building after "${event.title}"...`);
       return;
     case "replan-failed":
       for (const issue of event.issues) io.out(`  ${issue.split("\n")[0] ?? ""}`);

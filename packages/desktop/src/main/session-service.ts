@@ -54,6 +54,7 @@ import {
   assertNever,
   type ChatMode,
   type ChatTrigger,
+  chunkName,
   DEFAULT_SETUP_MODELS,
   modelsForProvider,
   providerRegions,
@@ -324,7 +325,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       checkCache: ctx.journal?.checks,
     });
     for (const chunk of result.skipped) {
-      ctx.notices.push(`Skipped chunk ${chunk.id} (${chunk.title}): your code already does it.`);
+      ctx.notices.push(`Skipped **${chunk.title}**: your code already does it.`);
     }
     if (result.done) {
       ctx.notices.push("Every remaining chunk was already in your code: the whole plan is built.");
@@ -332,7 +333,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     }
     if (result.isNew) {
       ctx.notices.push(
-        `Chunk ${result.position} of ${result.total}, **${result.planChunk.title}**, is in your files. ` +
+        `**${result.planChunk.title}** (${result.position} of ${result.total}) is in your files. ` +
           "Review it in the Changes panel, then approve it, reject it or go back.",
       );
     }
@@ -372,7 +373,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         ctx.notices.push("LarkCode reviewed your edits and needs you: see the Review panel.");
         return;
       case "chunk":
-        ctx.notices.push(`Approved chunk ${result.chunkId}.`);
+        ctx.notices.push(`Approved **${await chunkTitle(result.chunkId)}**.`);
         if (result.notesWarning) ctx.notices.push(result.notesWarning);
         if (result.hasEdits) ctx.notices.push("Your own changes are kept, and later chunks build on them.");
         if (result.replanning) return followUp(ctx, "Your approval is saved.", () => runReplan(ctx, undefined));
@@ -517,6 +518,10 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     }
   };
 
+  /** What to call a chunk in notices and labels: its title, which says what it is for. */
+  const chunkTitle = async (id: string): Promise<string> =>
+    chunkName(await new HarnessStore(root).readPlan().catch(() => ({ chunks: [] })), id);
+
   /** The chat label of the Approve button in the current phase. */
   const approveLabel = async (): Promise<string> => {
     const cursor = await new HarnessStore(root).readCursor().catch(() => undefined);
@@ -528,7 +533,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       case "REPLAN_REVIEW":
         return "Take the new plan";
       default:
-        return cursor?.chunkId ? `Approve chunk ${cursor.chunkId}` : "Approve";
+        return cursor?.chunkId ? `Approve "${await chunkTitle(cursor.chunkId)}"` : "Approve";
     }
   };
 
@@ -600,12 +605,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         if (result.leftReview) ctx.notices.push("Left the review of your edits; your files are as they were.");
         if (result.undone) {
           ctx.notices.push(
-            `Took chunk ${result.undone.chunkId} out of your files (${result.undone.files.join(", ")}).`,
+            `Took **${await chunkTitle(result.undone.chunkId)}** out of your files (${result.undone.files.join(", ")}).`,
           );
         }
         ctx.notices.push(
           result.reopened
-            ? `Chunk ${result.reopened.id} (${result.reopened.title}) is waiting for your decision again.`
+            ? `**${result.reopened.title}** is waiting for your decision again.`
             : "Back at the plan, before the first chunk.",
         );
       }),
@@ -618,7 +623,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
           ctx.notices.push(LAST_CHUNK);
           return;
         }
-        ctx.notices.push(`Rejected chunk ${result.chunkId} and took it out of your files.`);
+        ctx.notices.push(`Rejected **${await chunkTitle(result.chunkId)}** and took it out of your files.`);
         return followUp(ctx, "Your rejection is saved.", () => presentNext(ctx));
       }),
     "session.replan": ({ feedback }) =>

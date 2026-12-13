@@ -94,7 +94,7 @@ describe("minimal re-plan after a direction change", () => {
       proposal: null,
     });
     expect(await store.readText("spec.md")).toContain(
-      "- **Changed during chunk 003**: The constant in c.mjs is called cee.",
+      '- **Changed during "Chunk 003"**: The constant in c.mjs is called cee.',
     );
   });
 
@@ -334,7 +334,7 @@ describe("re-plan after an approved alternative", () => {
     const approval = await approve(root);
     expect(approval).toMatchObject({ approved: "chunk", chunkId: "004", replanning: true });
     expect(await store.readText("spec.md")).toContain(
-      '- **Changed during chunk 004**: Rejected "Adds code to src/d.mjs." (add, don\'t multiply); went with: Double c by adding. d is c + c.',
+      '- **Changed during "Double c by adding"**: Rejected "Adds code to src/d.mjs." (add, don\'t multiply); went with: Double c by adding. d is c + c.',
     );
 
     const result = await replan(root, {

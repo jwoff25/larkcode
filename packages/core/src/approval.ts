@@ -105,7 +105,7 @@ export async function finishReview(
       )
       .join("\n");
     throw new LarkCodeError(
-      `The review of your edits to chunk ${planChunk.id} still needs you:\n${list}\n` +
+      `The review of your edits to "${planChunk.title}" still needs you:\n${list}\n` +
         'See it with "larkcode review", then answer with "larkcode review answer <n> <kind>" or decide with "larkcode review accept|reject <n>".',
     );
   }
@@ -117,7 +117,7 @@ export async function finishReview(
   ]);
   await Promise.all([
     store.writeText(HARNESS_FILES.conventions, withConventions(conventionsText, conventions)),
-    store.writeText(HARNESS_FILES.spec, withDecisions(spec, planChunk.id, specChanges)),
+    store.writeText(HARNESS_FILES.spec, withDecisions(spec, planChunk.title, specChanges)),
     store.writePlan(withEarlyWork(plan, review.items)),
   ]);
   const checkpoint = await takeApprovalCheckpoint(store, git, planChunk.id, now);
@@ -152,7 +152,7 @@ async function finishApproval(
   if (chunk.source === "alternative") {
     const spec = await store.readText(HARNESS_FILES.spec);
     const decisions = change.filter((c) => c.trigger === "alternative").map((c) => c.reason);
-    await store.writeText(HARNESS_FILES.spec, withDecisions(spec, planChunk.id, decisions));
+    await store.writeText(HARNESS_FILES.spec, withDecisions(spec, planChunk.title, decisions));
   }
   await store.writePlan(withStatus(plan, planChunk.id, "approved"));
   const next = plan.chunks[index + 1];
@@ -191,6 +191,6 @@ async function keepChunkNotes(store: HarnessStore, chunk: Chunk, now: () => Date
     await saveChunkNotes(store.projectRoot, new GitHelper(store.projectRoot), chunk, { now });
     return undefined;
   } catch (err) {
-    return `Couldn't keep chunk ${chunk.id}'s explanations as margin notes: ${errorMessage(err)}`;
+    return `Couldn't keep this chunk's explanations as margin notes: ${errorMessage(err)}`;
   }
 }

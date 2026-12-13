@@ -6,7 +6,7 @@ import {
   skipManualTests,
   startManualTests,
 } from "@larkcode/core";
-import type { ManualTests } from "@larkcode/schema";
+import { chunkName, type ManualTests } from "@larkcode/schema";
 import { openStore, providersFor } from "./command-utils.js";
 import type { Io } from "./io.js";
 
@@ -29,7 +29,7 @@ export async function verifyCommand(args: string[], io: Io): Promise<number> {
         onProgress: () => io.out("Writing manual tests for the chunk..."),
         signal: io.signal,
       });
-      printManualTests(manualTests, io);
+      printManualTests(manualTests, chunkName(await store.readPlan(), manualTests.chunkId), io);
       if (io.ask && manualTestsStatus(manualTests) !== "done") {
         printNextStep(await askEach(root, manualTests, io.ask), io);
         return 0;
@@ -40,7 +40,7 @@ export async function verifyCommand(args: string[], io: Io): Promise<number> {
     case "check":
     case "uncheck": {
       const updated = await checkManualTests(root, { numbers: parseNumbers(rest), checked: action === "check" });
-      printManualTests(updated, io);
+      printManualTests(updated, chunkName(await store.readPlan(), updated.chunkId), io);
       printNextStep(updated, io);
       return 0;
     }
@@ -87,9 +87,9 @@ function printNextStep(manualTests: ManualTests, io: Io): void {
 }
 
 /** Prints the tests as a checklist. */
-function printManualTests(manualTests: ManualTests, io: Io): void {
+function printManualTests(manualTests: ManualTests, name: string, io: Io): void {
   io.out("");
-  io.out(`Manual tests for chunk ${manualTests.chunkId}:`);
+  io.out(`Manual tests for "${name}":`);
   if (manualTests.note) io.out(manualTests.note);
   manualTests.tests.forEach((test, i) => {
     io.out("");

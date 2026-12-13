@@ -224,7 +224,7 @@ describe("reconciling the user's edits to a presented chunk", () => {
     await approve(root, reconcileModels([{ items: [change] }]));
 
     expect(await store.readText(HARNESS_FILES.spec)).toMatch(
-      /## Decisions log\n[\s\S]*- \*\*Changed during chunk 001\*\*: sum takes any number of arguments\.\n$/,
+      /## Decisions log\n[\s\S]*- \*\*Changed during "Chunk 001"\*\*: sum takes any number of arguments\.\n$/,
     );
   });
 

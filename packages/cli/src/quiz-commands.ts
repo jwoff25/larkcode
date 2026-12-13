@@ -11,7 +11,7 @@ import {
   startQuiz,
   submitQuiz,
 } from "@larkcode/core";
-import { assertNever, type QuizQuestion, type QuizResult, type QuizRound } from "@larkcode/schema";
+import { assertNever, chunkName, type QuizQuestion, type QuizResult, type QuizRound } from "@larkcode/schema";
 import { printNotes } from "./chunk-commands.js";
 import { openStore, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
@@ -36,7 +36,7 @@ export async function quizCommand(args: string[], io: Io): Promise<number> {
         onProgress: (event) => printQuizProgress(event, io),
         signal: io.signal,
       });
-      printRound(state, io);
+      printRound(state, chunkName(await store.readPlan(), state.chunkId), io);
       if (!io.ask) {
         io.out("");
         io.out(`Answer with: larkcode quiz answer ${state.round.questions.map((_, i) => `<${i + 1}>`).join(" ")}`);
@@ -63,7 +63,8 @@ export async function quizCommand(args: string[], io: Io): Promise<number> {
 }
 
 async function gradeAndPrint(root: string, responses: readonly string[], io: Io): Promise<number> {
-  const providerFor = await providersFor(await openStore(root), io);
+  const store = await openStore(root);
+  const providerFor = await providersFor(store, io);
   const graded = await submitQuiz(root, responses, {
     providerFor,
     onProgress: (event) => printQuizProgress(event, io),
@@ -72,7 +73,7 @@ async function gradeAndPrint(root: string, responses: readonly string[], io: Io)
   printResult(graded.round, graded.result, io);
   io.out("");
   if (graded.result.passed) {
-    io.out(`You passed the quiz on chunk ${graded.chunkId}.`);
+    io.out(`You passed the quiz on "${chunkName(await store.readPlan(), graded.chunkId)}".`);
     io.out(`Next: ${nextStepHint("AWAIT_DECISION")}`);
   } else {
     io.out(
@@ -119,15 +120,15 @@ function printQuizProgress(event: QuizEvent, io: Io): void {
   }
 }
 
-function printRound(state: QuizRoundState, io: Io): void {
-  const { round, roundNumber, chunkId } = state;
+function printRound(state: QuizRoundState, name: string, io: Io): void {
+  const { round, roundNumber } = state;
   io.out("");
   if (round.reexplanation) {
     io.out("What you missed, explained another way:");
     io.out(round.reexplanation);
     io.out("");
   }
-  io.out(`Quiz on chunk ${chunkId}${roundNumber > 1 ? ` (round ${roundNumber})` : ""}:`);
+  io.out(`Quiz on "${name}"${roundNumber > 1 ? ` (round ${roundNumber})` : ""}:`);
   round.questions.forEach((question, i) => {
     io.out("");
     io.out(`${i + 1}. ${question.prompt}`);

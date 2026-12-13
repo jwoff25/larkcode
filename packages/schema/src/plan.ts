@@ -66,3 +66,11 @@ export type Plan = z.infer<typeof PlanSchema>;
 export function emptyPlan(): Plan {
   return { chunks: [] };
 }
+
+/**
+ * What to call a chunk when talking to the user: its title, which names what the chunk is for. Falls back to its
+ * number only when the plan no longer has the chunk.
+ */
+export function chunkName(plan: Pick<Plan, "chunks">, id: string): string {
+  return plan.chunks.find((chunk) => chunk.id === id)?.title ?? `chunk ${id}`;
+}

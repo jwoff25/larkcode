@@ -50,7 +50,7 @@ describe("gated manual tests", () => {
 
     expect(presented.phase).toBe("VERIFY");
     expect(await store.readCursor()).toMatchObject({ phase: "VERIFY", chunkId: "001" });
-    await expect(approve(root)).rejects.toThrow(/Chunk 001 has manual tests to check off before you can approve it/);
+    await expect(approve(root)).rejects.toThrow(/"Chunk 001" has manual tests to check off before you can approve it/);
     await expect(skipManualTests(root)).rejects.toThrow(LarkCodeError);
     await expect(checkManualTests(root, { numbers: [1], checked: true })).rejects.toThrow(/no manual tests yet/);
     expect(await store.readCursor()).toMatchObject({ phase: "VERIFY" });

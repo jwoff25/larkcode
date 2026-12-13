@@ -79,7 +79,8 @@ function PhaseCard({
     (action.id === "startQuiz" && hasOpenQuizRound);
 
   const index = harness.plan.chunks.findIndex((chunk) => chunk.id === harness.chunkId);
-  const position = index >= 0 && harness.presented ? `Chunk ${index + 1} of ${harness.plan.chunks.length}` : undefined;
+  const current = harness.presented ? harness.plan.chunks[index] : undefined;
+  const position = current ? `${index + 1} of ${harness.plan.chunks.length}` : undefined;
   const offersDiscard = harness.phase === "AWAIT_DECISION" || harness.phase === "QUIZ" || harness.phase === "VERIFY";
   // The phase's main step picks up the interrupted one. Going back is never that step.
   const isResuming = resume !== null && actions[0]?.id !== "back";
@@ -90,6 +91,11 @@ function PhaseCard({
         <div className="decision-title">
           {position ? <span className="decision-position">{position}</span> : null}
           <strong>{guide.title}</strong>
+          {current ? (
+            <span className="decision-chunk" title={current.title}>
+              {current.title}
+            </span>
+          ) : null}
         </div>
         <p>{guide.hint}</p>
         {isResuming && resume ? <p className="decision-resume">{savedNote(resume)}</p> : null}

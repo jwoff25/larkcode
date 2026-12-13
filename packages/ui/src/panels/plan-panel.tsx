@@ -1,4 +1,4 @@
-import type { PlanDiffEntry } from "@larkcode/schema";
+import { chunkName, type PlanDiffEntry } from "@larkcode/schema";
 import { InlineMarkdown } from "../chat/markdown.js";
 import { useHarness } from "../session-context.js";
 
@@ -25,7 +25,7 @@ export function PlanPanel() {
           <li key={chunk.id} className={chunk.id === chunkId ? "is-current" : undefined}>
             <span className={`status status-${chunk.status}`}>{chunk.status}</span>{" "}
             <strong>
-              {chunk.id} <InlineMarkdown text={chunk.title} />
+              <InlineMarkdown text={chunk.title} />
             </strong>
             {chunk.boilerplate ? <span className="badge">boilerplate</span> : null}
             <div className="muted">
@@ -42,7 +42,9 @@ export function PlanPanel() {
       ) : null}
       {replan && proposal ? (
         <div className="replan">
-          <h2>Proposed changes after chunk {replan.chunkId}</h2>
+          <h2>
+            Proposed changes after “<InlineMarkdown text={chunkName(plan, replan.chunkId)} />”
+          </h2>
           <ul>
             {replan.reasons.map((reason) => (
               <li key={reason}>
@@ -53,8 +55,7 @@ export function PlanPanel() {
           <ul className="plan-diff">
             {proposal.diff.map((entry) => (
               <li key={`${entry.kind}:${entry.chunkId}`} className={`diff-${entry.kind}`}>
-                <span className="badge">{DIFF_LABELS[entry.kind]}</span> {entry.chunkId}{" "}
-                <InlineMarkdown text={entry.title} />
+                <span className="badge">{DIFF_LABELS[entry.kind]}</span> <InlineMarkdown text={entry.title} />
                 {entry.kind === "unchanged" ? null : (
                   <>
                     : <InlineMarkdown text={entry.reason} />

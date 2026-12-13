@@ -173,9 +173,9 @@ describe("spec, approve, plan and status", () => {
     expect(await run(["plan"], io)).toBe(0);
     const planOutput = [
       "Plan: 2 chunks, 5 changed lines",
-      "  001  Chunk 001 (1 lines: src/sum.mjs)",
+      "  1. Chunk 001 (1 lines: src/sum.mjs)",
       "       Intent 001.",
-      "  002  Chunk 002 (4 lines: src/main.mjs, test.mjs)",
+      "  2. Chunk 002 (4 lines: src/main.mjs, test.mjs)",
       "       Intent 002.",
       "The project builds after every chunk, applied in order.",
     ];
@@ -183,8 +183,8 @@ describe("spec, approve, plan and status", () => {
       "Writing the answer key (hidden)...",
       "Answer key ready: 3 files, build passed, tests passed.",
       "Planning the chunks...",
-      "  Building after chunk 001 of 2...",
-      "  Building after chunk 002 of 2...",
+      '  Building after "Chunk 001"...',
+      '  Building after "Chunk 002"...',
       ...planOutput,
       expect.stringMatching(/^Next: Look over the plan/),
     ]);
@@ -195,15 +195,11 @@ describe("spec, approve, plan and status", () => {
     const code = await run(["approve"], io);
     expect(err).toEqual([]);
     expect(code).toBe(0);
-    expect(out.splice(0, 3)).toEqual([
-      "Approved the plan (2 chunks).",
-      "Preparing chunk 001 of 2: Chunk 001...",
-      "Explaining it...",
-    ]);
+    expect(out.splice(0, 3)).toEqual(["Approved the plan (2 chunks).", 'Preparing "Chunk 001"...', "Explaining it..."]);
     out.length = 0;
 
     expect(await run(["status"], io)).toBe(0);
-    expect(out.splice(0, 2)).toEqual(["Phase: AWAIT_DECISION", "Plan: 2 chunks, 0 approved, at chunk 001: Chunk 001"]);
+    expect(out.splice(0, 2)).toEqual(["Phase: AWAIT_DECISION", 'Plan: 2 chunks, 0 approved, at "Chunk 001"']);
     expect(err).toEqual([]);
   });
 
@@ -296,7 +292,7 @@ describe("next, approve and back: the approval loop", () => {
     expect(await run(["next"], io)).toBe(0);
     expect(out.splice(0)).toEqual([
       "",
-      "Chunk 001 (1 of 2): Chunk 001",
+      "Chunk 001 (1 of 2)",
       "",
       "Adds src/sum.mjs.",
       "",
@@ -317,14 +313,16 @@ describe("next, approve and back: the approval loop", () => {
     expect(await readProjectFile(io.cwd, "src/sum.mjs")).toBe(SUM);
 
     expect(await run(["approve"], io)).toBe(0);
-    expect(out[0]).toMatch(/^Approved chunk 001\. Checkpoint [0-9a-f]{12} at refs\/larkcode\/checkpoints\/chunk-001$/);
-    expect(out).toContain("Chunk 002 (2 of 2): Chunk 002");
+    expect(out[0]).toMatch(
+      /^Approved "Chunk 001"\. Checkpoint [0-9a-f]{12} at refs\/larkcode\/checkpoints\/chunk-001$/,
+    );
+    expect(out).toContain("Chunk 002 (2 of 2)");
     expect(out).toContain("This is the last chunk.");
     out.length = 0;
 
     expect(await run(["approve"], io)).toBe(0);
     expect(out.splice(0)).toEqual([
-      expect.stringMatching(/^Approved chunk 002\./),
+      expect.stringMatching(/^Approved "Chunk 002"\./),
       "That was the last chunk: the whole plan is built.",
       expect.stringMatching(/^Next: Every chunk is approved\./),
     ]);
@@ -334,7 +332,7 @@ describe("next, approve and back: the approval loop", () => {
     expect(await run(["status"], io)).toBe(0);
     expect(out.splice(0, 2)).toEqual(["Phase: DONE", "Plan: 2 chunks, 2 approved"]);
     expect(await run(["plan"], io)).toBe(0);
-    expect(out).toContain("  001  Chunk 001 [approved] (1 lines: src/sum.mjs)");
+    expect(out).toContain("  1. Chunk 001 [approved] (1 lines: src/sum.mjs)");
     expect(err).toEqual([]);
   });
 
@@ -345,19 +343,19 @@ describe("next, approve and back: the approval loop", () => {
     out.length = 0;
 
     expect(await run(["back"], io)).toBe(1);
-    expect(err.pop()).toMatch(/^larkcode: You've changed test\.mjs since chunk 002 was presented/);
+    expect(err.pop()).toMatch(/^larkcode: You've changed test\.mjs since this chunk was presented/);
 
     expect(await run(["back", "--discard-edits"], io)).toBe(0);
     expect(out.splice(0)).toEqual([
-      "Took chunk 002 out of your files (src/main.mjs, test.mjs).",
-      "Chunk 001 (Chunk 001) is waiting for your decision again.",
+      'Took "Chunk 002" out of your files (src/main.mjs, test.mjs).',
+      '"Chunk 001" is waiting for your decision again.',
       expect.stringMatching(/^Next: Review the chunk/),
     ]);
     await expect(readProjectFile(io.cwd, "test.mjs")).rejects.toThrow(/ENOENT/);
 
     expect(await run(["back"], io)).toBe(0);
     expect(out.splice(0)).toEqual([
-      "Took chunk 001 out of your files (src/sum.mjs).",
+      'Took "Chunk 001" out of your files (src/sum.mjs).',
       "Back at the plan, before the first chunk.",
       expect.stringMatching(/^Next: Look over the plan/),
     ]);
@@ -370,7 +368,7 @@ describe("next, approve and back: the approval loop", () => {
     await store.writeConfig({ ...config, models: { planner: config.models.planner, chunker: config.models.chunker } });
 
     expect(await run(["approve"], io)).toBe(1);
-    expect(out[0]).toMatch(/^Approved chunk 001\./);
+    expect(out[0]).toMatch(/^Approved "Chunk 001"\./);
     expect(err).toEqual([
       expect.stringMatching(/^larkcode: No model is set for the explainer role\./),
       'Your approval is saved. Run "larkcode next" to try again.',
@@ -403,8 +401,8 @@ describe("next, approve and back: the approval loop", () => {
     out.length = 0;
 
     expect(await run(["approve"], io)).toBe(0);
-    expect(out).toContainEqual(expect.stringMatching(/^Approved chunk 001\./));
-    expect(out).toContain("Chunk 002 (2 of 2): Chunk 002");
+    expect(out).toContainEqual(expect.stringMatching(/^Approved "Chunk 001"\./));
+    expect(out).toContain("Chunk 002 (2 of 2)");
     expect(err).toEqual([]);
   });
 

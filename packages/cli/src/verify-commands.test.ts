@@ -109,7 +109,7 @@ async function verifyProject(): Promise<{ io: Io; out: string[]; err: string[] }
 
 const CHECKLIST = [
   "",
-  "Manual tests for chunk 001:",
+  'Manual tests for "Chunk 001":',
   "",
   "[ ] 1. Adds two numbers",
   "      1) Open a Node REPL",
@@ -126,7 +126,7 @@ describe("larkcode verify", () => {
     const { io, out, err } = await verifyProject();
 
     expect(await run(["approve"], io)).toBe(1);
-    expect(err.pop()).toMatch(/^larkcode: Chunk 001 has manual tests to check off before you can approve it/);
+    expect(err.pop()).toMatch(/^larkcode: "Chunk 001" has manual tests to check off before you can approve it/);
     expect(await run(["verify", "skip"], io)).toBe(1);
     err.length = 0;
 

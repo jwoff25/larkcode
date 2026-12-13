@@ -1,4 +1,4 @@
-import type { ChunkSource } from "@larkcode/schema";
+import { type ChunkSource, chunkName } from "@larkcode/schema";
 import { describeRange } from "../annotations.js";
 import { InlineMarkdown, Markdown } from "../chat/markdown.js";
 import { useHarness, useSessionContext } from "../session-context.js";
@@ -23,12 +23,12 @@ export function DescriptionPanel() {
     );
   }
   const { chunk } = presented;
-  const title = harness.plan.chunks.find((c) => c.id === chunk.id)?.title ?? `Chunk ${chunk.id}`;
+  const title = chunkName(harness.plan, chunk.id);
   const sourceNote = SOURCE_NOTES[chunk.source];
   return (
     <div className="panel description">
       <h2>
-        Chunk {chunk.id}: <InlineMarkdown text={title} />
+        <InlineMarkdown text={title} />
       </h2>
       {sourceNote ? <p className="badge">{sourceNote}</p> : null}
       <div className="markdown">

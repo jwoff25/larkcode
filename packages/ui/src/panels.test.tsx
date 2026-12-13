@@ -166,6 +166,9 @@ describe("the Plan panel", () => {
     const plan = await screen.findByRole("region", { name: "Plan" });
 
     expect(within(plan).getAllByRole("listitem")).toHaveLength(2);
+    // Chunks go by their titles, which say what each one is for, not by their numbers.
+    expect(within(plan).getByText("Chunk 001 title", { selector: "strong" })).toBeTruthy();
+    expect(within(plan).queryByText(/^001 /)).toBeNull();
     expect(within(plan).getByText(/tell LarkCode what to change in the chat/)).toBeTruthy();
     const box = screen.getByRole("textbox", { name: "Message LarkCode" });
     expect(box.getAttribute("placeholder")).toBe("Ask for changes to the plan…");
@@ -205,9 +208,9 @@ describe("the Plan panel", () => {
     await openApp(view, { "session.reject": reject });
     const plan = await screen.findByRole("region", { name: "Plan" });
 
-    expect(within(plan).getByText("Proposed changes after chunk 001")).toBeTruthy();
+    expect(within(plan).getByText("Proposed changes after “Chunk 001 title”")).toBeTruthy();
     expect(within(plan).getByText("Use subtraction instead.")).toBeTruthy();
-    expect(within(plan).getByText(/002 Chunk 002 title: Now subtracts\./)).toBeTruthy();
+    expect(within(plan).getByText(/Chunk 002 title: Now subtracts\./)).toBeTruthy();
     expect(within(plan).getByText(/1 changed, 0 added, 0 removed; 4 answer-key lines changed/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Keep the old plan" }));
     await waitFor(() => expect(reject).toHaveBeenCalledWith({ discardEdits: false }));
@@ -466,7 +469,7 @@ describe("the Code panel", () => {
     if (!line) throw new Error("no row for line 1");
     fireEvent.mouseEnter(line);
     expect(within(code).getByText("Adds two numbers.")).toBeTruthy();
-    expect(within(code).getByText("From chunk 001")).toBeTruthy();
+    expect(within(code).getByText("From “Chunk 001 title”")).toBeTruthy();
 
     fireEvent.click(within(tree).getByRole("button", { name: "README.md" }));
     expect(within(tree).getByRole("button", { name: "README.md" }).getAttribute("aria-current")).toBe("true");

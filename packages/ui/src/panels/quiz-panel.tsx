@@ -1,5 +1,5 @@
 import type { ChunkFile, QuizQuestionPrompt, QuizRoundView } from "@larkcode/rpc";
-import { assertNever, type QuizQuestion, type QuizResult, type Verdict } from "@larkcode/schema";
+import { assertNever, chunkName, type QuizQuestion, type QuizResult, type Verdict } from "@larkcode/schema";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { InlineMarkdown, Markdown } from "../chat/markdown.js";
 import { useHarness, useSessionContext } from "../session-context.js";
@@ -34,7 +34,9 @@ export function QuizPanel() {
 
   return (
     <div className="panel quiz">
-      <h2>Quiz on chunk {presented.chunk.id}</h2>
+      <h2>
+        Quiz on “<InlineMarkdown text={chunkName(harness.plan, presented.chunk.id)} />”
+      </h2>
       {earlier.map((round, i) =>
         round.graded ? (
           <details key={round.questions[0]?.prompt}>

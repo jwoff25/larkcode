@@ -21,7 +21,7 @@ import { runRole } from "./roles.js";
 /** Progress reported while the plan is written and checked. */
 export type PlanEvent =
   | { type: "plan-writing"; round: number }
-  | { type: "plan-checking"; chunkId: ChunkId; total: number }
+  | { type: "plan-checking"; chunkId: ChunkId; title: string; total: number }
   | { type: "plan-failed"; round: number; issues: string[] }
   /** The kept attempt has chunks over the line budget; `message` says which, for the user. */
   | { type: "plan-oversize"; chunks: OversizeChunk[]; message: string }
@@ -96,7 +96,11 @@ export async function writePlan(context: WritePlanContext): Promise<CheckedPlan>
   }
   if (furthest !== undefined) {
     const { chunks, staged, sizes, failure } = furthest;
-    onProgress({ type: "plan-unchecked", chunkId: chunkIdAt(failure.index), message: uncheckedWarning(failure) });
+    onProgress({
+      type: "plan-unchecked",
+      chunkId: chunkIdAt(failure.index),
+      message: uncheckedWarning(failure, chunks),
+    });
     warnOversize(sizes, onProgress);
     return toCheckedPlan(chunks, staged, true, input.budget, failure.index);
   }
@@ -112,17 +116,17 @@ function warnOversize(sizes: BudgetCheck, onProgress: (event: PlanEvent) => void
 }
 
 /** What to tell the user when the kept plan doesn't build all the way. */
-function uncheckedWarning(failure: StageFailure): string {
-  const chunkId = chunkIdAt(failure.index);
+function uncheckedWarning(failure: StageFailure, chunks: readonly PlannedChunk[]): string {
+  const name = `"${chunks[failure.index]?.title ?? chunkIdAt(failure.index)}"`;
   if (failure.isEnvironment) {
     return (
-      `LarkCode couldn't run the build check from chunk ${chunkId} on (${failure.summary}). That looks like the ` +
+      `LarkCode couldn't run the build check from ${name} on (${failure.summary}). That looks like the ` +
       `environment rather than the code, so the plan is written without it. Check the "checks" commands in Settings.`
     );
   }
   return (
-    `After chunk ${chunkId} the project still didn't build (${failure.summary}). The plan is written anyway; ` +
-    `chunks from ${chunkId} on are unchecked, so expect to fix the build when you get there.`
+    `After ${name} the project still didn't build (${failure.summary}). The plan is written anyway; ` +
+    `chunks from there on are unchecked, so expect to fix the build when you get there.`
   );
 }
 
@@ -172,7 +176,7 @@ async function buildStages(
   if (!worktree.hasCommand("build")) return undefined;
   for (const [i, stage] of staged.entries()) {
     const chunkId = chunkIdAt(i);
-    onProgress({ type: "plan-checking", chunkId, total: chunks.length });
+    onProgress({ type: "plan-checking", chunkId, title: chunks[i]?.title ?? chunkId, total: chunks.length });
     const outcome = await runChecks(worktree, stage.sha, ["build"]);
     if (!outcome.ok) {
       return {

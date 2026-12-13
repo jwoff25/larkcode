@@ -17,9 +17,11 @@ const chunk = {
 describe("describeProgress", () => {
   it("describes each kind of step in one line", () => {
     expect(describeProgress({ type: "plan-writing", round: 1 })).toBe("Planning the chunks...");
-    expect(describeProgress({ type: "plan-checking", chunkId: "003", total: 5 })).toBe("Building after chunk 003...");
+    expect(describeProgress({ type: "plan-checking", chunkId: "003", title: "Save drafts on exit", total: 5 })).toBe(
+      'Building after "Save drafts on exit"...',
+    );
     expect(describeProgress({ type: "chunk-preparing", chunk, position: 2, total: 5, source: "alternative" })).toBe(
-      "Writing a different approach to chunk 002 of 5: Parse flags...",
+      'Writing a different approach to "Parse flags"...',
     );
     expect(describeProgress({ type: "edits-classifying", hunkCount: 1 })).toBe(
       "You edited the chunk. Reviewing your edits (1 change)...",
