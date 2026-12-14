@@ -3,11 +3,12 @@ import type { ModelProvider } from "@larkcode/providers";
 import { ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX, type AnswerKey, type Plan, type Role } from "@larkcode/schema";
 import { type AnswerKeyEvent, writeAnswerKey } from "./answer-key.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
+import { type EntryPoint, findEntryPoints, missingEntryPoints } from "./entry-points.js";
 import { LarkCodeError } from "./errors.js";
 import { type FileContent, GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { assertNotReadOnly } from "./read-only.js";
-import { readProjectSnapshot, renderSnapshot } from "./snapshot.js";
+import { type ProjectSnapshot, readProjectSnapshot, renderSnapshot } from "./snapshot.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { type PlanEvent, writePlan } from "./write-plan.js";
 
@@ -109,7 +110,15 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
       git,
       worktree,
       baseSha,
-      input: { spec, project, answerKey: answerKeyFiles, budget: config.budget, revision, quick: options.quick },
+      input: {
+        spec,
+        project,
+        answerKey: answerKeyFiles,
+        budget: config.budget,
+        revision,
+        quick: options.quick,
+        entryPoints: entryPointsToBuild(snapshot, answerKeyFiles),
+      },
       onProgress,
       signal: options.signal,
     });
@@ -125,6 +134,17 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
   } finally {
     await worktree.dispose();
   }
+}
+
+/**
+ * The entry points that the answer key creates: files the finished project's scripts run that the base doesn't have,
+ * such as the `src/server.ts` a boilerplate package.json's dev script names.
+ */
+export function entryPointsToBuild(snapshot: ProjectSnapshot, answerKey: readonly FileContent[]): EntryPoint[] {
+  const finished = new Map(snapshot.files.map((f) => [f.path, f.content]));
+  for (const file of answerKey) finished.set(file.path, file.content);
+  const delivered = new Set(answerKey.map((f) => f.path));
+  return missingEntryPoints(findEntryPoints(finished), snapshot.paths).filter((entry) => delivered.has(entry.path));
 }
 
 /** A `FileReader` for files as committed in `sha`. */

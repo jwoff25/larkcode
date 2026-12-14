@@ -2665,3 +2665,36 @@ are gone. Closing the window ends the shell too. A project you never opened the 
 1. Install a packaged build (`pnpm dist`), open a project and open the terminal.
 
 **Expected:** the terminal works as in TM-1. On macOS the first shell starts without `posix_spawnp failed`.
+
+## Runnable from the start (RF)
+
+The chunker delivers the files the user runs (a server, a CLI, anything a package.json script names) in the first
+chunks they can build in, and manual tests never ask the user to run a file that isn't there yet.
+
+### RF-1 The server comes before routes and providers
+
+1. In a project whose package.json has `"dev": "tsx watch src/server.ts"` but no `src/server.ts` (a boilerplate
+   starter), ask for a feature with routes and an outside service, for example "add sign-up and login routes, with
+   sessions stored in Postgres". Get to plan review in the app and with `larkcode plan`.
+
+**Expected:** one of the first chunks creates `src/server.ts` as a minimal server that starts (it listens and answers
+something simple such as a health check). Routes, adapters and providers come after it, and each chunk that adds one
+also wires it into the server. No plan leaves `src/server.ts` for the last chunks.
+
+### RF-2 Manual tests only run what exists
+
+1. Deliver the plan from RF-1 with manual tests on. On each chunk before the server exists, open the Manual tests
+   panel (or `larkcode verify`).
+2. Once the server chunk is approved, do the same on the next route chunk.
+
+**Expected:** 1. No test says to run `pnpm dev`, `npm run dev` or `src/server.ts`. Tests use the chunk's own tests, a
+REPL or a small script instead, or there are none and the note says which chunk makes the app runnable (by its
+title). 2. Now tests may start the server and call the route.
+
+### RF-3 Re-plans keep the entry point early
+
+1. During RF-1, reject a route chunk with an alternative, then approve a chunk that changes direction so a re-plan
+   runs.
+
+**Expected:** the alternative still wires its route into the server, and the re-plan keeps the server ahead of the
+chunks that need it.

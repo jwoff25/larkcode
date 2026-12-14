@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { PlannedChunk } from "./chunk-plan.js";
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
-import { type PlanningEvent, planSession } from "./planning.js";
+import { entryPointsToBuild, type PlanningEvent, planSession } from "./planning.js";
 import { ResumeJournal } from "./resume-journal.js";
 import { approve } from "./session.js";
 import { writeSpec } from "./spec.js";
@@ -311,5 +311,34 @@ describe("planSession", () => {
     await expect(planSession(project.root, { providerFor, env })).rejects.toThrow(
       /The plan is already written\. Pass --feedback/,
     );
+  });
+});
+
+describe("entryPointsToBuild", () => {
+  it("lists the files the scripts run that the base lacks and the answer key adds, as in a boilerplate package.json", () => {
+    const packageJson = JSON.stringify({
+      scripts: { dev: "tsx watch src/server.ts", seed: "tsx scripts/seed.ts", build: "tsc", start: "node src/old.ts" },
+    });
+    const snapshot = {
+      paths: ["package.json", "src/old.ts"],
+      files: [{ path: "package.json", content: packageJson }],
+      omitted: [],
+    };
+    const answerKey = [
+      { path: "src/server.ts", content: "listen();\n" },
+      { path: "src/auth.ts", content: "export {};\n" },
+    ];
+    expect(entryPointsToBuild(snapshot, answerKey)).toEqual([
+      { path: "src/server.ts", packageJson: "package.json", script: "dev", command: "tsx watch src/server.ts" },
+    ]);
+  });
+
+  it("reads scripts from a package.json the answer key writes", () => {
+    const snapshot = { paths: [], files: [], omitted: [] };
+    const answerKey = [
+      { path: "package.json", content: JSON.stringify({ bin: { lark: "cli.mjs" } }) },
+      { path: "cli.mjs", content: "" },
+    ];
+    expect(entryPointsToBuild(snapshot, answerKey).map((e) => e.path)).toEqual(["cli.mjs"]);
   });
 });

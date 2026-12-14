@@ -12,6 +12,7 @@ export * from "./chunk-writer.js";
 export * from "./code-browser.js";
 export * from "./delivery.js";
 export * from "./endpoint-trust.js";
+export * from "./entry-points.js";
 export * from "./errors.js";
 export * from "./explain.js";
 export * from "./explain-mode.js";

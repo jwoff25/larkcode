@@ -58,6 +58,8 @@ export const alternativePrompt: RolePrompt<AlternativePromptInput, AlternativeOu
     "- Return the full new contents of each file you change. Stay within the line budget, and leave the project " +
     "building.\n" +
     "- Follow the conventions the user's edits taught.\n" +
+    "- Keep the project runnable: if the chunk adds to the program's entry point (the server, CLI or app file the " +
+    "user runs), the new approach still wires its work in, so the user can run it after this chunk.\n" +
     CHUNK_TITLE_RULE +
     "\n\n" +
     writingGuide("code"),

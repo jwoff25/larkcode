@@ -7,6 +7,7 @@ import {
   type PlanChunk,
 } from "@larkcode/schema";
 import { z } from "zod";
+import { describeEntryPoint, type EntryPoint, mentionsMissingEntryPoint } from "./entry-points.js";
 import { type ExplainedFile, numberLines } from "./explain.js";
 import type { RolePrompt } from "./roles.js";
 import { writingGuide } from "./writing-guide.js";
@@ -18,9 +19,21 @@ const ManualTestsDraftShapeSchema = z.strictObject({
 /** Manual tests as the explainer suggests them, before any is checked off. */
 export type ManualTestsDraft = z.infer<typeof ManualTestsDraftShapeSchema>;
 
-/** The draft's schema: no tests needs a note saying why, and no two tests may check the same thing. */
-export const manualTestsDraftSchema: z.ZodType<ManualTestsDraft> = ManualTestsDraftShapeSchema.superRefine(
-  (draft, ctx) => {
+/** A file the project's scripts run that isn't there yet, and the later chunk (by title) that adds it, if any. */
+export interface NotRunnableYet {
+  entry: EntryPoint;
+  arrivesIn: string | undefined;
+}
+
+/**
+ * The draft's schema: no tests needs a note saying why, no two tests may check the same thing, and no step may run an
+ * entry point that isn't in the project yet (`missing`; `presentPaths` are the files that are).
+ */
+export function manualTestsDraftSchemaFor(
+  missing: readonly EntryPoint[],
+  presentPaths: readonly string[],
+): z.ZodType<ManualTestsDraft> {
+  return ManualTestsDraftShapeSchema.superRefine((draft, ctx) => {
     if (draft.tests.length === 0 && draft.note === null) {
       ctx.addIssue({
         code: "custom",
@@ -35,9 +48,23 @@ export const manualTestsDraftSchema: z.ZodType<ManualTestsDraft> = ManualTestsDr
         ctx.addIssue({ code: "custom", path: ["tests", i, "title"], message: "each test checks something different" });
       }
       seen.add(title);
+      test.steps.forEach((step, j) => {
+        const entry = mentionsMissingEntryPoint(step, missing, presentPaths);
+        if (entry === undefined) return;
+        ctx.addIssue({
+          code: "custom",
+          path: ["tests", i, "steps", j],
+          message:
+            `${entry.path} isn't in the project yet, so this step can't run (${describeEntryPoint(entry)} needs it). ` +
+            "Test the chunk another way, or give no tests and say in note when it can be run.",
+        });
+      });
     });
-  },
-);
+  });
+}
+
+/** The draft's schema when every entry point exists. */
+export const manualTestsDraftSchema: z.ZodType<ManualTestsDraft> = manualTestsDraftSchemaFor([], []);
 
 /** Input to the explainer's manual tests prompt. */
 export interface ManualTestsInput {
@@ -50,6 +77,19 @@ export interface ManualTestsInput {
   /** The chunks before this one that are in the project now (approved or written by the user). */
   builtSoFar: readonly PlanChunk[];
   files: readonly ExplainedFile[];
+  /** Files the project's scripts run that this chunk's result doesn't have yet. */
+  notRunnableYet?: readonly NotRunnableYet[];
+}
+
+/**
+ * The explainer's prompt for the checks a user does by hand to see that a chunk works. `missing` and `presentPaths`
+ * feed the schema's check that no step runs an entry point that isn't there yet.
+ */
+export function manualTestsPromptFor(
+  missing: readonly EntryPoint[],
+  presentPaths: readonly string[],
+): RolePrompt<ManualTestsInput, ManualTestsDraft> {
+  return { ...manualTestsPrompt, schema: manualTestsDraftSchemaFor(missing, presentPaths) };
 }
 
 /** The explainer's prompt for the checks a user does by hand to see that a chunk works. */
@@ -64,6 +104,9 @@ export const manualTestsPrompt: RolePrompt<ManualTestsInput, ManualTestsDraft> =
     "(exact commands and inputs, one action per step) and the expected result. Test what this chunk adds or " +
     "changes, including an edge case or failure path where it has one, using only what the project can do now: " +
     "no features from later chunks. Prefer a few sharp tests over many.\n" +
+    "Never ask the user to run a file or command that doesn't exist yet. When the input lists entry points that " +
+    "aren't in the project yet, don't start the program: test through the chunk's tests, a REPL or a short script " +
+    "that imports the code, or give no tests and say in note which chunk makes it runnable.\n" +
     "note: anything needed before the tests (such as starting the dev server), or null. When the chunk can't be " +
     "tried by hand yet (a type or helper nothing uses, say), give no tests and use note to say why and when it " +
     "can be.\n\n" +
@@ -73,7 +116,7 @@ export const manualTestsPrompt: RolePrompt<ManualTestsInput, ManualTestsDraft> =
 };
 
 function renderManualTestsInput(input: ManualTestsInput): string {
-  const { spec, depth, checks, planChunk, chunk, builtSoFar, files } = input;
+  const { spec, depth, checks, planChunk, chunk, builtSoFar, files, notRunnableYet = [] } = input;
   const style =
     depth === "teach"
       ? "Depth: teach. The reader is learning: spell out every step and say what each result shows. 2 to 4 tests."
@@ -89,6 +132,17 @@ function renderManualTestsInput(input: ManualTestsInput): string {
       : `Already in the project:\n${builtSoFar.map((c) => `- ${c.id}: ${c.title}`).join("\n")}`,
     `This chunk (${chunk.id}): ${planChunk.title}\nIntent: ${planChunk.intent}\nHow the plan says to verify it: ${planChunk.verify}`,
     `What the chunk does:\n${chunk.summary}`,
+    ...(notRunnableYet.length === 0
+      ? []
+      : [
+          `Not in the project yet, so the user can't run these:\n${notRunnableYet
+            .map(
+              ({ entry, arrivesIn }) =>
+                `- ${entry.path}, which ${describeEntryPoint(entry)} needs; ` +
+                (arrivesIn === undefined ? "no later chunk adds it" : `it arrives in "${arrivesIn}"`),
+            )
+            .join("\n")}`,
+        ]),
     ...files.map((file) =>
       file.content === undefined
         ? `The chunk deletes ${file.path}.`

@@ -9,14 +9,22 @@ import {
   skipManualTests,
   startManualTests,
 } from "./manual-tests.js";
-import { manualTestsDraftSchema } from "./manual-tests-prompt.js";
+import { manualTestsDraftSchema, manualTestsDraftSchemaFor } from "./manual-tests-prompt.js";
 import { phaseAfterPresent, phaseAfterQuiz } from "./phases.js";
 import { skipQuiz } from "./quiz.js";
 import { reexplainChunk } from "./reexplain.js";
 import { reject } from "./reject.js";
 import { back } from "./rewind.js";
 import { approve } from "./session.js";
-import { deliveringProject, deliveryModels, EXPLANATIONS, presentChunk } from "./test-fixtures.js";
+import {
+  ANSWER_KEY_FILES,
+  deliveringProject,
+  deliveryModels,
+  EXPLANATIONS,
+  planned,
+  presentChunk,
+  SUM_V1,
+} from "./test-fixtures.js";
 import { useTempDirs } from "./test-utils.js";
 import { CHUNK_EDIT_PHASES } from "./write-guard.js";
 
@@ -198,5 +206,52 @@ describe("the manual tests schema", () => {
     const repeated = manualTestsDraftSchema.safeParse({ note: null, tests: [test, { ...test, title: " adds " }] });
     expect(repeated.error?.issues[0]?.message).toBe("each test checks something different");
     expect(manualTestsDraftSchema.safeParse({ note: null, tests: [test] }).success).toBe(true);
+  });
+});
+
+describe("manual tests before the entry point exists", () => {
+  const server = { path: "src/server.ts", packageJson: "package.json", script: "dev", command: "tsx src/server.ts" };
+
+  it("refuses a step that runs a missing entry point, by script or by file", () => {
+    const schema = manualTestsDraftSchemaFor([server], ["package.json"]);
+    const draft = (step: string) => ({ note: null, tests: [{ title: "Login", steps: [step], expected: "200" }] });
+    const result = schema.safeParse(draft("Run: pnpm dev"));
+    expect(result.error?.issues[0]).toMatchObject({
+      path: ["tests", 0, "steps", 0],
+      message: expect.stringContaining("src/server.ts isn't in the project yet"),
+    });
+    expect(schema.safeParse(draft("Run: npx tsx src/server.ts")).success).toBe(false);
+    expect(schema.safeParse(draft("Run: pnpm test src/auth.test.ts")).success).toBe(true);
+  });
+
+  it("tells the explainer which chunk adds the entry point and retries a test that runs it anyway", async () => {
+    const packageJson = `${JSON.stringify({ type: "module", scripts: { start: "node src/main.mjs" } })}\n`;
+    const { root, store } = await deliveringProject(await tempDir(), {
+      answerKey: { ...ANSWER_KEY_FILES, "package.json": packageJson },
+      plan: {
+        chunks: [
+          planned("001", ["src/sum.mjs", "package.json"], { intermediate: [{ path: "src/sum.mjs", content: SUM_V1 }] }),
+          planned("002", ["src/main.mjs"], { dependsOn: ["001"], title: "Total a list of numbers" }),
+          planned("003", ["src/sum.mjs", "test.mjs"], { dependsOn: ["002"] }),
+        ],
+      },
+    });
+    await store.writeConfig({ ...(await store.readConfig()), manualTests: { mode: "optional" } });
+    const runsMissing = { note: null, tests: [{ title: "Starts", steps: ["Run: npm start"], expected: "No error" }] };
+    const models = deliveryModels([EXPLANATIONS[0] ?? "", JSON.stringify(runsMissing), JSON.stringify(twoTests)]);
+    await presentChunk(root, { providerFor: models.providerFor, env });
+
+    const { manualTests } = await startManualTests(root, { providerFor: models.providerFor });
+
+    expect(manualTests.tests.map((t) => t.title)).toEqual(["Adds two numbers", "Adds negatives"]);
+    const input = models.explainer.requests[1]?.messages[0]?.content ?? "";
+    expect(input).toContain(
+      'Not in the project yet, so the user can\'t run these:\n- src/main.mjs, which the "start" script in package.json (node src/main.mjs) needs; it arrives in "Total a list of numbers"',
+    );
+    expect(models.explainer.requests[1]?.system).toMatch(
+      /Never ask the user to run a file or command that doesn't exist yet/,
+    );
+    const retry = JSON.stringify(models.explainer.requests[2]?.messages ?? []);
+    expect(retry).toContain("src/main.mjs isn't in the project yet");
   });
 });

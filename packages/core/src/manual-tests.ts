@@ -1,11 +1,12 @@
 import { resolve } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
-import { type Chunk, type Cursor, type ManualTests, manualTestMode, type Role } from "@larkcode/schema";
+import { type Chunk, type Cursor, type ManualTests, manualTestMode, type Plan, type Role } from "@larkcode/schema";
 import { currentChunk } from "./chunk-state.js";
 import { explainedFiles } from "./chunk-writer.js";
+import { findEntryPoints, missingEntryPoints } from "./entry-points.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
-import { manualTestsPrompt } from "./manual-tests-prompt.js";
+import { manualTestsPromptFor, type NotRunnableYet } from "./manual-tests-prompt.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { runRole } from "./roles.js";
@@ -60,18 +61,32 @@ export async function startManualTests(projectRoot: string, options: ManualTests
   if (existing) return { manualTests: existing, isNew: false };
 
   options.onProgress?.({ type: "manual-tests-writing" });
-  const [config, spec, files] = await Promise.all([
+  const git = new GitHelper(root, { signal: options.signal });
+  const [config, spec, files, runnable] = await Promise.all([
     store.readConfig(),
     store.readText(HARNESS_FILES.spec),
-    explainedFiles(new GitHelper(root, { signal: options.signal }), chunk.baseSha, chunk.appliedSha),
+    explainedFiles(git, chunk.baseSha, chunk.appliedSha),
+    runnableAt(git, chunk.appliedSha, plan, index),
   ]);
   const builtSoFar = plan.chunks
     .slice(0, index)
     .filter((c) => c.status === "approved" || c.status === "partial" || c.status === "skipped");
   const { value: draft } = await runRole(
     options.providerFor("explainer"),
-    manualTestsPrompt,
-    { spec, depth: config.depth, checks: config.checks, planChunk, chunk, builtSoFar, files },
+    manualTestsPromptFor(
+      runnable.notRunnableYet.map((n) => n.entry),
+      runnable.paths,
+    ),
+    {
+      spec,
+      depth: config.depth,
+      checks: config.checks,
+      planChunk,
+      chunk,
+      builtSoFar,
+      files,
+      notRunnableYet: runnable.notRunnableYet,
+    },
     { signal: options.signal },
   );
   const manualTests: ManualTests = {
@@ -82,6 +97,31 @@ export async function startManualTests(projectRoot: string, options: ManualTests
   };
   await store.writeManualTests(manualTests);
   return { manualTests, isNew: true };
+}
+
+/**
+ * The files in the project at `sha` (the chunk applied), and the entry points its package.json scripts run that aren't
+ * there yet, each with the later chunk (after plan index `index`) that adds it.
+ */
+async function runnableAt(
+  git: GitHelper,
+  sha: string,
+  plan: Plan,
+  index: number,
+): Promise<{ paths: string[]; notRunnableYet: NotRunnableYet[] }> {
+  const paths = await git.listFilesAt(sha);
+  const manifests = new Map<string, string>();
+  for (const path of paths) {
+    if (!path.endsWith("package.json") || path.split("/").includes("node_modules")) continue;
+    const content = await git.tryShowFile(sha, path);
+    if (content !== undefined) manifests.set(path, content);
+  }
+  const later = plan.chunks.slice(index + 1);
+  const notRunnableYet = missingEntryPoints(findEntryPoints(manifests), paths).map((entry) => ({
+    entry,
+    arrivesIn: later.find((c) => c.files.includes(entry.path))?.title,
+  }));
+  return { paths, notRunnableYet };
 }
 
 /** Which tests to check off (or un-check), by 1-based number. */

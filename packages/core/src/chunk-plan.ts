@@ -1,6 +1,7 @@
 import { type Budget, type ChunkId, ChunkIdSchema, type Plan, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { FileContentSchema, refineUniquePaths, WritablePathSchema } from "./answer-key.js";
+import { type EntryPoint, renderEntryPoints } from "./entry-points.js";
 import type { FileContent } from "./git.js";
 import type { RolePrompt } from "./roles.js";
 import { renderFile } from "./snapshot.js";
@@ -43,6 +44,21 @@ export const CHUNK_TITLE_RULE =
   'that starts with a verb, such as "Let the AI judge score each round" or "Save drafts when the user leaves". ' +
   'Not a file, module or class name ("AI judge service", "utils.ts") and no chunk number: the user sees the title ' +
   "instead of the number, so every title in a plan must be different.";
+
+/**
+ * How the chunker orders chunks so the user can run what they have after every chunk: the files they run (a server, a
+ * CLI, a script a package.json names) come first, as a minimal version that starts, and features are wired into them
+ * later. Shared by the chunker, re-plan and alternative prompts.
+ */
+export const RUNNABLE_FIRST_RULE =
+  "- Make the project runnable from the start. The files the user runs to try it (the server, CLI or app entry " +
+  "point, and any file a package.json script or bin names) come in the earliest chunk they can build in, as a " +
+  "minimal version that starts (a server that listens and answers a health check, a CLI that prints its help). " +
+  "Adapters, providers, clients for outside services, routes and features come after, and the chunk that adds " +
+  "one also wires it into the entry point, so the user can run every chunk's result. Never leave the entry point " +
+  "for the end.\n" +
+  "- verify only runs commands and files that exist after the chunk. Before the entry point exists, verify with " +
+  "the chunk's tests or the build, not by starting the program.";
 
 /** The chunker's plan. */
 export interface ChunkPlanOutput {
@@ -249,6 +265,8 @@ export interface ChunkPlanPromptInput {
   revision?: { plan: Plan; feedback: string };
   /** True for a quick change from the chat: as few chunks as the budget allows. */
   quick?: boolean;
+  /** Files the project's scripts run that the base doesn't have yet: the chunker delivers these early. */
+  entryPoints?: readonly EntryPoint[];
   /** Set on a retry: the previous plan and what was wrong with it. */
   problems?: { previous: ChunkPlanOutput; issues: readonly string[] };
 }
@@ -273,6 +291,7 @@ export function chunkPlanPrompt(answerKeyPaths: readonly string[]): RolePrompt<C
       "full contents after the chunk in intermediate. Leave intermediate empty otherwise. Intermediate contents " +
       "must build.\n" +
       `${CHUNK_TITLE_RULE}\n` +
+      `${RUNNABLE_FIRST_RULE}\n` +
       "- intent says what the chunk adds and why, in one or two sentences; verify is a command or a plain check " +
       "the user can run after the chunk.\n\n" +
       writingGuide("plan"),
@@ -282,7 +301,7 @@ export function chunkPlanPrompt(answerKeyPaths: readonly string[]): RolePrompt<C
 }
 
 function renderPlanMessages(input: ChunkPlanPromptInput): { role: "user" | "assistant"; content: string }[] {
-  const { spec, project, answerKey, budget, revision, problems, quick } = input;
+  const { spec, project, answerKey, budget, revision, problems, quick, entryPoints = [] } = input;
   const parts = [
     `Approved spec:\n${spec}`,
     `The project before the answer key:\n${project}`,
@@ -290,6 +309,13 @@ function renderPlanMessages(input: ChunkPlanPromptInput): { role: "user" | "assi
     `Line budget per chunk (lines added plus removed): aim for ${budget.targetMin} to ${budget.targetMax}. A chunk ` +
       `marked boilerplate (scaffolding, config or data only) may go up to ${budget.boilerplateMax}.`,
   ];
+  if (entryPoints.length > 0) {
+    parts.push(
+      `Entry points the project's scripts run that don't exist yet:\n${renderEntryPoints(entryPoints).join("\n")}\n` +
+        "Deliver each in the earliest chunk it can build in, as a minimal version that starts, and wire later " +
+        "chunks into it with intermediate contents. Until it exists, the user can't run the program to try anything.",
+    );
+  }
   if (quick) {
     parts.push(
       `This is a quick change the user asked for in chat, not a feature: use as few chunks as the line budget ` +

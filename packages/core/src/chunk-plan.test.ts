@@ -12,6 +12,7 @@ import {
   oversizeWarning,
   type PlannedChunk,
   planStructureIssues,
+  RUNNABLE_FIRST_RULE,
   withOverBudget,
 } from "./chunk-plan.js";
 import { replanPrompt } from "./replan-prompt.js";
@@ -206,5 +207,34 @@ describe("chunk titles", () => {
     expect(chunkPlanPrompt([]).system).toContain(CHUNK_TITLE_RULE);
     expect(replanPrompt({ done: [], remaining: [], affected: [] }).system).toContain(CHUNK_TITLE_RULE);
     expect(alternativePrompt.system).toContain(CHUNK_TITLE_RULE);
+  });
+});
+
+describe("runnable entry points first", () => {
+  const input = {
+    spec: "A debate site.",
+    project: "package.json",
+    answerKey: [{ path: "src/server.ts", content: "listen();\n" }],
+    budget: defaultConfig().budget,
+  };
+  const firstMessage = (extra: object) => chunkPlanPrompt(["src/server.ts"]).render({ ...input, ...extra })[0]?.content;
+
+  it("tells the chunker and the re-planner to deliver the entry point early and wire features into it", () => {
+    expect(RUNNABLE_FIRST_RULE).toMatch(/earliest chunk/);
+    expect(RUNNABLE_FIRST_RULE).toMatch(/Adapters, providers/);
+    expect(RUNNABLE_FIRST_RULE).toMatch(/verify only runs commands and files that exist/);
+    expect(chunkPlanPrompt([]).system).toContain(RUNNABLE_FIRST_RULE);
+    expect(replanPrompt({ done: [], remaining: [], affected: [] }).system).toContain(RUNNABLE_FIRST_RULE);
+    expect(alternativePrompt.system).toMatch(/Keep the project runnable/);
+  });
+
+  it("names the entry points the answer key creates, with the script that runs each", () => {
+    const entryPoints = [
+      { path: "src/server.ts", packageJson: "package.json", script: "dev", command: "tsx watch src/server.ts" },
+    ];
+    expect(firstMessage({ entryPoints })).toContain(
+      "Entry points the project's scripts run that don't exist yet:\n- src/server.ts: run by the \"dev\" script in package.json (tsx watch src/server.ts)",
+    );
+    expect(firstMessage({})).not.toContain("Entry points");
   });
 });

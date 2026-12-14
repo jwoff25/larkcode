@@ -1,6 +1,6 @@
 import type { Budget, ChunkId, PlanChunk } from "@larkcode/schema";
 import { truncateDiff } from "./chunk-code.js";
-import { CHUNK_TITLE_RULE } from "./chunk-plan.js";
+import { CHUNK_TITLE_RULE, RUNNABLE_FIRST_RULE } from "./chunk-plan.js";
 import type { FileContent } from "./git.js";
 import { nextFreeChunkId, type ReplanOutput, type ReplanShape, replanOutputSchema } from "./replan-plan.js";
 import type { RolePrompt } from "./roles.js";
@@ -49,6 +49,8 @@ export function replanPrompt(shape: ReplanShape): RolePrompt<ReplanPromptInput, 
       "- Size new chunks to the line budget; one concept per chunk. dependsOn lists earlier chunks a chunk builds on. " +
       "reason says in one sentence why the chunk changed, for the user.\n" +
       CHUNK_TITLE_RULE +
+      "\n" +
+      RUNNABLE_FIRST_RULE +
       "\n\n" +
       writingGuide("plan"),
     schema: replanOutputSchema(shape),
