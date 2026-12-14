@@ -59,6 +59,7 @@ export async function reexplainChunk(projectRoot: string, options: ReexplainOpti
     summary: explanation.summary,
     annotations: explanation.annotations,
     whyNotes: explanation.whyNotes,
+    unitTests: explanation.unitTests,
     next:
       nextPlanChunk === undefined || explanation.next === null
         ? null

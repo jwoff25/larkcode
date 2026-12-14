@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { copyFile, lstat, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { CHECKPOINT_REF_PREFIX, LEGACY_REF_ROOT, REF_ROOT } from "@larkcode/schema";
+import { CHECKPOINT_REF_PREFIX, isTestFile, LEGACY_REF_ROOT, REF_ROOT } from "@larkcode/schema";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { HARNESS_DIR, HARNESS_FILES } from "./store.js";
 
@@ -36,6 +36,12 @@ type GitResult = { exitCode: number; stdout: string; stderr: string };
 
 /** Extra settings for one git call. */
 type GitCallOptions = { cwd?: string; env?: Record<string, string>; input?: string };
+
+/** Lines a change adds plus removes: all of them, and the share in test files, which the line budget doesn't count. */
+export interface ChunkLines {
+  total: number;
+  tests: number;
+}
 
 /** A file to write into a commit: a project-relative POSIX path and its full text. */
 export interface FileContent {
@@ -322,16 +328,21 @@ export class GitHelper {
    * count as one line each.
    */
   async changedLines(from: string, to: string, pathspec: readonly string[] = []): Promise<number> {
+    return (await this.chunkLines(from, to, pathspec)).total;
+  }
+
+  /** `changedLines`, with the share in test files (see `isTestFile`) counted separately. */
+  async chunkLines(from: string, to: string, pathspec: readonly string[] = []): Promise<ChunkLines> {
     const args = ["diff", "--numstat", "--no-renames", from, to];
     const stat = await this.git(pathspec.length > 0 ? [...args, "--relative", "--", ...pathspec] : args);
-    return stat
-      .split("\n")
-      .filter((line) => line !== "")
-      .map((line) => {
-        const [added = "", deleted = ""] = line.split("\t");
-        return added === "-" ? 1 : Number(added) + Number(deleted);
-      })
-      .reduce((sum, n) => sum + n, 0);
+    const lines: ChunkLines = { total: 0, tests: 0 };
+    for (const row of stat.split("\n").filter((line) => line !== "")) {
+      const [added = "", deleted = "", path = ""] = row.split("\t");
+      const count = added === "-" ? 1 : Number(added) + Number(deleted);
+      lines.total += count;
+      if (isTestFile(path)) lines.tests += count;
+    }
+    return lines;
   }
 
   /** Checks out `sha` (detached) in a new linked worktree at `path`, which must be missing or empty. */

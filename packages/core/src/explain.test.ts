@@ -4,6 +4,7 @@ import { countLines, type ExplainedFile, explainPrompt, explanationSchema } from
 
 const files: ExplainedFile[] = [
   { path: "src/a.ts", content: "one\ntwo\nthree\n", patch: "+one\n+two\n+three\n" },
+  { path: "src/a.test.ts", content: "test one\ntest two\n", patch: "+test one\n+test two\n" },
   { path: "old.ts", content: undefined, patch: "-gone\n" },
 ];
 
@@ -11,6 +12,7 @@ const explanation = (extra: Record<string, unknown> = {}) => ({
   summary: "Adds a.",
   annotations: [{ file: "src/a.ts", range: { startLine: 1, endLine: 3 }, kind: "block", text: "All of it." }],
   whyNotes: [],
+  unitTests: [],
   next: { summary: "Then b.", connectsVia: "a()" },
   ...extra,
 });
@@ -52,6 +54,45 @@ describe("explanationSchema", () => {
     expect(explanationSchema(files, true).safeParse(explanation({ next: null })).success).toBe(false);
     expect(explanationSchema(files, false).safeParse(explanation()).success).toBe(false);
     expect(explanationSchema(files, false).safeParse(explanation({ next: null })).success).toBe(true);
+  });
+
+  it("accepts unit tests that point at code in the chunk, or by name at code outside it", () => {
+    const unitTests = [
+      {
+        file: "src/a.test.ts",
+        range: { startLine: 1, endLine: 1 },
+        name: "parses one",
+        covers: { file: "src/a.ts", name: "one", range: { startLine: 1, endLine: 2 } },
+      },
+      {
+        file: "src/a.test.ts",
+        range: { startLine: 2, endLine: 2 },
+        name: "uses b",
+        covers: { file: "src/b.ts", name: "b", range: null },
+      },
+    ];
+    expect(explanationSchema(files, true).safeParse(explanation({ unitTests })).success).toBe(true);
+  });
+
+  it.each([
+    ["a test in a file the chunk didn't change", { file: "src/c.test.ts" }, {}, /list only tests in files/],
+    ["a test past the end of its file", { range: { startLine: 1, endLine: 3 } }, {}, /has lines 1 to 2/],
+    ["tested code in the chunk without lines", {}, { range: null }, /give the tested code's lines/],
+    ["lines for tested code outside the chunk", {}, { file: "src/b.ts" }, /its range must be null/],
+    ["tested code past the end of its file", {}, { range: { startLine: 2, endLine: 9 } }, /has lines 1 to 3/],
+  ])("rejects %s", (_name, test, covers, message) => {
+    const unitTests = [
+      {
+        file: "src/a.test.ts",
+        range: { startLine: 1, endLine: 2 },
+        name: "parses",
+        ...test,
+        covers: { file: "src/a.ts", name: "one", range: { startLine: 1, endLine: 1 }, ...covers },
+      },
+    ];
+    const result = explanationSchema(files, true).safeParse(explanation({ unitTests }));
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((i) => i.message).join("\n")).toMatch(message);
   });
 
   it("requires at least one annotation", () => {

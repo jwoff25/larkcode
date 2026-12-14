@@ -1,6 +1,7 @@
 import type { Budget, ChunkId, PlanChunk } from "@larkcode/schema";
 import { truncateDiff } from "./chunk-code.js";
-import { CHUNK_TITLE_RULE, RUNNABLE_FIRST_RULE } from "./chunk-plan.js";
+import { CHUNK_TITLE_RULE, HUMAN_ORDER_RULE, RUNNABLE_FIRST_RULE } from "./chunk-plan.js";
+import { CODE_CRAFT_RULES } from "./code-craft.js";
 import type { FileContent } from "./git.js";
 import { nextFreeChunkId, type ReplanOutput, type ReplanShape, replanOutputSchema } from "./replan-plan.js";
 import type { RolePrompt } from "./roles.js";
@@ -46,12 +47,16 @@ export function replanPrompt(shape: ReplanShape): RolePrompt<ReplanPromptInput, 
       "decisions log, and never undo their changes.\n" +
       "- contents gives the full contents of each of a new chunk's files after that chunk. Applying the chunks in " +
       "order must leave the project building after every chunk. Don't change files a later kept chunk changes.\n" +
-      "- Size new chunks to the line budget; one concept per chunk. dependsOn lists earlier chunks a chunk builds on. " +
+      "- Size new chunks to the line budget (test files don't count); one piece of behaviour per chunk. dependsOn " +
+      "lists earlier chunks a chunk builds on. " +
       "reason says in one sentence why the chunk changed, for the user.\n" +
       CHUNK_TITLE_RULE +
       "\n" +
       RUNNABLE_FIRST_RULE +
+      "\n" +
+      HUMAN_ORDER_RULE +
       "\n\n" +
+      `${CODE_CRAFT_RULES}\n\n` +
       writingGuide("plan"),
     schema: replanOutputSchema(shape),
     render: (input) => renderReplanMessages(input),

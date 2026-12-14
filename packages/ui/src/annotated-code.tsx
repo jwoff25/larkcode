@@ -1,6 +1,5 @@
-import type { Annotation } from "@larkcode/schema";
-import { useState } from "react";
-import { annotationsAtLine, describeRange, type IndexedAnnotation } from "./annotations.js";
+import { useEffect, useRef, useState } from "react";
+import { annotationsAtLine, type CodeNote, describeRange, type IndexedAnnotation } from "./annotations.js";
 import { Markdown } from "./chat/markdown.js";
 import type { CodeToken } from "./highlight.js";
 
@@ -21,13 +20,19 @@ type Props = {
   tokens: readonly CodeToken[][] | undefined;
   /** A short line under a note's heading, such as where it came from. */
   captionFor?: (index: number) => string | undefined;
+  /** A button under a note, such as a unit test's link to the code it checks. */
+  actionFor?: (index: number) => { label: string; onClick: () => void } | undefined;
+  /** A line to show first: its notes are pinned and it is scrolled into view. */
+  focusLine?: number;
 };
 
-const KIND_LABELS: Readonly<Record<Annotation["kind"], string>> = {
+const KIND_LABELS: Readonly<Record<CodeNote["kind"], string>> = {
   block: "Note",
   line: "Line note",
   why: "Why",
   warning: "Watch out",
+  test: "Unit test",
+  tested: "Tested",
 };
 
 /**
@@ -35,9 +40,16 @@ const KIND_LABELS: Readonly<Record<Annotation["kind"], string>> = {
  * and clicking pins them until clicked again. Each annotated line has a button, so the notes are reachable by
  * keyboard.
  */
-export function AnnotatedCode({ file, rows, annotations, tokens, captionFor }: Props) {
+export function AnnotatedCode({ file, rows, annotations, tokens, captionFor, actionFor, focusLine }: Props) {
   const [hoveredLine, setHoveredLine] = useState<number | undefined>(undefined);
-  const [pinnedLine, setPinnedLine] = useState<number | undefined>(undefined);
+  const [pinnedLine, setPinnedLine] = useState<number | undefined>(focusLine);
+  const table = useRef<HTMLTableElement>(null);
+
+  useEffect(() => {
+    if (focusLine === undefined) return;
+    // jsdom has no scrollIntoView.
+    table.current?.querySelector(`[data-line="${focusLine}"]`)?.scrollIntoView?.({ block: "center" });
+  }, [focusLine]);
   const activeLine = pinnedLine ?? hoveredLine;
   const activeNotes = activeLine === undefined ? [] : annotationsAtLine(annotations, activeLine);
 
@@ -53,6 +65,7 @@ export function AnnotatedCode({ file, rows, annotations, tokens, captionFor }: P
         ) : (
           activeNotes.map(({ index, annotation }) => {
             const caption = captionFor?.(index);
+            const action = actionFor?.(index);
             return (
               <div key={index} className={`note note-${annotation.kind}`}>
                 <strong>
@@ -63,12 +76,17 @@ export function AnnotatedCode({ file, rows, annotations, tokens, captionFor }: P
                 <div className="markdown note-text">
                   <Markdown text={annotation.text} />
                 </div>
+                {action ? (
+                  <button type="button" className="ghost note-action" onClick={action.onClick}>
+                    {action.label}
+                  </button>
+                ) : null}
               </div>
             );
           })
         )}
       </aside>
-      <table className="code">
+      <table className="code" ref={table}>
         <tbody>
           {rows.map((row) => {
             const notes = row.newLine === undefined ? [] : annotationsAtLine(annotations, row.newLine);
@@ -85,6 +103,7 @@ export function AnnotatedCode({ file, rows, annotations, tokens, captionFor }: P
               <tr
                 key={row.key}
                 className={className}
+                data-line={row.newLine}
                 onMouseEnter={narrowest ? show : undefined}
                 onMouseLeave={narrowest ? () => setHoveredLine(undefined) : undefined}
                 onClick={narrowest ? togglePin : undefined}

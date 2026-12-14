@@ -2,7 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Checks, Command, Config } from "@larkcode/schema";
+import { type Checks, type Command, type Config, isTestFile } from "@larkcode/schema";
 import crossSpawn from "cross-spawn";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
@@ -63,6 +63,19 @@ export function isDependencyManifest(path: string): boolean {
 
 /** A check command, in the order they run. */
 export type CheckStep = "setup" | "build" | "test";
+
+/**
+ * The checks a chunk's result must pass, as a programmer's smoke test after writing it: the build, and the tests too
+ * when the chunk changes a test file (its unit tests ship with the code they test).
+ */
+export function smokeSteps(files: readonly string[]): CheckStep[] {
+  return files.some(isTestFile) ? ["build", "test"] : ["build"];
+}
+
+/** What went wrong in a failed smoke test, as the end of "After this chunk ...". */
+export function smokeProblem(outcome: Extract<CheckOutcome, { ok: false }>): string {
+  return outcome.step === "test" ? "the tests fail" : "the project doesn't build";
+}
 
 /** How a command ended. `exitCode` is null when it was killed (timed out or aborted). */
 export interface CommandResult {

@@ -1,7 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Cursor, Phase } from "@larkcode/schema";
-import { chunkLineLimit } from "./chunk-plan.js";
+import { budgetedLines, chunkLineLimit } from "./chunk-plan.js";
 import { currentChunk } from "./chunk-state.js";
 import { hasErrorCode } from "./errors.js";
 import { GitHelper } from "./git.js";
@@ -123,8 +123,8 @@ async function chunkEditDecision(
 }
 
 /**
- * Lines added plus removed in `files` between `appliedSha` and `contents` (a file whose content is undefined is
- * left as it was in `appliedSha`, since git's objects can't record a removal this way).
+ * Lines added plus removed in `files`, outside test files, between `appliedSha` and `contents` (a file whose content
+ * is undefined is left as it was in `appliedSha`, since git's objects can't record a removal this way).
  */
 async function linesOnTopOf(
   git: GitHelper,
@@ -134,7 +134,7 @@ async function linesOnTopOf(
 ): Promise<number> {
   const written = contents.flatMap((file) => (file.content === undefined ? [] : [{ ...file, content: file.content }]));
   const sha = await git.commitFiles({ base: appliedSha, files: written, message: "LarkCode: proposed edit" });
-  return await git.changedLines(appliedSha, sha, files);
+  return budgetedLines(await git.chunkLines(appliedSha, sha, files));
 }
 
 /**

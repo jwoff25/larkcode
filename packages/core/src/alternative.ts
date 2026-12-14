@@ -2,9 +2,10 @@ import type { ModelProvider } from "@larkcode/providers";
 import type { Attempt, Budget, PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
-import { type CheckWorktree, describeFailure } from "./checks.js";
+import { type CheckWorktree, describeFailure, smokeProblem, smokeSteps } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, MAX_CHUNK_CODE_ROUNDS, truncateDiff } from "./chunk-code.js";
 import { CHUNK_TITLE_RULE, checkBudget, chunkLineLimit, oversizeWarning, withOverBudget } from "./chunk-plan.js";
+import { CODE_CRAFT_RULES } from "./code-craft.js";
 import { LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import { type RolePrompt, runRole } from "./roles.js";
@@ -62,6 +63,7 @@ export const alternativePrompt: RolePrompt<AlternativePromptInput, AlternativeOu
     "user runs), the new approach still wires its work in, so the user can run it after this chunk.\n" +
     CHUNK_TITLE_RULE +
     "\n\n" +
+    `${CODE_CRAFT_RULES}\n\n` +
     writingGuide("code"),
   schema: AlternativeOutputSchema,
   render: (input) => renderAlternativeMessages(input),
@@ -137,11 +139,11 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
       files: value.files,
       message: `LarkCode: chunk ${input.chunk.id}`,
     });
-    const changedLines = await git.changedLines(baseSha, sha);
+    const lines = await git.chunkLines(baseSha, sha);
     const files = value.files.map((f) => f.path);
-    const sizes = checkBudget([input.chunk], [changedLines], input.budget);
+    const sizes = checkBudget([input.chunk], [lines], input.budget);
     const planChunk = withOverBudget(
-      { ...input.chunk, title: value.title, intent: value.intent, files, estLines: changedLines },
+      { ...input.chunk, title: value.title, intent: value.intent, files, estLines: lines.total },
       sizes.oversize[0]?.limit,
     );
     const issues = [...sizes.empty];
@@ -150,14 +152,14 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
     }
     if (issues.length === 0) {
       onProgress({ type: "chunk-building" });
-      const outcome = await worktree.run(sha, ["setup", "build"]);
+      const outcome = await worktree.run(sha, ["setup", ...smokeSteps(files)]);
       if (outcome.ok) {
         if (sizes.oversize.length > 0) {
           onProgress({ type: "chunk-oversize", chunks: sizes.oversize, message: oversizeWarning(sizes.oversize) });
         }
         return { appliedSha: sha, planChunk };
       }
-      issues.push(`After this chunk the project doesn't build. ${describeFailure(outcome)}`);
+      issues.push(`After this chunk ${smokeProblem(outcome)}. ${describeFailure(outcome)}`);
     }
     // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
     onProgress({ type: "chunk-rewrite-failed", round, issues });

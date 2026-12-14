@@ -1,0 +1,28 @@
+/**
+ * How LarkCode's models write code: the way a careful senior programmer would, so the user learns good habits from
+ * every chunk. Every prompt that writes project code (the answer key, a chunk rewritten around the user's edits, an
+ * alternative to a rejected chunk) includes these rules.
+ */
+export const CODE_CRAFT_RULES = [
+  "How to write the code:",
+  "- Document each function, method, class and interface declaration in the language's standard doc-comment " +
+    "format (TSDoc or JSDoc for TypeScript and JavaScript, Javadoc for Java, KDoc for Kotlin, docstrings for " +
+    "Python, /// comments for Rust, C# and Swift, Go doc comments): what it does, and its parameters, return value " +
+    "and errors where the signature doesn't make them obvious. Follow the project's own style when it has one.",
+  "- No other comments, except one that explains a non-obvious why. Never restate the code, narrate steps, mark " +
+    "sections or leave TODOs.",
+  "- Don't repeat yourself. Logic needed twice goes in one function; a value used twice goes in one named " +
+    "constant. Refactor the project's existing code when that removes duplication or lets the new code reuse it, " +
+    "instead of copying it.",
+  "- Clean code: small functions that do one thing, names that say what and why, no magic numbers or strings, no " +
+    "dead code, no needless variables, wrappers or verbosity, early returns over deep nesting.",
+  "- Use design patterns where they fit and not elsewhere: a factory when callers choose among implementations, " +
+    "one shared instance (a singleton) for something the program should create once, such as a database client " +
+    "or its configuration, a strategy or adapter for behaviour that varies. Don't add a pattern, layer or " +
+    "interface the code doesn't need yet.",
+  "- Every interface has at least one implementation in the code that is delivered.",
+  "- Do the better thing in the first place. When you know a more robust or idiomatic approach (validate input, " +
+    "handle and report errors, close resources, avoid races, use parameterised queries, keep secrets out of the " +
+    "code), write it. Never ship a shortcut with a note about what a real version should do.",
+  "- Write unit tests for each function with behaviour worth testing, in the project's usual test layout.",
+].join("\n");

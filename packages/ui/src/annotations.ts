@@ -1,13 +1,53 @@
-import type { Annotation } from "@larkcode/schema";
+import type { Annotation, UnitTest } from "@larkcode/schema";
 
-/** An annotation with its index in the chunk's list, which identifies it for hover and pinning. */
-export interface IndexedAnnotation {
-  index: number;
-  annotation: Annotation;
+/** A note shown beside the code: the explainer's annotations, plus the links between unit tests and the code. */
+export interface CodeNote extends Omit<Annotation, "kind"> {
+  /** `test` marks a unit test; `tested` marks the code a unit test checks. */
+  kind: Annotation["kind"] | "test" | "tested";
 }
 
-/** The chunk's annotations on `file`, in order, with their indexes in the full list. */
-export function annotationsForFile(annotations: readonly Annotation[], file: string): IndexedAnnotation[] {
+/** A note with its index in the chunk's list, which identifies it for hover and pinning. */
+export interface IndexedAnnotation {
+  index: number;
+  annotation: CodeNote;
+}
+
+/** Where a note's link goes: the other end of a unit test. */
+export interface NoteLink {
+  file: string;
+  line: number;
+  label: string;
+}
+
+/**
+ * Two notes per unit test, each linking to the other end: one on the test, saying what it checks, and one on the
+ * tested code, when its lines are known, naming the test.
+ */
+export function unitTestNotes(unitTests: readonly UnitTest[]): { note: CodeNote; link: NoteLink | undefined }[] {
+  return unitTests.flatMap(({ file, range, name, covers }) => {
+    const where = covers.range ? `, ${describeRange(covers.range)}` : "";
+    const onTest = {
+      note: {
+        file,
+        range,
+        kind: "test" as const,
+        text: `**${name}** checks \`${covers.name}\` in \`${covers.file}\`${where}.`,
+      },
+      link: covers.range
+        ? { file: covers.file, line: covers.range.startLine, label: `Go to ${covers.name}` }
+        : undefined,
+    };
+    if (!covers.range) return [onTest];
+    const onCode = {
+      note: { file: covers.file, range: covers.range, kind: "tested" as const, text: `Checked by **${name}**.` },
+      link: { file, line: range.startLine, label: "Go to the test" },
+    };
+    return [onTest, onCode];
+  });
+}
+
+/** The chunk's notes on `file`, in order, with their indexes in the full list. */
+export function annotationsForFile(annotations: readonly CodeNote[], file: string): IndexedAnnotation[] {
   return annotations.flatMap((annotation, index) => (annotation.file === file ? [{ index, annotation }] : []));
 }
 
@@ -19,7 +59,7 @@ export function annotationsAtLine(annotations: readonly IndexedAnnotation[], lin
 }
 
 /** "line 4" or "lines 4–9". */
-export function describeRange({ startLine, endLine }: Annotation["range"]): string {
+export function describeRange({ startLine, endLine }: CodeNote["range"]): string {
   return startLine === endLine ? `line ${startLine}` : `lines ${startLine}–${endLine}`;
 }
 

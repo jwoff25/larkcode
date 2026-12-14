@@ -256,7 +256,7 @@ describe("planSession", () => {
     const warnings = events.filter((e) => e.type === "answer-key-unchecked" || e.type === "plan-unchecked");
     expect(warnings.map((e) => e.message)).toEqual([
       expect.stringMatching(/^LarkCode couldn't run the answer key's checks \(.*larkcode-no-such-program/),
-      expect.stringMatching(/^LarkCode couldn't run the build check from "Chunk 001" on/),
+      expect.stringMatching(/^LarkCode couldn't run the checks from "Chunk 001" on/),
     ]);
     expect((await store.readCursor()).phase).toBe("PLAN_REVIEW");
   });

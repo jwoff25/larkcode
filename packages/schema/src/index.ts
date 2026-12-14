@@ -6,6 +6,7 @@ export * from "./command-line.js";
 export * from "./common.js";
 export * from "./config.js";
 export * from "./cursor.js";
+export * from "./file-kind.js";
 export * from "./json-schema.js";
 export * from "./layout.js";
 export * from "./log.js";

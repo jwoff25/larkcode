@@ -2,7 +2,7 @@ import { type Budget, type ChunkId, ChunkIdSchema, type Plan, type PlanChunk } f
 import { z } from "zod";
 import { FileContentSchema, refineUniquePaths, WritablePathSchema } from "./answer-key.js";
 import { type EntryPoint, renderEntryPoints } from "./entry-points.js";
-import type { FileContent } from "./git.js";
+import type { ChunkLines, FileContent } from "./git.js";
 import type { RolePrompt } from "./roles.js";
 import { renderFile } from "./snapshot.js";
 import { writingGuide } from "./writing-guide.js";
@@ -59,6 +59,33 @@ export const RUNNABLE_FIRST_RULE =
   "for the end.\n" +
   "- verify only runs commands and files that exist after the chunk. Before the entry point exists, verify with " +
   "the chunk's tests or the build, not by starting the program.";
+
+/**
+ * How the chunker divides the work: the way a programmer builds a feature by hand, forwards from what runs, one piece
+ * of behaviour at a time, rather than backwards from the finished design. Shared by the chunker and re-plan prompts.
+ */
+export const HUMAN_ORDER_RULE =
+  "- Divide the work the way a programmer writes it by hand, not the way it looks from above when finished. Work " +
+  "forwards by functionality: start from what runs and add one working piece of behaviour per chunk, following " +
+  "the program's flow. Never work backwards from the design (all types first, then all helpers, then the code " +
+  "that uses them).\n" +
+  "- Split a big file across chunks by functionality. A file's first chunk sets it up: imports, the class or " +
+  "module, its interfaces and types, and the functions as stubs (empty bodies, placeholder returns, or 'not " +
+  "implemented' errors). Each later chunk fills in one related group of functions (say connection handling, then " +
+  "the debater actions, then the spectator actions), with intermediate contents for the file after each chunk. " +
+  "Never deliver a large file whole when its parts are separate behaviours.\n" +
+  "- An interface (or abstract class, protocol, trait) comes in the same chunk as a class or function that " +
+  "implements it. Its bodies may be stubs when the real logic belongs to a later chunk.\n" +
+  "- A type, helper, constant or config value arrives in the first chunk whose code uses it, not earlier. Shared " +
+  "constants and config files start with what that chunk needs and grow as later chunks add their values.\n" +
+  "- Build and run commands (package.json scripts, Gradle or Maven tasks, Makefile targets, Dockerfiles, CI) and " +
+  "dependencies arrive in the chunk where the code they build or run is ready. A manifest starts with only what " +
+  "its first chunk needs.\n" +
+  "- Unit tests go in the same chunk as the function they test, never a later one: a test file grows chunk by " +
+  "chunk and only holds tests for code that exists and works at that point. Test lines don't count against the " +
+  "line budget, so never drop or defer tests to fit it.\n" +
+  "- Smoke test as you go: every chunk leaves the project compiling, and its tests passing. LarkCode builds each " +
+  "chunk's result and runs the tests after every chunk that changes a test.";
 
 /** The chunker's plan. */
 export interface ChunkPlanOutput {
@@ -199,30 +226,39 @@ export interface BudgetCheck {
   oversize: OversizeChunk[];
 }
 
-/** Checks chunk sizes against the budget. `changedLines[i]` belongs to `chunks[i]`. */
+/** The lines the budget counts: every changed line except those in test files. */
+export function budgetedLines(lines: ChunkLines): number {
+  return lines.total - lines.tests;
+}
+
+/**
+ * Checks chunk sizes against the budget. `lines[i]` belongs to `chunks[i]`. Test lines make a chunk non-empty but
+ * don't count towards its budget, so a chunk is never split or trimmed to fit its tests.
+ */
 export function checkBudget(
   chunks: readonly Pick<PlannedChunk, "id" | "boilerplate">[],
-  changedLines: readonly number[],
+  lines: readonly ChunkLines[],
   budget: Budget,
 ): BudgetCheck {
   const empty: string[] = [];
   const oversize: OversizeChunk[] = [];
   chunks.forEach((chunk, i) => {
-    const lines = changedLines[i] ?? 0;
-    if (lines === 0) {
+    const changed = lines[i] ?? { total: 0, tests: 0 };
+    if (changed.total === 0) {
       empty.push(`Chunk ${chunk.id} changes nothing; drop it or merge it into a neighbour.`);
       return;
     }
+    const counted = budgetedLines(changed);
     const limit = chunkLineLimit(chunk, budget);
-    if (lines <= limit) return;
+    if (counted <= limit) return;
     const hint = chunk.boilerplate
       ? "Split it into smaller chunks."
       : `Split it into smaller chunks, or mark it boilerplate if it is only scaffolding, config or data (limit ${budget.boilerplateMax}).`;
     oversize.push({
       id: chunk.id,
-      lines,
+      lines: counted,
       limit,
-      message: `Chunk ${chunk.id} changes ${lines} lines, over its budget of ${limit}. ${hint}`,
+      message: `Chunk ${chunk.id} changes ${counted} lines outside its tests, over its budget of ${limit}. ${hint}`,
     });
   });
   return { empty, oversize };
@@ -231,10 +267,10 @@ export function checkBudget(
 /** Every size problem as a message for the chunker: chunks that change nothing, then chunks over budget. */
 export function budgetIssues(
   chunks: readonly Pick<PlannedChunk, "id" | "boilerplate">[],
-  changedLines: readonly number[],
+  lines: readonly ChunkLines[],
   budget: Budget,
 ): string[] {
-  const { empty, oversize } = checkBudget(chunks, changedLines, budget);
+  const { empty, oversize } = checkBudget(chunks, lines, budget);
   return [...empty, ...oversize.map((o) => o.message)];
 }
 
@@ -281,9 +317,10 @@ export function chunkPlanPrompt(answerKeyPaths: readonly string[]): RolePrompt<C
       "answer key) to a human in small chunks, each reviewed and explained before the next.\n\n" +
       "Split the answer key into an ordered plan of chunks. Rules:\n" +
       "- Applying the chunks in order must turn the project into exactly the answer key, and the project must " +
-      "build after every chunk. Each chunk's result is checked with the build command.\n" +
-      "- Types and helpers come before the code that uses them. One concept per chunk. Tests go in the same " +
-      "chunk as the code they test, or the chunk right after it. Prefer chunks that touch one file.\n" +
+      "build after every chunk.\n" +
+      `${HUMAN_ORDER_RULE}\n` +
+      "- One piece of behaviour per chunk. A chunk may touch several files when that behaviour needs them, such as " +
+      "a function, its test and the line that wires it in.\n" +
       "- Size chunks to the line budget; a small feature is usually 6 to 10 chunks. Number them 001, 002, ... in " +
       "order. dependsOn lists the earlier chunks a chunk builds on.\n" +
       "- files lists every file the chunk changes. Every answer-key file must be delivered by some chunk.\n" +
@@ -306,8 +343,9 @@ function renderPlanMessages(input: ChunkPlanPromptInput): { role: "user" | "assi
     `Approved spec:\n${spec}`,
     `The project before the answer key:\n${project}`,
     `The answer key (files it adds or changes):\n${answerKey.map((f) => renderFile(f.path, f.content)).join("\n\n")}`,
-    `Line budget per chunk (lines added plus removed): aim for ${budget.targetMin} to ${budget.targetMax}. A chunk ` +
-      `marked boilerplate (scaffolding, config or data only) may go up to ${budget.boilerplateMax}.`,
+    `Line budget per chunk (lines added plus removed, not counting test files): aim for ${budget.targetMin} to ` +
+      `${budget.targetMax}. A chunk marked boilerplate (scaffolding, config or data only) may go up to ` +
+      `${budget.boilerplateMax}.`,
   ];
   if (entryPoints.length > 0) {
     parts.push(

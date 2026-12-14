@@ -1,6 +1,8 @@
 import { defaultConfig, type PlanChunk } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { alternativePrompt } from "./alternative.js";
+import { answerKeyPrompt } from "./answer-key.js";
+import { chunkCodePrompt } from "./chunk-code.js";
 import {
   budgetIssues,
   CHUNK_TITLE_RULE,
@@ -9,12 +11,14 @@ import {
   chunkIdAt,
   chunkPlanOutputSchema,
   chunkPlanPrompt,
+  HUMAN_ORDER_RULE,
   oversizeWarning,
   type PlannedChunk,
   planStructureIssues,
   RUNNABLE_FIRST_RULE,
   withOverBudget,
 } from "./chunk-plan.js";
+import { CODE_CRAFT_RULES } from "./code-craft.js";
 import { replanPrompt } from "./replan-prompt.js";
 
 const chunk = (id: string, files: string[], extra: Partial<PlannedChunk> = {}): PlannedChunk => ({
@@ -132,6 +136,7 @@ describe("chunkContents", () => {
 
 describe("checkBudget", () => {
   const budget = defaultConfig("custom").budget; // 30 / 70 / 150
+  const lines = (...totals: number[]) => totals.map((total) => ({ total, tests: 0 }));
 
   it("flags chunks over budget, with a higher limit for boilerplate, and chunks that change nothing", () => {
     const chunks = [
@@ -141,7 +146,7 @@ describe("checkBudget", () => {
       chunk("004", ["d"]),
       chunk("005", ["e"], { boilerplate: true }),
     ];
-    const check = checkBudget(chunks, [70, 150, 71, 0, 160], budget);
+    const check = checkBudget(chunks, lines(70, 150, 71, 0, 160), budget);
     expect(check.empty).toEqual(["Chunk 004 changes nothing; drop it or merge it into a neighbour."]);
     expect(check.oversize).toEqual([
       {
@@ -149,23 +154,39 @@ describe("checkBudget", () => {
         lines: 71,
         limit: 70,
         message:
-          "Chunk 003 changes 71 lines, over its budget of 70. Split it into smaller chunks, or mark it boilerplate if it is only scaffolding, config or data (limit 150).",
+          "Chunk 003 changes 71 lines outside its tests, over its budget of 70. Split it into smaller chunks, or mark it boilerplate if it is only scaffolding, config or data (limit 150).",
       },
       {
         id: "005",
         lines: 160,
         limit: 150,
-        message: "Chunk 005 changes 160 lines, over its budget of 150. Split it into smaller chunks.",
+        message: "Chunk 005 changes 160 lines outside its tests, over its budget of 150. Split it into smaller chunks.",
       },
     ]);
-    expect(budgetIssues(chunks, [70, 150, 71, 0, 160], budget)).toEqual([
+    expect(budgetIssues(chunks, lines(70, 150, 71, 0, 160), budget)).toEqual([
       ...check.empty,
       ...check.oversize.map((o) => o.message),
     ]);
   });
 
   it("allows small chunks under the target minimum", () => {
-    expect(checkBudget([chunk("001", ["a"])], [3], budget)).toEqual({ empty: [], oversize: [] });
+    expect(checkBudget([chunk("001", ["a"])], lines(3), budget)).toEqual({ empty: [], oversize: [] });
+  });
+
+  it("doesn't count test lines against the budget, but a chunk of only tests isn't empty", () => {
+    const chunks = [chunk("001", ["a", "a.test.ts"]), chunk("002", ["b.test.ts"])];
+    const check = checkBudget(
+      chunks,
+      [
+        { total: 160, tests: 100 },
+        { total: 90, tests: 90 },
+      ],
+      budget,
+    );
+    expect(check).toEqual({ empty: [], oversize: [] });
+    expect(checkBudget([chunks[0] ?? chunk("001", ["a"])], [{ total: 180, tests: 100 }], budget).oversize).toEqual([
+      expect.objectContaining({ id: "001", lines: 80, limit: 70 }),
+    ]);
   });
 });
 
@@ -207,6 +228,46 @@ describe("chunk titles", () => {
     expect(chunkPlanPrompt([]).system).toContain(CHUNK_TITLE_RULE);
     expect(replanPrompt({ done: [], remaining: [], affected: [] }).system).toContain(CHUNK_TITLE_RULE);
     expect(alternativePrompt.system).toContain(CHUNK_TITLE_RULE);
+  });
+});
+
+describe("chunking like a programmer", () => {
+  it("tells the chunker and the re-planner to work forwards by functionality, not backwards from the design", () => {
+    expect(HUMAN_ORDER_RULE).toMatch(/Work forwards by functionality/);
+    expect(HUMAN_ORDER_RULE).toMatch(/Never work backwards from the design/);
+    expect(HUMAN_ORDER_RULE).toMatch(/Split a big file across chunks by functionality/);
+    expect(HUMAN_ORDER_RULE).toMatch(/functions as stubs/);
+    expect(HUMAN_ORDER_RULE).toMatch(/same chunk as a class or function that implements it/);
+    expect(HUMAN_ORDER_RULE).toMatch(/constants and config files start with what that chunk needs/);
+    expect(HUMAN_ORDER_RULE).toMatch(
+      /Build and run commands .* arrive in the chunk where the code they build or run is ready/,
+    );
+    expect(HUMAN_ORDER_RULE).toMatch(/Unit tests go in the same chunk as the function they test/);
+    expect(HUMAN_ORDER_RULE).toMatch(/Test lines don't count against the line budget/);
+    expect(chunkPlanPrompt([]).system).toContain(HUMAN_ORDER_RULE);
+    expect(chunkPlanPrompt([]).system).not.toMatch(/Types and helpers come before/);
+    expect(replanPrompt({ done: [], remaining: [], affected: [] }).system).toContain(HUMAN_ORDER_RULE);
+  });
+
+  it("gives every prompt that writes code the same craft rules", () => {
+    expect(CODE_CRAFT_RULES).toMatch(/standard doc-comment format/);
+    expect(CODE_CRAFT_RULES).toMatch(/Do the better thing in the first place/);
+    expect(CODE_CRAFT_RULES).toMatch(/design patterns where they fit/);
+    expect(CODE_CRAFT_RULES).toMatch(/Refactor the project's existing code/);
+    expect(answerKeyPrompt.system).toContain(CODE_CRAFT_RULES);
+    expect(alternativePrompt.system).toContain(CODE_CRAFT_RULES);
+    expect(chunkCodePrompt(planChunk("001")).system).toContain(CODE_CRAFT_RULES);
+    expect(replanPrompt({ done: [], remaining: [], affected: [] }).system).toContain(CODE_CRAFT_RULES);
+  });
+
+  it("tells the chunker test files don't count against the budget", () => {
+    const [message] = chunkPlanPrompt([]).render({
+      spec: "s",
+      project: "",
+      answerKey: [],
+      budget: defaultConfig().budget,
+    });
+    expect(message?.content).toMatch(/lines added plus removed, not counting test files/);
   });
 });
 

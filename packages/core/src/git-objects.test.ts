@@ -81,6 +81,23 @@ describe("GitHelper refs, diffs and worktrees", () => {
     expect(await helper.changedLines(b, b)).toBe(0);
   });
 
+  it("counts the lines in test files separately", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const helper = new GitHelper(root);
+    const sha = await helper.commitFiles({
+      base: "HEAD",
+      files: [
+        { path: "src/x.ts", content: "1\n2\n" },
+        { path: "src/x.test.ts", content: "1\n2\n3\n" },
+        { path: "tests/helpers.py", content: "1\n" },
+      ],
+      message: "x",
+    });
+
+    expect(await helper.chunkLines("HEAD", sha)).toEqual({ total: 6, tests: 4 });
+    expect(await helper.chunkLines("HEAD", sha, ["src"])).toEqual({ total: 5, tests: 3 });
+  });
+
   it("deletes every ref under a prefix and leaves others alone", async () => {
     const root = await makeRepoWithCommit(await tempDir());
     const helper = new GitHelper(root);

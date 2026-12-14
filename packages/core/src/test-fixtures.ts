@@ -89,6 +89,7 @@ export function explanationReply(file: string, endLine: number, hasNext: boolean
     summary: `Adds code to ${file}.`,
     annotations: [{ file, range: { startLine: 1, endLine }, kind: "block", text: "What this does." }],
     whyNotes: [{ decision: "Plain functions", alternative: "A class", reason: "Nothing to hold state for." }],
+    unitTests: [],
     next: hasNext ? { summary: "More code.", connectsVia: "the exports" } : null,
   });
 }

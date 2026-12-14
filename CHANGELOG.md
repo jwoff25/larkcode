@@ -16,6 +16,14 @@ The first public release.
 
 ### Added
 
+- Chunks are divided the way a programmer writes code by hand: forwards by functionality, a big file set up with stubs
+  and then filled in one group of functions at a time, constants, config and build commands added when first needed,
+  and every interface delivered with an implementation. Unit tests ship in the same chunk as the function they test
+  and don't count against the line budget, and each chunk is smoke-tested (the build, plus the tests when the chunk
+  changes a test). Models write doc comments in the language's standard format, no needless comments, no duplication,
+  and the better approach in the first place rather than a "watch out" suggestion.
+- The Changes panel marks unit tests and links each one to the code it checks, and back. File tabs in the Changes and
+  Code panels are tinted by kind: yellow for code, blue for tests, green for config, build files and assets.
 - Writing guidelines for every model: specs, plans, explanations, margin notes, chat and Explain mode answers,
   quizzes, reviews and manual tests follow principles distilled from the MIT Mayfield Handbook of Technical &
   Scientific Writing (purpose and reader first; accurate, clear, concise, coherent and appropriate prose).

@@ -85,6 +85,7 @@ function reply(request: RecordedRequest): string {
       summary: isAgain ? `Another way to see ${file}.` : `Adds ${file}.`,
       annotations: [{ file, range: { startLine: 1, endLine: 1 }, kind: "block", text: `Starts ${file}.` }],
       whyNotes: [],
+      unitTests: [],
       next: body.includes("This is the last chunk.") ? null : { summary: "Builds on it.", connectsVia: "sum()" },
     });
   }

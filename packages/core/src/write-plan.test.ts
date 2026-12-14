@@ -43,7 +43,7 @@ const withEmptyChunk = {
 /** a.mjs, then b.mjs: within budget. */
 const split = { chunks: [planned("001", ["src/a.mjs"]), planned("002", ["src/b.mjs"])] };
 
-async function plan(replies: unknown[], checks?: { build: string[] }) {
+async function plan(replies: unknown[], checks?: { build?: string[]; test?: string[] }, key = answerKey) {
   const root = await makeRepoWithCommit(await tempDir());
   const gitHelper = new GitHelper(root);
   const worktree = new CheckWorktree(gitHelper, { checks, env: { PATH: process.env.PATH ?? "" } });
@@ -55,7 +55,7 @@ async function plan(replies: unknown[], checks?: { build: string[] }) {
       git: gitHelper,
       worktree,
       baseSha: git(root, "rev-parse", "HEAD"),
-      input: { spec: "# Spec", project: "", answerKey, budget },
+      input: { spec: "# Spec", project: "", answerKey: key, budget },
       onProgress: (e) => events.push(e),
     }).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
     return { result, events, chunker };
@@ -113,7 +113,7 @@ describe("writePlan", () => {
     expect(result.stages[0]?.build).toBe("passed");
     const feedback = chunker.requests[1]?.messages.at(-1)?.content ?? "";
     expect(feedback).toContain("After chunk 001 the project doesn't build");
-    expect(feedback).toContain("Chunk 001 changes 6 lines, over its budget of 4");
+    expect(feedback).toContain("Chunk 001 changes 6 lines outside its tests, over its budget of 4");
   });
 
   it("keeps the attempt that builds furthest when none builds all the way, with a warning", async () => {
@@ -146,12 +146,51 @@ describe("writePlan", () => {
       type: "plan-unchecked",
       chunkId: "002",
       message: expect.stringMatching(
-        /^After "Chunk 002" the project still didn't build \(The build command `.*` failed \(exit code 1\)\)\. The plan is written anyway/,
+        /^After "Chunk 002" the project still didn't pass its checks \(The build command `.*` failed \(exit code 1\)\)\. The plan is written anyway/,
       ),
     });
     // Sizes aren't problems, but the chunker still hears about them when it retries.
     for (const e of events) if (e.type === "plan-failed") expect(e.issues.join()).not.toContain("over its budget");
     expect(chunker.requests[1]?.messages.at(-1)?.content).toContain("over its budget of 4");
+  });
+
+  it("smoke-tests a chunk that changes a test file by running the tests, and doesn't count test lines", async () => {
+    const withTests = [
+      answerKey[0] ?? { path: "src/a.mjs", content: "" },
+      { path: "test/a.test.mjs", content: lines("t") },
+    ];
+    const brokenTest = {
+      chunks: [
+        planned("001", ["src/a.mjs", "test/a.test.mjs"], {
+          intermediate: [{ path: "test/a.test.mjs", content: "broken\n" }],
+        }),
+        planned("002", ["test/a.test.mjs"]),
+      ],
+    };
+    const together = { chunks: [planned("001", ["src/a.mjs", "test/a.test.mjs"])] };
+    const failsOnBroken = {
+      build: [node, "-e", "1"],
+      test: [
+        node,
+        "-e",
+        "if (require('fs').readFileSync('test/a.test.mjs', 'utf8').includes('broken')) process.exit(1)",
+      ],
+    };
+    const { result, events, chunker } = await plan([brokenTest, together], failsOnBroken, withTests);
+
+    expect(result).not.toBeInstanceOf(Error);
+    if (result instanceof Error) return;
+    expect(chunker.requests[1]?.messages.at(-1)?.content).toContain("After chunk 001 the tests fail");
+    // 3 code lines plus 3 test lines: within the budget of 4 because tests don't count.
+    expect(result.chunks.map((c) => [c.id, c.estLines, c.overBudget])).toEqual([["001", 6, undefined]]);
+    expect(events.some((e) => e.type === "plan-oversize")).toBe(false);
+  });
+
+  it("doesn't run the tests after a chunk that changes no test file", async () => {
+    const { result } = await plan([split], { build: [node, "-e", "1"], test: [node, "-e", "process.exit(1)"] });
+    expect(result).not.toBeInstanceOf(Error);
+    if (result instanceof Error) return;
+    expect(result.stages.map((s) => s.build)).toEqual(["passed", "passed"]);
   });
 
   it("still fails when every attempt has a chunk that changes nothing", async () => {

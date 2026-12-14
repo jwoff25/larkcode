@@ -1,6 +1,14 @@
 import type { ModelProvider } from "@larkcode/providers";
 import type { Budget, CheckStatus, ChunkId, PlanChunk, Stage } from "@larkcode/schema";
-import { type CheckWorktree, describeFailure, failureSummary, isEnvironmentFailure, runChecks } from "./checks.js";
+import {
+  type CheckWorktree,
+  describeFailure,
+  failureSummary,
+  isEnvironmentFailure,
+  runChecks,
+  smokeProblem,
+  smokeSteps,
+} from "./checks.js";
 import {
   type BudgetCheck,
   type ChunkPlanPromptInput,
@@ -15,7 +23,7 @@ import {
   withOverBudget,
 } from "./chunk-plan.js";
 import { LarkCodeError } from "./errors.js";
-import type { GitHelper } from "./git.js";
+import type { ChunkLines, GitHelper } from "./git.js";
 import { runRole } from "./roles.js";
 
 /** Progress reported while the plan is written and checked. */
@@ -72,7 +80,7 @@ export async function writePlan(context: WritePlanContext): Promise<CheckedPlan>
     const staged = await commitStages(git, baseSha, value.chunks, answerKey);
     const sizes = checkBudget(
       value.chunks,
-      staged.map((s) => s.changedLines),
+      staged.map((s) => s.lines),
       input.budget,
     );
     const issues = [...sizes.empty];
@@ -120,19 +128,19 @@ function uncheckedWarning(failure: StageFailure, chunks: readonly PlannedChunk[]
   const name = `"${chunks[failure.index]?.title ?? chunkIdAt(failure.index)}"`;
   if (failure.isEnvironment) {
     return (
-      `LarkCode couldn't run the build check from ${name} on (${failure.summary}). That looks like the ` +
+      `LarkCode couldn't run the checks from ${name} on (${failure.summary}). That looks like the ` +
       `environment rather than the code, so the plan is written without it. Check the "checks" commands in Settings.`
     );
   }
   return (
-    `After ${name} the project still didn't build (${failure.summary}). The plan is written anyway; ` +
+    `After ${name} the project still didn't pass its checks (${failure.summary}). The plan is written anyway; ` +
     `chunks from there on are unchecked, so expect to fix the build when you get there.`
   );
 }
 
 interface StagedChunk {
   sha: string;
-  changedLines: number;
+  lines: ChunkLines;
 }
 
 async function commitStages(
@@ -150,13 +158,13 @@ async function commitStages(
       files,
       message: `LarkCode: answer key after chunk ${chunkIdAt(i)}`,
     });
-    staged.push({ sha, changedLines: await git.changedLines(parent, sha) });
+    staged.push({ sha, lines: await git.chunkLines(parent, sha) });
     parent = sha;
   }
   return staged;
 }
 
-/** The first stage that didn't build. */
+/** The first stage that failed its smoke test. */
 interface StageFailure {
   index: number;
   /** For the chunker: the whole failure, with the build output. */
@@ -166,22 +174,25 @@ interface StageFailure {
   isEnvironment: boolean;
 }
 
-/** Runs the build on every stage in order; returns the first failure, if any. */
+/**
+ * Smoke-tests every stage in order, as a programmer would after writing each chunk: the build, plus the tests for a
+ * chunk that changes a test file. Returns the first failure, if any.
+ */
 async function buildStages(
   worktree: CheckWorktree,
   chunks: readonly PlannedChunk[],
   staged: readonly { sha: string }[],
   onProgress: (event: PlanEvent) => void,
 ): Promise<StageFailure | undefined> {
-  if (!worktree.hasCommand("build")) return undefined;
+  if (!worktree.hasCommand("build") && !worktree.hasCommand("test")) return undefined;
   for (const [i, stage] of staged.entries()) {
     const chunkId = chunkIdAt(i);
     onProgress({ type: "plan-checking", chunkId, title: chunks[i]?.title ?? chunkId, total: chunks.length });
-    const outcome = await runChecks(worktree, stage.sha, ["build"]);
+    const outcome = await runChecks(worktree, stage.sha, smokeSteps(chunks[i]?.files ?? []));
     if (!outcome.ok) {
       return {
         index: i,
-        message: `After chunk ${chunkId} the project doesn't build. ${describeFailure(outcome)}`,
+        message: `After chunk ${chunkId} ${smokeProblem(outcome)}. ${describeFailure(outcome)}`,
         summary: failureSummary(outcome),
         isEnvironment: isEnvironmentFailure(outcome),
       };
@@ -201,7 +212,7 @@ function toCheckedPlan(
     !hasBuild ? "skipped" : i < failedAt ? "passed" : i === failedAt ? "failed" : "unchecked";
   const sizes = checkBudget(
     chunks,
-    staged.map((s) => s.changedLines),
+    staged.map((s) => s.lines),
     budget,
   );
   const overBudget = new Map(sizes.oversize.map((o) => [o.id, o.limit]));
@@ -213,7 +224,7 @@ function toCheckedPlan(
           title: chunk.title,
           intent: chunk.intent,
           files: chunk.files,
-          estLines: staged[i]?.changedLines ?? 0,
+          estLines: staged[i]?.lines.total ?? 0,
           dependsOn: chunk.dependsOn,
           verify: chunk.verify,
           status: "pending",
@@ -226,7 +237,7 @@ function toCheckedPlan(
     stages: staged.map((stage, i) => ({
       chunkId: chunkIdAt(i),
       sha: stage.sha,
-      changedLines: stage.changedLines,
+      changedLines: stage.lines.total,
       build: build(i),
     })),
   };

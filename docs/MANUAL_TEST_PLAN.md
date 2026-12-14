@@ -2698,3 +2698,69 @@ title). 2. Now tests may start the server and call the route.
 
 **Expected:** the alternative still wires its route into the server, and the re-plan keeps the server ahead of the
 chunks that need it.
+
+## Chunks like a programmer writes them (HP)
+
+The chunker builds a feature forwards by functionality, the way a person writes it by hand: a file is set up with
+stubs and then filled in one group of functions at a time, constants, config and build commands arrive when first
+needed, unit tests ship with the function they test (and don't count against the line budget), and every chunk is
+smoke-tested. The Changes panel marks unit tests and links them to the code they check, and file tabs are tinted by
+what the file is for.
+
+### HP-1 One file, several chunks, by functionality
+
+1. In a project like debate-dot-net, ask for a feature that needs one large module, for example "add a debate engine
+   that manages connections, debaters and spectators". Get to plan review.
+
+**Expected:** the engine file is not delivered whole in one chunk. Its first chunk sets up the file: imports, the
+class, its interfaces and types, and stub functions. Later chunks fill in one group each (connection handling, then
+the debater functions, then the spectator functions). Titles say what each chunk does for the feature.
+
+### HP-2 Nothing arrives before it is needed
+
+1. Deliver the plan from HP-1, reading each chunk.
+
+**Expected:** a constant, type, helper or config value first appears in the chunk whose code uses it; a shared
+constants or config file grows chunk by chunk rather than arriving complete up front. package.json scripts (or
+Gradle tasks, Makefile targets) and new dependencies arrive in the chunk where the code they run or build is ready.
+Every interface arrives in the same chunk as a class that implements it, even if that class's bodies are stubs.
+
+### HP-3 Unit tests ship with their function and don't count
+
+1. In HP-1's plan, find a chunk that adds a function with behaviour worth testing.
+2. With the test command set in Settings (checks), watch the plan being checked.
+
+**Expected:** 1. The chunk also adds that function's unit tests (a test file that grows chunk by chunk), never a later
+chunk. A chunk with a lot of test code isn't flagged or split because of its tests. 2. Progress shows each chunk being
+checked; a chunk that changes a test file also runs the tests, and a plan whose tests fail at a chunk is retried with
+"After chunk NNN the tests fail" in the feedback.
+
+### HP-4 Unit tests are marked and linked in the Changes panel
+
+1. Open a chunk that adds code and its unit tests in the app.
+2. Click the test file's tab, then hover a test.
+3. Click "Go to …" in the note, then "Go to the test".
+
+**Expected:** 1. The test file's tab carries a small "unit tests" tag. 2. The note is headed "Unit test" and says
+which function it checks and where. 3. The tab switches to the tested code with its lines pinned ("Tested", "Checked
+by …"), and the second link goes back to the test.
+
+### HP-5 Code reads like a careful programmer wrote it
+
+1. Read several chunks of HP-1's plan.
+
+**Expected:** every function, method, class and interface has a doc comment in the language's format (TSDoc/JSDoc,
+Javadoc, docstrings); there are no comments that restate the code and no TODOs. No logic or magic value is
+duplicated; existing code is refactored rather than copied. Patterns such as a factory or a single shared client
+appear only where they help. "Watch out" notes describe limits of the code, never "a production version should …"
+suggestions, because the code already does the better thing.
+
+### HP-6 File tabs are tinted by kind
+
+1. Open a chunk that changes code, a test and a config file (package.json, a .yml, an image) in light and dark mode.
+2. Open the Code panel and browse the same files.
+
+**Expected:** each tab has a small dot and a faint wash: yellow for code, blue for tests, green for config, build
+files, resources, assets and docs. The selected tab's underline takes the file's colour. Hovering a tab names the
+kind. In the Code panel, file icons and the open file's path carry the same colours. The tints are quiet in both
+themes and never hide the text.

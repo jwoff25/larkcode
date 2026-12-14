@@ -289,6 +289,7 @@ describe("reexplainChunk", () => {
       summary: "A second take: sum is a two-input adding machine.",
       annotations: [{ file: "src/sum.mjs", range: { startLine: 1, endLine: 1 }, kind: "line", text: "Another angle." }],
       whyNotes: [],
+      unitTests: [],
       next: { summary: "Then main.mjs uses it.", connectsVia: "the sum export" },
     });
     const again = scriptedProvider([fresh]);
@@ -303,6 +304,7 @@ describe("reexplainChunk", () => {
       summary: "A second take: sum is a two-input adding machine.",
       annotations: [{ file: "src/sum.mjs", range: { startLine: 1, endLine: 1 }, kind: "line", text: "Another angle." }],
       whyNotes: [],
+      unitTests: [],
       next: { title: "Chunk 002", summary: "Then main.mjs uses it.", connectsVia: "the sum export" },
     });
     expect(await store.readChunk("001")).toEqual(chunk);

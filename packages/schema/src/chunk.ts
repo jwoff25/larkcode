@@ -29,6 +29,26 @@ export const AnnotationSchema = z.strictObject({
 });
 export type Annotation = z.infer<typeof AnnotationSchema>;
 
+/** The code a unit test checks: a function, method or class, with its lines when it is in the same chunk. */
+export const TestedCodeSchema = z.strictObject({
+  file: ProjectPathSchema,
+  /** The function, method or class name, as written in the code. */
+  name: z.string().min(1),
+  /** Post-apply lines of the tested code; null when its file isn't one the chunk changed. */
+  range: LineRangeSchema.nullable(),
+});
+
+/** A unit test (or a group of tests) the chunk adds, and the code it checks, so the UI can link the two. */
+export const UnitTestSchema = z.strictObject({
+  file: ProjectPathSchema,
+  /** Post-apply lines of the test or test group. */
+  range: LineRangeSchema,
+  /** The test's name or a short description, as the test file gives it. */
+  name: z.string().min(1),
+  covers: TestedCodeSchema,
+});
+export type UnitTest = z.infer<typeof UnitTestSchema>;
+
 /** A design decision, the alternative that was considered, and why it lost. */
 export const WhyNoteSchema = z.strictObject({
   decision: z.string().min(1),
@@ -62,6 +82,8 @@ export const ChunkSchema = z.strictObject({
   summary: z.string().min(1),
   annotations: z.array(AnnotationSchema),
   whyNotes: z.array(WhyNoteSchema),
+  /** The unit tests the chunk adds and the code each checks. Absent in chunks presented before LarkCode linked them. */
+  unitTests: z.array(UnitTestSchema).optional(),
   /** Null for the last chunk in the plan. */
   next: NextSchema.nullable(),
   verify: z.string().min(1),

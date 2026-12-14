@@ -2,8 +2,9 @@ import type { ModelProvider } from "@larkcode/providers";
 import type { Budget, PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
-import { type CheckWorktree, describeFailure } from "./checks.js";
+import { type CheckWorktree, describeFailure, smokeProblem, smokeSteps } from "./checks.js";
 import { checkBudget, chunkLineLimit, type OversizeChunk, oversizeWarning } from "./chunk-plan.js";
+import { CODE_CRAFT_RULES } from "./code-craft.js";
 import { LarkCodeError } from "./errors.js";
 import type { FileContent, GitHelper } from "./git.js";
 import { type RolePrompt, runRole } from "./roles.js";
@@ -77,7 +78,8 @@ export function chunkCodePrompt(chunk: PlanChunk): RolePrompt<ChunkCodePromptInp
       "- Return the full new contents of each file you change. Only change the chunk's files. Stay within the " +
       "line budget, and leave the project building.\n" +
       "- Follow the conventions the user's edits taught.\n" +
-      "- If the project already does everything the intent asks, return the chunk's files unchanged.",
+      "- If the project already does everything the intent asks, return the chunk's files unchanged.\n\n" +
+      CODE_CRAFT_RULES,
     schema: chunkCodeOutputSchema(chunk.files),
     render: (input) => renderChunkCodeMessages(input),
   };
@@ -162,12 +164,12 @@ export async function rewriteChunk(context: RewriteChunkContext): Promise<string
       files: value.files,
       message: `LarkCode: chunk ${input.chunk.id}`,
     });
-    const changedLines = await git.changedLines(baseSha, sha);
+    const lines = await git.chunkLines(baseSha, sha);
     // No change means the project already has the chunk's code: the caller skips the chunk.
-    if (changedLines === 0) return sha;
-    const sizes = checkBudget([input.chunk], [changedLines], input.budget);
+    if (lines.total === 0) return sha;
+    const sizes = checkBudget([input.chunk], [lines], input.budget);
     onProgress({ type: "chunk-building" });
-    const outcome = await worktree.run(sha, ["setup", "build"]);
+    const outcome = await worktree.run(sha, ["setup", ...smokeSteps(value.files.map((f) => f.path))]);
     if (outcome.ok) {
       if (sizes.oversize.length > 0) {
         onProgress({ type: "chunk-oversize", chunks: sizes.oversize, message: oversizeWarning(sizes.oversize) });
@@ -175,7 +177,7 @@ export async function rewriteChunk(context: RewriteChunkContext): Promise<string
       return sha;
     }
     // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
-    const issues = [`After this chunk the project doesn't build. ${describeFailure(outcome)}`];
+    const issues = [`After this chunk ${smokeProblem(outcome)}. ${describeFailure(outcome)}`];
     onProgress({ type: "chunk-rewrite-failed", round, issues });
     failures = issues;
     problems = { previous: value, issues: [...issues, ...sizes.oversize.map((o) => o.message)] };

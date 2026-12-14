@@ -1,4 +1,4 @@
-import { AnnotationSchema, type Config, type PlanChunk, WhyNoteSchema } from "@larkcode/schema";
+import { AnnotationSchema, type Config, type PlanChunk, UnitTestSchema, WhyNoteSchema } from "@larkcode/schema";
 import { z } from "zod";
 import type { RolePrompt } from "./roles.js";
 import { writingGuide } from "./writing-guide.js";
@@ -8,6 +8,7 @@ const ExplanationShapeSchema = z.strictObject({
   summary: z.string().min(1),
   annotations: z.array(AnnotationSchema).min(1),
   whyNotes: z.array(WhyNoteSchema),
+  unitTests: z.array(UnitTestSchema),
   next: z.strictObject({ summary: z.string().min(1), connectsVia: z.string().min(1) }).nullable(),
 });
 export type Explanation = z.infer<typeof ExplanationShapeSchema>;
@@ -21,39 +22,49 @@ export interface ExplainedFile {
 }
 
 /**
- * The explanation's schema for one chunk: annotations must point at real lines of files the chunk changed, and
- * `next` is null exactly when this is the last chunk.
+ * The explanation's schema for one chunk: annotations and unit tests must point at real lines of files the chunk
+ * changed, and `next` is null exactly when this is the last chunk.
  */
 export function explanationSchema(files: readonly ExplainedFile[], hasNext: boolean): z.ZodType<Explanation> {
   const lineCounts = new Map(
     files.flatMap((f) => (f.content === undefined ? [] : [[f.path, countLines(f.content)] as const])),
   );
+  const changed = [...lineCounts.keys()];
   return ExplanationShapeSchema.superRefine((value, ctx) => {
+    const flag = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path, message });
+    const checkRange = (path: (string | number)[], file: string, range: { endLine: number }) => {
+      const lines = lineCounts.get(file);
+      if (lines !== undefined && range.endLine > lines) {
+        flag(path, `${file} has lines 1 to ${lines}; the range must be inside that`);
+      }
+    };
     value.annotations.forEach((annotation, i) => {
-      const lines = lineCounts.get(annotation.file);
-      const { endLine } = annotation.range;
-      if (lines === undefined) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["annotations", i, "file"],
-          message: `annotate only files this chunk changed: ${[...lineCounts.keys()].join(", ")}`,
-        });
-      } else if (endLine > lines) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["annotations", i, "range"],
-          message: `${annotation.file} has lines 1 to ${lines}; the range must be inside that`,
-        });
+      if (!lineCounts.has(annotation.file)) {
+        flag(["annotations", i, "file"], `annotate only files this chunk changed: ${changed.join(", ")}`);
+      }
+      checkRange(["annotations", i, "range"], annotation.file, annotation.range);
+    });
+    value.unitTests.forEach((test, i) => {
+      if (!lineCounts.has(test.file)) {
+        flag(["unitTests", i, "file"], `list only tests in files this chunk changed: ${changed.join(", ")}`);
+      }
+      checkRange(["unitTests", i, "range"], test.file, test.range);
+      const { covers } = test;
+      if (covers.range === null) {
+        if (lineCounts.has(covers.file)) {
+          flag(["unitTests", i, "covers", "range"], `${covers.file} is in this chunk, so give the tested code's lines`);
+        }
+      } else if (!lineCounts.has(covers.file)) {
+        flag(["unitTests", i, "covers", "range"], `${covers.file} isn't in this chunk, so its range must be null`);
+      } else {
+        checkRange(["unitTests", i, "covers", "range"], covers.file, covers.range);
       }
     });
     if (hasNext !== (value.next !== null)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["next"],
-        message: hasNext
-          ? "describe how the next chunk connects to this one"
-          : "this is the last chunk, so next must be null",
-      });
+      flag(
+        ["next"],
+        hasNext ? "describe how the next chunk connects to this one" : "this is the last chunk, so next must be null",
+      );
     }
   });
 }
@@ -88,8 +99,13 @@ export function explainPrompt(
       "- summary: what the chunk adds and how it works, in plain prose.\n" +
       "- annotations: hover notes on line ranges of the files as they read after the chunk (line numbers are " +
       "shown). Cover every meaningful block. kind is block (what a block does), line (one tricky line), why (a " +
-      "design choice) or warning (a pitfall or limitation).\n" +
+      "design choice) or warning (a limit of the code a caller must keep in mind, such as input it rejects). A " +
+      "warning never suggests a better way to write the code or what a production version would add: the code " +
+      "is already the version LarkCode chose.\n" +
       "- whyNotes: the design decisions in this chunk, each with the alternative considered and why it lost.\n" +
+      "- unitTests: every unit test (or describe/test group) the chunk adds or changes, with its file and lines " +
+      "and the function, method or class it checks (covers). Give covers.range when the tested code is in a file " +
+      "this chunk changed, else null. Empty when the chunk has no tests.\n" +
       "- next: how the next chunk builds on this one, or null for the last chunk.\n" +
       "Explain only what the chunk's code shows; don't reveal code from later chunks.\n\n" +
       writingGuide("explanation"),

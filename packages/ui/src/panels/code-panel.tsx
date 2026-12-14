@@ -1,7 +1,8 @@
 import type { BrowsableFileView, BrowsedFileView } from "@larkcode/rpc";
-import type { MarginNote, Plan } from "@larkcode/schema";
+import { fileKind, type MarginNote, type Plan } from "@larkcode/schema";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnnotatedCode, type CodeRow } from "../annotated-code.js";
+import { FILE_KIND_LABELS, fileKindClass } from "../file-kinds.js";
 import { ChevronDown, ChevronRight, FileIcon, Folder } from "../icons.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 import type { SessionControls } from "../use-session.js";
@@ -161,9 +162,9 @@ function TreeItem({
       <li>
         <button
           type="button"
-          className={`code-tree-row${node.path === selected ? " is-selected" : ""}`}
+          className={`code-tree-row ${fileKindClass(node.path)}${node.path === selected ? " is-selected" : ""}`}
           style={indent}
-          title={node.path}
+          title={`${node.path} (${FILE_KIND_LABELS[fileKind(node.path)]})`}
           aria-current={node.path === selected ? "true" : undefined}
           onClick={() => onSelect(node.path)}
         >
@@ -254,7 +255,7 @@ function FileView({
   return (
     <>
       <div className="toolbar code-file-header">
-        <strong className="code-file-path">{path}</strong>
+        <strong className={`code-file-path ${fileKindClass(path)}`}>{path}</strong>
         <span className="muted">
           {notes.length === 0 ? "No margin notes" : `${notes.length} margin note${notes.length === 1 ? "" : "s"}`}
         </span>

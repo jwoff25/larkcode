@@ -1,15 +1,20 @@
 import type { PresentedChunkView } from "@larkcode/rpc";
-import { useState } from "react";
+import { fileKind } from "@larkcode/schema";
+import { useMemo, useState } from "react";
 import { AnnotatedCode, type CodeRow } from "../annotated-code.js";
-import { annotationsForFile } from "../annotations.js";
+import { annotationsForFile, unitTestNotes } from "../annotations.js";
 import { countChanges, parseDiffRows } from "../diff-rows.js";
+import { FILE_KIND_LABELS, fileKindClass } from "../file-kinds.js";
 import { guideFor } from "../phase-actions.js";
 import { useHarness } from "../session-context.js";
 import { useTokens } from "../use-tokens.js";
 
 type ViewMode = "diff" | "file";
 
-/** The chunk's code: one file at a time, as a diff or the whole file, with hover annotations. */
+/**
+ * The chunk's code: one file at a time, as a diff or the whole file, with hover annotations. File tabs are tinted by
+ * what the file is for, and unit tests link to the code they check.
+ */
 export function ChangesPanel() {
   const { harness } = useHarness();
   const presented = harness.presented;
@@ -27,11 +32,25 @@ export function ChangesPanel() {
 function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
   const { chunk } = presented;
   const [selectedFile, setSelectedFile] = useState(chunk.changes[0]?.file ?? "");
+  const [focusLine, setFocusLine] = useState<number | undefined>(undefined);
   const [mode, setMode] = useState<ViewMode>("diff");
+  const testLinks = useMemo(() => unitTestNotes(chunk.unitTests ?? []), [chunk.unitTests]);
+  const notes = useMemo(() => [...chunk.annotations, ...testLinks.map((t) => t.note)], [chunk.annotations, testLinks]);
+  const filesWithTests = new Set((chunk.unitTests ?? []).map((t) => t.file));
   const change = chunk.changes.find((c) => c.file === selectedFile) ?? chunk.changes[0];
   const content = presented.files.find((f) => f.file === change?.file)?.content ?? null;
   const tokens = useTokens(content, change?.file ?? "");
   if (!change) return null;
+
+  const select = (file: string, line?: number) => {
+    setSelectedFile(file);
+    setFocusLine(line);
+  };
+  const actionFor = (index: number) => {
+    const link = testLinks[index - chunk.annotations.length]?.link;
+    if (!link || !chunk.changes.some((c) => c.file === link.file)) return undefined;
+    return { label: link.label, onClick: () => select(link.file, link.line) };
+  };
 
   const diffRows = parseDiffRows(change.patch);
   const { added, removed } = countChanges(diffRows);
@@ -57,10 +76,14 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
               key={file}
               type="button"
               role="tab"
+              className={`file-tab ${fileKindClass(file)}`}
+              title={FILE_KIND_LABELS[fileKind(file)]}
+              aria-label={filesWithTests.has(file) ? `${file}, unit tests` : undefined}
               aria-selected={file === change.file}
-              onClick={() => setSelectedFile(file)}
+              onClick={() => select(file)}
             >
               {file}
+              {filesWithTests.has(file) ? <span className="unit-test-tag">unit tests</span> : null}
             </button>
           ))}
         </div>
@@ -83,10 +106,14 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
         </fieldset>
       </div>
       <AnnotatedCode
+        // A new file or a followed link starts afresh, with the linked line pinned.
+        key={`${change.file}:${focusLine ?? ""}`}
         file={change.file}
         rows={rows}
-        annotations={annotationsForFile(chunk.annotations, change.file)}
+        annotations={annotationsForFile(notes, change.file)}
         tokens={tokens}
+        actionFor={actionFor}
+        focusLine={focusLine}
       />
     </div>
   );

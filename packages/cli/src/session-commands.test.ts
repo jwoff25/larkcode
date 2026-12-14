@@ -39,6 +39,7 @@ function explanation(body: string): string {
     summary: `Adds ${file}.`,
     annotations: [{ file, range: { startLine: 1, endLine: 1 }, kind: "block", text: `Starts ${file}.` }],
     whyNotes: [{ decision: "No dependencies", alternative: "lodash", reason: "Too small to need one." }],
+    unitTests: [],
     next: body.includes("This is the last chunk.") ? null : { summary: "Builds on it.", connectsVia: "sum()" },
   });
 }

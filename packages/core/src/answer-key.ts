@@ -10,6 +10,7 @@ import {
   isEnvironmentFailure,
   runChecks,
 } from "./checks.js";
+import { CODE_CRAFT_RULES } from "./code-craft.js";
 import type { FileContent, GitHelper } from "./git.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { isPrivatePath, renderFile } from "./snapshot.js";
@@ -67,8 +68,9 @@ export const answerKeyPrompt: RolePrompt<AnswerKeyPromptInput, AnswerKeyOutput> 
     "change, each in full. Files you don't list stay as they are. Include the tests the spec calls for. The answer " +
     "key is checked by running the project's setup, build and test commands in a fresh copy of the project, and it " +
     "must pass them. It is hidden from the user and is later delivered in small chunks, so write code a person " +
-    "will read and learn from: idiomatic for the project, small focused functions, clear names, and comments that " +
-    "explain why rather than what. Never write files inside .harness/ or a .git folder, or .env files.\n\n" +
+    "will read and learn from, idiomatic for the project. Never write files inside .harness/ or a .git folder, or " +
+    ".env files.\n\n" +
+    `${CODE_CRAFT_RULES}\n\n` +
     writingGuide("code"),
   schema: AnswerKeyOutputSchema,
   render: ({ spec, project, checks, failure }) => {

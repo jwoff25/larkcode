@@ -85,8 +85,9 @@ const KIND_RULES: Record<WritingKind, string> = {
     "Writing manual tests: a title that names what is checked; numbered steps, one action each, with exact " +
     "commands and inputs; an expected result the user can compare with what they see.",
   code:
-    "Writing code comments and summaries: comment why, not what; keep each comment true to the code beside it; " +
-    "use the same terms as the spec.",
+    "Writing code comments and summaries: doc comments on declarations in the language's standard format; other " +
+    "comments only for a non-obvious why; keep each comment true to the code beside it; use the same terms as the " +
+    "spec.",
 };
 
 /** The shared writing principles followed by the rules for `kind`, ready to append to a system prompt. */

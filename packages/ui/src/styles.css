@@ -2305,3 +2305,99 @@ body.is-resizing-rows .row-splitter::after {
 .terminal-screen .xterm {
   height: 100%;
 }
+
+/*
+ * File kinds: a quiet tint says what a file is for. Yellow is the program's own code, blue its tests, green its
+ * config, build files, resources and assets. Only a dot and a faint wash, so the colours never compete with the code.
+ */
+:root {
+  --kind-code: #d1a21a;
+  --kind-test: #4a82c4;
+  --kind-config: #4e9a62;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --kind-code: #c9a032;
+    --kind-test: #6c9cd6;
+    --kind-config: #6cb381;
+  }
+}
+
+.file-kind-code {
+  --kind: var(--kind-code);
+}
+
+.file-kind-test {
+  --kind: var(--kind-test);
+}
+
+.file-kind-config {
+  --kind: var(--kind-config);
+}
+
+.file-tab {
+  background: color-mix(in srgb, var(--kind) 7%, var(--bg-elevated));
+}
+
+.file-tab:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--kind) 13%, var(--bg-hover));
+}
+
+.file-tab::before,
+.code-file-path::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--kind);
+  opacity: 0.8;
+}
+
+.file-tab[aria-selected="true"] {
+  box-shadow: inset 0 -2px 0 var(--kind);
+}
+
+.code-file-path {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.code-tree-row.file-kind-code .icon,
+.code-tree-row.file-kind-test .icon,
+.code-tree-row.file-kind-config .icon {
+  color: color-mix(in srgb, var(--kind) 75%, var(--fg-faint));
+}
+
+.code-tree-row.is-selected.file-kind-code,
+.code-tree-row.is-selected.file-kind-test,
+.code-tree-row.is-selected.file-kind-config {
+  background: color-mix(in srgb, var(--kind) 14%, var(--bg-elevated));
+}
+
+.unit-test-tag {
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 0 5px;
+  border-radius: 999px;
+  color: var(--kind-test);
+  background: color-mix(in srgb, var(--kind-test) 12%, transparent);
+}
+
+.note.note-test,
+.note.note-tested {
+  border-left-color: var(--kind-test);
+}
+
+tr.has-note.note-test .gutter,
+tr.has-note.note-tested .gutter {
+  border-left-color: color-mix(in srgb, var(--kind-test) 70%, transparent);
+}
+
+.note-action {
+  margin-top: 4px;
+  padding-left: 0;
+  color: var(--kind-test);
+}

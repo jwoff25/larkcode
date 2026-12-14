@@ -1,9 +1,9 @@
 import type { ModelProvider } from "@larkcode/providers";
 import type { Budget, ChunkId, PlanChunk, PlanDiffEntry, ReplanProposal, Stage } from "@larkcode/schema";
-import { type CheckWorktree, describeFailure } from "./checks.js";
+import { type CheckWorktree, describeFailure, smokeProblem, smokeSteps } from "./checks.js";
 import { type BudgetCheck, checkBudget, type OversizeChunk, oversizeWarning, withOverBudget } from "./chunk-plan.js";
 import { LarkCodeError } from "./errors.js";
-import type { FileContent, GitHelper } from "./git.js";
+import type { ChunkLines, FileContent, GitHelper } from "./git.js";
 import { MAX_REPLAN_ROUNDS, type NewEntry, planDiff, type ReplanOutput, replannedChunks } from "./replan-plan.js";
 import { type ReplanPromptInput, replanPrompt } from "./replan-prompt.js";
 import { runRole } from "./roles.js";
@@ -109,7 +109,7 @@ function newChunkSizes(output: ReplanOutput, staged: readonly CommittedStage[], 
   const newOnes = output.chunks.flatMap((entry, i) => (entry.kind === "new" ? [{ entry, i }] : []));
   return checkBudget(
     newOnes.map(({ entry }) => entry),
-    newOnes.map(({ i }) => staged[i]?.changedLines ?? 0),
+    newOnes.map(({ i }) => staged[i]?.lines ?? { total: 0, tests: 0 }),
     budget,
   );
 }
@@ -134,7 +134,9 @@ interface CommittedStage {
   chunkId: ChunkId;
   title: string;
   sha: string;
-  changedLines: number;
+  lines: ChunkLines;
+  /** The files the stage writes. */
+  files: string[];
 }
 
 async function commitReplanStages(context: ReplanStageContext, output: ReplanOutput): Promise<CommittedStage[]> {
@@ -147,11 +149,12 @@ async function commitReplanStages(context: ReplanStageContext, output: ReplanOut
     const files = entry.kind === "new" ? entry.contents : await keptFiles(git, byId.get(entry.id), stageOf);
     const title = entry.kind === "new" ? entry.title : (byId.get(entry.id)?.title ?? entry.id);
     if (files === undefined) {
-      staged.push({ chunkId: entry.id, title, sha: parent, changedLines: 0 });
+      staged.push({ chunkId: entry.id, title, sha: parent, lines: { total: 0, tests: 0 }, files: [] });
       continue;
     }
     const sha = await git.commitFiles({ base: parent, files, message: `LarkCode: answer key after chunk ${entry.id}` });
-    staged.push({ chunkId: entry.id, title, sha, changedLines: await git.changedLines(parent, sha) });
+    const lines = await git.chunkLines(parent, sha);
+    staged.push({ chunkId: entry.id, title, sha, lines, files: files.map((f) => f.path) });
     parent = sha;
   }
   return staged;
@@ -181,15 +184,16 @@ async function checkReplanStages(
   staged: readonly CommittedStage[],
   onProgress?: (event: ReplanEvent) => void,
 ): Promise<StagedReplan["failure"]> {
-  if (!worktree.hasCommand("build")) return undefined;
+  if (!worktree.hasCommand("build") && !worktree.hasCommand("test")) return undefined;
   for (const [i, stage] of staged.entries()) {
     onProgress?.({ type: "replan-checking", chunkId: stage.chunkId, title: stage.title, total: staged.length });
     // The worktree also reruns setup by itself whenever a stage changes the dependency manifests.
-    const outcome = await worktree.run(stage.sha, i === 0 ? ["setup", "build"] : ["build"]);
+    const steps = smokeSteps(stage.files);
+    const outcome = await worktree.run(stage.sha, i === 0 ? ["setup", ...steps] : steps);
     if (!outcome.ok) {
       return {
         chunkId: stage.chunkId,
-        message: `After chunk ${stage.chunkId} the project doesn't build. ${describeFailure(outcome)}`,
+        message: `After chunk ${stage.chunkId} ${smokeProblem(outcome)}. ${describeFailure(outcome)}`,
       };
     }
   }
@@ -207,13 +211,13 @@ function toStaged(
   const chunks = replannedChunks(
     output,
     context.remaining,
-    staged.map((s) => s.changedLines),
+    staged.map((s) => s.lines.total),
   );
   return {
     chunks: chunks.map((chunk, i) =>
       output.chunks[i]?.kind === "new" ? withOverBudget(chunk, overBudget.get(chunk.id)) : chunk,
     ),
-    stages: staged.map((s) => ({ chunkId: s.chunkId, sha: s.sha, changedLines: s.changedLines, build })),
+    stages: staged.map((s) => ({ chunkId: s.chunkId, sha: s.sha, changedLines: s.lines.total, build })),
     failure,
   };
 }

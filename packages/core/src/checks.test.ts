@@ -12,6 +12,7 @@ import {
   runChecks,
   runCommand,
   scrubEnv,
+  smokeSteps,
 } from "./checks.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
@@ -20,6 +21,14 @@ import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
 const tempDir = useTempDirs();
 const node = process.execPath;
 const opts = (cwd: string) => ({ cwd, env: { PATH: process.env.PATH }, timeoutMs: 30_000 });
+
+describe("smokeSteps", () => {
+  it("runs the tests too when a chunk changes a test file", () => {
+    expect(smokeSteps(["src/a.ts"])).toEqual(["build"]);
+    expect(smokeSteps(["src/a.ts", "src/a.test.ts"])).toEqual(["build", "test"]);
+    expect(smokeSteps(["src/test/java/AppTest.java"])).toEqual(["build", "test"]);
+  });
+});
 
 describe("runCommand", () => {
   it("reports the exit code and interleaved output", async () => {

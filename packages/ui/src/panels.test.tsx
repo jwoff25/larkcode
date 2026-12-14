@@ -77,6 +77,60 @@ describe("the Changes panel", () => {
     expect(within(changes).getByText("new")).toBeTruthy();
   });
 
+  it("tints file tabs by kind, marks unit tests, and links each test to the code it checks", async () => {
+    const test = {
+      file: "src/sum.test.js",
+      patch: "--- /dev/null\n+++ b/src/sum.test.js\n@@ -0,0 +1,2 @@\n+test('adds', () => {\n+});\n",
+    };
+    const config = { file: "package.json", patch: "--- a/package.json\n+++ b/package.json\n@@ -1 +1 @@\n-{}\n+{ }\n" };
+    const chunk = {
+      ...CHUNK,
+      changes: [...CHUNK.changes, test, config],
+      unitTests: [
+        {
+          file: "src/sum.test.js",
+          range: { startLine: 1, endLine: 2 },
+          name: "adds",
+          covers: { file: "src/sum.js", name: "sum", range: { startLine: 1, endLine: 3 } },
+        },
+      ],
+    };
+    const view = sessionView(
+      harnessView({
+        presented: {
+          chunk,
+          position: 1,
+          total: 2,
+          files: [
+            { file: "src/sum.js", content: SUM },
+            { file: "src/sum.test.js", content: "test('adds', () => {\n});\n" },
+            { file: "package.json", content: "{ }\n" },
+          ],
+        },
+      }),
+    );
+    await openApp(view);
+    const changes = await screen.findByRole("region", { name: "Changes" });
+
+    expect(within(changes).getByRole("tab", { name: "src/sum.js" }).className).toContain("file-kind-code");
+    expect(within(changes).getByRole("tab", { name: "package.json" }).className).toContain("file-kind-config");
+    const testTab = within(changes).getByRole("tab", { name: "src/sum.test.js, unit tests" });
+    expect(testTab.className).toContain("file-kind-test");
+
+    fireEvent.click(testTab);
+    fireEvent.click(within(changes).getByRole("button", { name: "Note for line 1" }));
+    const testNotes = screen.getByRole("complementary", { name: "Notes for src/sum.test.js" });
+    expect(within(testNotes).getByText(/Unit test, lines 1–2/)).toBeTruthy();
+    expect(testNotes.textContent).toContain("adds checks sum in src/sum.js, lines 1–3.");
+
+    fireEvent.click(within(testNotes).getByRole("button", { name: "Go to sum" }));
+    expect(within(changes).getByRole("tab", { name: "src/sum.js" }).getAttribute("aria-selected")).toBe("true");
+    // The tested code's note is pinned, and links back to the test.
+    expect(notes().textContent).toContain("Checked by adds.");
+    fireEvent.click(within(notes()).getByRole("button", { name: "Go to the test" }));
+    expect(testTab.getAttribute("aria-selected")).toBe("true");
+  });
+
   it("colours code with the highlighter's tokens", async () => {
     const highlighter: Highlighter = {
       tokenize: async (code) =>
