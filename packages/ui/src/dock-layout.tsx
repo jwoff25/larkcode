@@ -3,26 +3,25 @@ import type { LayoutSetting, Phase } from "@larkcode/schema";
 import { type DockviewApi, DockviewReact, type DockviewReadyEvent, themeDark, themeLight } from "dockview-react";
 import { type FunctionComponent, useCallback, useEffect, useRef, useState } from "react";
 import type { ColorScheme } from "./highlight.js";
-import { applyDock, applyLayout, currentDock, layoutKey, type PanelId, showPanel } from "./layout-presets.js";
+import {
+  applyDock,
+  applyLayout,
+  currentDock,
+  type DockPanelId,
+  isDockPanel,
+  layoutKey,
+  type PanelId,
+  showPanel,
+} from "./layout-presets.js";
 import { ChangesPanel } from "./panels/changes-panel.js";
 import { CodePanel } from "./panels/code-panel.js";
-import { DescriptionPanel } from "./panels/description-panel.js";
-import { ManualTestsPanel } from "./panels/manual-tests-panel.js";
-import { NextPanel } from "./panels/next-panel.js";
-import { PlanPanel } from "./panels/plan-panel.js";
-import { QuizPanel } from "./panels/quiz-panel.js";
 import { ReviewPanel } from "./panels/review-panel.js";
 import { SpecPanel } from "./panels/spec-panel.js";
 
-/** The panels, by dockview component name. Each reads the session from context. */
-const PANELS: Readonly<Record<PanelId, FunctionComponent>> = {
+/** The dock's panels, by dockview component name. Each reads the session from context. */
+const PANELS: Readonly<Record<DockPanelId, FunctionComponent>> = {
   changes: ChangesPanel,
   code: CodePanel,
-  description: DescriptionPanel,
-  next: NextPanel,
-  plan: PlanPanel,
-  quiz: QuizPanel,
-  tests: ManualTestsPanel,
   review: ReviewPanel,
   spec: SpecPanel,
 };
@@ -84,6 +83,11 @@ export function focusPanelFor(phase: Phase): PanelId {
     default:
       return "changes";
   }
+}
+
+/** The dock panel to keep in front while `panel` needs the user: itself, or Changes while the sidebar shows it. */
+export function dockPanelFor(panel: PanelId): DockPanelId {
+  return isDockPanel(panel) ? panel : "changes";
 }
 
 /** Something that has just become ready for the user, and the panel that shows it. */
@@ -159,8 +163,8 @@ export function useDockController(
   const applied = useRef<string | undefined>(undefined);
   const problem = useRef(onProblem);
   problem.current = onProblem;
-  const focus = useRef(focusPanelFor(phase));
-  focus.current = focusPanelFor(phase);
+  const focus = useRef(dockPanelFor(focusPanelFor(phase)));
+  focus.current = dockPanelFor(focusPanelFor(phase));
 
   const lay = useCallback((target: DockviewApi, setting: LayoutSetting): boolean => {
     applied.current = layoutKey(setting);
@@ -204,9 +208,9 @@ export function useDockController(
 }
 
 /**
- * Dockable, tabbable panels (drag tabs to split or regroup). Whenever something new is ready (the spec, the plan, a
- * chunk, a quiz, the manual tests, a review of the user's edits), the panel that shows it comes to the front, even if
- * the user had another tab open in its group.
+ * Dockable, tabbable panels in the middle of the window (drag tabs to split or regroup). Whenever something new is
+ * ready for one of them (the spec, a chunk, a review of the user's edits), it comes to the front, even if the user had
+ * another tab open in its group.
  */
 export function DockLayout({
   scheme,
@@ -218,7 +222,8 @@ export function DockLayout({
   dock: DockController;
 }) {
   const { api } = dock;
-  const panel = focus?.panel;
+  // Panels in the sidebar come to the front there; the dock leaves the user's tab alone for them.
+  const panel = focus && isDockPanel(focus.panel) ? focus.panel : undefined;
   const key = focus?.key;
 
   useEffect(() => {

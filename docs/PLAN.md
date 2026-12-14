@@ -556,7 +556,6 @@ The default panels:
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Changes**     | The chunk diff with Shiki highlighting. Hovering over an annotated range shows its annotation, and clicking pins it. Toggle between diff and full-file views. Shows a multi-file badge when a chunk spans files. |
 | **Description** | Full text: summary, block notes, why-notes, verify step                                                                                                                                                          |
-| **What's next** | The next chunk's title, summary, and how it connects; plan position (e.g. 4/9)                                                                                                                                   |
 | **Quiz**        | Questions, answers, results, and the "re-explain" flow                                                                                                                                                           |
 | **Plan**        | All chunks with their status, a plan-diff view after a re-plan, and jump/rewind                                                                                                                                  |
 | **Review**      | Diff classification results after edits: flagged bugs with accept/reject buttons, convention updates                                                                                                             |
@@ -605,7 +604,7 @@ review of your edits and take or decline a re-plan.
   Approve · Reject… with an optional reason · Back, plus Cancel while something runs and a "discard my edits"
   choice), a status line (progress, what the last action did, errors) and dockview panels: **Changes** (one file at a
   time, diff or full file, Shiki highlighting, a multi-file badge, hover annotations: a marked line shows its notes,
-  narrowest first, beside the code; clicking or pressing its marker pins them), **Description**, **What's next**,
+  narrowest first, beside the code; clicking or pressing its marker pins them), **Description**,
   **Plan** (statuses, plan feedback, the proposed re-plan with its diff and drift), **Review** (accept or reject
   proposals, answer questions; Approve waits until nothing is pending) and **Spec** (the request and spec forms). The
   panel that needs the user comes to the front as the phase changes. The layout is remembered in the renderer's
