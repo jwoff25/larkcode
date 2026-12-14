@@ -7,6 +7,7 @@ import type { ColorScheme } from "./highlight.js";
 import { Gear, Key, TerminalIcon } from "./icons.js";
 import { LayoutMenu } from "./layout-menu.js";
 import { useSessionContext } from "./session-context.js";
+import { SideBar, useSideBar } from "./side-bar.js";
 import type { TerminalClient } from "./terminal/terminal-connection.js";
 import { TerminalPanel } from "./terminal/terminal-panel.js";
 
@@ -48,11 +49,15 @@ function readChatWidth(): number {
   }
 }
 
-/** A set-up project: a slim header, the chat on the left and the dockable panels on the right. */
+/**
+ * A set-up project: a slim header, the chat on the left, the dockable code panels in the middle and the sliding
+ * sidebar (plan, description, quiz, manual tests) on the right.
+ */
 export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings, terminal, ...decision }: Props) {
   const { controls } = useSessionContext();
   const dock = useDockController(harness.layout, view.projectRoot, harness.phase, controls.showNotice);
   const focus = useMemo(() => focusMomentFor(harness), [harness]);
+  const sidebar = useSideBar(harness.phase, focus);
   const [chatWidth, setChatWidth] = useState(readChatWidth);
   const index = harness.plan.chunks.findIndex((chunk) => chunk.id === harness.chunkId);
   const approved = harness.plan.chunks.filter((chunk) => chunk.status === "approved").length;
@@ -139,7 +144,7 @@ export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings
           </button>
         </div>
       </header>
-      <div className="workspace-body" style={{ gridTemplateColumns: `${chatWidth}px 0 minmax(0, 1fr)` }}>
+      <div className="workspace-body" style={{ gridTemplateColumns: `${chatWidth}px 0 minmax(0, 1fr) auto` }}>
         <ChatPanel projectName={view.projectName} harness={harness} {...decision} />
         {/* biome-ignore lint/a11y/useSemanticElements: a draggable splitter has no native element; it is a focusable separator. */}
         <div
@@ -158,6 +163,7 @@ export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings
           }}
         />
         <DockLayout scheme={scheme} focus={focus} dock={dock} />
+        <SideBar sidebar={sidebar} />
       </div>
       {terminal.isOpen === undefined ? null : (
         <TerminalPanel

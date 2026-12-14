@@ -490,6 +490,165 @@ body.is-resizing .splitter::after {
   background: var(--bg-elevated);
 }
 
+/*
+ * The sidebar on the right: a rail of tabs, and a drawer that slides out over the code while hovered (peek) or takes
+ * its own column when opened or pinned.
+ */
+.sidebar {
+  --rail-width: 34px;
+  position: relative;
+  display: flex;
+  min-width: var(--rail-width);
+  min-height: 0;
+  z-index: 6;
+}
+
+.sidebar-drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: var(--rail-width);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-elevated);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+  transform: translateX(16px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    transform 160ms ease,
+    opacity 160ms ease,
+    visibility 0s linear 160ms;
+}
+
+.sidebar[data-state="peek"] .sidebar-drawer {
+  transform: none;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    transform 160ms ease,
+    opacity 160ms ease;
+}
+
+.sidebar[data-state="open"] .sidebar-drawer,
+.sidebar[data-state="pinned"] .sidebar-drawer {
+  position: relative;
+  right: auto;
+  transform: none;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  box-shadow: none;
+  transition: none;
+}
+
+.sidebar-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  z-index: 2;
+  cursor: col-resize;
+  outline-offset: -2px;
+}
+
+.sidebar-resize:hover,
+.sidebar-resize:focus-visible {
+  background: linear-gradient(to right, transparent 3px, var(--lark) 3px, var(--lark) 5px, transparent 5px);
+}
+
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  flex-shrink: 0;
+  padding: 0 6px 0 16px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.sidebar-header h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.sidebar-header .icon-button {
+  min-height: 24px;
+  padding: 3px 6px;
+}
+
+.sidebar-header .icon-button[aria-pressed="true"] {
+  color: var(--lark-ink);
+  background: var(--lark-soft);
+}
+
+.sidebar-panel {
+  flex: 1;
+  min-height: 0;
+}
+
+.sidebar-panel[hidden] {
+  display: none;
+}
+
+.sidebar-rail {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: var(--rail-width);
+  flex-shrink: 0;
+  padding: 8px 0;
+  background: var(--bg);
+  border-left: 1px solid var(--border);
+}
+
+.sidebar-tab {
+  position: relative;
+  min-height: 0;
+  padding: 12px 0;
+  margin: 0 4px;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--fg-muted);
+  font-size: 12px;
+  writing-mode: vertical-rl;
+  border-radius: var(--radius-sm);
+}
+
+.sidebar-tab:hover:not(:disabled) {
+  color: var(--fg);
+}
+
+.sidebar-tab[aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--bg-elevated);
+  border-color: var(--border);
+  box-shadow: inset -2px 0 0 var(--fg);
+}
+
+.sidebar-tab[data-attention="true"]::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lark);
+  box-shadow: 0 0 0 1.5px var(--bg);
+}
+
 .popover,
 .mode-popover {
   position: absolute;

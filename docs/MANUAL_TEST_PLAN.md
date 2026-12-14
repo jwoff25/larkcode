@@ -878,8 +878,7 @@ chunk, with the Changes panel in front.
 **Expected:** hovering or focusing a marked line shows its notes beside the code, narrowest first, without moving the
 code under the pointer. Pressing the marker pins the note (`(pinned)`, marker pressed) until it is pressed again.
 Code is syntax-coloured in both light and dark mode. The file badge counts the files; each tab shows that file's diff
-or full content. The Description panel shows the summary and why-notes; What's next shows `Chunk 1 of N · 0 done` and
-the next chunk's title.
+or full content. The Description panel (in the sidebar on the right) shows the summary and why-notes.
 
 ### M6-7 Approving, going back and finishing
 
@@ -1358,10 +1357,10 @@ environment still show From the environment.
 3. Drag a panel somewhere else, quit, reopen the project.
 4. Choose Save to project.
 
-**Expected:** step 1: the Layout menu shows Learner (plan left, code middle, description/quiz and what's next right) and
-Pro (code wide, review/description/what's next/plan/quiz as tabs in one column). Step 2: the panels rearrange at once,
-the panel the phase needs stays in front, and `.harness/config.json` gains `"layout": { "preset": "minimal" }` (all
-panels as tabs in one group). Step 3: your arrangement comes back. Step 4: the menu shows Project layout, the notice
+**Expected:** step 1: the Layout menu shows Learner (Changes, Code, Spec and Review as tabs across the middle) and
+Pro (the same, with Review split off beside the code). Plan, Description, Quiz and Manual tests are in the sidebar in
+every layout. Step 2: the panels rearrange at once, the panel the phase needs stays in front, and
+`.harness/config.json` gains `"layout": { "preset": "minimal" }` (the middle panels as tabs in one group). Step 3: your arrangement comes back. Step 4: the menu shows Project layout, the notice
 says it was saved to `.harness/config.json`, and `layout` holds `"preset": "custom"` with the arrangement.
 
 ### M9-9 Sharing a layout
@@ -1369,7 +1368,8 @@ says it was saved to `.harness/config.json`, and `layout` holds `"preset": "cust
 1. Choose Export… and save the file. Open it in an editor.
 2. In another project, choose Import… and pick that file. Then try Import… with a JSON file that isn't a layout, and
    with a non-JSON file.
-3. Edit a project's `layout.dock` in `config.json` so a panel is missing (delete one panel entry), and reopen it.
+3. Edit a project's `layout.dock` in `config.json` so the Changes panel is missing (delete its entry and its id in
+   `grid`), and reopen it.
 
 **Expected:** step 1 suggests `<project>-layout.larkcode-layout.json`; the file has `larkcodeLayout: 1`, the name
 `<project> layout` and `dock`. Step 2 applies the arrangement and saves it as that project's layout; the other files are
@@ -2300,12 +2300,12 @@ leaves it to the planner.
 a shaded quote with a bold `Request` label, `Goal` / `Design` / ... as section headings with a rule under them,
 bulleted and numbered lists (nested items indented), `code` in monospace, **bold** and _italic_ text, and `_None._`
 in italics. The request isn't shown a second time above the spec. Links show their text underlined with the address
-as a tooltip, and clicking one does nothing. Check light and dark mode. The chunk's Description, What's next, the
+as a tooltip, and clicking one does nothing. Check light and dark mode. The chunk's Description, the
 quiz's re-explanation and the manual tests note render Markdown the same way.
 
 ### MD-2 The panel for whatever is ready comes to the front
 
-1. Use the `Minimal` layout (Layout menu) so every panel shares one group of tabs.
+1. Use the `Minimal` layout (Layout menu) so the middle panels share one group of tabs.
 2. Send a request in Plan mode, then click the `Code` tab while the spec is being written.
 3. When the spec is ready, click `Code` again and ask for a change to the spec in the chat.
 4. Approve the spec; while the plan is being written, click `Code`.
@@ -2313,9 +2313,10 @@ quiz's re-explanation and the manual tests note render Markdown the same way.
 6. With quiz mode or manual tests on, start the quiz / the manual tests. Edit a file by hand and approve to get a review.
 
 **Expected:** nothing switches while LarkCode is still working, so the tab you clicked stays open. The `Spec` tab
-opens when the spec is ready, and again when the revised spec is ready. The `Plan` tab opens when the plan is ready,
-`Changes` when each chunk is ready, `Quiz` when the questions are ready, `Manual tests` when the tests are written,
-and `Review` when your edits are being reviewed. Asking a question in the chat that changes nothing leaves your tab
+opens when the spec is ready, and again when the revised spec is ready. The sidebar opens on `Plan` when the plan is
+ready, `Changes` comes to the front when each chunk is ready, the sidebar opens on `Quiz` when the questions are
+ready and on `Manual tests` when the tests are written, and `Review` comes to the front when your edits are being
+reviewed. Asking a question in the chat that changes nothing leaves your tab
 alone. If you closed the panel that's needed, it reopens in the focused group.
 
 ### MD-3 Every explanation renders as Markdown
@@ -2325,7 +2326,7 @@ alone. If you closed the panel that's needed, it reopens in the focused group.
 2. In Plan mode, ask for something the planner has to ask about, and look at its question and suggested answers.
    Open `Thought process` on a finished turn.
 3. Go through a full chunk: the Plan panel, the chunk's Description (title, notes, Why), `Changes` hover notes,
-   `After this`, the quiz (questions, choices, feedback after grading), the manual tests, and a review of a hand edit.
+   the quiz (questions, choices, feedback after grading), the manual tests, and a review of a hand edit.
 
 **Expected:** nowhere shows raw Markdown. `code` is monospace in a grey box, **bold** is bold, _italic_ is italic,
 lists are bulleted or numbered, fenced code is a grey block, and a `| a | b |` table is a bordered table with a
@@ -2918,3 +2919,57 @@ such as Node.js are fine). The LLD panel (titled LLD) shows a Low Level Design s
 an overview, a file structure tree, an architecture diagram and at least one UML flow diagram, and the data schemas,
 then the chunks. Any code in the LLD is a short excerpt or pseudocode, never a whole function. `.harness/lld.md`
 holds the same text, and `larkcode lld` names it above the chunks. Starting over from the HLD deletes `lld.md`.
+
+## Sliding sidebar (SS)
+
+The middle of the window belongs to the code: Changes, Code, HLD and Review. LLD, Description, Quiz and Manual
+tests live in a sidebar on the right, shown as a rail of vertical tabs. Hovering a tab slides the sidebar out over the
+code; clicking a tab opens it in its own column; the pin keeps it open, like the old fixed layout. What's next is gone.
+
+### SS-1 Peek by hovering
+
+1. Open a project at a chunk. Rest the pointer on the `LLD` tab on the right edge, then move onto `Description`.
+2. Scroll the description and click inside it, then move the pointer back over the code.
+3. Hover `Description` again, click in its "what was unclear" box and type, then move the pointer away.
+
+**Expected:** 1. After a moment the sidebar slides out over the code (the code doesn't move or reflow) showing the
+LLD; moving to another tab switches at once. 2. The sidebar stays while the pointer is over it, can be scrolled and
+clicked, and slides back shortly after the pointer leaves. 3. While you're typing it stays out; it slides back once
+you click elsewhere and move away. Escape also closes it.
+
+### SS-2 Open, close and pin
+
+1. Click `LLD`. Hover over the code, then click `Description`, then click `Description` again.
+2. Click `LLD`, then the × in the sidebar's header.
+3. Click `LLD`, then the pin in the header. Close the window and reopen the project (and open another project).
+4. Click the pin again, then the ×.
+5. Drag the sidebar's left edge, and try ArrowLeft/ArrowRight on it with the keyboard.
+
+**Expected:** 1. The sidebar opens in its own column and the code narrows to make room; it stays open when the pointer
+leaves; clicking the tab that's open closes it. 2. × closes it. 3. The pin is highlighted, and the sidebar is open in
+every project and after a restart, like the old layout. 4. Unpinning leaves it open; × closes it, and it stays closed
+after a restart. 5. It resizes between about 280 and 720 pixels and keeps the width after a restart.
+
+### SS-3 Opens itself for the quiz, the manual tests and plan approval
+
+1. With quiz mode on (gated) and the sidebar closed, approve a chunk.
+2. Pass the quiz.
+3. With manual tests on, reach the manual tests; check them off and approve.
+4. Start a new plan and reach plan review; approve it.
+5. Open the sidebar yourself on `LLD` before a quiz starts, then finish the quiz.
+
+**Expected:** 1. The sidebar slides out and stays open on `Quiz`; the tab has a yellow dot while the quiz waits on
+you. 2. Once the quiz is passed and the session moves on, the sidebar closes again and the next chunk shows in the
+wide middle. 3. The same for `Manual tests`. 4. The same for `LLD` during plan review (and re-plan review). 5. It
+switches to `Quiz` but stays open afterwards, since you opened it. With a skipped or off quiz/manual tests, the
+sidebar doesn't open.
+
+### SS-4 Older layouts and the presets
+
+1. Open a project whose `config.json` has a custom layout saved before this version (with the plan on the left and
+   What's next on the right).
+2. Choose Learner, Pro and Minimal from Layout.
+
+**Expected:** 1. It loads with no warning: the middle keeps your arrangement of Changes, Code, HLD and Review; the
+other panels are in the sidebar; What's next is gone. 2. Learner and Minimal put the middle panels in one group of
+tabs; Pro splits Review beside the code. Light and dark mode both look right.

@@ -14,6 +14,12 @@ async function openApp(view: SessionView, overrides: Partial<MethodHandlers> = {
   return session;
 }
 
+/** Opens a panel in the sidebar by clicking its tab. */
+function openSidePanel(name: string): HTMLElement {
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Sidebar panels" })).getByRole("button", { name }));
+  return screen.getByRole("region", { name });
+}
+
 function notes(): HTMLElement {
   return screen.getByRole("complementary", { name: "Notes for src/sum.js" });
 }
@@ -147,16 +153,15 @@ describe("the Changes panel", () => {
   });
 });
 
-describe("the Description and What's next panels", () => {
-  it("explain the chunk and what follows it", async () => {
+describe("the Description panel", () => {
+  it("explains the chunk from the sidebar", async () => {
     await openApp(sessionView());
+    await screen.findByRole("region", { name: "Changes" });
 
-    const description = await screen.findByRole("region", { name: "Description" });
+    const description = openSidePanel("Description");
     expect(within(description).getByText("Adds a sum function.")).toBeTruthy();
     expect(within(description).getByText("A function declaration")).toBeTruthy();
-    const next = screen.getByRole("region", { name: "What's next" });
-    expect(within(next).getByText("Chunk 1 of 2 · 0 done")).toBeTruthy();
-    expect(within(next).getByText("After this: Use sum")).toBeTruthy();
+    expect(screen.queryByText("What's next")).toBeNull();
   });
 });
 
@@ -410,7 +415,8 @@ describe("the Quiz panel", () => {
 
   it("asks for the chunk to be explained again, aimed at what was unclear", async () => {
     const { handlers } = await openApp(sessionView());
-    const description = await screen.findByRole("region", { name: "Description" });
+    await screen.findByRole("region", { name: "Changes" });
+    const description = openSidePanel("Description");
 
     fireEvent.change(within(description).getByRole("textbox"), { target: { value: "the return" } });
     fireEvent.click(within(description).getByRole("button", { name: "Explain it differently" }));

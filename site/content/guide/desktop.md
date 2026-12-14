@@ -10,14 +10,21 @@ use the actions bar (Approve, Reject, Back, ...), the Session menu or its shortc
 | Changes      | The chunk's diff or full files, with hover annotations                 |
 | Code         | Every project file, highlighted, with its margin notes (see below)     |
 | Description  | The explanation, the reasoning behind each choice and how to check it  |
-| What's next  | The next chunk and how it connects                                     |
 | Quiz         | The chunk's quiz, your results, and "explain it another way"           |
 | Manual tests | Things to try by hand to see the chunk working, to check off           |
 | Plan         | Every chunk and its status, and a proposed re-plan with its diff       |
 | Review       | What LarkCode made of your edits: fixes to accept or reject, questions |
 | Spec         | Your request and the spec                                              |
 
-The panel that needs you comes to the front as the session moves on.
+Changes, Code, Review and HLD (the spec) fill the middle of the window. LLD (the plan), Description, Quiz and Manual
+tests live in the **sidebar** on the right, shown as a strip of tabs so the code gets the room:
+
+- **Hover** a tab to slide the sidebar out over the code for a quick look. It slides back when the pointer leaves.
+- **Click** a tab to open the sidebar in its own column; it stays until you click that tab again or press ×.
+- The **pin** in its header keeps it open in every project, like a fixed column. Drag its left edge to resize it.
+
+The panel that needs you comes to the front as the session moves on. For plan approval, a quiz or manual tests, the
+sidebar opens by itself on that panel and closes again once you're done, unless you had opened it yourself.
 
 ## Margin notes and explain mode
 
@@ -48,9 +55,11 @@ from your editor), and it works in explain mode too.
 Drag a panel's tab to move it, split the window or stack panels as tabs. The **Layout** menu in the header has three
 presets:
 
-- **Learner**: the plan on the left, code in the middle, the explanation, quiz, manual tests and what's next on the right.
-- **Pro**: as much room for code as possible, with the review and notes in one column beside it.
-- **Minimal**: every panel as a tab in one group.
+- **Learner**: Changes, Code, HLD and Review as tabs across the middle.
+- **Pro**: the same, with the review split off beside the code so both show at once.
+- **Minimal**: the middle panels as tabs in one group.
+
+Layouts arrange the middle; the sidebar is the same in all of them.
 
 A project starts with the preset that matches its mode. Choosing a preset, or **Save to project** for your own
 arrangement, saves it under `layout` in `.harness/config.json`, so it travels with the project. **Export…** writes the

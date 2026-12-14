@@ -11,12 +11,12 @@ import { API_KEYS, fakeSession, harnessView, result, sessionView, userError } fr
 afterEach(() => localStorage.clear());
 
 /** The Minimal preset's arrangement, as the dock serialises it. */
-function minimalArrangement(): Record<string, unknown> {
+function proArrangement(): Record<string, unknown> {
   const element = document.createElement("div");
   const api = createDockview(element, {
     createComponent: () => ({ element: document.createElement("div"), init: () => {} }),
   });
-  applyPreset(api, "minimal");
+  applyPreset(api, "pro");
   const dock = currentDock(api);
   api.dispose();
   return dock;
@@ -195,15 +195,15 @@ describe("the Layout menu", () => {
   });
 
   it("restores the arrangement remembered for the project's layout, and lays out afresh when the layout differs", async () => {
-    const minimal = minimalArrangement();
-    localStorage.setItem(layoutStorageKey("/work/demo"), JSON.stringify({ basis: "learner", dock: minimal }));
+    const split = proArrangement();
+    localStorage.setItem(layoutStorageKey("/work/demo"), JSON.stringify({ basis: "learner", dock: split }));
     const first = await openApp(sessionView());
-    await waitFor(() => expect(document.querySelectorAll(".dv-groupview")).toHaveLength(1));
+    await waitFor(() => expect(document.querySelectorAll(".dv-groupview")).toHaveLength(2));
     first.server.close();
     cleanup();
 
-    localStorage.setItem(layoutStorageKey("/work/demo"), JSON.stringify({ basis: "pro", dock: minimal }));
+    localStorage.setItem(layoutStorageKey("/work/demo"), JSON.stringify({ basis: "pro", dock: split }));
     await openApp(sessionView());
-    await waitFor(() => expect(document.querySelectorAll(".dv-groupview")).toHaveLength(4));
+    await waitFor(() => expect(document.querySelectorAll(".dv-groupview")).toHaveLength(1));
   });
 });

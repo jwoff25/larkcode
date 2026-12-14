@@ -165,6 +165,12 @@ export const Trash = (props: IconProps) => (
   </Icon>
 );
 
+export const Pin = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M6 2.5h4M6.5 2.5v4L4.5 9h7l-2-2.5v-4M8 9v4.5" />
+  </Icon>
+);
+
 export const Close = (props: IconProps) => (
   <Icon {...props}>
     <path d="m4 4 8 8M12 4l-8 8" />
