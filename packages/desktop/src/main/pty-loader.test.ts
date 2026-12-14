@@ -40,7 +40,7 @@ describe("node-pty's macOS helper", () => {
 describe("the real node-pty", () => {
   it.skipIf(isWindows)("runs a command in a pseudo-terminal", async () => {
     const spawn = lazyNodePtySpawn({ platform: process.platform, arch: process.arch, onProblem: vi.fn() });
-    const pty = spawn("/bin/sh", ["-c", "printf 'cols=%s' \"$(tput cols 2>/dev/null || stty size | cut -d' ' -f2)\""], {
+    const pty = spawn("/bin/sh", ["-c", "printf 'cols=%s' \"$(stty size </dev/tty | cut -d' ' -f2)\""], {
       name: "xterm-256color",
       cwd: tmpdir(),
       cols: 77,
