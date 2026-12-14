@@ -2158,6 +2158,25 @@ scroll back to the bottom.
 same warm neutrals with near-black (light) or near-white (dark) primary buttons and the yellow only for the current
 chunk, progress and focus. Nothing overlaps or clips; long messages wrap.
 
+### CH-9 Queueing messages while LarkCode works
+
+1. Send a change that takes a while (for example a small change in Code mode). While the turn runs, type `Also add a
+   README line about it` and press Enter, then type `What did you change?` and click the arrow button next to Stop.
+2. While the first turn still runs, queue a third message, press Up in the empty chat box, change the text and press
+   Enter again. Queue one more and remove it with its ×.
+3. Let the first turn finish and watch the queue.
+4. Queue a message behind a long step and click Stop. Then click `Resume`.
+5. Queue a message behind a step that fails (for example, point the planner at a model whose key is missing) and see
+   what happens; resume or remove it.
+
+**Expected:** while busy the chat box says `Queue a message for when LarkCode is free…` and stays usable; Stop stays
+available. Queued messages appear above the chat box in order (`2 queued · send in order when LarkCode is free`),
+each with an edit (pencil) and remove (×) button and a `Plan` / `Explain` tag when queued in that mode. Up or the
+pencil takes the message back into the box and off the queue; × drops it. When a turn ends, the next queued message
+starts at once as its own turn, one at a time, until the queue is empty. After Stop or a failure the queue reads
+`Queue paused: … until you resume` and nothing is sent until you click `Resume`. A planner question during a queued
+turn is still answered from the chat box (Enter answers, it does not queue). Opening another project drops the queue.
+
 ## Margin notes, the Code panel and explain mode (MN)
 
 Explanations outlive the chunk: approved chunks' annotations and explain mode's answers are saved as margin notes and

@@ -54,6 +54,14 @@ export interface LiveTurn {
   startedAt: number;
 }
 
+/** A chat message sent while LarkCode was busy, waiting to be sent when it is free. */
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  /** The chat mode when it was queued. */
+  mode: ChatMode;
+}
+
 /** Everything the UI shows about the connection to the session. */
 export interface SessionState {
   /** Undefined until a project is open in this window. */
@@ -69,6 +77,13 @@ export interface SessionState {
   question: PendingQuestion | undefined;
   /** The chat turn in progress, or undefined when idle or when the action isn't shown in the chat. */
   live: LiveTurn | undefined;
+  /** Messages waiting to be sent, oldest (next) first. */
+  queue: QueuedMessage[];
+  /**
+   * True when the queue stopped after a step failed or was stopped, so queued messages wait for `resumeQueue` instead
+   * of running on into a situation the user didn't expect. Never true while the queue is empty.
+   */
+  queuePaused: boolean;
 }
 
 /** What the UI can ask of the session. Each call reports failures in `error`, never by throwing. */
@@ -79,6 +94,12 @@ export interface SessionControls {
   run<M extends ActionMethod>(label: string, method: M, params: MethodParams<M>): Promise<boolean>;
   /** Sends a chat message; resolves true when it was handled. */
   chat(message: string, mode: ChatMode): Promise<boolean>;
+  /** Adds a message to the queue, to be sent once the session is free (in order, one at a time). */
+  queueMessage(message: string, mode: ChatMode): void;
+  /** Takes a message off the queue, for editing or dropping; returns it, or undefined when it already left. */
+  unqueueMessage(id: string): QueuedMessage | undefined;
+  /** Sends the queued messages again after a failure or Stop paused them. */
+  resumeQueue(): void;
   /** Takes up a plan offer in the chat turn `turnId`. */
   takeOffer(turnId: string, choice: "plan" | "quick"): Promise<boolean>;
   /** Tests each saved model with a sample prompt, as the action in progress; undefined (and the error shown) on failure. */
@@ -131,6 +152,16 @@ export function useSession(
   const [error, setError] = useState<string | undefined>(undefined);
   const [question, setQuestion] = useState<PendingQuestion | undefined>(undefined);
   const [live, setLive] = useState<LiveTurn | undefined>(undefined);
+  const [queue, setQueueState] = useState<QueuedMessage[]>([]);
+  const [queuePaused, setQueuePaused] = useState(false);
+  // Read synchronously by `perform`, `cancel` and `unqueueMessage`, between renders.
+  const queueRef = useRef<QueuedMessage[]>([]);
+  const nextQueueId = useRef(0);
+  const setQueue = useCallback((next: QueuedMessage[]) => {
+    queueRef.current = next;
+    setQueueState(next);
+    if (next.length === 0) setQueuePaused(false);
+  }, []);
   const menuCommandRef = useRef(onMenuCommand);
   menuCommandRef.current = onMenuCommand;
 
@@ -181,6 +212,8 @@ export function useSession(
         return true;
       } catch (err) {
         setError(messageOf(err));
+        // Don't run queued messages on after a failure: they were written expecting this step to work.
+        if (queueRef.current.length > 0) setQueuePaused(true);
         if (refreshOnError) {
           await client.call("session.getView", {}).then(setView, () => undefined);
         }
@@ -194,11 +227,15 @@ export function useSession(
     [client],
   );
 
-  const showProject = useCallback((opened: SessionView | null) => {
-    if (!opened) return;
-    setView(opened);
-    setNotices([]);
-  }, []);
+  const showProject = useCallback(
+    (opened: SessionView | null) => {
+      if (!opened) return;
+      setView(opened);
+      setNotices([]);
+      setQueue([]);
+    },
+    [setQueue],
+  );
 
   const controls: SessionControls = {
     chooseProject: async () => {
@@ -234,6 +271,16 @@ export function useSession(
         true,
         { type: "message", text: message, mode },
       ),
+    queueMessage: (message, mode) => {
+      nextQueueId.current += 1;
+      setQueue([...queueRef.current, { id: `q${nextQueueId.current}`, text: message, mode }]);
+    },
+    unqueueMessage: (id) => {
+      const item = queueRef.current.find((queued) => queued.id === id);
+      if (item) setQueue(queueRef.current.filter((queued) => queued.id !== id));
+      return item;
+    },
+    resumeQueue: () => setQueuePaused(false),
     takeOffer: (turnId, choice) => {
       const label = choice === "plan" ? "Draft a full plan" : "Do it as a quick change";
       return perform(
@@ -266,6 +313,8 @@ export function useSession(
       });
     },
     cancel: async () => {
+      // Stop means "wait": queued messages stay, paused, for the user to resume, edit or remove.
+      if (queueRef.current.length > 0) setQueuePaused(true);
       await client.call("session.cancel", {}).catch((err: unknown) => setError(messageOf(err)));
     },
     read: (method, params) => client.call(method, params),
@@ -293,7 +342,17 @@ export function useSession(
     dismissError: () => setError(undefined),
   };
 
-  return [{ view, recentProjects, busy, progress, notices, error, question, live }, controls];
+  // Sends the next queued message as soon as the session is free (one per idle moment, so they run in order).
+  const sendNext = controls.chat;
+  useEffect(() => {
+    if (busy !== undefined || queuePaused || !view?.harness) return;
+    const [next, ...rest] = queue;
+    if (!next) return;
+    setQueue(rest);
+    void sendNext(next.text, next.mode);
+  }, [busy, queuePaused, queue, view, setQueue, sendNext]);
+
+  return [{ view, recentProjects, busy, progress, notices, error, question, live, queue, queuePaused }, controls];
 }
 
 function messageOf(err: unknown): string {

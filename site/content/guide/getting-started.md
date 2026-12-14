@@ -57,7 +57,8 @@ larkcode doctor                 # checks the setup and says how to fix anything 
    does small changes as one to three chunks for you to review, and offers a full plan for anything bigger. In
    **Plan** mode (the menu beside the chat box, or Shift+Tab) every change starts with a spec: answer the planner's
    questions, read the spec, edit it if you like, and approve it. **Explain** mode is read-only: ask about the spec,
-   the plan or the code, and nothing changes until you switch back.
+   the plan or the code, and nothing changes until you switch back. You can keep typing while LarkCode works: a message
+   sent then is queued above the chat box and goes, in order, once LarkCode is free (edit or remove it until then).
 5. For a full plan, LarkCode writes a hidden reference solution and a plan of small chunks. Approve the plan, then work
    through the chunks: read each one, run it, change it if you want, and approve it. Each turn's reasoning and steps
    sit collapsed in the chat; open them to see what LarkCode thought and did. Approved chunks' explanations stay

@@ -154,6 +154,109 @@ describe("the chat", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
   });
 
+  it("queues messages sent while busy and sends them in order once LarkCode is free", async () => {
+    const finishes: Array<(value: ActionResult) => void> = [];
+    const chat = vi.fn(() => new Promise<ActionResult>((resolve) => finishes.push(resolve)));
+    const { handlers } = await openApp(idle(), { "session.chat": chat });
+
+    fireEvent.change(messageBox(), { target: { value: "first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByRole("button", { name: "Stop" });
+    expect(messageBox().getAttribute("placeholder")).toBe("Queue a message for when LarkCode is free…");
+
+    fireEvent.change(messageBox(), { target: { value: "second" } });
+    fireEvent.keyDown(messageBox(), { key: "Enter" });
+    fireEvent.change(messageBox(), { target: { value: "third" } });
+    fireEvent.click(screen.getByRole("button", { name: "Queue message" }));
+
+    const queue = screen.getByRole("region", { name: "Queued messages" });
+    expect(
+      within(queue)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["second", "third"]);
+    expect(within(queue).getByText(/2 queued/)).toBeTruthy();
+    expect(messageBox()).toHaveProperty("value", "");
+    expect(handlers["session.chat"]).toHaveBeenCalledTimes(1);
+
+    finishes[0]?.(result(idle()));
+    await waitFor(() => expect(handlers["session.chat"]).toHaveBeenCalledTimes(2));
+    expect(handlers["session.chat"]).toHaveBeenLastCalledWith({ message: "second", mode: "code" });
+    expect(within(screen.getByRole("region", { name: "Queued messages" })).getAllByRole("listitem")).toHaveLength(1);
+
+    finishes[1]?.(result(idle()));
+    await waitFor(() => expect(handlers["session.chat"]).toHaveBeenCalledTimes(3));
+    expect(handlers["session.chat"]).toHaveBeenLastCalledWith({ message: "third", mode: "code" });
+    expect(screen.queryByRole("region", { name: "Queued messages" })).toBeNull();
+    finishes[2]?.(result(idle()));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
+  });
+
+  it("lets a queued message be edited (also with Up) or removed before it is sent", async () => {
+    let finish: (value: ActionResult) => void = () => {};
+    const chat = vi.fn(() => new Promise<ActionResult>((resolve) => (finish = resolve)));
+    const { handlers } = await openApp(idle(), { "session.chat": chat });
+
+    fireEvent.change(messageBox(), { target: { value: "first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByRole("button", { name: "Stop" });
+    for (const text of ["keep me", "drop me", "fix me"]) {
+      fireEvent.change(messageBox(), { target: { value: text } });
+      fireEvent.keyDown(messageBox(), { key: "Enter" });
+    }
+
+    fireEvent.keyDown(messageBox(), { key: "ArrowUp" });
+    expect(messageBox()).toHaveProperty("value", "fix me");
+    const queue = screen.getByRole("region", { name: "Queued messages" });
+    fireEvent.click(within(queue).getAllByRole("button", { name: "Remove queued message" })[1] as HTMLElement);
+    fireEvent.click(within(queue).getByRole("button", { name: "Edit queued message" }));
+    expect(messageBox()).toHaveProperty("value", "keep me\n\nfix me");
+    expect(screen.queryByRole("region", { name: "Queued messages" })).toBeNull();
+
+    fireEvent.change(messageBox(), { target: { value: "fixed" } });
+    fireEvent.keyDown(messageBox(), { key: "Enter" });
+    finish(result(idle()));
+    await waitFor(() => expect(handlers["session.chat"]).toHaveBeenCalledTimes(2));
+    expect(handlers["session.chat"]).toHaveBeenLastCalledWith({ message: "fixed", mode: "code" });
+  });
+
+  it("pauses the queue after a failure or Stop until the user resumes it", async () => {
+    // The first message fails, but only once a message is queued behind it; later ones wait to be finished.
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const finishes: Array<(value: ActionResult) => void> = [];
+    const chat = vi.fn(() => new Promise<ActionResult>((resolve) => finishes.push(resolve)));
+    chat.mockImplementationOnce(async () => {
+      await gate;
+      return userError("The planner model failed.");
+    });
+    const { handlers } = await openApp(idle(), { "session.chat": chat });
+
+    fireEvent.change(messageBox(), { target: { value: "first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByRole("button", { name: "Stop" });
+    fireEvent.change(messageBox(), { target: { value: "after" } });
+    fireEvent.keyDown(messageBox(), { key: "Enter" });
+    release();
+
+    const queue = await screen.findByText(/Queue paused/);
+    expect(queue).toBeTruthy();
+    expect(handlers["session.chat"]).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(handlers["session.chat"]).toHaveBeenCalledTimes(2));
+    expect(handlers["session.chat"]).toHaveBeenLastCalledWith({ message: "after", mode: "code" });
+
+    // Stop with a message waiting pauses it too.
+    fireEvent.change(messageBox(), { target: { value: "later" } });
+    fireEvent.keyDown(messageBox(), { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(handlers["session.cancel"]).toHaveBeenCalled());
+    finishes[0]?.(result(idle()));
+    await screen.findByText(/Queue paused/);
+    expect(handlers["session.chat"]).toHaveBeenCalledTimes(2);
+  });
+
   it("shows an error once: in the chat when the turn recorded it, else in a banner", async () => {
     const failedTurn = chatTurn({ reply: ["The planner model failed."], outcome: "failed" });
     await openApp(idle(), {

@@ -6,11 +6,13 @@ import { DecisionCard } from "../decision-card.js";
 import { Alert, ArrowUp, Lock, Stop } from "../icons.js";
 import { useSessionContext } from "../session-context.js";
 import { ModeMenu, nextMode } from "./mode-menu.js";
+import { QueuedMessages } from "./queued-messages.js";
 import { LiveTurnView, TurnView } from "./turn-view.js";
 
 /** What the chat box does with the text in `phase`, and what it says while empty. */
-export function composerPlaceholder(phase: Phase, mode: ChatMode, hasQuestion: boolean): string {
+export function composerPlaceholder(phase: Phase, mode: ChatMode, hasQuestion: boolean, isBusy = false): string {
   if (hasQuestion) return "Answer the planner's question…";
+  if (isBusy) return "Queue a message for when LarkCode is free…";
   if (mode === "explain") return "Ask about the spec, the plan or the code…";
   switch (phase) {
     case "SPEC_REVIEW":
@@ -59,8 +61,9 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
   const inputId = useId();
   const isBusy = state.busy !== undefined;
   const question = state.question;
-  // An answer may be blank (the planner then decides); a message may not, and waits until LarkCode is free.
-  const canSend = question !== undefined || (text.trim() !== "" && !isBusy);
+  // An answer may be blank (the planner then decides); a message may not. A message sent while busy is queued.
+  const canSend = question !== undefined || text.trim() !== "";
+  const willQueue = isBusy && question === undefined;
   const turns = harness.chat;
   const lastTurn = turns.at(-1);
   // A failure the chat already shows as the last turn's reply needn't be repeated in the banner.
@@ -77,7 +80,16 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
     setText("");
     isNearBottom.current = true;
     if (question) void controls.answerQuestion(message);
+    else if (isBusy) controls.queueMessage(message, mode);
     else void controls.chat(message, mode);
+  };
+
+  /** Takes a queued message back into the chat box (above anything already typed) to edit and send again. */
+  const editQueued = (id: string) => {
+    const item = controls.unqueueMessage(id);
+    if (!item) return;
+    setText((current) => (current.trim() === "" ? item.text : `${item.text}\n\n${current}`));
+    input.current?.focus();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -87,6 +99,13 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
     } else if (event.key === "Tab" && event.shiftKey) {
       event.preventDefault();
       setMode(nextMode(mode));
+    } else if (event.key === "ArrowUp" && text === "" && !question) {
+      // Like a shell's history: Up in an empty chat box takes back the last queued message.
+      const last = state.queue.at(-1);
+      if (last) {
+        event.preventDefault();
+        editQueued(last.id);
+      }
     }
   };
 
@@ -176,6 +195,15 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
           </div>
         ) : null}
         <DecisionCard harness={harness} {...decision} />
+        {state.queue.length > 0 ? (
+          <QueuedMessages
+            queue={state.queue}
+            isPaused={state.queuePaused}
+            onEdit={editQueued}
+            onRemove={(id) => void controls.unqueueMessage(id)}
+            onResume={controls.resumeQueue}
+          />
+        ) : null}
         <form
           className={`composer${question ? " is-answering" : ""}`}
           onSubmit={(event) => {
@@ -191,7 +219,7 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
             ref={input}
             value={text}
             rows={1}
-            placeholder={composerPlaceholder(harness.phase, mode, question !== undefined)}
+            placeholder={composerPlaceholder(harness.phase, mode, question !== undefined, isBusy)}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onKeyDown}
           />
@@ -203,7 +231,17 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
               </span>
             ) : null}
             <span className="composer-hint">{isBusy && !question ? state.busy : null}</span>
-            {isBusy && !question ? (
+            {willQueue && text.trim() !== "" ? (
+              <button
+                type="submit"
+                className="composer-send is-queue"
+                aria-label="Queue message"
+                title="Send when LarkCode is free (Enter)"
+              >
+                <ArrowUp size={15} />
+              </button>
+            ) : null}
+            {willQueue ? (
               <button
                 type="button"
                 className="composer-send is-stop"

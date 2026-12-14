@@ -675,6 +675,11 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   streams the same from notifications, with the planner's questions answered in the chat box. Above the box, a card
   shows what LarkCode is waiting for with the phase's actions; the box has the Code / Plan / Explain mode menu
   (Shift+Tab cycles; the mode is the project's, saved in `chat.json`) and a stop button while something runs.
+- **Queued messages.** A message sent while something runs is queued in the renderer (`useSession` `queue`), shown
+  above the chat box, and sent with the mode it was written in once the session is idle, one per idle moment, so the
+  backend still runs one action at a time. Each can be taken back into the box (Edit, or Up in an empty box) or
+  removed. A failure or Stop pauses the queue until Resume, so queued messages never run on into a state the user
+  didn't expect. The queue is per window and is dropped when another project opens.
 
 ### Resuming an interrupted step
 
