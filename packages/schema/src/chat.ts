@@ -35,10 +35,11 @@ export type ChatStep = z.infer<typeof ChatStepSchema>;
 
 /**
  * How the chat routed a message: answered it (`answer`), did it as a quick change (`quick`), wrote a full spec
- * (`plan`), offered a full plan (`offer`), took it as feedback on the spec or plan under review (`feedback`), or
- * explained it in explain mode (`explain`).
+ * (`plan`), offered a full plan (`offer`), took it as feedback on the spec or plan under review (`feedback`),
+ * explained it in explain mode (`explain`), or moved the session as asked (`session`: approved, went back to a chunk,
+ * started over from the plan or the spec, ...).
  */
-export const ChatRouteSchema = z.enum(["answer", "quick", "plan", "offer", "feedback", "explain"]);
+export const ChatRouteSchema = z.enum(["answer", "quick", "plan", "offer", "feedback", "explain", "session"]);
 export type ChatRoute = z.infer<typeof ChatRouteSchema>;
 
 /**

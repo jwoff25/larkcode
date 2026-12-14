@@ -341,6 +341,33 @@ describe("next, approve and back: the approval loop", () => {
     expect(err).toEqual([]);
   });
 
+  it("goes back to an earlier chunk, and starts over from the plan or the spec", async () => {
+    const { io, out, err } = await presentingProject();
+    expect(await run(["approve"], io)).toBe(0);
+    out.length = 0;
+
+    expect(await run(["back", "--to", "1"], io)).toBe(0);
+    expect(out.splice(0)).toEqual([
+      "Took 1 later chunk out of your files.",
+      "Everything as it was is saved in the checkpoint refs/larkcode/checkpoints/before-restart.",
+      '"Chunk 001" is waiting for your decision again.',
+      expect.stringMatching(/^Next: Review the chunk/),
+    ]);
+
+    expect(await run(["restart", "plan"], io)).toBe(0);
+    expect(out.splice(0)).toEqual([
+      "Took 1 chunk out of your files.",
+      "Everything as it was is saved in the checkpoint refs/larkcode/checkpoints/before-restart.",
+      expect.stringMatching(/^Next: Look over the plan/),
+    ]);
+    await expect(readProjectFile(io.cwd, "src/sum.mjs")).rejects.toThrow(/ENOENT/);
+
+    expect(await run(["restart", "spec"], io)).toBe(0);
+    expect(out.at(-1)).toMatch(/^Next: Read \.harness\/spec\.md/);
+    expect(await run(["restart", "nowhere"], io)).toBe(1);
+    expect(err.pop()).toMatch(/Say where to start over from/);
+  });
+
   it("goes back a chunk, refusing to lose the user's edits unless asked", async () => {
     const { io, out, err } = await presentingProject();
     expect(await run(["approve"], io)).toBe(0);

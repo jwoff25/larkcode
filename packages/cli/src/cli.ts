@@ -15,7 +15,7 @@ import { type ModelRef, ModelRefSchema, ProviderKindSchema } from "@larkcode/sch
 import { z } from "zod";
 import { printBanner } from "./banner.js";
 import { chatModeCommand } from "./chat-mode-commands.js";
-import { backCommand, nextCommand } from "./chunk-commands.js";
+import { backCommand, nextCommand, restartCommand } from "./chunk-commands.js";
 import { cliEndpointTrust } from "./command-utils.js";
 import { configCommand } from "./config-commands.js";
 import { doctorCommand } from "./doctor-commands.js";
@@ -113,6 +113,12 @@ Working on a project:
                  explanation (shows it again if it is already waiting)
   back [path]    Take the current chunk out of your files and reopen the previous one
                    --discard-edits             Even if you have changed its files
+                   --to <chunk>                Go back to an earlier chunk (such as 007)
+                                               and continue from there; saves a checkpoint
+  restart plan|spec|fresh [path]
+                 Start the task over from any phase: the plan's review (every
+                 chunk undone), the spec's review (plan dropped too), or a blank
+                 request; everything is saved in a checkpoint first
   status [path]  Show where the session is and what to do next
                    --json                      As JSON, for scripts and agent tools
   chat-mode [code|plan|explain] [path]
@@ -176,6 +182,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await nextCommand(rest, await withKeys(io));
       case "back":
         return await backCommand(rest, await withKeys(io));
+      case "restart":
+        return await restartCommand(rest, io);
       case "review":
         return await reviewCommand(rest, await withKeys(io));
       case "reject":

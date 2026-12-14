@@ -8,6 +8,7 @@ import {
   chatHistory,
   recordChatTurn,
   routeFor,
+  type SessionMove,
   startNewTask,
   startQuickChange,
   type Triage,
@@ -27,6 +28,7 @@ const triage = (overrides: Partial<Triage> = {}): Triage => ({
   route: "quick",
   estimatedChunks: 1,
   reply: "I'll add `sum` to src/sum.mjs.",
+  session: null,
   ...overrides,
 });
 
@@ -79,6 +81,28 @@ describe("triageMessage", () => {
     expect(prompt).toContain("- 001 Chunk 001 (pending) <- current");
   });
 
+  it("moves the session mid-task when the user asks to start over, and lists the moves in the prompt", async () => {
+    const { root } = await deliveringProject(await tempDir());
+    const move = { action: "restart-plan", chunkId: null, note: "Use bigger chunks." } as const;
+    const { planner, providerFor } = plannerOnly([triage({ route: "session", estimatedChunks: 0, session: move })]);
+
+    const result = await triageMessage(root, "Scrap this and start again from the plan", "code", { providerFor });
+
+    expect(result).toMatchObject({ route: "session", triage: { session: move } });
+    expect(planner.requests[0]?.system).toContain("restart-plan");
+    expect(planner.requests[0]?.system).toContain("Never say you did something the route doesn't do");
+  });
+
+  it("reads a reply without a session move as having none", async () => {
+    const root = await idleProject();
+    const { session: _none, ...older } = triage({ route: "answer" });
+    const { providerFor } = plannerOnly([older]);
+
+    const result = await triageMessage(root, "What is this?", "code", { providerFor });
+
+    expect(result).toMatchObject({ route: "answer", triage: { session: null } });
+  });
+
   it("says plan mode in the prompt", async () => {
     const root = await idleProject();
     const { planner, providerFor } = plannerOnly([triage()]);
@@ -88,15 +112,40 @@ describe("triageMessage", () => {
 });
 
 describe("routeFor", () => {
+  const move = (action: SessionMove["action"]): Partial<Triage> => ({
+    route: "session",
+    session: { action, chunkId: null, note: null },
+  });
+
   it("sends a 'quick' change over the chunk limit to a full plan", () => {
-    expect(routeFor(triage({ estimatedChunks: 3 }), true)).toBe("quick");
-    expect(routeFor(triage({ estimatedChunks: 4 }), true)).toBe("plan");
-    expect(routeFor(triage({ route: "plan" }), true)).toBe("plan");
-    expect(routeFor(triage({ route: "answer", estimatedChunks: 0 }), true)).toBe("answer");
+    expect(routeFor(triage({ estimatedChunks: 3 }), "SPEC")).toBe("quick");
+    expect(routeFor(triage({ estimatedChunks: 4 }), "DONE")).toBe("plan");
+    expect(routeFor(triage({ route: "plan" }), "SPEC")).toBe("plan");
+    expect(routeFor(triage({ route: "answer", estimatedChunks: 0 }), "SPEC")).toBe("answer");
   });
 
   it("never starts work mid-task", () => {
-    expect(routeFor(triage(), false)).toBe("answer");
+    expect(routeFor(triage(), "AWAIT_DECISION")).toBe("answer");
+    expect(routeFor(triage({ route: "plan" }), "QUIZ")).toBe("answer");
+  });
+
+  it("takes a change as feedback while something is under review, and still answers questions", () => {
+    expect(routeFor(triage({ route: "quick" }), "SPEC_REVIEW")).toBe("feedback");
+    expect(routeFor(triage({ route: "feedback" }), "PLAN_REVIEW")).toBe("feedback");
+    expect(routeFor(triage({ route: "answer" }), "REPLAN_REVIEW")).toBe("answer");
+  });
+
+  it("moves the session from any phase of a task, but not before there is one", () => {
+    for (const phase of ["SPEC_REVIEW", "PLAN_REVIEW", "AWAIT_DECISION", "QUIZ", "VERIFY", "DONE"] as const) {
+      expect(routeFor(triage(move("restart-plan")), phase)).toBe("session");
+    }
+    expect(routeFor(triage(move("approve")), "SPEC")).toBe("answer");
+    expect(routeFor(triage({ route: "session", session: null }), "AWAIT_DECISION")).toBe("answer");
+  });
+
+  it("never treats feedback as feedback when nothing is under review", () => {
+    expect(routeFor(triage({ route: "feedback" }), "AWAIT_DECISION")).toBe("answer");
+    expect(routeFor(triage({ route: "feedback", estimatedChunks: 1 }), "DONE")).toBe("quick");
   });
 });
 

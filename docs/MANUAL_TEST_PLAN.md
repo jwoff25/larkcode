@@ -2783,3 +2783,62 @@ suggestions, because the code already does the better thing.
 files, resources, assets and docs. The selected tab's underline takes the file's colour. Hovering a tab names the
 kind. In the Code panel, file icons and the open file's path carry the same colours. The tints are quiet in both
 themes and never hide the text.
+
+## Moving freely between phases (FS)
+
+Set up a project with a plan of at least four chunks and approve the first three, so the fourth is on show. Each case
+starts there unless it says otherwise.
+
+### FS-1 "Start over from the plan" in the chat really starts over
+
+1. In Code mode, type "scrap all of this and start again from the plan".
+
+**Expected:** the turn is tagged "Moved the session". The chunks' files are gone from the project, the decision card
+says "Review the plan" with an Approve plan button (never a chunk's approval), and every chunk in the Plan panel is
+pending. The reply names the `refs/larkcode/checkpoints/before-restart` checkpoint. Approving the plan shows chunk 1
+again, freshly written.
+
+### FS-2 Start over with changes
+
+1. Type "start over from the plan, but use bigger chunks".
+
+**Expected:** as FS-1, then LarkCode rewrites the plan from that note and it waits at the plan's review with the new
+plan. Type "start over from the spec and add dark mode": it waits at the spec's review with the spec revised.
+
+### FS-3 Continue from a chunk in the middle
+
+1. Type "go back to chunk 2 and continue from there".
+2. Repeat from DONE (approve every chunk first) with "reopen chunk 3".
+
+**Expected:** chunks after it are taken out of your files and the named chunk waits for your decision with its code
+in place. The Plan panel shows "Continue from here" on earlier shown chunks; clicking one does the same.
+
+### FS-4 The Start over menu
+
+1. On the decision card click "Start over…", then "From the spec", then "Never mind".
+2. Click "Start over…" → "New task" → "Start over".
+
+**Expected:** 1. Nothing changes. 2. The project's delivered chunks are gone, the spec is blank and the chat says to
+describe what to build. The menu never offers where you already are (no "From the plan" at the plan's review) and
+isn't shown before there is a task.
+
+### FS-5 Approve, reject and back by asking
+
+1. With a chunk on show, type "looks good, approve it". 2. Type "reject this one, it's too clever". 3. Type "go back
+one".
+
+**Expected:** each does the real action (as the buttons would) and the decision card follows. A question such as
+"why does this use a Map?" is still only answered, and the reply never claims to have done something it didn't.
+
+### FS-6 Questions during a review aren't feedback
+
+1. At the plan's review, ask "why is chunk 3 before chunk 4?". 2. Then type "merge chunks 3 and 4".
+
+**Expected:** 1. Answered; the plan is unchanged. 2. Taken as feedback: the plan is rewritten.
+
+### FS-7 The CLI does the same
+
+1. `larkcode back --to 2`, then `larkcode restart plan`, `larkcode restart spec`, `larkcode restart fresh`.
+
+**Expected:** each prints what it undid, the checkpoint, and the next step for the new phase; `larkcode status`
+agrees with each.

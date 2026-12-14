@@ -1,5 +1,15 @@
 import { parseArgs } from "node:util";
-import { back, type DeliveryEvent, LarkCodeError, nextChunk, nextStepHint, type PresentedChunk } from "@larkcode/core";
+import {
+  back,
+  type DeliveryEvent,
+  goToChunk,
+  LarkCodeError,
+  nextChunk,
+  nextStepHint,
+  type PresentedChunk,
+  type RestartTarget,
+  restartSession,
+} from "@larkcode/core";
 import { assertNever, type Chunk, type ChunkSource, chunkName } from "@larkcode/schema";
 import { openStore, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
@@ -26,15 +36,27 @@ export async function continueAfterApproval(root: string, io: Io, saved = "Your 
   }
 }
 
-/** `larkcode back [path] [--discard-edits]`. */
+/** `larkcode back [path] [--discard-edits] [--to <chunk>]`. */
 export async function backCommand(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { "discard-edits": { type: "boolean", default: false } },
+    options: { "discard-edits": { type: "boolean", default: false }, to: { type: "string" } },
   });
   const root = singlePath("back", positionals, io);
   const store = await openStore(root);
+  if (values.to !== undefined) {
+    const result = await goToChunk(root, values.to.padStart(3, "0"), { signal: io.signal });
+    if (!result.moved) {
+      io.out(`"${result.reopened.title}" is already the chunk on show.`);
+      return 0;
+    }
+    io.out(`Took ${plural(result.undoneChunks, "later chunk")} out of your files.`);
+    if (result.saved) io.out(`Everything as it was is saved in the checkpoint ${result.saved.ref}.`);
+    io.out(`"${result.reopened.title}" is waiting for your decision again.`);
+    io.out(`Next: ${nextStepHint("AWAIT_DECISION")}`);
+    return 0;
+  }
   const result = await back(root, { discardEdits: values["discard-edits"], signal: io.signal });
   if (result.leftReview) {
     io.out("Left the review of your edits; your files are as they were.");
@@ -52,6 +74,33 @@ export async function backCommand(args: string[], io: Io): Promise<number> {
     io.out(`Next: ${nextStepHint("PLAN_REVIEW")}`);
   }
   return 0;
+}
+
+const RESTART_TARGETS: readonly RestartTarget[] = ["plan", "spec", "fresh"];
+
+/** `larkcode restart <plan|spec|fresh> [path]`: starts the task over from the plan, the spec or a new request. */
+export async function restartCommand(args: string[], io: Io): Promise<number> {
+  const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
+  const [target, ...rest] = positionals;
+  if (!RESTART_TARGETS.includes(target as RestartTarget)) {
+    throw new LarkCodeError(
+      'Say where to start over from: "larkcode restart plan", "restart spec" or "restart fresh".',
+    );
+  }
+  const root = singlePath("restart", rest, io);
+  const result = await restartSession(root, target as RestartTarget, { signal: io.signal });
+  if (!result.moved) {
+    io.out(`The session is already at ${result.phase}; nothing changed.`);
+  } else {
+    if (result.undoneChunks > 0) io.out(`Took ${plural(result.undoneChunks, "chunk")} out of your files.`);
+    if (result.saved) io.out(`Everything as it was is saved in the checkpoint ${result.saved.ref}.`);
+  }
+  io.out(`Next: ${nextStepHint(result.phase)}`);
+  return 0;
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 async function presentNext(root: string, io: Io): Promise<void> {

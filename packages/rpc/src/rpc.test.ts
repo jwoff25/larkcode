@@ -41,6 +41,8 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
     "session.back": result,
     "session.reject": result,
     "session.replan": result,
+    "session.restart": result,
+    "session.goToChunk": result,
     "session.startQuiz": result,
     "session.submitQuiz": result,
     "session.skipQuiz": result,

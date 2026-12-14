@@ -160,6 +160,8 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.back": vi.fn(done),
     "session.reject": vi.fn(done),
     "session.replan": vi.fn(done),
+    "session.restart": vi.fn(done),
+    "session.goToChunk": vi.fn(done),
     "session.startQuiz": vi.fn(done),
     "session.submitQuiz": vi.fn(done),
     "session.skipQuiz": vi.fn(done),

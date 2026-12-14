@@ -148,6 +148,8 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     "session.next": async (params) => current()["session.next"](params),
     "session.back": async (params) => current()["session.back"](params),
     "session.reject": async (params) => current()["session.reject"](params),
+    "session.restart": async (params) => current()["session.restart"](params),
+    "session.goToChunk": async (params) => current()["session.goToChunk"](params),
     "session.replan": async (params) => current()["session.replan"](params),
     "session.startQuiz": async (params) => current()["session.startQuiz"](params),
     "session.submitQuiz": async (params) => current()["session.submitQuiz"](params),

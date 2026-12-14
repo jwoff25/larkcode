@@ -16,6 +16,11 @@ The first public release.
 
 ### Added
 
+- Move freely between phases: ask in the chat (or use the decision card's Start over… menu, the Plan panel's
+  "Continue from here", `larkcode restart plan|spec|fresh` and `larkcode back --to <chunk>`) to start over from the
+  plan, the spec or a new request, or to continue from an earlier chunk, from any phase. Everything is saved in a
+  `before-restart` checkpoint first. The chat can also approve, reject or go back when asked, never claims to have
+  done what it didn't, and answers questions during a spec or plan review instead of treating them as feedback.
 - Chunks are divided the way a programmer writes code by hand: forwards by functionality, a big file set up with stubs
   and then filled in one group of functions at a time, constants, config and build commands added when first needed,
   and every interface delivered with an implementation. Unit tests ship in the same chunk as the function they test

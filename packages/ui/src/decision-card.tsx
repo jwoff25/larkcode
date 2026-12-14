@@ -3,6 +3,7 @@ import type { ChatMode, Phase } from "@larkcode/schema";
 import { type FormEvent, useId, useState } from "react";
 import { guideFor, type SessionAction } from "./phase-actions.js";
 import { useSessionContext } from "./session-context.js";
+import { StartOverMenu } from "./start-over.js";
 
 type Props = {
   harness: HarnessView;
@@ -139,6 +140,7 @@ function PhaseCard({
               Start over
             </button>
           ) : null}
+          <StartOverMenu harness={harness} disabled={isBusy || isReadOnly} />
           {offersDiscard ? (
             <span className="discard">
               <input

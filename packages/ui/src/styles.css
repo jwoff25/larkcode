@@ -2483,3 +2483,33 @@ tr.has-note.note-tested .gutter {
   padding-left: 0;
   color: var(--kind-test);
 }
+
+.start-over {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.start-over-choices {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.start-over-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.start-over-confirm p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.chunk-go-back {
+  margin-top: 6px;
+  font-size: 12px;
+}

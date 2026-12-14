@@ -292,8 +292,9 @@ export const RPC_METHODS = {
   },
   /**
    * Sends a chat message. Idle (SPEC or DONE), LarkCode answers it, does it as a quick change, writes a full spec,
-   * or offers a full plan, depending on its size and `mode`. While a spec or plan is under review it is feedback on
-   * it; otherwise it is answered. In explain mode (`mode`, or the chat's saved mode) it is only ever explained, and
+   * or offers a full plan, depending on its size and `mode`. While a spec or plan is under review a change request is
+   * feedback on it. From any phase of a task it can also move the session as the user asks (approve, reject, back, go
+   * back to a chunk, start over from the plan, the spec or a new request); otherwise it is answered. In explain mode (`mode`, or the chat's saved mode) it is only ever explained, and
    * the explanations of code are saved as margin notes.
    */
   "session.chat": {
@@ -320,6 +321,16 @@ export const RPC_METHODS = {
     result: ActionResultSchema,
   },
   "session.replan": { params: FeedbackParamsSchema, result: ActionResultSchema },
+  /**
+   * Starts the task over from any phase, after saving a checkpoint: at the plan's review with every chunk undone
+   * (`plan`), at the spec's review without a plan (`spec`), or at a blank request (`fresh`).
+   */
+  "session.restart": {
+    params: z.strictObject({ to: z.enum(["plan", "spec", "fresh"]) }),
+    result: ActionResultSchema,
+  },
+  /** Goes back to an earlier, already presented chunk, undoing the later ones, so the task continues from there. */
+  "session.goToChunk": { params: z.strictObject({ chunkId: ChunkIdSchema }), result: ActionResultSchema },
   /** Starts the quiz on the presented chunk, or writes new questions after a failed round. */
   "session.startQuiz": { params: NoParamsSchema, result: ActionResultSchema },
   /** Grades the open round: one answer per question, in order. */

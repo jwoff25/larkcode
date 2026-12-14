@@ -748,11 +748,17 @@ describe("the desktop session service", () => {
   });
 
   describe("chat", () => {
-    const triage = (route: "answer" | "quick" | "plan", estimatedChunks: number, reply: string) => ({
+    const triage = (
+      route: "answer" | "quick" | "plan" | "feedback" | "session",
+      estimatedChunks: number,
+      reply: string,
+      session: { action: string; chunkId: string | null; note: string | null } | null = null,
+    ) => ({
       assessment: `Assessment: ${route} in ${estimatedChunks} chunks.`,
       route,
       estimatedChunks,
       reply,
+      session,
     });
 
     it("does a small request as a quick change and records the turn with its reasoning and steps", async () => {
@@ -861,7 +867,12 @@ describe("the desktop session service", () => {
     it("takes a message as feedback while the spec is under review", async () => {
       const root = await repo();
       const { handlers } = start(root, {
-        planner: [NO_QUESTIONS, SPEC_DRAFT, { ...SPEC_DRAFT, title: "Three constants" }],
+        planner: [
+          NO_QUESTIONS,
+          SPEC_DRAFT,
+          triage("quick", 1, "I'll add a third constant to the spec."),
+          { ...SPEC_DRAFT, title: "Three constants" },
+        ],
       });
       await handlers["session.init"]({ mode: "pro" });
       await handlers["session.writeSpec"]({ request: "export two constants" });
@@ -869,7 +880,88 @@ describe("the desktop session service", () => {
       const result = await handlers["session.chat"]({ message: "add a third", mode: "code" });
 
       expect(result.notices).toEqual(["Revised the spec: **Three constants**. Approve it when it looks right."]);
-      expect(result.view.harness?.chat.at(-1)).toMatchObject({ route: "feedback" });
+      expect(result.view.harness?.chat.at(-1)).toMatchObject({
+        route: "feedback",
+        reply: [
+          "I'll add a third constant to the spec.",
+          "Revised the spec: **Three constants**. Approve it when it looks right.",
+        ],
+      });
+    });
+
+    it("answers a question about the spec under review instead of rewriting it", async () => {
+      const root = await repo();
+      const { handlers } = start(root, {
+        planner: [NO_QUESTIONS, SPEC_DRAFT, triage("answer", 0, "It exports `a` and `b`.")],
+      });
+      await handlers["session.init"]({ mode: "pro" });
+      await handlers["session.writeSpec"]({ request: "export two constants" });
+
+      const result = await handlers["session.chat"]({ message: "what does it export?", mode: "code" });
+
+      expect(result.view.harness?.phase).toBe("SPEC_REVIEW");
+      expect(result.view.harness?.chat.at(-1)).toMatchObject({ route: "answer", reply: ["It exports `a` and `b`."] });
+    });
+
+    it("starts over from the plan's review when asked mid-chunk, and the view follows", async () => {
+      const root = await repo();
+      await presentFirstChunk(root, {});
+      const move = { action: "restart-plan", chunkId: null, note: null };
+      const chat = start(root, { planner: [triage("session", 0, "Starting over from the plan.", move)] });
+
+      const result = await chat.handlers["session.chat"]({
+        message: "scrap it and start again from the plan",
+        mode: "code",
+      });
+
+      expect(result.view.harness).toMatchObject({ phase: "PLAN_REVIEW", chunkId: null, presented: null });
+      expect(result.view.harness?.plan.chunks.map((c) => c.status)).toEqual(["pending", "pending"]);
+      expect(result.view.harness?.chat.at(-1)).toMatchObject({ route: "session", outcome: "done" });
+      expect(result.notices).toEqual([
+        "Took 1 chunk out of your files.",
+        "Everything as it was is saved in the checkpoint `refs/larkcode/checkpoints/before-restart`, in case you want it back.",
+        "Back at the plan's review. Approve the plan to start the chunks again, or tell me what to change.",
+      ]);
+    });
+
+    it("rewrites the plan from the user's note when starting over from it", async () => {
+      const root = await repo();
+      await presentFirstChunk(root, {});
+      const move = { action: "restart-plan", chunkId: null, note: "One chunk only." };
+      const chat = start(root, {
+        planner: [triage("session", 0, "Starting over with one chunk.", move)],
+        chunker: [PLAN],
+      });
+
+      const result = await chat.handlers["session.chat"]({ message: "redo the plan as one chunk", mode: "code" });
+
+      expect(result.view.harness?.phase).toBe("PLAN_REVIEW");
+      expect(result.notices.at(-1)).toMatch(/^Revised the plan/);
+    });
+
+    it("starts over from the spec from a chunk's decision", async () => {
+      const root = await repo();
+      const { handlers } = await presentFirstChunk(root, {});
+
+      const result = await handlers["session.restart"]({ to: "spec" });
+
+      expect(result.view.harness).toMatchObject({ phase: "SPEC_REVIEW", chunkId: null });
+      expect(result.view.harness?.plan.chunks).toEqual([]);
+      expect(result.view.harness?.chat.at(-1)).toMatchObject({
+        trigger: { type: "action", label: "Start over from the spec" },
+      });
+    });
+
+    it("goes back to an earlier chunk", async () => {
+      const root = await repo();
+      const { handlers } = await presentFirstChunk(root, { explainer: [explanation("src/b.mjs", 2, false)] });
+      const approved = await handlers["session.approve"]({});
+      expect(approved.view.harness?.chunkId).toBe("002");
+
+      const result = await handlers["session.goToChunk"]({ chunkId: "001" });
+
+      expect(result.view.harness).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "001" });
+      expect(result.notices[0]).toMatch(/^Took 1 later chunk out of your files\./);
     });
 
     it("only answers while a task is under way", async () => {
@@ -984,6 +1076,8 @@ describe("the desktop session service", () => {
         "session.back": { discardEdits: true },
         "session.reject": { discardEdits: true },
         "session.replan": {},
+        "session.restart": { to: "plan" },
+        "session.goToChunk": { chunkId: "001" },
         "session.startQuiz": {},
         "session.submitQuiz": { answers: ["a"] },
         "session.skipQuiz": {},

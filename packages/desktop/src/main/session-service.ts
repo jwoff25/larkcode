@@ -12,6 +12,7 @@ import {
   endpointTrust,
   explainMessage,
   gitignoreMessage,
+  goToChunk,
   HarnessStore,
   hasProviderKey,
   initHarness,
@@ -26,6 +27,7 @@ import {
   providerForRole,
   providerKeyName,
   ReadOnlyModeError,
+  type RestartTarget,
   ResumeJournal,
   readBrowsableFile,
   readOnlyMessage,
@@ -34,6 +36,8 @@ import {
   reject,
   replan,
   resolveSuggestedAnswer,
+  restartSession,
+  type SessionMove,
   saveLayout,
   saveSettings,
   setChatMode,
@@ -475,16 +479,9 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
    */
   const chat = async (ctx: ActionContext, message: string, mode: ChatMode): Promise<void> => {
     if (mode === "explain") return explainChat(ctx, message);
-    const { phase } = await new HarnessStore(root).readCursor();
     const setRoute = (route: NonNullable<ChatTurnBuilder["route"]>) => {
       if (ctx.turn) ctx.turn.route = route;
     };
-    if (phase === "SPEC_REVIEW" || phase === "PLAN_REVIEW" || phase === "REPLAN_REVIEW") {
-      setRoute("feedback");
-      if (phase === "SPEC_REVIEW") return reviseSpec(ctx, message);
-      if (phase === "PLAN_REVIEW") return writePlan(ctx, message);
-      return runReplan(ctx, message);
-    }
 
     progress("Reading the project and the conversation...");
     const providerFor = await providers();
@@ -493,6 +490,17 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     reasoning(triage.assessment);
     ctx.turn?.addReply(triage.reply);
     if (route === "answer") return setRoute("answer");
+    if (route === "session" && triage.session) {
+      setRoute("session");
+      return moveSession(ctx, triage.session);
+    }
+    if (route === "feedback") {
+      setRoute("feedback");
+      const { phase } = await new HarnessStore(root).readCursor();
+      if (phase === "SPEC_REVIEW") return reviseSpec(ctx, message);
+      if (phase === "PLAN_REVIEW") return writePlan(ctx, message);
+      return runReplan(ctx, message);
+    }
     if (mode === "code" && route === "plan") {
       setRoute("offer");
       if (ctx.turn) ctx.turn.offer = { request: message, status: "open" };
@@ -508,6 +516,116 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     }
     setRoute("quick");
     return quickChange(ctx, message);
+  };
+
+  /** Steps back one chunk (or out of a review or a re-plan) and says what changed. */
+  const goBack = async (ctx: ActionContext, discardEdits: boolean): Promise<void> => {
+    const result = await back(root, { discardEdits, signal: ctx.signal });
+    if (result.leftReview) ctx.notices.push("Left the review of your edits; your files are as they were.");
+    if (result.undone) {
+      ctx.notices.push(
+        `Took **${await chunkTitle(result.undone.chunkId)}** out of your files (${result.undone.files.join(", ")}).`,
+      );
+    }
+    ctx.notices.push(
+      result.reopened
+        ? `**${result.reopened.title}** is waiting for your decision again.`
+        : "Back at the plan, before the first chunk.",
+    );
+  };
+
+  /** Rejects the chunk on show (or the proposed re-plan) and shows what comes next. */
+  const rejectAction = async (ctx: ActionContext, reason: string | undefined, discardEdits: boolean): Promise<void> => {
+    const result = await reject(root, { reason, discardEdits, signal: ctx.signal });
+    if (result.rejected === "replan") {
+      ctx.notices.push("Kept the old plan. Later chunks will be rewritten to fit your code as they come.");
+      if (result.nextChunk) return followUp(ctx, "Your decision is saved.", () => presentNext(ctx));
+      ctx.notices.push(LAST_CHUNK);
+      return;
+    }
+    ctx.notices.push(`Rejected **${await chunkTitle(result.chunkId)}** and took it out of your files.`);
+    return followUp(ctx, "Your rejection is saved.", () => presentNext(ctx));
+  };
+
+  /**
+   * Starts the task over from `target` (see `restartSession`) and says where it stands. With `note`, carries on
+   * straight away: rewrites the plan or the spec from it, or writes a spec for it as a new request.
+   */
+  const restart = async (ctx: ActionContext, target: RestartTarget, note: string | undefined): Promise<void> => {
+    progress(RESTART_STEPS[target]);
+    const result = await restartSession(root, target, { signal: ctx.signal });
+    if (result.undoneChunks > 0) {
+      const count = result.undoneChunks;
+      ctx.notices.push(`Took ${count} chunk${count === 1 ? "" : "s"} out of your files.`);
+    }
+    if (result.saved) {
+      ctx.notices.push(
+        `Everything as it was is saved in the checkpoint \`${result.saved.ref}\`, in case you want it back.`,
+      );
+    }
+    const hasNote = note !== undefined && note.trim() !== "";
+    switch (target) {
+      case "plan":
+        if (hasNote) return writePlan(ctx, note);
+        ctx.notices.push(
+          "Back at the plan's review. Approve the plan to start the chunks again, or tell me what to change.",
+        );
+        return;
+      case "spec":
+        if (hasNote) return reviseSpec(ctx, note);
+        ctx.notices.push("Back at the spec's review. Approve it to plan again, or tell me what to change.");
+        return;
+      case "fresh":
+        if (hasNote) return writeFullSpec(ctx, note);
+        ctx.notices.push("Started over with a blank request. Describe what to build in the chat.");
+        return;
+      default:
+        return assertNever(target);
+    }
+  };
+
+  /** Goes back to chunk `chunkId`, an earlier one, so the task continues from there. */
+  const reopenChunk = async (ctx: ActionContext, chunkId: string): Promise<void> => {
+    progress(`Going back to ${await chunkTitle(chunkId)}...`);
+    const result = await goToChunk(root, chunkId, { signal: ctx.signal });
+    if (!result.moved) {
+      ctx.notices.push(`**${result.reopened.title}** is already the chunk on show.`);
+      return;
+    }
+    const count = result.undoneChunks;
+    ctx.notices.push(
+      `Took ${count} later chunk${count === 1 ? "" : "s"} out of your files. **${result.reopened.title}** is waiting for your decision again.`,
+    );
+    if (result.saved) {
+      ctx.notices.push(
+        `Everything as it was is saved in the checkpoint \`${result.saved.ref}\`, in case you want it back.`,
+      );
+    }
+  };
+
+  /** Makes the session move the user asked for in the chat. */
+  const moveSession = async (ctx: ActionContext, move: SessionMove): Promise<void> => {
+    const note = move.note ?? undefined;
+    switch (move.action) {
+      case "approve":
+        return approveAction(ctx);
+      case "reject":
+        return rejectAction(ctx, note, false);
+      case "back":
+        return goBack(ctx, false);
+      case "go-to-chunk":
+        if (!move.chunkId)
+          throw new LarkCodeError("Which chunk should I go back to? Name it, or pick it in the Plan panel.");
+        return reopenChunk(ctx, move.chunkId);
+      case "restart-plan":
+        return restart(ctx, "plan", note);
+      case "restart-spec":
+        return restart(ctx, "spec", note);
+      case "start-fresh":
+        return restart(ctx, "fresh", note);
+      default:
+        return assertNever(move.action);
+    }
   };
 
   /** @throws LarkCodeError while a task is under way, when new work can't start. */
@@ -600,32 +718,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         : run({ type: "message", text: feedback, mode: "plan" }, (ctx) => writePlan(ctx, feedback)),
     "session.next": () => act("Next chunk", presentNext),
     "session.back": ({ discardEdits }) =>
-      act(discardEdits ? "Back, discarding my edits" : "Back", async (ctx) => {
-        const result = await back(root, { discardEdits, signal: ctx.signal });
-        if (result.leftReview) ctx.notices.push("Left the review of your edits; your files are as they were.");
-        if (result.undone) {
-          ctx.notices.push(
-            `Took **${await chunkTitle(result.undone.chunkId)}** out of your files (${result.undone.files.join(", ")}).`,
-          );
-        }
-        ctx.notices.push(
-          result.reopened
-            ? `**${result.reopened.title}** is waiting for your decision again.`
-            : "Back at the plan, before the first chunk.",
-        );
-      }),
+      act(discardEdits ? "Back, discarding my edits" : "Back", (ctx) => goBack(ctx, discardEdits)),
     "session.reject": async ({ reason, discardEdits }) =>
-      act(await rejectLabel(reason), async (ctx) => {
-        const result = await reject(root, { reason, discardEdits, signal: ctx.signal });
-        if (result.rejected === "replan") {
-          ctx.notices.push("Kept the old plan. Later chunks will be rewritten to fit your code as they come.");
-          if (result.nextChunk) return followUp(ctx, "Your decision is saved.", () => presentNext(ctx));
-          ctx.notices.push(LAST_CHUNK);
-          return;
-        }
-        ctx.notices.push(`Rejected **${await chunkTitle(result.chunkId)}** and took it out of your files.`);
-        return followUp(ctx, "Your rejection is saved.", () => presentNext(ctx));
-      }),
+      act(await rejectLabel(reason), (ctx) => rejectAction(ctx, reason, discardEdits)),
+    "session.restart": ({ to }) => act(RESTART_LABELS[to], (ctx) => restart(ctx, to, undefined)),
+    "session.goToChunk": async ({ chunkId }) =>
+      act(`Go back to "${await chunkTitle(chunkId)}"`, (ctx) => reopenChunk(ctx, chunkId)),
     "session.replan": ({ feedback }) =>
       feedback === undefined
         ? act("Update the plan", (ctx) => runReplan(ctx, undefined))
@@ -774,6 +872,8 @@ export const EXPLAIN_MODE_ACCESS: Readonly<Record<SessionMethod, "read" | "write
   "session.next": "write",
   "session.back": "write",
   "session.reject": "write",
+  "session.restart": "write",
+  "session.goToChunk": "write",
   "session.replan": "write",
   "session.startQuiz": "write",
   "session.submitQuiz": "write",
@@ -838,3 +938,17 @@ function percent(fraction: number): string {
   return `${Math.round(fraction * 100)}%`;
 }
 const LAST_CHUNK = "That was the last chunk: the whole plan is built.";
+
+/** The chat label of each Start over choice. */
+const RESTART_LABELS: Readonly<Record<RestartTarget, string>> = {
+  plan: "Start over from the plan",
+  spec: "Start over from the spec",
+  fresh: "Start a new task",
+};
+
+/** The step shown while each restart runs. */
+const RESTART_STEPS: Readonly<Record<RestartTarget, string>> = {
+  plan: "Saving a checkpoint, then taking the chunks out of your files...",
+  spec: "Saving a checkpoint, then taking the chunks out and dropping the plan...",
+  fresh: "Saving a checkpoint, then clearing the task...",
+};

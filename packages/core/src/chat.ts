@@ -43,11 +43,45 @@ export const CHAT_HISTORY_TURNS = 8;
 /** The label of the checkpoint `startNewTask` takes, i.e. `refs/larkcode/checkpoints/new-task`. */
 export const NEW_TASK_CHECKPOINT_LABEL = "new-task";
 
+/** Phases where a spec, a plan or a re-plan waits for review, so a change request is feedback on it. */
+export const CHAT_REVIEW_PHASES: readonly Phase[] = ["SPEC_REVIEW", "PLAN_REVIEW", "REPLAN_REVIEW"];
+
+/**
+ * What the user can ask the chat to do to the session itself, from any phase of a task: approve or reject what is on
+ * show, go back one step, go back to an earlier chunk and continue from there, or start over from the plan, the spec
+ * or a new request.
+ */
+export const SessionActionSchema = z.enum([
+  "approve",
+  "reject",
+  "back",
+  "go-to-chunk",
+  "restart-plan",
+  "restart-spec",
+  "start-fresh",
+]);
+export type SessionAction = z.infer<typeof SessionActionSchema>;
+
+/** A session move the user asked for in the chat (route `session`). */
+export const SessionMoveSchema = z.strictObject({
+  action: SessionActionSchema,
+  /** For `go-to-chunk`: the chunk's id, such as "007". Otherwise null. */
+  chunkId: z.string().nullable(),
+  /**
+   * What else the user said that the move needs, or null: the reason for `reject`, what to change in the new plan for
+   * `restart-plan`, what to change in the spec for `restart-spec`, the new request for `start-fresh`.
+   */
+  note: z.string().nullable(),
+});
+export type SessionMove = z.infer<typeof SessionMoveSchema>;
+
 /** The planner's read of a chat message: how big it is and what to say back. */
 export const TriageSchema = z.strictObject({
   /** A few sentences of reasoning the user sees, collapsed: what is being asked and how big it is. */
   assessment: z.string().min(1).max(2000),
-  route: z.enum(["answer", "quick", "plan"]),
+  route: z.enum(["answer", "quick", "plan", "feedback", "session"]),
+  /** Set with route `session`: the move to make. Null otherwise. */
+  session: SessionMoveSchema.nullable().default(null),
   /** About how many chunks of the line budget the change would take; 0 for a question. */
   estimatedChunks: z.int().min(0).max(100),
   /** Shown to the user: the answer, what the quick change will do, or why it needs a full plan. Light Markdown. */
@@ -68,8 +102,10 @@ export interface TriagePromptInput {
   /** The project's working tree as prompt text (see `renderSnapshot`). */
   project: string;
   history: readonly ChatHistoryEntry[];
-  /** What the session is doing, when a task is under way: the request, the plan and the presented chunk. */
+  /** The session's task, when there is one (even a finished one): its phase, the request and the plan. */
   task: string | undefined;
+  /** True when no task is under way (none yet, or the last one is DONE), so a message may start new work. */
+  isIdle: boolean;
   budget: Budget;
 }
 
@@ -88,17 +124,32 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "change; LarkCode then writes it and delivers it chunk by chunk for review.\n" +
     "- plan: anything bigger or open-ended (a new feature, several components, unclear scope). reply says briefly " +
     "why it deserves a full plan with a reviewed spec, and what the plan would cover.\n\n" +
+    "- feedback: only while a spec, plan or re-plan is under review: the user wants something in it changed. reply " +
+    "says in a sentence what will change; LarkCode then revises it.\n" +
+    "- session: the user wants to move the session itself. Set session.action to one of: approve (approve what is " +
+    "on show), reject (reject the chunk on show for a different approach, or keep the old plan at a re-plan; note is " +
+    "the reason), back (undo the chunk on show and reopen the one before), go-to-chunk (go back to an earlier chunk " +
+    "and continue from there; chunkId is its id from the plan), restart-plan (scrap the delivered chunks and start " +
+    "again from the plan's review; note is how to change the plan, if they said), restart-spec (scrap the plan too " +
+    "and start again from the spec's review; note is how to change the spec, if they said), start-fresh (scrap the " +
+    "whole task and start from a blank request; note is the new request, if they gave one). Restarts take the " +
+    "delivered chunks out of the user's files and save everything in a checkpoint first. Only choose session when " +
+    "the user clearly asks for the move; when unsure, answer and offer it. reply says in a sentence what you will do.\n\n" +
     "assessment is your reasoning in two to four sentences: what is asked, which files it touches and roughly how " +
-    "many lines. estimatedChunks is your estimate of the chunks it takes (0 for a question). When a task is " +
-    "already under way, only answer: say that new work can start once the current task is finished. Be direct " +
-    "and concise; write like a senior engineer pairing with the user.\n\n" +
+    "many lines. estimatedChunks is your estimate of the chunks it takes (0 for a question or a session move). " +
+    "While a task is under way, a new code change can't start until it is finished or scrapped: answer, and say " +
+    "the user can finish the task, or start over with the change (restart-plan, restart-spec or start-fresh). " +
+    "Never say you did something the route doesn't do: answer changes nothing, so don't claim you approved, " +
+    "wrote, reset or started anything. Be direct and concise; write like a senior engineer pairing with the user.\n\n" +
     writingGuide("chat"),
   schema: TriageSchema,
-  render: ({ message, mode, project, history, task, budget }) => {
+  render: ({ message, mode, project, history, task, isIdle, budget }) => {
     const parts = [
       project,
       `Line budget per chunk: about ${budget.targetMin} to ${budget.targetMax} lines (added plus removed).`,
-      task ? `A task is under way (only answer questions now):\n${task}` : "No task is under way.",
+      task === undefined
+        ? "No task is under way."
+        : `${isIdle ? "The last task is finished, so new work can start" : "A task is under way"}:\n${task}`,
     ];
     if (mode === "plan") parts.push("The user is in plan mode: any code change will get a full plan.");
     if (history.length > 0) {
@@ -114,8 +165,11 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
 /** How the chat will handle a message: the planner's triage, with LarkCode's rules applied. */
 export interface TriageResult {
   triage: Triage;
-  /** `answer`, `quick` or `plan`; never a change while a task is under way. */
-  route: Extract<ChatRoute, "answer" | "quick" | "plan">;
+  /**
+   * `answer`, `quick` or `plan` when idle; `feedback` only while something is under review; `session` (with the
+   * triage's `session` move) once a task exists. Never a new change while a task is under way.
+   */
+  route: Extract<ChatRoute, "answer" | "quick" | "plan" | "feedback" | "session">;
   /** True when the session is idle (SPEC or DONE), so the message may start new work. */
   canStartWork: boolean;
 }
@@ -146,7 +200,8 @@ export async function triageMessage(
     git.listFiles().then((paths) => readProjectSnapshot(paths, workingTreeReader(root))),
   ]);
   const canStartWork = CHAT_IDLE_PHASES.includes(cursor.phase);
-  const task = canStartWork ? undefined : await describeTask(store, cursor);
+  const hasTask = cursor.phase !== "INIT" && cursor.phase !== "SPEC";
+  const task = hasTask ? await describeTask(store, cursor) : undefined;
   const { value: triage } = await runRole(
     options.providerFor("planner"),
     triagePrompt,
@@ -156,18 +211,27 @@ export async function triageMessage(
       project: renderSnapshot(snapshot),
       history: chatHistory(chat.turns),
       task,
+      isIdle: canStartWork,
       budget: config.budget,
     },
     { signal: options.signal },
   );
-  return { triage, route: routeFor(triage, canStartWork), canStartWork };
+  return { triage, route: routeFor(triage, cursor.phase), canStartWork };
 }
 
-/** The route LarkCode takes for `triage`: answers only mid-task, and a full plan for anything over the quick limit. */
-export function routeFor(triage: Triage, canStartWork: boolean): TriageResult["route"] {
-  if (!canStartWork) return "answer";
-  if (triage.route === "quick" && triage.estimatedChunks > QUICK_CHANGE_MAX_CHUNKS) return "plan";
-  return triage.route;
+/**
+ * The route LarkCode takes for `triage` at `phase`. A session move needs a task to move (any phase but INIT and
+ * SPEC). While something is under review, a change is feedback on it. Elsewhere mid-task only answers, and when idle
+ * anything over the quick limit gets a full plan.
+ */
+export function routeFor(triage: Triage, phase: Phase): TriageResult["route"] {
+  if (triage.route === "session" && triage.session !== null && phase !== "INIT" && phase !== "SPEC") return "session";
+  if (CHAT_REVIEW_PHASES.includes(phase))
+    return triage.route === "answer" || triage.route === "session" ? "answer" : "feedback";
+  if (!CHAT_IDLE_PHASES.includes(phase)) return "answer";
+  if (triage.route === "answer" || triage.route === "session") return "answer";
+  if (triage.route === "plan") return "plan";
+  return triage.estimatedChunks > QUICK_CHANGE_MAX_CHUNKS ? "plan" : "quick";
 }
 
 /** The last few exchanges that started with a message, as prompt context. */

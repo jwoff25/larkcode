@@ -1,6 +1,7 @@
+import type { HarnessView } from "@larkcode/rpc";
 import { chunkName, type PlanDiffEntry } from "@larkcode/schema";
 import { InlineMarkdown } from "../chat/markdown.js";
-import { useHarness } from "../session-context.js";
+import { useHarness, useSessionContext } from "../session-context.js";
 
 const DIFF_LABELS: Readonly<Record<PlanDiffEntry["kind"], string>> = {
   added: "Added",
@@ -11,8 +12,10 @@ const DIFF_LABELS: Readonly<Record<PlanDiffEntry["kind"], string>> = {
 
 /** Every chunk with its status, and the proposed plan diff after a change of direction. Feedback goes in the chat. */
 export function PlanPanel() {
-  const { harness } = useHarness();
+  const { harness, isBusy } = useHarness();
+  const { controls } = useSessionContext();
   const { plan, phase, chunkId, replan } = harness;
+  const canGoBackTo = goBackTargets(harness);
   const proposal = phase === "REPLAN_REVIEW" ? replan?.proposal : undefined;
 
   return (
@@ -34,6 +37,19 @@ export function PlanPanel() {
             <div>
               <InlineMarkdown text={chunk.intent} />
             </div>
+            {canGoBackTo.has(chunk.id) ? (
+              <button
+                type="button"
+                className="ghost chunk-go-back"
+                disabled={isBusy || harness.chatMode === "explain"}
+                title="Undo the chunks after this one and continue from here"
+                onClick={() =>
+                  void controls.run(`Go back to "${chunk.title}"`, "session.goToChunk", { chunkId: chunk.id })
+                }
+              >
+                Continue from here
+              </button>
+            ) : null}
           </li>
         ))}
       </ol>
@@ -72,5 +88,37 @@ export function PlanPanel() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** Phases in which a chunk is being delivered, so an earlier one can be reopened. */
+const DELIVERY_PHASES: ReadonlySet<string> = new Set([
+  "GENERATE_CHUNK",
+  "ALTERNATIVE",
+  "PRESENT",
+  "QUIZ",
+  "VERIFY",
+  "AWAIT_DECISION",
+  "RECONCILE",
+  "REPLAN",
+  "REPLAN_REVIEW",
+  "DONE",
+]);
+
+/**
+ * The chunks the user can go back to and continue from: ones already shown before the current chunk (any shown one at
+ * DONE).
+ */
+export function goBackTargets(harness: Pick<HarnessView, "phase" | "plan" | "chunkId">): Set<string> {
+  if (!DELIVERY_PHASES.has(harness.phase)) return new Set();
+  const current =
+    harness.phase === "DONE"
+      ? harness.plan.chunks.length
+      : harness.plan.chunks.findIndex((c) => c.id === harness.chunkId);
+  return new Set(
+    harness.plan.chunks
+      .slice(0, Math.max(current, 0))
+      .filter((c) => c.status === "approved" || c.status === "presented")
+      .map((c) => c.id),
   );
 }

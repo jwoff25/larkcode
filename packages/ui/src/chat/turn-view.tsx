@@ -11,6 +11,7 @@ const ROUTE_LABELS: Readonly<Record<ChatRoute, string>> = {
   offer: "Needs a plan",
   feedback: "Feedback",
   explain: "Explained",
+  session: "Moved the session",
 };
 
 /** What started a turn: the user's message as a bubble, or the button they pressed as a small line. */
