@@ -11,7 +11,7 @@ export function StartScreen({ onOpenApiKeys }: { onOpenApiKeys: () => void }) {
         <BirdLogo size={72} />
         <h1>LarkCode</h1>
       </div>
-      <p className="muted">Build software with an AI that teaches, about 50 lines at a time.</p>
+      <p className="muted">Build software with an AI that teaches.</p>
       <button type="button" className="primary" disabled={isBusy} onClick={() => void controls.chooseProject()}>
         Open a project folder…
       </button>

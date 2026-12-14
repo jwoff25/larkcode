@@ -2,7 +2,7 @@
   "name": "@larkcode/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "LarkCode: an AI coding harness that teaches, about 50 lines at a time",
+  "description": "LarkCode: an AI coding harness that teaches",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./out/main/index.js",

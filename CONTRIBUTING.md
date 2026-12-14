@@ -1,7 +1,7 @@
 # Contributing to LarkCode
 
 Thanks for helping. LarkCode is an AI coding harness that plans a whole solution
-privately, then teaches it about 50 lines at a time. Bug reports, docs fixes, new provider adapters and features are
+privately, then teaches it to you. Bug reports, docs fixes, new provider adapters and features are
 all welcome.
 
 ## Getting set up

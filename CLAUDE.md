@@ -11,7 +11,7 @@ Instructions for coding agents (Claude Code and others) working in this repo. `A
 ## Project in one paragraph
 
 LarkCode is a TypeScript monorepo for an AI coding harness that plans a full solution privately, then
-delivers it ~50 lines at a time with explanations. Packages: `@larkcode/schema` (zod schemas for every `.harness/`
+delivers it in small chunks with explanations. Packages: `@larkcode/schema` (zod schemas for every `.harness/`
 file), `@larkcode/providers` (the `ModelProvider` interface, Anthropic, OpenAI, Google, DeepSeek, Qwen, Kimi, GLM,
 MiniMax, Ollama and OpenAI-compatible adapters over the Vercel AI SDK, and `generateObject`, which validates model output with zod and retries with feedback),
 `@larkcode/core` (headless engine: state machine, `.harness/` store, git checkpoints, role prompts via `runRole`,

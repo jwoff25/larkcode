@@ -3,7 +3,7 @@
 # LarkCode
 
 The opposite of vibe coding. An AI coding harness that designs the whole solution
-privately, then delivers it to you about 50 lines at a time, each chunk with:
+privately, then delivers it to you in small chunks, each with:
 
 - an annotated diff (hover over any block to see what it does)
 - a full explanation and the reasoning behind each choice

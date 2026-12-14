@@ -1,7 +1,7 @@
 {
   "name": "larkcode",
   "private": true,
-  "description": "A coding harness that teaches: the agent plans everything, then serves code ~50 lines at a time with explanations.",
+  "description": "A coding harness that teaches: the agent plans everything, then serves the code with explanations.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {

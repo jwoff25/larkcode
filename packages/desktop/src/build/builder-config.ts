@@ -110,7 +110,7 @@ export function builderConfig(env: Env): Record<string, unknown> {
       // Lets desktops match the running window to the installed launcher.
       desktop: { entry: { StartupWMClass: PRODUCT_NAME } },
       maintainer: "LarkCode contributors",
-      synopsis: "An AI coding harness that teaches, about 50 lines at a time",
+      synopsis: "An AI coding harness that teaches",
     },
   };
 }

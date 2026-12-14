@@ -16,8 +16,8 @@ const END_MARKER = "<!-- larkcode:end -->";
  */
 export const AGENT_NOTES = `## LarkCode session
 
-This project is being built with LarkCode (the \`larkcode\` command), which delivers the code about 50 lines at a
-time so the user understands every line. LarkCode's models plan the work and write each chunk; your job is to drive
+This project is being built with LarkCode (the \`larkcode\` command), which delivers the code in small
+chunks so the user understands every line. LarkCode's models plan the work and write each chunk; your job is to drive
 the \`larkcode\` commands for the user and help them understand the code, not to write the solution yourself.
 
 - Run \`larkcode status\` to see where the session is and what to do next.

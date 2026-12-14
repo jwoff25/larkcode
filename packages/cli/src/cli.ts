@@ -32,7 +32,7 @@ import { verifyCommand } from "./verify-commands.js";
 
 export type { Io } from "./io.js";
 
-const HELP = `LarkCode: build software with an AI that teaches, about 50 lines at a time.
+const HELP = `LarkCode: build software with an AI that teaches.
 
 Usage: larkcode <command> [options]
 

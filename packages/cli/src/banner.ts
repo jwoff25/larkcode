@@ -24,8 +24,8 @@ const RESET = "\u001b[0m";
 /** Text printed to the right of the bird, by bird line. */
 const CAPTION: Readonly<Record<number, string>> = {
   1: "LarkCode",
-  2: "plans everything, then teaches you",
-  3: "the code about 50 lines at a time",
+  2: "plans everything, then",
+  3: "teaches you the code",
 };
 
 /** The bird banner as lines, with ANSI colour only when `color` is true. */

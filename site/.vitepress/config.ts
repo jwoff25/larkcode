@@ -6,7 +6,7 @@ const base = process.env.LARKCODE_SITE_BASE ?? "/";
 // The documentation site. `pnpm --filter @larkcode/site dev` serves it with live reload; `build` writes dist/.
 export default defineConfig({
   title: "LarkCode",
-  description: "An AI coding harness that teaches: it plans everything, then delivers code about 50 lines at a time.",
+  description: "An AI coding harness that teaches: it plans everything, then teaches you the code.",
   base,
   // head links aren't rewritten for base, unlike the logo and markdown links.
   head: [["link", { rel: "icon", type: "image/png", href: `${base}favicon.png` }]],
