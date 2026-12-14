@@ -4,9 +4,11 @@ import { BirdLogo } from "./bird-logo.js";
 import { ChatPanel } from "./chat/chat-panel.js";
 import { DockLayout, focusMomentFor, useDockController } from "./dock-layout.js";
 import type { ColorScheme } from "./highlight.js";
-import { Gear, Key } from "./icons.js";
+import { Gear, Key, TerminalIcon } from "./icons.js";
 import { LayoutMenu } from "./layout-menu.js";
 import { useSessionContext } from "./session-context.js";
+import type { TerminalClient } from "./terminal/terminal-connection.js";
+import { TerminalPanel } from "./terminal/terminal-panel.js";
 
 type Props = {
   view: SessionView;
@@ -18,6 +20,12 @@ type Props = {
   setDiscardEdits: (discardEdits: boolean) => void;
   onOpenApiKeys: () => void;
   onOpenSettings: () => void;
+  terminal: {
+    client: TerminalClient;
+    /** Whether the terminal panel shows; undefined before it was first opened in this project. */
+    isOpen: boolean | undefined;
+    onToggle: () => void;
+  };
 };
 
 /** Where the window remembers how wide the user made the chat. */
@@ -41,7 +49,7 @@ function readChatWidth(): number {
 }
 
 /** A set-up project: a slim header, the chat on the left and the dockable panels on the right. */
-export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings, ...decision }: Props) {
+export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings, terminal, ...decision }: Props) {
   const { controls } = useSessionContext();
   const dock = useDockController(harness.layout, view.projectRoot, harness.phase, controls.showNotice);
   const focus = useMemo(() => focusMomentFor(harness), [harness]);
@@ -111,6 +119,16 @@ export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings
         </div>
         <div className="header-actions">
           <LayoutMenu view={view} harness={harness} dock={dock} />
+          <button
+            type="button"
+            className="ghost"
+            aria-pressed={terminal.isOpen === true}
+            onClick={terminal.onToggle}
+            title="Show or hide the terminal (Ctrl+`)"
+          >
+            <TerminalIcon size={14} />
+            Terminal
+          </button>
           <button type="button" className="ghost" onClick={onOpenSettings}>
             <Gear size={14} />
             Settings…
@@ -141,6 +159,15 @@ export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings
         />
         <DockLayout scheme={scheme} focus={focus} dock={dock} />
       </div>
+      {terminal.isOpen === undefined ? null : (
+        <TerminalPanel
+          key={view.projectRoot}
+          client={terminal.client}
+          isOpen={terminal.isOpen}
+          onClose={terminal.onToggle}
+          scheme={scheme}
+        />
+      )}
     </main>
   );
 }

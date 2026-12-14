@@ -1,4 +1,5 @@
 @import "dockview-react/dist/styles/dockview.css";
+@import "@xterm/xterm/css/xterm.css";
 
 /*
  * LarkCode's look: warm paper neutrals, near-black ink for primary actions, and the lark's yellow used sparingly
@@ -105,6 +106,11 @@ body {
 
 body.is-resizing {
   cursor: col-resize;
+  user-select: none;
+}
+
+body.is-resizing-rows {
+  cursor: row-resize;
   user-select: none;
 }
 
@@ -2198,4 +2204,104 @@ fieldset.segmented {
 
 .panel-error {
   color: var(--error-fg);
+}
+
+/* Terminal panel: under the chat and the panels, toggled with the header button or Ctrl+`. */
+.terminal-panel {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.terminal-panel[hidden] {
+  display: none;
+}
+
+.row-splitter {
+  position: absolute;
+  z-index: 3;
+  top: -4px;
+  left: 0;
+  right: 0;
+  height: 8px;
+  cursor: row-resize;
+  outline-offset: -2px;
+}
+
+.row-splitter::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 3.5px;
+  height: 1px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+.row-splitter:hover::after,
+.row-splitter:focus-visible::after,
+body.is-resizing-rows .row-splitter::after {
+  background: var(--lark);
+  height: 2px;
+  top: 3px;
+}
+
+.terminal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  flex: none;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 12.5px;
+}
+
+.terminal-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.terminal-status {
+  font-weight: 400;
+  color: var(--fg-muted);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.terminal-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.terminal-actions .icon-button {
+  padding: 4px 6px;
+}
+
+.terminal-error {
+  margin: 0;
+  padding: 6px 12px;
+  background: var(--error-bg);
+  color: var(--error-fg);
+  font-size: 12.5px;
+}
+
+.terminal-screen {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 0 0 10px;
+}
+
+.terminal-screen .xterm {
+  height: 100%;
 }

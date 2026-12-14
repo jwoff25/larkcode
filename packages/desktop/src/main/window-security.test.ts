@@ -29,8 +29,16 @@ describe("contentSecurityPolicy", () => {
     expect(policy).toContain("style-src 'self';");
     expect(policy).toContain("connect-src 'self';");
     expect(policy).toContain("object-src 'none'");
-    expect(policy).not.toContain("unsafe-inline");
+    expect(policy).toContain("img-src 'self' data:;");
+    expect(policy).toContain("font-src 'self';");
     expect(policy).not.toContain("unsafe-eval");
+  });
+
+  it("lets the page add <style> elements (the terminal and diagrams use them), but no inline scripts or style attributes", () => {
+    const policy = contentSecurityPolicy("production");
+    const inline = policy.split("; ").filter((directive) => directive.includes("'unsafe-inline'"));
+
+    expect(inline).toEqual(["style-src-elem 'self' 'unsafe-inline'"]);
   });
 
   it("allows Vite's injected styles and local websocket in development, but never inline scripts", () => {

@@ -20,6 +20,7 @@ import { ApiKeyStore, safeStorageCipher } from "./api-key-store.js";
 import { sourceRunIconPath } from "./app-icon.js";
 import { addLineOnce, appLocationProblem, cliBinDir, installCliLauncher, pathSetup } from "./cli-install.js";
 import { OpenProjects } from "./open-projects.js";
+import { lazyNodePtySpawn } from "./pty-loader.js";
 import { RecentProjectsStore } from "./recent-projects.js";
 import { startUpdates, updatePolicy } from "./updates.js";
 import { isAppUrl, isExternalLink, isTrustedSender, secureWebPreferences } from "./window-security.js";
@@ -53,6 +54,12 @@ const apiKeys = new ApiKeyStore(
 );
 /** API keys saved from the command line with `larkcode keys set`, which the app uses too. */
 const cliKeys = new UserKeyStore(defaultKeysFile(process.env));
+/** Starts the terminal panel's shells; node-pty loads with the first one. */
+const spawnPty = lazyNodePtySpawn({
+  platform: process.platform,
+  arch: process.arch,
+  onProblem: (problem) => console.warn(`LarkCode: ${problem}`),
+});
 let checkForUpdates: () => Promise<void> = async () => {};
 /** Set when the user quits, so a quit held up by a running step's question can carry on once they answer it. */
 let isQuitting = false;
@@ -122,6 +129,8 @@ function createWindow(): BrowserWindow {
       },
     },
     setTitle: (title) => window.setTitle(title),
+    spawnPty,
+    platform: process.platform,
     trustFile: defaultTrustFile(process.env),
     confirmEndpoint: async (endpoint) => {
       const { response } = await dialog.showMessageBox(window, {
@@ -326,7 +335,23 @@ function buildMenu(): Menu {
         { label: "Cancel", accelerator: "CmdOrCtrl+.", click: () => sendCommand("cancel") },
       ],
     },
-    { role: "viewMenu" },
+    {
+      label: "View",
+      submenu: [
+        // Ctrl on every OS, as in other editors (Cmd+` switches windows on macOS).
+        { label: "Toggle Terminal", accelerator: "Ctrl+`", click: () => sendCommand("toggleTerminal") },
+        { type: "separator" },
+        { role: "reload" },
+        { role: "forceReload" },
+        { role: "toggleDevTools" },
+        { type: "separator" },
+        { role: "resetZoom" },
+        { role: "zoomIn" },
+        { role: "zoomOut" },
+        { type: "separator" },
+        { role: "togglefullscreen" },
+      ],
+    },
     { role: "windowMenu" },
     ...(isMac ? [] : [{ label: "Help", submenu: [updatesItem, cliItem, { role: "about" as const }] }]),
   ];

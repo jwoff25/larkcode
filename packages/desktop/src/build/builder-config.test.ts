@@ -1,7 +1,16 @@
+import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { APP_ID, azureSignOptions, builderConfig, canNotarize, homepage, releaseRepository } from "./builder-config.js";
 
 describe("the electron-builder configuration", () => {
+  it("ships node-pty, the only runtime dependency, outside the asar archive without rebuilding it", async () => {
+    const config = builderConfig({});
+    const pkg = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8"));
+
+    expect(Object.keys(pkg.dependencies)).toEqual(["node-pty"]);
+    expect(config).toMatchObject({ asarUnpack: ["**/node_modules/node-pty/**"], npmRebuild: false });
+  });
+
   it("builds unsigned installers for all three OSes without any secrets", () => {
     const config = builderConfig({});
     expect(config).toMatchObject({ appId: APP_ID, productName: "LarkCode", files: ["out/**", "package.json"] });

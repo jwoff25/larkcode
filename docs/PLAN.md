@@ -208,7 +208,7 @@ The CLI drives the first phases with `larkcode spec <request>`, `larkcode approv
   central). Core checks each diagram's Mermaid type against its kind, and asks the planner once more when a full spec
   leaves out the architecture or flow diagrams; if that fails too, the spec is kept without them. Quick changes need
   no diagrams. The desktop app draws fenced `mermaid` code blocks as images (Mermaid loaded on first use, strict
-  security level, SVG text labels), so the renderer's content security policy stays unchanged.
+  security level, SVG text labels), so its images need nothing beyond the renderer's content security policy.
 - **Writing.** Every prompt whose output a person reads ends with `writingGuide(kind)` (`writing-guide.ts`): shared
   principles distilled from the MIT Mayfield Handbook of Technical & Scientific Writing (purpose and reader;
   accuracy, clarity, conciseness, coherence, appropriateness; paragraphs, sentences, words), then rules for that kind
@@ -543,8 +543,9 @@ review of your edits and take or decline a re-plan.
 - **IPC and security.** One channel (`larkcode:rpc`) carries JSON-RPC both ways. The sandboxed, context-isolated
   preload (a CommonJS bundle, as a sandboxed preload must be) exposes only `window.larkcode = { send, onMessage }`; the
   main process accepts messages only from the app's own page and validates each one. No Node integration, a strict
-  content security policy (in builds: scripts, styles and connections from the app only; dev mode adds inline styles
-  and the local Vite websocket, never inline scripts), new windows denied (https links open in the browser) and
+  content security policy (in builds: scripts, styles and connections from the app only, plus `<style>` elements the
+  page creates (`style-src-elem`, which the terminal's xterm.js and Mermaid need; they can't run code or load
+  anything); dev mode adds inline styles and the local Vite websocket, never inline scripts), new windows denied (https links open in the browser) and
   navigation and redirects away from the app blocked. Shiki uses its JavaScript regex engine, so no `wasm-unsafe-eval`.
   Every renderer is sandboxed (`app.enableSandbox()`), `<webview>` is refused, every permission request (camera,
   notifications...) is denied, and IPC is accepted only from a window's top-level frame. The page can open only a
@@ -574,12 +575,27 @@ M9 prepares the public v0.1 release. Everything that needs an account or a decis
 Apple and Windows signing) is left to a maintainer and listed in `docs/RELEASING.md`; nothing is pushed or published
 by the code.
 
+- **Terminal panel.** A shell in the project folder under the workspace, toggled by the header's Terminal button or
+  View > Toggle Terminal (Ctrl+\` on every OS; Cmd+\` switches windows on macOS). The main process runs it in a
+  pseudo-terminal with node-pty (`terminal-host.ts`, one shell per window; `pty-loader.ts` loads node-pty on the first
+  terminal and makes its macOS `spawn-helper` executable, which node-pty 1.1.0 publishes without the execute bit).
+  The shell is `$SHELL` (a login shell on macOS, so a Finder-launched app still gets the profile's PATH) or
+  PowerShell on Windows, with the app's environment minus `ELECTRON_*` and never the keys saved in the app. RPC
+  `terminal.open` (start, or reattach to the running shell with its last 200k characters), `terminal.write`,
+  `terminal.resize`, `terminal.kill`; output comes back as `terminal.output` notifications batched every 8 ms, and
+  `terminal.exit` (-1 when killed). The renderer draws it with xterm.js (loaded on first open; `connectTerminal`
+  holds output that arrives before `terminal.open` answers). Hiding the panel keeps the shell and scrollback; the
+  shell ends when it exits, is killed from the panel, the window opens another project or closes. It is the user's
+  own shell, so explain mode doesn't block it.
 - **Packaging.** electron-builder 26 (pinned exactly), configured by `packages/desktop/src/build/builder-config.ts`, a
   tested pure function of the environment that `electron-builder.config.mjs` runs directly (Node's type stripping):
   macOS dmg + zip (arm64, x64; hardened runtime; notarized when Apple credentials are set), Windows NSIS (x64,
   arm64; Azure Trusted Signing when configured), Linux AppImage + deb (the deb only when a home page is known, since
-  it requires one). electron-vite bundles every dependency into `out/` (`externalizeDeps: false`), so the app ships
-  no `node_modules` and the desktop package lists everything under `devDependencies`. App id `dev.larkcode.desktop`,
+  it requires one). electron-vite bundles every dependency into `out/` (`externalizeDeps: false`) except node-pty,
+  the terminal's native module: it is the desktop package's only `dependencies` entry, so electron-builder copies it
+  into the app's `node_modules` and unpacks it from the asar archive (`asarUnpack`). It ships prebuilt binaries for
+  macOS and Windows (both arches) and is compiled at install on Linux (`onlyBuiltDependencies` in
+  `pnpm-workspace.yaml`), so a Linux arm64 package built on x64 has no working terminal; the panel says so. App id `dev.larkcode.desktop`,
   executable `larkcode`. `pnpm dist` builds an unsigned installer locally.
 - **Auto-update.** electron-updater (pinned exactly) from GitHub Releases. `updatePolicy` decides whether to check:
   only packaged builds with an update feed (`app-update.yml`, written when a release repository is known), not with

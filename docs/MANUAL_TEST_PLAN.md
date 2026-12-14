@@ -2590,3 +2590,78 @@ name their purpose; quiz options are parallel and similar in length.
 
 **Expected:** the LarkCode section in `AGENTS.md` (and the plugin's session-start context) includes the bullet `When
 you explain the spec, the plan or the code, write the way LarkCode does: ...`.
+
+## Terminal panel (TM)
+
+Open a set-up project in the desktop app.
+
+### TM-1 Open, use and hide the terminal
+
+1. Press `Terminal` in the header.
+2. Run `pwd`, `ls`, then something with colour, such as `git log --oneline --color | head` or `ls -G` (macOS).
+3. Press the × in the terminal's toolbar, then press Ctrl+\` twice.
+
+**Expected:** the panel opens under the chat and panels with your shell's name (zsh, bash, powershell.exe) in the
+toolbar, the cursor in it, and the prompt in the project folder; colours show in both light and dark mode. × hides it
+and the header button goes unpressed; Ctrl+\` shows it again with the earlier output and the same shell (a variable
+you set with `export X=1` is still there), and Ctrl+\` hides it again. Ctrl+\` never types a character into the shell.
+
+### TM-2 A login shell with your PATH (macOS)
+
+1. Quit the app and start it from the Finder or the Dock (not from a terminal).
+2. Open the terminal and run `which node git` and `echo $PATH`.
+
+**Expected:** the same PATH as Terminal.app (Homebrew, nvm and so on are found); accented text (`echo café`) prints
+correctly.
+
+### TM-3 Interactive programs and resizing
+
+1. Run `vim` (or `nano`, or `top`), then quit it.
+2. Drag the terminal's top edge up and down, and resize the window.
+3. Run `tput cols; tput lines` after each change.
+
+**Expected:** full-screen programs draw and redraw correctly; Ctrl+C stops a running command (`sleep 30`); the size
+`tput` reports follows the panel. The height is remembered after reopening the app.
+
+### TM-4 Copy and paste
+
+1. Select some output with the mouse and copy it: Cmd+C on macOS; Ctrl+C or Ctrl+Shift+C on Windows and Linux.
+2. Paste it with Cmd+V (macOS) or Ctrl+V / Ctrl+Shift+V (Windows and Linux).
+3. With nothing selected, run `sleep 30` and press Ctrl+C.
+
+**Expected:** the selection is copied and pastes into the shell as typed. Ctrl+C with nothing selected interrupts the
+command on every OS.
+
+### TM-5 Exit, kill and restart
+
+1. Run `exit`.
+2. Press Enter.
+3. Run `sleep 100`, then press the bin button.
+4. Press the restart button.
+
+**Expected:** after `exit` the screen says `Shell exited with code 0. Press Enter to start a new one.` and the toolbar
+says `Exited (0)`; Enter starts a new shell. The bin ends the shell and `sleep` (`Ended`). Restart clears the screen
+and starts a new shell without an "ended" line.
+
+### TM-6 The shell ends with the project
+
+1. With the terminal open, run `sleep 1000 &` and note its PID (`echo $!`).
+2. Open another project in the same window (File > Open Project…), then open the terminal there.
+3. In a system terminal, run `ps -p <PID>`.
+4. Close the window.
+
+**Expected:** the new project's terminal starts in the new folder with an empty screen; the old shell and its `sleep`
+are gone. Closing the window ends the shell too. A project you never opened the terminal in starts no shell.
+
+### TM-7 Edits from the terminal are reviewed
+
+1. While a chunk waits for approval, run `echo "// note" >> <a file in the chunk>` in the terminal.
+2. Press Approve.
+
+**Expected:** LarkCode treats it as your own edit and reviews it, as it does for an edit made in an editor.
+
+### TM-8 Packaged app
+
+1. Install a packaged build (`pnpm dist`), open a project and open the terminal.
+
+**Expected:** the terminal works as in TM-1. On macOS the first shell starts without `posix_spawnp failed`.

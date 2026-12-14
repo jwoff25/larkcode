@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { UserKeyStore } from "@larkcode/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiKeyStore } from "./api-key-store.js";
+import { fakeSpawn } from "./fake-pty.js";
 import { OpenProjects } from "./open-projects.js";
 import { RecentProjectsStore } from "./recent-projects.js";
 import { createWindowSession, type WindowSession } from "./window-session.js";
@@ -33,10 +34,12 @@ async function windowSession(
   shared: { recents?: RecentProjectsStore; openProjects?: OpenProjects } = {},
 ) {
   const setTitle = vi.fn();
+  const notify = vi.fn();
+  const pty = fakeSpawn();
   const recents = shared.recents ?? new RecentProjectsStore(join(await tempDir(), "recent.json"), vi.fn());
   const session = createWindowSession({
-    notify: vi.fn(),
-    env: {},
+    notify,
+    env: { SHELL: "/bin/zsh" },
     apiKeys: new ApiKeyStore(join(await tempDir(), "keys.json"), unavailableCipher, vi.fn()),
     cliKeys: new UserKeyStore(join(await tempDir(), "cli-keys.json")),
     recents,
@@ -46,9 +49,18 @@ async function windowSession(
     setTitle,
     now: () => new Date("2026-11-29T10:00:00.000Z"),
     trustFile: join(await tempDir(), "trusted-endpoints.json"),
+    spawnPty: pty.spawn,
+    platform: "linux",
   });
   sessions.push(session);
-  return { handlers: session.handlers, setTitle, recents, dispose: () => session.dispose() };
+  return {
+    handlers: session.handlers,
+    setTitle,
+    recents,
+    notify,
+    shells: pty.started,
+    dispose: () => session.dispose(),
+  };
 }
 
 /** A window session in which `path` was opened before, so the page may reopen it from the recent list. */
@@ -144,5 +156,48 @@ describe("a window's session", () => {
 
     await expect(second.handlers["app.openProject"]({ path: a })).resolves.toMatchObject({ projectRoot: a });
     await expect(second.handlers["app.openProject"]({ path: b })).rejects.toThrow("already open");
+  });
+
+  it("needs a project before it starts a terminal", async () => {
+    const { handlers, shells } = await windowSession();
+
+    await expect(handlers["terminal.open"]({ cols: 80, rows: 24 })).rejects.toThrow("Open a project first.");
+    expect(shells).toHaveLength(0);
+  });
+
+  it("starts the terminal in the project folder and types into it", async () => {
+    const project = await tempDir();
+    execFileSync("git", ["init", "--quiet"], { cwd: project });
+    const { handlers, shells } = await windowSessionWithRecent(project);
+    await handlers["app.openProject"]({ path: project });
+
+    const { terminalId, cwd } = await handlers["terminal.open"]({ cols: 80, rows: 24 });
+    await handlers["terminal.write"]({ terminalId, data: "git status\r" });
+    await handlers["terminal.resize"]({ terminalId, cols: 100, rows: 30 });
+
+    expect(cwd).toBe(project);
+    expect(shells[0]?.options.cwd).toBe(project);
+    expect(shells[0]?.written).toEqual(["git status\r"]);
+    expect(shells[0]?.sizes).toEqual([{ cols: 100, rows: 30 }]);
+  });
+
+  it("ends the terminal when the window opens another project or closes", async () => {
+    const first = await tempDir();
+    const second = await tempDir();
+    const window = await windowSessionWithRecent(first);
+    await window.recents.add(second, new Date("2026-11-28T11:00:00.000Z"));
+    await window.handlers["app.openProject"]({ path: first });
+    const { terminalId } = await window.handlers["terminal.open"]({ cols: 80, rows: 24 });
+
+    await window.handlers["app.openProject"]({ path: second });
+    await window.handlers["terminal.open"]({ cols: 80, rows: 24 });
+    window.dispose();
+
+    expect(window.shells.map((shell) => shell.isKilled)).toEqual([true, true]);
+    expect(window.shells[1]?.options.cwd).toBe(second);
+    expect(window.notify).toHaveBeenCalledWith("terminal.exit", { terminalId, exitCode: -1 });
+    await expect(window.handlers["terminal.write"]({ terminalId, data: "ls\r" })).rejects.toThrow(
+      "That terminal has ended.",
+    );
   });
 });

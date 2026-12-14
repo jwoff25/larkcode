@@ -56,6 +56,10 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
     "session.answerQuestion": async () => null,
     "session.cancel": async () => null,
     "session.discardResume": result,
+    "terminal.open": async () => ({ terminalId: "terminal-1", shell: "/bin/zsh", cwd: "/work/demo", backlog: "" }),
+    "terminal.write": async () => null,
+    "terminal.resize": async () => null,
+    "terminal.kill": async () => null,
     ...overrides,
   };
 }
@@ -271,5 +275,37 @@ describe("the API key methods", () => {
       keys: [{ name: "A_KEY", saved: true, inEnvironment: false, inKeysFile: false, value: "sk-leak" }],
     });
     expect(statuses.success).toBe(false);
+  });
+});
+
+describe("the terminal methods", () => {
+  it("carry keystrokes and output both ways", async () => {
+    const write = vi.fn(async () => null);
+    const { client, server } = connect({ "terminal.write": write });
+    const output = vi.fn();
+    client.on("terminal.output", output);
+
+    const opened = await client.call("terminal.open", { cols: 80, rows: 24 });
+    await client.call("terminal.write", { terminalId: opened.terminalId, data: "ls\r" });
+    server.notify("terminal.output", { terminalId: opened.terminalId, data: "a.ts\r\n" });
+    await vi.waitFor(() => expect(output).toHaveBeenCalledWith({ terminalId: "terminal-1", data: "a.ts\r\n" }));
+
+    expect(write).toHaveBeenCalledWith({ terminalId: "terminal-1", data: "ls\r" });
+  });
+
+  it("refuse a size no screen has, and empty input", async () => {
+    const { client } = connect();
+
+    await expect(client.call("terminal.open", { cols: 0, rows: 24 })).rejects.toMatchObject({
+      code: RPC_ERROR_CODES.invalidParams,
+    });
+    await expect(
+      client.call("terminal.resize", { terminalId: "terminal-1", cols: 80, rows: 1.5 }),
+    ).rejects.toMatchObject({
+      code: RPC_ERROR_CODES.invalidParams,
+    });
+    await expect(client.call("terminal.write", { terminalId: "terminal-1", data: "" })).rejects.toMatchObject({
+      code: RPC_ERROR_CODES.invalidParams,
+    });
   });
 });

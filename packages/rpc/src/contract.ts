@@ -219,6 +219,27 @@ export const ModelCheckViewSchema = z.strictObject({
 export type ModelCheckView = z.infer<typeof ModelCheckViewSchema>;
 
 const NoParamsSchema = z.strictObject({});
+
+/** Identifies one terminal (a shell started by `terminal.open`) in a window. */
+export const TerminalIdSchema = z.string().min(1).max(100);
+
+/** A terminal's size in character cells. */
+const TerminalSizeSchema = z.strictObject({
+  cols: z.int().min(2).max(1000),
+  rows: z.int().min(1).max(500),
+});
+
+/** The terminal `terminal.open` started or reattached to. */
+export const TerminalViewSchema = z.strictObject({
+  terminalId: TerminalIdSchema,
+  /** The shell's program, such as `/bin/zsh` or `powershell.exe`. */
+  shell: z.string().min(1),
+  /** The folder it started in: the project's root. */
+  cwd: z.string().min(1),
+  /** What it printed before this call (the end of it), for a page that reattaches after a reload. */
+  backlog: z.string(),
+});
+export type TerminalView = z.infer<typeof TerminalViewSchema>;
 const FeedbackParamsSchema = z.strictObject({ feedback: z.string().trim().min(1).optional() });
 const ItemNumberSchema = z.int().positive();
 
@@ -340,6 +361,22 @@ export const RPC_METHODS = {
   "session.cancel": { params: NoParamsSchema, result: z.null() },
   /** Throws away what an interrupted step saved (`HarnessView.resume`), so running it again starts from scratch. */
   "session.discardResume": { params: NoParamsSchema, result: ActionResultSchema },
+  /**
+   * Starts a shell in the open project's folder, or returns the one already running there (with what it printed so
+   * far), so hiding the terminal or reloading the page keeps it. Its output arrives as `terminal.output`.
+   */
+  "terminal.open": { params: TerminalSizeSchema, result: TerminalViewSchema },
+  /** Types `data` (keystrokes or pasted text) into the terminal. */
+  "terminal.write": {
+    params: z.strictObject({ terminalId: TerminalIdSchema, data: z.string().min(1).max(1_000_000) }),
+    result: z.null(),
+  },
+  "terminal.resize": {
+    params: TerminalSizeSchema.extend({ terminalId: TerminalIdSchema }),
+    result: z.null(),
+  },
+  /** Ends the terminal's shell and everything it runs. A later `terminal.open` starts a new one. */
+  "terminal.kill": { params: z.strictObject({ terminalId: TerminalIdSchema }), result: z.null() },
 } as const satisfies Record<string, MethodSpec>;
 
 /** A command chosen from the host's menu or keyboard shortcut, for the client to carry out. */
@@ -353,6 +390,7 @@ export const MenuCommandSchema = z.enum([
   "next",
   "reexplain",
   "cancel",
+  "toggleTerminal",
 ]);
 export type MenuCommand = z.infer<typeof MenuCommandSchema>;
 
@@ -373,6 +411,10 @@ export const RPC_NOTIFICATIONS = {
     question: z.string().min(1),
     suggestions: z.array(z.string().min(1)).max(4),
   }),
+  /** Text a terminal printed (escape sequences included), in order. */
+  "terminal.output": z.strictObject({ terminalId: TerminalIdSchema, data: z.string().min(1) }),
+  /** A terminal's shell ended: `exitCode` is its exit code, or -1 when it was killed. */
+  "terminal.exit": z.strictObject({ terminalId: TerminalIdSchema, exitCode: z.int() }),
 } as const satisfies Record<string, z.ZodType>;
 
 export type MethodName = keyof typeof RPC_METHODS;

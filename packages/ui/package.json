@@ -24,6 +24,8 @@
   "dependencies": {
     "@larkcode/rpc": "workspace:*",
     "@larkcode/schema": "workspace:*",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
     "dockview-react": "8.8.3",
     "mermaid": "12.4.1",
     "react": "19.2.9",

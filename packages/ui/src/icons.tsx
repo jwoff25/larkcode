@@ -146,6 +146,31 @@ export const Layout = (props: IconProps) => (
   </Icon>
 );
 
+export const TerminalIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <rect x="1.8" y="2.5" width="12.4" height="11" rx="1.5" />
+    <path d="m4.5 6 2 2-2 2M8.5 10.5h3" />
+  </Icon>
+);
+
+export const Restart = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3" />
+  </Icon>
+);
+
+export const Trash = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5" />
+  </Icon>
+);
+
+export const Close = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="m4 4 8 8M12 4l-8 8" />
+  </Icon>
+);
+
 /** A spinning arc for work in progress; it stays still when the user prefers reduced motion. */
 export const Spinner = ({ size = 14 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" focusable="false" className="spinner">

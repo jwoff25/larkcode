@@ -63,9 +63,14 @@ export function builderConfig(env: Env): Record<string, unknown> {
     executableName: "larkcode",
     copyright: "Copyright © LarkCode contributors",
     directories: { output: "release", buildResources: "build" },
-    // electron-vite bundles every dependency into out/, so the app ships no node_modules.
+    // electron-vite bundles every dependency into out/ except node-pty (the terminal), a native module and the only
+    // entry in package.json's `dependencies`, which electron-builder copies into node_modules.
     files: ["out/**", "package.json"],
     asar: true,
+    // Its binaries (and macOS spawn-helper) must be real files on disk to load or run.
+    asarUnpack: ["**/node_modules/node-pty/**"],
+    // node-pty ships prebuilt binaries for macOS and Windows and is compiled at install on Linux; rebuilding per arch
+    // would need a cross compiler.
     npmRebuild: false,
     // A plain package name for the installed app (updater cache folder, .deb package name).
     extraMetadata: { name: "larkcode", ...(home ? { homepage: home } : {}) },

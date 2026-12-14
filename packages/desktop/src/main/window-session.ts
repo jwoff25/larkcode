@@ -9,6 +9,7 @@ import { createApiKeyHandlers, createLayoutFileHandlers, type LayoutFileDialogs,
 import type { OpenProjects } from "./open-projects.js";
 import type { RecentProjectsStore } from "./recent-projects.js";
 import { createSessionService, type SessionHandlers, type SessionService } from "./session-service.js";
+import { createTerminalHost, type SpawnPty } from "./terminal-host.js";
 
 /** What one window needs from its host. */
 export interface WindowSessionOptions {
@@ -36,6 +37,10 @@ export interface WindowSessionOptions {
   trustFile: string;
   /** Asks whether a project's custom endpoint may receive an API key (see `SessionServiceOptions`). */
   confirmEndpoint?: (endpoint: KeyedEndpoint) => Promise<boolean>;
+  /** Starts the terminal panel's shell in a pseudo-terminal (node-pty in the app, a fake in tests). */
+  spawnPty: SpawnPty;
+  /** The OS, which picks the terminal's shell. */
+  platform: NodeJS.Platform;
 }
 
 /** The handlers behind one window, and a way to stop its work when the window closes. */
@@ -63,8 +68,15 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
   let service: SessionService | undefined;
   let releaseProject: (() => void) | undefined;
   let projectRoot: string | undefined;
+  const terminal = createTerminalHost({
+    spawn: options.spawnPty,
+    notify: options.notify,
+    env: options.env,
+    platform: options.platform,
+  });
 
   const closeProject = (): void => {
+    terminal.dispose();
     service?.dispose();
     service = undefined;
     projectRoot = undefined;
@@ -152,6 +164,24 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     "session.answerQuestion": async (params) => current()["session.answerQuestion"](params),
     "session.cancel": async (params) => current()["session.cancel"](params),
     "session.discardResume": async (params) => current()["session.discardResume"](params),
+    // The terminal is the user's own shell, so explain mode (which keeps LarkCode from changing the project) leaves
+    // it alone, as it leaves the user's editor alone.
+    "terminal.open": async (size) => {
+      if (projectRoot === undefined) throw new LarkCodeError("Open a project first.");
+      return terminal.open({ cwd: projectRoot, ...size });
+    },
+    "terminal.write": async ({ terminalId, data }) => {
+      terminal.write(terminalId, data);
+      return null;
+    },
+    "terminal.resize": async ({ terminalId, cols, rows }) => {
+      terminal.resize(terminalId, { cols, rows });
+      return null;
+    },
+    "terminal.kill": async ({ terminalId }) => {
+      terminal.kill(terminalId);
+      return null;
+    },
   };
   return {
     handlers,

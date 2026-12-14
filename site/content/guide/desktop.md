@@ -31,6 +31,18 @@ any code, and the notes from each answer are added to the Code panel. Explain mo
 on, every button that would change something is disabled, and LarkCode itself refuses to write a project file or move
 the session, from the app, the command line (`larkcode chat-mode`) or Claude Code. Switch back to Code or Plan to act.
 
+## Terminal
+
+Press **Terminal** in the header, or Ctrl+\` (on every OS), to open a terminal under the panels. It runs your usual
+shell (`$SHELL`, or PowerShell on Windows) in the project folder, so you can run the project, its tests or git without
+leaving the app. Close it the same way, or with its × button: the shell keeps running and its output is still there
+when you open it again. The restart button starts a fresh shell, the bin ends it, and once a shell has ended, Enter
+starts a new one. Drag its top edge to make it taller; the height is remembered. Opening another project in the window
+ends the shell.
+
+The terminal is yours, not LarkCode's: what you change there counts as your own edits (LarkCode reviews them like edits
+from your editor), and it works in explain mode too.
+
 ## Layouts
 
 Drag a panel's tab to move it, split the window or stack panels as tabs. The **Layout** menu in the header has three
@@ -78,4 +90,5 @@ On a Linux desktop without a keyring, keys can't be saved; set them in the envir
 | Cancel          | ⌘/Ctrl + .                 |
 | Open project    | ⌘/Ctrl + O                 |
 | Settings…       | ⌘/Ctrl + ,                 |
+| Toggle terminal | Ctrl + \`                  |
 | New window      | ⌘/Ctrl + Shift + N         |

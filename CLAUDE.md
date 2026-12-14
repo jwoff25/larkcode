@@ -23,8 +23,8 @@ rejection with alternatives and the minimal re-plan: `reject`, `replan`, quiz mo
 `@larkcode/cli` (the `larkcode` command), `@larkcode/rpc` (the JSON-RPC 2.0 contract, server and client clients use to
 drive a session; no Node imports), `@larkcode/ui` (the React UI: project picker, dockview panels, hover annotations; no
 Electron imports) and `@larkcode/desktop` (the Electron shell: the session service and window wiring in the main
-process, the sandboxed preload bridge, menus, API keys in the OS keychain, packaging with electron-builder and
-auto-update) and `packages/plugin-claude-code` (the Claude Code plugin: slash commands
+process, the sandboxed preload bridge, menus, API keys in the OS keychain, the terminal panel's shell (node-pty),
+packaging with electron-builder and auto-update) and `packages/plugin-claude-code` (the Claude Code plugin: slash commands
 and hooks that call `larkcode hook`; static files plus a test), `site/` (the VitePress documentation site) and `scripts/` (the one-command installer, `node scripts/install.mjs`, plain
 JavaScript because it runs before anything is built). Tests fake models with `@larkcode/providers/testing`; never call a real API.
 

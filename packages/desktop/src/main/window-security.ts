@@ -27,6 +27,10 @@ export function secureWebPreferences(preloadPath: string): {
  * The content security policy for the renderer. Only the app's own scripts run and nothing is fetched from
  * elsewhere. In development, Vite injects CSS as `<style>` tags and pushes updates over a local websocket, so those
  * two are allowed there and nowhere else.
+ *
+ * `<style>` elements the page creates itself are allowed everywhere (`style-src-elem`): the terminal (xterm.js) sizes
+ * and colours its text with them, and Mermaid styles its diagrams with them. That can't run code or fetch anything
+ * (images, fonts and connections stay limited to the app), and `style="..."` attributes stay blocked.
  */
 export function contentSecurityPolicy(mode: "development" | "production"): string {
   const isDev = mode === "development";
@@ -34,6 +38,7 @@ export function contentSecurityPolicy(mode: "development" | "production"): strin
     "default-src 'self'",
     "script-src 'self'",
     `style-src 'self'${isDev ? " 'unsafe-inline'" : ""}`,
+    "style-src-elem 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self'",
     `connect-src 'self'${isDev ? " ws://localhost:* ws://127.0.0.1:*" : ""}`,

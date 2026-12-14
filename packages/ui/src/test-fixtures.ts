@@ -175,6 +175,15 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.answerQuestion": vi.fn(async () => null),
     "session.cancel": vi.fn(async () => null),
     "session.discardResume": vi.fn(done),
+    "terminal.open": vi.fn(async () => ({
+      terminalId: "terminal-1",
+      shell: "/bin/zsh",
+      cwd: view.projectRoot,
+      backlog: "",
+    })),
+    "terminal.write": vi.fn(async () => null),
+    "terminal.resize": vi.fn(async () => null),
+    "terminal.kill": vi.fn(async () => null),
     ...overrides,
   };
   const [clientEnd, serverEnd] = createMemoryTransportPair();

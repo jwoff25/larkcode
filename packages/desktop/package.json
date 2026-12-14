@@ -32,5 +32,8 @@
     "vite": "8.3.8",
     "zod": "^4.6.7"
   },
-  "author": "LarkCode contributors"
+  "author": "LarkCode contributors",
+  "dependencies": {
+    "node-pty": "1.1.0"
+  }
 }
