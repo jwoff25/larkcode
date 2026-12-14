@@ -2825,7 +2825,7 @@ isn't shown before there is a task.
 ### FS-5 Approve, reject and back by asking
 
 1. With a chunk on show, type "looks good, approve it". 2. Type "reject this one, it's too clever". 3. Type "go back
-one".
+   one".
 
 **Expected:** each does the real action (as the buttons would) and the decision card follows. A question such as
 "why does this use a Map?" is still only answered, and the reply never claims to have done something it didn't.
