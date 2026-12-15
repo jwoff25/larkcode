@@ -24,6 +24,7 @@ import {
   modelCheckTargets,
   nextChunk,
   planSession,
+  prefetchNextChunk,
   providerForRole,
   providerKeyName,
   ReadOnlyModeError,
@@ -60,6 +61,7 @@ import {
   type ChatTrigger,
   chunkName,
   DEFAULT_SETUP_MODELS,
+  isJustInTime,
   modelsForProvider,
   providerRegions,
   type Role,
@@ -140,6 +142,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   let journal: ResumeJournal | undefined;
   /** The notices of the action in progress, which become its reply in the chat. */
   let notices: string[] | undefined;
+  /** The next chunk being written in the background while the user reviews the current one. */
+  let prefetching: { controller: AbortController; done: Promise<void> } | undefined;
 
   /** Tells the client about a step of the action in progress, and records it in the action's chat turn. */
   const progress = (message: string): void => {
@@ -189,6 +193,30 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const config = await new HarnessStore(root).readConfig();
     const environment = await env();
     return (role) => journaled(providerForRole(config, role, { env: environment, trust }));
+  };
+
+  /**
+   * Starts writing the next chunk of a just-in-time plan in the background (see `prefetchNextChunk`), unless that is
+   * already under way. It runs outside `exclusive`, so the user can take the quiz or read the chunk meanwhile, and its
+   * models' reasoning stays out of the chat.
+   */
+  const startPrefetch = (): void => {
+    if (prefetching) return;
+    const controller = new AbortController();
+    const done = (async () => {
+      const [config, environment] = await Promise.all([new HarnessStore(root).readConfig(), env()]);
+      const providerFor =
+        options.providerFor ?? ((role: Role) => providerForRole(config, role, { env: environment, trust }));
+      await prefetchNextChunk(root, { providerFor, env: environment, signal: controller.signal });
+    })()
+      .catch((err: unknown) => {
+        // Only a head start is lost: when the user moves on, the chunk is written then, and any error shows there.
+        if (!controller.signal.aborted) console.warn("LarkCode: couldn't prepare the next chunk ahead of time", err);
+      })
+      .finally(() => {
+        if (prefetching?.controller === controller) prefetching = undefined;
+      });
+    prefetching = { controller, done };
   };
 
   /** Asks the user the planner's question, unless they answered it before the action was interrupted. */
@@ -321,6 +349,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   };
 
   const presentNext = async (ctx: ActionContext): Promise<void> => {
+    // A chunk being written in the background is likely the one about to be presented: let it finish and use it.
+    if (prefetching) {
+      progress("Finishing the chunk LarkCode started writing while you reviewed the last one...");
+      await prefetching.done;
+    }
     const result = await nextChunk(root, {
       providerFor: await providers(),
       env: await env(),
@@ -341,6 +374,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
           "Review it in the Changes panel, then approve it, reject it or go back.",
       );
     }
+    if (isJustInTime(await new HarnessStore(root).readAnswerKey())) startPrefetch();
   };
 
   const runReplan = async (ctx: ActionContext, feedback: string | undefined): Promise<void> => {
@@ -368,7 +402,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     });
     switch (result.approved) {
       case "spec":
-        ctx.notices.push("Approved the spec. Next, LarkCode writes the hidden answer key and the chunk plan.");
+        ctx.notices.push("Approved the spec. Next, LarkCode plans the chunks.");
         return;
       case "plan":
         ctx.notices.push(`Approved the plan (${result.chunkCount} chunks).`);
@@ -832,6 +866,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     },
     "session.cancel": async () => {
       running?.controller.abort();
+      prefetching?.controller.abort();
       return null;
     },
     "session.discardResume": () =>
@@ -843,12 +878,17 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 
   return {
     handlers: refusedInExplainMode(root, handlers),
-    dispose: () => running?.controller.abort(),
+    dispose: () => {
+      running?.controller.abort();
+      prefetching?.controller.abort();
+    },
     busyWith: () => running?.label,
     stop: async () => {
       const current = running;
+      const background = prefetching;
       current?.controller.abort();
-      await current?.stopped;
+      background?.controller.abort();
+      await Promise.all([current?.stopped, background?.done]);
     },
   };
 }

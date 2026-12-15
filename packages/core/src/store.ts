@@ -24,6 +24,8 @@ import {
   MarginNotesSchema,
   type Plan,
   PlanSchema,
+  type Prefetch,
+  PrefetchSchema,
   type Quiz,
   QuizSchema,
   type Replan,
@@ -239,6 +241,27 @@ export class HarnessStore {
     return this.writeJson(quizFile(quiz.chunkId), QuizSchema, quiz);
   }
 
+  /** Reads and validates `chunks/<id>/prefetch.json`, or returns undefined when the chunk wasn't prefetched. */
+  async tryReadPrefetch(id: ChunkId): Promise<Prefetch | undefined> {
+    try {
+      await access(this.path(prefetchFile(id)));
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT")) return undefined;
+      throw err;
+    }
+    return this.readJson(prefetchFile(id), PrefetchSchema);
+  }
+
+  /** Validates and atomically writes `chunks/<id>/prefetch.json`. */
+  writePrefetch(prefetch: Prefetch): Promise<void> {
+    return this.writeJson(prefetchFile(prefetch.chunkId), PrefetchSchema, prefetch);
+  }
+
+  /** Deletes `chunks/<id>/prefetch.json`, if there is one: a prefetched chunk is used once at most. */
+  async removePrefetch(id: ChunkId): Promise<void> {
+    await rm(this.path(prefetchFile(id)), { force: true });
+  }
+
   /** Reads and validates `chunks/<id>/manual-tests.json`, or returns undefined when the chunk has none yet. */
   async tryReadManualTests(id: ChunkId): Promise<ManualTests | undefined> {
     try {
@@ -345,6 +368,11 @@ function reviewFile(id: ChunkId): string {
 /** The path of a chunk's quiz inside `.harness/`. */
 function quizFile(id: ChunkId): string {
   return join("chunks", id, "quiz.json");
+}
+
+/** The path of a chunk prefetched in the background inside `.harness/`. */
+function prefetchFile(id: ChunkId): string {
+  return join("chunks", id, "prefetch.json");
 }
 
 /** The path of a chunk's manual tests inside `.harness/`. */

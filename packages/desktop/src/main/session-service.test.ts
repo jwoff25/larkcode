@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { approve, checkWrite, initHarness, nextChunk, planSession, writeSpec } from "@larkcode/core";
+import { approve, checkWrite, HarnessStore, initHarness, nextChunk, planSession, writeSpec } from "@larkcode/core";
 import type { ModelProvider } from "@larkcode/providers";
 import { fakeModelServer, scriptedProvider } from "@larkcode/providers/testing";
 import type { NotificationName, NotificationParams } from "@larkcode/rpc";
@@ -108,7 +108,22 @@ function start(root: string, replies: Partial<Record<Role, unknown[]>>, onSent: 
     },
   });
   services.push(service);
-  return { handlers: service.handlers, sent, service };
+  // These tests script the answer key and a plan cut from it, so every project they set up plans that way.
+  const handlers: typeof service.handlers = {
+    ...service.handlers,
+    "session.init": async (params) => {
+      const result = await service.handlers["session.init"](params);
+      await useAnswerKey(root);
+      return result;
+    },
+  };
+  return { handlers, sent, service: { ...service, handlers } };
+}
+
+/** Sets the project to plan from an answer key (`chunking: "answer-key"`). */
+async function useAnswerKey(root: string): Promise<void> {
+  const store = new HarnessStore(root);
+  await store.writeConfig({ ...(await store.readConfig()), chunking: "answer-key" });
 }
 
 /**
@@ -391,6 +406,7 @@ describe("the desktop session service", () => {
       explainer: [explanation("src/a.mjs", 1, true)],
     });
     await initHarness(root, { mode: "pro" });
+    await useAnswerKey(root);
     await writeSpec(root, { kind: "request", request: "export two constants" }, { providerFor });
     await approve(root);
     await planSession(root, { providerFor, env: process.env });

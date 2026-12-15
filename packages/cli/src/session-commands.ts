@@ -13,9 +13,11 @@ import {
   writeSpec,
 } from "@larkcode/core";
 import {
+  type AnswerKey,
   assertNever,
   type CheckCommands,
   chunkName,
+  isJustInTime,
   type Phase,
   type Plan,
   type PlanChunk,
@@ -130,7 +132,7 @@ export async function planCommand(args: string[], io: Io): Promise<number> {
   const isPlanned = !["INIT", "SPEC", "SPEC_REVIEW", "ANSWER_KEY", "PLAN"].includes(cursor.phase);
   if (isPlanned && values.feedback === undefined) {
     const [plan, answerKey] = await Promise.all([store.readPlan(), store.readAnswerKey()]);
-    printPlan(plan, answerKey.stages, io);
+    printPlan(plan, answerKey, io);
     io.out(`Next: ${nextStepHint(cursor.phase)}`);
     return 0;
   }
@@ -143,7 +145,7 @@ export async function planCommand(args: string[], io: Io): Promise<number> {
     onProgress: (event) => printProgress(event, io),
     signal: io.signal,
   });
-  printPlan(result.plan, result.answerKey.stages, io);
+  printPlan(result.plan, result.answerKey, io);
   io.out(`Next: ${nextStepHint("PLAN_REVIEW")}`);
   return 0;
 }
@@ -231,6 +233,9 @@ function printProgress(event: PlanningEvent, io: Io): void {
     case "plan-writing":
       io.out(event.round === 1 ? "Planning the chunks..." : `Re-planning (attempt ${event.round})...`);
       return;
+    case "plan-outlining":
+      io.out("Planning the chunks...");
+      return;
     case "plan-checking":
       io.out(`  Building after "${event.title}"...`);
       return;
@@ -249,15 +254,20 @@ function printProgress(event: PlanningEvent, io: Io): void {
   }
 }
 
-function printPlan(plan: Plan, stages: readonly Stage[], io: Io): void {
+function printPlan(plan: Plan, answerKey: AnswerKey, io: Io): void {
   const total = plan.chunks.reduce((sum, chunk) => sum + chunk.estLines, 0);
-  io.out(`Plan: ${plan.chunks.length} chunks, ${total} changed lines`);
+  const estimate = isJustInTime(answerKey) ? "about " : "";
+  io.out(`Plan: ${plan.chunks.length} chunks, ${estimate}${total} changed lines`);
   for (const [i, chunk] of plan.chunks.entries()) {
     const tag = `${chunk.boilerplate ? " [boilerplate]" : ""}${statusTag(chunk)}`;
     io.out(`  ${i + 1}. ${chunk.title}${tag} (${chunk.estLines} lines: ${chunk.files.join(", ")})`);
     io.out(`       ${chunk.intent}`);
   }
-  io.out(buildSummary(plan, stages));
+  io.out(
+    isJustInTime(answerKey)
+      ? "Each chunk is written when you reach it, and shown only once the project builds with it."
+      : buildSummary(plan, answerKey.stages),
+  );
 }
 
 /** One line on how the plan's build checks went. */

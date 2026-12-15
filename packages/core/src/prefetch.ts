@@ -1,0 +1,80 @@
+import { resolve } from "node:path";
+import { isJustInTime, type Phase, type PlanChunk, PREFETCH_REF_PREFIX } from "@larkcode/schema";
+import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
+import { type ChunkWriterOptions, explainChunk, explainedFiles, generateForPlan } from "./chunk-writer.js";
+import { GitHelper } from "./git.js";
+import { isReadOnly } from "./read-only.js";
+import { HARNESS_FILES, HarnessStore } from "./store.js";
+
+/** The phases a presented chunk waits in, when the next one can be written in the background. */
+const WAITING_PHASES: readonly Phase[] = ["QUIZ", "VERIFY", "AWAIT_DECISION"];
+
+/** What `prefetchNextChunk` did: wrote the next chunk ahead of time, or why it didn't. */
+export type PrefetchResult =
+  | { outcome: "prefetched"; chunk: PlanChunk }
+  | { outcome: "not-needed"; reason: "not-waiting" | "not-just-in-time" | "no-next-chunk" | "already-prefetched" }
+  /** The project already does what the next chunk asks, or the session moved on while it was written. */
+  | { outcome: "discarded" };
+
+/**
+ * Writes and explains the next chunk of a just-in-time plan in the background, while the user reviews the current
+ * one, so it is ready the moment they approve. It is written on the current chunk as presented and saved as
+ * `chunks/NNN/prefetch.json`; `nextChunk` uses it only when the project is still exactly that and the plan entry
+ * unchanged (no edits, quick changes or re-plans in between), and writes the chunk afresh otherwise. Never moves the
+ * session, and never touches the working tree.
+ * @throws LarkCodeError when a model or check fails; the prefetch is then simply missing.
+ */
+export async function prefetchNextChunk(projectRoot: string, options: ChunkWriterOptions): Promise<PrefetchResult> {
+  const root = resolve(projectRoot);
+  const now = options.now ?? (() => new Date());
+  const store = new HarnessStore(root);
+  const cursor = await store.readCursor();
+  if (!WAITING_PHASES.includes(cursor.phase) || (await isReadOnly(store))) {
+    return { outcome: "not-needed", reason: "not-waiting" };
+  }
+  if (!isJustInTime(await store.readAnswerKey())) return { outcome: "not-needed", reason: "not-just-in-time" };
+  const plan = await store.readPlan();
+  const { planChunk: current, index } = currentChunk(plan, cursor);
+  const next = plan.chunks[index + 1];
+  if (next?.status !== "pending") return { outcome: "not-needed", reason: "no-next-chunk" };
+  const { appliedSha: baseSha } = await store.readChunk(current.id);
+  const existing = await store.tryReadPrefetch(next.id);
+  if (existing?.baseSha === baseSha && JSON.stringify(existing.planChunk) === JSON.stringify(next)) {
+    return { outcome: "not-needed", reason: "already-prefetched" };
+  }
+
+  const git = new GitHelper(root, { signal: options.signal });
+  const [config, spec] = await Promise.all([store.readConfig(), store.readText(HARNESS_FILES.spec)]);
+  const context = { root, store, git, plan, index: index + 1, options, now };
+  const sha = await generateForPlan({
+    ...context,
+    config,
+    spec,
+    baseSha,
+    planChunk: next,
+    onProgress: options.onProgress ?? (() => {}),
+  });
+  if (!(await git.hasChanges(baseSha, sha, PROJECT_PATHSPEC))) return { outcome: "discarded" };
+  const files = await explainedFiles(git, baseSha, sha);
+  const explanation = await explainChunk({ ...context, spec, config, planChunk: next, files });
+
+  // The user may have approved, gone back or changed the plan while the chunk was written.
+  const after = await store.readCursor();
+  if (after.chunkId !== cursor.chunkId || !WAITING_PHASES.includes(after.phase)) return { outcome: "discarded" };
+  await git.updateRef(`${PREFETCH_REF_PREFIX}${next.id}`, sha);
+  await store.writePrefetch({
+    chunkId: next.id,
+    baseSha,
+    planChunk: next,
+    chunk: {
+      id: next.id,
+      baseSha,
+      appliedSha: sha,
+      source: "generated",
+      changes: files.map((f) => ({ file: f.path, patch: f.patch })),
+      ...explanation,
+      verify: next.verify,
+    },
+  });
+  return { outcome: "prefetched", chunk: next };
+}

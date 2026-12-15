@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ChunkingSchema } from "./answer-key.js";
 import { assertNever } from "./assert.js";
 import { HARNESS_FORMAT_VERSION } from "./common.js";
 import { LayoutSettingSchema } from "./layout.js";
@@ -254,6 +255,11 @@ export const ConfigSchema = z.strictObject({
   checks: ChecksSchema.optional(),
   /** The desktop app's panel layout for this project. Absent means the preset that matches `mode`. */
   layout: LayoutSettingSchema.optional(),
+  /**
+   * How the next plan's code is written (see `ChunkingSchema`). Absent means just in time: the plan lists what each
+   * chunk adds, and each chunk's code is written against the real project when the user reaches it.
+   */
+  chunking: ChunkingSchema.optional(),
 });
 export type Config = z.infer<typeof ConfigSchema>;
 

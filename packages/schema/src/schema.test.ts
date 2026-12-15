@@ -13,7 +13,9 @@ import {
   emptyPlan,
   formatCommandLine,
   harnessFileSchemas,
+  isJustInTime,
   isProviderEndpoint,
+  justInTimeAnswerKey,
   LEGACY_REF_ROOT,
   LogEventSchema,
   ManualTestsSchema,
@@ -173,6 +175,13 @@ describe("answer key", () => {
     expect(AnswerKeySchema.safeParse({ ...valid, sha: "abc" }).success).toBe(false);
     expect(AnswerKeySchema.safeParse({ ...valid, files: ["../x.ts"] }).success).toBe(false);
     expect(AnswerKeySchema.safeParse({ ...valid, files: [] }).success).toBe(false);
+  });
+
+  it("accepts a just-in-time key, which has no files or stages", () => {
+    const key = justInTimeAnswerKey(valid.baseSha);
+    expect(AnswerKeySchema.parse(key)).toEqual(key);
+    expect(isJustInTime(key)).toBe(true);
+    expect(isJustInTime(AnswerKeySchema.parse(valid))).toBe(false);
   });
 });
 

@@ -75,7 +75,8 @@ const misorderedPlan = { chunks: [planned("001", ["src/main.mjs"]), planned("002
 /** A project at ANSWER_KEY: spec written with the given checks and approved. */
 async function approvedProject(checks: Record<string, string[]>): Promise<{ root: string; store: HarnessStore }> {
   const root = await tempDir();
-  await initHarness(root);
+  const { config } = await initHarness(root);
+  await new HarnessStore(root).writeConfig({ ...config, chunking: "answer-key" });
   await writeFile(join(root, "build.mjs"), BUILD_SCRIPT);
   const { provider } = scriptedProvider([JSON.stringify(specDraftFixture(checks))]);
   await writeSpec(root, { kind: "request", request: "sum numbers" }, { providerFor: () => provider });
