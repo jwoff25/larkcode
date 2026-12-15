@@ -36,6 +36,11 @@ export interface PlanSessionOptions extends SessionOptions {
   env: Readonly<Record<string, string | undefined>>;
   /** Required at PLAN_REVIEW: what the user wants changed in the plan. */
   feedback?: string;
+  /**
+   * With `feedback` at PLAN_REVIEW: write a brand-new plan from the spec, with `feedback` as the user's instructions,
+   * instead of revising the current plan (the chunker never sees it). For starting over.
+   */
+  fresh?: boolean;
   onProgress?: (event: PlanningEvent) => void;
   /** True for a quick change from the chat: the chunker uses as few chunks as it can. */
   quick?: boolean;
@@ -127,10 +132,10 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
       );
     }
 
+    const revising = cursor.phase === "PLAN_REVIEW" && options.feedback !== undefined;
     const revision =
-      cursor.phase === "PLAN_REVIEW" && options.feedback !== undefined
-        ? { plan: await store.readPlan(), feedback: options.feedback }
-        : undefined;
+      revising && !options.fresh ? { plan: await store.readPlan(), feedback: options.feedback ?? "" } : undefined;
+    const guidance = revising && options.fresh ? options.feedback : undefined;
     const checked = await writePlan({
       chunker: options.providerFor("chunker"),
       git,
@@ -142,6 +147,7 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
         answerKey: answerKeyFiles,
         budget: config.budget,
         revision,
+        guidance,
         quick: options.quick,
         entryPoints: entryPointsToBuild(snapshot, answerKeyFiles),
       },
@@ -179,11 +185,11 @@ async function outlineSession(
     now: () => Date;
   },
 ): Promise<PlanSessionResult> {
-  const { git, baseSha, spec, project, snapshot, budget, now, feedback, quick, signal } = context;
+  const { git, baseSha, spec, project, snapshot, budget, now, feedback, fresh, quick, signal } = context;
+  const revising = cursor.phase === "PLAN_REVIEW" && feedback !== undefined;
   const revision =
-    cursor.phase === "PLAN_REVIEW" && feedback !== undefined
-      ? { lld: await store.readLld(), plan: await store.readPlan(), feedback }
-      : undefined;
+    revising && !fresh ? { lld: await store.readLld(), plan: await store.readPlan(), feedback } : undefined;
+  const guidance = revising && fresh ? feedback : undefined;
   const { design, chunks } = await writeOutline({
     chunker: context.providerFor("chunker"),
     input: {
@@ -191,6 +197,7 @@ async function outlineSession(
       project,
       budget,
       revision,
+      guidance,
       quick,
       entryPoints: missingEntryPoints(findEntryPoints(snapshotFiles(snapshot)), snapshot.paths),
     },

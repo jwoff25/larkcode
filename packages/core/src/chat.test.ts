@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   ChatTurnBuilder,
   chatHistory,
+  currentTaskTurns,
   recordChatTurn,
   routeFor,
   type SessionMove,
@@ -66,7 +67,7 @@ describe("triageMessage", () => {
     const prompt = planner.requests[0]?.messages[0]?.content ?? "";
     expect(prompt).toContain("The user's message:\nAdd a sum function");
     expect(prompt).toContain("User: What is this?\nLarkCode: Hi.");
-    expect(prompt).toContain("No task is under way.");
+    expect(prompt).toContain("No task is under way:");
   });
 
   it("only answers while a task is under way, and tells the planner what the task is", async () => {
@@ -95,7 +96,7 @@ describe("triageMessage", () => {
 
   it("reads a reply without a session move as having none", async () => {
     const root = await idleProject();
-    const { session: _none, ...older } = triage({ route: "answer" });
+    const { session: _none, ...older } = triage({ route: "answer", estimatedChunks: 0 });
     const { providerFor } = plannerOnly([older]);
 
     const result = await triageMessage(root, "What is this?", "code", { providerFor });
@@ -143,6 +144,22 @@ describe("routeFor", () => {
     expect(routeFor(triage({ route: "session", session: null }), "AWAIT_DECISION")).toBe("answer");
   });
 
+  it("starts new work when idle even if the planner chose to answer a request it sized as code", () => {
+    expect(routeFor(triage({ route: "answer", estimatedChunks: 6 }), "SPEC")).toBe("plan");
+    expect(routeFor(triage({ route: "answer", estimatedChunks: 2 }), "DONE")).toBe("quick");
+    expect(routeFor(triage({ route: "answer", estimatedChunks: 6 }), "AWAIT_DECISION")).toBe("answer");
+  });
+
+  it("takes 'forget everything and build this' with no task yet as new work", () => {
+    const fresh = {
+      route: "session" as const,
+      estimatedChunks: 0,
+      session: { action: "start-fresh" as const, chunkId: null, note: "A debate site." },
+    };
+    expect(routeFor(triage(fresh), "SPEC")).toBe("plan");
+    expect(routeFor(triage({ ...fresh, session: { ...fresh.session, note: null } }), "SPEC")).toBe("answer");
+  });
+
   it("never treats feedback as feedback when nothing is under review", () => {
     expect(routeFor(triage({ route: "feedback" }), "AWAIT_DECISION")).toBe("answer");
     expect(routeFor(triage({ route: "feedback", estimatedChunks: 1 }), "DONE")).toBe("quick");
@@ -150,6 +167,20 @@ describe("routeFor", () => {
 });
 
 describe("chatHistory", () => {
+  it("leaves out everything before the task last started over", () => {
+    const turns: ChatTurn[] = [
+      {
+        id: "t1",
+        ...turn({ trigger: { type: "message", text: "build a debate site", mode: "code" }, reply: ["Plan approved."] }),
+      },
+      { id: "t2", ...turn({ trigger: { type: "action", label: "Start a new task" }, startsOver: true }) },
+      { id: "t3", ...turn({ trigger: { type: "message", text: "build a todo app", mode: "code" } }) },
+    ];
+
+    expect(chatHistory(turns)).toEqual([{ user: "build a todo app", reply: "Hi." }]);
+    expect(currentTaskTurns(turns).map((t) => t.id)).toEqual(["t2", "t3"]);
+  });
+
   it("keeps the last message turns, leaving out button presses", () => {
     const turns: ChatTurn[] = Array.from({ length: 10 }, (_, i) => ({
       id: `t${i + 1}`,

@@ -451,18 +451,23 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     ctx.notices.push(`Revised the HLD: **${result.draft.title}**. Approve it when it looks right.`);
   };
 
-  const writePlan = async (ctx: ActionContext, feedback: string | undefined): Promise<void> => {
+  const writePlan = async (
+    ctx: ActionContext,
+    feedback: string | undefined,
+    { fresh = false }: { fresh?: boolean } = {},
+  ): Promise<void> => {
     const result = await planSession(root, {
       providerFor: await providers(),
       env: await env(),
       feedback,
+      fresh,
       onProgress,
       signal: ctx.signal,
       checkCache: ctx.journal?.checks,
     });
     const count = result.plan.chunks.length;
     ctx.notices.push(
-      `${feedback === undefined ? "Wrote" : "Revised"} the LLD: ${count} chunk${count === 1 ? "" : "s"}. Look it over in the LLD panel, then approve it.`,
+      `${feedback === undefined ? "Wrote the LLD" : fresh ? "Wrote a new LLD" : "Revised the LLD"}: ${count} chunk${count === 1 ? "" : "s"}. Look it over in the LLD panel, then approve it.`,
     );
   };
 
@@ -522,7 +527,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const { triage, route } = await triageMessage(root, message, mode, { providerFor, signal: ctx.signal });
     ctx.turn?.breakReasoning();
     reasoning(triage.assessment);
-    ctx.turn?.addReply(triage.reply);
+    // When LarkCode overrode an "answer" to start new work, the planner's reply describes something that isn't
+    // happening (often an earlier task's spec or approval), so it is replaced.
+    const isOverridden =
+      (triage.route === "answer" || triage.route === "session") && (route === "quick" || route === "plan");
+    ctx.turn?.addReply(isOverridden ? "This is new work, so I'm starting it from scratch." : triage.reply);
     if (route === "answer") return setRoute("answer");
     if (route === "session" && triage.session) {
       setRoute("session");
@@ -543,13 +552,18 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       );
       return;
     }
-    await startNewTask(root, { signal: ctx.signal });
+    if (await startNewTask(root, { signal: ctx.signal })) markStartsOver(ctx);
     if (mode === "plan") {
       setRoute("plan");
       return writeFullSpec(ctx, message);
     }
     setRoute("quick");
     return quickChange(ctx, message);
+  };
+
+  /** Marks the action's chat turn as starting the task over, so later prompts leave out the turns before it. */
+  const markStartsOver = (ctx: ActionContext): void => {
+    if (ctx.turn) ctx.turn.startsOver = true;
   };
 
   /** Steps back one chunk (or out of a review or a re-plan) and says what changed. */
@@ -588,6 +602,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const restart = async (ctx: ActionContext, target: RestartTarget, note: string | undefined): Promise<void> => {
     progress(RESTART_STEPS[target]);
     const result = await restartSession(root, target, { signal: ctx.signal });
+    if (result.moved) markStartsOver(ctx);
     if (result.undoneChunks > 0) {
       const count = result.undoneChunks;
       ctx.notices.push(`Took ${count} chunk${count === 1 ? "" : "s"} out of your files.`);
@@ -600,7 +615,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const hasNote = note !== undefined && note.trim() !== "";
     switch (target) {
       case "plan":
-        if (hasNote) return writePlan(ctx, note);
+        // A note asks for a new plan: written from the HLD alone, never as a revision of the one thrown away.
+        if (hasNote) return writePlan(ctx, note, { fresh: true });
         ctx.notices.push(
           "Back at the LLD's review. Approve the LLD to start the chunks again, or tell me what to change.",
         );
@@ -741,7 +757,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       act(choice === "plan" ? "Draft a full plan" : "Do it as a quick change", async (ctx) => {
         await requireIdle();
         const request = await takeChatOffer(root, turnId, choice);
-        await startNewTask(root, { signal: ctx.signal });
+        if (await startNewTask(root, { signal: ctx.signal })) markStartsOver(ctx);
         if (ctx.turn) ctx.turn.route = choice;
         return choice === "plan" ? writeFullSpec(ctx, request) : quickChange(ctx, request);
       }),

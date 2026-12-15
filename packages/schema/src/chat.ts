@@ -67,6 +67,11 @@ export const ChatTurnSchema = z.strictObject({
   reply: z.array(z.string().min(1)),
   outcome: z.enum(["done", "failed", "cancelled"]),
   offer: ChatOfferSchema.optional(),
+  /**
+   * True when this turn started the task over (a restart, or a new task). The turns before it belong to an earlier
+   * task, so the models are never shown them as context.
+   */
+  startsOver: z.literal(true).optional(),
 });
 export type ChatTurn = z.infer<typeof ChatTurnSchema>;
 

@@ -299,6 +299,8 @@ export interface ChunkPlanPromptInput {
   budget: Budget;
   /** Set when the user asked for changes at PLAN_REVIEW. */
   revision?: { plan: Plan; feedback: string };
+  /** For a plan written afresh after starting over: what the user asked for in the new plan. */
+  guidance?: string;
   /** True for a quick change from the chat: as few chunks as the budget allows. */
   quick?: boolean;
   /** Files the project's scripts run that the base doesn't have yet: the chunker delivers these early. */
@@ -338,7 +340,7 @@ export function chunkPlanPrompt(answerKeyPaths: readonly string[]): RolePrompt<C
 }
 
 function renderPlanMessages(input: ChunkPlanPromptInput): { role: "user" | "assistant"; content: string }[] {
-  const { spec, project, answerKey, budget, revision, problems, quick, entryPoints = [] } = input;
+  const { spec, project, answerKey, budget, revision, guidance, problems, quick, entryPoints = [] } = input;
   const parts = [
     `Approved spec:\n${spec}`,
     `The project before the answer key:\n${project}`,
@@ -358,6 +360,12 @@ function renderPlanMessages(input: ChunkPlanPromptInput): { role: "user" | "assi
     parts.push(
       `This is a quick change the user asked for in chat, not a feature: use as few chunks as the line budget ` +
         `allows, ideally one, at most ${QUICK_CHANGE_MAX_CHUNKS}.`,
+    );
+  }
+  if (guidance) {
+    parts.push(
+      `The user threw away the previous plan and wants a completely new one, written from scratch from the design above ` +
+        `(don't try to recreate an earlier plan). Their instructions for it: ${guidance}`,
     );
   }
   if (revision) {
