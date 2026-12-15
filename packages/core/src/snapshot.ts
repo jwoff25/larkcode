@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { hasErrorCode } from "./errors.js";
+import type { GitHelper } from "./git.js";
 import { HARNESS_DIR } from "./store.js";
 
 /** Files larger than this are listed but their contents are left out of prompts. */
@@ -67,6 +68,14 @@ export async function readProjectSnapshot(paths: readonly string[], read: FileRe
     files.push({ path, content });
   }
   return { paths: present, files, omitted };
+}
+
+/** The project's text files as committed in `sha`, for a prompt (see `readProjectSnapshot`). */
+export async function snapshotAt(
+  git: Pick<GitHelper, "listFilesAt" | "showFile">,
+  sha: string,
+): Promise<ProjectSnapshot> {
+  return readProjectSnapshot(await git.listFilesAt(sha), (path) => git.showFile(sha, path));
 }
 
 /** The snapshot as prompt text: a file list, then each file's contents between markers. */

@@ -1,0 +1,263 @@
+import type { ModelProvider } from "@larkcode/providers";
+import {
+  type Budget,
+  ChunkIdSchema,
+  fileKind,
+  type Plan,
+  type PlanChunk,
+  PlanItemSchema,
+  SUPPORT_ITEM_KINDS,
+} from "@larkcode/schema";
+import { z } from "zod";
+import { refineUniquePaths, WritablePathSchema } from "./answer-key.js";
+import {
+  CHUNK_TITLE_RULE,
+  chunkIdAt,
+  MAX_PLAN_CHUNKS,
+  type PlanIssue,
+  QUICK_CHANGE_MAX_CHUNKS,
+  RUNNABLE_FIRST_RULE,
+} from "./chunk-plan.js";
+import { type EntryPoint, renderEntryPoints } from "./entry-points.js";
+import { type RolePrompt, runRole } from "./roles.js";
+import { writingGuide } from "./writing-guide.js";
+
+/** One chunk of a just-in-time plan, as the chunker outlines it: what it adds, item by item, but no code. */
+export const OutlinedChunkSchema = z.strictObject({
+  id: ChunkIdSchema,
+  title: z.string().min(1).max(100),
+  intent: z.string().min(1),
+  files: z
+    .array(WritablePathSchema)
+    .min(1)
+    .superRefine((files, ctx) =>
+      refineUniquePaths(
+        files.map((path) => ({ path })),
+        ctx,
+      ),
+    ),
+  dependsOn: z.array(ChunkIdSchema),
+  verify: z.string().min(1),
+  boilerplate: z.boolean(),
+  /** The chunker's estimate of the lines the chunk adds plus removes. */
+  estLines: z.int().nonnegative(),
+  items: z.array(PlanItemSchema).min(1),
+});
+export type OutlinedChunk = z.infer<typeof OutlinedChunkSchema>;
+
+/** The chunker's outline of a just-in-time plan. */
+export interface OutlineOutput {
+  chunks: OutlinedChunk[];
+}
+
+/**
+ * How the chunker orders a just-in-time plan: forwards from what runs, one piece of behaviour per chunk, with every
+ * type, constant, config value and dependency arriving with the code that uses it.
+ */
+export const JUST_IN_TIME_ORDER_RULE =
+  "- Divide the work the way a programmer writes it by hand, not the way it looks from above when finished. Work " +
+  "forwards by functionality: start from what runs and add one working piece of behaviour per chunk, following " +
+  "the program's flow. Never work backwards from the design: no chunk of only types, only constants, only " +
+  "helpers or only config.\n" +
+  "- A type, enum, constant, config value or dependency arrives in the first chunk whose code uses it, never " +
+  "earlier, and its item names that code in usedBy. A shared types or constants file starts with what its first " +
+  "chunk needs and grows chunk by chunk (action change).\n" +
+  "- Split a big file across chunks by functionality: its first chunk sets it up with the functions that chunk " +
+  "needs, later chunks add or fill in one related group of functions each.\n" +
+  "- An interface (or abstract class, protocol, trait) comes in the same chunk as something that implements it.\n" +
+  "- Build and run commands (package.json scripts, Gradle tasks, Makefile targets, Dockerfiles, CI) and " +
+  "dependencies arrive in the chunk where the code they build or run is ready. A manifest starts with only what " +
+  "its first chunk needs.\n" +
+  "- Unit tests go in the same chunk as the code they test, never a later one.\n" +
+  "- Every chunk must leave the project building and its tests passing.";
+
+/** Input to the outline prompt. */
+export interface OutlinePromptInput {
+  spec: string;
+  /** The project as it is now, as prompt text (see `renderSnapshot`). */
+  project: string;
+  budget: Budget;
+  /** Set when the user asked for changes at PLAN_REVIEW. */
+  revision?: { plan: Plan; feedback: string };
+  /** True for a quick change from the chat: as few chunks as the budget allows. */
+  quick?: boolean;
+  /** Files the project's scripts run that don't exist yet: the chunker delivers these early. */
+  entryPoints?: readonly EntryPoint[];
+}
+
+/**
+ * Problems that make an outline impossible to follow chunk by chunk: ids out of sequence, dependencies on later
+ * chunks, items in files the chunk doesn't list (or files with no item), something added twice or changed before it
+ * exists, a type, constant, config value or dependency that no code in its chunk uses, and boilerplate chunks with
+ * program code in them. `existingPaths` are the project's files before the plan. Pure, so it runs inside schema
+ * validation and its messages go back to the model.
+ */
+export function outlineIssues(chunks: readonly OutlinedChunk[], existingPaths: readonly string[]): PlanIssue[] {
+  const issues: PlanIssue[] = [];
+  const existing = new Set(existingPaths);
+  const added = new Set<string>();
+  const touched = new Set<string>();
+  chunks.forEach((chunk, i) => {
+    const at = (...rest: (string | number)[]) => ["chunks", i, ...rest];
+    const id = chunkIdAt(i);
+    if (chunk.id !== id) issues.push({ path: at("id"), message: `chunk ${i + 1} must have id ${id}` });
+    for (const dep of chunk.dependsOn) {
+      if (dep >= id) issues.push({ path: at("dependsOn"), message: `chunk ${id} can only depend on earlier chunks` });
+    }
+    if (chunk.boilerplate) {
+      const code = chunk.files.filter((file) => fileKind(file) === "code");
+      if (code.length > 0) {
+        issues.push({
+          path: at("boilerplate"),
+          message: `chunk ${id} is marked boilerplate but has program code (${code.join(", ")}); only scaffolding, config and data may be boilerplate`,
+        });
+      }
+    }
+    const names = chunk.items.map((item) => item.name);
+    for (const file of chunk.files) {
+      if (!chunk.items.some((item) => item.file === file)) {
+        issues.push({ path: at("items"), message: `chunk ${id} lists ${file} but no item says what it adds there` });
+      }
+    }
+    chunk.items.forEach((item, j) => {
+      const itemAt = (...rest: string[]) => at("items", j, ...rest);
+      const key = `${item.name} in ${item.file}`;
+      if (!chunk.files.includes(item.file)) {
+        issues.push({ path: itemAt("file"), message: `${key} is in a file chunk ${id} doesn't list` });
+      }
+      if (item.action === "add" && added.has(key)) {
+        issues.push({ path: itemAt("action"), message: `${key} is added twice; later chunks use action change` });
+      }
+      if (item.action === "change" && !added.has(key) && !touched.has(item.file) && !existing.has(item.file)) {
+        issues.push({
+          path: itemAt("action"),
+          message: `chunk ${id} changes ${key}, which nothing before it adds; use action add`,
+        });
+      }
+      if (item.action === "add" && SUPPORT_ITEM_KINDS.has(item.kind)) {
+        if (item.usedBy === undefined || item.usedBy === item.name || !names.includes(item.usedBy)) {
+          issues.push({
+            path: itemAt("usedBy"),
+            message:
+              `${item.kind} ${key} must be used by code in chunk ${id}: set usedBy to the name of another item of ` +
+              "this chunk that uses it, or move it to the first chunk whose code needs it",
+          });
+        }
+      }
+    });
+    for (const item of chunk.items) {
+      added.add(`${item.name} in ${item.file}`);
+      touched.add(item.file);
+    }
+  });
+  return issues;
+}
+
+/** The outline's output schema for one project: shape plus `outlineIssues`. */
+export function outlineOutputSchema(existingPaths: readonly string[]): z.ZodType<OutlineOutput> {
+  return z
+    .strictObject({ chunks: z.array(OutlinedChunkSchema).min(1).max(MAX_PLAN_CHUNKS) })
+    .superRefine((outline, ctx) => {
+      for (const issue of outlineIssues(outline.chunks, existingPaths)) {
+        ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
+      }
+    });
+}
+
+/** The chunker's prompt for a just-in-time plan. */
+export function outlinePrompt(existingPaths: readonly string[]): RolePrompt<OutlinePromptInput, OutlineOutput> {
+  return {
+    role: "chunker",
+    name: "chunk_plan",
+    system:
+      "You are the chunker in LarkCode, a coding harness that delivers an implementation to a human in small " +
+      "chunks, each reviewed and explained before the next.\n\n" +
+      "Plan the approved spec as an ordered list of chunks. Don't write code: each chunk's code is written later, " +
+      "when the user reaches it, against the project as it is then. So the plan must carry everything needed to " +
+      "write that code on target: in items, list every function, class, component, route, type, constant, config " +
+      "value, dependency, script and test the chunk adds or changes, with its file and, in detail, its signature, " +
+      "values or behaviour. Together the items must cover everything the spec asks for; anything left out of them " +
+      "will be missing from the project. Rules:\n" +
+      `${JUST_IN_TIME_ORDER_RULE}\n` +
+      "- One piece of behaviour per chunk. A chunk may touch several files when that behaviour needs them, such as " +
+      "a function, its test and the line that wires it in.\n" +
+      "- Size chunks to the line budget and give estLines, your estimate of the lines each chunk adds plus " +
+      "removes. A small feature is usually 6 to 10 chunks. Number them 001, 002, ... in order. dependsOn lists " +
+      "the earlier chunks a chunk builds on.\n" +
+      "- files lists every file the chunk changes, and every file has at least one item.\n" +
+      "- boilerplate is only for chunks of scaffolding, config or data with no program code.\n" +
+      `${CHUNK_TITLE_RULE}\n` +
+      `${RUNNABLE_FIRST_RULE}\n` +
+      "- intent says what the chunk adds and why, in one or two sentences; verify is a command or a plain check " +
+      "the user can run after the chunk.\n\n" +
+      writingGuide("plan"),
+    schema: outlineOutputSchema(existingPaths),
+    render: (input) => [{ role: "user", content: renderOutlineRequest(input) }],
+  };
+}
+
+function renderOutlineRequest(input: OutlinePromptInput): string {
+  const { spec, project, budget, revision, quick, entryPoints = [] } = input;
+  const parts = [
+    `Approved spec:\n${spec}`,
+    `The project as it is now:\n${project}`,
+    `Line budget per chunk (lines added plus removed, not counting test files): aim for ${budget.targetMin} to ` +
+      `${budget.targetMax}. A boilerplate chunk may go up to ${budget.boilerplateMax}.`,
+  ];
+  if (entryPoints.length > 0) {
+    parts.push(
+      `Entry points the project's scripts run that don't exist yet:\n${renderEntryPoints(entryPoints).join("\n")}\n` +
+        "Deliver each in the earliest chunk it can build in, as a minimal version that starts.",
+    );
+  }
+  if (quick) {
+    parts.push(
+      "This is a quick change the user asked for in chat, not a feature: use as few chunks as the line budget " +
+        `allows, ideally one, at most ${QUICK_CHANGE_MAX_CHUNKS}.`,
+    );
+  }
+  if (revision) {
+    parts.push(
+      `The current plan:\n${JSON.stringify(revision.plan)}\n\nRevise it to address this feedback from the user: ` +
+        `${revision.feedback}\nKeep chunks the feedback doesn't affect as they are.`,
+    );
+  }
+  return parts.join("\n\n");
+}
+
+/** Progress reported while a just-in-time plan is written. */
+export type OutlineEvent = { type: "plan-outlining" };
+
+/** What `writeOutline` needs. */
+export interface WriteOutlineContext {
+  chunker: ModelProvider;
+  input: OutlinePromptInput;
+  /** The project's files before the plan, so items may change what is already there. */
+  existingPaths: readonly string[];
+  onProgress: (event: OutlineEvent) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Has the chunker outline a just-in-time plan: one model call (retried with the problems while the outline fails
+ * `outlineIssues`), no code and no builds. Each chunk's code is written and checked when the user reaches it.
+ * @throws LarkCodeError when the chunker fails or never writes a valid outline.
+ */
+export async function writeOutline(context: WriteOutlineContext): Promise<PlanChunk[]> {
+  const { chunker, input, existingPaths, onProgress, signal } = context;
+  onProgress({ type: "plan-outlining" });
+  const { value } = await runRole(chunker, outlinePrompt(existingPaths), input, { signal });
+  return value.chunks.map((chunk) => ({
+    id: chunk.id,
+    title: chunk.title,
+    intent: chunk.intent,
+    files: chunk.files,
+    estLines: chunk.estLines,
+    dependsOn: chunk.dependsOn,
+    verify: chunk.verify,
+    status: "pending",
+    attempts: [],
+    boilerplate: chunk.boilerplate,
+    items: chunk.items,
+  }));
+}

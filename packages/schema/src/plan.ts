@@ -17,6 +17,47 @@ export const AttemptSchema = z.strictObject({
 });
 export type Attempt = z.infer<typeof AttemptSchema>;
 
+/**
+ * What kind of thing a plan item is. `type`, `constant`, `config` and `dependency` items are support: they must name,
+ * in `usedBy`, the item of the same chunk that uses them, so nothing arrives before the code that needs it.
+ */
+export const PlanItemKindSchema = z.enum([
+  "function",
+  "class",
+  "component",
+  "route",
+  "type",
+  "constant",
+  "config",
+  "dependency",
+  "script",
+  "test",
+  "other",
+]);
+export type PlanItemKind = z.infer<typeof PlanItemKindSchema>;
+
+/** Plan item kinds that only support other code, and so must arrive with the code that uses them. */
+export const SUPPORT_ITEM_KINDS: ReadonlySet<PlanItemKind> = new Set(["type", "constant", "config", "dependency"]);
+
+/**
+ * One thing a chunk adds or changes, as the chunker plans it: a function, a type, a constant, a config value, a
+ * dependency. The plan keeps these so each chunk's code can be written just in time, on target, without missing
+ * anything the spec needs.
+ */
+export const PlanItemSchema = z.strictObject({
+  kind: PlanItemKindSchema,
+  /** The symbol, key or package name, such as `startServer`, `RoomStatus`, `scripts.dev` or `express`. */
+  name: z.string().min(1),
+  file: ProjectPathSchema,
+  /** `add` for something new; `change` to extend something an earlier chunk (or the project) already has. */
+  action: z.enum(["add", "change"]),
+  /** What it is and does: its signature, values or behaviour, in a sentence or two. */
+  detail: z.string().min(1),
+  /** For a support item (type, constant, config, dependency): the item in the same chunk that uses it. */
+  usedBy: z.string().min(1).optional(),
+});
+export type PlanItem = z.infer<typeof PlanItemSchema>;
+
 /** One entry of `plan.json` (PLAN.md section 3). */
 export const PlanChunkSchema = z.strictObject({
   id: ChunkIdSchema,
@@ -34,6 +75,11 @@ export const PlanChunkSchema = z.strictObject({
    * closest attempt rather than fail the plan. Absent for a chunk within budget.
    */
   overBudget: z.int().positive().optional(),
+  /**
+   * What the chunk adds or changes, item by item. Set in plans whose code is written just in time; absent in plans
+   * cut from an answer key, whose code is already written.
+   */
+  items: z.array(PlanItemSchema).optional(),
 });
 export type PlanChunk = z.infer<typeof PlanChunkSchema>;
 

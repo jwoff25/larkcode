@@ -8,14 +8,22 @@ You describe what you want in a sentence or two. The planner asks a few clarifyi
 `.harness/spec.md`: what will be built, the design, and the project's `setup`, `build` and `test` commands. You can
 edit it, ask for changes, and approve it.
 
-## Answer key and plan
+## Plan
 
-LarkCode then writes a complete reference implementation, the **answer key**, and checks that it builds and passes the
-tests. It is kept as git commits under `refs/larkcode/answer-key/`, not as files you might read by accident.
+LarkCode then makes a **plan**: usually 6 to 10 chunks of roughly 30 to 70 changed lines each, in the order a
+programmer would write them by hand. The plan has no code yet. For each chunk it lists everything the chunk adds or
+changes: the functions, types, constants, config values, dependencies and tests, and which code uses each type or
+constant, so nothing arrives before the code that needs it. Planning takes one model call, usually a minute or two.
 
-From the answer key it makes a **plan**: 6 to 10 chunks of roughly 30 to 70 changed lines each, ordered so the project
-builds after every one. Each check runs in a temporary git worktree with API keys and other credentials removed from
-the environment, because it runs code a model wrote.
+Each chunk's code is written when you reach it, against your project as it is then, your own edits included.
+LarkCode builds it (and runs the tests when it changes one) and only shows it once it passes. While you review a
+chunk, the desktop app writes the next one in the background, so it is usually ready when you approve. Each check
+runs in a temporary git worktree with API keys and other credentials removed from the environment, because it runs
+code a model wrote.
+
+Prefer a fully written, build-checked solution before the first chunk? Set `"chunking": "answer-key"` in
+`.harness/config.json`: LarkCode then writes a hidden reference implementation (the answer key, kept under
+`refs/larkcode/answer-key/`) and cuts it into chunks. It takes much longer to plan.
 
 ## Chunks
 

@@ -18,7 +18,7 @@ import {
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
-import { BUILD_SCRIPT, CHECKS, deliveringProject, planned, SUM_V1 } from "./test-fixtures.js";
+import { BUILD_SCRIPT, CHECKS, deliveringProject, item, outlined } from "./test-fixtures.js";
 import { git, makeRepoWithCommit, specDraftFixture, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
@@ -167,11 +167,10 @@ describe("startQuickChange", () => {
   it("writes a short spec and a few-chunk plan through the usual steps, approving both, and stops before the chunk", async () => {
     const root = await idleProject();
     await writeFile(join(root, "build.mjs"), BUILD_SCRIPT);
-    const planner = scriptedProvider([
-      JSON.stringify(specDraftFixture({ build: CHECKS.build })),
-      JSON.stringify({ files: [{ path: "src/sum.mjs", content: SUM_V1 }] }),
+    const planner = scriptedProvider([JSON.stringify(specDraftFixture({ build: CHECKS.build }))]);
+    const chunker = scriptedProvider([
+      JSON.stringify({ chunks: [outlined("001", ["src/sum.mjs"], [item("sum", "src/sum.mjs")])] }),
     ]);
-    const chunker = scriptedProvider([JSON.stringify({ chunks: [planned("001", ["src/sum.mjs"])] })]);
     const providerFor = (role: Role) => (role === "planner" ? planner.provider : chunker.provider);
 
     const result = await startQuickChange(root, "Add a sum function", { providerFor, env: process.env });
@@ -180,8 +179,8 @@ describe("startQuickChange", () => {
     const store = new HarnessStore(root);
     expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "001" });
     expect(await store.readText(HARNESS_FILES.request)).toBe("Add a sum function\n");
-    // No clarifying questions: the spec is the planner's first call.
-    expect(planner.requests).toHaveLength(2);
+    // No clarifying questions: the spec is the planner's only call, and the plan has no answer key.
+    expect(planner.requests).toHaveLength(1);
     expect(planner.requests[0]?.messages[0]?.content).toContain("quick change");
     expect(chunker.requests[0]?.messages[0]?.content).toContain("as few chunks as the line budget allows");
     const transitions = (await store.readLog()).flatMap((e) => (e.type === "transition" ? [e.to] : []));

@@ -148,7 +148,7 @@ docs/
   "id": "003",
   "baseSha": "<snapshot of the project just before the chunk>",
   "appliedSha": "<baseSha with the chunk's files written over it>",
-  "source": "answer-key", // answer-key | regenerated (rewritten to fit the user's changes) | alternative (after a rejection)
+  "source": "generated", // generated (just in time) | answer-key | regenerated (rewritten to fit the user's changes) | alternative (after a rejection)
   "changes": [{ "file": "src/config.ts", "patch": "<unified diff from baseSha>" }],
   "summary": "…overall description…",
   "annotations": [
@@ -214,14 +214,19 @@ The CLI drives the first phases with `larkcode spec <request>`, `larkcode approv
   accuracy, clarity, conciseness, coherence, appropriateness; paragraphs, sentences, words), then rules for that kind
   of text (spec, questions, plan, explanation, chat, quiz, review, manual tests, code comments).
 - **Approval** of the spec takes the `spec` checkpoint. The answer key and every stage build on that commit.
-- **ANSWER_KEY.** The planner writes every file it adds or changes, in full. Core commits them on top of the
+- **Chunking.** `config.json`'s `chunking` picks how a plan's code is written. The default (absent or
+  `just-in-time`) skips the answer key: PLAN outlines the chunks and GENERATE_CHUNK writes each one against the real
+  project (see "Just-in-time chunks" below). `answer-key` keeps the original flow described in the next two bullets:
+  a hidden reference implementation cut into build-checked stages. An answer-key plan takes much longer to write
+  (the whole project is generated and rebuilt for every failed round), so it is opt-in.
+- **ANSWER_KEY** (answer-key chunking only). The planner writes every file it adds or changes, in full. Core commits them on top of the
   checkpoint with a throwaway index (objects only: the working tree, HEAD and index are untouched) and points
   `refs/larkcode/answer-key/final` at the commit. Instead of a worktree inside `.harness/` (which git would treat as
   an embedded repository inside checkpoints), checks run in a temporary linked worktree under the system temp folder:
   setup, build and test, with credential-like environment variables removed because the code is model-written. A
   failure goes back to the planner with the command's output, up to three rounds. `answer-key.json` records the
   base, the commit, the files and which checks passed or were skipped (no command configured).
-- **PLAN.** The chunker splits the answer key into chunks. Where several chunks build up one file, every chunk but
+- **PLAN** (answer-key chunking). The chunker splits the answer key into chunks. Where several chunks build up one file, every chunk but
   the last gives that file's full contents after it (`intermediate`); the last one's contents are the answer key's.
   Core rejects plans that don't add up (ids out of order, forward dependencies, files the answer key doesn't change
   or doesn't deliver, missing or extra intermediate contents) inside schema validation, so the model gets the
@@ -232,6 +237,38 @@ The CLI drives the first phases with `larkcode spec <request>`, `larkcode approv
 - **PLAN_REVIEW.** `larkcode plan` shows the plan; `larkcode plan --feedback` rewrites it (the answer key is kept);
   `larkcode approve` moves to GENERATE_CHUNK at chunk 001, where M3 takes over. The stage commits are the "matching
   part of the answer key" GENERATE_CHUNK uses.
+
+### Just-in-time chunks
+
+The default. A whole-project answer key cost most of the planning time (in one real session, three full generations
+and three full re-chunkings with 19 builds took about an hour, and a plan that still didn't build was kept), and
+slicing finished code pushed the chunker towards delivering it design-first (all types, then all constants).
+
+- **PLAN.** One chunker call (`writeOutline`, `outline-plan.ts`) and no builds. Each chunk lists, besides title,
+  intent, files, dependencies and verify, its `items`: every function, class, component, route, type, constant,
+  config value, dependency, script and test it adds or changes, with the file, `add` or `change`, a `detail` (the
+  signature, values or behaviour) and, for support items (type, constant, config, dependency), `usedBy`: the item of
+  the same chunk that uses it. Together the items must cover the spec, so later chunks stay on target. Core checks
+  the outline inside schema validation, so the model gets the problems back (`outlineIssues`): ids in order, no
+  forward dependencies, every item in a listed file and every file with an item, nothing added twice or changed
+  before it exists, every support item used by another item of its chunk, and no program code (`fileKind` `code`)
+  in a chunk marked boilerplate. `estLines` is the chunker's estimate. `answer-key.json` records only the base, with
+  `chunking: "just-in-time"`, no files and no stages; any answer-key refs are deleted.
+- **GENERATE_CHUNK.** The chunker writes the chunk (`generateChunk`, `chunk-generate.ts`) from the spec (with its
+  decisions log), the conventions, the plan entry and its items, the later chunks' items (to leave alone), the check
+  commands and a snapshot of the project as it is now. Core commits it on the base checkpoint and checks it: every
+  type, interface, enum and SCREAMING_CASE constant the chunk newly exports (TypeScript and JavaScript) must be used
+  by the chunk's own non-test code (`unusedSupport`), then setup, build and, when a test changes, the tests. Problems
+  go back for up to four rounds. A chunk that never builds is never shown: `larkcode next` fails with the last
+  errors. A chunk that builds but keeps adding unused support code is kept after the last round, with a
+  `chunk-unused-support` warning.
+- **Prefetch.** While the user reviews chunk N, the desktop app writes and explains chunk N+1 in the background
+  (`prefetchNextChunk`) on chunk N as presented, and saves it as `chunks/NNN/prefetch.json` with its commit under
+  `refs/larkcode/prefetch/NNN`. `nextChunk` uses it only when the approved project has exactly the prefetch's base
+  files and the plan entry is unchanged; otherwise it writes the chunk afresh. Either way the prefetch is used up.
+- **Changes of direction.** There is no planned code to re-plan, so approving a chunk whose edits or alternative
+  change direction goes straight to the next chunk; the change goes into the spec's decisions log, which every later
+  chunk is written from. Answer-key plans still re-plan (section 5).
 
 ### Chunk by chunk (M3)
 

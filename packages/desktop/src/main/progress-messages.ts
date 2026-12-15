@@ -26,6 +26,8 @@ export function describeProgress(event: ProgressEvent): string | undefined {
     }
     case "plan-writing":
       return event.round === 1 ? "Planning the chunks..." : `Re-planning the chunks (attempt ${event.round})...`;
+    case "plan-outlining":
+      return "Planning the chunks...";
     case "plan-checking":
     case "replan-checking":
       return `Building after "${event.title}"...`;
@@ -44,7 +46,9 @@ export function describeProgress(event: ProgressEvent): string | undefined {
     case "chunk-preparing":
       return PREPARING[event.source](`"${event.chunk.title}"`);
     case "chunk-rewriting":
-      return event.round > 1 ? `Rewriting the chunk (attempt ${event.round})...` : undefined;
+      return event.round > 1 ? `Fixing the chunk (attempt ${event.round})...` : undefined;
+    case "chunk-unused-support":
+      return event.message;
     case "chunk-building":
       return "Building...";
     case "chunk-explaining":
@@ -80,6 +84,7 @@ export function isWarningEvent(event: ProgressEvent): event is WarningEvent {
 
 const PREPARING: Readonly<Record<ChunkSource, (what: string) => string>> = {
   "answer-key": (what) => `Preparing ${what}...`,
+  generated: (what) => `Writing ${what}...`,
   regenerated: (what) =>
     `Preparing ${what}. The project has changed since the plan was made, so it is being rewritten to fit...`,
   alternative: (what) => `Writing a different approach to ${what}...`,
