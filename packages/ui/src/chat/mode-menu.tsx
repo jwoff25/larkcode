@@ -12,12 +12,13 @@ export const CHAT_MODES: ReadonlyArray<{ mode: ChatMode; label: string; descript
   {
     mode: "plan",
     label: "Plan",
-    description: "Every change starts with a spec you review, then a full chunk plan.",
+    description:
+      "Every change starts with a High Level Design (HLD) you review, then a Low Level Design (LLD) with the chunks.",
   },
   {
     mode: "explain",
     label: "Explain",
-    description: "Read-only. Explains the spec, plan and code, and keeps notes beside the code. Nothing changes.",
+    description: "Read-only. Explains the HLD, LLD and code, and keeps notes beside the code. Nothing changes.",
   },
 ];
 

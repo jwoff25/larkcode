@@ -32,8 +32,8 @@ describe("guideFor", () => {
 
   it("turns down a re-plan without asking for a reason", () => {
     expect(guideFor("REPLAN_REVIEW").actions.map((a) => a.label)).toEqual([
-      "Take the new plan",
-      "Keep the old plan",
+      "Take the new LLD",
+      "Keep the old LLD",
       "Back",
     ]);
     expect(guideFor("REPLAN_REVIEW").actions[1]).toMatchObject({ id: "reject", asksReason: false });

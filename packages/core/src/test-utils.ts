@@ -37,8 +37,11 @@ export async function makeRepoWithCommit(root: string): Promise<string> {
 export function specDraftFixture(checks: Record<string, string[]> = {}): Record<string, unknown> {
   return {
     title: "Word counter",
-    goal: "Count the words in a file.",
-    design: "- `src/count.mjs` exports `countWords(text)`. Figure 1 shows the parts; Figure 2 the command's flow.",
+    description: "A command that counts the words in a text file.",
+    background: "Writers want a quick word count without opening an editor.",
+    techStack: [{ area: "Runtime", choice: "Node.js", reason: "Already installed with the project." }],
+    userRequirements: ["A user can count the words in a file from the terminal."],
+    functionalRequirements: ["Words are runs of characters between whitespace.", "A missing file is an error."],
     diagrams: [
       {
         kind: "architecture",
@@ -46,13 +49,8 @@ export function specDraftFixture(checks: Record<string, string[]> = {}): Record<
         caption: "The CLI reads the file and passes its text to countWords.",
         mermaid: 'flowchart LR\n  cli["CLI"] -->|file text| count["countWords"]',
       },
-      {
-        kind: "sequence",
-        title: "Counting a file",
-        caption: "The user runs the command and gets a count.",
-        mermaid: "sequenceDiagram\n  actor User\n  User->>CLI: count words.txt\n  CLI-->>User: 42",
-      },
     ],
+    risks: [{ risk: "Huge files", mitigation: "Out of scope for now; files are read whole." }],
     assumptions: ["Words are separated by whitespace."],
     outOfScope: ["Unicode word boundaries"],
     decisions: [{ decision: "No dependencies", reason: "The task is small." }],

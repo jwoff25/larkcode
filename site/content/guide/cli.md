@@ -2,27 +2,27 @@
 
 `larkcode --help` lists every command. The ones you use most:
 
-| Command                          | Does                                                                   |
-| -------------------------------- | ---------------------------------------------------------------------- |
-| `larkcode init`                  | Sets LarkCode up in the current project and picks its models           |
-| `larkcode keys set <provider>`   | Saves an API key once, for every project and the app                   |
-| `larkcode models [<provider>]`   | Shows each role's model, or puts every role on one provider's model    |
-| `larkcode config`                | Shows every project setting; `config set <key> <value>` changes one    |
-| `larkcode doctor`                | Checks the whole setup and says how to fix what's missing              |
-| `larkcode spec "<request>"`      | Has the planner write the spec (`--feedback "..."` revises it)         |
-| `larkcode plan`                  | Writes the chunk plan                                                  |
-| `larkcode approve`               | Approves whatever is waiting: the spec, the plan, a chunk or a re-plan |
-| `larkcode reject --reason "..."` | Asks for a different approach to the current chunk                     |
-| `larkcode back`                  | Takes the current chunk out and reopens the previous one               |
-| `larkcode review`                | Shows the review of your edits; `accept`, `reject` or `answer` an item |
-| `larkcode replan`                | Shows or revises a proposed re-plan                                    |
-| `larkcode quiz`                  | Takes the quiz on the current chunk                                    |
-| `larkcode verify`                | Manual tests for the current chunk; `verify check <n>` checks one off  |
-| `larkcode reexplain`             | Explains the current chunk again, another way                          |
-| `larkcode next`                  | Shows the current chunk again                                          |
-| `larkcode status [--json]`       | Where the session is and what to do next                               |
-| `larkcode chat-mode [<mode>]`    | Shows or switches the chat mode; `explain` makes the session read-only |
-| `larkcode check-models`          | Checks that each configured model returns valid output                 |
+| Command                          | Does                                                                    |
+| -------------------------------- | ----------------------------------------------------------------------- |
+| `larkcode init`                  | Sets LarkCode up in the current project and picks its models            |
+| `larkcode keys set <provider>`   | Saves an API key once, for every project and the app                    |
+| `larkcode models [<provider>]`   | Shows each role's model, or puts every role on one provider's model     |
+| `larkcode config`                | Shows every project setting; `config set <key> <value>` changes one     |
+| `larkcode doctor`                | Checks the whole setup and says how to fix what's missing               |
+| `larkcode hld "<request>"`       | Writes the High Level Design (`--feedback "..."` revises it; or `spec`) |
+| `larkcode lld`                   | Writes the Low Level Design and its chunks (or `plan`)                  |
+| `larkcode approve`               | Approves whatever is waiting: the HLD, the LLD, a chunk or a re-plan    |
+| `larkcode reject --reason "..."` | Asks for a different approach to the current chunk                      |
+| `larkcode back`                  | Takes the current chunk out and reopens the previous one                |
+| `larkcode review`                | Shows the review of your edits; `accept`, `reject` or `answer` an item  |
+| `larkcode replan`                | Shows or revises a proposed re-plan                                     |
+| `larkcode quiz`                  | Takes the quiz on the current chunk                                     |
+| `larkcode verify`                | Manual tests for the current chunk; `verify check <n>` checks one off   |
+| `larkcode reexplain`             | Explains the current chunk again, another way                           |
+| `larkcode next`                  | Shows the current chunk again                                           |
+| `larkcode status [--json]`       | Where the session is and what to do next                                |
+| `larkcode chat-mode [<mode>]`    | Shows or switches the chat mode; `explain` makes the session read-only  |
+| `larkcode check-models`          | Checks that each configured model returns valid output                  |
 
 The CLI and the desktop app read and write the same `.harness/` folder, so you can switch between them at any point.
 

@@ -47,21 +47,23 @@ export const WRITING_PRINCIPLES = [
 
 const KIND_RULES: Record<WritingKind, string> = {
   spec:
-    "Writing the spec (a design document the user approves before any code exists):\n" +
-    "- The goal is a problem statement: the problem and its context, the approach, and the scope, so the reader " +
-    "sees why the work matters and where it stops.\n" +
-    "- In the design, give the big picture before the parts: the components and how they connect, then each " +
-    "component's interface, data shapes and error handling, then the testing approach. Use headings.\n" +
-    "- State design criteria as short, specific goals, the must-haves before the nice-to-haves.\n" +
-    '- Refer to each diagram by its number in the text ("Figure 1 shows ...") and say what it shows; a diagram ' +
-    "supports the prose and never replaces the explanation of why.\n" +
+    "Writing the High Level Design (the general spec the user approves before anything is planned in detail):\n" +
+    "- The description is a problem statement: the problem, the approach, and the scope, so the reader sees what " +
+    "is built and where it stops; the background gives the context and why the work matters.\n" +
+    "- Write for someone who knows the domain but not the code: name parts by their role, never by file, class " +
+    "or function, and include no code.\n" +
+    "- State requirements as short, specific, checkable statements, the must-haves before the nice-to-haves.\n" +
+    "- Each risk says what could happen and what the design does about it.\n" +
     "- Each decision names the choice, the alternative, and why the choice won.",
   questions:
     "Writing clarifying questions: one question per item, short, concrete and answerable in a sentence. Say what " +
     "the answer changes when that is not obvious. Suggested answers are parallel in form and distinct from each " +
     "other.",
   plan:
-    "Writing the plan: a chunk's title names its main purpose in a few words; its intent says what it adds and " +
+    "Writing the Low Level Design: give the big picture before the parts (the file structure and architecture, " +
+    "then the flows, the data schemas and each component's interface and error handling). Refer to each diagram " +
+    'by its number ("Figure 2 shows ..."). Illustrate a tricky point with a short snippet or pseudocode, never a ' +
+    "whole function. A chunk's title names its main purpose in a few words; its intent says what it adds and " +
     "why, in one or two plain sentences a reviewer can check against the code. Use the same names for the same " +
     "things across chunks.",
   explanation:

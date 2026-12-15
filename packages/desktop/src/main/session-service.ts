@@ -387,7 +387,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       checkCache: ctx.journal?.checks,
     });
     if (result.outcome === "proposed") {
-      ctx.notices.push("LarkCode proposes changes to the rest of the plan. Look them over in the Plan panel.");
+      ctx.notices.push("LarkCode proposes changes to the rest of the LLD. Look them over in the LLD panel.");
       return;
     }
     ctx.notices.push("No later chunk depends on the change, so the plan stays as it is.");
@@ -402,10 +402,10 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     });
     switch (result.approved) {
       case "spec":
-        ctx.notices.push("Approved the spec. Next, LarkCode plans the chunks.");
+        ctx.notices.push("Approved the HLD. Next, LarkCode writes the LLD and plans the chunks.");
         return;
       case "plan":
-        ctx.notices.push(`Approved the plan (${result.chunkCount} chunks).`);
+        ctx.notices.push(`Approved the LLD (${result.chunkCount} chunks).`);
         return followUp(ctx, "Your approval is saved.", () => presentNext(ctx));
       case "review-pending":
         ctx.notices.push("LarkCode reviewed your edits and needs you: see the Review panel.");
@@ -419,7 +419,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         ctx.notices.push(LAST_CHUNK);
         return;
       case "replan":
-        ctx.notices.push("Updated the plan.");
+        ctx.notices.push("Updated the LLD.");
         if (result.nextChunk) return followUp(ctx, "Your approval is saved.", () => presentNext(ctx));
         ctx.notices.push(LAST_CHUNK);
         return;
@@ -437,18 +437,18 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       { providerFor: await providers(), ask: ask(ctx.signal), signal: ctx.signal },
     );
     ctx.notices.push(
-      `Wrote the spec: **${result.draft.title}**. Read it in the Spec panel, then approve it, or tell me what to change.`,
+      `Wrote the HLD: **${result.draft.title}**. Read it in the HLD panel, then approve it, or tell me what to change.`,
     );
   };
 
   const reviseSpec = async (ctx: ActionContext, feedback: string): Promise<void> => {
-    progress("Revising the spec...");
+    progress("Revising the HLD...");
     const result = await writeSpec(
       root,
       { kind: "feedback", feedback },
       { providerFor: await providers(), ask: ask(ctx.signal), signal: ctx.signal },
     );
-    ctx.notices.push(`Revised the spec: **${result.draft.title}**. Approve it when it looks right.`);
+    ctx.notices.push(`Revised the HLD: **${result.draft.title}**. Approve it when it looks right.`);
   };
 
   const writePlan = async (ctx: ActionContext, feedback: string | undefined): Promise<void> => {
@@ -462,7 +462,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     });
     const count = result.plan.chunks.length;
     ctx.notices.push(
-      `${feedback === undefined ? "Wrote" : "Revised"} the plan: ${count} chunk${count === 1 ? "" : "s"}. Look it over in the Plan panel, then approve it.`,
+      `${feedback === undefined ? "Wrote" : "Revised"} the LLD: ${count} chunk${count === 1 ? "" : "s"}. Look it over in the LLD panel, then approve it.`,
     );
   };
 
@@ -477,7 +477,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     });
     const count = result.chunkCount;
     ctx.notices.push(`Planned **${result.title}** in ${count} chunk${count === 1 ? "" : "s"}.`);
-    return followUp(ctx, "The plan is saved.", () => presentNext(ctx));
+    return followUp(ctx, "The LLD is saved.", () => presentNext(ctx));
   };
 
   /**
@@ -486,7 +486,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
    */
   const explainChat = async (ctx: ActionContext, message: string): Promise<void> => {
     if (ctx.turn) ctx.turn.route = "explain";
-    progress("Reading the project, the spec and the conversation...");
+    progress("Reading the project, the HLD and the conversation...");
     const { answer, notes } = await explainMessage(root, message, {
       providerFor: await providers(),
       signal: ctx.signal,
@@ -539,7 +539,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       setRoute("offer");
       if (ctx.turn) ctx.turn.offer = { request: message, status: "open" };
       ctx.notices.push(
-        "This is bigger than a quick change. Want me to draft a full plan? I'll write a spec for you to review first, then split the work into small chunks.",
+        "This is bigger than a quick change. Want me to draft a full plan? I'll write a High Level Design (HLD) for you to review first, then a Low Level Design (LLD) that splits the work into small chunks.",
       );
       return;
     }
@@ -564,7 +564,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     ctx.notices.push(
       result.reopened
         ? `**${result.reopened.title}** is waiting for your decision again.`
-        : "Back at the plan, before the first chunk.",
+        : "Back at the LLD, before the first chunk.",
     );
   };
 
@@ -572,7 +572,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const rejectAction = async (ctx: ActionContext, reason: string | undefined, discardEdits: boolean): Promise<void> => {
     const result = await reject(root, { reason, discardEdits, signal: ctx.signal });
     if (result.rejected === "replan") {
-      ctx.notices.push("Kept the old plan. Later chunks will be rewritten to fit your code as they come.");
+      ctx.notices.push("Kept the old LLD. Later chunks will be rewritten to fit your code as they come.");
       if (result.nextChunk) return followUp(ctx, "Your decision is saved.", () => presentNext(ctx));
       ctx.notices.push(LAST_CHUNK);
       return;
@@ -602,12 +602,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       case "plan":
         if (hasNote) return writePlan(ctx, note);
         ctx.notices.push(
-          "Back at the plan's review. Approve the plan to start the chunks again, or tell me what to change.",
+          "Back at the LLD's review. Approve the LLD to start the chunks again, or tell me what to change.",
         );
         return;
       case "spec":
         if (hasNote) return reviseSpec(ctx, note);
-        ctx.notices.push("Back at the spec's review. Approve it to plan again, or tell me what to change.");
+        ctx.notices.push("Back at the HLD's review. Approve it to plan again, or tell me what to change.");
         return;
       case "fresh":
         if (hasNote) return writeFullSpec(ctx, note);
@@ -649,7 +649,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         return goBack(ctx, false);
       case "go-to-chunk":
         if (!move.chunkId)
-          throw new LarkCodeError("Which chunk should I go back to? Name it, or pick it in the Plan panel.");
+          throw new LarkCodeError("Which chunk should I go back to? Name it, or pick it in the LLD panel.");
         return reopenChunk(ctx, move.chunkId);
       case "restart-plan":
         return restart(ctx, "plan", note);
@@ -679,11 +679,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const cursor = await new HarnessStore(root).readCursor().catch(() => undefined);
     switch (cursor?.phase) {
       case "SPEC_REVIEW":
-        return "Approve spec";
+        return "Approve HLD";
       case "PLAN_REVIEW":
-        return "Approve plan";
+        return "Approve LLD";
       case "REPLAN_REVIEW":
-        return "Take the new plan";
+        return "Take the new LLD";
       default:
         return cursor?.chunkId ? `Approve "${await chunkTitle(cursor.chunkId)}"` : "Approve";
     }
@@ -711,13 +711,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         if (gitignoreNote) ctx.notices.push(gitignoreNote);
         ctx.notices.push(`Set up LarkCode in this project (mode: ${result.config.mode}).`);
         if (!provider) {
-          ctx.notices.push("Choose a model for each role in Settings… before you ask for a spec.");
+          ctx.notices.push("Choose a model for each role in Settings… before you ask for an HLD.");
           return;
         }
         ctx.notices.push(`Every role uses ${provider}:${DEFAULT_SETUP_MODELS[provider]}; change models in Settings….`);
         const keyName = providerKeyName(provider);
         if (keyName && !hasProviderKey(provider, environment)) {
-          ctx.notices.push(`Add your ${keyName} under API keys… before you ask for a spec.`);
+          ctx.notices.push(`Add your ${keyName} under API keys… before you ask for an HLD.`);
         }
       }),
     "session.writeSpec": (params) =>
@@ -748,7 +748,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     "session.approve": async () => act(await approveLabel(), approveAction),
     "session.plan": ({ feedback }) =>
       feedback === undefined
-        ? act("Write the plan", (ctx) => writePlan(ctx, undefined))
+        ? act("Write the LLD", (ctx) => writePlan(ctx, undefined))
         : run({ type: "message", text: feedback, mode: "plan" }, (ctx) => writePlan(ctx, feedback)),
     "session.next": () => act("Next chunk", presentNext),
     "session.back": ({ discardEdits }) =>
@@ -760,7 +760,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       act(`Go back to "${await chunkTitle(chunkId)}"`, (ctx) => reopenChunk(ctx, chunkId)),
     "session.replan": ({ feedback }) =>
       feedback === undefined
-        ? act("Update the plan", (ctx) => runReplan(ctx, undefined))
+        ? act("Update the LLD", (ctx) => runReplan(ctx, undefined))
         : run({ type: "message", text: feedback, mode: "plan" }, (ctx) => runReplan(ctx, feedback)),
     "session.startQuiz": () =>
       act("Take the quiz", async (ctx) => {
@@ -981,14 +981,14 @@ const LAST_CHUNK = "That was the last chunk: the whole plan is built.";
 
 /** The chat label of each Start over choice. */
 const RESTART_LABELS: Readonly<Record<RestartTarget, string>> = {
-  plan: "Start over from the plan",
-  spec: "Start over from the spec",
+  plan: "Start over from the LLD",
+  spec: "Start over from the HLD",
   fresh: "Start a new task",
 };
 
 /** The step shown while each restart runs. */
 const RESTART_STEPS: Readonly<Record<RestartTarget, string>> = {
   plan: "Saving a checkpoint, then taking the chunks out of your files...",
-  spec: "Saving a checkpoint, then taking the chunks out and dropping the plan...",
+  spec: "Saving a checkpoint, then taking the chunks out and dropping the LLD...",
   fresh: "Saving a checkpoint, then clearing the task...",
 };

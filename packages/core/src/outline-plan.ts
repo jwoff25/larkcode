@@ -20,6 +20,7 @@ import {
 } from "./chunk-plan.js";
 import { type EntryPoint, renderEntryPoints } from "./entry-points.js";
 import { type RolePrompt, runRole } from "./roles.js";
+import { DIAGRAM_RULES, FLOW_DIAGRAM_KINDS, renderFigures, SpecDiagramSchema } from "./spec.js";
 import { writingGuide } from "./writing-guide.js";
 
 /** One chunk of a just-in-time plan, as the chunker outlines it: what it adds, item by item, but no code. */
@@ -45,9 +46,81 @@ export const OutlinedChunkSchema = z.strictObject({
 });
 export type OutlinedChunk = z.infer<typeof OutlinedChunkSchema>;
 
-/** The chunker's outline of a just-in-time plan. */
+/** The longest code snippet (in lines) a Low Level Design may hold: it illustrates, it doesn't implement. */
+export const MAX_LLD_SNIPPET_LINES = 15;
+
+/** At most this many diagrams go in a Low Level Design. */
+export const MAX_LLD_DIAGRAMS = 10;
+
+/**
+ * The Low Level Design (LLD): the implementation details the chunks are written from. Rendered into `lld.md`, shown
+ * to the user with the plan, and given to the chunker with every chunk so the code stays on target.
+ */
+export const LldDesignSchema = z.strictObject({
+  /** Markdown: the approach, each component's responsibility, interface and error handling, and how it is tested. */
+  overview: z.string().min(1),
+  /** The project's files and folders after the plan, as an indented tree, each with a few words on its role. */
+  fileStructure: z.string().min(1),
+  /** The architecture first, then a UML diagram for each user flow, then class or entity diagrams where useful. */
+  diagrams: z.array(SpecDiagramSchema).max(MAX_LLD_DIAGRAMS),
+  /** Markdown: data models, storage tables or collections, API requests and responses, events and their payloads. */
+  dataSchemas: z.string().min(1),
+});
+export type LldDesign = z.infer<typeof LldDesignSchema>;
+
+/** The chunker's outline of a just-in-time plan: the Low Level Design and its chunks. */
 export interface OutlineOutput {
+  design: LldDesign;
   chunks: OutlinedChunk[];
+}
+
+/**
+ * Problems with a Low Level Design: code blocks long enough to be whole functions and, unless `quick`, a missing
+ * architecture or flow diagram. Pure, so it runs inside schema validation.
+ */
+export function lldIssues(design: LldDesign, quick: boolean): PlanIssue[] {
+  const issues: PlanIssue[] = [];
+  const texts: [keyof LldDesign, string][] = [
+    ["overview", design.overview],
+    ["dataSchemas", design.dataSchemas],
+  ];
+  for (const [field, text] of texts) {
+    for (const block of text.match(/```[^\n]*\n[\s\S]*?```/g) ?? []) {
+      const lines = block.split("\n").length - 2;
+      if (lines > MAX_LLD_SNIPPET_LINES) {
+        issues.push({
+          path: ["design", field],
+          message: `a ${lines}-line code block is too long for the LLD: show at most ${MAX_LLD_SNIPPET_LINES} lines of the important part, or pseudocode, never a whole function`,
+        });
+      }
+    }
+  }
+  if (quick) return issues;
+  const kinds = new Set(design.diagrams.map((d) => d.kind));
+  if (!kinds.has("architecture")) {
+    issues.push({ path: ["design", "diagrams"], message: "the LLD needs an architecture diagram first" });
+  }
+  if (!FLOW_DIAGRAM_KINDS.some((kind) => kinds.has(kind))) {
+    issues.push({
+      path: ["design", "diagrams"],
+      message: "the LLD needs a UML sequence, activity or state diagram for each user flow",
+    });
+  }
+  return issues;
+}
+
+/** Renders a Low Level Design as the Markdown in `lld.md`. */
+export function renderLld(design: LldDesign, title: string): string {
+  return [
+    `# ${title}`,
+    "_Low Level Design (LLD)_",
+    `## Overview\n\n${design.overview.trim()}`,
+    `## File structure\n\n\`\`\`text\n${design.fileStructure.trim()}\n\`\`\``,
+    renderFigures("## Diagrams", design.diagrams),
+    `## Data schemas\n\n${design.dataSchemas.trim()}`,
+  ]
+    .join("\n\n")
+    .concat("\n");
 }
 
 /**
@@ -77,8 +150,8 @@ export interface OutlinePromptInput {
   /** The project as it is now, as prompt text (see `renderSnapshot`). */
   project: string;
   budget: Budget;
-  /** Set when the user asked for changes at PLAN_REVIEW. */
-  revision?: { plan: Plan; feedback: string };
+  /** Set when the user asked for changes at PLAN_REVIEW: the current LLD (`lld.md`) and chunks, and the feedback. */
+  revision?: { lld: string; plan: Plan; feedback: string };
   /** True for a quick change from the chat: as few chunks as the budget allows. */
   quick?: boolean;
   /** Files the project's scripts run that don't exist yet: the chunker delivers these early. */
@@ -153,26 +226,38 @@ export function outlineIssues(chunks: readonly OutlinedChunk[], existingPaths: r
   return issues;
 }
 
-/** The outline's output schema for one project: shape plus `outlineIssues`. */
-export function outlineOutputSchema(existingPaths: readonly string[]): z.ZodType<OutlineOutput> {
+/** The outline's output schema for one project: shape plus `lldIssues` and `outlineIssues`. */
+export function outlineOutputSchema(existingPaths: readonly string[], quick = false): z.ZodType<OutlineOutput> {
   return z
-    .strictObject({ chunks: z.array(OutlinedChunkSchema).min(1).max(MAX_PLAN_CHUNKS) })
+    .strictObject({ design: LldDesignSchema, chunks: z.array(OutlinedChunkSchema).min(1).max(MAX_PLAN_CHUNKS) })
     .superRefine((outline, ctx) => {
-      for (const issue of outlineIssues(outline.chunks, existingPaths)) {
+      for (const issue of [...lldIssues(outline.design, quick), ...outlineIssues(outline.chunks, existingPaths)]) {
         ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
       }
     });
 }
 
 /** The chunker's prompt for a just-in-time plan. */
-export function outlinePrompt(existingPaths: readonly string[]): RolePrompt<OutlinePromptInput, OutlineOutput> {
+export function outlinePrompt(
+  existingPaths: readonly string[],
+  quick = false,
+): RolePrompt<OutlinePromptInput, OutlineOutput> {
   return {
     role: "chunker",
     name: "chunk_plan",
     system:
       "You are the chunker in LarkCode, a coding harness that delivers an implementation to a human in small " +
       "chunks, each reviewed and explained before the next.\n\n" +
-      "Plan the approved spec as an ordered list of chunks. Don't write code: each chunk's code is written later, " +
+      "Write the Low Level Design (LLD) for the approved High Level Design (HLD): first the design, then the " +
+      "ordered chunks that build it.\n\n" +
+      "The design holds the nitty-gritty implementation details the HLD leaves out, fitted to the existing " +
+      "project: overview (the approach; each component's responsibility, interface and error handling; how it is " +
+      "tested), fileStructure (the project's files and folders after the plan, as an indented tree with each " +
+      "entry's role), diagrams and dataSchemas (data models, storage, API requests and responses, events and their " +
+      "payloads, as Markdown tables or short type sketches). Never write whole functions: illustrate an important " +
+      `point with a short snippet or pseudocode, at most ${MAX_LLD_SNIPPET_LINES} lines.\n\n` +
+      `${DIAGRAM_RULES}\n\n` +
+      "Then the chunks. Don't write code: each chunk's code is written later, " +
       "when the user reaches it, against the project as it is then. So the plan must carry everything needed to " +
       "write that code on target: in items, list every function, class, component, route, type, constant, config " +
       "value, dependency, script and test the chunk adds or changes, with its file and, in detail, its signature, " +
@@ -191,7 +276,7 @@ export function outlinePrompt(existingPaths: readonly string[]): RolePrompt<Outl
       "- intent says what the chunk adds and why, in one or two sentences; verify is a command or a plain check " +
       "the user can run after the chunk.\n\n" +
       writingGuide("plan"),
-    schema: outlineOutputSchema(existingPaths),
+    schema: outlineOutputSchema(existingPaths, quick),
     render: (input) => [{ role: "user", content: renderOutlineRequest(input) }],
   };
 }
@@ -199,7 +284,7 @@ export function outlinePrompt(existingPaths: readonly string[]): RolePrompt<Outl
 function renderOutlineRequest(input: OutlinePromptInput): string {
   const { spec, project, budget, revision, quick, entryPoints = [] } = input;
   const parts = [
-    `Approved spec:\n${spec}`,
+    `Approved High Level Design:\n${spec}`,
     `The project as it is now:\n${project}`,
     `Line budget per chunk (lines added plus removed, not counting test files): aim for ${budget.targetMin} to ` +
       `${budget.targetMax}. A boilerplate chunk may go up to ${budget.boilerplateMax}.`,
@@ -218,8 +303,8 @@ function renderOutlineRequest(input: OutlinePromptInput): string {
   }
   if (revision) {
     parts.push(
-      `The current plan:\n${JSON.stringify(revision.plan)}\n\nRevise it to address this feedback from the user: ` +
-        `${revision.feedback}\nKeep chunks the feedback doesn't affect as they are.`,
+      `The current LLD:\n${revision.lld}\n\nIts chunks:\n${JSON.stringify(revision.plan)}\n\nRevise both to ` +
+        `address this feedback from the user: ${revision.feedback}\nKeep what the feedback doesn't affect as it is.`,
     );
   }
   return parts.join("\n\n");
@@ -238,26 +323,36 @@ export interface WriteOutlineContext {
   signal?: AbortSignal;
 }
 
+/** A just-in-time plan: its Low Level Design and its chunks. */
+export interface Outline {
+  design: LldDesign;
+  chunks: PlanChunk[];
+}
+
 /**
- * Has the chunker outline a just-in-time plan: one model call (retried with the problems while the outline fails
- * `outlineIssues`), no code and no builds. Each chunk's code is written and checked when the user reaches it.
+ * Has the chunker write the Low Level Design and outline a just-in-time plan: one model call (retried with the
+ * problems while the outline fails `lldIssues` or `outlineIssues`), no code and no builds. Each chunk's code is
+ * written and checked when the user reaches it.
  * @throws LarkCodeError when the chunker fails or never writes a valid outline.
  */
-export async function writeOutline(context: WriteOutlineContext): Promise<PlanChunk[]> {
+export async function writeOutline(context: WriteOutlineContext): Promise<Outline> {
   const { chunker, input, existingPaths, onProgress, signal } = context;
   onProgress({ type: "plan-outlining" });
-  const { value } = await runRole(chunker, outlinePrompt(existingPaths), input, { signal });
-  return value.chunks.map((chunk) => ({
-    id: chunk.id,
-    title: chunk.title,
-    intent: chunk.intent,
-    files: chunk.files,
-    estLines: chunk.estLines,
-    dependsOn: chunk.dependsOn,
-    verify: chunk.verify,
-    status: "pending",
-    attempts: [],
-    boilerplate: chunk.boilerplate,
-    items: chunk.items,
-  }));
+  const { value } = await runRole(chunker, outlinePrompt(existingPaths, input.quick), input, { signal });
+  return {
+    design: value.design,
+    chunks: value.chunks.map((chunk) => ({
+      id: chunk.id,
+      title: chunk.title,
+      intent: chunk.intent,
+      files: chunk.files,
+      estLines: chunk.estLines,
+      dependsOn: chunk.dependsOn,
+      verify: chunk.verify,
+      status: "pending",
+      attempts: [],
+      boilerplate: chunk.boilerplate,
+      items: chunk.items,
+    })),
+  };
 }

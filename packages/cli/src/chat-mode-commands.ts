@@ -7,7 +7,7 @@ import type { Io } from "./io.js";
 
 const DESCRIPTIONS = {
   code: "small changes in a few chunks, a full plan for bigger work",
-  plan: "every change starts with a spec and a full chunk plan",
+  plan: "every change starts with a High Level Design (HLD), then a Low Level Design (LLD) with the chunks",
   explain: "read-only: LarkCode only explains, and nothing in the project changes",
 } as const;
 

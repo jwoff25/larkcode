@@ -198,7 +198,7 @@ describe("model-written text elsewhere", () => {
     const session = fakeSession({ "app.chooseProject": vi.fn(async () => view) });
     render(<App client={session.client} />);
     fireEvent.click(screen.getByRole("button", { name: "Open a project folder…" }));
-    const plan = await screen.findByRole("region", { name: "Plan" });
+    const plan = await screen.findByRole("region", { name: "LLD" });
 
     expect(within(plan).getByText("sum", { selector: "code" })).toBeTruthy();
     expect(within(plan).getByText("reduce", { selector: "strong" })).toBeTruthy();

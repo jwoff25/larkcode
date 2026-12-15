@@ -62,7 +62,7 @@ export function describeProgress(event: ProgressEvent): string | undefined {
     case "completion-writing":
       return `Writing a completion for item ${event.item}...`;
     case "replan-writing":
-      return event.round === 1 ? "Updating the rest of the plan..." : `Re-planning (attempt ${event.round})...`;
+      return event.round === 1 ? "Updating the rest of the LLD..." : `Re-planning (attempt ${event.round})...`;
     case "quiz-writing":
       return event.round === 1 ? "Writing the quiz..." : "Writing new questions...";
     case "manual-tests-writing":

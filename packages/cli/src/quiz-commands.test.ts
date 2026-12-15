@@ -52,15 +52,18 @@ function quizRound(body: string): string {
 
 function reply(request: RecordedRequest): string {
   const body = JSON.stringify(request.body);
-  if (body.includes("Write the design spec")) {
+  if (body.includes("Write the High Level Design")) {
     return JSON.stringify({
       title: "Sum numbers",
-      goal: "Add up a list.",
-      design: "src/sum.mjs and src/main.mjs.",
+      description: "Add up a list.",
+      background: "Needed for a demo.",
+      techStack: [],
+      userRequirements: ["A user can run it."],
+      functionalRequirements: ["It works."],
       diagrams: [
         { kind: "architecture", title: "Parts", caption: "The parts.", mermaid: "flowchart LR\n  main --> sum" },
-        { kind: "sequence", title: "Run", caption: "A run.", mermaid: "sequenceDiagram\n  User->>main: run" },
       ],
+      risks: [],
       assumptions: [],
       outOfScope: [],
       decisions: [],

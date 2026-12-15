@@ -217,7 +217,7 @@ describe("the Plan panel", () => {
   it("lists the chunks at plan review, with feedback going through the chat", async () => {
     const view = sessionView(harnessView({ phase: "PLAN_REVIEW", chunkId: null, presented: null }));
     const { handlers } = await openApp(view);
-    const plan = await screen.findByRole("region", { name: "Plan" });
+    const plan = await screen.findByRole("region", { name: "LLD" });
 
     expect(within(plan).getAllByRole("listitem")).toHaveLength(2);
     // Chunks go by their titles, which say what each one is for, not by their numbers.
@@ -225,7 +225,7 @@ describe("the Plan panel", () => {
     expect(within(plan).queryByText(/^001 /)).toBeNull();
     expect(within(plan).getByText(/tell LarkCode what to change in the chat/)).toBeTruthy();
     const box = screen.getByRole("textbox", { name: "Message LarkCode" });
-    expect(box.getAttribute("placeholder")).toBe("Ask for changes to the plan…");
+    expect(box.getAttribute("placeholder")).toBe("Ask for changes to the LLD…");
     fireEvent.change(box, { target: { value: "fewer chunks" } });
     fireEvent.keyDown(box, { key: "Enter" });
 
@@ -260,13 +260,13 @@ describe("the Plan panel", () => {
     );
     const reject = vi.fn(async () => result(sessionView()));
     await openApp(view, { "session.reject": reject });
-    const plan = await screen.findByRole("region", { name: "Plan" });
+    const plan = await screen.findByRole("region", { name: "LLD" });
 
     expect(within(plan).getByText("Proposed changes after “Chunk 001 title”")).toBeTruthy();
     expect(within(plan).getByText("Use subtraction instead.")).toBeTruthy();
     expect(within(plan).getByText(/Chunk 002 title: Now subtracts\./)).toBeTruthy();
     expect(within(plan).getByText(/1 changed, 0 added, 0 removed; 4 answer-key lines changed/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Keep the old plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep the old LLD" }));
     await waitFor(() => expect(reject).toHaveBeenCalledWith({ discardEdits: false }));
   });
 });

@@ -1,6 +1,6 @@
 import type { HarnessView } from "@larkcode/rpc";
 import { chunkName, type PlanDiffEntry } from "@larkcode/schema";
-import { InlineMarkdown } from "../chat/markdown.js";
+import { InlineMarkdown, Markdown } from "../chat/markdown.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 
 const DIFF_LABELS: Readonly<Record<PlanDiffEntry["kind"], string>> = {
@@ -10,19 +10,34 @@ const DIFF_LABELS: Readonly<Record<PlanDiffEntry["kind"], string>> = {
   unchanged: "Unchanged",
 };
 
-/** Every chunk with its status, and the proposed plan diff after a change of direction. Feedback goes in the chat. */
+/**
+ * The Low Level Design, every chunk with its status, and the proposed plan diff after a change of direction. Feedback
+ * goes in the chat.
+ */
 export function PlanPanel() {
   const { harness, isBusy } = useHarness();
   const { controls } = useSessionContext();
-  const { plan, phase, chunkId, replan } = harness;
+  const { plan, phase, chunkId, replan, lld } = harness;
   const canGoBackTo = goBackTargets(harness);
   const proposal = phase === "REPLAN_REVIEW" ? replan?.proposal : undefined;
 
   return (
     <div className="panel plan">
       {plan.chunks.length === 0 ? (
-        <p className="panel-empty">No plan yet. Once a spec is approved, LarkCode splits the work into chunks here.</p>
+        <p className="panel-empty">
+          No LLD yet. Once the HLD is approved, LarkCode writes the Low Level Design here and splits the work into
+          chunks.
+        </p>
       ) : null}
+      {lld ? (
+        <details className="lld" open={phase === "PLAN_REVIEW"}>
+          <summary>Low Level Design</summary>
+          <div className="markdown">
+            <Markdown text={lld} />
+          </div>
+        </details>
+      ) : null}
+      {lld && plan.chunks.length > 0 ? <h3>Chunks</h3> : null}
       <ol className="chunk-list">
         {plan.chunks.map((chunk) => (
           <li key={chunk.id} className={chunk.id === chunkId ? "is-current" : undefined}>
@@ -54,7 +69,7 @@ export function PlanPanel() {
         ))}
       </ol>
       {phase === "PLAN_REVIEW" ? (
-        <p className="panel-callout">Approve the plan, or tell LarkCode what to change in the chat.</p>
+        <p className="panel-callout">Approve the LLD, or tell LarkCode what to change in the chat.</p>
       ) : null}
       {replan && proposal ? (
         <div className="replan">
@@ -84,7 +99,7 @@ export function PlanPanel() {
             Drift: {proposal.drift.chunksModified} changed, {proposal.drift.chunksAdded} added,{" "}
             {proposal.drift.chunksRemoved} removed; {proposal.drift.answerKeyLines} answer-key lines changed.
           </p>
-          <p className="panel-callout">Take the new plan, keep the old one, or ask for changes in the chat.</p>
+          <p className="panel-callout">Take the new LLD, keep the old one, or ask for changes in the chat.</p>
         </div>
       ) : null}
     </div>

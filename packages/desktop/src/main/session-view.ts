@@ -48,12 +48,13 @@ export async function readSessionView(projectRoot: string): Promise<SessionView>
 }
 
 async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
-  const [cursor, config, plan, request, spec, chat, resume] = await Promise.all([
+  const [cursor, config, plan, request, spec, lld, chat, resume] = await Promise.all([
     store.readCursor(),
     store.readConfig(),
     store.readPlan(),
     readOptionalText(store, HARNESS_FILES.request),
     readOptionalText(store, HARNESS_FILES.spec),
+    readOptionalText(store, HARNESS_FILES.lld),
     store.readChat(),
     // A broken journal only means nothing can be resumed; it must not stop the project opening.
     store.tryReadResumeJournal().catch(() => undefined),
@@ -70,6 +71,7 @@ async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
     chunkId: cursor.chunkId,
     request,
     spec,
+    lld,
     plan,
     presented,
     quiz: presented ? toQuizView(config, await readCurrentQuiz(store, presented.chunk)) : null,

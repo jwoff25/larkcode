@@ -58,9 +58,9 @@ export async function specCommand(args: string[], io: Io): Promise<number> {
     ask: ask && ((question, suggestions) => ask(formatSpecQuestion(question, suggestions))),
     signal: io.signal,
     onStart: () =>
-      io.out(source.kind === "request" ? "Asking the planner about your request..." : "Revising the spec..."),
+      io.out(source.kind === "request" ? "Asking the planner about your request..." : "Revising the HLD..."),
   });
-  io.out(`Wrote .harness/${HARNESS_FILES.spec}: ${result.draft.title}`);
+  io.out(`Wrote the High Level Design (.harness/${HARNESS_FILES.spec}): ${result.draft.title}`);
   io.out(`Proposed checks: ${formatChecks(result.draft.checks)}`);
   io.out(`Next: ${nextStepHint("SPEC_REVIEW")}`);
   return 0;
@@ -77,16 +77,20 @@ export async function approveCommand(args: string[], io: Io): Promise<number> {
   });
   switch (result.approved) {
     case "spec":
-      io.out(`Approved the spec. Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`);
+      io.out(`Approved the HLD. Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`);
       io.out(
-        hasAnyCheck(result.checks)
-          ? `"larkcode plan" will write a hidden answer key and run these commands on it in a temporary copy of the project: ${formatChecks(result.checks ?? {})}`
-          : '"larkcode plan" will write a hidden answer key. No check commands are set, so nothing will be built or tested.',
+        (await store.readConfig()).chunking !== "answer-key"
+          ? hasAnyCheck(result.checks)
+            ? `"larkcode lld" will write the Low Level Design and the chunks. Each chunk must pass these commands, run in a temporary copy of the project, before you see it: ${formatChecks(result.checks ?? {})}`
+            : '"larkcode lld" will write the Low Level Design and the chunks. No check commands are set, so chunks will not be built or tested.'
+          : hasAnyCheck(result.checks)
+            ? `"larkcode lld" will write a hidden answer key and run these commands on it in a temporary copy of the project: ${formatChecks(result.checks ?? {})}`
+            : '"larkcode lld" will write a hidden answer key. No check commands are set, so nothing will be built or tested.',
       );
       io.out(`Next: ${nextStepHint("ANSWER_KEY")}`);
       return 0;
     case "plan":
-      io.out(`Approved the plan (${result.chunkCount} chunks).`);
+      io.out(`Approved the LLD (${result.chunkCount} chunks).`);
       return await continueAfterApproval(root, io);
     case "review-pending":
       printReview(result.review, await store.readPlan(), io);
@@ -108,7 +112,7 @@ export async function approveCommand(args: string[], io: Io): Promise<number> {
       return 0;
     }
     case "replan":
-      io.out("Updated the plan.");
+      io.out("Updated the LLD.");
       if (result.nextChunk) return await continueAfterApproval(root, io);
       io.out("The re-plan left no chunks to do: the whole plan is built.");
       io.out(`Next: ${nextStepHint("DONE")}`);
@@ -125,7 +129,7 @@ export async function planCommand(args: string[], io: Io): Promise<number> {
     allowPositionals: true,
     options: { feedback: { type: "string" } },
   });
-  if (positionals.length > 1) throw new LarkCodeError("plan takes at most one path");
+  if (positionals.length > 1) throw new LarkCodeError("lld takes at most one path");
   const root = resolve(io.cwd, positionals[0] ?? ".");
   const store = await openStore(root);
   const cursor = await store.readCursor();
@@ -257,6 +261,9 @@ function printProgress(event: PlanningEvent, io: Io): void {
 function printPlan(plan: Plan, answerKey: AnswerKey, io: Io): void {
   const total = plan.chunks.reduce((sum, chunk) => sum + chunk.estLines, 0);
   const estimate = isJustInTime(answerKey) ? "about " : "";
+  if (isJustInTime(answerKey)) {
+    io.out(`Low Level Design: .harness/${HARNESS_FILES.lld} (file structure, diagrams, schemas)`);
+  }
   io.out(`Plan: ${plan.chunks.length} chunks, ${estimate}${total} changed lines`);
   for (const [i, chunk] of plan.chunks.entries()) {
     const tag = `${chunk.boilerplate ? " [boilerplate]" : ""}${statusTag(chunk)}`;

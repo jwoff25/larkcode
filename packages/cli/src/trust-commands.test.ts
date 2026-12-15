@@ -20,12 +20,13 @@ async function tempDir(): Promise<string> {
 
 const SPEC = JSON.stringify({
   title: "Sum",
-  goal: "Add.",
-  design: "src/sum.mjs.",
-  diagrams: [
-    { kind: "architecture", title: "Parts", caption: "The parts.", mermaid: "flowchart LR\n  main --> sum" },
-    { kind: "sequence", title: "Run", caption: "A run.", mermaid: "sequenceDiagram\n  User->>main: run" },
-  ],
+  description: "Add.",
+  background: "Needed for a demo.",
+  techStack: [],
+  userRequirements: ["A user can run it."],
+  functionalRequirements: ["It works."],
+  diagrams: [{ kind: "architecture", title: "Parts", caption: "The parts.", mermaid: "flowchart LR\n  main --> sum" }],
+  risks: [],
   assumptions: [],
   outOfScope: [],
   decisions: [],

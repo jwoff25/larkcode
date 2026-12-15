@@ -46,6 +46,8 @@ export const HARNESS_FILES = {
   config: "config.json",
   spec: "spec.md",
   plan: "plan.json",
+  /** The Low Level Design of a just-in-time plan, rendered from the chunker's outline. */
+  lld: "lld.md",
   cursor: "cursor.json",
   conventions: "conventions.md",
   log: "log.jsonl",
@@ -276,6 +278,16 @@ export class HarnessStore {
   /** Validates and atomically writes `chunks/<id>/manual-tests.json`. */
   writeManualTests(manualTests: ManualTests): Promise<void> {
     return this.writeJson(manualTestsFile(manualTests.chunkId), ManualTestsSchema, manualTests);
+  }
+
+  /** The Low Level Design (`lld.md`), or "" for a plan made before there was one, such as an answer-key plan. */
+  async readLld(): Promise<string> {
+    try {
+      return await this.readText(HARNESS_FILES.lld);
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT")) return "";
+      throw err;
+    }
   }
 
   /** Reads a text file such as `spec.md`. */

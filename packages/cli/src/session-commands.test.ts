@@ -72,15 +72,18 @@ function reply(request: RecordedRequest): string {
     return JSON.stringify({
       questions: [{ question: "Integers only?", suggestions: ["Integers only", "Decimals too"] }],
     });
-  if (body.includes("Write the design spec")) {
+  if (body.includes("Write the High Level Design")) {
     return JSON.stringify({
       title: "Sum numbers",
-      goal: "Add up a list.",
-      design: "src/sum.mjs and src/main.mjs.",
+      description: "Add up a list.",
+      background: "Needed for a demo.",
+      techStack: [],
+      userRequirements: ["A user can run it."],
+      functionalRequirements: ["It works."],
       diagrams: [
         { kind: "architecture", title: "Parts", caption: "The parts.", mermaid: "flowchart LR\n  main --> sum" },
-        { kind: "sequence", title: "Run", caption: "A run.", mermaid: "sequenceDiagram\n  User->>main: run" },
       ],
+      risks: [],
       assumptions: [],
       outOfScope: [],
       decisions: [],
@@ -157,24 +160,27 @@ describe("spec, approve, plan and status", () => {
         "(Type 1-2 to pick, or type your own answer. Press Enter to let the planner decide.)",
     ]);
     // The choice number reaches the planner as the suggestion it picks.
-    const specRequest = requests.find((r) => JSON.stringify(r.body).includes("Write the design spec"));
+    const specRequest = requests.find((r) => JSON.stringify(r.body).includes("Write the High Level Design"));
     expect(JSON.stringify(specRequest?.body)).toContain("Q: Integers only?\\nA: Decimals too");
     expect(out.splice(0)).toEqual([
       "Asking the planner about your request...",
-      "Wrote .harness/spec.md: Sum numbers",
+      "Wrote the High Level Design (.harness/spec.md): Sum numbers",
       `Proposed checks: build \`${node} build.mjs\`, test \`${node} test.mjs\``,
-      expect.stringMatching(/^Next: Read \.harness\/spec\.md/),
+      expect.stringMatching(/^Next: Read the High Level Design in \.harness\/spec\.md/),
     ]);
     expect(await new HarnessStore(io.cwd).readText("request.md")).toBe("sum a list of numbers\n");
 
     expect(await run(["status"], io)).toBe(0);
-    expect(out.splice(0)).toEqual(["Phase: SPEC_REVIEW", expect.stringMatching(/^Next: Read \.harness\/spec\.md/)]);
+    expect(out.splice(0)).toEqual([
+      "Phase: SPEC_REVIEW",
+      expect.stringMatching(/^Next: Read the High Level Design in \.harness\/spec\.md/),
+    ]);
 
     expect(await run(["approve"], io)).toBe(0);
     expect(out.splice(0)).toEqual([
-      expect.stringMatching(/^Approved the spec\. Checkpoint [0-9a-f]{12} at refs\/larkcode\/checkpoints\/spec$/),
-      `"larkcode plan" will write a hidden answer key and run these commands on it in a temporary copy of the project: build \`${node} build.mjs\`, test \`${node} test.mjs\``,
-      'Next: Run "larkcode plan".',
+      expect.stringMatching(/^Approved the HLD\. Checkpoint [0-9a-f]{12} at refs\/larkcode\/checkpoints\/spec$/),
+      `"larkcode lld" will write a hidden answer key and run these commands on it in a temporary copy of the project: build \`${node} build.mjs\`, test \`${node} test.mjs\``,
+      'Next: Run "larkcode lld".',
     ]);
 
     expect(await run(["plan"], io)).toBe(0);
@@ -193,16 +199,16 @@ describe("spec, approve, plan and status", () => {
       '  Building after "Chunk 001"...',
       '  Building after "Chunk 002"...',
       ...planOutput,
-      expect.stringMatching(/^Next: Look over the plan/),
+      expect.stringMatching(/^Next: Look over the Low Level Design/),
     ]);
 
     expect(await run(["plan"], io)).toBe(0);
-    expect(out.splice(0)).toEqual([...planOutput, expect.stringMatching(/^Next: Look over the plan/)]);
+    expect(out.splice(0)).toEqual([...planOutput, expect.stringMatching(/^Next: Look over the Low Level Design/)]);
 
     const code = await run(["approve"], io);
     expect(err).toEqual([]);
     expect(code).toBe(0);
-    expect(out.splice(0, 3)).toEqual(["Approved the plan (2 chunks).", 'Preparing "Chunk 001"...', "Explaining it..."]);
+    expect(out.splice(0, 3)).toEqual(["Approved the LLD (2 chunks).", 'Preparing "Chunk 001"...', "Explaining it..."]);
     out.length = 0;
 
     expect(await run(["status"], io)).toBe(0);
@@ -218,7 +224,7 @@ describe("spec, approve, plan and status", () => {
 
     expect(await run(["spec", "--feedback", "handle an empty list"], io)).toBe(0);
 
-    expect(out[0]).toBe("Revising the spec...");
+    expect(out[0]).toBe("Revising the HLD...");
     expect(requests).toHaveLength(before + 1);
     expect(JSON.stringify(requests.at(-1)?.body)).toContain("handle an empty list");
   });
@@ -360,12 +366,12 @@ describe("next, approve and back: the approval loop", () => {
     expect(out.splice(0)).toEqual([
       "Took 1 chunk out of your files.",
       "Everything as it was is saved in the checkpoint refs/larkcode/checkpoints/before-restart.",
-      expect.stringMatching(/^Next: Look over the plan/),
+      expect.stringMatching(/^Next: Look over the Low Level Design/),
     ]);
     await expect(readProjectFile(io.cwd, "src/sum.mjs")).rejects.toThrow(/ENOENT/);
 
     expect(await run(["restart", "spec"], io)).toBe(0);
-    expect(out.at(-1)).toMatch(/^Next: Read \.harness\/spec\.md/);
+    expect(out.at(-1)).toMatch(/^Next: Read the High Level Design in \.harness\/spec\.md/);
     expect(await run(["restart", "nowhere"], io)).toBe(1);
     expect(err.pop()).toMatch(/Say where to start over from/);
   });
@@ -390,8 +396,8 @@ describe("next, approve and back: the approval loop", () => {
     expect(await run(["back"], io)).toBe(0);
     expect(out.splice(0)).toEqual([
       'Took "Chunk 001" out of your files (src/sum.mjs).',
-      "Back at the plan, before the first chunk.",
-      expect.stringMatching(/^Next: Look over the plan/),
+      "Back at the LLD, before the first chunk.",
+      expect.stringMatching(/^Next: Look over the Low Level Design/),
     ]);
   });
 
