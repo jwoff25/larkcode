@@ -1,4 +1,4 @@
-import type { Chunk, Cursor, PlanChunk, Review } from "@larkcode/schema";
+import { type Chunk, type Cursor, isJustInTime, type PlanChunk, type Review } from "@larkcode/schema";
 import { chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC, withStatus } from "./chunk-state.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
 import { type Checkpoint, GitHelper } from "./git.js";
@@ -149,14 +149,17 @@ async function finishApproval(
   const plan = await store.readPlan();
   const { planChunk, index } = currentChunk(plan, cursor);
   const change = replanReasons(planChunk, chunk, review);
-  if (chunk.source === "alternative") {
+  // A just-in-time plan has no planned code to re-plan: each later chunk is written against the code as it now is,
+  // so every change of direction goes in the spec's decisions log, which the chunker reads, instead.
+  const justInTime = isJustInTime(await store.readAnswerKey());
+  const decisions = change.filter((c) => justInTime || c.trigger === "alternative").map((c) => c.reason);
+  if (decisions.length > 0) {
     const spec = await store.readText(HARNESS_FILES.spec);
-    const decisions = change.filter((c) => c.trigger === "alternative").map((c) => c.reason);
     await store.writeText(HARNESS_FILES.spec, withDecisions(spec, planChunk.title, decisions));
   }
   await store.writePlan(withStatus(plan, planChunk.id, "approved"));
   const next = plan.chunks[index + 1];
-  const replanning = next !== undefined && change.length > 0;
+  const replanning = next !== undefined && change.length > 0 && !justInTime;
   if (replanning) {
     await requestReplan(store, {
       chunkId: planChunk.id,

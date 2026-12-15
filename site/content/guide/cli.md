@@ -10,7 +10,7 @@
 | `larkcode config`                | Shows every project setting; `config set <key> <value>` changes one    |
 | `larkcode doctor`                | Checks the whole setup and says how to fix what's missing              |
 | `larkcode spec "<request>"`      | Has the planner write the spec (`--feedback "..."` revises it)         |
-| `larkcode plan`                  | Writes the hidden answer key and the chunk plan                        |
+| `larkcode plan`                  | Writes the chunk plan                                                  |
 | `larkcode approve`               | Approves whatever is waiting: the spec, the plan, a chunk or a re-plan |
 | `larkcode reject --reason "..."` | Asks for a different approach to the current chunk                     |
 | `larkcode back`                  | Takes the current chunk out and reopens the previous one               |

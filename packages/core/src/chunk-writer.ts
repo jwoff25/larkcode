@@ -1,14 +1,26 @@
 import type { ModelProvider } from "@larkcode/providers";
-import type { AnswerKey, Chunk, ChunkSource, Config, Plan, PlanChunk, Role } from "@larkcode/schema";
+import {
+  type AnswerKey,
+  type Chunk,
+  type ChunkSource,
+  type Config,
+  isJustInTime,
+  type Plan,
+  type PlanChunk,
+  PREFETCH_REF_PREFIX,
+  type Role,
+} from "@larkcode/schema";
 import { type RejectedApproach, repeatsRejected, writeAlternative } from "./alternative.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, rewriteChunk } from "./chunk-code.js";
+import { generateChunk } from "./chunk-generate.js";
 import { chunkCheckpointLabel, nextDeliveredChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
 import { type ExplainedFile, explainPrompt } from "./explain.js";
 import type { Checkpoint, GitHelper } from "./git.js";
 import type { SessionOptions } from "./phases.js";
 import { runRole } from "./roles.js";
+import { renderSnapshot, snapshotAt } from "./snapshot.js";
 import { HARNESS_FILES, type HarnessStore } from "./store.js";
 
 /** Progress reported while a chunk is prepared, for a client to show. */
@@ -39,9 +51,9 @@ export interface WriteChunkContext {
 
 /**
  * Writes and explains chunk `index`, with the plan entry as it now reads; undefined when the project already has all
- * of its code. `how` is "planned" for the chunk as planned (from the answer key, or rewritten to fit the user's
- * changes; a different approach instead when that would repeat a rejected one), or "alternative" right after a
- * rejection.
+ * of its code. `how` is "planned" for the chunk as planned (written just in time against the project, or reused from
+ * a matching prefetch, in a just-in-time plan; from the answer key, or rewritten to fit the user's changes, otherwise;
+ * a different approach instead when that would repeat a rejected one), or "alternative" right after a rejection.
  */
 export async function writeChunk(
   context: WriteChunkContext,
@@ -56,7 +68,7 @@ export async function writeChunk(
     store.readConfig(),
     store.readText(HARNESS_FILES.spec),
   ]);
-  const { expectedSha, stageSha } = stageShas(answerKey, plan, index);
+  const stage = isJustInTime(answerKey) ? undefined : stageShas(answerKey, plan, index);
 
   const base = await git.checkpoint(
     `${chunkCheckpointLabel(plannedChunk.id)}-base`,
@@ -75,17 +87,31 @@ export async function writeChunk(
   let source: ChunkSource = "alternative";
   let planChunk = plannedChunk;
   let appliedSha: string | undefined;
+  let prefetched: Chunk | undefined;
   if (how === "planned") {
-    const isOnPlan = !(await git.hasChanges(expectedSha, base.sha, PROJECT_PATHSPEC));
-    source = isOnPlan ? "answer-key" : "regenerated";
-    preparing(source);
-    const sha = isOnPlan
-      ? await commitStageFiles(git, { base, expectedSha, stageSha, chunk: planChunk })
-      : await rewriteForUserChanges({ ...context, config, spec, base, expectedSha, stageSha, planChunk, onProgress });
+    let sha: string;
+    if (stage === undefined) {
+      source = "generated";
+      preparing(source);
+      prefetched = await takePrefetch(store, git, { base, planChunk });
+      sha =
+        prefetched?.appliedSha ??
+        (await generateForPlan({ ...context, config, spec, baseSha: base.sha, planChunk, onProgress }));
+    } else {
+      const isOnPlan = !(await git.hasChanges(stage.expectedSha, base.sha, PROJECT_PATHSPEC));
+      source = isOnPlan ? "answer-key" : "regenerated";
+      preparing(source);
+      sha = isOnPlan
+        ? await commitStageFiles(git, { base, ...stage, chunk: planChunk })
+        : await rewriteForUserChanges({ ...context, config, spec, base, ...stage, planChunk, onProgress });
+    }
     if (!(await git.hasChanges(base.sha, sha, PROJECT_PATHSPEC))) return undefined;
     // After a rejection and a step back, the planned code may be the very approach the user turned down.
     if (!(await repeatsRejected(git, sha, planChunk.attempts, planChunk.files))) appliedSha = sha;
-    else source = "alternative";
+    else {
+      source = "alternative";
+      prefetched = undefined;
+    }
   }
   if (appliedSha === undefined) {
     if (how === "alternative") preparing(source);
@@ -94,14 +120,46 @@ export async function writeChunk(
       config,
       spec,
       base,
-      stageSha,
+      stageSha: stage?.stageSha,
       planChunk,
       onProgress,
     }));
   }
 
   const files = await explainedFiles(git, base.sha, appliedSha);
+  const changes = files.map((f) => ({ file: f.path, patch: f.patch }));
+  if (prefetched !== undefined) {
+    return { chunk: { ...prefetched, baseSha: base.sha, appliedSha, source, changes }, planChunk };
+  }
   onProgress({ type: "chunk-explaining" });
+  const explanation = await explainChunk({ ...context, spec, config, planChunk, files });
+  return {
+    chunk: {
+      id: planChunk.id,
+      baseSha: base.sha,
+      appliedSha,
+      source,
+      changes,
+      ...explanation,
+      verify: planChunk.verify,
+    },
+    planChunk,
+  };
+}
+
+/** What the explainer says about a chunk: everything in `Chunk` that isn't its code or where it came from. */
+export type ChunkExplanation = Pick<Chunk, "summary" | "annotations" | "whyNotes" | "unitTests" | "next">;
+
+/** Has the explainer annotate a chunk's changed files. */
+export async function explainChunk(
+  context: Pick<WriteChunkContext, "plan" | "index" | "options"> & {
+    spec: string;
+    config: Config;
+    planChunk: PlanChunk;
+    files: ExplainedFile[];
+  },
+): Promise<ChunkExplanation> {
+  const { plan, index, options, spec, config, planChunk, files } = context;
   const nextPlanChunk = nextDeliveredChunk(plan, index);
   const { value: explanation } = await runRole(
     options.providerFor("explainer"),
@@ -116,12 +174,7 @@ export async function writeChunk(
     },
     { signal: options.signal },
   );
-  const chunk: Chunk = {
-    id: planChunk.id,
-    baseSha: base.sha,
-    appliedSha,
-    source,
-    changes: files.map((f) => ({ file: f.path, patch: f.patch })),
+  return {
     summary: explanation.summary,
     annotations: explanation.annotations,
     whyNotes: explanation.whyNotes,
@@ -130,9 +183,79 @@ export async function writeChunk(
       nextPlanChunk === undefined || explanation.next === null
         ? null
         : { title: nextPlanChunk.title, ...explanation.next },
-    verify: planChunk.verify,
   };
-  return { chunk, planChunk };
+}
+
+/**
+ * The prefetched chunk for `planChunk`, moved onto `base`, when one was written on exactly this project (`base` has
+ * the same files as the prefetch's base) from exactly this plan entry; undefined otherwise. The prefetch is used up
+ * either way.
+ */
+async function takePrefetch(
+  store: HarnessStore,
+  git: GitHelper,
+  target: { base: Checkpoint; planChunk: PlanChunk },
+): Promise<Chunk | undefined> {
+  const { base, planChunk } = target;
+  const prefetch = await store.tryReadPrefetch(planChunk.id);
+  if (prefetch === undefined) return undefined;
+  await store.removePrefetch(planChunk.id);
+  await git.deleteRefs(`${PREFETCH_REF_PREFIX}${planChunk.id}`);
+  const isSameEntry = JSON.stringify(prefetch.planChunk) === JSON.stringify(planChunk);
+  if (!isSameEntry || (await git.hasChanges(prefetch.baseSha, base.sha, PROJECT_PATHSPEC))) return undefined;
+  const { baseSha, appliedSha } = prefetch.chunk;
+  const paths = await git.changedFiles(baseSha, appliedSha, PROJECT_PATHSPEC);
+  const files = await Promise.all(paths.map(async (path) => ({ path, content: await git.showFile(appliedSha, path) })));
+  const moved = await git.commitFiles({ base: base.sha, files, message: `LarkCode: chunk ${planChunk.id}` });
+  return { ...prefetch.chunk, baseSha: base.sha, appliedSha: moved };
+}
+
+/** Writes a just-in-time chunk on `baseSha` from its plan entry, checked in a temporary worktree. */
+export async function generateForPlan(
+  context: WriteChunkContext & {
+    config: Config;
+    spec: string;
+    baseSha: string;
+    planChunk: PlanChunk;
+    onProgress: (event: DeliveryEvent) => void;
+  },
+): Promise<string> {
+  const { store, git, plan, index, options, config, spec, baseSha, planChunk, onProgress } = context;
+  const [conventions, snapshot, files] = await Promise.all([
+    store.readText(HARNESS_FILES.conventions),
+    snapshotAt(git, baseSha),
+    Promise.all(planChunk.files.map(async (path) => ({ path, content: await git.tryShowFile(baseSha, path) }))),
+  ]);
+  const laterChunks = plan.chunks.slice(index + 1).filter((c) => c.status === "pending" || c.status === "partial");
+  const worktree = new CheckWorktree(git, {
+    checks: config.checks,
+    env: scrubEnv(options.env, apiKeyEnvNames(config)),
+    signal: options.signal,
+    cache: options.checkCache,
+  });
+  try {
+    return await generateChunk({
+      chunker: options.providerFor("chunker"),
+      git,
+      worktree,
+      baseSha,
+      input: {
+        spec,
+        conventions,
+        chunk: planChunk,
+        position: { index: index + 1, total: plan.chunks.length },
+        laterChunks,
+        project: renderSnapshot(snapshot),
+        files,
+        checks: config.checks,
+        budget: config.budget,
+      },
+      onProgress,
+      signal: options.signal,
+    });
+  } finally {
+    await worktree.dispose();
+  }
 }
 
 /** The answer-key commits before and after chunk `index`. */
@@ -219,7 +342,8 @@ async function alternativeForChunk(
     config: Config;
     spec: string;
     base: Checkpoint;
-    stageSha: string;
+    /** The answer key's stage for the chunk; undefined in a just-in-time plan, which has no planned code. */
+    stageSha: string | undefined;
     planChunk: PlanChunk;
     onProgress: (event: DeliveryEvent) => void;
   },
@@ -241,7 +365,7 @@ async function alternativeForChunk(
         async (path): Promise<ChunkFileState> => ({
           path,
           current: await git.tryShowFile(base.sha, path),
-          planned: await git.tryShowFile(stageSha, path),
+          planned: stageSha === undefined ? undefined : await git.tryShowFile(stageSha, path),
         }),
       ),
     ),

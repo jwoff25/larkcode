@@ -1,0 +1,158 @@
+import type { ModelProvider } from "@larkcode/providers";
+import type { Budget, CheckCommands, PlanChunk, PlanItem } from "@larkcode/schema";
+import type { CheckWorktree } from "./checks.js";
+import {
+  type ChunkCodeEvent,
+  type ChunkCodeOutput,
+  type ChunkProblems,
+  chunkCodeOutputSchema,
+  writeCheckedChunk,
+} from "./chunk-code.js";
+import { chunkLineLimit } from "./chunk-plan.js";
+import { CODE_CRAFT_RULES } from "./code-craft.js";
+import type { GitHelper } from "./git.js";
+import type { RolePrompt } from "./roles.js";
+import { renderFile } from "./snapshot.js";
+import { writingGuide } from "./writing-guide.js";
+
+/**
+ * How many times the chunker may write a just-in-time chunk before LarkCode gives up: the first try plus three fixes.
+ * One more than other chunk writers, because each round costs only this chunk, and a chunk that doesn't build is never
+ * presented.
+ */
+export const MAX_CHUNK_GENERATE_ROUNDS = 4;
+
+/** Input to the just-in-time chunk prompt. */
+export interface ChunkGeneratePromptInput {
+  spec: string;
+  conventions: string;
+  chunk: PlanChunk;
+  /** 1-based position of the chunk in the plan, and the plan's length. */
+  position: { index: number; total: number };
+  /** The chunks after this one, so their items stay out of this chunk. */
+  laterChunks: readonly PlanChunk[];
+  /** The project as it is now, as prompt text (see `renderSnapshot`). */
+  project: string;
+  /** The chunk's files as they are now; `content` is undefined for a file the chunk creates. */
+  files: readonly { path: string; content: string | undefined }[];
+  checks: CheckCommands | undefined;
+  budget: Budget;
+  /** Set on a retry: the previous attempt and what was wrong with it. */
+  problems?: ChunkProblems;
+}
+
+/** The chunker's prompt for writing one chunk of a just-in-time plan against the real project. */
+export function chunkGeneratePrompt(chunk: PlanChunk): RolePrompt<ChunkGeneratePromptInput, ChunkCodeOutput> {
+  return {
+    role: "chunker",
+    name: "chunk_code",
+    system:
+      "You are the chunker in LarkCode, a coding harness that delivers an implementation to a human in small " +
+      "chunks, each reviewed and explained before the next.\n\n" +
+      "Write the code for one chunk of the plan, on top of the project exactly as it is now. Rules:\n" +
+      "- Do exactly what the chunk's intent and items say: add or change each item, in its file, as its detail " +
+      "describes. Nothing from a later chunk: no type, constant, config value, dependency or function that a later " +
+      "chunk's items add, and no type or constant this chunk's own code doesn't use.\n" +
+      "- The project must build after this chunk, and its tests must pass: LarkCode runs the check commands on the " +
+      "result and sends any failure back to you. Before you answer, check every import against the project's real " +
+      "exports and paths, every call against the real signatures, and that nothing is left unused (strict " +
+      "compilers fail on an unused import, variable or parameter). A function a later chunk finishes may be a " +
+      "stub that compiles.\n" +
+      "- Keep the code already in the project, follow its style and naming, and extend files rather than rewrite " +
+      "them.\n" +
+      "- Return the full new contents of each file you change. Only change the chunk's files. Stay within the " +
+      "line budget; tests don't count against it.\n" +
+      "- Follow the conventions the user's edits taught.\n" +
+      "- If the project already does everything the chunk asks, return the chunk's files unchanged.\n\n" +
+      `${CODE_CRAFT_RULES}\n\n` +
+      writingGuide("code"),
+    schema: chunkCodeOutputSchema(chunk.files),
+    render: (input) => renderChunkGenerateMessages(input),
+  };
+}
+
+function renderChunkGenerateMessages(
+  input: ChunkGeneratePromptInput,
+): { role: "user" | "assistant"; content: string }[] {
+  const { spec, conventions, chunk, position, laterChunks, project, files, checks, budget, problems } = input;
+  const parts = [
+    `Approved spec:\n${spec}`,
+    `Conventions:\n${conventions}`,
+    `The project as it is now:\n${project}`,
+    `Check commands: ${JSON.stringify(checks ?? {})}`,
+    `This chunk (${position.index} of ${position.total}): ${chunk.title}\nIntent: ${chunk.intent}\n` +
+      `Files: ${chunk.files.join(", ")}\nLine budget: at most ${chunkLineLimit(chunk, budget)} lines added plus ` +
+      `removed.\nItems:\n${renderItems(chunk.items ?? [])}`,
+    ...chunk.attempts.map(
+      (attempt) =>
+        `The user rejected this approach for the chunk; don't repeat it: ${attempt.summary} (${attempt.reason ?? "no reason given"})`,
+    ),
+    laterChunks.length === 0
+      ? "This is the last chunk of the plan."
+      : `Later chunks (leave their items for them):\n${laterChunks.map(renderLaterChunk).join("\n")}`,
+    ...files.map((file) =>
+      file.content === undefined ? `${file.path} doesn't exist yet.` : `Now:\n${renderFile(file.path, file.content)}`,
+    ),
+  ];
+  const messages: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: parts.join("\n\n") }];
+  if (!problems) return messages;
+  return [
+    ...messages,
+    { role: "assistant", content: JSON.stringify(problems.previous) },
+    {
+      role: "user",
+      content: `That chunk didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\nReturn corrected files.`,
+    },
+  ];
+}
+
+function renderItems(items: readonly PlanItem[]): string {
+  if (items.length === 0) return "- (none listed: follow the intent)";
+  return items
+    .map(
+      (item) =>
+        `- ${item.action} ${item.kind} ${item.name} in ${item.file}: ${item.detail}` +
+        (item.usedBy === undefined ? "" : ` (used by ${item.usedBy})`),
+    )
+    .join("\n");
+}
+
+function renderLaterChunk(chunk: PlanChunk): string {
+  const items = (chunk.items ?? []).map((item) => `${item.name} (${item.file})`).join(", ");
+  return `- ${chunk.id} ${chunk.title}${items === "" ? "" : `: ${items}`}`;
+}
+
+/** What `generateChunk` needs. */
+export interface GenerateChunkContext {
+  chunker: ModelProvider;
+  git: GitHelper;
+  worktree: CheckWorktree;
+  /** The snapshot the chunk applies to. */
+  baseSha: string;
+  input: Omit<ChunkGeneratePromptInput, "problems">;
+  onProgress: (event: ChunkCodeEvent) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Writes one just-in-time chunk on top of `baseSha` and checks it: the build (and tests, when it changes one) must
+ * pass, and every type, enum and SCREAMING_CASE constant it adds must be used by its own code. Problems go back to the
+ * chunker, up to `MAX_CHUNK_GENERATE_ROUNDS`. A chunk that never builds is never returned. Returns the commit (objects
+ * only), which is `baseSha`'s tree unchanged when the project already does what the chunk asks.
+ * @throws LarkCodeError when the chunker fails or no attempt builds after the last round.
+ */
+export function generateChunk(context: GenerateChunkContext): Promise<string> {
+  const { input } = context;
+  return writeCheckedChunk({
+    ...context,
+    chunk: input.chunk,
+    budget: input.budget,
+    prompt: chunkGeneratePrompt(input.chunk),
+    rounds: MAX_CHUNK_GENERATE_ROUNDS,
+    supportCheck: "retry",
+    failure: (failures) =>
+      `"${input.chunk.title}" didn't pass its checks after ${MAX_CHUNK_GENERATE_ROUNDS} attempts, so LarkCode ` +
+      `didn't show it:\n${failures.map((i) => `  - ${i.split("\n")[0] ?? ""}`).join("\n")}\n` +
+      `Run "larkcode next" to try again, or "larkcode back" to return to the previous chunk.`,
+  });
+}

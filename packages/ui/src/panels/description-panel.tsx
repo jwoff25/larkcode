@@ -6,6 +6,7 @@ import { TextForm } from "../text-form.js";
 
 const SOURCE_NOTES: Readonly<Record<ChunkSource, string | undefined>> = {
   "answer-key": undefined,
+  generated: undefined,
   regenerated: "Rewritten to fit your changes to the project.",
   alternative: "A different approach, since you rejected the last one.",
 };

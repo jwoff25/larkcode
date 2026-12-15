@@ -2,10 +2,11 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
-import type { QuizMode, Role } from "@larkcode/schema";
+import type { PlanItem, QuizMode, Role } from "@larkcode/schema";
 import type { PlannedChunk } from "./chunk-plan.js";
 import { type NextChunkOptions, nextChunk, type PresentedChunk } from "./delivery.js";
 import { initHarness } from "./init.js";
+import type { OutlinedChunk } from "./outline-plan.js";
 import { planSession } from "./planning.js";
 import { approve } from "./session.js";
 import { writeSpec } from "./spec.js";
@@ -66,7 +67,8 @@ export async function deliveringProject(
   await makeRepoWithCommit(dir);
   const { config } = await initHarness(dir);
   const store = new HarnessStore(dir);
-  await store.writeConfig({ ...config, quiz: { ...config.quiz, mode: quizMode } });
+  // These fixtures cut a fixed answer key into stages; just-in-time plans have their own tests.
+  await store.writeConfig({ ...config, quiz: { ...config.quiz, mode: quizMode }, chunking: "answer-key" });
   await writeFile(join(dir, "build.mjs"), BUILD_SCRIPT);
   const spec = scriptedProvider([JSON.stringify(specDraftFixture(CHECKS))]);
   await writeSpec(dir, { kind: "request", request: "sum numbers" }, { providerFor: () => spec.provider });
@@ -79,6 +81,75 @@ export async function deliveringProject(
     providerFor: (role) => (role === "planner" ? planner.provider : chunker.provider),
     env: process.env,
   });
+  await approve(dir);
+  return { root: dir, store };
+}
+
+/** One item of a just-in-time plan entry. */
+export const item = (name: string, file: string, extra: Partial<PlanItem> = {}): PlanItem => ({
+  kind: "function",
+  name,
+  file,
+  action: "add",
+  detail: `Adds ${name}.`,
+  ...extra,
+});
+
+/** A chunk of a just-in-time outline, with defaults for everything but its id, files and items. */
+export const outlined = (
+  id: string,
+  files: string[],
+  items: PlanItem[],
+  extra: Partial<OutlinedChunk> = {},
+): OutlinedChunk => ({
+  id,
+  title: `Chunk ${id}`,
+  intent: `Adds piece ${id}.`,
+  files,
+  dependsOn: [],
+  verify: "node test.mjs",
+  boilerplate: false,
+  estLines: 2,
+  items,
+  ...extra,
+});
+
+/** Two just-in-time chunks: sum.mjs, then main.mjs that uses it with the test. */
+export const OUTLINE = {
+  chunks: [
+    outlined("001", ["src/sum.mjs"], [item("sum", "src/sum.mjs")]),
+    outlined(
+      "002",
+      ["src/main.mjs", "test.mjs"],
+      [item("total", "src/main.mjs"), item("total adds numbers", "test.mjs", { kind: "test" })],
+      { dependsOn: ["001"] },
+    ),
+  ],
+};
+
+/** A chunker reply with these files, for a chunk of a just-in-time plan. */
+export const filesReply = (files: Record<string, string>) => ({
+  files: Object.entries(files).map(([path, content]) => ({ path, content })),
+});
+
+/**
+ * A repository with one commit whose just-in-time plan (`OUTLINE` by default) is approved: the session is at
+ * GENERATE_CHUNK for chunk 001. Quizzes are off. `dir` must be an empty temporary folder.
+ */
+export async function justInTimeProject(
+  dir: string,
+  outline: { chunks: OutlinedChunk[] } = OUTLINE,
+): Promise<{ root: string; store: HarnessStore }> {
+  await makeRepoWithCommit(dir);
+  const { config } = await initHarness(dir);
+  const store = new HarnessStore(dir);
+  await store.writeConfig({ ...config, quiz: { ...config.quiz, mode: "off" } });
+  await writeFile(join(dir, "build.mjs"), BUILD_SCRIPT);
+  const spec = scriptedProvider([JSON.stringify(specDraftFixture(CHECKS))]);
+  await writeSpec(dir, { kind: "request", request: "sum numbers" }, { providerFor: () => spec.provider });
+  await approve(dir);
+  const chunker = scriptedProvider([JSON.stringify(outline)]);
+  await planSession(dir, { providerFor: () => chunker.provider, env: process.env });
   await approve(dir);
   return { root: dir, store };
 }

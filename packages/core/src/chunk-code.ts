@@ -9,6 +9,7 @@ import { LarkCodeError } from "./errors.js";
 import type { FileContent, GitHelper } from "./git.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { renderFile } from "./snapshot.js";
+import { type UnusedSupport, unusedSupport, unusedSupportIssues } from "./support-usage.js";
 
 /** How many times the chunker may rewrite a chunk before LarkCode gives up: the first try plus two fixes. */
 export const MAX_CHUNK_CODE_ROUNDS = 3;
@@ -60,7 +61,7 @@ export interface ChunkCodePromptInput {
   departures: string;
   budget: Budget;
   /** Set on a retry: the previous attempt and what was wrong with it. */
-  problems?: { previous: ChunkCodeOutput; issues: readonly string[] };
+  problems?: ChunkProblems;
 }
 
 /** The chunker's prompt for rewriting one chunk on top of the user's own changes. */
@@ -123,13 +124,18 @@ export function truncateDiff(text: string): string {
   return `${text.slice(0, MAX_DEPARTURE_DIFF_CHARS)}\n[... diff cut at ${MAX_DEPARTURE_DIFF_CHARS} characters]`;
 }
 
-/** Progress reported while a chunk is rewritten. */
+/** Progress reported while a chunk is rewritten or written just in time. */
 export type ChunkCodeEvent =
   | { type: "chunk-rewriting"; round: number }
   | { type: "chunk-building" }
   | { type: "chunk-rewrite-failed"; round: number; issues: string[] }
   /** The kept attempt has chunks over the line budget; `message` says which, for the user. */
-  | { type: "chunk-oversize"; chunks: OversizeChunk[]; message: string };
+  | { type: "chunk-oversize"; chunks: OversizeChunk[]; message: string }
+  /**
+   * No attempt both built and used every type and constant it added, so LarkCode kept the last one that built;
+   * `message` says what arrived early, for the user.
+   */
+  | { type: "chunk-unused-support"; message: string };
 
 /** What `rewriteChunk` needs. */
 export interface RewriteChunkContext {
@@ -152,39 +158,112 @@ export interface RewriteChunkContext {
  * @throws LarkCodeError when the chunker fails or no rewrite passes after the last round.
  */
 export async function rewriteChunk(context: RewriteChunkContext): Promise<string> {
-  const { chunker, git, worktree, baseSha, input, onProgress, signal } = context;
-  const prompt = chunkCodePrompt(input.chunk);
-  let problems: ChunkCodePromptInput["problems"];
+  const { input } = context;
+  return writeCheckedChunk({
+    ...context,
+    chunk: input.chunk,
+    budget: input.budget,
+    prompt: chunkCodePrompt(input.chunk),
+    rounds: MAX_CHUNK_CODE_ROUNDS,
+    supportCheck: "off",
+    failure: (failures) =>
+      `Chunk ${input.chunk.id} couldn't be rewritten to fit your changes after ${MAX_CHUNK_CODE_ROUNDS} attempts:\n` +
+      `${failures.map((i) => `  - ${i}`).join("\n")}\n` +
+      `Run "larkcode next" to try again, or "larkcode back" to return to the previous chunk.`,
+  });
+}
+
+/** A previous attempt at a chunk and what was wrong with it, for the retry. */
+export interface ChunkProblems {
+  previous: ChunkCodeOutput;
+  issues: readonly string[];
+}
+
+/** What `writeCheckedChunk` needs: one chunk, the prompt that writes it, and how hard to check it. */
+export interface CheckedChunkContext<TInput extends { problems?: ChunkProblems }> {
+  chunker: ModelProvider;
+  git: GitHelper;
+  worktree: CheckWorktree;
+  baseSha: string;
+  chunk: PlanChunk;
+  budget: Budget;
+  prompt: RolePrompt<TInput, ChunkCodeOutput>;
+  input: Omit<TInput, "problems">;
+  rounds: number;
+  /**
+   * `retry` also sends back any type, enum or SCREAMING_CASE constant the chunk adds that its code doesn't use (see
+   * `unusedSupport`); when no attempt both builds and passes that, the last attempt that built is kept with a
+   * `chunk-unused-support` event. `off` checks only the build.
+   */
+  supportCheck: "retry" | "off";
+  /** The error to throw when no attempt builds, from the last round's problems. */
+  failure: (failures: readonly string[]) => string;
+  onProgress: (event: ChunkCodeEvent) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * The write-commit-check loop behind every chunk the chunker writes: asks for the chunk's files, commits them on
+ * `baseSha` (objects only), then checks them (support usage when asked, then the setup, build and, for a chunk that
+ * changes a test, test commands). Problems go back to the chunker for up to `rounds` attempts. Returns the commit,
+ * which is `baseSha`'s tree unchanged when the chunker found the project already does what the chunk asks.
+ * @throws LarkCodeError when the chunker fails or no attempt builds after the last round.
+ */
+export async function writeCheckedChunk<TInput extends { problems?: ChunkProblems }>(
+  context: CheckedChunkContext<TInput>,
+): Promise<string> {
+  const { chunker, git, worktree, baseSha, chunk, budget, prompt, input, rounds, onProgress, signal } = context;
+  let problems: ChunkProblems | undefined;
   let failures: string[] = [];
-  for (let round = 1; round <= MAX_CHUNK_CODE_ROUNDS; round++) {
+  /** The last attempt that built but left support code unused, kept if no later one does better. */
+  let builtWithUnused: { sha: string; unused: UnusedSupport[] } | undefined;
+  for (let round = 1; round <= rounds; round++) {
     onProgress({ type: "chunk-rewriting", round });
-    const { value } = await runRole(chunker, prompt, { ...input, problems }, { signal });
-    const sha = await git.commitFiles({
-      base: baseSha,
-      files: value.files,
-      message: `LarkCode: chunk ${input.chunk.id}`,
-    });
+    const { value } = await runRole(chunker, prompt, { ...input, problems } as TInput, { signal });
+    const sha = await git.commitFiles({ base: baseSha, files: value.files, message: `LarkCode: chunk ${chunk.id}` });
     const lines = await git.chunkLines(baseSha, sha);
     // No change means the project already has the chunk's code: the caller skips the chunk.
     if (lines.total === 0) return sha;
-    const sizes = checkBudget([input.chunk], [lines], input.budget);
+    const sizes = checkBudget([chunk], [lines], budget);
+    const unused =
+      context.supportCheck === "retry"
+        ? unusedSupport(
+            await Promise.all(
+              value.files.map(async (file) => ({
+                path: file.path,
+                before: await git.tryShowFile(baseSha, file.path),
+                after: file.content,
+              })),
+            ),
+          )
+        : [];
     onProgress({ type: "chunk-building" });
     const outcome = await worktree.run(sha, ["setup", ...smokeSteps(value.files.map((f) => f.path))]);
-    if (outcome.ok) {
-      if (sizes.oversize.length > 0) {
-        onProgress({ type: "chunk-oversize", chunks: sizes.oversize, message: oversizeWarning(sizes.oversize) });
-      }
+    if (outcome.ok && unused.length === 0) {
+      reportOversize(sizes.oversize, onProgress);
       return sha;
     }
+    const issues = outcome.ok
+      ? unusedSupportIssues(unused)
+      : [`After this chunk ${smokeProblem(outcome)}. ${describeFailure(outcome)}`];
+    if (outcome.ok) builtWithUnused = { sha, unused };
     // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
-    const issues = [`After this chunk ${smokeProblem(outcome)}. ${describeFailure(outcome)}`];
     onProgress({ type: "chunk-rewrite-failed", round, issues });
     failures = issues;
     problems = { previous: value, issues: [...issues, ...sizes.oversize.map((o) => o.message)] };
   }
-  throw new LarkCodeError(
-    `Chunk ${input.chunk.id} couldn't be rewritten to fit your changes after ${MAX_CHUNK_CODE_ROUNDS} attempts:\n` +
-      `${failures.map((i) => `  - ${i}`).join("\n")}\n` +
-      `Run "larkcode next" to try again, or "larkcode back" to return to the previous chunk.`,
-  );
+  if (builtWithUnused !== undefined) {
+    const names = builtWithUnused.unused.map((u) => u.name).join(", ");
+    onProgress({
+      type: "chunk-unused-support",
+      message: `This chunk adds ${names} before any of its code uses ${builtWithUnused.unused.length === 1 ? "it" : "them"}; LarkCode kept it because it builds.`,
+    });
+    return builtWithUnused.sha;
+  }
+  throw new LarkCodeError(context.failure(failures));
+}
+
+function reportOversize(oversize: readonly OversizeChunk[], onProgress: (event: ChunkCodeEvent) => void): void {
+  if (oversize.length === 0) return;
+  onProgress({ type: "chunk-oversize", chunks: [...oversize], message: oversizeWarning(oversize) });
 }
