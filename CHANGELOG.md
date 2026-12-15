@@ -30,7 +30,7 @@ The first public release.
   them early or marks program code as boilerplate. The desktop app writes the next chunk in the background while you
   review the current one. The hidden answer key is still available with `"chunking": "answer-key"` in
   `.harness/config.json`.
-- Move freely between phases: ask in the chat (or use the decision card's Start over… menu, the Plan panel's
+- Move freely between phases: ask in the chat (or use the decision card's Start fresh… menu, the Plan panel's
   "Continue from here", `larkcode restart plan|spec|fresh` and `larkcode back --to <chunk>`) to start over from the
   plan, the spec or a new request, or to continue from an earlier chunk, from any phase. Everything is saved in a
   `before-restart` checkpoint first. The chat can also approve, reject or go back when asked, never claims to have

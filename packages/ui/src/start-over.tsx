@@ -42,7 +42,7 @@ export function startOverTargets(harness: Pick<HarnessView, "phase" | "plan">): 
 }
 
 /**
- * A small "Start over" menu on the decision card, so the user is never stuck in the phase they are in: pick where to
+ * A small "Start fresh" menu on the decision card, so the user is never stuck in the phase they are in: pick where to
  * start over from, then confirm. Everything is saved in a checkpoint first.
  */
 export function StartOverMenu({ harness, disabled }: { harness: HarnessView; disabled: boolean }) {
@@ -71,7 +71,7 @@ export function StartOverMenu({ harness, disabled }: { harness: HarnessView; dis
               void controls.run(RUN_LABELS[choice.to], "session.restart", { to: choice.to });
             }}
           >
-            Start over
+            Start fresh
           </button>
           <button type="button" onClick={close}>
             Never mind
@@ -90,7 +90,7 @@ export function StartOverMenu({ harness, disabled }: { harness: HarnessView; dis
         disabled={disabled}
         onClick={() => setOpen(!isOpen)}
       >
-        Start over…
+        Start fresh…
       </button>
       {isOpen ? (
         <span className="start-over-choices">
@@ -106,7 +106,7 @@ export function StartOverMenu({ harness, disabled }: { harness: HarnessView; dis
 }
 
 const RUN_LABELS: Readonly<Record<StartOverTarget, string>> = {
-  plan: "Start over from the LLD",
-  spec: "Start over from the HLD",
+  plan: "Start fresh from the LLD",
+  spec: "Start fresh from the HLD",
   fresh: "Start a new task",
 };

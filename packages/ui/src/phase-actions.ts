@@ -46,7 +46,7 @@ export function guideFor(phase: Phase): PhaseGuide {
     case "PLAN":
       return {
         title: "Write the LLD",
-        hint: "LarkCode writes a hidden answer key, then splits it into small chunks that each leave the project building.",
+        hint: "LarkCode writes the LLD: the design split into small chunks, in order, that each leave the project building. Each chunk's code is written when you reach it.",
         actions: [{ id: "plan", label: "Write the LLD" }],
       };
     case "PLAN_REVIEW":
