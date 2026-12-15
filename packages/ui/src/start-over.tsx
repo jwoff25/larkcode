@@ -14,18 +14,18 @@ const NO_PLAN_PHASES: readonly Phase[] = ["INIT", "SPEC", "SPEC_REVIEW", "ANSWER
 const CHOICES: ReadonlyArray<{ to: StartOverTarget; label: string; confirm: string }> = [
   {
     to: "plan",
-    label: "From the plan",
-    confirm: "Takes every delivered chunk out of your files and waits at the plan's review.",
+    label: "From the LLD",
+    confirm: "Takes every delivered chunk out of your files and waits at the LLD's review.",
   },
   {
     to: "spec",
-    label: "From the spec",
-    confirm: "Takes every delivered chunk out of your files, drops the plan and waits at the spec's review.",
+    label: "From the HLD",
+    confirm: "Takes every delivered chunk out of your files, drops the LLD and waits at the HLD's review.",
   },
   {
     to: "fresh",
     label: "New task",
-    confirm: "Takes every delivered chunk out of your files and clears the spec, for a new request.",
+    confirm: "Takes every delivered chunk out of your files and clears the HLD, for a new request.",
   },
 ];
 
@@ -106,7 +106,7 @@ export function StartOverMenu({ harness, disabled }: { harness: HarnessView; dis
 }
 
 const RUN_LABELS: Readonly<Record<StartOverTarget, string>> = {
-  plan: "Start over from the plan",
-  spec: "Start over from the spec",
+  plan: "Start over from the LLD",
+  spec: "Start over from the HLD",
   fresh: "Start a new task",
 };

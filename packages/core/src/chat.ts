@@ -287,6 +287,7 @@ export async function startNewTask(projectRoot: string, options: StartNewTaskOpt
     rm(store.path("chunks"), { recursive: true, force: true, maxRetries: 5 }),
     rm(store.path(HARNESS_FILES.request), { force: true }),
     rm(store.path(HARNESS_FILES.answerKey), { force: true }),
+    rm(store.path(HARNESS_FILES.lld), { force: true }),
     rm(store.path(HARNESS_FILES.replan), { force: true }),
     store.writePlan(emptyPlan()),
     store.writeText(HARNESS_FILES.spec, SPEC_TEMPLATE),

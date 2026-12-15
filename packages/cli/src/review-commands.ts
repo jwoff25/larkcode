@@ -114,7 +114,7 @@ function printItem(number: number, item: ReviewItem, review: Review, plan: Pick<
       io.out(`   Style preference. Added to .harness/conventions.md on approval: ${item.convention}`);
       return;
     case "direction-change":
-      io.out(`   Change of direction. Added to the spec's decisions log on approval: ${item.specChange}`);
+      io.out(`   Change of direction. Added to the HLD's decisions log on approval: ${item.specChange}`);
       io.out("   After approval, LarkCode re-plans the later chunks that depend on it.");
       return;
     case "early-work":

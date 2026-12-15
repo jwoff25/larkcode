@@ -78,7 +78,7 @@ describe("the start screen", () => {
     await openApp(sessionView(null), { "app.listApiKeys": listApiKeys });
 
     const note = await screen.findByRole("note");
-    expect(note.textContent).toMatch(/Add your ANTHROPIC_API_KEY before you ask for a spec/);
+    expect(note.textContent).toMatch(/Add your ANTHROPIC_API_KEY before you ask for an HLD/);
 
     listApiKeys.mockResolvedValue({ canSave: true, keys: [{ ...none, saved: true }] });
     fireEvent.click(within(note).getByRole("button", { name: "API keys…" }));

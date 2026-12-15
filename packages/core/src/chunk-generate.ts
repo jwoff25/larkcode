@@ -25,6 +25,8 @@ export const MAX_CHUNK_GENERATE_ROUNDS = 4;
 /** Input to the just-in-time chunk prompt. */
 export interface ChunkGeneratePromptInput {
   spec: string;
+  /** The approved Low Level Design, or "" for a plan that has none. */
+  lld: string;
   conventions: string;
   chunk: PlanChunk;
   /** 1-based position of the chunk in the plan, and the plan's length. */
@@ -74,9 +76,10 @@ export function chunkGeneratePrompt(chunk: PlanChunk): RolePrompt<ChunkGenerateP
 function renderChunkGenerateMessages(
   input: ChunkGeneratePromptInput,
 ): { role: "user" | "assistant"; content: string }[] {
-  const { spec, conventions, chunk, position, laterChunks, project, files, checks, budget, problems } = input;
+  const { spec, lld, conventions, chunk, position, laterChunks, project, files, checks, budget, problems } = input;
   const parts = [
-    `Approved spec:\n${spec}`,
+    `Approved High Level Design:\n${spec}`,
+    ...(lld.trim() === "" ? [] : [`Approved Low Level Design (follow its file structure, schemas and flows):\n${lld}`]),
     `Conventions:\n${conventions}`,
     `The project as it is now:\n${project}`,
     `Check commands: ${JSON.stringify(checks ?? {})}`,

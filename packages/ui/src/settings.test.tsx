@@ -147,7 +147,7 @@ describe("the Layout menu", () => {
     await waitFor(() => expect(select.value).toBe("minimal"));
     expect(document.querySelectorAll(".dv-groupview")).toHaveLength(1);
     const activeTab = document.querySelector(".dv-tab.dv-active-tab");
-    expect(activeTab?.textContent).toContain("Spec");
+    expect(activeTab?.textContent).toContain("HLD");
   });
 
   it("saves the current arrangement to the project", async () => {

@@ -54,11 +54,11 @@ describe("starting over in the app", () => {
     );
 
     fireEvent.click(await screen.findByRole("button", { name: "Start over…" }));
-    fireEvent.click(screen.getByRole("button", { name: "From the plan" }));
-    expect(screen.getByText(/waits at the plan's review/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "From the LLD" }));
+    expect(screen.getByText(/waits at the LLD's review/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Start over" }));
 
     await waitFor(() => expect(handlers["session.restart"]).toHaveBeenCalledWith({ to: "plan" }));
-    expect(await screen.findByRole("button", { name: "Approve plan" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Approve LLD" })).toBeTruthy();
   });
 });

@@ -69,7 +69,7 @@ function ItemDetails({ number, item, review }: { number: number; item: ReviewIte
     case "direction-change":
       return (
         <p>
-          Added to the spec's decisions log on approval: <InlineMarkdown text={item.specChange} /> After approval,
+          Added to the HLD's decisions log on approval: <InlineMarkdown text={item.specChange} /> After approval,
           LarkCode re-plans the later chunks that depend on it.
         </p>
       );

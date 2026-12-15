@@ -2894,3 +2894,16 @@ of that chunk had a `prefetch.json` before the approval and has none after. Appr
 **Expected:** the review runs as usual, and the next chunk is written against your edited code (it uses the new
 name); the background prefetch is not used. A change of direction goes into the spec's Decisions log and doesn't
 open a re-plan.
+
+### JT-6 High and Low Level Designs
+
+1. Start a new task in Plan mode and ask for a small web app.
+2. Read the HLD panel, then approve the HLD.
+3. Read the LLD panel before approving.
+
+**Expected:** the HLD panel (titled HLD) shows a description, background, a suggested tech stack table, user and
+functional requirements, an architecture diagram and risks, and names no code, files or functions (product names
+such as Node.js are fine). The LLD panel (titled LLD) shows a Low Level Design section, open during its review, with
+an overview, a file structure tree, an architecture diagram and at least one UML flow diagram, and the data schemas,
+then the chunks. Any code in the LLD is a short excerpt or pseudocode, never a whole function. `.harness/lld.md`
+holds the same text, and `larkcode lld` names it above the chunks. Starting over from the HLD deletes `lld.md`.

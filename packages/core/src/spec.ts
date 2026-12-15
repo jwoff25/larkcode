@@ -83,14 +83,51 @@ export const SpecDiagramSchema = z
   });
 export type SpecDiagram = z.infer<typeof SpecDiagramSchema>;
 
-/** The planner's spec, which core renders into `spec.md`. */
+/** One choice in the suggested tech stack, such as a framework, database or hosting service. */
+export const TechChoiceSchema = z.strictObject({
+  /** What the choice is for, such as "Web framework" or "Database". */
+  area: z.string().trim().min(1),
+  choice: z.string().trim().min(1),
+  reason: z.string().trim().min(1),
+});
+export type TechChoice = z.infer<typeof TechChoiceSchema>;
+
+/** A risk to the project and how the design limits it. */
+export const RiskSchema = z.strictObject({
+  risk: z.string().trim().min(1),
+  mitigation: z.string().trim().min(1),
+});
+export type Risk = z.infer<typeof RiskSchema>;
+
+/** At most this many architecture diagrams go in a High Level Design. */
+export const MAX_HLD_DIAGRAMS = 2;
+
+/**
+ * The planner's High Level Design (HLD), which core renders into `spec.md`: what is built and why, the suggested
+ * tech stack, the requirements, the architecture and the risks. It names no code or files; implementation details
+ * belong to the Low Level Design (the plan).
+ */
 export const SpecDraftSchema = z.strictObject({
   title: z.string().min(1).max(100),
-  goal: z.string().min(1),
-  /** Markdown: components, data shapes, interfaces, error handling, testing approach. */
-  design: z.string().min(1),
-  /** The design's diagrams, numbered as figures in this order: the architecture first, then the flows. */
-  diagrams: z.array(SpecDiagramSchema).max(MAX_SPEC_DIAGRAMS),
+  /** What is being built and the problem it solves. */
+  description: z.string().min(1),
+  /** The context: who it is for, what exists today, and why the work matters now. */
+  background: z.string().min(1),
+  techStack: z.array(TechChoiceSchema),
+  /** What users need to be able to do, in their terms. */
+  userRequirements: z.array(z.string().min(1)),
+  /** What the system must do to meet them: behaviour, data, limits, quality. */
+  functionalRequirements: z.array(z.string().min(1)),
+  /** The architecture: the components and how they connect, numbered as figures in this order. */
+  diagrams: z
+    .array(
+      SpecDiagramSchema.refine((diagram) => diagram.kind === "architecture", {
+        message: "The High Level Design only has architecture diagrams; flows belong to the Low Level Design.",
+        path: ["kind"],
+      }),
+    )
+    .max(MAX_HLD_DIAGRAMS),
+  risks: z.array(RiskSchema),
   assumptions: z.array(z.string().min(1)),
   outOfScope: z.array(z.string().min(1)),
   decisions: z.array(z.strictObject({ decision: z.string().min(1), reason: z.string().min(1) })),
@@ -126,8 +163,17 @@ const PLANNER_INTRO =
   "You are the planner in LarkCode, a coding harness that does the opposite of vibe coding: it designs the whole " +
   "solution first, then delivers it to a human in small, reviewed chunks of about 50 lines, with explanations.";
 
-/** How the planner draws the design's diagrams; part of the spec prompt. */
-const DIAGRAM_RULES =
+/** How the planner draws the High Level Design's architecture diagram. */
+const HLD_DIAGRAM_RULES =
+  "diagrams holds the architecture, written as Mermaid source (no ``` fences): one diagram (two at most) of kind " +
+  "architecture, a Mermaid flowchart TD (top to bottom, so it fits a narrow panel) of the components (the parts " +
+  "of the system, the services and stores it uses, the people and outside systems it talks to) and how they " +
+  "connect, with each arrow labelled by what flows along it. Name components by their role, not by file or " +
+  "class. Keep it small enough to read (about 12 nodes at most). Put labels with spaces or punctuation in double " +
+  'quotes, such as A["Web app (browser)"]; never leave parentheses, brackets or semicolons in an unquoted label.';
+
+/** How the planner draws diagrams in a design document; shared with the Low Level Design prompt. */
+export const DIAGRAM_RULES =
   "diagrams illustrate the design, written as Mermaid source (no ``` fences). They are numbered as figures in " +
   "the order given. Include:\n" +
   "- One architecture diagram first: a Mermaid flowchart TD (top to bottom, so it fits a narrow panel) of the " +
@@ -167,13 +213,21 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
   role: "planner",
   name: "spec",
   system:
-    `${PLANNER_INTRO}\n\nWrite the design spec for the request. The human approves it before any code is written, ` +
-    "and every later step (the reference implementation, the chunk plan and each chunk) follows it, so be concrete: " +
-    "name the files, modules, functions and data shapes, say how errors are handled, and say how it is tested. Fit " +
-    "the existing project's language, layout and style. Keep the scope to what was asked; list sensible extras " +
-    "under outOfScope rather than building them. Record each assumption you made and each real design choice " +
-    "(with the reason) in decisions.\n\n" +
-    `${DIAGRAM_RULES}\n\n` +
+    `${PLANNER_INTRO}\n\nWrite the High Level Design (HLD) for the request. The human approves it before anything ` +
+    "else is planned, and the Low Level Design (the chunk plan, with the files, functions, data schemas and user " +
+    "flows) and every chunk follow it. The HLD is the general spec, not the implementation: never name code, " +
+    "files, folders, functions, classes or variables, and include no code. Write:\n" +
+    "- description: what is being built and the problem it solves.\n" +
+    "- background: who it is for, what exists today, and why the work matters.\n" +
+    "- techStack: the suggested languages, frameworks, libraries, stores and services, each with what it is for " +
+    "and why. Fit what the existing project already uses.\n" +
+    "- userRequirements: what users need to be able to do, in their terms; functionalRequirements: what the " +
+    "system must do to meet them (behaviour, data it keeps, limits, errors, performance, security), each one " +
+    "specific and checkable, the must-haves first.\n" +
+    "- risks: what could go wrong (technical, security, scope, outside services) and how the design limits it.\n" +
+    "Keep the scope to what was asked; list sensible extras under outOfScope rather than building them. Record " +
+    "each assumption you made and each real design choice (with the reason) in decisions.\n\n" +
+    `${HLD_DIAGRAM_RULES}\n\n` +
     "checks are the project's own commands, each a program and its arguments with no shell (for example " +
     '["npm", "test"]): setup installs dependencies in a fresh copy of the project, build compiles or type-checks ' +
     "it, test runs the tests. Use the commands the project already has where they exist. Leave one out only when " +
@@ -185,8 +239,8 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     if (quick) {
       parts.push(
         "This is a quick change the user asked for in chat, delivered in one to a few small chunks without a " +
-          "spec review. Keep the spec short (a few lines per section) and the change as small as the request allows. " +
-          "Diagrams are optional for a quick change: add one only if it makes the change clearer.",
+          "spec review. Keep the HLD short (a few lines per section) and the change as small as the request allows. " +
+          "The architecture diagram is optional for a quick change: add one only if it makes the change clearer.",
       );
     }
     if (answers.length > 0) {
@@ -207,24 +261,42 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
       { role: "assistant", content: JSON.stringify(missing.draft) },
       {
         role: "user",
-        content: `${missing.problem} Return the whole spec again with those diagrams added, and refer to them by figure number in the design.`,
+        content: `${missing.problem} Return the whole HLD again with that fixed.`,
       },
     ];
   },
 };
 
 /**
- * What a full spec's diagrams are missing: an architecture diagram and a diagram of at least one flow. Undefined when
- * nothing is.
+ * Code spans, fenced code and file paths, which a High Level Design must not contain. Product names such as Node.js
+ * or Next.js are not file names.
+ */
+const CODE_REFERENCE_PATTERN =
+  /`[^`\n]+`|```|(?:^|[\s(])(?![A-Z][a-z]*\.js\b)[\w.-]+(?:\/[\w.-]+)*\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|rb|php|cs|swift|json|ya?ml|toml|sql|prisma|css|html)\b/m;
+
+/**
+ * What is wrong with a full HLD that a retry may fix: no architecture diagram, or prose that names code or files.
+ * Undefined when nothing is.
  */
 export function missingDiagrams(draft: SpecDraft): string | undefined {
-  const kinds = new Set(draft.diagrams.map((d) => d.kind));
-  const missing: string[] = [];
-  if (!kinds.has("architecture")) missing.push("an architecture diagram of the components and how they connect");
-  if (!FLOW_DIAGRAM_KINDS.some((kind) => kinds.has(kind))) {
-    missing.push("a UML sequence, activity or state diagram for each user flow");
+  const problems: string[] = [];
+  if (!draft.diagrams.some((d) => d.kind === "architecture")) {
+    problems.push("The HLD needs an architecture diagram of the components and how they connect.");
   }
-  return missing.length === 0 ? undefined : `The spec's design needs ${missing.join(" and ")}.`;
+  const prose = [
+    draft.description,
+    draft.background,
+    ...draft.userRequirements,
+    ...draft.functionalRequirements,
+    ...draft.risks.flatMap((r) => [r.risk, r.mitigation]),
+  ];
+  if (prose.some((text) => CODE_REFERENCE_PATTERN.test(text))) {
+    problems.push(
+      "The HLD names code or files (a code span, a code block or a file name); describe the parts by their role " +
+        "instead and leave files and code to the Low Level Design.",
+    );
+  }
+  return problems.length === 0 ? undefined : problems.join(" ");
 }
 
 /** What to write the spec from: a new request, or feedback on the current spec. */
@@ -349,7 +421,7 @@ export function resolveSuggestedAnswer(answer: string, suggestions: readonly str
   return suggestions[Number(choice[1]) - 1] ?? trimmed;
 }
 
-/** Renders a spec draft as the Markdown in `spec.md`. */
+/** Renders a High Level Design draft as the Markdown in `spec.md`. */
 export function renderSpec(draft: SpecDraft, request: string): string {
   const quoted = request
     .trim()
@@ -358,12 +430,18 @@ export function renderSpec(draft: SpecDraft, request: string): string {
     .join("\n");
   return [
     `# ${draft.title}`,
+    "_High Level Design (HLD)_",
     `> **Request**\n>\n${quoted}`,
-    `## Goal\n\n${draft.goal.trim()}`,
-    renderDesign(draft),
+    `## Description\n\n${draft.description.trim()}`,
+    `## Background\n\n${draft.background.trim()}`,
+    `## Suggested tech stack\n\n${renderTechStack(draft.techStack)}`,
+    `## Requirements\n\n### User requirements\n\n${bullets(draft.userRequirements)}\n\n` +
+      `### Functional requirements\n\n${bullets(draft.functionalRequirements)}`,
+    renderArchitecture(draft.diagrams),
+    `## Risks\n\n${bullets(draft.risks.map((r) => `**${r.risk}** ${r.mitigation}`))}`,
     `## Assumptions\n\n${bullets(draft.assumptions)}`,
     `## Out of scope\n\n${bullets(draft.outOfScope)}`,
-    `## Checks\n\nThese run in a temporary copy of the project to check the answer key and that every chunk builds. ` +
+    `## Checks\n\nThese run in a temporary copy of the project to check that every chunk builds. ` +
       `Change them under \`checks\` in \`.harness/config.json\`.\n\n${renderChecks(draft.checks)}`,
     `## Decisions log\n\n${bullets(draft.decisions.map((d) => `**${d.decision}**: ${d.reason}`))}`,
   ]
@@ -371,13 +449,27 @@ export function renderSpec(draft: SpecDraft, request: string): string {
     .concat("\n");
 }
 
-/** The design section: the planner's text, then each diagram as a numbered figure in a ```mermaid block. */
-function renderDesign(draft: SpecDraft): string {
-  const figures = draft.diagrams.map(
+/** Diagrams as numbered figures in ```mermaid blocks, under a heading. */
+export function renderFigures(heading: string, diagrams: readonly SpecDiagram[]): string {
+  if (diagrams.length === 0) return `${heading}\n\n_None._`;
+  const figures = diagrams.map(
     (d, i) =>
       `### Figure ${i + 1}: ${d.title}\n\n\`\`\`mermaid\n${d.mermaid.trim()}\n\`\`\`\n\n_${DIAGRAM_LABELS[d.kind]}._ ${d.caption}`,
   );
-  return [`## Design\n\n${draft.design.trim()}`, ...figures].join("\n\n");
+  return [heading, ...figures].join("\n\n");
+}
+
+function renderArchitecture(diagrams: readonly SpecDiagram[]): string {
+  return renderFigures("## Architecture", diagrams);
+}
+
+function renderTechStack(stack: readonly TechChoice[]): string {
+  if (stack.length === 0) return "_None._";
+  return [
+    "| Area | Choice | Why |",
+    "| --- | --- | --- |",
+    ...stack.map((t) => `| ${t.area} | ${t.choice} | ${t.reason} |`),
+  ].join("\n");
 }
 
 const DIAGRAM_LABELS: Record<DiagramKind, string> = {
