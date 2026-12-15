@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appBundleOf, renameBundle } from "./dev-app-name.js";
+import { appBundleOf, renameBundle } from "./dev-app-name.mjs";
 
 const ELECTRON_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">

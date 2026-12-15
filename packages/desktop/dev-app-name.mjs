@@ -1,10 +1,10 @@
 // Names the stock Electron.app "LarkCode" so the Dock says LarkCode when the app runs from source (macOS only). The
-// logic is in src/build/dev-app-name.ts (tested there); Node 22.18+ runs that TypeScript file directly.
+// logic is in src/build/dev-app-name.mjs (tested there), plain JavaScript so any Node 22 runs it.
 import { execFileSync } from "node:child_process";
 import { readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { appBundleOf, renameBundle } from "./src/build/dev-app-name.ts";
+import { appBundleOf, renameBundle } from "./src/build/dev-app-name.mjs";
 
 if (process.platform === "darwin") {
   const binary = createRequire(import.meta.url)("electron");
