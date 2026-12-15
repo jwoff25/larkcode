@@ -280,6 +280,18 @@ describe("planSession", () => {
     expect((await store.readCursor()).phase).toBe("PLAN_REVIEW");
   });
 
+  it("writes a new plan from scratch at PLAN_REVIEW when asked for a fresh one", async () => {
+    const { root } = await approvedProject(fullChecks);
+    await planSession(root, { providerFor: models([goodKey], [goodPlan]).providerFor, env });
+    const { chunker, providerFor } = models([], [goodPlan]);
+
+    await planSession(root, { providerFor, env, feedback: "same scope, new plan", fresh: true });
+
+    const prompt = chunker.requests[0]?.messages[0]?.content ?? "";
+    expect(prompt).toContain("Their instructions for it: same scope, new plan");
+    expect(prompt).not.toContain("The current plan:");
+  });
+
   it("marks checks skipped when the spec set no commands", async () => {
     const { root } = await approvedProject({});
     const { providerFor } = models([brokenKey], [misorderedPlan]);

@@ -953,7 +953,33 @@ describe("the desktop session service", () => {
       const result = await chat.handlers["session.chat"]({ message: "redo the plan as one chunk", mode: "code" });
 
       expect(result.view.harness?.phase).toBe("PLAN_REVIEW");
-      expect(result.notices.at(-1)).toMatch(/^Revised the LLD/);
+      expect(result.notices.at(-1)).toMatch(/^Wrote a new LLD/);
+      expect(result.view.harness?.chat.at(-1)).toMatchObject({ startsOver: true });
+    });
+
+    it("after a new task, never shows the planner the old conversation and starts a request it 'answered'", async () => {
+      const root = await repo();
+      const { handlers } = await presentFirstChunk(root, {});
+      await handlers["session.restart"]({ to: "fresh" });
+      const planner = scriptedProvider([JSON.stringify(triage("answer", 6, "Spec approved. Drafting the plan."))]);
+      const service = createSessionService({
+        projectRoot: root,
+        env: async () => process.env,
+        providerFor: () => planner.provider,
+        trustFile: join(root, "..", "trusted-endpoints.json"),
+        notify: () => {},
+      });
+      services.push(service);
+
+      const result = await service.handlers["session.chat"]({ message: "build a todo app", mode: "code" });
+
+      const prompt = planner.requests[0]?.messages[0]?.content ?? "";
+      expect(prompt).not.toContain("export two constants");
+      expect(prompt).toContain("Anything the conversation says about an earlier spec");
+      const last = result.view.harness?.chat.at(-1);
+      expect(last).toMatchObject({ route: "offer", offer: { status: "open", request: "build a todo app" } });
+      expect(last?.reply.join(" ")).not.toContain("Spec approved");
+      expect(result.view.harness?.chat.at(-2)).toMatchObject({ startsOver: true });
     });
 
     it("starts over from the spec from a chunk's decision", async () => {

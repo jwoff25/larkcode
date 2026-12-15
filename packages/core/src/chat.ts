@@ -129,16 +129,20 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "- session: the user wants to move the session itself. Set session.action to one of: approve (approve what is " +
     "on show), reject (reject the chunk on show for a different approach, or keep the old plan at a re-plan; note is " +
     "the reason), back (undo the chunk on show and reopen the one before), go-to-chunk (go back to an earlier chunk " +
-    "and continue from there; chunkId is its id from the plan), restart-plan (scrap the delivered chunks and start " +
-    "again from the plan's review; note is how to change the plan, if they said), restart-spec (scrap the plan too " +
-    "and start again from the spec's review; note is how to change the spec, if they said), start-fresh (scrap the " +
-    "whole task and start from a blank request; note is the new request, if they gave one). Restarts take the " +
+    "and continue from there; chunkId is its id from the plan), restart-plan (scrap the delivered chunks and the " +
+    "plan's review starts again; if they want a new or different plan, note says what it should be, such as \"A " +
+    'new plan from scratch, same scope", and LarkCode writes a new plan without looking at the old one; null only ' +
+    "to review the same plan again), restart-spec (scrap the plan too and start again from the spec's review; note " +
+    "is how to change the spec, if they said), start-fresh (scrap the whole task, spec included, and start from a " +
+    "blank request; note is the new request in full, if they gave one). Restarts take the " +
     "delivered chunks out of the user's files and save everything in a checkpoint first. Only choose session when " +
     "the user clearly asks for the move; when unsure, answer and offer it. reply says in a sentence what you will do.\n\n" +
     "assessment is your reasoning in two to four sentences: what is asked, which files it touches and roughly how " +
     "many lines. estimatedChunks is your estimate of the chunks it takes (0 for a question or a session move). " +
     "While a task is under way, a new code change can't start until it is finished or scrapped: answer, and say " +
     "the user can finish the task, or start over with the change (restart-plan, restart-spec or start-fresh). " +
+    "When no task is under way, a message that describes something to build or change is quick or plan, never " +
+    "answer, whatever the conversation says was approved before. " +
     "Never say you did something the route doesn't do: answer changes nothing, so don't claim you approved, " +
     "wrote, reset or started anything. Be direct and concise; write like a senior engineer pairing with the user.\n\n" +
     writingGuide("chat"),
@@ -148,7 +152,8 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
       project,
       `Line budget per chunk: about ${budget.targetMin} to ${budget.targetMax} lines (added plus removed).`,
       task === undefined
-        ? "No task is under way."
+        ? "No task is under way: there is no spec, no plan and nothing approved in this session right now. Anything " +
+          "the conversation says about an earlier spec, plan or approval is obsolete; ignore it."
         : `${isIdle ? "The last task is finished, so new work can start" : "A task is under way"}:\n${task}`,
     ];
     if (mode === "plan") parts.push("The user is in plan mode: any code change will get a full plan.");
@@ -225,24 +230,44 @@ export async function triageMessage(
  * anything over the quick limit gets a full plan.
  */
 export function routeFor(triage: Triage, phase: Phase): TriageResult["route"] {
-  if (triage.route === "session" && triage.session !== null && phase !== "INIT" && phase !== "SPEC") return "session";
-  if (CHAT_REVIEW_PHASES.includes(phase))
-    return triage.route === "answer" || triage.route === "session" ? "answer" : "feedback";
-  if (!CHAT_IDLE_PHASES.includes(phase)) return "answer";
-  if (triage.route === "answer" || triage.route === "session") return "answer";
-  if (triage.route === "plan") return "plan";
+  const isIdle = CHAT_IDLE_PHASES.includes(phase);
+  if (triage.route === "session" && triage.session !== null) {
+    if (phase !== "INIT" && phase !== "SPEC") return "session";
+    // With no task yet there is nothing to start over: "forget everything and build this" is simply new work.
+    return triage.session.note ? sizedRoute(triage) : "answer";
+  }
+  if (CHAT_REVIEW_PHASES.includes(phase)) return triage.route === "answer" ? "answer" : "feedback";
+  if (!isIdle) return "answer";
+  // Idle, a message the planner sized as code to write is new work, however it chose to reply: models that remember an
+  // earlier task like to "answer" a fresh request as if it were already under way.
+  if (triage.route === "session" || (triage.route === "answer" && triage.estimatedChunks === 0)) return "answer";
+  return sizedRoute(triage);
+}
+
+/** `plan` for a planned or big change (or one of unknown size), `quick` for one within the quick limit. */
+function sizedRoute(triage: Triage): "quick" | "plan" {
+  if (triage.route === "plan" || triage.estimatedChunks === 0) return "plan";
   return triage.estimatedChunks > QUICK_CHANGE_MAX_CHUNKS ? "plan" : "quick";
 }
 
 /** The last few exchanges that started with a message, as prompt context. */
 export function chatHistory(turns: readonly ChatTurn[]): ChatHistoryEntry[] {
-  return turns
+  return currentTaskTurns(turns)
     .filter((turn) => turn.trigger.type === "message")
     .slice(-CHAT_HISTORY_TURNS)
     .map((turn) => ({
       user: turn.trigger.type === "message" ? turn.trigger.text : "",
       reply: turn.reply.join("\n") || "(no reply)",
     }));
+}
+
+/**
+ * The turns since the task last started over (from the turn that did it): what came before is about a task that no
+ * longer exists, and models shown it latch on to its specs, plans and approvals.
+ */
+export function currentTaskTurns(turns: readonly ChatTurn[]): readonly ChatTurn[] {
+  const start = turns.findLastIndex((turn) => turn.startsOver === true);
+  return start === -1 ? turns : turns.slice(start);
 }
 
 /** What the session is doing, as prompt text: the phase, the request and the plan with the current chunk marked. */
@@ -360,6 +385,8 @@ export async function startQuickChange(
 export class ChatTurnBuilder {
   route: ChatRoute | undefined;
   offer: ChatOffer | undefined;
+  /** Set when the turn starts the task over, so later prompts leave out the turns before it. */
+  startsOver = false;
   private reasoning = "";
   private readonly steps: ChatStep[] = [];
   private readonly reply: string[] = [];
@@ -403,6 +430,7 @@ export class ChatTurnBuilder {
       reply: [...this.reply],
       outcome,
       ...(this.offer ? { offer: this.offer } : {}),
+      ...(this.startsOver ? { startsOver: true as const } : {}),
     };
   }
 }

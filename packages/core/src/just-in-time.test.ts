@@ -92,6 +92,23 @@ describe("just-in-time planning", () => {
   });
 });
 
+describe("a fresh plan after starting over", () => {
+  it("is written from the design alone, with the user's note, never shown the old plan", async () => {
+    const { root, store } = await justInTimeProject(await tempDir());
+    await store.writeCursor({ ...(await store.readCursor()), phase: "PLAN_REVIEW", chunkId: null });
+    const chunker = scriptedProvider([JSON.stringify(OUTLINE)]);
+
+    await planSession(root, { providerFor: () => chunker.provider, env, feedback: "bigger chunks", fresh: true });
+
+    const prompt = chunker.requests[0]?.messages[0]?.content ?? "";
+    expect(prompt).toContain("wants a completely new one, written from scratch");
+    expect(prompt).toContain("Their instructions for it: bigger chunks");
+    expect(prompt).not.toContain("The current LLD");
+    expect(prompt).not.toContain('"id":"001"');
+    expect(await store.readCursor()).toMatchObject({ phase: "PLAN_REVIEW" });
+  });
+});
+
 describe("lldIssues", () => {
   it("rejects whole functions and asks for the architecture and a flow, except for a quick change", () => {
     const longBlock = `\`\`\`ts\n${Array.from({ length: 16 }, (_, i) => `line${i}();`).join("\n")}\n\`\`\``;

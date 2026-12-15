@@ -152,6 +152,8 @@ export interface OutlinePromptInput {
   budget: Budget;
   /** Set when the user asked for changes at PLAN_REVIEW: the current LLD (`lld.md`) and chunks, and the feedback. */
   revision?: { lld: string; plan: Plan; feedback: string };
+  /** For a plan written afresh after starting over: what the user asked for in the new plan. */
+  guidance?: string;
   /** True for a quick change from the chat: as few chunks as the budget allows. */
   quick?: boolean;
   /** Files the project's scripts run that don't exist yet: the chunker delivers these early. */
@@ -282,7 +284,7 @@ export function outlinePrompt(
 }
 
 function renderOutlineRequest(input: OutlinePromptInput): string {
-  const { spec, project, budget, revision, quick, entryPoints = [] } = input;
+  const { spec, project, budget, revision, guidance, quick, entryPoints = [] } = input;
   const parts = [
     `Approved High Level Design:\n${spec}`,
     `The project as it is now:\n${project}`,
@@ -299,6 +301,12 @@ function renderOutlineRequest(input: OutlinePromptInput): string {
     parts.push(
       "This is a quick change the user asked for in chat, not a feature: use as few chunks as the line budget " +
         `allows, ideally one, at most ${QUICK_CHANGE_MAX_CHUNKS}.`,
+    );
+  }
+  if (guidance) {
+    parts.push(
+      `The user threw away the previous plan and wants a completely new one, written from scratch from the design above ` +
+        `(don't try to recreate an earlier plan). Their instructions for it: ${guidance}`,
     );
   }
   if (revision) {

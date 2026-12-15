@@ -2838,6 +2838,17 @@ isn't shown before there is a task.
 
 **Expected:** 1. Answered; the plan is unchanged. 2. Taken as feedback: the plan is rewritten.
 
+### FS-8 Starting over really forgets the old task
+
+1. Deliver a chunk or two, then click Start over… → New task → Start over.
+2. In Code mode, paste a full description of something to build (even the same app as before).
+3. Ask "scrap the plan and give me a new one, same scope" at a chunk's decision.
+
+**Expected:** 2. LarkCode treats it as new work (a quick change, or the offer of a full plan). It never replies as
+if an old spec or plan were approved, and never says "we're past that". 3. A new LLD is written from the HLD (the
+reply says "Wrote a new LLD"), not a light edit of the old one. Ask a question afterwards: the answer doesn't
+mention the old task's chunks or approvals.
+
 ### FS-7 The CLI does the same
 
 1. `larkcode back --to 2`, then `larkcode restart plan`, `larkcode restart spec`, `larkcode restart fresh`.
