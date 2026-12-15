@@ -132,6 +132,8 @@ async function project(): Promise<{ io: Io; out: string[]; err: string[]; reques
   const model = { provider: "openai-compatible" as const, model: "fake", baseUrl: "http://localhost:1/v1" };
   await store.writeConfig({
     ...(await store.readConfig()),
+    // These tests script the answer key and a plan cut from it.
+    chunking: "answer-key",
     quiz: { mode: "off", passThreshold: 0.8 },
     models: { planner: model, chunker: model, explainer: model, reconciler: model },
   });

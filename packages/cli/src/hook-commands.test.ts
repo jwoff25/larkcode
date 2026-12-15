@@ -99,6 +99,8 @@ async function presentedProject(): Promise<ReturnType<typeof makeIo>> {
   const model = { provider: "openai-compatible" as const, model: "fake", baseUrl: "http://localhost:1/v1" };
   await store.writeConfig({
     ...(await store.readConfig()),
+    // These tests script the answer key and a plan cut from it.
+    chunking: "answer-key",
     models: { planner: model, chunker: model, explainer: model },
   });
   for (const step of [["spec", "sum numbers"], ["approve"], ["plan"], ["approve"]]) {

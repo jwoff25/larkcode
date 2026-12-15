@@ -253,7 +253,9 @@ promptly.
 ## M2: spec, answer key and plan (`larkcode spec`, `approve`, `plan`, `status`)
 
 These cases call real models (a strong model for `planner` and `chunker` is best, for example
-`claude-sonnet-4-5`). Set both in `.harness/config.json` after `larkcode init` and export the API key. Besides the
+`claude-sonnet-4-5`). Set both in `.harness/config.json` after `larkcode init` and export the API key. They cover
+the answer-key flow: set `"chunking": "answer-key"` in `.harness/config.json` first. The default, just-in-time flow is
+covered in "Just-in-time chunks (JT)" at the end. Besides the
 commands below, check after every case that `git worktree list` shows only the main worktree and that no
 `larkcode-check-*` folder is left in the temp folder (`ls "${TMPDIR:-/tmp}" | grep larkcode-check`).
 
@@ -2842,3 +2844,53 @@ isn't shown before there is a task.
 
 **Expected:** each prints what it undid, the checkpoint, and the next step for the new phase; `larkcode status`
 agrees with each.
+
+## Just-in-time chunks (JT)
+
+The default chunking (`chunking` absent from `.harness/config.json`). Use real models, and a project whose build is
+strict (for example TypeScript with `noUnusedLocals`), such as the debate-dot-net project.
+
+### JT-1 A plan in minutes, with no answer key
+
+1. In a fresh project, write and approve a spec for a small feature, then run `larkcode plan` (or approve the spec in
+   the app and click Write the plan). Time it.
+
+**Expected:** one `Planning the chunks...` line and no `Writing the answer key` or `Building after` lines; the plan
+is ready in a minute or two, not tens of minutes. It ends with `Each chunk is written when you reach it, and shown
+only once the project builds with it.` `.harness/plan.json` gives each chunk `items` (functions, types, constants,
+config, dependencies, tests, each with a detail). `.harness/answer-key.json` has `"chunking": "just-in-time"` and no
+files, and `git for-each-ref refs/larkcode/answer-key` prints nothing.
+
+### JT-2 Types and constants arrive with the code that uses them
+
+1. Look over the JT-1 plan, then approve it and step through the first three chunks.
+
+**Expected:** no chunk only adds types, enums, constants or config. Each type or constant item names (in `usedBy`)
+code of its own chunk, and the chunk's code uses everything it exports. A chunk marked `[boilerplate]` has only
+manifests, config or data, never source code.
+
+### JT-3 A chunk that doesn't build is never shown
+
+1. During a chunk's preparation, watch the progress lines.
+
+**Expected:** `Writing "<title>"...`, `Building...`; when the build fails, a line with the error and `Fixing the
+chunk (attempt 2)...`, then the chunk is shown only after a build passes. Set `"build": ["node", "-e",
+"process.exit(1)"]` under `checks` and run `larkcode next`: after four attempts, a `larkcode:` error says the chunk
+didn't pass its checks and wasn't shown; `larkcode status` is still at GENERATE_CHUNK. Restore the build command and
+`larkcode next` works.
+
+### JT-4 The next chunk is ready when you approve (desktop app)
+
+1. In the app, with a chunk on show, wait a minute (read it, or take the quiz), then approve it.
+
+**Expected:** the next chunk appears within a few seconds, with no `Writing` or `Building` steps; `.harness/chunks/`
+of that chunk had a `prefetch.json` before the approval and has none after. Approving at once instead shows
+`Finishing the chunk LarkCode started writing while you reviewed the last one...` and then the chunk.
+
+### JT-5 Your edits are respected
+
+1. With a chunk on show, edit one of its files in a way the next chunk depends on (rename a function), and approve.
+
+**Expected:** the review runs as usual, and the next chunk is written against your edited code (it uses the new
+name); the background prefetch is not used. A change of direction goes into the spec's Decisions log and doesn't
+open a re-plan.

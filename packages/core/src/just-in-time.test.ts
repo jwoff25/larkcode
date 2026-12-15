@@ -1,0 +1,283 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { scriptedProvider } from "@larkcode/providers/testing";
+import { ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX, PREFETCH_REF_PREFIX } from "@larkcode/schema";
+import { describe, expect, it } from "vitest";
+import { MAX_CHUNK_GENERATE_ROUNDS } from "./chunk-generate.js";
+import type { DeliveryEvent } from "./chunk-writer.js";
+import { nextChunk } from "./delivery.js";
+import { LarkCodeError } from "./errors.js";
+import { outlineIssues } from "./outline-plan.js";
+import { type PlanningEvent, planSession } from "./planning.js";
+import { prefetchNextChunk } from "./prefetch.js";
+import { approve } from "./session.js";
+import {
+  deliveryModels,
+  explanationReply,
+  filesReply,
+  item,
+  justInTimeProject,
+  MAIN,
+  OUTLINE,
+  outlined,
+  presentChunk,
+  reconcileModels,
+  SUM_V1,
+  TEST,
+} from "./test-fixtures.js";
+import { git, useTempDirs } from "./test-utils.js";
+
+const tempDir = useTempDirs();
+const env = process.env;
+const readProjectFile = (root: string, path: string) => readFile(join(root, ...path.split("/")), "utf8");
+
+const CHUNK_1 = filesReply({ "src/sum.mjs": SUM_V1 });
+const CHUNK_2 = filesReply({ "src/main.mjs": MAIN, "test.mjs": TEST });
+const EXPLAIN_1 = explanationReply("src/sum.mjs", 1, true);
+const EXPLAIN_2 = explanationReply("src/main.mjs", 2, false);
+
+describe("just-in-time planning", () => {
+  it("outlines the plan in one chunker call, with no answer key, stage refs or builds", async () => {
+    const { root, store } = await justInTimeProject(await tempDir());
+    const plan = await store.readPlan();
+
+    expect(plan.chunks.map((c) => [c.id, c.files, c.estLines, c.status])).toEqual([
+      ["001", ["src/sum.mjs"], 2, "pending"],
+      ["002", ["src/main.mjs", "test.mjs"], 2, "pending"],
+    ]);
+    expect(plan.chunks[1]?.items?.map((i) => i.name)).toEqual(["total", "total adds numbers"]);
+    const answerKey = await store.readAnswerKey();
+    expect(answerKey).toMatchObject({ chunking: "just-in-time", files: [], stages: [], sha: answerKey.baseSha });
+    expect(git(root, "for-each-ref", ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX)).toBe("");
+    expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "001" });
+  });
+
+  it("sends outline problems back to the chunker until the plan follows the order rules", async () => {
+    const { root, store } = await justInTimeProject(await tempDir());
+    await store.writeCursor({ ...(await store.readCursor()), phase: "PLAN_REVIEW", chunkId: null });
+    const typesFirst = {
+      chunks: [
+        outlined("001", ["src/types.mjs"], [item("STATUS", "src/types.mjs", { kind: "constant" })]),
+        ...OUTLINE.chunks.slice(1).map((c) => ({ ...c, id: "002" })),
+      ],
+    };
+    const chunker = scriptedProvider([JSON.stringify(typesFirst), JSON.stringify(OUTLINE)]);
+    const events: PlanningEvent[] = [];
+
+    await planSession(root, {
+      providerFor: () => chunker.provider,
+      env,
+      feedback: "split it differently",
+      onProgress: (e) => events.push(e),
+    });
+
+    expect(events.map((e) => e.type)).toEqual(["plan-outlining"]);
+    expect(chunker.requests[1]?.messages.at(-1)?.content).toMatch(/constant STATUS in src\/types\.mjs must be used/);
+    expect(chunker.requests[0]?.messages[0]?.content).toContain("split it differently");
+    expect((await store.readPlan()).chunks).toHaveLength(2);
+  });
+});
+
+describe("outlineIssues", () => {
+  it("accepts support items that the same chunk's code uses, and changes to what exists", () => {
+    const chunks = [
+      outlined(
+        "001",
+        ["src/room.ts", "package.json"],
+        [
+          item("RoomStatus", "src/room.ts", { kind: "type", usedBy: "createRoom" }),
+          item("createRoom", "src/room.ts"),
+          item("scripts.dev", "package.json", { kind: "script", action: "change" }),
+        ],
+      ),
+      outlined("002", ["src/room.ts"], [item("RoomStatus", "src/room.ts", { kind: "type", action: "change" })]),
+    ];
+    expect(outlineIssues(chunks, ["package.json"])).toEqual([]);
+  });
+
+  it("rejects front-loaded types, changes to nothing, files without items and boilerplate code", () => {
+    const chunks = [
+      outlined(
+        "001",
+        ["src/types.ts", "src/server.ts"],
+        [
+          item("RoomStatus", "src/types.ts", { kind: "type" }),
+          item("Side", "src/types.ts", { kind: "type", usedBy: "nothingHere" }),
+        ],
+        { boilerplate: true },
+      ),
+      outlined("003", ["src/a.ts"], [item("a", "src/a.ts", { action: "change" })], { dependsOn: ["003"] }),
+    ];
+    expect(outlineIssues(chunks, []).map((i) => i.message)).toEqual([
+      expect.stringMatching(/is marked boilerplate but has program code \(src\/types\.ts, src\/server\.ts\)/),
+      "chunk 001 lists src/server.ts but no item says what it adds there",
+      expect.stringMatching(/^type RoomStatus in src\/types\.ts must be used by code in chunk 001/),
+      expect.stringMatching(/^type Side in src\/types\.ts must be used by code in chunk 001/),
+      "chunk 2 must have id 002",
+      "chunk 002 can only depend on earlier chunks",
+      "chunk 002 changes a in src/a.ts, which nothing before it adds; use action add",
+    ]);
+  });
+});
+
+describe("just-in-time delivery", () => {
+  it("writes each chunk against the project as it is, checking the build, and never shows one that fails", async () => {
+    const { root, store } = await justInTimeProject(await tempDir());
+    const broken = filesReply({ "src/main.mjs": MAIN.replace("./sum.mjs", "./summ.mjs"), "test.mjs": TEST });
+    const { chunker, providerFor } = deliveryModels([EXPLAIN_1, EXPLAIN_2], [CHUNK_1, broken, CHUNK_2]);
+    const events: DeliveryEvent[] = [];
+
+    const first = await presentChunk(root, { providerFor, env, onProgress: (e) => events.push(e) });
+    expect(first.chunk).toMatchObject({ id: "001", source: "generated" });
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_V1);
+    // The chunker sees the chunk's items and what later chunks will add.
+    const request = chunker.requests[0]?.messages[0]?.content ?? "";
+    expect(request).toContain("- add function sum in src/sum.mjs: Adds sum.");
+    expect(request).toContain("- 002 Chunk 002: total (src/main.mjs), total adds numbers (test.mjs)");
+    await approve(root);
+
+    const second = await presentChunk(root, { providerFor, env, onProgress: (e) => events.push(e) });
+    expect(second.chunk.changes.map((c) => c.file)).toEqual(["src/main.mjs", "test.mjs"]);
+    expect(await readProjectFile(root, "src/main.mjs")).toBe(MAIN);
+    // The failed build went back to the chunker with the project it failed on; only the fix was shown.
+    expect(chunker.requests[2]?.messages.at(-1)?.content).toMatch(
+      /^That chunk didn't pass LarkCode's checks:\n- After this chunk the project doesn't build\./,
+    );
+    expect(chunker.requests[2]?.messages[0]?.content).toContain(`<file path="src/sum.mjs">\n${SUM_V1}`);
+    expect(events.map((e) => e.type)).toEqual([
+      "chunk-preparing",
+      "chunk-rewriting",
+      "chunk-building",
+      "chunk-explaining",
+      "chunk-preparing",
+      "chunk-rewriting",
+      "chunk-building",
+      "chunk-rewrite-failed",
+      "chunk-rewriting",
+      "chunk-building",
+      "chunk-explaining",
+    ]);
+    await approve(root);
+    expect(await store.readCursor()).toMatchObject({ phase: "DONE" });
+  });
+
+  it("stops with an error, showing nothing, when no attempt builds", async () => {
+    const { root, store } = await justInTimeProject(await tempDir());
+    const broken = filesReply({ "src/sum.mjs": 'import "./missing.mjs";\n' });
+    const { providerFor } = deliveryModels([], Array(MAX_CHUNK_GENERATE_ROUNDS).fill(broken));
+
+    const result = nextChunk(root, { providerFor, env });
+
+    await expect(result).rejects.toThrow(LarkCodeError);
+    await expect(result).rejects.toThrow(
+      /"Chunk 001" didn't pass its checks after 4 attempts, so LarkCode didn't show it/,
+    );
+    expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "001" });
+  });
+
+  it("sends back a constant the chunk adds but doesn't use, and keeps a building attempt if it never stops", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const early = filesReply({ "src/sum.mjs": `${SUM_V1}export const MAX_TERMS = 10;\n` });
+    const { chunker, providerFor } = deliveryModels([EXPLAIN_1], Array(MAX_CHUNK_GENERATE_ROUNDS).fill(early));
+    const events: DeliveryEvent[] = [];
+
+    const first = await presentChunk(root, { providerFor, env, onProgress: (e) => events.push(e) });
+
+    expect(chunker.requests[1]?.messages.at(-1)?.content).toContain(
+      "MAX_TERMS (const in src/sum.mjs) is new in this chunk but no code in the chunk uses it.",
+    );
+    expect(events.at(-2)).toEqual({
+      type: "chunk-unused-support",
+      message: "This chunk adds MAX_TERMS before any of its code uses it; LarkCode kept it because it builds.",
+    });
+    expect(first.chunk.id).toBe("001");
+  });
+
+  it("goes straight to the next chunk after a change of direction, logging it in the spec instead of re-planning", async () => {
+    const { root, store } = await justInTimeProject(await tempDir());
+    const { providerFor } = deliveryModels([EXPLAIN_1], [CHUNK_1]);
+    await presentChunk(root, { providerFor, env });
+    await writeFile(join(root, "src", "sum.mjs"), "export const add = (a, b) => a + b;\n");
+    const { reconcile } = reconcileModels([
+      {
+        items: [
+          {
+            hunks: ["h1"],
+            category: "direction-change",
+            summary: "Renames sum to add.",
+            confidence: 0.9,
+            specChange: "The adding function is called add.",
+          },
+        ],
+      },
+    ]);
+
+    const approval = await approve(root, { reconcile });
+
+    expect(approval).toMatchObject({ approved: "chunk", replanning: false, nextChunk: { id: "002" } });
+    expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "002" });
+    expect(await store.readText("spec.md")).toContain(
+      '- **Changed during "Chunk 001"**: The adding function is called add.',
+    );
+  });
+});
+
+describe("prefetchNextChunk", () => {
+  it("writes the next chunk while the current one waits, and nextChunk uses it without asking the models again", async () => {
+    const { root, store } = await justInTimeProject(await tempDir());
+    const { chunker, explainer, providerFor } = deliveryModels([EXPLAIN_1, EXPLAIN_2], [CHUNK_1, CHUNK_2]);
+    await presentChunk(root, { providerFor, env });
+
+    const prefetched = await prefetchNextChunk(root, { providerFor, env });
+
+    expect(prefetched).toMatchObject({ outcome: "prefetched", chunk: { id: "002" } });
+    expect(await store.tryReadPrefetch("002")).toMatchObject({ chunkId: "002", chunk: { source: "generated" } });
+    expect(git(root, "for-each-ref", "--format=%(refname)", PREFETCH_REF_PREFIX)).toBe(`${PREFETCH_REF_PREFIX}002`);
+    // The working tree still shows only chunk 001.
+    await expect(readProjectFile(root, "src/main.mjs")).rejects.toThrow();
+    expect(await prefetchNextChunk(root, { providerFor, env })).toEqual({
+      outcome: "not-needed",
+      reason: "already-prefetched",
+    });
+
+    await approve(root);
+    const events: DeliveryEvent[] = [];
+    const second = await presentChunk(root, { providerFor, env, onProgress: (e) => events.push(e) });
+
+    expect(events.map((e) => e.type)).toEqual(["chunk-preparing"]);
+    expect(second.chunk).toMatchObject({ id: "002", source: "generated", summary: "Adds code to src/main.mjs." });
+    expect(git(root, "rev-parse", `${second.chunk.appliedSha}^`)).toBe(second.chunk.baseSha);
+    expect(await readProjectFile(root, "src/main.mjs")).toBe(MAIN);
+    expect(chunker.requests).toHaveLength(2);
+    expect(explainer.requests).toHaveLength(2);
+    expect(await store.tryReadPrefetch("002")).toBeUndefined();
+    expect(git(root, "for-each-ref", PREFETCH_REF_PREFIX)).toBe("");
+  });
+
+  it("is thrown away when the user changes the project before moving on", async () => {
+    const { root, store } = await justInTimeProject(await tempDir());
+    const rewritten = filesReply({ "src/main.mjs": `// Totals.\n${MAIN}`, "test.mjs": TEST });
+    const { chunker, providerFor } = deliveryModels([EXPLAIN_1, EXPLAIN_2, EXPLAIN_2], [CHUNK_1, CHUNK_2, rewritten]);
+    await presentChunk(root, { providerFor, env });
+    await prefetchNextChunk(root, { providerFor, env });
+    await writeFile(join(root, "src", "sum.mjs"), `// Adds.\n${SUM_V1}`);
+    await store.writeCursor({ ...(await store.readCursor()), phase: "GENERATE_CHUNK", chunkId: "002" });
+
+    const second = await presentChunk(root, { providerFor, env });
+
+    expect(chunker.requests).toHaveLength(3);
+    expect(chunker.requests[2]?.messages[0]?.content).toContain("// Adds.");
+    expect(await readProjectFile(root, "src/main.mjs")).toBe(`// Totals.\n${MAIN}`);
+    expect(second.chunk.id).toBe("002");
+  });
+
+  it("does nothing when no chunk is waiting", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { chunker, providerFor } = deliveryModels([], []);
+    expect(await prefetchNextChunk(root, { providerFor, env })).toEqual({
+      outcome: "not-needed",
+      reason: "not-waiting",
+    });
+    expect(chunker.requests).toEqual([]);
+  });
+});

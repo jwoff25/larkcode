@@ -129,7 +129,10 @@ function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
       return;
     }
     case "chunk-rewriting":
-      if (event.round > 1) io.out(`  Rewriting the chunk (attempt ${event.round})...`);
+      if (event.round > 1) io.out(`  Fixing the chunk (attempt ${event.round})...`);
+      return;
+    case "chunk-unused-support":
+      io.out(`  ${event.message}`);
       return;
     case "chunk-building":
       io.out("  Building...");
@@ -153,6 +156,7 @@ function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
 
 const PREPARING: Readonly<Record<ChunkSource, (what: string) => string>> = {
   "answer-key": (what) => `Preparing ${what}...`,
+  generated: (what) => `Writing ${what}...`,
   regenerated: (what) =>
     `Preparing ${what}. The project has changed since the plan was made, so the chunk is being rewritten to fit...`,
   alternative: (what) => `Writing a different approach to ${what}...`,

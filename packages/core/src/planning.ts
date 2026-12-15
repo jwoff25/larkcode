@@ -1,19 +1,33 @@
 import { resolve } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
-import { ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX, type AnswerKey, type Plan, type Role } from "@larkcode/schema";
+import {
+  ANSWER_KEY_REF,
+  ANSWER_KEY_STAGE_REF_PREFIX,
+  type AnswerKey,
+  type Budget,
+  type Cursor,
+  justInTimeAnswerKey,
+  type Plan,
+  type Role,
+} from "@larkcode/schema";
 import { type AnswerKeyEvent, writeAnswerKey } from "./answer-key.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type EntryPoint, findEntryPoints, missingEntryPoints } from "./entry-points.js";
 import { LarkCodeError } from "./errors.js";
 import { type FileContent, GitHelper } from "./git.js";
+import { type OutlineEvent, writeOutline } from "./outline-plan.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { assertNotReadOnly } from "./read-only.js";
-import { type ProjectSnapshot, readProjectSnapshot, renderSnapshot } from "./snapshot.js";
+import { type ProjectSnapshot, renderSnapshot, snapshotAt } from "./snapshot.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { type PlanEvent, writePlan } from "./write-plan.js";
 
 /** Progress reported by `planSession`, for a client to show. */
-export type PlanningEvent = AnswerKeyEvent | PlanEvent | { type: "answer-key-passed"; answerKey: AnswerKey };
+export type PlanningEvent =
+  | AnswerKeyEvent
+  | PlanEvent
+  | OutlineEvent
+  | { type: "answer-key-passed"; answerKey: AnswerKey };
 
 /** Options for `planSession`. */
 export interface PlanSessionOptions extends SessionOptions {
@@ -34,9 +48,11 @@ export interface PlanSessionResult {
 }
 
 /**
- * Runs the hidden ANSWER_KEY phase (if it hasn't run yet) and the PLAN phase, then moves to PLAN_REVIEW. At
- * PLAN_REVIEW, rewrites the plan from `feedback` and keeps the answer key. Check commands run in a temporary
- * worktree; the user's working tree, HEAD and index are never touched.
+ * Writes the plan and moves to PLAN_REVIEW; at PLAN_REVIEW, rewrites it from `feedback`. By default (config
+ * `chunking` absent or `just-in-time`) the chunker outlines the plan in one call, item by item and with no code; each
+ * chunk's code is written when the user reaches it. With `chunking: "answer-key"` it runs the hidden ANSWER_KEY phase
+ * (if it hasn't run yet) and cuts the answer key into build-checked stages, keeping the answer key on feedback. Check
+ * commands run in a temporary worktree; the user's working tree, HEAD and index are never touched.
  * @throws LarkCodeError at the wrong phase, when a model fails, or when checks still fail after the last attempt.
  */
 export async function planSession(projectRoot: string, options: PlanSessionOptions): Promise<PlanSessionResult> {
@@ -58,10 +74,20 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
 
   const git = new GitHelper(root, { signal: options.signal });
   const [config, spec] = await Promise.all([store.readConfig(), store.readText(HARNESS_FILES.spec)]);
-  const snapshot = await git
-    .listFilesAt(baseSha)
-    .then((paths) => readProjectSnapshot(paths, commitReader(git, baseSha)));
+  const snapshot = await snapshotAt(git, baseSha);
   const project = renderSnapshot(snapshot);
+  if (config.chunking !== "answer-key") {
+    return outlineSession(store, cursor, {
+      ...options,
+      git,
+      baseSha,
+      spec,
+      project,
+      snapshot,
+      budget: config.budget,
+      now,
+    });
+  }
   const worktree = new CheckWorktree(git, {
     checks: config.checks,
     env: scrubEnv(options.env, apiKeyEnvNames(config)),
@@ -137,6 +163,56 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
 }
 
 /**
+ * The just-in-time plan: drops any answer key (its refs too), records a just-in-time one that only names the base, has
+ * the chunker outline the chunks, and moves to PLAN_REVIEW.
+ */
+async function outlineSession(
+  store: HarnessStore,
+  cursor: Cursor,
+  context: PlanSessionOptions & {
+    git: GitHelper;
+    baseSha: string;
+    spec: string;
+    project: string;
+    snapshot: ProjectSnapshot;
+    budget: Budget;
+    now: () => Date;
+  },
+): Promise<PlanSessionResult> {
+  const { git, baseSha, spec, project, snapshot, budget, now, feedback, quick, signal } = context;
+  const revision =
+    cursor.phase === "PLAN_REVIEW" && feedback !== undefined ? { plan: await store.readPlan(), feedback } : undefined;
+  const chunks = await writeOutline({
+    chunker: context.providerFor("chunker"),
+    input: {
+      spec,
+      project,
+      budget,
+      revision,
+      quick,
+      entryPoints: missingEntryPoints(findEntryPoints(snapshotFiles(snapshot)), snapshot.paths),
+    },
+    existingPaths: snapshot.paths,
+    onProgress: context.onProgress ?? (() => {}),
+    signal,
+  });
+  const plan: Plan = { chunks };
+  const answerKey = justInTimeAnswerKey(baseSha);
+  await git.deleteRefs(ANSWER_KEY_STAGE_REF_PREFIX);
+  await git.deleteRefs(ANSWER_KEY_REF);
+  await Promise.all([store.writePlan(plan), store.writeAnswerKey(answerKey)]);
+  if (cursor.phase === "PLAN_REVIEW") return { plan, answerKey };
+  // A just-in-time plan has no answer key to write: ANSWER_KEY passes straight through PLAN.
+  const atPlan = cursor.phase === "ANSWER_KEY" ? await moveTo(store, cursor, "PLAN", { now }) : cursor;
+  await moveTo(store, atPlan, "PLAN_REVIEW", { now });
+  return { plan, answerKey };
+}
+
+function snapshotFiles(snapshot: ProjectSnapshot): Map<string, string> {
+  return new Map(snapshot.files.map((f) => [f.path, f.content]));
+}
+
+/**
  * The entry points that the answer key creates: files the finished project's scripts run that the base doesn't have,
  * such as the `src/server.ts` a boilerplate package.json's dev script names.
  */
@@ -145,9 +221,4 @@ export function entryPointsToBuild(snapshot: ProjectSnapshot, answerKey: readonl
   for (const file of answerKey) finished.set(file.path, file.content);
   const delivered = new Set(answerKey.map((f) => f.path));
   return missingEntryPoints(findEntryPoints(finished), snapshot.paths).filter((entry) => delivered.has(entry.path));
-}
-
-/** A `FileReader` for files as committed in `sha`. */
-function commitReader(git: GitHelper, sha: string): (path: string) => Promise<string> {
-  return (path) => git.showFile(sha, path);
 }
