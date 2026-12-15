@@ -1,4 +1,5 @@
 ---
+
 description: Write LarkCode's Low Level Design (LLD) and chunk plan, or show it
 argument-hint: "[--feedback <changes>]"
 allowed-tools: Bash(larkcode *)
