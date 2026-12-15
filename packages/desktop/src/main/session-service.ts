@@ -997,8 +997,8 @@ const LAST_CHUNK = "That was the last chunk: the whole plan is built.";
 
 /** The chat label of each Start over choice. */
 const RESTART_LABELS: Readonly<Record<RestartTarget, string>> = {
-  plan: "Start over from the LLD",
-  spec: "Start over from the HLD",
+  plan: "Start fresh from the LLD",
+  spec: "Start fresh from the HLD",
   fresh: "Start a new task",
 };
 

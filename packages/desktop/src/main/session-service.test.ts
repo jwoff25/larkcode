@@ -991,7 +991,7 @@ describe("the desktop session service", () => {
       expect(result.view.harness).toMatchObject({ phase: "SPEC_REVIEW", chunkId: null });
       expect(result.view.harness?.plan.chunks).toEqual([]);
       expect(result.view.harness?.chat.at(-1)).toMatchObject({
-        trigger: { type: "action", label: "Start over from the HLD" },
+        trigger: { type: "action", label: "Start fresh from the HLD" },
       });
     });
 

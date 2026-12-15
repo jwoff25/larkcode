@@ -2817,10 +2817,10 @@ plan. Type "start over from the spec and add dark mode": it waits at the spec's 
 **Expected:** chunks after it are taken out of your files and the named chunk waits for your decision with its code
 in place. The Plan panel shows "Continue from here" on earlier shown chunks; clicking one does the same.
 
-### FS-4 The Start over menu
+### FS-4 The Start fresh menu
 
-1. On the decision card click "Start over…", then "From the spec", then "Never mind".
-2. Click "Start over…" → "New task" → "Start over".
+1. On the decision card click "Start fresh…", then "From the HLD", then "Never mind".
+2. Click "Start fresh…" → "New task" → "Start fresh".
 
 **Expected:** 1. Nothing changes. 2. The project's delivered chunks are gone, the spec is blank and the chat says to
 describe what to build. The menu never offers where you already are (no "From the plan" at the plan's review) and
@@ -2842,7 +2842,7 @@ isn't shown before there is a task.
 
 ### FS-8 Starting over really forgets the old task
 
-1. Deliver a chunk or two, then click Start over… → New task → Start over.
+1. Deliver a chunk or two, then click Start fresh… → New task → Start fresh.
 2. In Code mode, paste a full description of something to build (even the same app as before).
 3. Ask "scrap the plan and give me a new one, same scope" at a chunk's decision.
 
