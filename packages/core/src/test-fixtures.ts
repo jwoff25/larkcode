@@ -6,7 +6,7 @@ import type { PlanItem, QuizMode, Role } from "@larkcode/schema";
 import type { PlannedChunk } from "./chunk-plan.js";
 import { type NextChunkOptions, nextChunk, type PresentedChunk } from "./delivery.js";
 import { initHarness } from "./init.js";
-import type { OutlinedChunk } from "./outline-plan.js";
+import type { LldDesign, OutlinedChunk } from "./outline-plan.js";
 import { planSession } from "./planning.js";
 import { approve } from "./session.js";
 import { writeSpec } from "./spec.js";
@@ -114,8 +114,30 @@ export const outlined = (
   ...extra,
 });
 
-/** Two just-in-time chunks: sum.mjs, then main.mjs that uses it with the test. */
+/** A Low Level Design with its architecture and one flow, and no code. */
+export const LLD_DESIGN: LldDesign = {
+  overview: "`sum` adds numbers; `total` reads them from the command line and prints the sum.",
+  fileStructure: "src/\n  sum.mjs  adds numbers\n  main.mjs  the command\ntest.mjs  checks total",
+  diagrams: [
+    {
+      kind: "architecture",
+      title: "Parts",
+      caption: "The command calls sum.",
+      mermaid: 'flowchart TD\n  main["main.mjs"] -->|numbers| sum["sum.mjs"]',
+    },
+    {
+      kind: "sequence",
+      title: "Summing",
+      caption: "The user runs the command.",
+      mermaid: "sequenceDiagram\n  actor User\n  User->>main: 1 2\n  main-->>User: 3",
+    },
+  ],
+  dataSchemas: "Numbers in, one number out; nothing is stored.",
+};
+
+/** A just-in-time outline: the LLD, then two chunks: sum.mjs, then main.mjs that uses it with the test. */
 export const OUTLINE = {
+  design: LLD_DESIGN,
   chunks: [
     outlined("001", ["src/sum.mjs"], [item("sum", "src/sum.mjs")]),
     outlined(
@@ -138,7 +160,7 @@ export const filesReply = (files: Record<string, string>) => ({
  */
 export async function justInTimeProject(
   dir: string,
-  outline: { chunks: OutlinedChunk[] } = OUTLINE,
+  outline: { design: LldDesign; chunks: OutlinedChunk[] } = OUTLINE,
 ): Promise<{ root: string; store: HarnessStore }> {
   await makeRepoWithCommit(dir);
   const { config } = await initHarness(dir);

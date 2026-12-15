@@ -221,8 +221,9 @@ export async function generateForPlan(
   },
 ): Promise<string> {
   const { store, git, plan, index, options, config, spec, baseSha, planChunk, onProgress } = context;
-  const [conventions, snapshot, files] = await Promise.all([
+  const [conventions, lld, snapshot, files] = await Promise.all([
     store.readText(HARNESS_FILES.conventions),
+    store.readLld(),
     snapshotAt(git, baseSha),
     Promise.all(planChunk.files.map(async (path) => ({ path, content: await git.tryShowFile(baseSha, path) }))),
   ]);
@@ -241,6 +242,7 @@ export async function generateForPlan(
       baseSha,
       input: {
         spec,
+        lld,
         conventions,
         chunk: planChunk,
         position: { index: index + 1, total: plan.chunks.length },

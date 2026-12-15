@@ -51,13 +51,13 @@ describe("bringing the ready panel to the front", () => {
     await waitFor(() => expect(activeTab()).toBe("Code"));
 
     await send(chat, 1);
-    await waitFor(() => expect(activeTab()).toBe("Spec"));
+    await waitFor(() => expect(activeTab()).toBe("HLD"));
 
     // A revised spec is new too, so it comes back to the front.
     openTab("Code");
     await waitFor(() => expect(activeTab()).toBe("Code"));
     await send(chat, 2);
-    await waitFor(() => expect(activeTab()).toBe("Spec"));
+    await waitFor(() => expect(activeTab()).toBe("HLD"));
 
     await send(chat, 3);
     await waitFor(() => expect(activeTab()).toBe("Changes"));

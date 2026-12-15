@@ -16,6 +16,12 @@ The first public release.
 
 ### Added
 
+- The spec is now the **High Level Design (HLD)** and the plan the **Low Level Design (LLD)**, in the app, the CLI
+  (`larkcode hld` and `larkcode lld`; `spec` and `plan` still work) and the docs. The HLD has a description,
+  background, suggested tech stack, user and functional requirements, an architecture diagram and risks, and names no
+  code or files. The LLD (`.harness/lld.md`, shown above the chunks in the LLD panel) has the file structure,
+  architecture and UML flow diagrams, data schemas and how each part works, with short excerpts or pseudocode but no
+  whole functions; each chunk is written from it.
 - Just-in-time chunks, now the default: the plan is outlined in one model call with no code and no builds, listing
   every function, type, constant, config value, dependency and test each chunk adds and which code uses each type or
   constant, and each chunk's code is written against the real project when you reach it. A chunk is built (and

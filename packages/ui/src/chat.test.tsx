@@ -71,7 +71,7 @@ describe("the chat", () => {
     fireEvent.click(screen.getByRole("button", { name: /Switch mode|Code/, expanded: false }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Plan/ }));
     await waitFor(() => expect(handlers["session.setChatMode"]).toHaveBeenCalledWith({ mode: "plan" }));
-    await waitFor(() => expect(messageBox().getAttribute("placeholder")).toMatch(/drafts a spec first/));
+    await waitFor(() => expect(messageBox().getAttribute("placeholder")).toMatch(/drafts a High Level Design first/));
 
     fireEvent.change(messageBox(), { target: { value: "build a blog" } });
     fireEvent.keyDown(messageBox(), { key: "Enter" });
@@ -87,7 +87,7 @@ describe("the chat", () => {
   it("shows explain mode as read-only: its own placeholder, a badge, and the decision card's actions disabled", async () => {
     await openApp(sessionView(harnessView({ chatMode: "explain" })));
 
-    expect(messageBox().getAttribute("placeholder")).toBe("Ask about the spec, the plan or the code…");
+    expect(messageBox().getAttribute("placeholder")).toBe("Ask about the HLD, the LLD or the code…");
     expect(screen.getByText("Read-only")).toBeTruthy();
     expect(screen.getByText(/Explain mode is read-only/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);
@@ -282,18 +282,18 @@ describe("the chat", () => {
     expect(within(card).getByText("1 of 2")).toBeTruthy();
     expect(within(card).getByText("Chunk 001 title")).toBeTruthy();
     expect(within(card).getByRole("button", { name: "Approve" })).toBeTruthy();
-    expect(messageBox().getAttribute("placeholder")).toBe("Ask about this chunk or the plan…");
+    expect(messageBox().getAttribute("placeholder")).toBe("Ask about this chunk or the LLD…");
   });
 });
 
 describe("chat helpers", () => {
   it("says what the chat box does in each phase", () => {
     expect(composerPlaceholder("SPEC", "code", false)).toBe("Ask a question or describe a change…");
-    expect(composerPlaceholder("DONE", "plan", false)).toMatch(/drafts a spec first/);
-    expect(composerPlaceholder("SPEC_REVIEW", "code", false)).toBe("Ask for changes to the spec…");
-    expect(composerPlaceholder("PLAN_REVIEW", "code", false)).toBe("Ask for changes to the plan…");
-    expect(composerPlaceholder("REPLAN_REVIEW", "code", false)).toBe("Ask for changes to the updated plan…");
-    expect(composerPlaceholder("AWAIT_DECISION", "code", false)).toBe("Ask about this chunk or the plan…");
+    expect(composerPlaceholder("DONE", "plan", false)).toMatch(/drafts a High Level Design first/);
+    expect(composerPlaceholder("SPEC_REVIEW", "code", false)).toBe("Ask for changes to the HLD…");
+    expect(composerPlaceholder("PLAN_REVIEW", "code", false)).toBe("Ask for changes to the LLD…");
+    expect(composerPlaceholder("REPLAN_REVIEW", "code", false)).toBe("Ask for changes to the updated LLD…");
+    expect(composerPlaceholder("AWAIT_DECISION", "code", false)).toBe("Ask about this chunk or the LLD…");
     expect(composerPlaceholder("SPEC", "code", true)).toBe("Answer the planner's question…");
   });
 
@@ -330,7 +330,7 @@ describe("resuming an interrupted step", () => {
   it("resumes an interrupted plan with the phase's own step, or starts over", async () => {
     const view = idle({
       phase: "PLAN",
-      resume: { trigger: { type: "action", label: "Write the plan" }, ...saved },
+      resume: { trigger: { type: "action", label: "Write the LLD" }, ...saved },
     });
     const { handlers } = await openApp(view);
     const card = screen.getByRole("region", { name: "Next step" });
@@ -338,13 +338,13 @@ describe("resuming an interrupted step", () => {
 
     expect(within(card).getByRole("button", { name: "Start over" })).toBeTruthy();
 
-    fireEvent.click(within(card).getByRole("button", { name: "Resume: Write the plan" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Resume: Write the LLD" }));
     await waitFor(() => expect(handlers["session.plan"]).toHaveBeenCalledWith({}));
   });
 
   it("throws the saved work away on Start over", async () => {
     const { handlers } = await openApp(
-      idle({ phase: "PLAN", resume: { trigger: { type: "action", label: "Write the plan" }, ...saved } }),
+      idle({ phase: "PLAN", resume: { trigger: { type: "action", label: "Write the LLD" }, ...saved } }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Start over" }));
     await waitFor(() => expect(handlers["session.discardResume"]).toHaveBeenCalledWith({}));
@@ -367,7 +367,7 @@ describe("resuming an interrupted step", () => {
 
   it("offers nothing in explain mode, which can't change anything", async () => {
     await openApp(
-      idle({ chatMode: "explain", resume: { trigger: { type: "action", label: "Write the plan" }, ...saved } }),
+      idle({ chatMode: "explain", resume: { trigger: { type: "action", label: "Write the LLD" }, ...saved } }),
     );
     expect(screen.queryByRole("region", { name: "Interrupted message" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Resume/ })).toBeNull();

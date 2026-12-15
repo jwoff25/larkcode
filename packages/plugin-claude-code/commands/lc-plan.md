@@ -1,12 +1,12 @@
 ---
-
-description: Write LarkCode's hidden answer key and chunk plan, or show the plan
+description: Write LarkCode's Low Level Design (LLD) and chunk plan, or show it
 argument-hint: "[--feedback <changes>]"
 allowed-tools: Bash(larkcode *)
 ---
 
-Run `larkcode plan`, or `larkcode plan --feedback "<changes>"` if the user asked for changes: $ARGUMENTS
+Run `larkcode lld`, or `larkcode lld --feedback "<changes>"` if the user asked for changes: $ARGUMENTS
 
-Give the command a long timeout (10 minutes): it writes the answer key, plans the chunks and builds the project after
-each one. Then show the user the plan (chunk titles, files and sizes) and the next step: `/lc-approve` to start on the
-first chunk, or `/lc-plan --feedback ...` for changes. Never look at or reveal the answer key; it stays hidden in git.
+Give the command a long timeout (10 minutes): it calls LarkCode's chunker model. Then summarise the Low Level Design
+in `.harness/lld.md` (file structure, diagrams, schemas) and show the chunks (titles, files and sizes) and the next
+step: `/lc-approve` to start on the first chunk, or `/lc-plan --feedback ...` for changes. If the project uses
+`"chunking": "answer-key"`, never look at or reveal the answer key; it stays hidden in git.

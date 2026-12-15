@@ -109,8 +109,10 @@ export const HarnessViewSchema = z.strictObject({
   chunkId: ChunkIdSchema.nullable(),
   /** `request.md`, or null before a spec has been asked for. */
   request: z.string().nullable(),
-  /** `spec.md` (a template until the planner writes it), or null if the file is missing. */
+  /** `spec.md`, the High Level Design (a template until the planner writes it), or null if the file is missing. */
   spec: z.string().nullable(),
+  /** `lld.md`, the Low Level Design of a just-in-time plan, or null before one is written (or for an answer-key plan). */
+  lld: z.string().nullable(),
   plan: PlanSchema,
   /** Set while a chunk is applied and waiting (QUIZ, VERIFY, AWAIT_DECISION or RECONCILE). */
   presented: PresentedChunkViewSchema.nullable(),

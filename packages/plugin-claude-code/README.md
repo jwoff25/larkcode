@@ -37,8 +37,8 @@ installs this plugin. Or step by step:
 | Command                | Runs                                                                    |
 | ---------------------- | ----------------------------------------------------------------------- |
 | `/lc-status`           | `larkcode status`                                                       |
-| `/lc-spec <request>`   | `larkcode init` if needed, then `larkcode spec` (or `--feedback`)       |
-| `/lc-plan`             | `larkcode plan` (writes the hidden answer key and plan, or shows it)    |
+| `/lc-spec <request>`   | `larkcode init` if needed, then `larkcode hld` (or `--feedback`)        |
+| `/lc-plan`             | `larkcode lld` (writes the Low Level Design and chunks, or shows them)  |
 | `/lc-approve`          | `larkcode approve` (the spec, the plan, a chunk or a re-plan)           |
 | `/lc-next`             | `larkcode next` (shows the current chunk again)                         |
 | `/lc-reject <why>`     | `larkcode reject --reason` (a different approach, or keep the old plan) |

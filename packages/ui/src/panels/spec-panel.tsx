@@ -14,8 +14,8 @@ export function SpecPanel() {
     return (
       <div className="panel spec">
         <p className="panel-empty">
-          No spec yet. Describe what you want in the chat: small changes get a short spec automatically, and bigger ones
-          get a full spec here for you to review.
+          No HLD yet. Describe what you want in the chat: small changes get a short High Level Design automatically, and
+          bigger ones get a full one here for you to review.
         </p>
       </div>
     );
@@ -23,7 +23,9 @@ export function SpecPanel() {
   return (
     <div className="panel spec">
       {phase === "SPEC_REVIEW" ? (
-        <p className="panel-callout">Review the spec, then approve it, or tell LarkCode what to change in the chat.</p>
+        <p className="panel-callout">
+          Review the High Level Design, then approve it, or tell LarkCode what to change in the chat.
+        </p>
       ) : null}
       {request && !specQuotesRequest(spec) ? (
         <>
@@ -35,7 +37,7 @@ export function SpecPanel() {
       ) : null}
       {spec ? (
         <>
-          <h3>Spec</h3>
+          <h3>High Level Design</h3>
           <div className="markdown">
             <Markdown text={spec} />
           </div>

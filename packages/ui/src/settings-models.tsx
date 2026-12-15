@@ -22,8 +22,8 @@ import {
 } from "./settings-form.js";
 
 const ROLE_HINTS: Readonly<Record<Role, string>> = {
-  planner: "Writes the spec, the hidden answer key and the plan. Use your strongest model.",
-  chunker: "Writes each chunk's code.",
+  planner: "Writes the High Level Design (HLD). Use your strongest model.",
+  chunker: "Writes the Low Level Design (LLD) and each chunk's code.",
   explainer: "Explains each chunk and suggests manual tests.",
   reconciler: "Reviews your own edits.",
   quizmaster: "Writes and grades quizzes.",

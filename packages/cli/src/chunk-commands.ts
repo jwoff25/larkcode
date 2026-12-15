@@ -70,7 +70,7 @@ export async function backCommand(args: string[], io: Io): Promise<number> {
     io.out(`"${result.reopened.title}" is waiting for your decision again.`);
     io.out(`Next: ${nextStepHint("AWAIT_DECISION")}`);
   } else {
-    io.out("Back at the plan, before the first chunk.");
+    io.out("Back at the LLD, before the first chunk.");
     io.out(`Next: ${nextStepHint("PLAN_REVIEW")}`);
   }
   return 0;

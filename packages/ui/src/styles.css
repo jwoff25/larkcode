@@ -1776,6 +1776,18 @@ tr.is-active {
   background: transparent;
 }
 
+.plan .lld {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.plan .lld > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
 .chunk-list {
   padding-left: 0;
   list-style: none;

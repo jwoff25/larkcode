@@ -13,21 +13,21 @@ import { LiveTurnView, TurnView } from "./turn-view.js";
 export function composerPlaceholder(phase: Phase, mode: ChatMode, hasQuestion: boolean, isBusy = false): string {
   if (hasQuestion) return "Answer the planner's question…";
   if (isBusy) return "Queue a message for when LarkCode is free…";
-  if (mode === "explain") return "Ask about the spec, the plan or the code…";
+  if (mode === "explain") return "Ask about the HLD, the LLD or the code…";
   switch (phase) {
     case "SPEC_REVIEW":
-      return "Ask for changes to the spec…";
+      return "Ask for changes to the HLD…";
     case "PLAN_REVIEW":
-      return "Ask for changes to the plan…";
+      return "Ask for changes to the LLD…";
     case "REPLAN_REVIEW":
-      return "Ask for changes to the updated plan…";
+      return "Ask for changes to the updated LLD…";
     case "SPEC":
     case "DONE":
       return mode === "plan"
-        ? "Describe what to build. LarkCode drafts a spec first…"
+        ? "Describe what to build. LarkCode drafts a High Level Design first…"
         : "Ask a question or describe a change…";
     default:
-      return "Ask about this chunk or the plan…";
+      return "Ask about this chunk or the LLD…";
   }
 }
 

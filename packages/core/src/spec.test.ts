@@ -11,6 +11,7 @@ import {
   resolveSuggestedAnswer,
   SpecDiagramSchema,
   type SpecDraft,
+  SpecDraftSchema,
   SpecQuestionsSchema,
   writeSpec,
 } from "./spec.js";
@@ -110,7 +111,7 @@ describe("writeSpec", () => {
     expect((await store.readCursor()).phase).toBe("SPEC_REVIEW");
   });
 
-  it("asks once more when a full spec leaves out its architecture or flow diagrams", async () => {
+  it("asks once more when a full HLD leaves out its architecture diagram", async () => {
     const { root, store } = await project();
     const bare = { ...draft, diagrams: [] };
     const { provider, requests } = scriptedProvider([JSON.stringify(bare), JSON.stringify(draft)]);
@@ -119,9 +120,9 @@ describe("writeSpec", () => {
 
     expect(requests).toHaveLength(2);
     expect(requests[1]?.messages[1]).toEqual({ role: "assistant", content: JSON.stringify(bare) });
-    expect(requests[1]?.messages[2]?.content).toMatch(/needs an architecture diagram .* and a UML sequence/);
-    expect(result.draft.diagrams).toHaveLength(2);
-    expect(await store.readText(HARNESS_FILES.spec)).toContain("### Figure 2: Counting a file\n\n```mermaid\n");
+    expect(requests[1]?.messages[2]?.content).toMatch(/HLD needs an architecture diagram/);
+    expect(result.draft.diagrams).toHaveLength(1);
+    expect(await store.readText(HARNESS_FILES.spec)).toContain("### Figure 1: Word counter parts\n\n```mermaid\n");
   });
 
   it("keeps the first spec when the second try for diagrams fails", async () => {
@@ -142,7 +143,7 @@ describe("writeSpec", () => {
     await writeSpec(root, { kind: "request", request: "count words" }, { providerFor: only(provider), quick: true });
 
     expect(requests).toHaveLength(1);
-    expect(requests[0]?.messages[0]?.content).toContain("Diagrams are optional for a quick change");
+    expect(requests[0]?.messages[0]?.content).toContain("The architecture diagram is optional for a quick change");
   });
 
   it("gives the planner the writing principles and the diagram rules", async () => {
@@ -152,8 +153,8 @@ describe("writeSpec", () => {
     await writeSpec(root, { kind: "request", request: "count words" }, { providerFor: only(provider) });
 
     expect(requests[0]?.system).toContain("How to write");
-    expect(requests[0]?.system).toContain("The goal is a problem statement");
-    expect(requests[0]?.system).toContain("One architecture diagram first");
+    expect(requests[0]?.system).toContain("The description is a problem statement");
+    expect(requests[0]?.system).toContain("never by file, class or function");
   });
 
   it("refuses feedback before a spec exists, without calling the model", async () => {
@@ -165,7 +166,7 @@ describe("writeSpec", () => {
     );
 
     expect(error).toBeInstanceOf(LarkCodeError);
-    expect(String(error)).toMatch(/Can't revise the spec now: the session is at SPEC\. Run "larkcode spec/);
+    expect(String(error)).toMatch(/Can't revise the spec now: the session is at SPEC\. Run "larkcode hld/);
     expect(requests).toEqual([]);
   });
 });
@@ -220,17 +221,34 @@ describe("SpecDiagramSchema", () => {
 describe("missingDiagrams", () => {
   const base = specDraftFixture() as unknown as SpecDraft;
 
-  it("is undefined when there is an architecture and a flow diagram", () => {
+  it("is undefined for an HLD with an architecture diagram and no code", () => {
     expect(missingDiagrams(base)).toBeUndefined();
   });
 
-  it("names what is missing", () => {
-    const onlyFlow = { ...base, diagrams: base.diagrams.filter((d) => d.kind !== "architecture") };
-    expect(missingDiagrams(onlyFlow)).toBe(
-      "The spec's design needs an architecture diagram of the components and how they connect.",
+  it("asks for the architecture diagram", () => {
+    expect(missingDiagrams({ ...base, diagrams: [] })).toBe(
+      "The HLD needs an architecture diagram of the components and how they connect.",
     );
-    const onlyArchitecture = { ...base, diagrams: base.diagrams.filter((d) => d.kind === "architecture") };
-    expect(missingDiagrams(onlyArchitecture)).toMatch(/needs a UML sequence, activity or state diagram/);
+  });
+
+  it("flags code and file names in the prose, but not product names", () => {
+    expect(missingDiagrams({ ...base, description: "Add `countWords` to src/count.ts." })).toMatch(
+      /names code or files/,
+    );
+    expect(missingDiagrams({ ...base, functionalRequirements: ["Read settings from config.json."] })).toMatch(
+      /names code or files/,
+    );
+    expect(missingDiagrams({ ...base, background: "Built on Node.js and Next.js." })).toBeUndefined();
+  });
+});
+
+describe("SpecDraftSchema", () => {
+  const base = specDraftFixture() as unknown as SpecDraft;
+
+  it("keeps flow diagrams out of the HLD", () => {
+    const sequence = { kind: "sequence", title: "Use", caption: "A run.", mermaid: "sequenceDiagram\n  A->>B: hi" };
+    const result = SpecDraftSchema.safeParse({ ...base, diagrams: [...base.diagrams, sequence] });
+    expect(result.error?.issues[0]?.message).toMatch(/flows belong to the Low Level Design/);
   });
 });
 
@@ -238,12 +256,15 @@ describe("renderSpec", () => {
   it("renders every section, quoting the request and showing unset checks", () => {
     const value: SpecDraft = {
       title: "T",
-      goal: "G",
-      design: "D",
+      description: "D",
+      background: "B",
+      techStack: [{ area: "Runtime", choice: "Node.js", reason: "It is there." }],
+      userRequirements: ["U"],
+      functionalRequirements: ["F1", "F2"],
       diagrams: [
         { kind: "architecture", title: "Parts", caption: "How they connect.", mermaid: "flowchart LR\n  a --> b" },
-        { kind: "sequence", title: "Use", caption: "A run.", mermaid: "sequenceDiagram\n  A->>B: hi" },
       ],
+      risks: [{ risk: "R", mitigation: "M" }],
       assumptions: [],
       outOfScope: ["X"],
       decisions: [{ decision: "A", reason: "B" }],
@@ -252,14 +273,18 @@ describe("renderSpec", () => {
     expect(renderSpec(value, "line one\nline two")).toBe(
       `${[
         "# T",
+        "_High Level Design (HLD)_",
         "> **Request**\n>\n> line one\n> line two",
-        "## Goal\n\nG",
-        "## Design\n\nD",
+        "## Description\n\nD",
+        "## Background\n\nB",
+        "## Suggested tech stack\n\n| Area | Choice | Why |\n| --- | --- | --- |\n| Runtime | Node.js | It is there. |",
+        "## Requirements\n\n### User requirements\n\n- U\n\n### Functional requirements\n\n- F1\n- F2",
+        "## Architecture",
         "### Figure 1: Parts\n\n```mermaid\nflowchart LR\n  a --> b\n```\n\n_Architecture._ How they connect.",
-        "### Figure 2: Use\n\n```mermaid\nsequenceDiagram\n  A->>B: hi\n```\n\n_Sequence diagram._ A run.",
+        "## Risks\n\n- **R** M",
         "## Assumptions\n\n_None._",
         "## Out of scope\n\n- X",
-        "## Checks\n\nThese run in a temporary copy of the project to check the answer key and that every chunk builds. Change them under `checks` in `.harness/config.json`.\n\n- setup: not set\n- build: not set\n- test: `npm test`",
+        "## Checks\n\nThese run in a temporary copy of the project to check that every chunk builds. Change them under `checks` in `.harness/config.json`.\n\n- setup: not set\n- build: not set\n- test: `npm test`",
         "## Decisions log\n\n- **A**: B",
       ].join("\n\n")}\n`,
     );

@@ -73,10 +73,11 @@ Getting started:
                  fix what isn't
 
 Working on a project:
-  spec <request>  Have the planner write .harness/spec.md for what you want to build,
-                 asking clarifying questions first
-                   --feedback <text>           Revise the current spec instead
-  approve [path] Approve whatever is waiting for you: the spec, the plan, the
+  hld <request>  Have the planner write the High Level Design (.harness/spec.md)
+                 for what you want to build, asking clarifying questions first.
+                 "spec" does the same
+                   --feedback <text>           Revise the current HLD instead
+  approve [path] Approve whatever is waiting for you: the HLD, the LLD, the
                  current chunk or a re-plan. If you edited the chunk, LarkCode
                  reviews your edits first; if you changed direction, it updates
                  the rest of the plan. Then shows the next chunk
@@ -89,9 +90,10 @@ Working on a project:
     reject <n>                 Keep your code as it is
     answer <n> <kind>          Say what an edit is: partial, bug, style,
                                early-work or direction-change
-  plan [path]    Write the hidden answer key and the chunk plan, checking that the
-                 project builds after every chunk; shows the plan once written
-                   --feedback <text>           Rewrite the plan to address this
+  lld [path]     Write the Low Level Design (.harness/lld.md) and the chunks; each
+                 chunk is written and built when you reach it. Shows the LLD's
+                 chunks once written. "plan" does the same
+                   --feedback <text>           Rewrite the LLD to address this
   replan [path]  Update the rest of the plan after a change of direction, or show
                  the proposed plan diff
                    --feedback <text>           Revise the proposed re-plan
@@ -116,8 +118,8 @@ Working on a project:
                    --to <chunk>                Go back to an earlier chunk (such as 007)
                                                and continue from there; saves a checkpoint
   restart plan|spec|fresh [path]
-                 Start the task over from any phase: the plan's review (every
-                 chunk undone), the spec's review (plan dropped too), or a blank
+                 Start the task over from any phase: the LLD's review (every
+                 chunk undone), the HLD's review (LLD dropped too), or a blank
                  request; everything is saved in a checkpoint first
   status [path]  Show where the session is and what to do next
                    --json                      As JSON, for scripts and agent tools
@@ -172,10 +174,12 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await configCommand(rest, io);
       case "doctor":
         return await doctorCommand(rest, io);
+      case "hld":
       case "spec":
         return await specCommand(rest, await withKeys(io));
       case "approve":
         return await approveCommand(rest, await withKeys(io));
+      case "lld":
       case "plan":
         return await planCommand(rest, await withKeys(io));
       case "next":

@@ -21,12 +21,13 @@ const A_FUNCTION = "export function a() {\n  return 1;\n}\n";
 
 const SPEC_DRAFT = {
   title: "Two constants",
-  goal: "Export a and b.",
-  design: "- `src/a.mjs` exports `a`; `src/b.mjs` exports `b`.",
-  diagrams: [
-    { kind: "architecture", title: "Parts", caption: "The parts.", mermaid: "flowchart LR\n  main --> sum" },
-    { kind: "sequence", title: "Run", caption: "A run.", mermaid: "sequenceDiagram\n  User->>main: run" },
-  ],
+  description: "Export a and b.",
+  background: "Needed for a demo.",
+  techStack: [],
+  userRequirements: ["A user can run it."],
+  functionalRequirements: ["It works."],
+  diagrams: [{ kind: "architecture", title: "Parts", caption: "The parts.", mermaid: "flowchart LR\n  main --> sum" }],
+  risks: [],
   assumptions: [],
   outOfScope: [],
   decisions: [],
@@ -186,7 +187,7 @@ describe("the desktop session service", () => {
       "Created .gitignore ignoring .harness/, .env, .env.*, .envrc, node_modules/, .DS_Store, !.env.example",
       "Set up LarkCode in this project (mode: learn).",
       `Every role uses openai:${DEFAULT_SETUP_MODELS.openai}; change models in Settings….`,
-      "Add your OPENAI_API_KEY under API keys… before you ask for a spec.",
+      "Add your OPENAI_API_KEY under API keys… before you ask for an HLD.",
     ]);
   });
 
@@ -221,7 +222,7 @@ describe("the desktop session service", () => {
     const root = await repo();
     const { handlers } = start(root, {});
     const setUp = await handlers["session.init"]({ mode: "pro" });
-    expect(setUp.notices).toContain("Choose a model for each role in Settings… before you ask for a spec.");
+    expect(setUp.notices).toContain("Choose a model for each role in Settings… before you ask for an HLD.");
     const settings = setUp.view.harness?.settings;
     expect(settings).toMatchObject({ depth: "brief", quiz: { mode: "off" }, manualTests: { mode: "off" } });
     if (!settings) throw new Error("expected settings");
@@ -355,19 +356,19 @@ describe("the desktop session service", () => {
 
     const spec = await handlers["session.writeSpec"]({ request: "export two constants" });
     expect(spec.notices).toEqual([
-      "Wrote the spec: **Two constants**. Read it in the Spec panel, then approve it, or tell me what to change.",
+      "Wrote the HLD: **Two constants**. Read it in the HLD panel, then approve it, or tell me what to change.",
     ]);
     expect(spec.view.harness).toMatchObject({ phase: "SPEC_REVIEW", spec: expect.stringContaining("Two constants") });
 
     expect((await handlers["session.approve"]({})).view.harness?.phase).toBe("ANSWER_KEY");
 
     const plan = await handlers["session.plan"]({});
-    expect(plan.notices).toEqual(["Wrote the plan: 2 chunks. Look it over in the Plan panel, then approve it."]);
+    expect(plan.notices).toEqual(["Wrote the LLD: 2 chunks. Look it over in the LLD panel, then approve it."]);
     expect(plan.view.harness?.plan.chunks.map((c) => c.id)).toEqual(["001", "002"]);
 
     const first = await handlers["session.approve"]({});
     expect(first.notices).toEqual([
-      "Approved the plan (2 chunks).",
+      "Approved the LLD (2 chunks).",
       "**Add src/a.mjs** (1 of 2) is in your files. Review it in the Changes panel, then approve it, reject it or go back.",
     ]);
     expect(first.view.harness).toMatchObject({
@@ -895,12 +896,12 @@ describe("the desktop session service", () => {
 
       const result = await handlers["session.chat"]({ message: "add a third", mode: "code" });
 
-      expect(result.notices).toEqual(["Revised the spec: **Three constants**. Approve it when it looks right."]);
+      expect(result.notices).toEqual(["Revised the HLD: **Three constants**. Approve it when it looks right."]);
       expect(result.view.harness?.chat.at(-1)).toMatchObject({
         route: "feedback",
         reply: [
           "I'll add a third constant to the spec.",
-          "Revised the spec: **Three constants**. Approve it when it looks right.",
+          "Revised the HLD: **Three constants**. Approve it when it looks right.",
         ],
       });
     });
@@ -936,7 +937,7 @@ describe("the desktop session service", () => {
       expect(result.notices).toEqual([
         "Took 1 chunk out of your files.",
         "Everything as it was is saved in the checkpoint `refs/larkcode/checkpoints/before-restart`, in case you want it back.",
-        "Back at the plan's review. Approve the plan to start the chunks again, or tell me what to change.",
+        "Back at the LLD's review. Approve the LLD to start the chunks again, or tell me what to change.",
       ]);
     });
 
@@ -952,7 +953,7 @@ describe("the desktop session service", () => {
       const result = await chat.handlers["session.chat"]({ message: "redo the plan as one chunk", mode: "code" });
 
       expect(result.view.harness?.phase).toBe("PLAN_REVIEW");
-      expect(result.notices.at(-1)).toMatch(/^Revised the plan/);
+      expect(result.notices.at(-1)).toMatch(/^Revised the LLD/);
     });
 
     it("starts over from the spec from a chunk's decision", async () => {
@@ -964,7 +965,7 @@ describe("the desktop session service", () => {
       expect(result.view.harness).toMatchObject({ phase: "SPEC_REVIEW", chunkId: null });
       expect(result.view.harness?.plan.chunks).toEqual([]);
       expect(result.view.harness?.chat.at(-1)).toMatchObject({
-        trigger: { type: "action", label: "Start over from the spec" },
+        trigger: { type: "action", label: "Start over from the HLD" },
       });
     });
 

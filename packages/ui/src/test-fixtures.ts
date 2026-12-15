@@ -105,6 +105,7 @@ export function harnessView(overrides: Partial<HarnessView> = {}): HarnessView {
     chunkId: "001",
     request: "sum numbers",
     spec: "# Spec\n\nSum numbers.",
+    lld: null,
     plan: { chunks: [planChunk("001", "presented"), planChunk("002")] },
     presented: { chunk: CHUNK, position: 1, total: 2, files: [{ file: "src/sum.js", content: SUM }] },
     quiz: { mode: "gated", passThreshold: 0.8, rounds: [] },
