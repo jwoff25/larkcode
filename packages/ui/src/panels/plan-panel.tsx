@@ -1,6 +1,7 @@
 import type { HarnessView } from "@larkcode/rpc";
 import { chunkName, type PlanDiffEntry } from "@larkcode/schema";
 import { InlineMarkdown, Markdown } from "../chat/markdown.js";
+import { HelpTip, LLD_HELP } from "../help-tip.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 
 const DIFF_LABELS: Readonly<Record<PlanDiffEntry["kind"], string>> = {
@@ -31,7 +32,9 @@ export function PlanPanel() {
       ) : null}
       {lld ? (
         <details className="lld" open={phase === "PLAN_REVIEW"}>
-          <summary>Low Level Design</summary>
+          <summary>
+            Low Level Design <HelpTip label="What is the Low Level Design?" text={LLD_HELP} />
+          </summary>
           <div className="markdown">
             <Markdown text={lld} />
           </div>

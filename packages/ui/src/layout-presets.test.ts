@@ -88,6 +88,17 @@ describe("layout presets", () => {
     expect(target.getPanel("code")?.group.id).toBe(target.getPanel("changes")?.group.id);
   });
 
+  it("shows this version's panel titles in an arrangement saved before a rename", () => {
+    const source = dock();
+    applyPreset(source, "learner");
+    const saved = JSON.parse(JSON.stringify(currentDock(source)).replaceAll('"title":"HLD"', '"title":"Spec"'));
+    expect(JSON.stringify(saved)).toContain('"title":"Spec"');
+
+    const target = dock();
+    expect(applyDock(target, saved)).toBe(true);
+    expect(target.getPanel("spec")?.title).toBe("HLD");
+  });
+
   it("falls back to Learner when a saved arrangement can't be used", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const api = dock();

@@ -218,6 +218,18 @@ describe("the Review panel", () => {
   });
 });
 
+describe("the HLD panel", () => {
+  it("has a ? that explains the High Level Design", async () => {
+    const view = sessionView(harnessView({ phase: "SPEC_REVIEW", chunkId: null, presented: null }));
+    await openApp(view);
+    const panel = await screen.findByRole("region", { name: "HLD" });
+
+    const help = within(panel).getByRole("button", { name: "What is the High Level Design?" });
+    const tip = document.getElementById(help.getAttribute("aria-describedby") ?? "");
+    expect(tip?.textContent).toMatch(/what will be built and why/);
+  });
+});
+
 describe("the Plan panel", () => {
   it("lists the chunks at plan review, with feedback going through the chat", async () => {
     const view = sessionView(harnessView({ phase: "PLAN_REVIEW", chunkId: null, presented: null }));
@@ -237,6 +249,21 @@ describe("the Plan panel", () => {
     await waitFor(() =>
       expect(handlers["session.chat"]).toHaveBeenCalledWith({ message: "fewer chunks", mode: "code" }),
     );
+  });
+
+  it("shows the Low Level Design above the chunks, with a ? that explains both designs", async () => {
+    const lld = "# Sum\n\n_Low Level Design (LLD)_\n\n## File structure\n\nsrc/sum.mjs";
+    const view = sessionView(harnessView({ phase: "PLAN_REVIEW", chunkId: null, presented: null, lld }));
+    await openApp(view);
+    const plan = await screen.findByRole("region", { name: "LLD" });
+
+    expect(within(plan).getByRole("heading", { name: "File structure" })).toBeTruthy();
+    const help = within(plan).getByRole("button", { name: "What is the Low Level Design?" });
+    const tip = document.getElementById(help.getAttribute("aria-describedby") ?? "");
+    expect(tip?.textContent).toMatch(/how it will be built: the file structure/);
+    // The ? sits in the design's summary but doesn't fold it away.
+    fireEvent.click(help);
+    expect(plan.querySelector("details.lld")?.hasAttribute("open")).toBe(true);
   });
 
   it("shows the proposed re-plan with its diff and drift", async () => {
