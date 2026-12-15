@@ -2,20 +2,25 @@
 
 A LarkCode session moves through a few phases, and all of it is saved in a `.harness/` folder in your project.
 
-## Spec
+## High Level Design (HLD)
 
-You describe what you want in a sentence or two. The planner asks a few clarifying questions, then writes
-`.harness/spec.md`: what will be built, the design, and the project's `setup`, `build` and `test` commands. You can
-edit it, ask for changes, and approve it.
+You describe what you want in a sentence or two. The planner asks a few clarifying questions, then writes the
+**High Level Design** in `.harness/spec.md`: a description and background, a suggested tech stack, user and
+functional requirements, an architecture diagram, risks, and the project's `setup`, `build` and `test` commands. It
+names no code or files, so you can judge it without knowing how it will be built. You can edit it, ask for changes,
+and approve it.
 
-## Plan
+## Low Level Design (LLD)
 
-LarkCode then makes a **plan**: usually 6 to 10 chunks of roughly 30 to 70 changed lines each, in the order a
+LarkCode then writes the **Low Level Design** in `.harness/lld.md`: the file structure, the architecture again in
+more detail, a UML diagram for each user flow, the data schemas, and how each part works. It may show a few lines of
+an important function or some pseudocode, but never whole functions. With it comes the plan of chunks: usually 6 to 10 chunks of roughly 30 to 70 changed lines each, in the order a
 programmer would write them by hand. The plan has no code yet. For each chunk it lists everything the chunk adds or
 changes: the functions, types, constants, config values, dependencies and tests, and which code uses each type or
-constant, so nothing arrives before the code that needs it. Planning takes one model call, usually a minute or two.
+constant, so nothing arrives before the code that needs it. The LLD and the chunks take one model call, usually a
+minute or two, and you approve them together.
 
-Each chunk's code is written when you reach it, against your project as it is then, your own edits included.
+Each chunk's code is written when you reach it from the LLD, against your project as it is then, your own edits included.
 LarkCode builds it (and runs the tests when it changes one) and only shows it once it passes. While you review a
 chunk, the desktop app writes the next one in the background, so it is usually ready when you approve. Each check
 runs in a temporary git worktree with API keys and other credentials removed from the environment, because it runs

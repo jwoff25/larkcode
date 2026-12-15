@@ -7,16 +7,18 @@ import { MAX_CHUNK_GENERATE_ROUNDS } from "./chunk-generate.js";
 import type { DeliveryEvent } from "./chunk-writer.js";
 import { nextChunk } from "./delivery.js";
 import { LarkCodeError } from "./errors.js";
-import { outlineIssues } from "./outline-plan.js";
+import { lldIssues, outlineIssues } from "./outline-plan.js";
 import { type PlanningEvent, planSession } from "./planning.js";
 import { prefetchNextChunk } from "./prefetch.js";
 import { approve } from "./session.js";
+import { HARNESS_FILES } from "./store.js";
 import {
   deliveryModels,
   explanationReply,
   filesReply,
   item,
   justInTimeProject,
+  LLD_DESIGN,
   MAIN,
   OUTLINE,
   outlined,
@@ -52,10 +54,22 @@ describe("just-in-time planning", () => {
     expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "001" });
   });
 
+  it("writes the Low Level Design next to the plan, and clears it when the plan is redone", async () => {
+    const { store } = await justInTimeProject(await tempDir());
+    const lld = await store.readText(HARNESS_FILES.lld);
+
+    expect(lld).toMatch(/^# Word counter\n\n_Low Level Design \(LLD\)_/);
+    for (const heading of ["## Overview", "## File structure", "## Diagrams", "## Data schemas"]) {
+      expect(lld).toContain(heading);
+    }
+    expect(lld).toContain("### Figure 2: Summing");
+  });
+
   it("sends outline problems back to the chunker until the plan follows the order rules", async () => {
     const { root, store } = await justInTimeProject(await tempDir());
     await store.writeCursor({ ...(await store.readCursor()), phase: "PLAN_REVIEW", chunkId: null });
     const typesFirst = {
+      design: LLD_DESIGN,
       chunks: [
         outlined("001", ["src/types.mjs"], [item("STATUS", "src/types.mjs", { kind: "constant" })]),
         ...OUTLINE.chunks.slice(1).map((c) => ({ ...c, id: "002" })),
@@ -75,6 +89,20 @@ describe("just-in-time planning", () => {
     expect(chunker.requests[1]?.messages.at(-1)?.content).toMatch(/constant STATUS in src\/types\.mjs must be used/);
     expect(chunker.requests[0]?.messages[0]?.content).toContain("split it differently");
     expect((await store.readPlan()).chunks).toHaveLength(2);
+  });
+});
+
+describe("lldIssues", () => {
+  it("rejects whole functions and asks for the architecture and a flow, except for a quick change", () => {
+    const longBlock = `\`\`\`ts\n${Array.from({ length: 16 }, (_, i) => `line${i}();`).join("\n")}\n\`\`\``;
+    const design = { ...LLD_DESIGN, overview: longBlock, diagrams: [] };
+    expect(lldIssues(LLD_DESIGN, false)).toEqual([]);
+    expect(lldIssues(design, false).map((i) => i.message)).toEqual([
+      expect.stringMatching(/^a 16-line code block is too long for the LLD/),
+      "the LLD needs an architecture diagram first",
+      "the LLD needs a UML sequence, activity or state diagram for each user flow",
+    ]);
+    expect(lldIssues(design, true)).toHaveLength(1);
   });
 });
 
@@ -134,6 +162,9 @@ describe("just-in-time delivery", () => {
     const request = chunker.requests[0]?.messages[0]?.content ?? "";
     expect(request).toContain("- add function sum in src/sum.mjs: Adds sum.");
     expect(request).toContain("- 002 Chunk 002: total (src/main.mjs), total adds numbers (test.mjs)");
+    // ...and works from the approved LLD.
+    expect(request).toContain("Approved Low Level Design");
+    expect(request).toContain("Numbers in, one number out; nothing is stored.");
     await approve(root);
 
     const second = await presentChunk(root, { providerFor, env, onProgress: (e) => events.push(e) });

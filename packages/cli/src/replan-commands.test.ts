@@ -47,15 +47,18 @@ function explanation(body: string): string {
 /** Answers each LarkCode prompt by recognising its system prompt. */
 function reply(request: RecordedRequest): string {
   const body = JSON.stringify(request.body);
-  if (body.includes("Write the design spec")) {
+  if (body.includes("Write the High Level Design")) {
     return JSON.stringify({
       title: "Sum numbers",
-      goal: "Add up a list.",
-      design: "src/sum.mjs and src/main.mjs.",
+      description: "Add up a list.",
+      background: "Needed for a demo.",
+      techStack: [],
+      userRequirements: ["A user can run it."],
+      functionalRequirements: ["It works."],
       diagrams: [
         { kind: "architecture", title: "Parts", caption: "The parts.", mermaid: "flowchart LR\n  main --> sum" },
-        { kind: "sequence", title: "Run", caption: "A run.", mermaid: "sequenceDiagram\n  User->>main: run" },
       ],
+      risks: [],
       assumptions: [],
       outOfScope: [],
       decisions: [],
@@ -170,7 +173,7 @@ describe("larkcode reject and replan", () => {
     expect(await run(["approve"], io)).toBe(0);
     expect(out).toEqual([
       expect.stringMatching(/^Approved "Add sum as a function"\. Checkpoint [0-9a-f]{12}/),
-      "You changed direction, so LarkCode is updating the rest of the plan...",
+      "You changed direction, so LarkCode is updating the rest of the LLD...",
       '  Building after "Total the list"...',
       "",
       'Re-plan after "Add sum as a function". What changed:',
@@ -191,7 +194,7 @@ describe("larkcode reject and replan", () => {
     out.length = 0;
 
     expect(await run(["approve"], io)).toBe(0);
-    expect(out.slice(0, 3)).toEqual(["Updated the plan.", 'Preparing "Total the list"...', "Explaining it..."]);
+    expect(out.slice(0, 3)).toEqual(["Updated the LLD.", 'Preparing "Total the list"...', "Explaining it..."]);
     expect(err).toEqual([]);
     expect((await store.readCursor()).phase).toBe("AWAIT_DECISION");
   });
@@ -219,7 +222,7 @@ describe("larkcode reject and replan", () => {
     expect(await run(["reject"], io)).toBe(0);
 
     expect(out.slice(0, 2)).toEqual([
-      "Kept the old plan. Later chunks will be rewritten to fit your code as they come.",
+      "Kept the old LLD. Later chunks will be rewritten to fit your code as they come.",
       expect.stringMatching(/^Preparing "Chunk 002"\. The project has changed since the plan was made/),
     ]);
     expect((await store.readReplan()).status).toBe("declined");

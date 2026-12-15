@@ -38,22 +38,22 @@ export function guideFor(phase: Phase): PhaseGuide {
       };
     case "SPEC_REVIEW":
       return {
-        title: "Review the spec",
-        hint: "Read the spec in the Spec panel. Approve it, or ask for changes in the chat.",
-        actions: [{ id: "approve", label: "Approve spec" }],
+        title: "Review the HLD",
+        hint: "Read the High Level Design in the HLD panel. Approve it, or ask for changes in the chat.",
+        actions: [{ id: "approve", label: "Approve HLD" }],
       };
     case "ANSWER_KEY":
     case "PLAN":
       return {
-        title: "Write the plan",
+        title: "Write the LLD",
         hint: "LarkCode writes a hidden answer key, then splits it into small chunks that each leave the project building.",
-        actions: [{ id: "plan", label: "Write the plan" }],
+        actions: [{ id: "plan", label: "Write the LLD" }],
       };
     case "PLAN_REVIEW":
       return {
-        title: "Review the plan",
-        hint: "Look over the chunks in the Plan panel. Approve the plan, or ask for changes in the chat.",
-        actions: [{ id: "approve", label: "Approve plan" }],
+        title: "Review the LLD",
+        hint: "Look over the Low Level Design and its chunks in the LLD panel. Approve the LLD, or ask for changes in the chat.",
+        actions: [{ id: "approve", label: "Approve LLD" }],
       };
     case "GENERATE_CHUNK":
     case "PRESENT":
@@ -112,17 +112,17 @@ export function guideFor(phase: Phase): PhaseGuide {
       };
     case "REPLAN":
       return {
-        title: "Update the plan",
-        hint: "You changed direction, so the rest of the plan needs updating. Only the chunks that depend on the change are rewritten.",
-        actions: [{ id: "replan", label: "Update the plan" }, BACK],
+        title: "Update the LLD",
+        hint: "You changed direction, so the rest of the LLD needs updating. Only the chunks that depend on the change are rewritten.",
+        actions: [{ id: "replan", label: "Update the LLD" }, BACK],
       };
     case "REPLAN_REVIEW":
       return {
-        title: "Review the plan changes",
-        hint: "See the proposed changes in the Plan panel. Take them, keep the old plan, or ask for changes in the chat.",
+        title: "Review the LLD changes",
+        hint: "See the proposed changes in the LLD panel. Take them, keep the old LLD, or ask for changes in the chat.",
         actions: [
-          { id: "approve", label: "Take the new plan" },
-          { id: "reject", label: "Keep the old plan", asksReason: false },
+          { id: "approve", label: "Take the new LLD" },
+          { id: "reject", label: "Keep the old LLD", asksReason: false },
           BACK,
         ],
       };

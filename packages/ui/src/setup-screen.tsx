@@ -113,7 +113,7 @@ export function SetupScreen({ projectName, onOpenApiKeys, keysVersion }: Props) 
       </fieldset>
       {missingKey ? (
         <p role="note">
-          Add your {missingKey} before you ask for a spec.{" "}
+          Add your {missingKey} before you ask for an HLD.{" "}
           <button type="button" onClick={onOpenApiKeys}>
             API keys…
           </button>

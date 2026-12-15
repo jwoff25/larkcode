@@ -193,8 +193,20 @@ INIT → SPEC → SPEC_REVIEW → ANSWER_KEY → PLAN → PLAN_REVIEW
 
 ### From request to plan (M2)
 
-The CLI drives the first phases with `larkcode spec <request>`, `larkcode approve`, `larkcode plan` and
-`larkcode status`.
+The CLI drives the first phases with `larkcode hld <request>` (or `spec`), `larkcode approve`, `larkcode lld` (or
+`plan`) and `larkcode status`.
+
+The user sees two design documents. The spec is the **High Level Design (HLD)**, `spec.md`: title, description,
+background, a suggested tech stack (area, choice, reason), user and functional requirements, at most two
+architecture diagrams, risks with mitigations, assumptions, out of scope, checks and the decisions log. It names no
+code or files: `missingDiagrams` (`spec.ts`) rejects code spans, fenced code and file names in its prose (product
+names such as Node.js pass) and asks once more, and its schema refuses flow diagrams. The plan is the **Low Level
+Design (LLD)**: for just-in-time chunking the chunker's outline starts with a `design` (`LldDesignSchema`,
+`outline-plan.ts`: overview, file structure, diagrams, data schemas) rendered to `lld.md` beside `plan.json`. A full
+LLD needs an architecture diagram and a UML flow diagram (`lldIssues`), and no code block in it may run past 15
+lines, so it shows parts of important functions or pseudocode, never whole functions. The chunk writer gets `lld.md`
+with the HLD, and it is deleted with the plan on a restart from the spec or a new task. Answer-key plans have no
+`lld.md`. The app's panels are titled HLD and LLD; the LLD panel shows `lld.md` above the chunks.
 
 - **SPEC.** The planner sees the request and a snapshot of the project (git's file list without ignored files,
   `.harness/`, `.git/` or `.env` files; text contents up to a size budget). On a terminal it asks up to five
@@ -203,11 +215,10 @@ The CLI drives the first phases with `larkcode spec <request>`, `larkcode approv
   and the request is saved in `request.md`. The spec also proposes the project's `setup`, `build` and `test`
   commands (argument arrays, never shell strings), stored as `checks` in `config.json` where the user can change
   them. `larkcode spec --feedback` revises the spec from the current `spec.md`, including the user's own edits.
-  The spec is also the design document: its Design section ends with numbered Mermaid figures, an architecture
-  diagram first, then a UML sequence, activity or state diagram for each user flow (a class diagram when types are
-  central). Core checks each diagram's Mermaid type against its kind, and asks the planner once more when a full spec
-  leaves out the architecture or flow diagrams; if that fails too, the spec is kept without them. Quick changes need
-  no diagrams. The desktop app draws fenced `mermaid` code blocks as images (Mermaid loaded on first use, strict
+  The HLD's Architecture section holds numbered Mermaid figures; the flows (UML sequence, activity or state diagrams,
+  class diagrams when types are central) go in the LLD. Core checks each diagram's Mermaid type against its kind,
+  and asks the planner once more when a full HLD leaves out the architecture diagram or names code; if that fails
+  too, the HLD is kept as it is. Quick changes need no diagrams. The desktop app draws fenced `mermaid` code blocks as images (Mermaid loaded on first use, strict
   security level, SVG text labels), so its images need nothing beyond the renderer's content security policy.
 - **Writing.** Every prompt whose output a person reads ends with `writingGuide(kind)` (`writing-guide.ts`): shared
   principles distilled from the MIT Mayfield Handbook of Technical & Scientific Writing (purpose and reader;

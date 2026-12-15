@@ -15,7 +15,7 @@ import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type EntryPoint, findEntryPoints, missingEntryPoints } from "./entry-points.js";
 import { LarkCodeError } from "./errors.js";
 import { type FileContent, GitHelper } from "./git.js";
-import { type OutlineEvent, writeOutline } from "./outline-plan.js";
+import { type OutlineEvent, renderLld, writeOutline } from "./outline-plan.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { type ProjectSnapshot, renderSnapshot, snapshotAt } from "./snapshot.js";
@@ -181,8 +181,10 @@ async function outlineSession(
 ): Promise<PlanSessionResult> {
   const { git, baseSha, spec, project, snapshot, budget, now, feedback, quick, signal } = context;
   const revision =
-    cursor.phase === "PLAN_REVIEW" && feedback !== undefined ? { plan: await store.readPlan(), feedback } : undefined;
-  const chunks = await writeOutline({
+    cursor.phase === "PLAN_REVIEW" && feedback !== undefined
+      ? { lld: await store.readLld(), plan: await store.readPlan(), feedback }
+      : undefined;
+  const { design, chunks } = await writeOutline({
     chunker: context.providerFor("chunker"),
     input: {
       spec,
@@ -200,12 +202,21 @@ async function outlineSession(
   const answerKey = justInTimeAnswerKey(baseSha);
   await git.deleteRefs(ANSWER_KEY_STAGE_REF_PREFIX);
   await git.deleteRefs(ANSWER_KEY_REF);
-  await Promise.all([store.writePlan(plan), store.writeAnswerKey(answerKey)]);
+  await Promise.all([
+    store.writePlan(plan),
+    store.writeAnswerKey(answerKey),
+    store.writeText(HARNESS_FILES.lld, renderLld(design, specTitle(spec))),
+  ]);
   if (cursor.phase === "PLAN_REVIEW") return { plan, answerKey };
   // A just-in-time plan has no answer key to write: ANSWER_KEY passes straight through PLAN.
   const atPlan = cursor.phase === "ANSWER_KEY" ? await moveTo(store, cursor, "PLAN", { now }) : cursor;
   await moveTo(store, atPlan, "PLAN_REVIEW", { now });
   return { plan, answerKey };
+}
+
+/** The HLD's title: its first heading, for the LLD's own. */
+function specTitle(spec: string): string {
+  return /^# (.+)$/m.exec(spec)?.[1]?.trim() ?? "Low Level Design";
 }
 
 function snapshotFiles(snapshot: ProjectSnapshot): Map<string, string> {

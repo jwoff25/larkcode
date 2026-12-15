@@ -36,7 +36,7 @@ export async function rejectCommand(args: string[], io: Io): Promise<number> {
 
   const result = await reject(root, { reason, discardEdits: values["discard-edits"], signal: io.signal });
   if (result.rejected === "replan") {
-    io.out("Kept the old plan. Later chunks will be rewritten to fit your code as they come.");
+    io.out("Kept the old LLD. Later chunks will be rewritten to fit your code as they come.");
     if (result.nextChunk) return await continueAfterApproval(root, io, "Your decision is saved.");
     io.out(`Next: ${nextStepHint("DONE")}`);
     return 0;
@@ -102,7 +102,7 @@ async function runReplan(root: string, io: Io, feedback: string | undefined): Pr
     onStart: () =>
       io.out(
         feedback === undefined
-          ? "You changed direction, so LarkCode is updating the rest of the plan..."
+          ? "You changed direction, so LarkCode is updating the rest of the LLD..."
           : "Revising the re-plan...",
       ),
     onProgress: (event) => printReplanProgress(event, io),
@@ -113,7 +113,7 @@ async function runReplan(root: string, io: Io, feedback: string | undefined): Pr
     io.out(`Next: ${nextStepHint("REPLAN_REVIEW")}`);
     return 0;
   }
-  io.out("No later chunk depends on the change, so the plan stays as it is.");
+  io.out("No later chunk depends on the change, so the LLD stays as it is.");
   if (result.nextChunk) return await continueAfterApproval(root, io);
   io.out(`Next: ${nextStepHint("DONE")}`);
   return 0;

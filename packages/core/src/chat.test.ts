@@ -18,7 +18,7 @@ import {
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
-import { BUILD_SCRIPT, CHECKS, deliveringProject, item, outlined } from "./test-fixtures.js";
+import { BUILD_SCRIPT, CHECKS, deliveringProject, item, LLD_DESIGN, outlined } from "./test-fixtures.js";
 import { git, makeRepoWithCommit, specDraftFixture, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
@@ -169,7 +169,10 @@ describe("startQuickChange", () => {
     await writeFile(join(root, "build.mjs"), BUILD_SCRIPT);
     const planner = scriptedProvider([JSON.stringify(specDraftFixture({ build: CHECKS.build }))]);
     const chunker = scriptedProvider([
-      JSON.stringify({ chunks: [outlined("001", ["src/sum.mjs"], [item("sum", "src/sum.mjs")])] }),
+      JSON.stringify({
+        design: { ...LLD_DESIGN, diagrams: [] },
+        chunks: [outlined("001", ["src/sum.mjs"], [item("sum", "src/sum.mjs")])],
+      }),
     ]);
     const providerFor = (role: Role) => (role === "planner" ? planner.provider : chunker.provider);
 

@@ -10,10 +10,10 @@ const TITLES: Readonly<Record<PanelId, string>> = {
   code: "Code",
   description: "Description",
   next: "What's next",
-  plan: "Plan",
+  plan: "LLD",
   quiz: "Quiz",
   review: "Review",
-  spec: "Spec",
+  spec: "HLD",
   tests: "Manual tests",
 };
 

@@ -62,14 +62,14 @@ export function nextStepHint(phase: Phase): string {
     case "INIT":
       return 'Run "larkcode init".';
     case "SPEC":
-      return 'Run "larkcode spec <what you want to build>".';
+      return 'Run "larkcode hld <what you want to build>".';
     case "SPEC_REVIEW":
-      return 'Read .harness/spec.md (edit it if you like), then run "larkcode approve", or ask for changes with "larkcode spec --feedback <changes>".';
+      return 'Read the High Level Design in .harness/spec.md (edit it if you like), then run "larkcode approve", or ask for changes with "larkcode hld --feedback <changes>".';
     case "ANSWER_KEY":
     case "PLAN":
-      return 'Run "larkcode plan".';
+      return 'Run "larkcode lld".';
     case "PLAN_REVIEW":
-      return 'Look over the plan with "larkcode plan", then run "larkcode approve", or ask for changes with "larkcode plan --feedback <changes>".';
+      return 'Look over the Low Level Design and its chunks with "larkcode lld", then run "larkcode approve", or ask for changes with "larkcode lld --feedback <changes>".';
     case "GENERATE_CHUNK":
     case "PRESENT":
       return 'Run "larkcode next" to see the next chunk.';

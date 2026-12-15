@@ -109,6 +109,7 @@ export async function restartSession(
     await forgetDelivery(store);
     await Promise.all([
       rm(store.path(HARNESS_FILES.answerKey), { force: true }),
+      rm(store.path(HARNESS_FILES.lld), { force: true }),
       store.writePlan(emptyPlan()),
       git.deleteRefs(ANSWER_KEY_STAGE_REF_PREFIX),
       git.deleteRefs(ANSWER_KEY_REF),
