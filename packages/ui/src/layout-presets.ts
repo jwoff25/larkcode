@@ -102,7 +102,12 @@ export function pruneDock(dock: DockLayout): DockLayout {
   if (!isJson(dock.grid) || !isJson(dock.panels)) return dock;
   const root = pruneNode(dock.grid.root, keep);
   if (root === undefined) return dock;
-  const panels = Object.fromEntries(Object.entries(dock.panels).filter(([id]) => keep.has(id)));
+  // Titles come from this version, so a layout saved before a rename (such as Spec to HLD) shows the new name.
+  const panels = Object.fromEntries(
+    Object.entries(dock.panels)
+      .filter(([id]) => keep.has(id))
+      .map(([id, panel]) => [id, isJson(panel) ? { ...panel, title: PANEL_TITLES[id as DockPanelId] } : panel]),
+  );
   return { ...dock, grid: { ...dock.grid, root }, panels };
 }
 

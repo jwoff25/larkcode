@@ -1,4 +1,5 @@
 import { Markdown } from "../chat/markdown.js";
+import { HelpTip, HLD_HELP } from "../help-tip.js";
 import { useHarness } from "../session-context.js";
 
 /** Whether the spec already quotes the request (the planner's spec does), so the panel needn't show it twice. */
@@ -37,7 +38,9 @@ export function SpecPanel() {
       ) : null}
       {spec ? (
         <>
-          <h3>High Level Design</h3>
+          <h3>
+            High Level Design <HelpTip label="What is the High Level Design?" text={HLD_HELP} />
+          </h3>
           <div className="markdown">
             <Markdown text={spec} />
           </div>
