@@ -1893,7 +1893,8 @@ The bird (Larkun) in the desktop app, the documentation site and the CLI. Assets
 **Expected:** the installed app's icon (Dock, Finder/Explorer, app switcher) is the bird on a yellow rounded square,
 not the old coloured bars. It looks sharp at small sizes, with no grey fringe around the white outline. Running from
 source (`pnpm desktop`, `pnpm --filter @larkcode/desktop dev` or `start`) shows the same bird in the Dock, taskbar
-and window, never Electron's grey atom logo.
+and window, never Electron's grey atom logo. On macOS, hovering over it in the Dock (and the app switcher) says
+"LarkCode", not "Electron".
 
 ### BR-2 The bird in the app
 
