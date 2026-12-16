@@ -12,7 +12,7 @@ import {
 } from "@larkcode/schema";
 import { LarkCodeError } from "./errors.js";
 import { type Checkpoint, GitHelper } from "./git.js";
-import { moveTo, type SessionOptions } from "./phases.js";
+import { moveTo, nextStepHint, type SessionOptions } from "./phases.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { back } from "./rewind.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
@@ -89,7 +89,7 @@ export async function restartSession(
     throw new LarkCodeError("There is no plan to start over from yet. Approve the spec and write the plan first.");
   }
   if (target === "spec" && start.phase === "SPEC") {
-    throw new LarkCodeError("There is no spec to start over from yet. Describe what to build in the chat.");
+    throw new LarkCodeError(`There is no spec to start over from yet. ${nextStepHint("SPEC")}`);
   }
 
   const git = new GitHelper(root, { signal: options.signal });

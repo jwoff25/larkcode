@@ -2,7 +2,8 @@ import { resolve } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
 import { AnnotationSchema, type Config, type Role } from "@larkcode/schema";
 import { z } from "zod";
-import { type ChatHistoryEntry, chatHistory, describeTask } from "./chat.js";
+import { type ChatHistoryEntry, chatHistory, describeTask, pendingRequests } from "./chat.js";
+import { readSessionFacts, renderSessionFacts } from "./chat-state.js";
 import { hasErrorCode } from "./errors.js";
 import { countLines, numberLines } from "./explain.js";
 import { GitHelper } from "./git.js";
@@ -68,7 +69,9 @@ export function explainModePrompt(snapshot: ProjectSnapshot): RolePrompt<Explain
       "You are LarkCode's explain mode, in a coding harness that teaches people the code it writes. Explain mode is " +
       "strictly read-only: you explain the project's spec, plan, design and code, and nothing in the project " +
       "changes. Never offer to make a change yourself; if asked for one, say what it would involve and that the " +
-      "user can switch to Code or Plan mode to make it.\n\n" +
+      "user can switch to Code or Plan mode to make it. The user is in the LarkCode desktop app: point them to its " +
+      "panels, buttons and chat, never to a larkcode command or a terminal. The session's facts in the prompt come " +
+      "from LarkCode's files and are always right; never contradict them.\n\n" +
       "Answer the user's message:\n" +
       "- reply: the explanation, grounded in the project's files and the spec. Name files and functions in " +
       "`backticks`. Light Markdown (lists, `code`, **bold**).\n" +
@@ -150,7 +153,7 @@ export async function explainMessage(
       message,
       snapshot,
       spec: spec.trim() === "" || spec === SPEC_TEMPLATE ? undefined : spec,
-      task: await describeTask(store, cursor),
+      task: `${await describeTask(store, cursor)}\n\n${renderSessionFacts(await readSessionFacts(store, pendingRequests(chat.turns)))}`,
       history: chatHistory(chat.turns),
       depth: config.depth,
     },

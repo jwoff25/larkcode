@@ -1,0 +1,398 @@
+import {
+  type Config,
+  type Cursor,
+  chunkName,
+  type ManualTestMode,
+  manualTestMode,
+  type Phase,
+  type Plan,
+  type QuizMode,
+} from "@larkcode/schema";
+import { z } from "zod";
+import { hasErrorCode } from "./errors.js";
+import { phaseSummary, uiNextStepHint } from "./phases.js";
+import { HARNESS_FILES, type HarnessStore } from "./store.js";
+
+/**
+ * What the chat can do to the session itself, as tools the planner picks from: every button in the app has one, so
+ * the user never has to leave the chat to move the session. Code decides which of them are possible at each moment
+ * (`checkSessionAction`); the planner is told, and anything else is refused before it runs.
+ */
+export const SessionActionSchema = z.enum([
+  "approve",
+  "reject",
+  "back",
+  "go-to-chunk",
+  "restart-plan",
+  "restart-spec",
+  "start-fresh",
+  "draft-hld",
+  "write-lld",
+  "next-chunk",
+  "take-quiz",
+  "skip-quiz",
+  "manual-tests",
+  "skip-manual-tests",
+  "reexplain",
+  "update-lld",
+]);
+export type SessionAction = z.infer<typeof SessionActionSchema>;
+
+/** What each session action does, for the planner's prompt. */
+export const SESSION_ACTION_HELP: Readonly<Record<SessionAction, string>> = {
+  approve: "approve what is on show (the HLD, the LLD, an LLD update, or the chunk)",
+  reject:
+    "reject the chunk on show for a different approach, or keep the old LLD instead of a proposed update; note is the reason",
+  back: "undo the chunk on show and reopen the one before (from an approved HLD it goes back to the HLD's review)",
+  "go-to-chunk": "go back to an earlier chunk and continue from there; chunkId is its id from the LLD",
+  "restart-plan":
+    "scrap the delivered chunks and review the LLD again; with a note (what the new LLD should be), a new LLD is written",
+  "restart-spec":
+    "go back to the HLD to revise it: scraps the LLD and any chunks; note is what to change in the HLD, if the user said",
+  "start-fresh":
+    "scrap the whole task, HLD included, and start from a blank request; note is the new request, if given",
+  "draft-hld":
+    "write the High Level Design for the requests waiting for a plan (all of them, folded together); note is anything the user added",
+  "write-lld": "write the Low Level Design (the chunk plan) from the approved HLD",
+  "next-chunk": "write and show the next chunk",
+  "take-quiz": "write the quiz on the chunk on show",
+  "skip-quiz": "skip the quiz on the chunk on show",
+  "manual-tests": "write the manual tests for the chunk on show",
+  "skip-manual-tests": "skip the manual tests for the chunk on show",
+  reexplain: "explain the chunk on show again, another way; note is what to focus on, if the user said",
+  "update-lld": "write the update to the rest of the LLD after the user changed direction",
+};
+
+/** The short name of each action, for "I can't ... right now". */
+const ACTION_NAMES: Readonly<Record<SessionAction, string>> = {
+  approve: "approve anything",
+  reject: "reject anything",
+  back: "go back",
+  "go-to-chunk": "go back to that chunk",
+  "restart-plan": "start over from the LLD",
+  "restart-spec": "go back to the HLD",
+  "start-fresh": "start a new task",
+  "draft-hld": "write an HLD",
+  "write-lld": "write the LLD",
+  "next-chunk": "show the next chunk",
+  "take-quiz": "start a quiz",
+  "skip-quiz": "skip the quiz",
+  "manual-tests": "write manual tests",
+  "skip-manual-tests": "skip the manual tests",
+  reexplain: "explain the chunk again",
+  "update-lld": "update the LLD",
+};
+
+/** Where a design stands: not written, written and waiting for review, or approved. */
+export type DesignStatus = "none" | "review" | "approved";
+
+/**
+ * The session as code knows it, read from `.harness/`: what exists and what is on show. Prompts are given these as
+ * facts, so the models never have to work the state out from the conversation (and never get it wrong).
+ */
+export interface SessionFacts {
+  phase: Phase;
+  hld: { status: DesignStatus; title: string | null };
+  lld: { status: DesignStatus; chunkCount: number };
+  /** The chunks approved so far. */
+  approvedChunks: number;
+  /** The chunk the session is on, if any: on show, being written, or rejected. */
+  currentChunk: { id: string; title: string; position: number } | null;
+  /** True when that chunk is in the user's files waiting for them (quiz, manual tests, decision or review). */
+  isChunkOnShow: boolean;
+  quizMode: QuizMode;
+  manualTestMode: ManualTestMode;
+  /** Requests the user made that no HLD covers yet, oldest first (see `pendingRequests`). */
+  pendingRequests: readonly string[];
+}
+
+const HLD_REVIEW_PHASES: readonly Phase[] = ["SPEC_REVIEW"];
+const BEFORE_HLD_PHASES: readonly Phase[] = ["INIT", "SPEC"];
+const BEFORE_LLD_PHASES: readonly Phase[] = ["INIT", "SPEC", "SPEC_REVIEW", "ANSWER_KEY", "PLAN"];
+const CHUNK_ON_SHOW_PHASES: readonly Phase[] = ["QUIZ", "VERIFY", "AWAIT_DECISION", "RECONCILE"];
+/** Phases where the LLD is approved and its chunks are being delivered. */
+const DELIVERY_PHASES: readonly Phase[] = [
+  "GENERATE_CHUNK",
+  "ALTERNATIVE",
+  "PRESENT",
+  "QUIZ",
+  "VERIFY",
+  "AWAIT_DECISION",
+  "RECONCILE",
+  "REPLAN",
+  "REPLAN_REVIEW",
+  "DONE",
+];
+
+/** Reads `SessionFacts` from `.harness/`. `pendingRequests` comes from the chat (see `pendingRequests`). */
+export async function readSessionFacts(
+  store: HarnessStore,
+  pendingRequests: readonly string[] = [],
+): Promise<SessionFacts> {
+  const [cursor, config, plan, spec] = await Promise.all([
+    store.readCursor(),
+    store.readConfig(),
+    store.readPlan(),
+    store.readText(HARNESS_FILES.spec).catch((err: unknown) => {
+      if (hasErrorCode(err, "ENOENT")) return "";
+      throw err;
+    }),
+  ]);
+  return sessionFacts(cursor, config, plan, spec, pendingRequests);
+}
+
+/** `SessionFacts` from what `.harness/` holds. */
+export function sessionFacts(
+  cursor: Cursor,
+  config: Config,
+  plan: Plan,
+  spec: string,
+  pendingRequests: readonly string[],
+): SessionFacts {
+  const { phase } = cursor;
+  const hldStatus: DesignStatus = BEFORE_HLD_PHASES.includes(phase)
+    ? "none"
+    : HLD_REVIEW_PHASES.includes(phase)
+      ? "review"
+      : "approved";
+  const lldStatus: DesignStatus = BEFORE_LLD_PHASES.includes(phase)
+    ? "none"
+    : phase === "PLAN_REVIEW"
+      ? "review"
+      : "approved";
+  const index = cursor.chunkId === null ? -1 : plan.chunks.findIndex((c) => c.id === cursor.chunkId);
+  const current = plan.chunks[index];
+  return {
+    phase,
+    hld: { status: hldStatus, title: hldStatus === "none" ? null : specTitle(spec) },
+    lld: { status: lldStatus, chunkCount: lldStatus === "none" ? 0 : plan.chunks.length },
+    approvedChunks: plan.chunks.filter((c) => c.status === "approved").length,
+    currentChunk:
+      current && DELIVERY_PHASES.includes(phase) && phase !== "DONE"
+        ? { id: current.id, title: chunkName(plan, current.id), position: index + 1 }
+        : null,
+    isChunkOnShow: CHUNK_ON_SHOW_PHASES.includes(phase),
+    quizMode: config.quiz.mode,
+    manualTestMode: manualTestMode(config),
+    pendingRequests,
+  };
+}
+
+/** The spec's title: its first `# ` heading. */
+function specTitle(spec: string): string | null {
+  const heading = /^#\s+(.+)$/m.exec(spec);
+  return heading?.[1]?.trim() || null;
+}
+
+/**
+ * The facts as prompt text, for the chat's models. They come from LarkCode's files, so the prompt tells the model they
+ * outrank anything the conversation says.
+ */
+export function renderSessionFacts(facts: SessionFacts): string {
+  const lines = [
+    "Facts about the session, read from LarkCode's own files just now. They are always right: if the conversation " +
+      "(your own earlier replies included) says otherwise, the conversation is out of date. Never contradict them; " +
+      "when an earlier reply was wrong, say so plainly.",
+    `- Where things stand: ${capitalize(phaseSummary(facts.phase))} (phase ${facts.phase})`,
+    `- High Level Design (HLD): ${hldLine(facts)}`,
+    `- Low Level Design (LLD): ${lldLine(facts)}`,
+  ];
+  if (facts.lld.status === "approved") {
+    lines.push(`- Chunks approved: ${facts.approvedChunks} of ${facts.lld.chunkCount}.`);
+  }
+  if (facts.currentChunk) {
+    const { id, title, position } = facts.currentChunk;
+    lines.push(
+      `- Current chunk: ${id} "${title}" (${position} of ${facts.lld.chunkCount}), ${facts.isChunkOnShow ? "in the user's files and waiting for them" : "not in the user's files yet"}.`,
+    );
+  }
+  lines.push(`- Quizzes: ${facts.quizMode}. Manual tests: ${facts.manualTestMode}.`);
+  if (facts.pendingRequests.length > 0) {
+    lines.push(
+      "- Requests waiting for a plan (asked for, but not in any HLD yet; all of them go into the next HLD together):",
+      ...facts.pendingRequests.map((request, i) => `  ${i + 1}. ${oneLine(request)}`),
+    );
+  }
+  lines.push(`- Next step for the user: ${uiNextStepHint(facts.phase)}`);
+  return lines.join("\n");
+}
+
+function hldLine(facts: SessionFacts): string {
+  const title = facts.hld.title ? ` "${facts.hld.title}"` : "";
+  switch (facts.hld.status) {
+    case "none":
+      return "none written yet.";
+    case "review":
+      return `written${title}, waiting for the user's review (shown in the HLD panel).`;
+    case "approved":
+      return `written${title} and approved (shown in the HLD panel).`;
+  }
+}
+
+function lldLine(facts: SessionFacts): string {
+  const count = `${facts.lld.chunkCount} chunk${facts.lld.chunkCount === 1 ? "" : "s"}`;
+  switch (facts.lld.status) {
+    case "none":
+      return "none written yet.";
+    case "review":
+      return `written (${count}), waiting for the user's review (shown in the LLD panel).`;
+    case "approved":
+      return `written (${count}) and approved.`;
+  }
+}
+
+/**
+ * Whether `action` can run now, decided by code from the session's facts, so a model can never move the session
+ * somewhere it can't go (manual tests before there is a chunk, approving an LLD that isn't written, ...). Returns null
+ * when it can, else why not, in words for the chat.
+ */
+export function checkSessionAction(action: SessionAction, facts: SessionFacts): string | null {
+  const { phase } = facts;
+  const why = (reason: string) => `I can't ${ACTION_NAMES[action]} right now: ${reason}`;
+  switch (action) {
+    case "approve":
+      if (["SPEC_REVIEW", "PLAN_REVIEW", "REPLAN_REVIEW", "VERIFY", "AWAIT_DECISION", "RECONCILE"].includes(phase)) {
+        return null;
+      }
+      if (phase === "QUIZ") {
+        if (facts.quizMode === "gated") return why("this project requires the quiz before a chunk is approved.");
+        if (facts.manualTestMode === "gated") {
+          return why("this chunk has manual tests to check off after its quiz, so take or skip the quiz first.");
+        }
+        return null;
+      }
+      return why(nothingOnShow(facts));
+    case "reject":
+      if (["QUIZ", "VERIFY", "AWAIT_DECISION", "REPLAN_REVIEW"].includes(phase)) return null;
+      if (phase === "SPEC_REVIEW" || phase === "PLAN_REVIEW") {
+        return why(`the ${phase === "SPEC_REVIEW" ? "HLD" : "LLD"} is under review; tell me what to change instead.`);
+      }
+      return why(nothingOnShow(facts));
+    case "back":
+      if (facts.hld.status === "approved") return null;
+      return why(
+        phase === "SPEC_REVIEW"
+          ? "the HLD's review is the first step of the task. Tell me what to change in it, or start a new task."
+          : phaseSummary(phase),
+      );
+    case "go-to-chunk":
+      if (DELIVERY_PHASES.includes(phase) && facts.approvedChunks > 0) return null;
+      return why(facts.lld.status === "approved" ? "no chunk has been approved yet." : noChunkYet(facts));
+    case "restart-plan":
+      if (phase === "PLAN_REVIEW" || DELIVERY_PHASES.includes(phase)) return null;
+      return why(noLldYet(facts));
+    case "restart-spec":
+      if (facts.hld.status === "approved") return null;
+      return why(
+        facts.hld.status === "review"
+          ? "the HLD is already under review. Tell me what to change in it."
+          : "no HLD has been written yet.",
+      );
+    case "start-fresh":
+      if (phase !== "INIT" && phase !== "SPEC") return null;
+      return why("no task is under way, so there is nothing to clear. Describe what to build.");
+    case "draft-hld":
+      if (phase !== "SPEC" && phase !== "DONE") {
+        return why(`a task is under way: ${phaseSummary(phase)} Finish it or start over first.`);
+      }
+      return facts.pendingRequests.length > 0
+        ? null
+        : why("there's no request waiting for a plan. Describe what to build.");
+    case "write-lld":
+      if (phase === "ANSWER_KEY" || phase === "PLAN") return null;
+      if (facts.lld.status === "review") return why("the LLD is already written and waiting for your review.");
+      if (facts.lld.status === "approved") return why("the LLD is already written and approved.");
+      return why(
+        facts.hld.status === "review"
+          ? "the HLD has to be approved before the LLD can be written."
+          : "there is no HLD to write it from yet.",
+      );
+    case "next-chunk":
+      if (phase === "GENERATE_CHUNK" || phase === "PRESENT" || phase === "ALTERNATIVE") return null;
+      if (facts.isChunkOnShow) return why("a chunk is already on show; approve, reject or go back from it first.");
+      return why(phase === "DONE" ? "every chunk is approved." : noChunkYet(facts));
+    case "take-quiz":
+    case "skip-quiz":
+      if (phase !== "QUIZ") {
+        return why(facts.isChunkOnShow ? "the chunk on show is past its quiz." : noChunkOnShow(facts));
+      }
+      if (action === "take-quiz") return facts.quizMode === "off" ? why("quizzes are off in Settings.") : null;
+      return facts.quizMode === "gated" ? why("this project requires the quiz; quizzes are gated in Settings.") : null;
+    case "manual-tests":
+    case "skip-manual-tests":
+      if (facts.manualTestMode === "off") return why("manual tests are off in Settings.");
+      if (phase === "QUIZ") return why("manual tests come after the quiz: take or skip the quiz first.");
+      if (phase !== "VERIFY") {
+        return why(facts.isChunkOnShow ? "the chunk on show is past its manual tests." : noChunkOnShow(facts));
+      }
+      if (action === "skip-manual-tests" && facts.manualTestMode === "gated") {
+        return why("this project requires every manual test to be checked off; they are gated in Settings.");
+      }
+      return null;
+    case "reexplain":
+      if (phase === "QUIZ" || phase === "VERIFY" || phase === "AWAIT_DECISION") return null;
+      return why(noChunkOnShow(facts));
+    case "update-lld":
+      if (phase === "REPLAN") return null;
+      return why(
+        phase === "REPLAN_REVIEW" ? "the update is already written; take it or keep the old LLD." : "nothing needs it.",
+      );
+    default:
+      return action satisfies never;
+  }
+}
+
+/** Each action that can run now, and each that can't with why, for the planner's prompt. */
+export function renderSessionActions(facts: SessionFacts): string {
+  const allowed: string[] = [];
+  const refused: string[] = [];
+  for (const action of SessionActionSchema.options) {
+    const reason = checkSessionAction(action, facts);
+    if (reason === null) allowed.push(`- ${action}: ${SESSION_ACTION_HELP[action]}`);
+    else refused.push(`- ${action}: ${reason.replace(/^I can't [^:]+ right now: /, "")}`);
+  }
+  return [
+    "Session actions you can take right now (route session, with session.action):",
+    ...(allowed.length > 0 ? allowed : ["- (none)"]),
+    "Session actions that are NOT possible right now, and why (LarkCode refuses them):",
+    ...refused,
+  ].join("\n");
+}
+
+function nothingOnShow(facts: SessionFacts): string {
+  if (facts.phase === "DONE") return "every chunk is approved already.";
+  if (facts.hld.status === "none") return "no HLD has been written yet, so there's nothing to approve.";
+  if (facts.lld.status === "none") return "the HLD is approved and the LLD hasn't been written yet.";
+  return "the next chunk isn't in your files yet.";
+}
+
+function noLldYet(facts: SessionFacts): string {
+  if (facts.hld.status === "none") return "no HLD or LLD has been written yet.";
+  return "the LLD hasn't been written yet.";
+}
+
+function noChunkYet(facts: SessionFacts): string {
+  switch (facts.lld.status) {
+    case "none":
+      return facts.hld.status === "none"
+        ? "no HLD or LLD has been written yet, so there are no chunks."
+        : "the LLD hasn't been written yet, so there are no chunks.";
+    case "review":
+      return "the LLD isn't approved yet, so no chunk has been delivered.";
+    case "approved":
+      return phaseSummary(facts.phase);
+  }
+}
+
+function noChunkOnShow(facts: SessionFacts): string {
+  if (facts.lld.status !== "approved") return noChunkYet(facts);
+  return facts.phase === "DONE" ? "every chunk is approved; none is on show." : "no chunk is on show yet.";
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}

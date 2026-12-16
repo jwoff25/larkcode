@@ -2974,3 +2974,43 @@ sidebar doesn't open.
 **Expected:** 1. It loads with no warning: the middle keeps your arrangement of Changes, Code, HLD and Review; the
 other panels are in the sidebar; What's next is gone. 2. Learner and Minimal put the middle panels in one group of
 tabs; Pro splits Review beside the code. Light and dark mode both look right.
+
+## The chat knows the session and moves it (CS)
+
+Use the desktop app in Code mode with a real model.
+
+### CS-1 Requests sent before the HLD are folded in
+
+1. Ask for a big feature (for example "attach images to the chat"); LarkCode offers a full plan. Don't take it.
+2. Ask for a second feature ("add terminal tabs"), then ask a question ("can two windows be open?").
+3. Press "Draft a full plan" on the newest offer, cancel it while it runs, then type "yes, write the plan".
+
+**Expected:** 2. The second offer's reply says it covers your earlier request too and lists it; the first offer reads
+"Folded into the next request". The question is answered and the offer stays open. 3. After the cancel the offer is
+open again. The HLD that is written covers both features (its request lists them as 1. and 2.).
+
+### CS-2 The chat never sends you to the command line
+
+1. At each phase (HLD review, after approving the HLD, a chunk on show) ask "what do I do now?" and try an action that
+   isn't possible there (for example approve before an LLD exists).
+
+**Expected:** the answers and errors only mention the app's chat, panels, buttons and Settings, never a `larkcode`
+command, a flag or a terminal. The CLI still prints `larkcode ...` next steps.
+
+### CS-3 The chat gets the state right
+
+1. Approve an HLD, then ask "is there an HLD yet?" and "where are we?".
+
+**Expected:** it says the HLD is written and approved (by its title) and that the LLD isn't written yet. It never says
+there is no HLD while one is on screen.
+
+### CS-4 Moving the session from the chat, with guards
+
+1. Right after approving the HLD, type "go back to the HLD, I want to revise it".
+2. At the HLD's review, type "give me the manual tests".
+3. Type "approve it", then "write the LLD"; once a chunk is on show in learn mode, type "skip the quiz", and with
+   manual tests on, "give me the manual tests".
+
+**Expected:** 1. The session moves back to the HLD's review with no button pressed (the reply names the
+`before-restart` checkpoint). 2. Refused: "I can't write manual tests right now: ..." with the reason, and nothing
+moves. 3. Each one does what its button would.

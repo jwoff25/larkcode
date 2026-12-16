@@ -3,6 +3,7 @@ export * from "./alternative.js";
 export * from "./answer-key.js";
 export * from "./approval.js";
 export * from "./chat.js";
+export * from "./chat-state.js";
 export * from "./checks.js";
 export * from "./chunk-code.js";
 export * from "./chunk-files.js";

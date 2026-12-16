@@ -44,11 +44,12 @@ export type ChatRoute = z.infer<typeof ChatRouteSchema>;
 
 /**
  * An offer to draft a full plan for a request that is too big for a quick change: open until the user picks a full
- * plan (`plan`) or a quick change anyway (`quick`), or moves on (`dismissed`).
+ * plan (`plan`) or a quick change anyway (`quick`), a later request folds it in (`folded`: that one's request covers
+ * this one too), or the task starts over (`dismissed`). An open offer is a request waiting for a plan.
  */
 export const ChatOfferSchema = z.strictObject({
   request: z.string().min(1),
-  status: z.enum(["open", "plan", "quick", "dismissed"]),
+  status: z.enum(["open", "plan", "quick", "folded", "dismissed"]),
 });
 export type ChatOffer = z.infer<typeof ChatOfferSchema>;
 

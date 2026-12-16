@@ -176,6 +176,7 @@ export function TurnView({
 const OFFER_SETTLED = {
   plan: "You chose a full plan.",
   quick: "You chose a quick change.",
+  folded: "Folded into the next request: one plan covers both.",
   dismissed: "Offer closed.",
 } as const;
 

@@ -11,6 +11,7 @@ import {
   EndpointTrustStore,
   endpointTrust,
   explainMessage,
+  foldRequests,
   gitignoreMessage,
   goToChunk,
   HarnessStore,
@@ -23,6 +24,7 @@ import {
   type ModelCheckResult,
   modelCheckTargets,
   nextChunk,
+  PhaseError,
   planSession,
   prefetchNextChunk,
   providerForRole,
@@ -35,6 +37,7 @@ import {
   recordChatTurn,
   reexplainChunk,
   reject,
+  reopenChatOffer,
   replan,
   resolveSuggestedAnswer,
   restartSession,
@@ -51,6 +54,7 @@ import {
   submitQuiz,
   takeChatOffer,
   triageMessage,
+  withoutCliGuidance,
   writeSpec,
 } from "@larkcode/core";
 import type { ModelProvider } from "@larkcode/providers";
@@ -279,8 +283,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       } catch (err) {
         await context.journal?.finish();
         if (context.turn) {
-          context.turn.addReply(...context.notices, signal.aborted ? "Cancelled." : errorText(err));
+          context.turn.addReply(...forUi(context.notices), signal.aborted ? "Cancelled." : errorText(err));
           await record(context.turn, signal.aborted ? "cancelled" : "failed");
+        }
+        // The client shows the message as is, so it gets the app's wording too (see `errorText`).
+        if (err instanceof LarkCodeError && errorText(err) !== err.message) {
+          throw new LarkCodeError(errorText(err), { cause: err });
         }
         throw err;
       } finally {
@@ -290,12 +298,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       }
       await context.journal?.finish();
       if (context.turn) {
-        context.turn.addReply(...context.notices);
+        context.turn.addReply(...forUi(context.notices));
         await record(context.turn, "done");
       }
       return context;
     });
-    return { notices: ctx.notices, view: await readSessionView(root) };
+    return { notices: forUi(ctx.notices), view: await readSessionView(root) };
   };
 
   /** Saves a finished turn to the chat. A chat that can't be written mustn't undo the action, so it only warns. */
@@ -524,18 +532,28 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 
     progress("Reading the project and the conversation...");
     const providerFor = await providers();
-    const { triage, route } = await triageMessage(root, message, mode, { providerFor, signal: ctx.signal });
+    const { triage, route, move, refusal, pending } = await triageMessage(root, message, mode, {
+      providerFor,
+      signal: ctx.signal,
+    });
     ctx.turn?.breakReasoning();
     reasoning(triage.assessment);
+    if (refusal !== undefined) {
+      // The planner asked for a move code won't make: its reply may say the move was made, so code says why not.
+      ctx.turn?.addReply(refusal);
+      return setRoute("answer");
+    }
     // When LarkCode overrode an "answer" to start new work, the planner's reply describes something that isn't
     // happening (often an earlier task's spec or approval), so it is replaced.
     const isOverridden =
       (triage.route === "answer" || triage.route === "session") && (route === "quick" || route === "plan");
-    ctx.turn?.addReply(isOverridden ? "This is new work, so I'm starting it from scratch." : triage.reply);
+    ctx.turn?.addReply(
+      isOverridden ? "This is new work, so I'm starting it from scratch." : withoutCliGuidance(triage.reply),
+    );
     if (route === "answer") return setRoute("answer");
-    if (route === "session" && triage.session) {
+    if (route === "session" && move) {
       setRoute("session");
-      return moveSession(ctx, triage.session);
+      return moveSession(ctx, move, pending);
     }
     if (route === "feedback") {
       setRoute("feedback");
@@ -544,21 +562,48 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       if (phase === "PLAN_REVIEW") return writePlan(ctx, message);
       return runReplan(ctx, message);
     }
-    if (mode === "code" && route === "plan") {
+    // New work covers every request still waiting for a plan, not just this message.
+    const request = foldRequests(pending, message);
+    if (pending.length > 0) ctx.notices.push(foldedNotice(pending));
+    if (mode === "code" && (route === "plan" || pending.length > 0)) {
       setRoute("offer");
-      if (ctx.turn) ctx.turn.offer = { request: message, status: "open" };
+      if (ctx.turn) ctx.turn.offer = { request, status: "open" };
       ctx.notices.push(
         "This is bigger than a quick change. Want me to draft a full plan? I'll write a High Level Design (HLD) for you to review first, then a Low Level Design (LLD) that splits the work into small chunks.",
       );
       return;
     }
-    if (await startNewTask(root, { signal: ctx.signal })) markStartsOver(ctx);
-    if (mode === "plan") {
-      setRoute("plan");
-      return writeFullSpec(ctx, message);
+    const kind = mode === "plan" ? "plan" : "quick";
+    setRoute(kind);
+    return startWork(ctx, request, kind, pending.length > 0);
+  };
+
+  /**
+   * Starts new work for `request` (every request waiting for a plan, folded together): a full HLD (`plan`) or a quick
+   * change. With `folds`, the turn takes over the open offers it covers. If the work fails or is cancelled before
+   * anything was written, the request is kept as an open offer, so nothing the user asked for is lost.
+   */
+  const startWork = async (
+    ctx: ActionContext,
+    request: string,
+    kind: "plan" | "quick",
+    folds: boolean,
+  ): Promise<void> => {
+    if (ctx.turn && folds) ctx.turn.offer = { request, status: kind };
+    try {
+      if (await startNewTask(root, { signal: ctx.signal })) markStartsOver(ctx);
+      if (kind === "plan") return await writeFullSpec(ctx, request);
+      return await quickChange(ctx, request);
+    } catch (err) {
+      if (ctx.turn && (await isIdleNow())) ctx.turn.offer = { request, status: "open" };
+      throw err;
     }
-    setRoute("quick");
-    return quickChange(ctx, message);
+  };
+
+  /** True when no task is under way, so nothing was started. */
+  const isIdleNow = async (): Promise<boolean> => {
+    const cursor = await new HarnessStore(root).readCursor().catch(() => undefined);
+    return cursor !== undefined && CHAT_IDLE_PHASES.includes(cursor.phase);
   };
 
   /** Marks the action's chat turn as starting the task over, so later prompts leave out the turns before it. */
@@ -653,8 +698,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     }
   };
 
-  /** Makes the session move the user asked for in the chat. */
-  const moveSession = async (ctx: ActionContext, move: SessionMove): Promise<void> => {
+  /**
+   * Makes the session move the user asked for in the chat: any button's action, so the chat can do everything the
+   * app's buttons do. Core checked the move against the session's facts first (`checkSessionAction`).
+   */
+  const moveSession = async (ctx: ActionContext, move: SessionMove, pending: readonly string[]): Promise<void> => {
     const note = move.note ?? undefined;
     switch (move.action) {
       case "approve":
@@ -673,9 +721,63 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         return restart(ctx, "spec", note);
       case "start-fresh":
         return restart(ctx, "fresh", note);
+      case "draft-hld":
+        if (pending.length > 1) ctx.notices.push(foldedNotice(pending));
+        return startWork(ctx, foldRequests(pending, note), "plan", pending.length > 0);
+      case "write-lld":
+        return writePlan(ctx, undefined);
+      case "next-chunk":
+        return presentNext(ctx);
+      case "take-quiz":
+        return takeQuiz(ctx);
+      case "skip-quiz":
+        return skipTheQuiz(ctx);
+      case "manual-tests":
+        return getManualTests(ctx);
+      case "skip-manual-tests":
+        return skipTheManualTests(ctx);
+      case "reexplain":
+        return explainAgain(ctx, note);
+      case "update-lld":
+        return runReplan(ctx, undefined);
       default:
         return assertNever(move.action);
     }
+  };
+
+  const takeQuiz = async (ctx: ActionContext): Promise<void> => {
+    const state = await startQuiz(root, { providerFor: await providers(), onProgress, signal: ctx.signal });
+    if (state.isNew) ctx.notices.push("Answer the questions in the Quiz panel.");
+  };
+
+  const skipTheQuiz = async (ctx: ActionContext): Promise<void> => {
+    await skipQuiz(root, { signal: ctx.signal });
+    ctx.notices.push("Skipped the quiz.");
+  };
+
+  const getManualTests = async (ctx: ActionContext): Promise<void> => {
+    const { manualTests, isNew } = await startManualTests(root, {
+      providerFor: await providers(),
+      onProgress,
+      signal: ctx.signal,
+    });
+    if (!isNew) return;
+    ctx.notices.push(
+      manualTests.tests.length === 0
+        ? "Nothing to test by hand in this chunk yet: approve it when you're ready."
+        : "Try each test in the Manual tests panel and check it off when it works.",
+    );
+  };
+
+  const skipTheManualTests = async (ctx: ActionContext): Promise<void> => {
+    await skipManualTests(root, { signal: ctx.signal });
+    ctx.notices.push("Skipped the manual tests.");
+  };
+
+  const explainAgain = async (ctx: ActionContext, focus: string | undefined): Promise<void> => {
+    progress("Explaining the chunk again, another way...");
+    await reexplainChunk(root, { providerFor: await providers(), focus, signal: ctx.signal });
+    ctx.notices.push("Explained the chunk again: see the Description panel.");
   };
 
   /** @throws LarkCodeError while a task is under way, when new work can't start. */
@@ -757,9 +859,15 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       act(choice === "plan" ? "Draft a full plan" : "Do it as a quick change", async (ctx) => {
         await requireIdle();
         const request = await takeChatOffer(root, turnId, choice);
-        if (await startNewTask(root, { signal: ctx.signal })) markStartsOver(ctx);
         if (ctx.turn) ctx.turn.route = choice;
-        return choice === "plan" ? writeFullSpec(ctx, request) : quickChange(ctx, request);
+        try {
+          if (await startNewTask(root, { signal: ctx.signal })) markStartsOver(ctx);
+          return await (choice === "plan" ? writeFullSpec(ctx, request) : quickChange(ctx, request));
+        } catch (err) {
+          // Nothing was written: the requests still wait for a plan, so the offer stays open to try again.
+          if (await isIdleNow()) await reopenChatOffer(root, turnId);
+          throw err;
+        }
       }),
     "session.approve": async () => act(await approveLabel(), approveAction),
     "session.plan": ({ feedback }) =>
@@ -778,11 +886,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       feedback === undefined
         ? act("Update the LLD", (ctx) => runReplan(ctx, undefined))
         : run({ type: "message", text: feedback, mode: "plan" }, (ctx) => runReplan(ctx, feedback)),
-    "session.startQuiz": () =>
-      act("Take the quiz", async (ctx) => {
-        const state = await startQuiz(root, { providerFor: await providers(), onProgress, signal: ctx.signal });
-        if (state.isNew) ctx.notices.push("Answer the questions in the Quiz panel.");
-      }),
+    "session.startQuiz": () => act("Take the quiz", takeQuiz),
     "session.submitQuiz": ({ answers }) =>
       act("Submit quiz answers", async (ctx) => {
         const { result } = await submitQuiz(root, answers, { signal: ctx.signal });
@@ -792,40 +896,15 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
             : `Not passed yet: ${percent(result.score)}, and ${percent(result.passThreshold)} passes. Ask for new questions in the Quiz panel.`,
         );
       }),
-    "session.skipQuiz": () =>
-      act("Skip the quiz", async (ctx) => {
-        await skipQuiz(root, { signal: ctx.signal });
-        ctx.notices.push("Skipped the quiz.");
-      }),
-    "session.startManualTests": () =>
-      act("Get manual tests", async (ctx) => {
-        const { manualTests, isNew } = await startManualTests(root, {
-          providerFor: await providers(),
-          onProgress,
-          signal: ctx.signal,
-        });
-        if (!isNew) return;
-        ctx.notices.push(
-          manualTests.tests.length === 0
-            ? "Nothing to test by hand in this chunk yet: approve it when you're ready."
-            : "Try each test in the Manual tests panel and check it off when it works.",
-        );
-      }),
+    "session.skipQuiz": () => act("Skip the quiz", skipTheQuiz),
+    "session.startManualTests": () => act("Get manual tests", getManualTests),
     "session.checkManualTests": ({ numbers, checked }) =>
       run(undefined, async () => {
         await checkManualTests(root, { numbers, checked });
       }),
-    "session.skipManualTests": () =>
-      act("Skip manual tests", async (ctx) => {
-        await skipManualTests(root, { signal: ctx.signal });
-        ctx.notices.push("Skipped the manual tests.");
-      }),
+    "session.skipManualTests": () => act("Skip manual tests", skipTheManualTests),
     "session.reexplain": ({ focus }) =>
-      act(focus ? `Re-explain: ${focus}` : "Re-explain", async (ctx) => {
-        progress("Explaining the chunk again, another way...");
-        await reexplainChunk(root, { providerFor: await providers(), focus, signal: ctx.signal });
-        ctx.notices.push("Explained the chunk again: see the Description panel.");
-      }),
+      act(focus ? `Re-explain: ${focus}` : "Re-explain", (ctx) => explainAgain(ctx, focus)),
     "session.decideReviewItem": ({ item, decision }) =>
       act(decision === "accept" ? `Accept item ${item}` : `Keep my code for item ${item}`, async (ctx) => {
         await decideReviewItem(root, item, decision, { signal: ctx.signal });
@@ -985,9 +1064,25 @@ function toModelCheckView(result: ModelCheckResult): ModelCheckView {
 
 const RETRY_HINT = "Use Next to try again.";
 
-/** An action's error as one line for the chat. */
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+/**
+ * An action's error for the app: a step at the wrong phase says where the session is and what to do in the app, and
+ * any other message loses core's CLI guidance (`larkcode ...` commands), which the app never gives.
+ */
+export function errorText(err: unknown): string {
+  if (err instanceof PhaseError) return err.uiMessage;
+  const message = err instanceof Error ? err.message : String(err);
+  return withoutCliGuidance(message) || message;
+}
+
+/** Notices for the app, without core's CLI guidance (see `withoutCliGuidance`). */
+function forUi(notices: readonly string[]): string[] {
+  return notices.map((notice) => withoutCliGuidance(notice)).filter((notice) => notice !== "");
+}
+
+/** Says which earlier requests new work folds in, so the user sees nothing they asked for was dropped. */
+function foldedNotice(pending: readonly string[]): string {
+  const list = pending.map((request) => `- ${request.replace(/\s+/g, " ").trim()}`).join("\n");
+  return `This covers your earlier request${pending.length === 1 ? "" : "s"} too, which ${pending.length === 1 ? "hasn't" : "haven't"} been planned yet:\n${list}`;
 }
 
 function percent(fraction: number): string {

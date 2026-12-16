@@ -7,7 +7,11 @@ import {
   ChatTurnBuilder,
   chatHistory,
   currentTaskTurns,
+  foldRequests,
+  pendingRequests,
   recordChatTurn,
+  reopenChatOffer,
+  resolveSessionMove,
   routeFor,
   type SessionMove,
   startNewTask,
@@ -94,6 +98,30 @@ describe("triageMessage", () => {
     expect(planner.requests[0]?.system).toContain("Never say you did something the route doesn't do");
   });
 
+  it("gives the planner the session's facts and the moves it can make, and refuses any other", async () => {
+    const root = await idleProject();
+    const store = new HarnessStore(root);
+    await store.writeText(HARNESS_FILES.spec, "# Multi-project support\n");
+    await store.writeCursor({ ...(await store.readCursor()), phase: "ANSWER_KEY" });
+    const back = { action: "back", chunkId: null, note: null } as const;
+    const tests = { action: "manual-tests", chunkId: null, note: null } as const;
+    const { planner, providerFor } = plannerOnly([
+      triage({ route: "session", estimatedChunks: 0, session: back }),
+      triage({ route: "session", estimatedChunks: 0, session: tests, reply: "Done, here are your tests." }),
+    ]);
+
+    const result = await triageMessage(root, "go back to the HLD", "code", { providerFor });
+    expect(result).toMatchObject({ route: "session", move: { action: "restart-spec" } });
+    const prompt = planner.requests[0]?.messages[0]?.content ?? "";
+    expect(prompt).toContain('High Level Design (HLD): written "Multi-project support" and approved');
+    expect(prompt).toContain("- restart-spec: go back to the HLD to revise it");
+    expect(prompt).toContain("Session actions that are NOT possible right now");
+    expect(planner.requests[0]?.system).toContain("Never tell them to run a larkcode command");
+
+    const refused = await triageMessage(root, "give me manual tests", "code", { providerFor });
+    expect(refused).toMatchObject({ route: "answer", refusal: expect.stringContaining("I can't write manual tests") });
+  });
+
   it("reads a reply without a session move as having none", async () => {
     const root = await idleProject();
     const { session: _none, ...older } = triage({ route: "answer", estimatedChunks: 0 });
@@ -109,6 +137,46 @@ describe("triageMessage", () => {
     const { planner, providerFor } = plannerOnly([triage()]);
     await triageMessage(root, "Add a flag", "plan", { providerFor });
     expect(planner.requests[0]?.messages[0]?.content).toContain("plan mode");
+  });
+});
+
+describe("folding requests", () => {
+  it("numbers several requests as one, and splits a folded request back into its parts", () => {
+    expect(foldRequests([], "Add tabs")).toBe("Add tabs");
+    const folded = foldRequests(["Attach images\nand files", "Format quizzes"], "Add tabs");
+    expect(folded).toBe(
+      "Several requests, all to be covered by one design:\n1. Attach images\n   and files\n2. Format quizzes\n3. Add tabs",
+    );
+    expect(foldRequests([folded], "Multiple windows")).toContain("4. Multiple windows");
+    expect(foldRequests([folded], "Add tabs").match(/Add tabs/g)).toHaveLength(1);
+  });
+});
+
+describe("resolveSessionMove", () => {
+  const move = (action: SessionMove["action"], note: string | null = null): SessionMove => ({
+    action,
+    chunkId: null,
+    note,
+  });
+  const at = async (phase: "ANSWER_KEY" | "SPEC_REVIEW" | "SPEC") => {
+    const root = await idleProject();
+    const store = new HarnessStore(root);
+    await store.writeCursor({ ...(await store.readCursor()), phase });
+    const { readSessionFacts } = await import("./chat-state.js");
+    return readSessionFacts(store);
+  };
+
+  it("takes 'go back' from an approved HLD to the HLD's review", async () => {
+    expect(resolveSessionMove(move("back"), await at("ANSWER_KEY"))).toEqual({ move: move("restart-spec") });
+  });
+
+  it("takes 'go back to the HLD' with changes as feedback while the HLD is under review", async () => {
+    expect(resolveSessionMove(move("restart-spec", "Add tabs"), await at("SPEC_REVIEW"))).toEqual({ feedback: true });
+  });
+
+  it("refuses a move the session can't make, saying why", async () => {
+    const result = resolveSessionMove(move("manual-tests"), await at("SPEC_REVIEW"));
+    expect(result).toEqual({ refusal: expect.stringMatching(/^I can't write manual tests right now: /) });
   });
 });
 
@@ -177,20 +245,31 @@ describe("chatHistory", () => {
       { id: "t3", ...turn({ trigger: { type: "message", text: "build a todo app", mode: "code" } }) },
     ];
 
-    expect(chatHistory(turns)).toEqual([{ user: "build a todo app", reply: "Hi." }]);
+    expect(chatHistory(turns)).toEqual([
+      { user: '(pressed the "Start a new task" button)', reply: "Hi." },
+      { user: "build a todo app", reply: "Hi." },
+    ]);
     expect(currentTaskTurns(turns).map((t) => t.id)).toEqual(["t2", "t3"]);
   });
 
-  it("keeps the last message turns, leaving out button presses", () => {
-    const turns: ChatTurn[] = Array.from({ length: 10 }, (_, i) => ({
+  it("keeps the last turns, button presses and failures included", () => {
+    const turns: ChatTurn[] = Array.from({ length: 12 }, (_, i) => ({
       id: `t${i + 1}`,
       ...turn({ trigger: { type: "message", text: `message ${i + 1}`, mode: "code" } }),
     }));
-    turns.push({ id: "t11", ...turn({ trigger: { type: "action", label: "Approve" } }) });
+    turns.push({
+      id: "t13",
+      ...turn({ trigger: { type: "action", label: "Approve HLD" }, reply: ["Approved the HLD."] }),
+    });
+    turns.push({
+      id: "t14",
+      ...turn({ trigger: { type: "action", label: "Write the LLD" }, reply: ["Cancelled."], outcome: "cancelled" }),
+    });
     const history = chatHistory(turns);
-    expect(history).toHaveLength(8);
+    expect(history).toHaveLength(12);
     expect(history[0]?.user).toBe("message 3");
-    expect(history.at(-1)?.user).toBe("message 10");
+    expect(history.at(-2)).toEqual({ user: '(pressed the "Approve HLD" button)', reply: "Approved the HLD." });
+    expect(history.at(-1)?.reply).toBe("Cancelled.\n(this was cancelled)");
   });
 });
 
@@ -312,18 +391,27 @@ describe("chat turns", () => {
     expect(steps[0]?.text).toBe("step 5");
   });
 
-  it("numbers turns, dismisses an open offer on the next message and keeps at most the last turns", async () => {
+  it("numbers turns, keeps an offer open until new work folds it in, and keeps at most the last turns", async () => {
     const root = await idleProject();
     const offered = await recordChatTurn(root, turn({ route: "offer", offer: { request: "Big", status: "open" } }));
     expect(offered.id).toBe("t1");
     await recordChatTurn(root, turn({ trigger: { type: "action", label: "Approve" } }));
+    // A question answered in between leaves the request waiting.
+    await recordChatTurn(root, turn());
     const store = new HarnessStore(root);
     expect((await store.readChat()).turns[0]?.offer?.status).toBe("open");
 
-    await recordChatTurn(root, turn());
+    await recordChatTurn(
+      root,
+      turn({ route: "offer", offer: { request: foldRequests(["Big"], "More"), status: "open" } }),
+    );
     const { turns } = await store.readChat();
-    expect(turns.map((t) => t.id)).toEqual(["t1", "t2", "t3"]);
-    expect(turns[0]?.offer?.status).toBe("dismissed");
+    expect(turns.map((t) => t.id)).toEqual(["t1", "t2", "t3", "t4"]);
+    expect(turns.map((t) => t.offer?.status)).toEqual(["folded", undefined, undefined, "open"]);
+    expect(pendingRequests(turns)).toEqual(["Big", "More"]);
+
+    await recordChatTurn(root, turn({ trigger: { type: "action", label: "Start a new task" }, startsOver: true }));
+    expect((await store.readChat()).turns[3]?.offer?.status).toBe("dismissed");
 
     await store.writeChat({
       mode: "explain",
@@ -336,6 +424,15 @@ describe("chat turns", () => {
     expect(last.id).toBe(`t${MAX_CHAT_TURNS + 1}`);
     expect(capped).toHaveLength(MAX_CHAT_TURNS);
     expect(capped[0]?.id).toBe("t2");
+  });
+
+  it("opens a taken offer again when the work started from it didn't get going", async () => {
+    const root = await idleProject();
+    const { id } = await recordChatTurn(root, turn({ route: "offer", offer: { request: "Big", status: "open" } }));
+    await takeChatOffer(root, id, "plan");
+    expect(pendingRequests((await new HarnessStore(root).readChat()).turns)).toEqual([]);
+    await reopenChatOffer(root, id);
+    expect(pendingRequests((await new HarnessStore(root).readChat()).turns)).toEqual(["Big"]);
   });
 
   it("takes an open offer once", async () => {

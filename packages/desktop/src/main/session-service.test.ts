@@ -2,7 +2,16 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { approve, checkWrite, HarnessStore, initHarness, nextChunk, planSession, writeSpec } from "@larkcode/core";
+import {
+  approve,
+  checkWrite,
+  foldRequests,
+  HarnessStore,
+  initHarness,
+  nextChunk,
+  planSession,
+  writeSpec,
+} from "@larkcode/core";
 import type { ModelProvider } from "@larkcode/providers";
 import { fakeModelServer, scriptedProvider } from "@larkcode/providers/testing";
 import type { NotificationName, NotificationParams } from "@larkcode/rpc";
@@ -754,14 +763,18 @@ describe("the desktop session service", () => {
     );
   });
 
-  it("passes core's errors through for the user", async () => {
+  it("passes core's errors through for the user, in the app's words rather than CLI commands", async () => {
     const root = await repo();
     const { handlers } = start(root, {});
     await handlers["session.init"]({ mode: "learn" });
 
-    await expect(handlers["session.approve"]({})).rejects.toThrow(
-      "Can't approve anything now: the session is at SPEC.",
+    const error = await handlers["session.approve"]({}).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe(
+      "Can't approve anything now: no task is under way, so there is no High Level Design (HLD) yet. Describe what to build in the chat.",
     );
+    const { harness } = await handlers["session.getView"]({});
+    expect(harness?.chat.at(-1)?.reply.join(" ")).not.toMatch(/larkcode [a-z]/);
   });
 
   describe("chat", () => {
@@ -975,7 +988,7 @@ describe("the desktop session service", () => {
 
       const prompt = planner.requests[0]?.messages[0]?.content ?? "";
       expect(prompt).not.toContain("export two constants");
-      expect(prompt).toContain("Anything the conversation says about an earlier spec");
+      expect(prompt).toContain("Anything the conversation says about an earlier HLD");
       const last = result.view.harness?.chat.at(-1);
       expect(last).toMatchObject({ route: "offer", offer: { status: "open", request: "build a todo app" } });
       expect(last?.reply.join(" ")).not.toContain("Spec approved");
@@ -1053,6 +1066,90 @@ describe("the desktop session service", () => {
       expect(result.view.harness?.chat[0]?.reasoning).toBe(
         "Let me look. Only a README.\n\nAssessment: answer in 0 chunks.",
       );
+    });
+
+    it("folds every request made before the HLD into it, even after a draft that failed", async () => {
+      const root = await repo();
+      const first = start(root, { planner: [triage("plan", 6, "Attachments need a plan.")] });
+      await first.handlers["session.init"]({ mode: "pro" });
+      await first.handlers["session.chat"]({ message: "attach images to the chat", mode: "code" });
+      // Drafting fails before anything is written (the planner has no reply left), so the request keeps waiting.
+      await expect(first.handlers["session.takeOffer"]({ turnId: "t1", choice: "plan" })).rejects.toThrow();
+
+      const second = start(root, {
+        planner: [
+          triage("plan", 4, "Terminal tabs need a plan too."),
+          triage("answer", 0, "Yes, two windows work."),
+          triage("session", 0, "Drafting the HLD.", { action: "draft-hld", chunkId: null, note: null }),
+          NO_QUESTIONS,
+          SPEC_DRAFT,
+        ],
+      });
+      const offered = await second.handlers["session.chat"]({ message: "add terminal tabs", mode: "code" });
+      const both = foldRequests(["attach images to the chat"], "add terminal tabs");
+      expect(offered.view.harness?.chat.at(-1)).toMatchObject({
+        route: "offer",
+        offer: { status: "open", request: both },
+      });
+      expect(offered.view.harness?.chat.at(-1)?.reply).toContain(
+        "This covers your earlier request too, which hasn't been planned yet:\n- attach images to the chat",
+      );
+      // A question in between leaves the requests waiting.
+      await second.handlers["session.chat"]({ message: "can two windows be open?", mode: "code" });
+
+      const drafted = await second.handlers["session.chat"]({ message: "yes, write the plan", mode: "code" });
+
+      expect(drafted.view.harness?.phase).toBe("SPEC_REVIEW");
+      expect(drafted.view.harness?.request).toContain("1. attach images to the chat\n2. add terminal tabs");
+      expect(drafted.view.harness?.chat.map((t) => t.offer?.status)).toEqual([
+        "folded",
+        undefined,
+        "folded",
+        undefined,
+        "plan",
+      ]);
+    });
+
+    it("goes back to the HLD from the chat once it is approved, and refuses a move that isn't possible yet", async () => {
+      const root = await repo();
+      const setup = start(root, { planner: [NO_QUESTIONS, SPEC_DRAFT] });
+      await setup.handlers["session.init"]({ mode: "pro" });
+      await setup.handlers["session.writeSpec"]({ request: "export two constants" });
+      await setup.handlers["session.approve"]({});
+      const chat = start(root, {
+        planner: [
+          triage("session", 0, "Going back to the HLD.", { action: "back", chunkId: null, note: null }),
+          triage("session", 0, "Here are your manual tests.", { action: "manual-tests", chunkId: null, note: null }),
+        ],
+      });
+
+      const back = await chat.handlers["session.chat"]({ message: "go back to the HLD to revise it", mode: "code" });
+
+      expect(back.view.harness?.phase).toBe("SPEC_REVIEW");
+      expect(back.view.harness?.chat.at(-1)).toMatchObject({ route: "session", outcome: "done" });
+      expect(back.view.harness?.chat.at(-1)?.reply).toContain(
+        "Back at the HLD's review. Approve it to plan again, or tell me what to change.",
+      );
+
+      const refused = await chat.handlers["session.chat"]({ message: "give me the manual tests", mode: "code" });
+
+      expect(refused.view.harness?.phase).toBe("SPEC_REVIEW");
+      expect(refused.view.harness?.chat.at(-1)).toMatchObject({
+        route: "answer",
+        reply: [expect.stringMatching(/^I can't write manual tests right now: /)],
+      });
+    });
+
+    it("never passes on a planner reply's CLI commands", async () => {
+      const root = await repo();
+      const { handlers } = start(root, {
+        planner: [triage("answer", 0, 'It is at the HLD. Run "larkcode lld" to go on.\n\nThe HLD panel shows it.')],
+      });
+      await handlers["session.init"]({ mode: "pro" });
+
+      const result = await handlers["session.chat"]({ message: "where are we?", mode: "code" });
+
+      expect(result.view.harness?.chat.at(-1)?.reply).toEqual(["It is at the HLD.\n\nThe HLD panel shows it."]);
     });
 
     it("records button presses and their failures in the chat", async () => {

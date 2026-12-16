@@ -19,6 +19,14 @@ import {
   type Role,
 } from "@larkcode/schema";
 import { z } from "zod";
+import {
+  checkSessionAction,
+  readSessionFacts,
+  renderSessionActions,
+  renderSessionFacts,
+  SessionActionSchema,
+  type SessionFacts,
+} from "./chat-state.js";
 import { QUICK_CHANGE_MAX_CHUNKS } from "./chunk-plan.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
@@ -38,29 +46,13 @@ import { writingGuide } from "./writing-guide.js";
 export const CHAT_IDLE_PHASES: readonly Phase[] = ["SPEC", "DONE"];
 
 /** How many earlier turns the triage prompt sees, newest last. */
-export const CHAT_HISTORY_TURNS = 8;
+export const CHAT_HISTORY_TURNS = 12;
 
 /** The label of the checkpoint `startNewTask` takes, i.e. `refs/larkcode/checkpoints/new-task`. */
 export const NEW_TASK_CHECKPOINT_LABEL = "new-task";
 
 /** Phases where a spec, a plan or a re-plan waits for review, so a change request is feedback on it. */
 export const CHAT_REVIEW_PHASES: readonly Phase[] = ["SPEC_REVIEW", "PLAN_REVIEW", "REPLAN_REVIEW"];
-
-/**
- * What the user can ask the chat to do to the session itself, from any phase of a task: approve or reject what is on
- * show, go back one step, go back to an earlier chunk and continue from there, or start over from the plan, the spec
- * or a new request.
- */
-export const SessionActionSchema = z.enum([
-  "approve",
-  "reject",
-  "back",
-  "go-to-chunk",
-  "restart-plan",
-  "restart-spec",
-  "start-fresh",
-]);
-export type SessionAction = z.infer<typeof SessionActionSchema>;
 
 /** A session move the user asked for in the chat (route `session`). */
 export const SessionMoveSchema = z.strictObject({
@@ -69,7 +61,8 @@ export const SessionMoveSchema = z.strictObject({
   chunkId: z.string().nullable(),
   /**
    * What else the user said that the move needs, or null: the reason for `reject`, what to change in the new plan for
-   * `restart-plan`, what to change in the spec for `restart-spec`, the new request for `start-fresh`.
+   * `restart-plan`, what to change in the spec for `restart-spec`, the new request for `start-fresh`, anything added
+   * for `draft-hld`, the focus for `reexplain`.
    */
   note: z.string().nullable(),
 });
@@ -89,7 +82,7 @@ export const TriageSchema = z.strictObject({
 });
 export type Triage = z.infer<typeof TriageSchema>;
 
-/** An earlier exchange, for context. */
+/** An earlier exchange, for context: a message the user sent, or a button they pressed (`user` says which). */
 export interface ChatHistoryEntry {
   user: string;
   reply: string;
@@ -107,6 +100,8 @@ export interface TriagePromptInput {
   /** True when no task is under way (none yet, or the last one is DONE), so a message may start new work. */
   isIdle: boolean;
   budget: Budget;
+  /** The session's facts and the session actions possible now, as prompt text (see `renderSessionFacts`). */
+  state: string;
 }
 
 /** Asks the planner to answer a chat message or judge how big a change it is. */
@@ -115,7 +110,9 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
   name: "chat_triage",
   system:
     "You are LarkCode's chat, in a coding harness that does the opposite of vibe coding: changes are designed " +
-    "first, then delivered to a human in small reviewed chunks of about 50 lines, with explanations.\n\n" +
+    "first, then delivered to a human in small reviewed chunks of about 50 lines, with explanations. A task goes: " +
+    "High Level Design (HLD), reviewed and approved; Low Level Design (LLD, the chunk plan), reviewed and approved; " +
+    "then each chunk, with its quiz and manual tests where they are on.\n\n" +
     "Read the user's message and choose a route:\n" +
     "- answer: a question, an explanation, or anything that needs no code change. Put the full answer in reply, " +
     "grounded in the project's files. Name files and functions in `backticks`.\n" +
@@ -123,20 +120,25 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "budget (a bug fix, a flag, a small function and its test). reply says in one or two sentences what you will " +
     "change; LarkCode then writes it and delivers it chunk by chunk for review.\n" +
     "- plan: anything bigger or open-ended (a new feature, several components, unclear scope). reply says briefly " +
-    "why it deserves a full plan with a reviewed spec, and what the plan would cover.\n\n" +
-    "- feedback: only while a spec, plan or re-plan is under review: the user wants something in it changed. reply " +
+    "why it deserves a full plan with a reviewed HLD, and what the plan would cover. Requests already waiting for a " +
+    "plan are folded in with this one by LarkCode, so the plan covers all of them; never say one was dropped.\n" +
+    "- feedback: only while an HLD, LLD or LLD update is under review: the user wants something in it changed. reply " +
     "says in a sentence what will change; LarkCode then revises it.\n" +
-    "- session: the user wants to move the session itself. Set session.action to one of: approve (approve what is " +
-    "on show), reject (reject the chunk on show for a different approach, or keep the old plan at a re-plan; note is " +
-    "the reason), back (undo the chunk on show and reopen the one before), go-to-chunk (go back to an earlier chunk " +
-    "and continue from there; chunkId is its id from the plan), restart-plan (scrap the delivered chunks and the " +
-    "plan's review starts again; if they want a new or different plan, note says what it should be, such as \"A " +
-    'new plan from scratch, same scope", and LarkCode writes a new plan without looking at the old one; null only ' +
-    "to review the same plan again), restart-spec (scrap the plan too and start again from the spec's review; note " +
-    "is how to change the spec, if they said), start-fresh (scrap the whole task, spec included, and start from a " +
-    "blank request; note is the new request in full, if they gave one). Restarts take the " +
-    "delivered chunks out of the user's files and save everything in a checkpoint first. Only choose session when " +
-    "the user clearly asks for the move; when unsure, answer and offer it. reply says in a sentence what you will do.\n\n" +
+    "- session: the user wants to move the session itself, which you do with a session action (a tool): set " +
+    "session.action to one of the actions the prompt lists as possible right now. Pick only from that list; LarkCode " +
+    "refuses anything else. When the user asks for a move that isn't possible, choose answer and explain why, using " +
+    'the reason given, and say what is possible instead. "Go back to the HLD" (to revise or fix it) is ' +
+    'restart-spec; "yes, write the plan" while requests wait for a plan is draft-hld; "write the LLD" is ' +
+    "write-lld. Restarts take the delivered chunks out of the user's files and save everything in a checkpoint " +
+    "first. Choose session only when the user clearly asks for the move; when unsure, answer and offer it. reply " +
+    "says in a sentence what you will do.\n\n" +
+    "The session's facts in the prompt (whether an HLD or LLD exists, the phase, the chunk on show, the requests " +
+    "waiting) come from LarkCode's files and are always right. Never contradict them, whatever the conversation " +
+    "says; if an earlier reply of yours got them wrong, say so plainly.\n\n" +
+    "The user is in the LarkCode desktop app. Guide them only with what the app offers: the chat (they can ask you " +
+    "to do any session action), the HLD, LLD, Changes, Quiz, Manual tests, Review and Code panels, the decision " +
+    "card's buttons (Approve, Reject, Back, and its Start fresh… menu) and the Settings… dialog. Never tell them to " +
+    "run a larkcode command, open a terminal or pass a flag: everything in the session can be done from the app.\n\n" +
     "assessment is your reasoning in two to four sentences: what is asked, which files it touches and roughly how " +
     "many lines. estimatedChunks is your estimate of the chunks it takes (0 for a question or a session move). " +
     "While a task is under way, a new code change can't start until it is finished or scrapped: answer, and say " +
@@ -147,14 +149,15 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "wrote, reset or started anything. Be direct and concise; write like a senior engineer pairing with the user.\n\n" +
     writingGuide("chat"),
   schema: TriageSchema,
-  render: ({ message, mode, project, history, task, isIdle, budget }) => {
+  render: ({ message, mode, project, history, task, isIdle, budget, state }) => {
     const parts = [
       project,
       `Line budget per chunk: about ${budget.targetMin} to ${budget.targetMax} lines (added plus removed).`,
       task === undefined
-        ? "No task is under way: there is no spec, no plan and nothing approved in this session right now. Anything " +
-          "the conversation says about an earlier spec, plan or approval is obsolete; ignore it."
+        ? "No task is under way: there is no HLD, no LLD and nothing approved in this session right now. Anything " +
+          "the conversation says about an earlier HLD, LLD or approval is obsolete; ignore it."
         : `${isIdle ? "The last task is finished, so new work can start" : "A task is under way"}:\n${task}`,
+      state,
     ];
     if (mode === "plan") parts.push("The user is in plan mode: any code change will get a full plan.");
     if (history.length > 0) {
@@ -177,6 +180,20 @@ export interface TriageResult {
   route: Extract<ChatRoute, "answer" | "quick" | "plan" | "feedback" | "session">;
   /** True when the session is idle (SPEC or DONE), so the message may start new work. */
   canStartWork: boolean;
+  /**
+   * With route `session`: the move to make, checked by code against the session's facts (`checkSessionAction`), and
+   * made concrete (a `back` from an approved HLD is `restart-spec`).
+   */
+  move?: SessionMove;
+  /**
+   * Set when the planner picked a session action that isn't possible now: why, in words for the chat. The route is
+   * then `answer`, and this replaces the planner's reply (which may claim the move was made).
+   */
+  refusal?: string;
+  /** Requests waiting for a plan (see `pendingRequests`), which new work started from this message folds in. */
+  pending: readonly string[];
+  /** The session's facts the planner was given. */
+  facts: SessionFacts;
 }
 
 /** Options for `triageMessage`. */
@@ -207,6 +224,8 @@ export async function triageMessage(
   const canStartWork = CHAT_IDLE_PHASES.includes(cursor.phase);
   const hasTask = cursor.phase !== "INIT" && cursor.phase !== "SPEC";
   const task = hasTask ? await describeTask(store, cursor) : undefined;
+  const pending = pendingRequests(chat.turns);
+  const facts = await readSessionFacts(store, pending);
   const { value: triage } = await runRole(
     options.providerFor("planner"),
     triagePrompt,
@@ -218,10 +237,36 @@ export async function triageMessage(
       task,
       isIdle: canStartWork,
       budget: config.budget,
+      state: `${renderSessionFacts(facts)}\n\n${renderSessionActions(facts)}`,
     },
     { signal: options.signal },
   );
-  return { triage, route: routeFor(triage, cursor.phase), canStartWork };
+  const route = routeFor(triage, cursor.phase);
+  const base = { triage, canStartWork, pending, facts };
+  if (triage.route !== "session" || triage.session === null || route === "quick" || route === "plan") {
+    return { ...base, route };
+  }
+  const resolved = resolveSessionMove(triage.session, facts);
+  if ("refusal" in resolved) return { ...base, route: "answer", refusal: resolved.refusal };
+  if ("feedback" in resolved) return { ...base, route: "feedback" };
+  return { ...base, route: "session", move: resolved.move };
+}
+
+/**
+ * Checks a session move the planner asked for against the session's facts: returns the move to make, why it can't be
+ * made (`refusal`), or `feedback` when it is really a change to the HLD under review. A `back` or a "go back to the
+ * HLD" before any chunk exists means the HLD's review; once the HLD is under review, a change to it is feedback.
+ */
+export function resolveSessionMove(
+  move: SessionMove,
+  facts: SessionFacts,
+): { move: SessionMove } | { refusal: string } | { feedback: true } {
+  let action = move.action;
+  if (action === "back" && facts.hld.status === "approved" && facts.lld.status !== "approved") action = "restart-spec";
+  if (action === "restart-spec" && facts.hld.status === "review" && move.note) return { feedback: true };
+  const refusal = checkSessionAction(action, facts);
+  if (refusal !== null) return { refusal };
+  return { move: { ...move, action } };
 }
 
 /**
@@ -232,7 +277,8 @@ export async function triageMessage(
 export function routeFor(triage: Triage, phase: Phase): TriageResult["route"] {
   const isIdle = CHAT_IDLE_PHASES.includes(phase);
   if (triage.route === "session" && triage.session !== null) {
-    if (phase !== "INIT" && phase !== "SPEC") return "session";
+    // Drafting the HLD for the requests waiting is how new work starts, so it is a move made with no task yet.
+    if (triage.session.action === "draft-hld" || (phase !== "INIT" && phase !== "SPEC")) return "session";
     // With no task yet there is nothing to start over: "forget everything and build this" is simply new work.
     return triage.session.note ? sizedRoute(triage) : "answer";
   }
@@ -250,15 +296,60 @@ function sizedRoute(triage: Triage): "quick" | "plan" {
   return triage.estimatedChunks > QUICK_CHANGE_MAX_CHUNKS ? "plan" : "quick";
 }
 
-/** The last few exchanges that started with a message, as prompt context. */
+/**
+ * The last few exchanges, as prompt context: messages and button presses alike, since a press (Approve HLD, Draft a
+ * full plan) moves the session as surely as a message, and a model shown only the messages thinks it never happened.
+ */
 export function chatHistory(turns: readonly ChatTurn[]): ChatHistoryEntry[] {
   return currentTaskTurns(turns)
-    .filter((turn) => turn.trigger.type === "message")
     .slice(-CHAT_HISTORY_TURNS)
     .map((turn) => ({
-      user: turn.trigger.type === "message" ? turn.trigger.text : "",
-      reply: turn.reply.join("\n") || "(no reply)",
+      user: turn.trigger.type === "message" ? turn.trigger.text : `(pressed the "${turn.trigger.label}" button)`,
+      reply:
+        [
+          ...turn.reply,
+          ...(turn.outcome === "done" ? [] : [`(this ${turn.outcome === "failed" ? "failed" : "was cancelled"})`]),
+        ].join("\n") || "(no reply)",
     }));
+}
+
+/**
+ * The requests the user made that no HLD covers yet, oldest first: the open plan offers of the current task. A new
+ * offer folds in the ones before it (see `recordChatTurn`), so this is the request each piece of new work must cover
+ * in full; nothing the user asked for is dropped because they asked for something else before the HLD was written.
+ */
+export function pendingRequests(turns: readonly ChatTurn[]): string[] {
+  const open = currentTaskTurns(turns).flatMap((turn) => (turn.offer?.status === "open" ? [turn.offer.request] : []));
+  return splitRequests(open);
+}
+
+/** `pending` and `request` as one request for the planner, numbered when there is more than one. */
+export function foldRequests(pending: readonly string[], request: string | undefined): string {
+  const all = splitRequests([...pending, ...(request?.trim() ? [request] : [])]);
+  if (all.length <= 1) return all[0] ?? "";
+  return [
+    "Several requests, all to be covered by one design:",
+    ...all.map((r, i) => `${i + 1}. ${r.replace(/\n/g, "\n   ")}`),
+  ].join("\n");
+}
+
+/** Each request once, in order: a folded request (from `foldRequests`) is split back into its parts. */
+function splitRequests(requests: readonly string[]): string[] {
+  const parts = requests.flatMap((request) => {
+    const lines = request.trim().split("\n");
+    if (lines[0] !== "Several requests, all to be covered by one design:") return [request.trim()];
+    return request
+      .trim()
+      .split(/\n(?=\d+\. )/)
+      .slice(1)
+      .map((item) =>
+        item
+          .replace(/^\d+\. /, "")
+          .replace(/\n {3}/g, "\n")
+          .trim(),
+      );
+  });
+  return [...new Set(parts.filter((part) => part !== ""))];
 }
 
 /**
@@ -436,20 +527,20 @@ export class ChatTurnBuilder {
 }
 
 /**
- * Appends a turn to `chat.json` with the next id, dropping the oldest turns past `MAX_CHAT_TURNS`. A new message
- * dismisses any plan offer still open: the user moved on.
+ * Appends a turn to `chat.json` with the next id, dropping the oldest turns past `MAX_CHAT_TURNS`. A turn with an offer
+ * (new work, offered or started) folds in the requests of the offers still open, so those are marked `folded`; a turn
+ * that starts the task over dismisses them. Anything else (a question answered, a button pressed) leaves them open:
+ * the requests still wait for a plan.
  */
 export async function recordChatTurn(projectRoot: string, turn: Omit<ChatTurn, "id">): Promise<ChatTurn> {
   const store = new HarnessStore(resolve(projectRoot));
   const chat = await store.readChat();
   const id = `t${nextTurnNumber(chat.turns)}`;
   const recorded: ChatTurn = { id, ...turn };
-  const earlier =
-    turn.trigger.type === "message"
-      ? chat.turns.map((t) =>
-          t.offer?.status === "open" ? { ...t, offer: { ...t.offer, status: "dismissed" as const } } : t,
-        )
-      : chat.turns;
+  const settled = turn.offer ? ("folded" as const) : turn.startsOver ? ("dismissed" as const) : undefined;
+  const earlier = settled
+    ? chat.turns.map((t) => (t.offer?.status === "open" ? { ...t, offer: { ...t.offer, status: settled } } : t))
+    : chat.turns;
   await store.writeChat({ ...chat, turns: [...earlier, recorded].slice(-MAX_CHAT_TURNS) });
   return recorded;
 }
@@ -471,6 +562,20 @@ export async function takeChatOffer(projectRoot: string, turnId: string, choice:
     turns: chat.turns.map((t) => (t.id === turnId ? { ...t, offer: { request, status: choice } } : t)),
   });
   return request;
+}
+
+/**
+ * Opens the offer in turn `turnId` again, after the work started from it failed or was cancelled before anything was
+ * written, so its requests still wait for a plan. Does nothing when there is no such offer.
+ */
+export async function reopenChatOffer(projectRoot: string, turnId: string): Promise<void> {
+  const store = new HarnessStore(resolve(projectRoot));
+  const chat = await store.readChat();
+  if (!chat.turns.some((t) => t.id === turnId && t.offer)) return;
+  await store.writeChat({
+    ...chat,
+    turns: chat.turns.map((t) => (t.id === turnId && t.offer ? { ...t, offer: { ...t.offer, status: "open" } } : t)),
+  });
 }
 
 function nextTurnNumber(turns: readonly ChatTurn[]): number {

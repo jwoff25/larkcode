@@ -53,7 +53,158 @@ export function phaseAfterQuiz(config: Config): Extract<Phase, "VERIFY" | "AWAIT
  */
 export function requirePhase(cursor: Cursor, allowed: readonly Phase[], action: string): void {
   if (allowed.includes(cursor.phase)) return;
-  throw new LarkCodeError(`Can't ${action} now: the session is at ${cursor.phase}. ${nextStepHint(cursor.phase)}`);
+  throw new PhaseError(cursor.phase, action);
+}
+
+/**
+ * A step asked for at the wrong phase. Its message gives the next step as CLI commands; the desktop app shows
+ * `uiMessage` instead, which says the same in terms of the app's panels and buttons.
+ */
+export class PhaseError extends LarkCodeError {
+  override name = "PhaseError";
+  constructor(
+    readonly phase: Phase,
+    /** Completes "Can't ... now", such as "go back". */
+    readonly action: string,
+  ) {
+    super(`Can't ${action} now: the session is at ${phase}. ${nextStepHint(phase)}`);
+  }
+
+  /** The message for the desktop app: where the session is, in words, and what to do there. */
+  get uiMessage(): string {
+    return `Can't ${this.action} now: ${phaseSummary(this.phase)} ${uiNextStepHint(this.phase)}`;
+  }
+}
+
+/** Where the session is in `phase`, as one sentence for any client (no commands or buttons). */
+export function phaseSummary(phase: Phase): string {
+  switch (phase) {
+    case "INIT":
+      return "LarkCode isn't set up in this project yet.";
+    case "SPEC":
+      return "no task is under way, so there is no High Level Design (HLD) yet.";
+    case "SPEC_REVIEW":
+      return "the High Level Design (HLD) is written and waiting for your review.";
+    case "ANSWER_KEY":
+    case "PLAN":
+      return "the HLD is approved, and the Low Level Design (LLD) hasn't been written yet.";
+    case "PLAN_REVIEW":
+      return "the LLD is written and waiting for your review; no chunk has been delivered yet.";
+    case "GENERATE_CHUNK":
+    case "PRESENT":
+      return "the LLD is approved and the next chunk hasn't been written yet.";
+    case "ALTERNATIVE":
+      return "you rejected the chunk, and a different approach hasn't been written yet.";
+    case "QUIZ":
+      return "a chunk is in your files, waiting for its quiz.";
+    case "VERIFY":
+      return "a chunk is in your files, waiting for its manual tests.";
+    case "AWAIT_DECISION":
+      return "a chunk is in your files, waiting for your decision.";
+    case "RECONCILE":
+      return "LarkCode reviewed your edits to the chunk and needs your answers.";
+    case "REPLAN":
+      return "you changed direction, and the update to the rest of the LLD hasn't been written yet.";
+    case "REPLAN_REVIEW":
+      return "an update to the rest of the LLD is waiting for your review.";
+    case "CHECKPOINT":
+    case "REWIND":
+      return `the session is at ${phase}, which this version of LarkCode doesn't support yet.`;
+    case "DONE":
+      return "every chunk is approved, so the task is finished.";
+    default:
+      return assertNever(phase);
+  }
+}
+
+/** What the user should do next in `phase`, as one sentence for the desktop app: its panels, buttons and chat. */
+export function uiNextStepHint(phase: Phase): string {
+  switch (phase) {
+    case "INIT":
+      return "Set the project up from the start screen.";
+    case "SPEC":
+      return "Describe what to build in the chat.";
+    case "SPEC_REVIEW":
+      return "Read it in the HLD panel, then approve it, or tell me in the chat what to change.";
+    case "ANSWER_KEY":
+    case "PLAN":
+      return "Press Write the LLD, or ask me in the chat to write it. To change the HLD first, ask me to go back to the HLD.";
+    case "PLAN_REVIEW":
+      return "Look it over in the LLD panel, then approve it, or tell me in the chat what to change.";
+    case "GENERATE_CHUNK":
+    case "PRESENT":
+    case "ALTERNATIVE":
+      return "Press Next, or ask me in the chat for the next chunk.";
+    case "QUIZ":
+      return "Take or skip the quiz in the Quiz panel, or approve, reject or go back from the decision card.";
+    case "VERIFY":
+      return "Get the manual tests in the Manual tests panel and check each one off, or skip them where they are optional.";
+    case "AWAIT_DECISION":
+      return "Review it in the Changes panel, then approve it, reject it or go back.";
+    case "RECONCILE":
+      return "Answer each item in the Review panel, then approve the chunk.";
+    case "REPLAN":
+      return "Press Update the LLD, or go back to reopen the chunk.";
+    case "REPLAN_REVIEW":
+      return "Look over the changes in the LLD panel, then take them or keep the old LLD.";
+    case "CHECKPOINT":
+    case "REWIND":
+      return "Start fresh from the decision card's menu.";
+    case "DONE":
+      return "Describe the next thing to build in the chat, or go back to reopen the last chunk.";
+    default:
+      return assertNever(phase);
+  }
+}
+
+/**
+ * `text` for the desktop app: drops every sentence that tells the user to run a `larkcode` command or pass a
+ * command-line flag (core's messages are written for the CLI), and fenced code blocks of such commands. The app
+ * says what to do in its own words, and the user never needs a terminal for the session.
+ */
+export function withoutCliGuidance(text: string): string {
+  // A code block of commands goes with the clause that introduces it ("To go back, run:").
+  const withoutBlocks = text.replace(/(?:[^\n.!?]*:[ \t]*\n+)?```[^\n]*\n([\s\S]*?)```/g, (block, body: string) =>
+    CLI_COMMAND.test(body) ? "" : block,
+  );
+  const paragraphs = withoutBlocks.split(/\n{2,}/).map((paragraph) =>
+    paragraph
+      .split("\n")
+      .map((line) =>
+        line
+          .split(/(?<=[.!?])\s+/)
+          .map(withoutCliCommand)
+          .filter((sentence) => sentence !== "")
+          .join(" "),
+      )
+      .filter((line) => line.trim() !== "")
+      .join("\n")
+      .trim(),
+  );
+  return paragraphs.filter((paragraph) => paragraph !== "").join("\n\n");
+}
+
+/** A `larkcode` subcommand, such as `larkcode lld` or "larkcode restart spec" (the app's name is "LarkCode"). */
+const CLI_COMMAND = /\blarkcode\s+[a-z]/;
+
+/** The flags core's CLI messages mention, such as "Pass --feedback to change it". */
+const CLI_FLAG = /(?:^|[\s("`])--(?:feedback|discard-edits|reason|force)\b/;
+
+/**
+ * `sentence` without its CLI guidance: what it says before the first command or flag ("Chunk 001 has a quiz to pass
+ * before you can approve it: run ..." keeps the part before the colon), or nothing when little is left ("Run ...").
+ */
+function withoutCliCommand(sentence: string): string {
+  const command = CLI_COMMAND.exec(sentence);
+  const flag = CLI_FLAG.exec(sentence);
+  const at = Math.min(command?.index ?? Number.POSITIVE_INFINITY, flag?.index ?? Number.POSITIVE_INFINITY);
+  if (at === Number.POSITIVE_INFINITY) return sentence;
+  const before = sentence
+    .slice(0, at)
+    .replace(/["`'(]+$/, "")
+    .replace(/(?:[\s:;,(—-]|\b(?:run|with|use|using|or|then|and|see|start|pass|try|type)\b)+$/i, "")
+    .trim();
+  return before.split(/\s+/).length >= 4 ? `${before}.` : "";
 }
 
 /** What the user should do next in `phase`, as one sentence for the CLI. */
