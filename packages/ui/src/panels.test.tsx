@@ -176,6 +176,22 @@ describe("the Description panel", () => {
     expect(within(description).getByText("A function declaration")).toBeTruthy();
     expect(screen.queryByText("What's next")).toBeNull();
   });
+
+  it("groups the notes by file with their lines and kind, and sets the why-notes and checks apart", async () => {
+    await openApp(sessionView());
+    await screen.findByRole("region", { name: "Changes" });
+
+    const description = openSidePanel("Description");
+    expect(within(description).getByText(/^Chunk \d+ of \d+$/)).toBeTruthy();
+    const notes = within(description).getByRole("region", { name: "Notes" });
+    expect(within(notes).getByText("src/sum.js")).toBeTruthy();
+    expect(within(notes).getByText("lines 1–3")).toBeTruthy();
+    expect(within(notes).getAllByText("Note").length).toBeGreaterThan(0);
+    const why = within(description).getByRole("region", { name: "Why" });
+    expect(within(why).getByText("Instead of")).toBeTruthy();
+    expect(within(why).getByText("It hoists.")).toBeTruthy();
+    expect(within(description).getByRole("region", { name: "Verify" })).toBeTruthy();
+  });
 });
 
 const REVIEW: Review = {
@@ -375,7 +391,11 @@ describe("the Quiz panel", () => {
     const check = within(quiz).getByRole("button", { name: "Check my answers" });
 
     expect(screen.getByRole("button", { name: "Take the quiz" }).hasAttribute("disabled")).toBe(true);
-    expect(within(quiz).getByText(/2 \| {3}return a \+ b;/, { normalizer: (text) => text })).toBeTruthy();
+    // The snippet is numbered in a gutter that isn't part of its text, and its lines stay where they were.
+    const code = within(quiz).getByText("return a + b;", { exact: false }).closest("pre");
+    expect(code?.classList.contains("is-numbered")).toBe(true);
+    expect(code?.textContent).toBe("export function sum(a, b) {\n  return a + b;\n}");
+    expect(within(quiz).getByText("0 of 2 answered")).toBeTruthy();
     expect(within(quiz).queryByRole("textbox")).toBeNull();
     fireEvent.click(within(quiz).getByRole("radio", { name: "A) 5" }));
     expect(check.hasAttribute("disabled")).toBe(true);
@@ -415,8 +435,17 @@ describe("the Quiz panel", () => {
     const quiz = await screen.findByRole("region", { name: "Quiz" });
 
     expect(within(quiz).getByText("Not passed yet: 50%")).toBeTruthy();
-    expect(within(quiz).getByText("B) 23")).toBeTruthy();
-    expect(within(quiz).getByText("Why 23. The answer is A. It adds.")).toBeTruthy();
+    expect(within(quiz).getByText(/1 of 2 right/)).toBeTruthy();
+    // The wrong pick and the right answer are both shown, with why the pick was wrong and why the answer is right.
+    const first = within(quiz)
+      .getAllByRole("listitem")
+      .find((li) => li.textContent?.includes("sum(2, 3)"));
+    if (!first) throw new Error("no first question");
+    const picked = within(first).getByText("Your answer").closest("li");
+    expect(picked?.textContent).toContain("B)");
+    expect(picked?.textContent).toContain("Why 23.");
+    expect(within(first).getByText("Right answer").closest("li")?.textContent).toContain("A)");
+    expect(within(first).getByText("It adds.")).toBeTruthy();
     fireEvent.click(within(quiz).getByRole("button", { name: "New questions" }));
     await waitFor(() => expect(handlers["session.startQuiz"]).toHaveBeenCalledWith({}));
   });
@@ -509,6 +538,28 @@ describe("the Manual tests panel", () => {
     await waitFor(() =>
       expect(handlers["session.checkManualTests"]).toHaveBeenCalledWith({ numbers: [1], checked: false }),
     );
+  });
+
+  it("shows code in a step as a laid-out block, and the expected result apart", async () => {
+    const step =
+      'Send this body to /sum:\n```json\n{"numbers":[1,2,3],"label":"three small numbers to add","currency":"EUR"}\n```';
+    const view = verifying({
+      isWritten: true,
+      tests: [{ title: "Sums a list", steps: [step], expected: "6", checked: false }],
+    });
+    await openApp(view);
+    const panel = await screen.findByRole("region", { name: "Manual tests" });
+
+    expect(within(panel).getByText("Send this body to /sum:")).toBeTruthy();
+    // Laid out at once, then by Prettier, which spreads the long object and keeps the short array on one line.
+    await waitFor(() =>
+      expect(
+        within(panel)
+          .getByText(/"numbers"/)
+          .closest("pre")?.textContent,
+      ).toBe('{\n  "numbers": [1, 2, 3],\n  "label": "three small numbers to add",\n  "currency": "EUR"\n}'),
+    );
+    expect(within(panel).getByText("Expect")).toBeTruthy();
   });
 
   it("enables Approve once every test is checked off, and offers to skip optional ones", async () => {

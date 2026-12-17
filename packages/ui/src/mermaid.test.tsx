@@ -51,7 +51,7 @@ describe("Mermaid diagrams", () => {
   it("leave other code blocks as code", () => {
     render(<Markdown text={"```ts\nconst a = 1;\n```"} />);
 
-    expect(screen.getByText("const a = 1;").tagName).toBe("PRE");
+    expect(screen.getByText("const a = 1;").closest("pre")).toBeTruthy();
     expect(drawn).not.toHaveBeenCalled();
   });
 });

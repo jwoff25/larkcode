@@ -107,8 +107,9 @@ export function quizRoundPrompt(context: QuizRoundContext): RolePrompt<QuizRound
       "you write here, with no second look, so make sure the right choice really is right and the others are " +
       "really wrong.\n" +
       "Vary what the questions ask: what a snippet prints or returns, which line of an excerpt holds a bug you put " +
-      "in, what a line does, what would break if the code changed. Put the snippet or excerpt in code; the user sees " +
-      "it with its lines numbered from 1, so name lines by those numbers. Otherwise code is null. The choices are " +
+      "in, what a line does, what would break if the code changed. Put the snippet or excerpt in code, laid out as " +
+      "it would be in the project's files (one statement per line, real indentation, no fence); the user sees it " +
+      "with its lines numbered from 1, so name lines by those numbers. Otherwise code is null. The choices are " +
       'shown in a shuffled order, so never write "all of the above", "both A and B" or anything else that depends ' +
       "on their order.\n" +
       "Every question names the concept it checks. Use the annotations and why-notes, and when the user has edited " +

@@ -34,7 +34,8 @@ type Props = {
   onAsk?: (selection: CodeSelection) => void;
 };
 
-const KIND_LABELS: Readonly<Record<CodeNote["kind"], string>> = {
+/** What each kind of note is called where it is shown. */
+export const KIND_LABELS: Readonly<Record<CodeNote["kind"], string>> = {
   block: "Note",
   line: "Line note",
   why: "Why",
@@ -112,7 +113,7 @@ export function AnnotatedCode({ file, rows, annotations, tokens, captionFor, act
                 </strong>
                 {caption ? <span className="note-caption">{caption}</span> : null}
                 <div className="markdown note-text">
-                  <Markdown text={annotation.text} />
+                  <Markdown text={annotation.text} reflowCode />
                 </div>
                 {action ? (
                   <button type="button" className="ghost note-action" onClick={action.onClick}>

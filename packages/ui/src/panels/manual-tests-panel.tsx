@@ -1,6 +1,7 @@
 import type { ManualTestsView } from "@larkcode/rpc";
+import { chunkName } from "@larkcode/schema";
 import { useId } from "react";
-import { InlineMarkdown, Markdown } from "../chat/markdown.js";
+import { InlineMarkdown, Markdown, RichText } from "../chat/markdown.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 
 /**
@@ -22,8 +23,13 @@ export function ManualTestsPanel() {
   const start = () => void controls.run("Writing manual tests", "session.startManualTests", {});
 
   return (
-    <div className="panel manual-tests">
-      <h2>Manual tests for chunk {presented.chunk.id}</h2>
+    <div className="panel manual-tests doc">
+      <header className="doc-head">
+        <p className="doc-eyebrow">Manual tests</p>
+        <h2>
+          <InlineMarkdown text={chunkName(harness.plan, presented.chunk.id)} />
+        </h2>
+      </header>
       {manualTests.isWritten ? (
         <Checklist manualTests={manualTests} canCheck={isVerifying && !isBusy} />
       ) : isVerifying ? (
@@ -32,7 +38,7 @@ export function ManualTestsPanel() {
             LarkCode suggests a few things to try by hand to see the chunk working
             {manualTests.mode === "gated" ? "; check each one off before you approve it." : ". You can skip them."}
           </p>
-          <button type="button" disabled={isBusy} onClick={start}>
+          <button type="button" className="primary" disabled={isBusy} onClick={start}>
             Get manual tests
           </button>
         </>
@@ -61,20 +67,25 @@ function Checklist({ manualTests, canCheck }: { manualTests: ManualTestsView; ca
   return (
     <>
       {manualTests.note ? (
-        <div className="markdown">
-          <Markdown text={manualTests.note} />
+        <div className="markdown manual-test-note">
+          <Markdown text={manualTests.note} reflowCode />
         </div>
       ) : null}
       {total === 0 ? (
         <p className="muted">Nothing to test by hand in this chunk.</p>
       ) : (
         <>
-          <p>
-            <strong>
-              {done} of {total} checked off
-            </strong>
-            {done === total ? " – approve the chunk when you're ready." : null}
-          </p>
+          <div className="manual-test-progress">
+            <p>
+              <strong>
+                {done} of {total} checked off
+              </strong>
+              {done === total ? " – approve the chunk when you're ready." : null}
+            </p>
+            <div className="quiz-meter" aria-hidden="true">
+              <span className="quiz-meter-fill" style={{ width: `${Math.round((done / total) * 100)}%` }} />
+            </div>
+          </div>
           <ol className="manual-test-list">
             {manualTests.tests.map((test, i) => {
               const id = `${baseId}-${i}`;
@@ -94,14 +105,15 @@ function Checklist({ manualTests, canCheck }: { manualTests: ManualTestsView; ca
                   </div>
                   <ol className="manual-test-steps">
                     {keyedSteps(test.steps).map(({ key, step }) => (
-                      <li key={key} className="prose">
-                        <InlineMarkdown text={step} />
+                      <li key={key}>
+                        <RichText text={step} reflowCode />
                       </li>
                     ))}
                   </ol>
-                  <p className="prose">
-                    <strong>Expect:</strong> <InlineMarkdown text={test.expected} />
-                  </p>
+                  <div className="manual-test-expect">
+                    <span className="manual-test-expect-label">Expect</span>
+                    <RichText text={test.expected} reflowCode />
+                  </div>
                 </li>
               );
             })}
