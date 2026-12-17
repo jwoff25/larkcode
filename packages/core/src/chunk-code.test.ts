@@ -153,6 +153,95 @@ describe("rewriteChunk", () => {
     }
   });
 
+  it("never keeps a chunk that imports a package its package.json doesn't list, even when the install can't run", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const gitHelper = new GitHelper(root);
+    const baseSha = await gitHelper.commitFiles({
+      base: "HEAD",
+      files: [{ path: "package.json", content: '{ "dependencies": { "socket.io": "^4" } }\n' }],
+      message: "manifest",
+    });
+    const worktree = new CheckWorktree(gitHelper, {
+      checks: { setup: [process.execPath, "-e", "process.exit(1)"] },
+      env: { PATH: process.env.PATH ?? "" },
+    });
+    const code = { path: "src/a.mjs", content: 'import { io } from "socket.io-client";\nexport const a = io;\n' };
+    const manifest = {
+      path: "package.json",
+      content: '{ "dependencies": { "socket.io": "^4", "socket.io-client": "^4" } }\n',
+    };
+    const chunker = scriptedProvider([
+      JSON.stringify({ files: [code] }),
+      JSON.stringify({ files: [code] }),
+      JSON.stringify({ files: [code, manifest] }),
+    ]);
+    try {
+      const sha = await rewriteChunk({
+        chunker: chunker.provider,
+        git: gitHelper,
+        worktree,
+        baseSha,
+        input: {
+          spec: "# Spec",
+          conventions: "# Conventions",
+          chunk,
+          files: [{ path: "src/a.mjs", current: undefined, planned: "a\n" }],
+          departures: "",
+          budget: { targetMin: 1, targetMax: 10, boilerplateMax: 15 },
+        },
+        onProgress: () => {},
+      });
+
+      expect(chunker.requests).toHaveLength(3);
+      expect(chunker.requests[2]?.messages.at(-1)?.content).toContain(
+        'src/a.mjs imports "socket.io-client", but package.json doesn\'t list it',
+      );
+      expect(git(root, "show", `${sha}:package.json`)).toContain("socket.io-client");
+    } finally {
+      await worktree.dispose();
+    }
+  });
+
+  it("blames the chunk for an install failure once an earlier attempt's install passed", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const gitHelper = new GitHelper(root);
+    const install = "process.exit(require('fs').existsSync('package.json') ? 0 : 1)";
+    const worktree = new CheckWorktree(gitHelper, {
+      checks: { setup: [process.execPath, "-e", install], build: [process.execPath, "-e", "process.exit(1)"] },
+      env: { PATH: process.env.PATH ?? "" },
+    });
+    const code = { path: "src/a.mjs", content: "export const a = 1;\n" };
+    const fixed = { path: "package.json", content: "{}\n" };
+    // 1: install fails as before; 2: fixes it, but the build fails; 3: drops the fix; 4: keeps it, still no build.
+    const chunker = scriptedProvider(
+      [[code], [code, fixed], [code], [code, fixed]].map((files) => JSON.stringify({ files })),
+    );
+    try {
+      const result = await rewriteChunk({
+        chunker: chunker.provider,
+        git: gitHelper,
+        worktree,
+        baseSha: git(root, "rev-parse", "HEAD"),
+        input: {
+          spec: "# Spec",
+          conventions: "# Conventions",
+          chunk,
+          files: [{ path: "src/a.mjs", current: undefined, planned: "a\n" }],
+          departures: "",
+          budget: { targetMin: 1, targetMax: 10, boilerplateMax: 15 },
+        },
+        onProgress: () => {},
+      }).catch((e: unknown) => e);
+
+      // Round 3's install failure isn't excused as the project's: it is sent back, and no attempt passes.
+      expect(result).toBeInstanceOf(LarkCodeError);
+      expect(chunker.requests[2]?.messages.at(-1)?.content).toContain("Return corrected files");
+      expect(chunker.requests).toHaveLength(3);
+    } finally {
+      await worktree.dispose();
+    }
+  });
+
   it("asks for an install fix only once, then keeps the chunk with the failure reported", async () => {
     const { result, events, chunker } = await rewrite([5, 5, 5], {
       setup: [process.execPath, "-e", "process.exit(1)"],

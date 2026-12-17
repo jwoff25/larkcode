@@ -3814,3 +3814,13 @@ the dependencies. The chunk arrives with a small `package.json` change that make
 tests run. If the second try still can't install (no network, say), the chunker isn't asked again: the chunk is shown
 and the reply says setup already failed the same way before it, with the error, so you know its build and tests didn't
 run.
+
+### LP-8 A chunk can't import a package that package.json doesn't list
+
+1. In a project whose `npm install` fails (a version conflict), ask for a chunk whose code imports a package the
+   project doesn't have yet (such as `socket.io-client`).
+
+**Expected:** the chunk never arrives with that import alone. Either it adds the package to `package.json` in the same
+chunk, or, after its attempts, LarkCode says it couldn't write the chunk, naming the file and the package
+("... imports "socket.io-client", but package.json doesn't list it"). A chunk whose earlier attempt fixed the install
+can't come back with the install broken again.

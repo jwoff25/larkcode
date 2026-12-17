@@ -22,6 +22,7 @@ import type { ProjectExplorer } from "./project-tools.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { renderFile } from "./snapshot.js";
 import { type UnusedSupport, unusedSupport, unusedSupportIssues } from "./support-usage.js";
+import { undeclaredPackageIssues, undeclaredPackages } from "./undeclared-packages.js";
 
 /** How many times the chunker may rewrite a chunk before LarkCode gives up: the first try plus two fixes. */
 export const MAX_CHUNK_CODE_ROUNDS = 3;
@@ -252,6 +253,8 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
   let failures: string[] = [];
   /** Whether the chunker has already been asked to fix a setup (install) command the project failed before it. */
   let hasAskedForSetupFix = false;
+  /** Whether any attempt got past the setup command, so a later setup failure is the chunk's doing. */
+  let hasSetupPassed = false;
   /** The last attempt that built but left support code unused, kept if no later one does better. */
   let builtWithUnused: { sha: string; unused: UnusedSupport[]; preExisting?: FailedCheck } | undefined;
   for (let round = 1; round <= rounds; round++) {
@@ -262,23 +265,27 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
     // No change means the project already has the chunk's code: the caller skips the chunk.
     if (lines.total === 0) return sha;
     const sizes = checkBudget([chunk], [lines], budget);
-    const unused =
-      context.supportCheck === "retry"
-        ? unusedSupport(
-            await Promise.all(
-              value.files.map(async (file) => ({
-                path: file.path,
-                before: await git.tryShowFile(baseSha, file.path),
-                after: file.content,
-              })),
-            ),
-          )
-        : [];
+    const changed = await Promise.all(
+      value.files.map(async (file) => ({
+        path: file.path,
+        before: await git.tryShowFile(baseSha, file.path),
+        after: file.content,
+      })),
+    );
+    const unused = context.supportCheck === "retry" ? unusedSupport(changed) : [];
+    // Checked without installing anything, so it holds even when the install fails and the build can't run.
+    const undeclared = undeclaredPackageIssues(
+      await undeclaredPackages(changed, (path) => git.tryShowFile(sha, path), await topLevelNames(git, sha)),
+    );
     onProgress({ type: "chunk-building" });
     const outcome = await worktree.run(sha, ["setup", ...smokeSteps(value.files.map((f) => f.path))]);
     // A failure the project already had isn't this chunk's to fix: asking again only burns a round.
     const comparison = outcome.ok ? undefined : await compareWithBase(worktree, baseSha, outcome);
-    const preExisting = !outcome.ok && comparison?.kind === "pre-existing" ? outcome : undefined;
+    // Once an attempt's install has passed, a later one that fails it broke it (by dropping a dependency fix, say):
+    // that failure is the chunk's, not the project's.
+    const breaksSetup = !outcome.ok && outcome.step === "setup" && hasSetupPassed;
+    const preExisting = !outcome.ok && comparison?.kind === "pre-existing" && !breaksSetup ? outcome : undefined;
+    if (outcome.ok || outcome.step !== "setup") hasSetupPassed = true;
     // An install that already failed means nothing was built or tested. It is usually a version conflict in the
     // manifest, which a chunk may change, so the chunker gets one round to fix it rather than the chunk going out
     // unchecked. Only once: a failure it can't fix (no network, a missing tool) is the user's to see.
@@ -289,22 +296,29 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
         message: `${failureSummary(preExisting)}. It failed before this chunk too, so nothing could be built or tested: asking the chunker to fix the dependencies in this chunk`,
         done: true,
       });
-      problems = { previous: value, issues: [setupFixRequest(preExisting)] };
+      problems = { previous: value, issues: [setupFixRequest(preExisting), ...undeclared] };
       continue;
     }
-    const passes = outcome.ok || preExisting !== undefined;
+    const passes = (outcome.ok || preExisting !== undefined) && undeclared.length === 0;
     if (passes && unused.length === 0) {
       reportOversize(sizes.oversize, onProgress);
       reportPreExisting(preExisting, onProgress);
       return sha;
     }
-    const issues =
-      outcome.ok || preExisting
-        ? unusedSupportIssues(unused)
+    const issues = [
+      ...undeclared,
+      ...(outcome.ok || preExisting
+        ? passes
+          ? unusedSupportIssues(unused)
+          : []
         : [
-            `After this chunk ${smokeProblem(outcome)}. ` +
-              describeFailure(outcome, comparison?.kind === "added" ? comparison.lines : undefined),
-          ];
+            breaksSetup
+              ? `After this chunk the setup command fails, though it passed with an earlier attempt's dependency ` +
+                `changes: keep them. ${describeFailure(outcome)}`
+              : `After this chunk ${smokeProblem(outcome)}. ` +
+                describeFailure(outcome, comparison?.kind === "added" ? comparison.lines : undefined),
+          ]),
+    ];
     if (passes) builtWithUnused = { sha, unused, preExisting };
     // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
     onProgress({ type: "chunk-rewrite-failed", round, issues });
@@ -324,6 +338,11 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
 }
 
 type FailedCheck = Extract<CheckOutcome, { ok: false }>;
+
+/** The names of the top-level files and folders in commit `sha`. */
+async function topLevelNames(git: GitHelper, sha: string): Promise<Set<string>> {
+  return new Set((await git.listFilesAt(sha)).map((path) => path.split("/")[0] ?? path));
+}
 
 /** What the chunker is told when the project's setup command failed before its chunk as well. */
 function setupFixRequest(failed: FailedCheck): string {
