@@ -138,6 +138,7 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
 } {
   const view = sessionView();
   const done = async () => result(view);
+  let shellsStarted = 0;
   const handlers: MethodHandlers = {
     "app.listRecentProjects": vi.fn(async () => []),
     "app.chooseProject": vi.fn(async () => null),
@@ -181,8 +182,10 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.cancel": vi.fn(async () => null),
     "session.recover": vi.fn(done),
     "session.discardResume": vi.fn(done),
-    "terminal.open": vi.fn(async () => ({
-      terminalId: "terminal-1",
+    "terminal.list": vi.fn(async () => []),
+    // Each new shell gets the next id (terminal-1, terminal-2, ...); reattaching returns the id it was given.
+    "terminal.open": vi.fn(async ({ terminalId }) => ({
+      terminalId: terminalId ?? `terminal-${++shellsStarted}`,
       shell: "/bin/zsh",
       cwd: view.projectRoot,
       backlog: "",

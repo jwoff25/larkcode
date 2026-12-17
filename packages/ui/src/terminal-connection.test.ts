@@ -25,11 +25,16 @@ function fakeScreen(): TerminalScreen & { text: string; resets: number } {
   };
 }
 
-function connect(overrides: Partial<MethodHandlers> = {}) {
+function connect(overrides: Partial<MethodHandlers> = {}, attachTo?: string) {
   const session = fakeSession(overrides);
   const screen = fakeScreen();
   const statuses: TerminalStatus[] = [];
-  const connection = connectTerminal({ client: session.client, screen, onStatus: (status) => statuses.push(status) });
+  const connection = connectTerminal({
+    client: session.client,
+    screen,
+    onStatus: (status) => statuses.push(status),
+    attachTo,
+  });
   const latest = () => statuses.at(-1);
   return { ...session, screen, connection, statuses, latest };
 }
@@ -49,7 +54,7 @@ describe("the terminal connection", () => {
     expect(handlers["terminal.open"]).toHaveBeenCalledWith({ cols: 80, rows: 24 });
   });
 
-  it("replays what a running shell printed before, then output that came while it answered, once each", async () => {
+  it("shows a new shell's output that came while the host answered", async () => {
     let answer: (view: { terminalId: string; shell: string; cwd: string; backlog: string }) => void = () => {};
     const { server, screen, latest } = connect({
       "terminal.open": () => new Promise((resolve) => (answer = resolve)),
@@ -59,10 +64,47 @@ describe("the terminal connection", () => {
     server.notify("terminal.output", { terminalId: "terminal-7", data: "new " });
     server.notify("terminal.output", { terminalId: "terminal-3", data: "someone else's " });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    answer({ terminalId: "terminal-7", shell: "/bin/bash", cwd: "/work/demo", backlog: "old " });
+    answer({ terminalId: "terminal-7", shell: "/bin/bash", cwd: "/work/demo", backlog: "" });
 
     await vi.waitFor(() => expect(latest()).toEqual({ kind: "running", shell: "/bin/bash" }));
-    expect(screen.text).toBe("old new ");
+    expect(screen.text).toBe("new ");
+  });
+
+  it("reattaches to a running shell by id, replaying its backlog once", async () => {
+    let answer: (view: { terminalId: string; shell: string; cwd: string; backlog: string }) => void = () => {};
+    const open = vi.fn(() => new Promise<Parameters<typeof answer>[0]>((resolve) => (answer = resolve)));
+    const { server, screen, latest } = connect({ "terminal.open": open }, "terminal-3");
+    await vi.waitFor(() => expect(open).toHaveBeenCalledWith({ cols: 80, rows: 24, terminalId: "terminal-3" }));
+
+    // The host sends what it gathered before answering, so this is already in the backlog.
+    server.notify("terminal.output", { terminalId: "terminal-3", data: "tail" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    answer({ terminalId: "terminal-3", shell: "/bin/zsh", cwd: "/work/demo", backlog: "old tail" });
+    await vi.waitFor(() => expect(latest()?.kind).toBe("running"));
+    server.notify("terminal.output", { terminalId: "terminal-3", data: " next" });
+
+    await vi.waitFor(() => expect(screen.text).toBe("old tail next"));
+  });
+
+  it("ends its shell when its tab closes, even one still starting", async () => {
+    const running = connect();
+    await vi.waitFor(() => expect(running.latest()?.kind).toBe("running"));
+    running.connection.close();
+    await vi.waitFor(() =>
+      expect(running.handlers["terminal.kill"]).toHaveBeenCalledWith({ terminalId: "terminal-1" }),
+    );
+
+    let answer: (view: { terminalId: string; shell: string; cwd: string; backlog: string }) => void = () => {};
+    const starting = connect({ "terminal.open": () => new Promise((resolve) => (answer = resolve)) });
+    await vi.waitFor(() => expect(starting.latest()).toEqual({ kind: "starting" }));
+    starting.connection.close();
+    expect(starting.handlers["terminal.kill"]).not.toHaveBeenCalled();
+    answer({ terminalId: "terminal-5", shell: "/bin/zsh", cwd: "/work/demo", backlog: "" });
+
+    await vi.waitFor(() =>
+      expect(starting.handlers["terminal.kill"]).toHaveBeenCalledWith({ terminalId: "terminal-5" }),
+    );
+    expect(starting.latest()).toEqual({ kind: "starting" });
   });
 
   it("sends what was typed while the shell started once it runs", async () => {

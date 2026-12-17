@@ -340,6 +340,7 @@ function buildMenu(): Menu {
       submenu: [
         // Ctrl on every OS, as in other editors (Cmd+` switches windows on macOS).
         { label: "Toggle Terminal", accelerator: "Ctrl+`", click: () => sendCommand("toggleTerminal") },
+        { label: "New Terminal", accelerator: "Ctrl+Shift+`", click: () => sendCommand("newTerminal") },
         { type: "separator" },
         { role: "reload" },
         { role: "forceReload" },

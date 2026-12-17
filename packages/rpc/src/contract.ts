@@ -258,6 +258,9 @@ const NoParamsSchema = z.strictObject({});
 /** Identifies one terminal (a shell started by `terminal.open`) in a window. */
 export const TerminalIdSchema = z.string().min(1).max(100);
 
+/** The most shells (terminal tabs) one window runs at a time. */
+export const TERMINAL_LIMIT = 8;
+
 /** A terminal's size in character cells. */
 const TerminalSizeSchema = z.strictObject({
   cols: z.int().min(2).max(1000),
@@ -275,6 +278,9 @@ export const TerminalViewSchema = z.strictObject({
   backlog: z.string(),
 });
 export type TerminalView = z.infer<typeof TerminalViewSchema>;
+/** A running terminal, as `terminal.list` names it. */
+export const TerminalSummarySchema = TerminalViewSchema.pick({ terminalId: true, shell: true });
+export type TerminalSummary = z.infer<typeof TerminalSummarySchema>;
 const FeedbackParamsSchema = z.strictObject({ feedback: z.string().trim().min(1).optional() });
 const ItemNumberSchema = z.int().positive();
 
@@ -420,11 +426,17 @@ export const RPC_METHODS = {
   "session.recover": { params: z.strictObject({ method: RecoveryMethodSchema }), result: ActionResultSchema },
   /** Throws away what an interrupted step saved (`HarnessView.resume`), so running it again starts from scratch. */
   "session.discardResume": { params: NoParamsSchema, result: ActionResultSchema },
+  /** The shells running in the open project's folder, oldest first, for a page that reattaches after a reload. */
+  "terminal.list": { params: NoParamsSchema, result: z.array(TerminalSummarySchema) },
   /**
-   * Starts a shell in the open project's folder, or returns the one already running there (with what it printed so
-   * far), so hiding the terminal or reloading the page keeps it. Its output arrives as `terminal.output`.
+   * Starts a new shell in the open project's folder (a new terminal tab; at most `TERMINAL_LIMIT`), or, given a
+   * `terminalId`, reattaches to that running shell with what it printed so far, so hiding the terminal or reloading
+   * the page keeps it. Its output arrives as `terminal.output`.
    */
-  "terminal.open": { params: TerminalSizeSchema, result: TerminalViewSchema },
+  "terminal.open": {
+    params: TerminalSizeSchema.extend({ terminalId: TerminalIdSchema.optional() }),
+    result: TerminalViewSchema,
+  },
   /** Types `data` (keystrokes or pasted text) into the terminal. */
   "terminal.write": {
     params: z.strictObject({ terminalId: TerminalIdSchema, data: z.string().min(1).max(1_000_000) }),
@@ -434,7 +446,7 @@ export const RPC_METHODS = {
     params: TerminalSizeSchema.extend({ terminalId: TerminalIdSchema }),
     result: z.null(),
   },
-  /** Ends the terminal's shell and everything it runs. A later `terminal.open` starts a new one. */
+  /** Ends the terminal's shell and everything it runs. Other terminals keep running. */
   "terminal.kill": { params: z.strictObject({ terminalId: TerminalIdSchema }), result: z.null() },
 } as const satisfies Record<string, MethodSpec>;
 
@@ -450,6 +462,7 @@ export const MenuCommandSchema = z.enum([
   "reexplain",
   "cancel",
   "toggleTerminal",
+  "newTerminal",
 ]);
 export type MenuCommand = z.infer<typeof MenuCommandSchema>;
 

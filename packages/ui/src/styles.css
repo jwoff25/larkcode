@@ -2563,18 +2563,76 @@ body.is-resizing-rows .row-splitter::after {
   gap: 8px;
   height: 32px;
   flex: none;
-  padding: 0 6px 0 12px;
+  padding: 0 6px 0 0;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
   font-size: 12.5px;
 }
 
-.terminal-title {
-  display: inline-flex;
+/* Terminal tabs: one per shell, the selected one raised to the screen's background with a yellow underline. */
+.terminal-tabs {
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.terminal-tab {
+  display: flex;
   align-items: center;
+  flex: none;
+  border-right: 1px solid var(--border);
+}
+
+.terminal-tab:first-child {
+  border-left: 1px solid var(--border);
+}
+
+.terminal-tab[data-active] {
+  background: var(--bg-elevated);
+  box-shadow: inset 0 -2px 0 var(--lark);
+}
+
+.terminal-tab .terminal-tab-button {
   gap: 6px;
-  font-weight: 600;
+  height: 100%;
+  min-height: 0;
+  padding: 0 4px 0 10px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.terminal-tab[data-active] .terminal-tab-button {
   color: var(--fg);
+}
+
+.terminal-tab .terminal-tab-button:hover:not(:disabled) {
+  background: none;
+  color: var(--fg);
+}
+
+.terminal-tab-number {
+  font-family: var(--mono);
+  font-weight: 600;
+}
+
+.terminal-tab .terminal-tab-close {
+  padding: 3px;
+  margin-right: 4px;
+  opacity: 0.6;
+}
+
+.terminal-tab:hover .terminal-tab-close,
+.terminal-tab[data-active] .terminal-tab-close,
+.terminal-tab .terminal-tab-close:focus-visible {
+  opacity: 1;
 }
 
 .terminal-status {
@@ -2586,6 +2644,7 @@ body.is-resizing-rows .row-splitter::after {
 
 .terminal-actions {
   display: flex;
+  flex: none;
   gap: 2px;
 }
 
@@ -2605,6 +2664,10 @@ body.is-resizing-rows .row-splitter::after {
   flex: 1;
   min-height: 0;
   padding: 4px 0 0 10px;
+}
+
+.terminal-screen[hidden] {
+  display: none;
 }
 
 .terminal-screen .xterm {

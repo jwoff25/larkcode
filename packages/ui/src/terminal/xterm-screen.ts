@@ -63,7 +63,10 @@ export const TERMINAL_THEMES: Readonly<Record<ColorScheme, ITheme>> = {
   },
 };
 
-/** True for Ctrl+`, which toggles the panel from the app's menu and so must not be typed into the shell. */
+/**
+ * True for Ctrl+` (toggle the panel) and Ctrl+Shift+` (new terminal), which belong to the app's menu and so must not
+ * be typed into the shell. The key code matches both, whatever character Shift makes on the layout.
+ */
 export function isToggleShortcut(event: Pick<KeyboardEvent, "ctrlKey" | "key" | "code">): boolean {
   return event.ctrlKey && (event.key === "`" || event.code === "Backquote");
 }

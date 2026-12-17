@@ -1,13 +1,17 @@
-import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
-import type { ColorScheme } from "../highlight.js";
-import { Close, Restart, TerminalIcon, Trash } from "../icons.js";
+import { TERMINAL_LIMIT } from "@larkcode/rpc";
 import {
-  connectTerminal,
-  type TerminalClient,
-  type TerminalConnection,
-  type TerminalStatus,
-} from "./terminal-connection.js";
-import { createXtermScreen, type XtermScreen } from "./xterm-screen.js";
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import type { ColorScheme } from "../highlight.js";
+import { Close, Plus, Restart, TerminalIcon, Trash } from "../icons.js";
+import type { TerminalClient, TerminalConnection, TerminalStatus } from "./terminal-connection.js";
+import { TerminalTab } from "./terminal-tab.js";
 
 /** Where the window remembers how tall the user made the terminal. */
 export const TERMINAL_HEIGHT_STORAGE_KEY = "larkcode.terminalHeight";
@@ -42,7 +46,7 @@ export function shellName(shell: string): string {
   return shell.split(/[\\/]/).at(-1) ?? shell;
 }
 
-function statusText(status: TerminalStatus): string {
+export function statusText(status: TerminalStatus): string {
   switch (status.kind) {
     case "starting":
       return "Starting…";
@@ -55,78 +59,119 @@ function statusText(status: TerminalStatus): string {
   }
 }
 
+/** One terminal tab: `key` names it in the page; `attachTo` is the running shell it showed before a reload. */
+type Tab = { key: number; attachTo?: string };
+
+/** The tab to select when the tab at `index` closes: the one after it, or the one before if it was last. */
+export function neighbourAfterClose<T>(tabs: readonly T[], index: number): T | undefined {
+  return tabs[index + 1] ?? tabs[index - 1];
+}
+
 type Props = {
   client: TerminalClient;
-  /** False hides the panel; its shell and screen are kept, so opening it again shows them as they were. */
+  /** False hides the panel; its shells and screens are kept, so opening it again shows them as they were. */
   isOpen: boolean;
   onClose: () => void;
   scheme: ColorScheme;
+  /** Counts New Terminal commands: each one after the panel mounted (and one before) opens a tab. */
+  newTabRequests: number;
 };
 
 /**
- * The terminal panel under the workspace: a shell in the project's folder, shown with xterm.js. It is mounted the
- * first time it opens and stays mounted while hidden, so the shell and its scrollback survive closing the panel.
+ * The terminal panel under the workspace: tabs of shells in the project's folder, shown with xterm.js. It is mounted
+ * the first time it opens and stays mounted while hidden, so the shells and their scrollback survive closing the
+ * panel. After a reload it reattaches to the shells still running; closing the last tab hides the panel.
  */
-export function TerminalPanel({ client, isOpen, onClose, scheme }: Props) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const screenRef = useRef<XtermScreen | undefined>(undefined);
-  const connectionRef = useRef<TerminalConnection | undefined>(undefined);
-  const [status, setStatus] = useState<TerminalStatus>({ kind: "starting" });
+export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests }: Props) {
+  const idPrefix = useId();
+  /** Undefined while the panel asks which shells are already running. */
+  const [tabs, setTabs] = useState<Tab[] | undefined>(undefined);
+  const [activeKey, setActiveKey] = useState<number | undefined>(undefined);
+  const [statuses, setStatuses] = useState<ReadonlyMap<number, TerminalStatus>>(new Map());
   const [height, setHeight] = useState(readTerminalHeight);
-  const schemeRef = useRef(scheme);
-  schemeRef.current = scheme;
+  const connections = useRef(new Map<number, TerminalConnection>());
+  const [connectedKeys, setConnectedKeys] = useState<ReadonlySet<number>>(new Set());
+  const nextKey = useRef(1);
+  const handledRequests = useRef(0);
+  const tabRefs = useRef(new Map<number, HTMLButtonElement>());
 
   useEffect(() => {
-    const element = hostRef.current;
-    if (!element) return;
     let isCurrent = true;
-    let stopInput: (() => void) | undefined;
-    let observer: ResizeObserver | undefined;
-    createXtermScreen(element, schemeRef.current).then(
-      (screen) => {
-        if (!isCurrent) {
-          screen.dispose();
-          return;
-        }
-        screenRef.current = screen;
-        screen.fit();
-        const connection = connectTerminal({ client, screen, onStatus: setStatus });
-        connectionRef.current = connection;
-        stopInput = screen.onInput((data) => connection.input(data));
-        observer = new ResizeObserver(() => {
-          // A hidden panel has no size; fitting it then would shrink the shell to nothing.
-          if (element.offsetParent === null) return;
-          if (screen.fit()) connection.resize();
-        });
-        observer.observe(element);
-        screen.focus();
+    client.call("terminal.list", {}).then(
+      (running) => {
+        if (!isCurrent) return;
+        const restored = running.map(({ terminalId }) => ({ key: nextKey.current++, attachTo: terminalId }));
+        setTabs(restored);
+        setActiveKey(restored[0]?.key);
       },
       (err: unknown) => {
-        if (isCurrent) setStatus({ kind: "failed", message: err instanceof Error ? err.message : String(err) });
+        // A host that can't list its shells can still start one.
+        console.warn("LarkCode: couldn't list the running terminals", err);
+        if (isCurrent) setTabs([]);
       },
     );
     return () => {
       isCurrent = false;
-      observer?.disconnect();
-      stopInput?.();
-      connectionRef.current?.dispose();
-      connectionRef.current = undefined;
-      screenRef.current?.dispose();
-      screenRef.current = undefined;
     };
   }, [client]);
 
-  useEffect(() => {
-    screenRef.current?.setScheme(scheme);
-  }, [scheme]);
+  const addTab = useCallback(() => {
+    const key = nextKey.current++;
+    setTabs((current) => (current === undefined || current.length >= TERMINAL_LIMIT ? current : [...current, { key }]));
+    setActiveKey(key);
+  }, []);
 
+  // A New Terminal command opens a tab, and so does showing a panel that has none (its first opening included).
   useEffect(() => {
-    if (!isOpen) return;
-    const screen = screenRef.current;
-    if (!screen) return;
-    if (screen.fit()) connectionRef.current?.resize();
-    screen.focus();
-  }, [isOpen]);
+    if (tabs === undefined) return;
+    const isRequested = newTabRequests !== handledRequests.current;
+    handledRequests.current = newTabRequests;
+    if ((isRequested && tabs.length < TERMINAL_LIMIT) || (isOpen && tabs.length === 0)) addTab();
+  }, [tabs, isOpen, newTabRequests, addTab]);
+
+  const closeTab = (key: number) => {
+    if (!tabs) return;
+    connections.current.get(key)?.close();
+    const index = tabs.findIndex((tab) => tab.key === key);
+    const remaining = tabs.filter((tab) => tab.key !== key);
+    setTabs(remaining);
+    setStatuses((current) => {
+      const next = new Map(current);
+      next.delete(key);
+      return next;
+    });
+    if (activeKey === key) setActiveKey(neighbourAfterClose(tabs, index)?.key);
+    if (remaining.length === 0) onClose();
+  };
+
+  const selectTab = (key: number) => {
+    setActiveKey(key);
+    tabRefs.current.get(key)?.focus();
+  };
+
+  /** Arrow keys, Home and End move between tabs, as in any tab list. */
+  const onTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (!tabs || tabs.length === 0) return;
+    const last = tabs.length - 1;
+    const target =
+      event.key === "ArrowRight"
+        ? index === last
+          ? 0
+          : index + 1
+        : event.key === "ArrowLeft"
+          ? index === 0
+            ? last
+            : index - 1
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? last
+              : undefined;
+    const tab = target === undefined ? undefined : tabs[target];
+    if (!tab) return;
+    event.preventDefault();
+    selectTab(tab.key);
+  };
 
   const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -154,7 +199,13 @@ export function TerminalPanel({ client, isOpen, onClose, scheme }: Props) {
     saveTerminalHeight(next);
   };
 
-  const isStarting = status.kind === "starting";
+  const activeStatus: TerminalStatus = (activeKey !== undefined ? statuses.get(activeKey) : undefined) ?? {
+    kind: "starting",
+  };
+  const activeConnection = activeKey !== undefined ? connections.current.get(activeKey) : undefined;
+  const isActiveConnected = activeKey !== undefined && connectedKeys.has(activeKey);
+  const tabId = (key: number) => `${idPrefix}-tab-${key}`;
+  const screenId = (key: number) => `${idPrefix}-screen-${key}`;
   return (
     <section className="terminal-panel" aria-label="Terminal" hidden={!isOpen} style={{ height }}>
       {/* biome-ignore lint/a11y/useSemanticElements: a draggable splitter has no native element; it is a focusable separator. */}
@@ -174,18 +225,67 @@ export function TerminalPanel({ client, isOpen, onClose, scheme }: Props) {
         }}
       />
       <div className="terminal-toolbar">
-        <span className="terminal-title">
-          <TerminalIcon size={14} />
-          Terminal
-          <span className="terminal-status">{statusText(status)}</span>
-        </span>
+        <div className="terminal-tabs" role="tablist" aria-label="Terminals">
+          {(tabs ?? []).map((tab, index) => {
+            const isActive = tab.key === activeKey;
+            const status = statuses.get(tab.key) ?? { kind: "starting" };
+            const number = index + 1;
+            return (
+              <div key={tab.key} className="terminal-tab" data-active={isActive || undefined} role="presentation">
+                <button
+                  type="button"
+                  role="tab"
+                  id={tabId(tab.key)}
+                  aria-selected={isActive}
+                  aria-controls={screenId(tab.key)}
+                  tabIndex={isActive ? 0 : -1}
+                  className="terminal-tab-button"
+                  ref={(element) => {
+                    if (element) tabRefs.current.set(tab.key, element);
+                    else tabRefs.current.delete(tab.key);
+                  }}
+                  onClick={() => setActiveKey(tab.key)}
+                  onKeyDown={(event) => onTabKeyDown(event, index)}
+                  title={`Terminal ${number}`}
+                >
+                  <TerminalIcon size={13} />
+                  <span className="terminal-tab-number">{number}</span>
+                  <span className="terminal-status">{statusText(status)}</span>
+                </button>
+                <button
+                  type="button"
+                  className="ghost icon-button terminal-tab-close"
+                  onClick={() => closeTab(tab.key)}
+                  title="Close this terminal and end its shell"
+                  aria-label={`Close terminal ${number}`}
+                >
+                  <Close size={12} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
         <div className="terminal-actions">
           <button
             type="button"
             className="ghost icon-button"
-            onClick={() => connectionRef.current?.restart()}
-            disabled={isStarting || !connectionRef.current}
-            title="Start a new shell"
+            onClick={addTab}
+            disabled={tabs === undefined || tabs.length >= TERMINAL_LIMIT}
+            title={
+              tabs !== undefined && tabs.length >= TERMINAL_LIMIT
+                ? `${TERMINAL_LIMIT} terminals are open, the most a window runs`
+                : "Open another terminal (Ctrl+Shift+`)"
+            }
+            aria-label="New terminal"
+          >
+            <Plus size={14} />
+          </button>
+          <button
+            type="button"
+            className="ghost icon-button"
+            onClick={() => activeConnection?.restart()}
+            disabled={activeStatus.kind === "starting" || !isActiveConnected}
+            title="Start a new shell in this tab"
             aria-label="Restart the terminal"
           >
             <Restart size={14} />
@@ -193,9 +293,9 @@ export function TerminalPanel({ client, isOpen, onClose, scheme }: Props) {
           <button
             type="button"
             className="ghost icon-button"
-            onClick={() => connectionRef.current?.kill()}
-            disabled={status.kind !== "running"}
-            title="End the shell and what it runs"
+            onClick={() => activeConnection?.kill()}
+            disabled={activeStatus.kind !== "running"}
+            title="End this tab's shell and what it runs"
             aria-label="Kill the terminal"
           >
             <Trash size={14} />
@@ -211,12 +311,40 @@ export function TerminalPanel({ client, isOpen, onClose, scheme }: Props) {
           </button>
         </div>
       </div>
-      {status.kind === "failed" ? (
+      {activeStatus.kind === "failed" ? (
         <p className="terminal-error" role="alert">
-          {status.message}
+          {activeStatus.message}
         </p>
       ) : null}
-      <div className="terminal-screen" ref={hostRef} />
+      {(tabs ?? []).map((tab) => (
+        <TerminalTab
+          key={tab.key}
+          id={screenId(tab.key)}
+          labelledBy={tabId(tab.key)}
+          client={client}
+          attachTo={tab.attachTo}
+          isActive={tab.key === activeKey}
+          isPanelOpen={isOpen}
+          scheme={scheme}
+          onStatus={(status) =>
+            setStatuses((current) => {
+              const next = new Map(current);
+              next.set(tab.key, status);
+              return next;
+            })
+          }
+          onConnection={(connection) => {
+            if (connection) connections.current.set(tab.key, connection);
+            else connections.current.delete(tab.key);
+            setConnectedKeys((current) => {
+              const next = new Set(current);
+              if (connection) next.add(tab.key);
+              else next.delete(tab.key);
+              return next;
+            });
+          }}
+        />
+      ))}
     </section>
   );
 }
