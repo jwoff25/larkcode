@@ -16,6 +16,12 @@ The first public release.
 
 ### Added
 
+- The models follow your project's AGENTS.md and CLAUDE.md. LarkCode reads them (and `CLAUDE.local.md`,
+  `.claude/CLAUDE.md`, `.claude/rules/`, nested ones in subfolders, `@path` imports, and your own
+  `~/.claude/CLAUDE.md`) and gives them to the models that design, write and review code. It also finds Agent Skills
+  (`SKILL.md` folders in `.claude/skills`, `.agents/skills` and the same folders in your home): the HLD picks the
+  skills that fit the task and lists them, and the models that write it follow them in full. `larkcode skills`
+  shows what the models are given.
 - Each approved chunk is its own commit on your current branch, titled after the chunk (with a `LarkCode-Chunk:`
   trailer), holding the chunk's files and any edits you made to the project since the last approval, but never
   `.harness/` or anything else you have uncommitted or staged. The app's new History tab and `larkcode history` list

@@ -44,6 +44,7 @@ export async function checkHarness(projectRoot: string): Promise<HarnessProblem[
     check(HARNESS_FILES.chat, "remove", () => store.readChat()),
     check(HARNESS_FILES.marginNotes, "remove", () => store.readMarginNotes()),
     check(HARNESS_FILES.resume, "remove", () => store.tryReadResumeJournal()),
+    check(HARNESS_FILES.skills, "remove", () => store.readActiveSkills()),
     checkLog(store, problems),
   ]);
   const reviewNeeded = cursor?.phase === "RECONCILE" ? cursor.chunkId : null;
@@ -75,6 +76,7 @@ const FILE_ORDER: readonly string[] = [
   HARNESS_FILES.chat,
   HARNESS_FILES.marginNotes,
   HARNESS_FILES.resume,
+  HARNESS_FILES.skills,
   HARNESS_FILES.log,
 ];
 

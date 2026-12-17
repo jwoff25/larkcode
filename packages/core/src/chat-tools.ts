@@ -13,6 +13,7 @@ import {
   type PermissionStore,
   type ToolRequest,
 } from "./permissions.js";
+import { skillRoots } from "./skills.js";
 
 /** Most tool calls the chat may make while answering one message, over all its rounds. */
 export const MAX_TOOL_CALLS_PER_MESSAGE = 16;
@@ -146,7 +147,14 @@ export async function runChatTool(
   call: ChatToolCall,
   options: ChatToolsOptions,
 ): Promise<ChatToolResult> {
-  const context: PermissionContext = { projectRoot: resolve(projectRoot), home: options.home };
+  const context: PermissionContext = {
+    projectRoot: resolve(projectRoot),
+    home: options.home,
+    // The skill index gives the user's skills by path, for the chat to read when one fits.
+    readableFolders: skillRoots(projectRoot, { home: options.home, env: options.env })
+      .filter((root) => root.scope === "user")
+      .map((root) => root.dir),
+  };
   const step = (text: string) => options.onStep?.(text);
   if (call.tool === "run" && call.command.length === 0) {
     return { call, status: "failed", output: "command is empty: give the program and its arguments." };

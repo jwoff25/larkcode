@@ -1,6 +1,12 @@
 import { resolve } from "node:path";
 import type { Message, MessageImage, ModelProvider } from "@larkcode/providers";
-import { type CheckCommands, CheckCommandsSchema, type Role } from "@larkcode/schema";
+import {
+  type CheckCommands,
+  CheckCommandsSchema,
+  MAX_ACTIVE_SKILLS,
+  type Role,
+  SkillNameSchema,
+} from "@larkcode/schema";
 import { z } from "zod";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
@@ -133,6 +139,8 @@ export const SpecDraftSchema = z.strictObject({
   outOfScope: z.array(z.string().min(1)),
   decisions: z.array(z.strictObject({ decision: z.string().min(1), reason: z.string().min(1) })),
   checks: CheckCommandsSchema,
+  /** The user's skills (listed in the planner's instructions) whose instructions the task follows. */
+  skills: z.array(SkillNameSchema).max(MAX_ACTIVE_SKILLS).default([]),
 });
 export type SpecDraft = z.infer<typeof SpecDraftSchema>;
 
@@ -233,6 +241,8 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     '["npm", "test"]): setup installs dependencies in a fresh copy of the project, build compiles or type-checks ' +
     "it, test runs the tests. Use the commands the project already has where they exist. Leave one out only when " +
     "the project has no such step.\n\n" +
+    "skills names the user's skills, from the list under Skills if there is one, that the task should follow: " +
+    "only those whose descriptions fit this work, and none when there is no list or none fits.\n\n" +
     writingGuide("spec"),
   schema: SpecDraftSchema,
   render: ({ request, project, answers, revision, quick, missing }) => {
@@ -396,6 +406,8 @@ export async function writeSpec(
     store.writeText(HARNESS_FILES.spec, renderSpec(draft, request)),
     // Keep a timeout the user set; the commands come from the new spec.
     store.writeConfig({ ...config, checks: { ...draft.checks, timeoutMs: config.checks?.timeoutMs } }),
+    // The models that write the task get these skills in full (see `loadProjectGuidance`).
+    store.writeActiveSkills({ active: [...new Set(draft.skills)] }),
   ]);
   if (cursor.phase === "SPEC") await moveTo(store, cursor, "SPEC_REVIEW", { now });
   return { draft, answers, specPath: store.path(HARNESS_FILES.spec) };
@@ -456,6 +468,9 @@ export function renderSpec(draft: SpecDraft, request: string): string {
     `## Checks\n\nThese run in a temporary copy of the project to check that every chunk builds. ` +
       `Change them under \`checks\` in \`.harness/config.json\`.\n\n${renderChecks(draft.checks)}`,
     `## Decisions log\n\n${bullets(draft.decisions.map((d) => `**${d.decision}**: ${d.reason}`))}`,
+    ...(draft.skills.length === 0
+      ? []
+      : [`## Skills\n\nThe task follows these skills:\n\n${bullets(draft.skills.map((name) => `**${name}**`))}`]),
   ]
     .join("\n\n")
     .concat("\n");

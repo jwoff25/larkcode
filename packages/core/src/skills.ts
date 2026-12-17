@@ -1,0 +1,160 @@
+import { readdir, readFile, realpath } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
+import { type SkillFrontMatter, SkillFrontMatterSchema } from "@larkcode/schema";
+import { parse as parseYaml } from "yaml";
+import { errorMessage, hasErrorCode } from "./errors.js";
+import { type InstructionScope, type InstructionsOptions, realFolder } from "./instructions.js";
+import { isInside } from "./permissions.js";
+import { userConfigDir } from "./user-config.js";
+
+/** The file that makes a folder a skill. */
+export const SKILL_FILE = "SKILL.md";
+
+/** Longest skill body the models are shown in full; the rest is cut. */
+export const MAX_SKILL_BODY_CHARS = 20_000;
+
+/** Most skills listed to the models; the user's beyond it are left out. */
+export const MAX_LISTED_SKILLS = 64;
+
+/** A folder of skills: each of its subfolders with a `SKILL.md` is one skill. */
+export interface SkillRoot {
+  scope: InstructionScope;
+  dir: string;
+}
+
+/** One Agent Skill found on disk. */
+export interface Skill {
+  name: string;
+  description: string;
+  scope: InstructionScope;
+  /** The skill's folder, absolute: its scripts, references and assets are in it. */
+  dir: string;
+  /** Its `SKILL.md`, absolute. */
+  file: string;
+}
+
+/** Skills found for a project, and why any were left out. */
+export interface DiscoveredSkills {
+  skills: Skill[];
+  /** Skills that couldn't be read or were left out, one sentence each. */
+  problems: string[];
+}
+
+/** A `SKILL.md` split into its front matter and its instructions. */
+export type ParsedSkillFile = { ok: true; frontMatter: SkillFrontMatter; body: string } | { ok: false; error: string };
+
+/**
+ * The folders skills are found in, highest precedence first: the project's `.claude/skills` (Claude Code) and
+ * `.agents/skills` (the cross-tool location), then the user's `~/.claude/skills`, `~/.agents/skills` and `skills` in
+ * the LarkCode user folder.
+ */
+export function skillRoots(projectRoot: string, options: InstructionsOptions): SkillRoot[] {
+  const { home, env } = options;
+  return [
+    { scope: "project", dir: join(projectRoot, ".claude", "skills") },
+    { scope: "project", dir: join(projectRoot, ".agents", "skills") },
+    { scope: "user", dir: join(home, ".claude", "skills") },
+    { scope: "user", dir: join(home, ".agents", "skills") },
+    { scope: "user", dir: join(userConfigDir(env, process.platform, home), "skills") },
+  ];
+}
+
+/**
+ * The skills in `skillRoots`. When two have the same name, the first found wins, so a project's skill overrides the
+ * user's. A `SKILL.md` without a valid name and description is left out, and so is a project skill whose folder links
+ * outside the project.
+ */
+export async function discoverSkills(projectRoot: string, options: InstructionsOptions): Promise<DiscoveredSkills> {
+  const root = await realFolder(projectRoot);
+  const skills: Skill[] = [];
+  const problems: string[] = [];
+  for (const skillRoot of skillRoots(root, options)) {
+    for (const folder of await subfolders(skillRoot.dir)) {
+      const dir = join(skillRoot.dir, folder);
+      const file = join(dir, SKILL_FILE);
+      const text = await readOptional(file);
+      if (text === undefined) continue;
+      if (skillRoot.scope === "project" && !isInside(root, await realpath(file))) {
+        problems.push(`${showPath(file, options.home)} links outside the project, so it was left out.`);
+        continue;
+      }
+      const parsed = parseSkillFile(text, folder);
+      if (!parsed.ok) {
+        problems.push(`${showPath(file, options.home)} was left out: ${parsed.error}`);
+        continue;
+      }
+      const { name, description } = parsed.frontMatter;
+      const existing = skills.find((s) => s.name === name);
+      if (existing) {
+        problems.push(
+          `${showPath(file, options.home)} is hidden by the skill of the same name in ${showPath(existing.dir, options.home)}.`,
+        );
+        continue;
+      }
+      if (skills.length >= MAX_LISTED_SKILLS) {
+        problems.push(`${showPath(file, options.home)} was left out: only ${MAX_LISTED_SKILLS} skills are listed.`);
+        continue;
+      }
+      skills.push({ name, description, scope: skillRoot.scope, dir, file });
+    }
+  }
+  return { skills, problems };
+}
+
+/**
+ * Splits a `SKILL.md` into its YAML front matter and its body. A missing `name` defaults to `folder`, as Claude Code
+ * does; the description is required, since the models choose skills by it.
+ */
+export function parseSkillFile(text: string, folder: string): ParsedSkillFile {
+  const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
+  if (!match) return { ok: false, error: "it has no front matter (a block between --- lines at the top)." };
+  let data: unknown;
+  try {
+    data = parseYaml(match[1] ?? "");
+  } catch (err) {
+    return { ok: false, error: `its front matter isn't valid YAML: ${errorMessage(err)}` };
+  }
+  const fields = typeof data === "object" && data !== null ? data : {};
+  const parsed = SkillFrontMatterSchema.safeParse({ name: folder, ...fields });
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return { ok: false, error: `${issue?.path.join(".") || "front matter"}: ${issue?.message ?? "invalid"}.` };
+  }
+  return { ok: true, frontMatter: parsed.data, body: text.slice(match[0].length).trim() };
+}
+
+/** The instructions of `skill` (its `SKILL.md` without the front matter), cut at `MAX_SKILL_BODY_CHARS`. */
+export async function readSkillBody(skill: Skill): Promise<string> {
+  const parsed = parseSkillFile(await readFile(skill.file, "utf8"), skill.name);
+  const body = parsed.ok ? parsed.body : "";
+  return body.length > MAX_SKILL_BODY_CHARS
+    ? `${body.slice(0, MAX_SKILL_BODY_CHARS)}\n[... the rest of ${SKILL_FILE} was cut]`
+    : body;
+}
+
+/** `path` for messages: starting with `~` inside the home folder. */
+export function showPath(path: string, home: string): string {
+  return isInside(home, path) ? ["~", ...relative(home, path).split(sep)].filter(Boolean).join("/") : path;
+}
+
+async function subfolders(dir: string): Promise<string[]> {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries
+      .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
+      .map((entry) => entry.name)
+      .sort();
+  } catch (err) {
+    if (hasErrorCode(err, "ENOENT") || hasErrorCode(err, "ENOTDIR")) return [];
+    throw err;
+  }
+}
+
+async function readOptional(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (err) {
+    if (hasErrorCode(err, "ENOENT") || hasErrorCode(err, "ENOTDIR")) return undefined;
+    throw err;
+  }
+}

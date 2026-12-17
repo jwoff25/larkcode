@@ -1,0 +1,72 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { HarnessStore } from "@larkcode/core";
+import { afterEach, describe, expect, it } from "vitest";
+import { run } from "./cli.js";
+import type { Io } from "./io.js";
+
+const dirs: string[] = [];
+afterEach(async () => {
+  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true, maxRetries: 5 })));
+});
+
+async function tempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "larkcode-skills-"));
+  dirs.push(dir);
+  return dir;
+}
+
+async function put(root: string, path: string, text: string): Promise<void> {
+  await mkdir(dirname(join(root, path)), { recursive: true });
+  await writeFile(join(root, path), text);
+}
+
+async function project(): Promise<{ io: Io; out: string[] }> {
+  const [cwd, home] = await Promise.all([tempDir(), tempDir()]);
+  const out: string[] = [];
+  const io: Io = {
+    cwd,
+    home,
+    env: { PATH: process.env.PATH, LARKCODE_CONFIG_DIR: join(home, "larkcode") },
+    out: (line) => out.push(line),
+    err: (line) => out.push(line),
+  };
+  expect(await run(["init", "--mode", "learn", "--provider", "ollama"], io)).toBe(0);
+  out.length = 0;
+  return { io, out };
+}
+
+describe("larkcode skills", () => {
+  it("lists the instruction files, the skills with the ones in use, and what was left out", async () => {
+    const { io, out } = await project();
+    await put(io.cwd, "AGENTS.md", "Use pnpm.");
+    await put(io.cwd, "api/CLAUDE.md", "Return Results.");
+    await put(io.cwd, ".claude/skills/routes/SKILL.md", "---\nname: routes\ndescription: Adds routes.\n---\nBody");
+    await put(io.home ?? "", ".agents/skills/broken/SKILL.md", "no front matter");
+    await new HarnessStore(io.cwd).writeActiveSkills({ active: ["routes"] });
+
+    expect(await run(["skills"], io)).toBe(0);
+
+    expect(out).toEqual([
+      "Instructions the models follow:",
+      "  AGENTS.md",
+      "  api/CLAUDE.md  (for api/)",
+      "Skills:",
+      "  routes [in use]  (project) Adds routes.",
+      "Left out:",
+      "  ~/.agents/skills/broken/SKILL.md was left out: it has no front matter (a block between --- lines at the top).",
+    ]);
+  });
+
+  it("says how to add instructions and skills when there are none", async () => {
+    const { io, out } = await project();
+
+    expect(await run(["skills"], io)).toBe(0);
+
+    expect(out).toEqual([
+      "Instructions: none. Add an AGENTS.md or CLAUDE.md to the project for the models to follow.",
+      "Skills: none. Add one as .claude/skills/<name>/SKILL.md or .agents/skills/<name>/SKILL.md.",
+    ]);
+  });
+});

@@ -35,3 +35,17 @@ values before writing.
 
 The rest of `.harness/` (the spec, plan, chunks, reviews and log) is written by LarkCode. Edit `spec.md` freely before
 approving it; leave the JSON files to LarkCode.
+
+## Instructions and skills
+
+The models that design, write and review your code follow the instruction files you keep for coding agents:
+
+- `AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md` at the project root and in any subfolder (a
+  subfolder's file applies to the files under it), and `.claude/rules/*.md`.
+- Your own `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `AGENTS.md` in the LarkCode config folder.
+- Files they import with `@path` (a project file can only import files in the project).
+
+LarkCode also finds [Agent Skills](https://agentskills.io): folders with a `SKILL.md` in `.claude/skills/` or
+`.agents/skills/`, in the project or your home folder. The models see every skill's name and description; the HLD
+picks the skills that fit the task and lists them under **Skills**, and the models that write the task then follow
+those skills in full. Run `larkcode skills` to see what the models are given, and why a file was left out.

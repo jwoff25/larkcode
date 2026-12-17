@@ -81,6 +81,20 @@ describe("runChatTool", () => {
     expect(await store.forProject(root)).toMatchObject({ allow: [], additionalDirectories: [] });
   });
 
+  it("reads the user's skill folders without asking, since the chat is shown the skills by path", async () => {
+    const { root, other, store } = await setup();
+    await mkdir(join(other, ".claude", "skills", "deploy"), { recursive: true });
+    await writeFile(join(other, ".claude", "skills", "deploy", "SKILL.md"), "Deploy with care.\n");
+    const { options, questions } = toolOptions(store);
+
+    const result = await runChatTool(root, read("~/.claude/skills/deploy/SKILL.md"), { ...options, home: other });
+    const elsewhere = await runChatTool(root, read("~/notes.txt"), { ...options, home: other });
+
+    expect(result).toMatchObject({ status: "done", output: "Deploy with care.\n" });
+    expect(elsewhere.status).toBe("denied");
+    expect(questions).toHaveLength(1);
+  });
+
   it("remembers the folder when the user always allows it, and asks no more", async () => {
     const { root, other, store } = await setup();
     const { options, questions } = toolOptions(store, [{ kind: "always" }]);

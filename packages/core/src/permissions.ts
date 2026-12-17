@@ -71,6 +71,8 @@ export interface PermissionDecision {
 export interface PermissionContext {
   projectRoot: string;
   home: string;
+  /** More folders the chat may read without asking, like the project: the user's skill folders. */
+  readableFolders?: readonly string[];
 }
 
 /**
@@ -106,7 +108,7 @@ export function decidePermission(
     );
     if (denied) return { decision: "deny", reason: `${denied} is denied to Read` };
   }
-  const folders = workingDirectories(permissions, context);
+  const folders = [...workingDirectories(permissions, context), ...(context.readableFolders ?? [])];
   if (request.tool === "read") {
     return folders.some((folder) => isInside(folder, request.path))
       ? { decision: "allow", reason: "Inside a folder LarkCode may read" }
