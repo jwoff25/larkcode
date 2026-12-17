@@ -1,6 +1,7 @@
 import type { ModelProvider } from "@larkcode/providers";
 import type { Budget, PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
+import { reportActivity, uniqueActivityKey } from "./activity.js";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
 import {
   type CheckOutcome,
@@ -249,6 +250,8 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
     context;
   let problems: ChunkProblems | undefined;
   let failures: string[] = [];
+  /** Whether the chunker has already been asked to fix a setup (install) command the project failed before it. */
+  let hasAskedForSetupFix = false;
   /** The last attempt that built but left support code unused, kept if no later one does better. */
   let builtWithUnused: { sha: string; unused: UnusedSupport[]; preExisting?: FailedCheck } | undefined;
   for (let round = 1; round <= rounds; round++) {
@@ -276,6 +279,19 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
     // A failure the project already had isn't this chunk's to fix: asking again only burns a round.
     const comparison = outcome.ok ? undefined : await compareWithBase(worktree, baseSha, outcome);
     const preExisting = !outcome.ok && comparison?.kind === "pre-existing" ? outcome : undefined;
+    // An install that already failed means nothing was built or tested. It is usually a version conflict in the
+    // manifest, which a chunk may change, so the chunker gets one round to fix it rather than the chunk going out
+    // unchecked. Only once: a failure it can't fix (no network, a missing tool) is the user's to see.
+    if (preExisting?.step === "setup" && !hasAskedForSetupFix && round < rounds) {
+      hasAskedForSetupFix = true;
+      reportActivity({
+        key: uniqueActivityKey("setup-fix"),
+        message: `${failureSummary(preExisting)}. It failed before this chunk too, so nothing could be built or tested: asking the chunker to fix the dependencies in this chunk`,
+        done: true,
+      });
+      problems = { previous: value, issues: [setupFixRequest(preExisting)] };
+      continue;
+    }
     const passes = outcome.ok || preExisting !== undefined;
     if (passes && unused.length === 0) {
       reportOversize(sizes.oversize, onProgress);
@@ -308,6 +324,16 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
 }
 
 type FailedCheck = Extract<CheckOutcome, { ok: false }>;
+
+/** What the chunker is told when the project's setup command failed before its chunk as well. */
+function setupFixRequest(failed: FailedCheck): string {
+  return (
+    `The project's setup command fails on the project as it is, before this chunk too, so nothing could be built or ` +
+    `tested. ${describeFailure(failed)}\nFix it in this chunk with the smallest change to the dependency manifest ` +
+    "(such as package.json): for a version conflict, pick versions of the conflicting packages that work together, " +
+    "keeping the versions the user chose where you can. Keep the rest of the chunk as it was."
+  );
+}
 
 function reportPreExisting(failed: FailedCheck | undefined, onProgress: (event: ChunkCodeEvent) => void): void {
   if (failed === undefined) return;

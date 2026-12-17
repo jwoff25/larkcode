@@ -1,6 +1,7 @@
 import { scriptedProvider } from "@larkcode/providers/testing";
 import type { PlanChunk } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
+import { type Activity, withActivity } from "./activity.js";
 import { CheckWorktree } from "./checks.js";
 import { type ChunkCodeEvent, chunkCodeOutputSchema, rewriteChunk } from "./chunk-code.js";
 import { LarkCodeError } from "./errors.js";
@@ -45,7 +46,7 @@ describe("chunkCodeOutputSchema", () => {
 });
 
 describe("rewriteChunk", () => {
-  async function rewrite(sizes: number[], checks?: { build: string[] }) {
+  async function rewrite(sizes: number[], checks?: { build?: string[]; setup?: string[] }) {
     const root = await makeRepoWithCommit(await tempDir());
     const gitHelper = new GitHelper(root);
     const worktree = new CheckWorktree(gitHelper, { checks, env: { PATH: process.env.PATH ?? "" } });
@@ -102,6 +103,64 @@ describe("rewriteChunk", () => {
     expect(String(result)).toMatch(
       /Chunk 002 couldn't be rewritten to fit your changes after 3 attempts:\n {2}- After this chunk the project doesn't build/,
     );
+  });
+
+  it("asks the chunker once to fix an install that already failed, and keeps the fix in the chunk", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const gitHelper = new GitHelper(root);
+    // Setup fails until package.json pins versions that "resolve".
+    const install =
+      "process.exit(require('fs').existsSync('package.json') && require('./package.json').resolves ? 0 : 1)";
+    const worktree = new CheckWorktree(gitHelper, {
+      checks: { setup: [process.execPath, "-e", install] },
+      env: { PATH: process.env.PATH ?? "" },
+    });
+    const code = { path: "src/a.mjs", content: "export const a = 1;\n" };
+    const fixed = { path: "package.json", content: '{ "resolves": true }\n' };
+    const chunker = scriptedProvider([JSON.stringify({ files: [code] }), JSON.stringify({ files: [code, fixed] })]);
+    const activity: Activity[] = [];
+    try {
+      const sha = await withActivity(
+        (a) => activity.push(a),
+        () =>
+          rewriteChunk({
+            chunker: chunker.provider,
+            git: gitHelper,
+            worktree,
+            baseSha: git(root, "rev-parse", "HEAD"),
+            input: {
+              spec: "# Spec",
+              conventions: "# Conventions",
+              chunk,
+              files: [{ path: "src/a.mjs", current: undefined, planned: "a\n" }],
+              departures: "",
+              budget: { targetMin: 1, targetMax: 10, boilerplateMax: 15 },
+            },
+            onProgress: () => {},
+          }),
+      );
+
+      expect(git(root, "show", `${sha}:package.json`)).toBe('{ "resolves": true }');
+      expect(chunker.requests).toHaveLength(2);
+      expect(chunker.requests[1]?.messages.at(-1)?.content).toContain(
+        "The project's setup command fails on the project as it is, before this chunk too",
+      );
+      expect(activity.map((a) => a.message)).toContainEqual(
+        expect.stringMatching(/failed before this chunk too, so nothing could be built or tested: asking the chunker/),
+      );
+    } finally {
+      await worktree.dispose();
+    }
+  });
+
+  it("asks for an install fix only once, then keeps the chunk with the failure reported", async () => {
+    const { result, events, chunker } = await rewrite([5, 5, 5], {
+      setup: [process.execPath, "-e", "process.exit(1)"],
+    });
+
+    expect(typeof result).toBe("string");
+    expect(chunker.requests).toHaveLength(2);
+    expect(events.at(-1)).toMatchObject({ type: "chunk-preexisting-failure" });
   });
 
   it("keeps the first rewrite when the build already failed the same way before it", async () => {

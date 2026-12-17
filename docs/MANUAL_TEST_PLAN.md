@@ -3804,10 +3804,13 @@ asked a second time because it touched `package.json`. It never writes `package-
 presents the next chunk within seconds, without a fresh round of chunker and explainer calls in `log.jsonl` after the
 approval.
 
-### LP-7 A check the project already fails is said in the reply
+### LP-7 LarkCode fixes an install that already fails, once
 
-1. Make `npm install` fail in the project (for example two dependencies whose versions conflict), then ask for the
-   next chunk.
+1. Make `npm install` fail in the project with a version conflict (for example `vite` `^8` with
+   `@vitejs/plugin-react` `^4`), then ask for the next chunk.
 
-**Expected:** the reply under the chunk says that setup already failed the same way before the chunk, with the error
-(such as `npm error code ERESOLVE`), so you know the chunk's build and tests didn't run and what to fix.
+**Expected:** a step says the setup command failed before this chunk too and that the chunker is being asked to fix
+the dependencies. The chunk arrives with a small `package.json` change that makes `npm install` pass, and its build and
+tests run. If the second try still can't install (no network, say), the chunker isn't asked again: the chunk is shown
+and the reply says setup already failed the same way before it, with the error, so you know its build and tests didn't
+run.
