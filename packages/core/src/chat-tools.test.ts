@@ -1,0 +1,291 @@
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { scriptedProvider } from "@larkcode/providers/testing";
+import type { Role } from "@larkcode/schema";
+import { describe, expect, it } from "vitest";
+import { type Triage, triageMessage } from "./chat.js";
+import {
+  answerWithTools,
+  type ChatToolCall,
+  type ChatToolsOptions,
+  MAX_TOOL_ROUNDS,
+  type PermissionAnswer,
+  type PermissionQuestion,
+  runChatTool,
+} from "./chat-tools.js";
+import { explainMessage } from "./explain-mode.js";
+import { initHarness } from "./init.js";
+import { PermissionStore } from "./permissions.js";
+import { makeRepoWithCommit, useTempDirs } from "./test-utils.js";
+
+const tempDir = useTempDirs();
+
+/** A project, a folder outside it with a notes file, and a permissions file of their own. */
+async function setup() {
+  const [root, other, config] = await Promise.all([tempDir(), tempDir(), tempDir()]);
+  await makeRepoWithCommit(root);
+  await initHarness(root);
+  await writeFile(join(other, "notes.txt"), "Remember the milk.\n");
+  await mkdir(join(other, "sub"));
+  return { root, other, store: new PermissionStore(join(config, "permissions.json")) };
+}
+
+/** Tool options that answer every question with `answers` in turn, and record the questions and steps. */
+function toolOptions(store: PermissionStore, answers: PermissionAnswer[] = []) {
+  const questions: PermissionQuestion[] = [];
+  const steps: string[] = [];
+  const options: ChatToolsOptions = {
+    permissions: store,
+    home: "/nonexistent-home",
+    env: { PATH: process.env.PATH, OPENAI_API_KEY: "sk-secret" },
+    ask: async (question) => {
+      questions.push(question);
+      return answers.shift() ?? { kind: "deny" };
+    },
+    onStep: (text) => steps.push(text),
+  };
+  return { options, questions, steps };
+}
+
+const read = (path: string): ChatToolCall => ({ tool: "read", path, command: [] });
+const run = (path: string, ...command: string[]): ChatToolCall => ({ tool: "run", path, command });
+/** Runs Node itself, so the command works on every OS. */
+const node = (path: string, script: string): ChatToolCall => run(path, process.execPath, "-e", script);
+
+describe("runChatTool", () => {
+  it("reads a file and lists a folder inside the project without asking", async () => {
+    const { root, store } = await setup();
+    await writeFile(join(root, "a.txt"), "hello\n");
+    const { options, questions } = toolOptions(store);
+
+    const file = await runChatTool(root, read("a.txt"), options);
+    const folder = await runChatTool(root, read("."), options);
+
+    expect(file).toMatchObject({ status: "done", output: "hello\n" });
+    expect(folder.status).toBe("done");
+    expect(folder.output.split("\n")).toEqual(expect.arrayContaining([".harness/", "a.txt"]));
+    expect(questions).toEqual([]);
+  });
+
+  it("asks before reading outside the project, and reads once allowed", async () => {
+    const { root, other, store } = await setup();
+    const { options, questions, steps } = toolOptions(store, [{ kind: "once" }]);
+
+    const result = await runChatTool(root, read(other), options);
+
+    expect(result).toMatchObject({ status: "done", output: "notes.txt\nsub/" });
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.reason).toBe("Outside the project and the extra folders");
+    expect(steps.at(-1)).toMatch(/^Read `/);
+    // "once" saves nothing, so the next read asks again.
+    expect(await store.forProject(root)).toMatchObject({ allow: [], additionalDirectories: [] });
+  });
+
+  it("remembers the folder when the user always allows it, and asks no more", async () => {
+    const { root, other, store } = await setup();
+    const { options, questions } = toolOptions(store, [{ kind: "always" }]);
+
+    await runChatTool(root, read(other), options);
+    const second = await runChatTool(root, read(join(other, "notes.txt")), options);
+
+    expect(second).toMatchObject({ status: "done", output: "Remember the milk.\n" });
+    expect(questions).toHaveLength(1);
+    expect((await store.forProject(root)).additionalDirectories).toHaveLength(1);
+  });
+
+  it("tells the model when the user says no, with what they said", async () => {
+    const { root, other, store } = await setup();
+    const { options } = toolOptions(store, [{ kind: "deny", note: "Not that folder." }]);
+
+    const result = await runChatTool(root, read(other), options);
+
+    expect(result).toEqual({
+      call: read(other),
+      status: "denied",
+      output: "The user didn't allow this. They said: Not that folder.",
+    });
+  });
+
+  it("refuses what needs asking when the user can't be asked", async () => {
+    const { root, other, store } = await setup();
+    const { options } = toolOptions(store);
+
+    const result = await runChatTool(root, read(other), { ...options, ask: undefined });
+
+    expect(result.status).toBe("denied");
+    expect(result.output).toContain("can't be asked here");
+  });
+
+  it("refuses what a deny rule covers without asking", async () => {
+    const { root, other, store } = await setup();
+    await store.add({ kind: "global" }, { list: "deny", rules: [`Read(${other})`] });
+    const { options, questions } = toolOptions(store, [{ kind: "once" }]);
+
+    const result = await runChatTool(root, read(join(other, "notes.txt")), options);
+
+    expect(result).toMatchObject({ status: "denied", output: `Not allowed: Denied by the rule Read(${other}).` });
+    expect(questions).toEqual([]);
+  });
+
+  it("runs an allowed command in another folder with no credentials in its environment", async () => {
+    const { root, other, store } = await setup();
+    const { options } = toolOptions(store, [{ kind: "once" }]);
+    const script = "console.log(require('fs').readdirSync('.').join(','), process.env.OPENAI_API_KEY ?? 'no key')";
+
+    const result = await runChatTool(root, node(other, script), options);
+
+    expect(result.status).toBe("done");
+    expect(result.output).toContain("notes.txt,sub no key");
+    expect(result.output).toContain("Exit code 0.");
+  });
+
+  it("saves a rule for the command when the user always allows it", async () => {
+    const { root, store } = await setup();
+    const { options, questions } = toolOptions(store, [{ kind: "always" }]);
+
+    await runChatTool(root, node(root, "process.exit(3)"), options);
+    const second = await runChatTool(root, node(root, "process.exit(3)"), options);
+
+    expect(second.output).toContain("Exit code 3.");
+    expect(questions).toHaveLength(1);
+    expect((await store.forProject(root)).allow).toEqual([`Bash(${process.execPath}:*)`]);
+  });
+
+  it("reports a missing file, a missing folder, an empty command and a program that won't start", async () => {
+    const { root, store } = await setup();
+    await store.add({ kind: "global" }, { rules: ["Bash"] });
+    const { options } = toolOptions(store);
+
+    const results = await Promise.all([
+      runChatTool(root, read("missing.txt"), options),
+      runChatTool(root, run("missing-folder", "ls"), options),
+      runChatTool(root, run("."), options),
+      runChatTool(root, run(".", "no-such-program-larkcode"), options),
+    ]);
+
+    expect(results.map((r) => r.status)).toEqual(["failed", "failed", "failed", "failed"]);
+    expect(results[0]?.output).toContain("doesn't exist");
+    expect(results[1]?.output).toContain("isn't a folder");
+    expect(results[2]?.output).toContain("command is empty");
+    expect(results[3]?.output).toContain('Could not run "no-such-program-larkcode"');
+  });
+
+  it("says a binary file is binary rather than showing it", async () => {
+    const { root, store } = await setup();
+    await writeFile(join(root, "image.bin"), Buffer.from([0x89, 0x50, 0x00, 0x01]));
+    const { options } = toolOptions(store);
+
+    expect(await runChatTool(root, read("image.bin"), options)).toMatchObject({ output: "(binary file, 4 bytes)" });
+  });
+
+  it.skipIf(process.platform === "win32")("asks before following a symlink out of the project", async () => {
+    const { root, other, store } = await setup();
+    await symlink(other, join(root, "elsewhere"));
+    const { options, questions } = toolOptions(store);
+
+    const result = await runChatTool(root, read("elsewhere/notes.txt"), options);
+
+    expect(result.status).toBe("denied");
+    expect(questions).toHaveLength(1);
+  });
+});
+
+describe("answerWithTools", () => {
+  it("asks again with the results until the model answers without tools", async () => {
+    const { root, store } = await setup();
+    await writeFile(join(root, "a.txt"), "hello\n");
+    const { options } = toolOptions(store);
+    const seen: Array<{ outputs: string[]; roundsLeft: number }> = [];
+    const answers = [{ tools: [read("a.txt")] }, { tools: [] as ChatToolCall[] }];
+
+    const answer = await answerWithTools(root, options, async (results, roundsLeft) => {
+      seen.push({ outputs: results.map((r) => r.output), roundsLeft });
+      return answers.shift() ?? { tools: [] };
+    });
+
+    expect(answer).toEqual({ tools: [] });
+    expect(seen).toEqual([
+      { outputs: [], roundsLeft: MAX_TOOL_ROUNDS },
+      { outputs: ["hello\n"], roundsLeft: MAX_TOOL_ROUNDS - 1 },
+    ]);
+  });
+
+  it("stops after the last round even if the model still wants tools", async () => {
+    const { root, store } = await setup();
+    const { options } = toolOptions(store);
+    let calls = 0;
+
+    const answer = await answerWithTools(root, options, async () => {
+      calls += 1;
+      return { tools: [read(".")] };
+    });
+
+    expect(answer.tools).toHaveLength(1);
+    expect(calls).toBe(MAX_TOOL_ROUNDS + 1);
+  });
+
+  it("refuses every tool when tools aren't available", async () => {
+    const { root } = await setup();
+    const outputs: string[] = [];
+    const answers = [{ tools: [read(".")] }, { tools: [] as ChatToolCall[] }];
+
+    await answerWithTools(root, undefined, async (results) => {
+      outputs.push(...results.map((r) => `${r.status}: ${r.output}`));
+      return answers.shift() ?? { tools: [] };
+    });
+
+    expect(outputs).toEqual(["denied: Tools aren't available here."]);
+  });
+});
+
+const triage = (overrides: Partial<Triage> = {}): Triage => ({
+  assessment: "A question about another folder.",
+  route: "answer",
+  estimatedChunks: 0,
+  reply: "It holds notes.txt.",
+  session: null,
+  tools: [],
+  ...overrides,
+});
+
+describe("chat models with tools", () => {
+  it("lets the planner look in another folder before it answers, and explains the tools in its prompt", async () => {
+    const { root, other, store } = await setup();
+    const planner = scriptedProvider(
+      [triage({ reply: "(looking)", tools: [read(join(other, "notes.txt"))] }), triage()].map((r) => JSON.stringify(r)),
+    );
+    const { options, questions } = toolOptions(store, [{ kind: "once" }]);
+
+    const result = await triageMessage(root, `What is in ${other}?`, "code", {
+      providerFor: (_role: Role) => planner.provider,
+      tools: options,
+    });
+
+    expect(result).toMatchObject({ route: "answer", triage: { reply: "It holds notes.txt." } });
+    expect(questions).toHaveLength(1);
+    expect(planner.requests[0]?.system).toContain("Tools: when the answer needs something");
+    const second = planner.requests[1]?.messages[0]?.content ?? "";
+    expect(second).toContain("Results of the tools you asked for:");
+    expect(second).toContain("Remember the milk.");
+  });
+
+  it("lets the explainer use tools too", async () => {
+    const { root, store } = await setup();
+    await writeFile(join(root, "a.txt"), "hello\n");
+    const explainer = scriptedProvider(
+      [
+        { reply: "(looking)", notes: [], tools: [read("a.txt")] },
+        { reply: "It says hello.", notes: [] },
+      ].map((r) => JSON.stringify(r)),
+    );
+
+    const { answer } = await explainMessage(root, "What does a.txt say?", {
+      providerFor: (_role: Role) => explainer.provider,
+      tools: toolOptions(store).options,
+    });
+
+    expect(answer.reply).toBe("It says hello.");
+    expect(explainer.requests[1]?.messages[0]?.content).toContain("hello\n");
+    expect(await readFile(join(root, "a.txt"), "utf8")).toBe("hello\n");
+  });
+});

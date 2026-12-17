@@ -1,0 +1,196 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { LarkCodeError } from "./errors.js";
+import {
+  alwaysAllowFor,
+  decidePermission,
+  defaultPermissionsFile,
+  emptyPermissions,
+  PermissionStore,
+  type Permissions,
+  PermissionsSchema,
+  type ToolRequest,
+} from "./permissions.js";
+import { useTempDirs } from "./test-utils.js";
+
+const tempDir = useTempDirs();
+// Paths go through resolve so the tests also hold on Windows, where "/work/app" becomes "C:\\work\\app".
+const context = { projectRoot: resolve("/work/app"), home: resolve("/home/jw") };
+const rules = (overrides: Partial<Permissions> = {}): Permissions => ({ ...emptyPermissions(), ...overrides });
+const read = (path: string): ToolRequest => ({ tool: "read", path: resolve(path) });
+const run = (cwd: string, ...command: string[]): ToolRequest => ({ tool: "run", cwd: resolve(cwd), command });
+
+describe("decidePermission", () => {
+  it("allows reading inside the project and asks outside it", () => {
+    expect(decidePermission(read("/work/app/src/a.ts"), rules(), context).decision).toBe("allow");
+    expect(decidePermission(read("/work/app"), rules(), context).decision).toBe("allow");
+    expect(decidePermission(read("/work/app-other/a.ts"), rules(), context).decision).toBe("ask");
+    expect(decidePermission(read("/etc/hosts"), rules(), context).decision).toBe("ask");
+  });
+
+  it("treats the additional directories like the project, with ~ as the home folder", () => {
+    const permissions = rules({ additionalDirectories: ["~/notes", "/srv/shared"] });
+    expect(decidePermission(read("/home/jw/notes/todo.md"), permissions, context).decision).toBe("allow");
+    expect(decidePermission(read("/srv/shared"), permissions, context).decision).toBe("allow");
+    expect(decidePermission(run("/home/jw/notes", "ls", "-la"), permissions, context).decision).toBe("allow");
+    expect(decidePermission(read("/home/jw/secrets"), permissions, context).decision).toBe("ask");
+  });
+
+  it("runs read-only commands inside the working folders without asking, and asks for anything else", () => {
+    expect(decidePermission(run("/work/app", "cat", "src/a.ts"), rules(), context).decision).toBe("allow");
+    expect(decidePermission(run("/work/app", "ls"), rules(), context).decision).toBe("allow");
+    expect(decidePermission(run("/elsewhere", "ls"), rules(), context).decision).toBe("ask");
+    expect(decidePermission(run("/work/app", "cat", "/etc/passwd"), rules(), context).decision).toBe("ask");
+    expect(decidePermission(run("/work/app", "cat", "../other/x"), rules(), context).decision).toBe("ask");
+    expect(decidePermission(run("/work/app", "grep", "--file=/etc/x", "a"), rules(), context).decision).toBe("ask");
+    expect(decidePermission(run("/work/app", "rm", "-rf", "dist"), rules(), context).decision).toBe("ask");
+    expect(decidePermission(run("/work/app", "git", "status"), rules(), context).decision).toBe("ask");
+  });
+
+  it("matches Bash rules exactly or by prefix", () => {
+    const permissions = rules({ allow: ["Bash(git status)", "Bash(npm run:*)"] });
+    expect(decidePermission(run("/x", "git", "status"), permissions, context)).toMatchObject({
+      decision: "allow",
+      rule: "Bash(git status)",
+    });
+    expect(decidePermission(run("/x", "git", "status", "-s"), permissions, context).decision).toBe("ask");
+    expect(decidePermission(run("/x", "npm", "run"), permissions, context).decision).toBe("allow");
+    expect(decidePermission(run("/x", "npm", "run", "build"), permissions, context).decision).toBe("allow");
+    expect(decidePermission(run("/x", "npm", "runner"), permissions, context).decision).toBe("ask");
+  });
+
+  it("matches Read rules by folder and by glob", () => {
+    const permissions = rules({ allow: ["Read(~/docs)", "Read(/srv/*.log)", "Read(~/code/**/README.md)"] });
+    expect(decidePermission(read("/home/jw/docs/a/b.md"), permissions, context).decision).toBe("allow");
+    expect(decidePermission(read("/srv/app.log"), permissions, context).decision).toBe("allow");
+    expect(decidePermission(read("/srv/old/app.log"), permissions, context).decision).toBe("ask");
+    expect(decidePermission(read("/home/jw/code/x/y/README.md"), permissions, context).decision).toBe("allow");
+    expect(decidePermission(read("/home/jw/code/x/y/index.ts"), permissions, context).decision).toBe("ask");
+  });
+
+  it("puts deny before ask before allow", () => {
+    const permissions = rules({ allow: ["Bash", "Read"], ask: ["Bash(git push:*)"], deny: ["Read(~/.ssh/**)"] });
+    expect(decidePermission(run("/x", "git", "push", "origin"), permissions, context).decision).toBe("ask");
+    expect(decidePermission(run("/x", "make"), permissions, context).decision).toBe("allow");
+    expect(decidePermission(read("/home/jw/.ssh/id_ed25519"), permissions, context)).toMatchObject({
+      decision: "deny",
+      rule: "Read(~/.ssh/**)",
+    });
+    expect(decidePermission(read("/home/jw/.ssh"), permissions, context).decision).toBe("deny");
+  });
+
+  it("denies a command whose path arguments a Read deny rule covers, even inside the project", () => {
+    const permissions = rules({ deny: ["Read(./.env)"] });
+    expect(decidePermission(run("/work/app", "cat", ".env"), permissions, context).decision).toBe("deny");
+    expect(decidePermission(read("/work/app/.env"), permissions, context).decision).toBe("deny");
+  });
+
+  it("asks for a command with no program", () => {
+    expect(decidePermission(run("/work/app"), rules(), context).decision).toBe("ask");
+  });
+});
+
+describe("PermissionsSchema", () => {
+  it("accepts Claude Code style rules and fills in missing lists", () => {
+    expect(PermissionsSchema.parse({ allow: ["Read", "Bash(ls:*)", "Read(~/x/**)"] })).toEqual({
+      allow: ["Read", "Bash(ls:*)", "Read(~/x/**)"],
+      ask: [],
+      deny: [],
+      additionalDirectories: [],
+    });
+  });
+
+  it("rejects rules for tools LarkCode doesn't have", () => {
+    expect(PermissionsSchema.safeParse({ allow: ["Write(./src)"] }).success).toBe(false);
+    expect(PermissionsSchema.safeParse({ deny: ["bash"] }).success).toBe(false);
+  });
+});
+
+describe("alwaysAllowFor", () => {
+  it("remembers the folder for a read outside the working folders", () => {
+    expect(alwaysAllowFor(read("/home/jw/notes"), rules(), context)).toEqual({
+      rules: [],
+      directories: [resolve("/home/jw/notes")],
+    });
+    expect(alwaysAllowFor(read("/work/app/a.ts"), rules(), context)).toEqual({ rules: [], directories: [] });
+  });
+
+  it("remembers the command and its subcommand, and the folder it ran in", () => {
+    expect(alwaysAllowFor(run("/srv/site", "git", "log", "-5"), rules(), context)).toEqual({
+      rules: ["Bash(git log:*)"],
+      directories: [resolve("/srv/site")],
+    });
+    expect(alwaysAllowFor(run("/work/app", "make", "-n"), rules(), context)).toEqual({
+      rules: ["Bash(make:*)"],
+      directories: [],
+    });
+    expect(alwaysAllowFor(run("/work/app", "node", "script.mjs"), rules(), context).rules).toEqual(["Bash(node:*)"]);
+  });
+
+  it("needs no rule for a read-only command, only the folders it reached", () => {
+    expect(alwaysAllowFor(run("/work/app", "cat", "/srv/x/notes.txt"), rules(), context)).toEqual({
+      rules: [],
+      directories: [resolve("/srv/x")],
+    });
+  });
+});
+
+describe("PermissionStore", () => {
+  it("starts empty when there is no file, and combines global and project rules", async () => {
+    const store = new PermissionStore(join(await tempDir(), "permissions.json"));
+    expect(await store.forProject("/work/app")).toEqual(emptyPermissions());
+
+    await store.add({ kind: "global" }, { list: "deny", rules: ["Read(~/.ssh/**)"] });
+    await store.add(
+      { kind: "project", projectRoot: "/work/app" },
+      { rules: ["Bash(git log:*)"], directories: ["~/x"] },
+    );
+    await store.add({ kind: "project", projectRoot: "/work/app" }, { rules: ["Bash(git log:*)"] });
+
+    expect(await store.forProject("/work/app")).toEqual({
+      allow: ["Bash(git log:*)"],
+      ask: [],
+      deny: ["Read(~/.ssh/**)"],
+      additionalDirectories: ["~/x"],
+    });
+    expect(await store.forProject("/work/other")).toEqual(rules({ deny: ["Read(~/.ssh/**)"] }));
+  });
+
+  it("removes a rule or a folder and says whether it was there", async () => {
+    const store = new PermissionStore(join(await tempDir(), "permissions.json"));
+    await store.add({ kind: "global" }, { rules: ["Bash(ls:*)"], directories: ["/srv"] });
+
+    expect(await store.remove({ kind: "global" }, "/srv")).toBe(true);
+    expect(await store.remove({ kind: "global" }, "Bash(make:*)")).toBe(false);
+    expect(await store.rulesFor({ kind: "global" })).toEqual(rules({ allow: ["Bash(ls:*)"] }));
+  });
+
+  it("refuses an invalid rule", async () => {
+    const store = new PermissionStore(join(await tempDir(), "permissions.json"));
+    await expect(store.add({ kind: "global" }, { rules: ["Write(.)"] })).rejects.toThrow();
+  });
+
+  it("says how to fix a broken file", async () => {
+    const path = join(await tempDir(), "permissions.json");
+    await writeFile(path, "{ not json");
+    await expect(new PermissionStore(path).forProject("/x")).rejects.toThrow(LarkCodeError);
+    await expect(new PermissionStore(path).forProject("/x")).rejects.toThrow(/delete it to start over/);
+  });
+
+  it("writes a versioned JSON file", async () => {
+    const path = join(await tempDir(), "permissions.json");
+    await new PermissionStore(path).add({ kind: "global" }, { rules: ["Read"] });
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
+      version: 1,
+      global: rules({ allow: ["Read"] }),
+      projects: {},
+    });
+  });
+});
+
+describe("defaultPermissionsFile", () => {
+  it("sits in the user's LarkCode folder", () => {
+    expect(defaultPermissionsFile({ LARKCODE_CONFIG_DIR: "/cfg" })).toBe(join("/cfg", "permissions.json"));
+  });
+});

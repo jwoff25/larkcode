@@ -23,6 +23,7 @@
 | `larkcode status [--json]`       | Where the session is and what to do next                                |
 | `larkcode chat-mode [<mode>]`    | Shows or switches the chat mode; `explain` makes the session read-only  |
 | `larkcode check-models`          | Checks that each configured model returns valid output                  |
+| `larkcode permissions`           | Shows or changes what the chat may read and run without asking          |
 
 The CLI and the desktop app read and write the same `.harness/` folder, so you can switch between them at any point.
 
@@ -44,3 +45,23 @@ larkcode config unset models.explainer.apiKeyEnv
 
 `<role>` is `planner`, `chunker`, `explainer`, `reconciler`, `quizmaster`, or `all` for every role. Pairs given in one
 command are saved together and checked as a whole, so nothing is written if any of them is wrong.
+
+## What the chat may read and run
+
+The chat can read files, list folders and run commands (with no shell) to answer you, in the project and in other
+folders. Rules work like Claude Code's permissions and live in `permissions.json` in your LarkCode config folder, never
+in the project, so a cloned project can't give itself access:
+
+```bash
+larkcode permissions                              # show the rules for this project and every project
+larkcode permissions add-dir ~/notes              # the chat may read and look around in ~/notes
+larkcode permissions allow "Bash(git log:*)"      # run git log with any arguments without asking
+larkcode permissions deny "Read(~/.ssh/**)" --global
+larkcode permissions ask "Bash(npm:*)"            # always ask first, whatever else allows it
+larkcode permissions remove "Bash(git log:*)"
+```
+
+A rule is `Read`, `Read(<path or glob>)`, `Bash`, `Bash(<command>)` or `Bash(<prefix>:*)`. `deny` wins, then `ask`,
+then `allow`. With no rule, reading in the project and the extra folders, and read-only commands there (`ls`, `cat`,
+`head`, `tail`, `wc`, `grep`, `stat`, `du`, `pwd`), go ahead; anything else asks in the chat, where "always allow"
+saves a rule for that project. Allowing more (`allow`, `add-dir`, `remove`) only works in a terminal.

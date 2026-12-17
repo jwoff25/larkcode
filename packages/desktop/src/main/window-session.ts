@@ -35,6 +35,8 @@ export interface WindowSessionOptions {
   providerFor?: (role: Role) => ModelProvider;
   /** The file of endpoints the user allowed to receive API keys; shared with the CLI. */
   trustFile: string;
+  /** The file of what the chat may read and run; shared with the CLI. Unset: the chat can't use tools. */
+  permissionsFile?: string;
   /** Asks whether a project's custom endpoint may receive an API key (see `SessionServiceOptions`). */
   confirmEndpoint?: (endpoint: KeyedEndpoint) => Promise<boolean>;
   /** Starts the terminal panel's shell in a pseudo-terminal (node-pty in the app, a fake in tests). */
@@ -100,6 +102,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
       env: () => modelEnv(options.env, options.apiKeys, options.cliKeys),
       providerFor: options.providerFor,
       trustFile: options.trustFile,
+      permissionsFile: options.permissionsFile,
       confirmEndpoint: options.confirmEndpoint,
     });
     await options.recents.add(root, now());
