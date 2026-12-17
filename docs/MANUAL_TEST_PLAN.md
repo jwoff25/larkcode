@@ -2732,6 +2732,17 @@ width once it is selected.
 **Expected:** the new project's terminal has one tab in the new folder; the old project's three shells are gone
 (check with `ps`).
 
+### TM-13 The terminal never scrolls the window
+
+1. Open the terminal and run a command with plenty of output (`seq 200`), then drag the panel's top edge down to its
+   smallest height.
+2. Scroll with the trackpad or wheel over the terminal, the chat and the panels, all the way down and back.
+3. Drag the panel tall, then make the window shorter than the panel. Try light and dark themes.
+
+**Expected:** 1. The last rows sit at the bottom of the panel; there is no black bar under them and no empty strip
+below the panel. 2. Only the terminal's own scrollback moves; the header and the window never shift. 3. The panel
+shrinks with the window (down to its smallest height) and nothing in the window scrolls.
+
 ## Runnable from the start (RF)
 
 The chunker delivers the files the user runs (a server, a CLI, anything a package.json script names) in the first

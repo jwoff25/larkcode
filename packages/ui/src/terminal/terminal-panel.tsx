@@ -15,6 +15,7 @@ import { TerminalTab } from "./terminal-tab.js";
 
 /** Where the window remembers how tall the user made the terminal. */
 export const TERMINAL_HEIGHT_STORAGE_KEY = "larkcode.terminalHeight";
+/** Also the panel's `min-height` in styles.css, so a short window shrinks it only this far. */
 export const TERMINAL_MIN_HEIGHT = 120;
 export const TERMINAL_MAX_HEIGHT = 900;
 const TERMINAL_DEFAULT_HEIGHT = 260;
