@@ -35,6 +35,7 @@ import {
   readBrowsableFile,
   readOnlyMessage,
   recordChatTurn,
+  recoverHarness,
   reexplainChunk,
   reject,
   reopenChatOffer,
@@ -964,6 +965,10 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       prefetching?.controller.abort();
       return null;
     },
+    "session.recover": ({ method }) =>
+      run(undefined, async (ctx) => {
+        ctx.notices.push(...(await recoverHarness(root, method, { signal: ctx.signal })));
+      }),
     "session.discardResume": () =>
       run(undefined, async (ctx) => {
         await new HarnessStore(root).removeResumeJournal();
@@ -1024,6 +1029,8 @@ export const EXPLAIN_MODE_ACCESS: Readonly<Record<SessionMethod, "read" | "write
   "session.checkModels": "read",
   "session.answerQuestion": "read",
   "session.cancel": "read",
+  // Only LarkCode's own files, and it must work when chat.json, which holds the mode, is the broken one.
+  "session.recover": "read",
   // Only LarkCode's own record of an interrupted step: nothing in the project or the session moves.
   "session.discardResume": "read",
 };

@@ -314,6 +314,17 @@ describe("reconciling the user's edits to a presented chunk", () => {
     expect(await approve(root, reconcileModels([styleReply()]))).toMatchObject({ approved: "chunk", chunkId: "001" });
   });
 
+  it("moves to RECONCILE only once the review is saved, so a review cut short leaves the session at its decision", async () => {
+    const { root, store } = await presentedProject();
+    await writeFile(join(root, "src", "sum.mjs"), `// Adds two numbers.\n${SUM_V1}`);
+
+    await expect(approve(root, reconcileModels([]))).rejects.toThrow(/no reply left/);
+
+    const transitions = (await store.readLog()).flatMap((e) => (e.type === "transition" ? [`${e.from}>${e.to}`] : []));
+    expect(transitions).not.toContain("AWAIT_DECISION>RECONCILE");
+    expect(await store.tryReadReview("001")).toBeUndefined();
+  });
+
   it("refuses early work as an answer when no later chunk is still to do, without asking the reconciler", async () => {
     const { root, store } = await presentedProject();
     const plan = await store.readPlan();

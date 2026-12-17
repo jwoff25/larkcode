@@ -18,7 +18,8 @@ MiniMax, Ollama and OpenAI-compatible adapters over the Vercel AI SDK, and `gene
 the spec / answer-key / plan phases and the check commands they run in a temporary worktree, chunk delivery:
 `nextChunk`, chunk approval and `back`, reconciliation of the user's edits: `reviewEdits`, `larkcode review`,
 rejection with alternatives and the minimal re-plan: `reject`, `replan`, quiz mode: `startQuiz`, `submitQuiz`,
-`skipQuiz`, `reexplainChunk`, manual tests: `startManualTests`, `checkManualTests`, `skipManualTests`, and
+`skipQuiz`, `reexplainChunk`, manual tests: `startManualTests`, `checkManualTests`, `skipManualTests`, recovery of a
+broken `.harness/`: `checkHarness`, `recoverHarness` (repair, restore from a checkpoint, or reset), and
 `checkWrite`, the guard that keeps an agent's edits to the current chunk and its line budget),
 `@larkcode/cli` (the `larkcode` command), `@larkcode/rpc` (the JSON-RPC 2.0 contract, server and client clients use to
 drive a session; no Node imports), `@larkcode/ui` (the React UI: project picker, dockview panels, hover annotations; no

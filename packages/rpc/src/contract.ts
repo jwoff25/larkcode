@@ -6,6 +6,7 @@ import {
   ChunkSchema,
   EditCategorySchema,
   EnvVarNameSchema,
+  HarnessProblemSchema,
   LayoutFileSchema,
   LayoutSettingSchema,
   ManualTestModeSchema,
@@ -20,6 +21,7 @@ import {
   QuizModeSchema,
   QuizQuestionSchema,
   QuizResultSchema,
+  RecoveryMethodSchema,
   RegionSchema,
   ReplanSchema,
   ReviewSchema,
@@ -139,12 +141,22 @@ export const HarnessViewSchema = z.strictObject({
 });
 export type HarnessView = z.infer<typeof HarnessViewSchema>;
 
+/** What is wrong with a project's `.harness/`, and what a restore would bring back. */
+export const RecoveryViewSchema = z.strictObject({
+  problems: z.array(HarnessProblemSchema).min(1),
+  /** The checkpoint `session.recover` with `restore` would restore, or null when there is none to offer. */
+  restorePoint: z.strictObject({ label: z.string().min(1), date: z.iso.datetime() }).nullable(),
+});
+export type RecoveryView = z.infer<typeof RecoveryViewSchema>;
+
 /** Everything a client renders for one project, read fresh from `.harness/` and git. */
 export const SessionViewSchema = z.strictObject({
   projectRoot: z.string().min(1),
   projectName: z.string().min(1),
-  /** Null when the folder has no `.harness/` yet. */
+  /** Null when the folder has no `.harness/` yet, or when it is broken (see `recovery`). */
   harness: HarnessViewSchema.nullable(),
+  /** Set, with `harness` null, when `.harness/` can't be read: the project opens to a recovery screen. */
+  recovery: RecoveryViewSchema.optional(),
 });
 export type SessionView = z.infer<typeof SessionViewSchema>;
 
@@ -372,6 +384,12 @@ export const RPC_METHODS = {
   },
   /** Cancels the action in progress, if any. */
   "session.cancel": { params: NoParamsSchema, result: z.null() },
+  /**
+   * Recovers a project whose `.harness/` is broken (`SessionView.recovery`), after backing it up: fixes what can be
+   * fixed in place (`repair`), restores it from the newest sound checkpoint (`restore`), or removes it so the project
+   * is set up again (`reset`). The project's own files are never changed.
+   */
+  "session.recover": { params: z.strictObject({ method: RecoveryMethodSchema }), result: ActionResultSchema },
   /** Throws away what an interrupted step saved (`HarnessView.resume`), so running it again starts from scratch. */
   "session.discardResume": { params: NoParamsSchema, result: ActionResultSchema },
   /**

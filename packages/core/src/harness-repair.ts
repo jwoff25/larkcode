@@ -1,0 +1,280 @@
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import type { HarnessProblem, RecoveryMethod } from "@larkcode/schema";
+import { LarkCodeError } from "./errors.js";
+import { GitHelper, type ListedCheckpoint } from "./git.js";
+import { checkHarness, isRepairable } from "./harness-health.js";
+import { HARNESS_DIR, HARNESS_FILES, HarnessStore, parseLogLines } from "./store.js";
+
+/** Checkpoint labels that back up `.harness/` before a recovery changes it. They hold the broken files. */
+const BACKUP_LABELS = {
+  repair: "before-repair",
+  restore: "before-restore",
+  reset: "before-start-fresh",
+} as const;
+
+/** How many of the newest checkpoints are searched for one whose `.harness/` is sound. */
+const MAX_RESTORE_CANDIDATES = 30;
+
+/** Options every recovery takes. */
+export interface RecoveryOptions {
+  now?: () => Date;
+  signal?: AbortSignal;
+}
+
+/** Where a recovery saved the files it changed: a checkpoint ref, or a folder when the project isn't a git repo. */
+export interface HarnessBackup {
+  readonly kind: "checkpoint" | "folder";
+  readonly location: string;
+}
+
+/** What `repairHarness` did. */
+export interface RepairResult {
+  /** Undefined when nothing needed repairing, so nothing was changed. */
+  readonly backup: HarnessBackup | undefined;
+  readonly fixed: readonly HarnessProblem[];
+  /** What is still wrong: problems that need a restore or a fresh start. */
+  readonly remaining: readonly HarnessProblem[];
+}
+
+/**
+ * Fixes every problem `checkHarness` finds that can be fixed in place (see `HarnessRepair`), after backing up
+ * `.harness/`. Problems that need a restore are left, and returned in `remaining`.
+ */
+export async function repairHarness(projectRoot: string, options: RecoveryOptions = {}): Promise<RepairResult> {
+  const root = resolve(projectRoot);
+  const now = options.now ?? (() => new Date());
+  const problems = await checkHarness(root);
+  const fixable = problems.filter(isRepairable);
+  if (fixable.length === 0) return { backup: undefined, fixed: [], remaining: problems };
+
+  const backup = await backupHarness(root, BACKUP_LABELS.repair, { now, signal: options.signal });
+  const store = new HarnessStore(root);
+  // The log goes first, so the transition written when the session goes back to its decision lands in a sound log.
+  const order = { "drop-bad-lines": 0, remove: 1, "back-to-decision": 2, restore: 3 } as const;
+  for (const problem of [...fixable].sort((a, b) => order[a.repair] - order[b.repair])) {
+    switch (problem.repair) {
+      case "drop-bad-lines":
+        await dropBadLogLines(store);
+        break;
+      case "remove":
+        await rm(store.path(problem.file), { force: true });
+        break;
+      case "back-to-decision":
+        await rm(store.path(problem.file), { force: true });
+        await backToDecision(store, now);
+        break;
+      case "restore":
+        break;
+    }
+  }
+  return { backup, fixed: fixable, remaining: await checkHarness(root) };
+}
+
+/**
+ * The newest checkpoint whose `.harness/` passes `checkHarness`, which `restoreHarness` would restore, or undefined
+ * when there is none (or the project isn't a git repository). Backups taken before a recovery are skipped.
+ */
+export async function findRestorePoint(
+  projectRoot: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<ListedCheckpoint | undefined> {
+  const git = new GitHelper(resolve(projectRoot), { signal: options.signal });
+  if (!(await git.isRepo())) return undefined;
+  const backupLabels = Object.values(BACKUP_LABELS);
+  const candidates = (await git.listCheckpoints())
+    .filter((checkpoint) => !backupLabels.some((label) => checkpointLabel(checkpoint).startsWith(label)))
+    .slice(0, MAX_RESTORE_CANDIDATES);
+  for (const checkpoint of candidates) {
+    if (await isSoundAt(git, checkpoint.sha)) return checkpoint;
+  }
+  return undefined;
+}
+
+/**
+ * Replaces `.harness/` with its copy in the newest sound checkpoint (see `findRestorePoint`), after backing it up.
+ * The project's own files are left as they are: LarkCode treats what changed since as the user's edits.
+ * @throws LarkCodeError when no checkpoint has a sound copy.
+ */
+export async function restoreHarness(
+  projectRoot: string,
+  options: RecoveryOptions = {},
+): Promise<{ backup: HarnessBackup; restored: ListedCheckpoint }> {
+  const root = resolve(projectRoot);
+  const now = options.now ?? (() => new Date());
+  const restored = await findRestorePoint(root, options);
+  if (!restored) {
+    throw new LarkCodeError(
+      "No checkpoint has a usable copy of LarkCode's files for this project. Start fresh instead: your code stays as it is.",
+    );
+  }
+  const git = new GitHelper(root, { signal: options.signal });
+  const files = await harnessFilesAt(git, restored.sha);
+  const backup = await backupHarness(root, BACKUP_LABELS.restore, { now, signal: options.signal });
+  const store = new HarnessStore(root);
+  await rm(store.dir, { recursive: true, force: true, maxRetries: 5 });
+  await writeFiles(root, files);
+  return { backup, restored };
+}
+
+/**
+ * Backs up `.harness/` and removes it, so the project opens as one LarkCode hasn't set up yet. The project's own
+ * files are left as they are.
+ */
+export async function resetHarness(projectRoot: string, options: RecoveryOptions = {}): Promise<HarnessBackup> {
+  const root = resolve(projectRoot);
+  const now = options.now ?? (() => new Date());
+  const backup = await backupHarness(root, BACKUP_LABELS.reset, { now, signal: options.signal });
+  await rm(new HarnessStore(root).dir, { recursive: true, force: true, maxRetries: 5 });
+  return backup;
+}
+
+/** One sentence that tells the user where a recovery left the old files and how to look at them. */
+export function describeBackup(backup: HarnessBackup): string {
+  if (backup.kind === "folder") return `The old files are saved in ${backup.location}.`;
+  return (
+    `The old files are saved in the checkpoint ${backup.location}; ` +
+    `see one with "git show ${backup.location}:./${HARNESS_DIR}/${HARNESS_FILES.chat}".`
+  );
+}
+
+/**
+ * Saves `.harness/` as it is now: as a checkpoint in a git repository (so it stays out of the project's files), or
+ * as a copy beside it otherwise. `resume.json` is left out of checkpoints, which is fine: it only saves time.
+ */
+async function backupHarness(
+  root: string,
+  label: string,
+  options: { now: () => Date; signal?: AbortSignal },
+): Promise<HarnessBackup> {
+  const stamp = timestamp(options.now());
+  const git = new GitHelper(root, { signal: options.signal });
+  if (await git.isRepo()) {
+    const checkpoint = await git.checkpoint(`${label}-${stamp}`, `LarkCode: ${label.replaceAll("-", " ")}`);
+    return { kind: "checkpoint", location: checkpoint.ref };
+  }
+  const location = join(root, `${HARNESS_DIR}-backup-${stamp}`);
+  await cp(new HarnessStore(root).dir, location, { recursive: true, errorOnExist: true, force: false });
+  return { kind: "folder", location };
+}
+
+/** Rewrites `log.jsonl` with only its valid lines. */
+async function dropBadLogLines(store: HarnessStore): Promise<void> {
+  const text = await store.readText(HARNESS_FILES.log);
+  const kept = parseLogLines(text).flatMap((line) => (line.ok ? [`${line.text}\n`] : []));
+  await store.writeText(HARNESS_FILES.log, kept.join(""));
+}
+
+/** Moves a session that stopped while reviewing the user's edits back to the chunk's decision. */
+async function backToDecision(store: HarnessStore, now: () => Date): Promise<void> {
+  const cursor = await store.readCursor();
+  await store.writeCursor({ ...cursor, phase: "AWAIT_DECISION", attempt: 0 });
+  await store.appendLog({
+    ts: now().toISOString(),
+    type: "transition",
+    from: cursor.phase,
+    to: "AWAIT_DECISION",
+    chunkId: cursor.chunkId,
+  });
+}
+
+/** Whether `.harness/` as committed in `sha` passes `checkHarness`. */
+async function isSoundAt(git: GitHelper, sha: string): Promise<boolean> {
+  const files = await harnessFilesAt(git, sha);
+  if (!files.some((file) => file.path === `${HARNESS_DIR}/${HARNESS_FILES.cursor}`)) return false;
+  const scratch = await mkdtemp(join(tmpdir(), "larkcode-restore-"));
+  try {
+    await writeFiles(scratch, files);
+    return (await checkHarness(scratch)).length === 0;
+  } finally {
+    await rm(scratch, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/** The files below `.harness/` in commit `sha`, with their text, paths relative to the project root. */
+async function harnessFilesAt(git: GitHelper, sha: string): Promise<{ path: string; content: string }[]> {
+  const paths = (await git.listFilesAt(sha)).filter((path) => path.startsWith(`${HARNESS_DIR}/`));
+  return Promise.all(paths.map(async (path) => ({ path, content: await git.showFile(sha, path) })));
+}
+
+async function writeFiles(root: string, files: readonly { path: string; content: string }[]): Promise<void> {
+  for (const file of files) {
+    const target = join(root, ...file.path.split("/"));
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, file.content, "utf8");
+  }
+}
+
+/** A checkpoint for the user: its label and when it was taken, such as "chunk-001 (2026-12-15 14:08 UTC)". */
+export function describeCheckpoint(checkpoint: ListedCheckpoint): string {
+  return `${checkpointLabel(checkpoint)} (${checkpoint.date.slice(0, 16).replace("T", " ")} UTC)`;
+}
+
+/** The label a checkpoint was taken with: the last part of its ref. */
+export function checkpointLabel(checkpoint: ListedCheckpoint): string {
+  return checkpoint.ref.slice(checkpoint.ref.lastIndexOf("/") + 1);
+}
+
+/** A compact UTC time that is valid in a ref name and a folder name, such as `20261217T075100Z`. */
+function timestamp(date: Date): string {
+  return date
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d+Z$/, "Z");
+}
+
+/**
+ * Recovers a project whose `.harness/` is broken, the way the user chose, and says what happened in notices for the
+ * user: where the old files went and what to do next.
+ * @throws LarkCodeError when `restore` finds no sound checkpoint.
+ */
+export async function recoverHarness(
+  projectRoot: string,
+  method: RecoveryMethod,
+  options: RecoveryOptions = {},
+): Promise<string[]> {
+  switch (method) {
+    case "repair": {
+      const { backup, fixed, remaining } = await repairHarness(projectRoot, options);
+      if (!backup) {
+        return remaining.length === 0
+          ? ["LarkCode's files are fine; nothing needed repairing."]
+          : [`Repair can't fix ${listFiles(remaining)}. Restore them from a checkpoint or start fresh.`];
+      }
+      return [
+        `Repaired ${listFiles(fixed)}.`,
+        ...fixed.flatMap((problem) => (problem.repair === "back-to-decision" ? [BACK_TO_DECISION_NOTE] : [])),
+        ...(remaining.length > 0
+          ? [`${listFiles(remaining)} still need${remaining.length === 1 ? "s" : ""} a restore or a fresh start.`]
+          : []),
+        describeBackup(backup),
+      ];
+    }
+    case "restore": {
+      const { backup, restored } = await restoreHarness(projectRoot, options);
+      return [
+        `Restored LarkCode's files from the checkpoint ${describeCheckpoint(restored)}. Your code wasn't changed: LarkCode ` +
+          "treats what changed since then as your edits.",
+        describeBackup(backup),
+      ];
+    }
+    case "reset": {
+      const backup = await resetHarness(projectRoot, options);
+      return [
+        "Removed LarkCode's files. Set the project up again to carry on; your code wasn't changed.",
+        describeBackup(backup),
+      ];
+    }
+  }
+}
+
+const BACK_TO_DECISION_NOTE =
+  "LarkCode had stopped while it reviewed your edits, so the chunk is back at its decision: approve it again to review them.";
+
+/** The files of `problems`, each once, for a sentence: "chat.json and log.jsonl". */
+function listFiles(problems: readonly HarnessProblem[]): string {
+  const files = [...new Set(problems.map((problem) => problem.file))];
+  if (files.length <= 1) return files.join("");
+  return `${files.slice(0, -1).join(", ")} and ${files.at(-1)}`;
+}

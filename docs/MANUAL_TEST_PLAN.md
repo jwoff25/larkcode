@@ -3014,3 +3014,59 @@ there is no HLD while one is on screen.
 **Expected:** 1. The session moves back to the HLD's review with no button pressed (the reply names the
 `before-restart` checkpoint). 2. Refused: "I can't write manual tests right now: ..." with the reason, and nothing
 moves. 3. Each one does what its button would.
+
+## Broken LarkCode files (BR)
+
+A project must always open, whatever state `.harness/` is in, and offer a way back. Use a copy of a real project
+that has a few approved chunks, and make a backup of its `.harness/` first.
+
+### BR-1 A session stopped while it reviewed your edits
+
+1. Present a chunk, edit its code, then click Approve. While "Reviewing your edits" shows, quit the app (Cmd/Ctrl+Q,
+   Close Anyway).
+2. Reopen the app and the project.
+3. To try the old failure, set `"phase": "RECONCILE"` in `.harness/cursor.json` by hand, delete
+   `.harness/chunks/<id>/review.json` if there is one, and reopen the project. Click Repair.
+
+**Expected:** 1–2. The project opens at the chunk's decision (the review is saved before the session moves to
+RECONCILE), and approving again reviews your edits. 3. The recovery screen lists
+`.harness/chunks/<id>/review.json` "is missing: LarkCode stopped while it reviewed your edits" and offers Repair,
+Start fresh… and Open a different folder…. Repair opens the workspace at the chunk's decision, with a notice saying
+what was repaired and the `before-repair-...` checkpoint that holds the old files; your code is unchanged.
+
+### BR-2 Broken side files are started again
+
+1. Close the project. Replace `.harness/chat.json` with `{`, and add a line `not json` to the end of
+   `.harness/log.jsonl`, with a newline after it.
+2. Open the project and click Repair.
+
+**Expected:** 2. The recovery screen lists both files, each with what Repair does. After Repair the workspace opens
+with an empty chat; the rest of the session (phase, plan, chunks) is as before. `git show
+refs/larkcode/checkpoints/before-repair-<time>:./.harness/chat.json` prints the broken chat.
+
+### BR-3 Restoring from a checkpoint
+
+1. Close the project. Empty `.harness/plan.json`.
+2. Open the project.
+3. Click "Restore from checkpoint <label>".
+
+**Expected:** 2. There is no Repair button; the restore button names the newest checkpoint with sound files, and the
+note under it says when it was taken. 3. The workspace opens at that checkpoint's phase. Files you changed since
+then are still as you left them and are treated as your edits.
+
+### BR-4 Starting fresh
+
+1. Break `.harness/cursor.json` (for example `[]`), open the project and click Start fresh….
+2. Click Keep the files, then Start fresh… again and Start fresh.
+
+**Expected:** 1. A confirmation explains that `.harness/` is removed after a copy is saved, and your code stays.
+2. Keep the files closes it with nothing changed. Start fresh shows the set-up screen; `.harness/` is gone, and the
+notice names the `before-start-fresh-...` checkpoint. Your code is unchanged.
+
+### BR-5 The CLI does the same
+
+1. With a broken file as in BR-2 or BR-3, run `larkcode doctor`, then `larkcode recover`.
+2. Run `larkcode recover repair` (or `restore`), then `larkcode status`.
+
+**Expected:** 1. `doctor` fails on each broken file and points at `larkcode recover`, which lists the problems and the
+commands that apply. 2. Each prints what it did and where the old files are saved; `status` works again.

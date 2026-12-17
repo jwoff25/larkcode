@@ -124,6 +124,12 @@ docs/
   log.jsonl          # append-only event log (every transition)
 ```
 
+JSON and text files are written atomically (temp file, flush, rename). A broken `.harness/` never stops a project
+opening: `checkHarness` lists each bad file with how it is fixed, and `recoverHarness` repairs it in place (side
+files such as the chat or a quiz start again, bad log lines are dropped, a session stopped mid-review goes back to the
+chunk's decision), restores `.harness/` from the newest sound checkpoint, or removes it to set up again. Each backs
+the old files up first, in a `before-repair-*`, `before-restore-*` or `before-start-fresh-*` checkpoint.
+
 ### `plan.json` chunk entry
 
 ```jsonc

@@ -2736,3 +2736,20 @@ tr.has-note.note-tested .gutter {
   margin-top: 6px;
   font-size: 12px;
 }
+
+.recovery-problems {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recovery-hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+}
+
+.recovery-message {
+  white-space: pre-wrap;
+}

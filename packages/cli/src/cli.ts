@@ -24,6 +24,7 @@ import { initCommand, modelsCommand } from "./init-commands.js";
 import type { Io } from "./io.js";
 import { keysCommand } from "./keys-commands.js";
 import { quizCommand, reexplainCommand } from "./quiz-commands.js";
+import { recoverCommand } from "./recover-commands.js";
 import { rejectCommand, replanCommand } from "./replan-commands.js";
 import { reviewCommand } from "./review-commands.js";
 import { approveCommand, planCommand, specCommand, statusCommand } from "./session-commands.js";
@@ -121,6 +122,12 @@ Working on a project:
                  Start the task over from any phase: the LLD's review (every
                  chunk undone), the HLD's review (LLD dropped too), or a blank
                  request; everything is saved in a checkpoint first
+  recover [repair|restore|reset] [path]
+                 When LarkCode's files in .harness/ are broken: show what is
+                 wrong, then fix what can be fixed in place (repair), restore
+                 them from the newest sound checkpoint (restore), or remove them
+                 to set the project up again (reset). The old files are saved
+                 first; your code is never changed
   status [path]  Show where the session is and what to do next
                    --json                      As JSON, for scripts and agent tools
   chat-mode [code|plan|explain] [path]
@@ -210,6 +217,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await hookCommand(rest, io);
       case "trust":
         return await trustCommand(rest, await withKeys(io));
+      case "recover":
+        return await recoverCommand(rest, io);
       default:
         io.err(`Unknown command: ${command}\n\n${HELP}`);
         return 1;
