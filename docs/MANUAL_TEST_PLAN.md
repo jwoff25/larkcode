@@ -2974,3 +2974,70 @@ sidebar doesn't open.
 **Expected:** 1. It loads with no warning: the middle keeps your arrangement of Changes, Code, HLD and Review; the
 other panels are in the sidebar; What's next is gone. 2. Learner and Minimal put the middle panels in one group of
 tabs; Pro splits Review beside the code. Light and dark mode both look right.
+
+## Chat attachments (AT)
+
+Images and text files can go with a chat message: from the paperclip button, pasted, or dropped on the chat. The
+models see them; the chat shows them as chips with thumbnails. Use a model that reads images (Claude, GPT-4.1,
+Gemini, a Qwen VL model or a vision model in Ollama) for the planner and explainer.
+
+### AT-1 Attach, see and send
+
+1. In a set-up project, click the paperclip, pick a PNG screenshot and a `.md` or `.ts` file.
+2. Remove the text file with its ×, then pick it again.
+3. Type "What does this screenshot show, and what is in the file?" and press Enter.
+4. Close the window and open the project again.
+
+**Expected:** 1. Both appear above the text as chips: the image as a thumbnail, the file with an icon, each with its
+name and size; the placeholder reads "Say what to do with the attached files…". 2. The chip goes and comes back.
+3. The chips leave the chat box and show in your message bubble while LarkCode thinks; the answer describes the
+screenshot and the file correctly. Send stays disabled with files but no text. 4. The message still shows both chips,
+with the image's thumbnail.
+
+### AT-2 Paste and drop
+
+1. Take a screenshot to the clipboard (macOS: Cmd+Ctrl+Shift+4; Windows: Win+Shift+S) and paste it in the chat box.
+2. Copy some lines from a code editor and paste them.
+3. Drag an image and a text file from Finder or Explorer onto the chat.
+
+**Expected:** 1. The screenshot is attached as `image.png` (or `pasted-image.png`), not pasted as text. 2. The lines
+paste as text and nothing is attached. 3. While dragging, the chat shows "Drop images or text files to attach them";
+after the drop both files are attached. Dropping elsewhere in the window doesn't open the file in the app.
+
+### AT-3 Files LarkCode can't take
+
+1. Pick a PDF or a zip.
+2. Pick an image over 5 MB, then a text file over 256 KB.
+3. Pick 11 small files at once.
+
+**Expected:** 1. A red line above the chat box says "Can't attach `<name>`: LarkCode can attach images (PNG, JPEG,
+GIF or WebP) and text files, and this is neither." and nothing is attached. 2. Each is refused with its size and the
+limit. 3. Ten are attached and the line says a message can carry at most 10 files. Dismiss clears the line.
+
+### AT-4 A mockup becomes a plan
+
+1. In Plan mode, attach a sketch or a mockup of a small page and ask "Build this page".
+2. Answer the planner's questions and read the HLD.
+3. In Code mode, attach a mockup and ask for something big enough to get the "draft a full plan?" offer; take it.
+
+**Expected:** 1–2. The questions and the HLD refer to what the mockup shows (its sections, labels, layout) in words,
+since later steps never see the image. The text you attached (if any) is in `.harness/request.md`. 3. The HLD drafted
+from the offer also follows the mockup.
+
+### AT-5 A model that can't read images
+
+1. Set the planner to a text-only model (such as DeepSeek), attach an image and send a message.
+
+**Expected:** The turn fails with the provider's error, followed by "The message had images attached: if this model
+can't read images, choose one that can for the planner role in Settings, or send the message without them."
+
+### AT-6 Queue and resume keep the files
+
+1. While LarkCode is working, attach a file and send a message: it is queued. Take it back with the pencil.
+2. Send it again so it is queued, and let it run.
+3. Attach an image to a Plan-mode request, then quit the app while the planner is writing the HLD. Reopen it and
+   press Resume on the "Pick up where you left off" card.
+
+**Expected:** 1. The queued message shows its chips; taking it back puts both the text and the files in the chat box.
+2. It is sent with its files once LarkCode is free. 3. The card shows the file; Resume sends the message with the same
+file, and the planner sees the image again.

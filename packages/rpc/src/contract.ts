@@ -1,4 +1,7 @@
 import {
+  ChatAttachmentSchema,
+  ChatAttachmentUploadSchema,
+  ChatImageTypeSchema,
   ChatModeSchema,
   ChatTriggerSchema,
   ChatTurnSchema,
@@ -8,6 +11,7 @@ import {
   EnvVarNameSchema,
   LayoutFileSchema,
   LayoutSettingSchema,
+  MAX_CHAT_ATTACHMENTS,
   ManualTestModeSchema,
   ManualTestSchema,
   MarginNoteSchema,
@@ -297,11 +301,25 @@ export const RPC_METHODS = {
    * or offers a full plan, depending on its size and `mode`. While a spec or plan is under review a change request is
    * feedback on it. From any phase of a task it can also move the session as the user asks (approve, reject, back, go
    * back to a chunk, start over from the plan, the spec or a new request); otherwise it is answered. In explain mode (`mode`, or the chat's saved mode) it is only ever explained, and
-   * the explanations of code are saved as margin notes.
+   * the explanations of code are saved as margin notes. `attachments` are files sent with the message: new ones
+   * (images and text files, checked and saved in `.harness/attachments/`) or ones an earlier message saved, when a
+   * message is sent again.
    */
   "session.chat": {
-    params: z.strictObject({ message: z.string().trim().min(1).max(20_000), mode: ChatModeSchema }),
+    params: z.strictObject({
+      message: z.string().trim().min(1).max(20_000),
+      mode: ChatModeSchema,
+      attachments: z
+        .array(z.union([ChatAttachmentUploadSchema, ChatAttachmentSchema]))
+        .max(MAX_CHAT_ATTACHMENTS)
+        .optional(),
+    }),
     result: ActionResultSchema,
+  },
+  /** An image attached to a chat message, for the chat to show. Changes nothing. */
+  "session.readAttachment": {
+    params: z.strictObject({ attachment: ChatAttachmentSchema }),
+    result: z.strictObject({ mediaType: ChatImageTypeSchema, data: z.string() }),
   },
   /** Switches the chat's mode. Explain mode is read-only: until the user leaves it, nothing in the project changes. */
   "session.setChatMode": { params: z.strictObject({ mode: ChatModeSchema }), result: ActionResultSchema },

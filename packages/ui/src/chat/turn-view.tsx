@@ -2,6 +2,7 @@ import type { ChatRoute, ChatStep, ChatTrigger, ChatTurn } from "@larkcode/schem
 import { type ReactNode, useEffect, useState } from "react";
 import { Alert, Book, Check, ChevronRight, ListPlan, Pencil, Question, Spinner, Wrench } from "../icons.js";
 import type { LiveTurn, PendingQuestion } from "../use-session.js";
+import { type PendingAttachment, PendingAttachments, SavedAttachments } from "./attachments.js";
 import { InlineMarkdown, Markdown } from "./markdown.js";
 
 const ROUTE_LABELS: Readonly<Record<ChatRoute, string>> = {
@@ -14,8 +15,11 @@ const ROUTE_LABELS: Readonly<Record<ChatRoute, string>> = {
   session: "Moved the session",
 };
 
-/** What started a turn: the user's message as a bubble, or the button they pressed as a small line. */
-export function TriggerView({ trigger }: { trigger: ChatTrigger }) {
+/**
+ * What started a turn: the user's message as a bubble, with the files it carried, or the button they pressed as a
+ * small line. `pending` are the files of a message still being handled, before they are saved with the turn.
+ */
+export function TriggerView({ trigger, pending }: { trigger: ChatTrigger; pending?: readonly PendingAttachment[] }) {
   if (trigger.type === "action") {
     return (
       <div className="chat-action">
@@ -37,6 +41,8 @@ export function TriggerView({ trigger }: { trigger: ChatTrigger }) {
             <Book size={11} /> Explain
           </span>
         ) : null}
+        {trigger.attachments ? <SavedAttachments attachments={trigger.attachments} /> : null}
+        {pending ? <PendingAttachments attachments={pending} /> : null}
         <p>{trigger.text}</p>
       </div>
     </div>
@@ -197,7 +203,7 @@ export function LiveTurnView({
   const steps: ChatStep[] = live.steps.map((text) => ({ kind: "step", text }));
   return (
     <article className="chat-turn is-live" aria-label={turnLabel(live.trigger)} aria-busy="true">
-      <TriggerView trigger={live.trigger} />
+      <TriggerView trigger={live.trigger} pending={live.attachments} />
       <div className="chat-assistant">
         {live.reasoning ? <ReasoningView text={live.reasoning} isLive={!question} /> : null}
         {steps.length > 0 ? <StepsView steps={steps} isLive={!question} /> : null}

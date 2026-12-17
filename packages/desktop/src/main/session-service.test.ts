@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { approve, checkWrite, HarnessStore, initHarness, nextChunk, planSession, writeSpec } from "@larkcode/core";
-import type { ModelProvider } from "@larkcode/providers";
+import type { ModelProvider, TextRequest } from "@larkcode/providers";
 import { fakeModelServer, scriptedProvider } from "@larkcode/providers/testing";
 import type { NotificationName, NotificationParams } from "@larkcode/rpc";
 import { DEFAULT_SETUP_MODELS, type Role } from "@larkcode/schema";
@@ -34,6 +34,8 @@ const SPEC_DRAFT = {
   checks: {},
 };
 const NO_QUESTIONS = { questions: [] };
+/** A 1×1 PNG, base64-encoded. */
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const ANSWER_KEY = {
   files: [
     { path: "src/a.mjs", content: A },
@@ -59,15 +61,19 @@ const explanation = (file: string, endLine: number, hasNext: boolean) => ({
   next: hasNext ? { summary: "More code.", connectsVia: "the exports" } : null,
 });
 
-/** A provider per role, each answering with its own scripted replies in order. */
-function models(replies: Partial<Record<Role, unknown[]>>): (role: Role) => ModelProvider {
+/** A provider per role, each answering with its own scripted replies in order; `requests` collects what each was sent. */
+function models(
+  replies: Partial<Record<Role, unknown[]>>,
+  requests = new Map<Role, TextRequest[]>(),
+): (role: Role) => ModelProvider {
   const providers = new Map<Role, ModelProvider>();
   return (role) => {
     const existing = providers.get(role);
     if (existing) return existing;
-    const { provider } = scriptedProvider((replies[role] ?? []).map((reply) => JSON.stringify(reply)));
-    providers.set(role, provider);
-    return provider;
+    const scripted = scriptedProvider((replies[role] ?? []).map((reply) => JSON.stringify(reply)));
+    requests.set(role, scripted.requests);
+    providers.set(role, scripted.provider);
+    return scripted.provider;
   };
 }
 
@@ -96,10 +102,11 @@ type Sent = { [N in NotificationName]: { name: N; params: NotificationParams<N> 
 
 function start(root: string, replies: Partial<Record<Role, unknown[]>>, onSent: (sent: Sent) => void = () => {}) {
   const sent: Sent[] = [];
+  const requests = new Map<Role, TextRequest[]>();
   const service = createSessionService({
     projectRoot: root,
     env: async () => process.env,
-    providerFor: models(replies),
+    providerFor: models(replies, requests),
     trustFile: join(root, "..", "trusted-endpoints.json"),
     notify: (name, params) => {
       // The service only ever sends a name together with that name's params.
@@ -118,7 +125,7 @@ function start(root: string, replies: Partial<Record<Role, unknown[]>>, onSent: 
       return result;
     },
   };
-  return { handlers, sent, service: { ...service, handlers } };
+  return { handlers, sent, requests, service: { ...service, handlers } };
 }
 
 /** Sets the project to plan from an answer key (`chunking: "answer-key"`). */
@@ -834,6 +841,76 @@ describe("the desktop session service", () => {
       await expect(handlers["session.takeOffer"]({ turnId: "t1", choice: "quick" })).rejects.toThrow(
         "Finish the current task first",
       );
+    });
+
+    it("sends attached images to the planner and saves attached text files in the request", async () => {
+      const root = await repo();
+      const { handlers, requests } = start(root, { planner: [triage("quick", 1, "Small."), NO_QUESTIONS, SPEC_DRAFT] });
+      await handlers["session.init"]({ mode: "pro" });
+
+      const result = await handlers["session.chat"]({
+        message: "build what the sketch shows",
+        mode: "plan",
+        attachments: [
+          { name: "sketch.png", data: PNG },
+          { name: "notes.txt", data: Buffer.from("two constants\n").toString("base64") },
+        ],
+      });
+
+      const image = { mediaType: "image/png", data: PNG };
+      expect(requests.get("planner")?.map((r) => r.messages[0]?.images)).toEqual([[image], [image], [image]]);
+      expect(result.view.harness?.request).toContain(
+        "build what the sketch shows\n\nThe user attached an image: `sketch.png`.",
+      );
+      expect(result.view.harness?.request).toContain(
+        "The user attached the file `notes.txt`:\n```\ntwo constants\n```",
+      );
+      const trigger = result.view.harness?.chat[0]?.trigger;
+      expect(trigger).toMatchObject({
+        type: "message",
+        text: "build what the sketch shows",
+        attachments: [
+          { kind: "image", name: "sketch.png", mediaType: "image/png" },
+          { kind: "text", name: "notes.txt", bytes: 14 },
+        ],
+      });
+      const sketch = trigger?.type === "message" ? trigger.attachments?.[0] : undefined;
+      if (!sketch) throw new Error("expected the saved sketch");
+      expect(await handlers["session.readAttachment"]({ attachment: sketch })).toEqual(image);
+    });
+
+    it("keeps a big request's attachments for when its plan offer is taken", async () => {
+      const root = await repo();
+      const { handlers, requests } = start(root, {
+        planner: [triage("plan", 9, "This touches the whole app."), NO_QUESTIONS, SPEC_DRAFT],
+      });
+      await handlers["session.init"]({ mode: "pro" });
+      await handlers["session.chat"]({
+        message: "build this dashboard",
+        mode: "code",
+        attachments: [{ name: "mockup.png", data: PNG }],
+      });
+
+      await handlers["session.takeOffer"]({ turnId: "t1", choice: "plan" });
+
+      const image = { mediaType: "image/png", data: PNG };
+      expect(requests.get("planner")?.map((r) => r.messages[0]?.images)).toEqual([[image], [image], [image]]);
+    });
+
+    it("refuses a file it can't attach before the message starts anything", async () => {
+      const root = await repo();
+      const { handlers } = start(root, { planner: [triage("answer", 0, "Unused.")] });
+      await handlers["session.init"]({ mode: "pro" });
+      const binary = Buffer.from([0x00, 0xff, 0x10]).toString("base64");
+
+      await expect(
+        handlers["session.chat"]({
+          message: "read this",
+          mode: "code",
+          attachments: [{ name: "app.bin", data: binary }],
+        }),
+      ).rejects.toThrow("Can't attach `app.bin`");
+      expect((await handlers["session.getView"]({})).harness?.chat).toEqual([]);
     });
 
     it("answers a question without changing the session", async () => {

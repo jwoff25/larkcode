@@ -94,6 +94,12 @@ export const FileIcon = (props: IconProps) => (
   </Icon>
 );
 
+export const Paperclip = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="m13 7.5-5.3 5.3a3.2 3.2 0 0 1-4.5-4.5L8.7 2.8a2.1 2.1 0 0 1 3 3L6.3 11.2a1 1 0 0 1-1.5-1.5l4.9-4.9" />
+  </Icon>
+);
+
 export const Sparkle = (props: IconProps) => (
   <Icon {...props}>
     <path d="M8 2.5c.4 2.6 1.9 4.1 4.5 4.5v.5c-2.6.4-4.1 1.9-4.5 4.5h-.5c-.4-2.6-1.9-4.1-4.5-4.5V7c2.6-.4 4.1-1.9 4.5-4.5Z" />

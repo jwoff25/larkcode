@@ -19,9 +19,12 @@ import {
   isReadOnly,
   type KeyedEndpoint,
   LarkCodeError,
+  type LoadedAttachments,
   listBrowsableFiles,
+  loadChatAttachments,
   type ModelCheckResult,
   modelCheckTargets,
+  NO_ATTACHMENTS,
   nextChunk,
   planSession,
   prefetchNextChunk,
@@ -31,6 +34,7 @@ import {
   type RestartTarget,
   ResumeJournal,
   readBrowsableFile,
+  readChatImage,
   readOnlyMessage,
   recordChatTurn,
   reexplainChunk,
@@ -39,6 +43,7 @@ import {
   resolveSuggestedAnswer,
   restartSession,
   type SessionMove,
+  saveChatAttachments,
   saveLayout,
   saveSettings,
   setChatMode,
@@ -51,12 +56,14 @@ import {
   submitQuiz,
   takeChatOffer,
   triageMessage,
+  withAttachments,
   writeSpec,
 } from "@larkcode/core";
 import type { ModelProvider } from "@larkcode/providers";
 import type { ActionResult, MethodHandlers, MethodName, ModelCheckView, RpcServer } from "@larkcode/rpc";
 import {
   assertNever,
+  type ChatAttachment,
   type ChatMode,
   type ChatTrigger,
   chunkName,
@@ -428,25 +435,36 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     }
   };
 
-  /** Writes a full spec for `request`, with the planner's clarifying questions, for the user to review. */
-  const writeFullSpec = async (ctx: ActionContext, request: string): Promise<void> => {
+  /**
+   * Writes a full spec for `request`, with the planner's clarifying questions, for the user to review. Attached text
+   * files become part of the saved request; attached images are shown to the planner.
+   */
+  const writeFullSpec = async (
+    ctx: ActionContext,
+    request: string,
+    attachments: LoadedAttachments = NO_ATTACHMENTS,
+  ): Promise<void> => {
     progress("Asking the planner about your request...");
     const result = await writeSpec(
       root,
-      { kind: "request", request },
-      { providerFor: await providers(), ask: ask(ctx.signal), signal: ctx.signal },
+      { kind: "request", request: withAttachments(request, attachments) },
+      { providerFor: await providers(), ask: ask(ctx.signal), signal: ctx.signal, images: attachments.images },
     );
     ctx.notices.push(
       `Wrote the HLD: **${result.draft.title}**. Read it in the HLD panel, then approve it, or tell me what to change.`,
     );
   };
 
-  const reviseSpec = async (ctx: ActionContext, feedback: string): Promise<void> => {
+  const reviseSpec = async (
+    ctx: ActionContext,
+    feedback: string,
+    attachments: LoadedAttachments = NO_ATTACHMENTS,
+  ): Promise<void> => {
     progress("Revising the HLD...");
     const result = await writeSpec(
       root,
-      { kind: "feedback", feedback },
-      { providerFor: await providers(), ask: ask(ctx.signal), signal: ctx.signal },
+      { kind: "feedback", feedback: withAttachments(feedback, attachments) },
+      { providerFor: await providers(), ask: ask(ctx.signal), signal: ctx.signal, images: attachments.images },
     );
     ctx.notices.push(`Revised the HLD: **${result.draft.title}**. Approve it when it looks right.`);
   };
@@ -472,13 +490,18 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   };
 
   /** Does a small request as a quick change: plans it in a few chunks and shows the first one. */
-  const quickChange = async (ctx: ActionContext, request: string): Promise<void> => {
-    const result = await startQuickChange(root, request, {
+  const quickChange = async (
+    ctx: ActionContext,
+    request: string,
+    attachments: LoadedAttachments = NO_ATTACHMENTS,
+  ): Promise<void> => {
+    const result = await startQuickChange(root, withAttachments(request, attachments), {
       providerFor: await providers(),
       env: await env(),
       onProgress,
       signal: ctx.signal,
       checkCache: ctx.journal?.checks,
+      images: attachments.images,
     });
     const count = result.chunkCount;
     ctx.notices.push(`Planned **${result.title}** in ${count} chunk${count === 1 ? "" : "s"}.`);
@@ -489,12 +512,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
    * Answers a message in explain mode: the explainer explains, and its notes on the code are saved as margin notes.
    * Nothing else changes.
    */
-  const explainChat = async (ctx: ActionContext, message: string): Promise<void> => {
+  const explainChat = async (ctx: ActionContext, message: string, attachments: LoadedAttachments): Promise<void> => {
     if (ctx.turn) ctx.turn.route = "explain";
     progress("Reading the project, the HLD and the conversation...");
     const { answer, notes } = await explainMessage(root, message, {
       providerFor: await providers(),
       signal: ctx.signal,
+      attachments,
     });
     ctx.turn?.addReply(answer.reply);
     const count = notes.saved.length;
@@ -516,15 +540,25 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
    * it: a question is answered; when idle, a change is done as a quick change or gets a full spec (plan mode, or
    * when the user takes the offer of a full plan that a big request gets in code mode).
    */
-  const chat = async (ctx: ActionContext, message: string, mode: ChatMode): Promise<void> => {
-    if (mode === "explain") return explainChat(ctx, message);
+  const chat = async (
+    ctx: ActionContext,
+    message: string,
+    mode: ChatMode,
+    attached: readonly ChatAttachment[],
+  ): Promise<void> => {
+    const attachments = await loadChatAttachments(root, attached);
+    if (mode === "explain") return explainChat(ctx, message, attachments);
     const setRoute = (route: NonNullable<ChatTurnBuilder["route"]>) => {
       if (ctx.turn) ctx.turn.route = route;
     };
 
     progress("Reading the project and the conversation...");
     const providerFor = await providers();
-    const { triage, route } = await triageMessage(root, message, mode, { providerFor, signal: ctx.signal });
+    const { triage, route } = await triageMessage(root, message, mode, {
+      providerFor,
+      signal: ctx.signal,
+      attachments,
+    });
     ctx.turn?.breakReasoning();
     reasoning(triage.assessment);
     // When LarkCode overrode an "answer" to start new work, the planner's reply describes something that isn't
@@ -535,14 +569,16 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     if (route === "answer") return setRoute("answer");
     if (route === "session" && triage.session) {
       setRoute("session");
-      return moveSession(ctx, triage.session);
+      return moveSession(ctx, triage.session, attachments);
     }
     if (route === "feedback") {
       setRoute("feedback");
       const { phase } = await new HarnessStore(root).readCursor();
-      if (phase === "SPEC_REVIEW") return reviseSpec(ctx, message);
-      if (phase === "PLAN_REVIEW") return writePlan(ctx, message);
-      return runReplan(ctx, message);
+      if (phase === "SPEC_REVIEW") return reviseSpec(ctx, message, attachments);
+      // The plan's writers get attached text files in the feedback; images only reach the spec's writer.
+      const feedback = withAttachments(message, attachments);
+      if (phase === "PLAN_REVIEW") return writePlan(ctx, feedback);
+      return runReplan(ctx, feedback);
     }
     if (mode === "code" && route === "plan") {
       setRoute("offer");
@@ -555,10 +591,10 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     if (await startNewTask(root, { signal: ctx.signal })) markStartsOver(ctx);
     if (mode === "plan") {
       setRoute("plan");
-      return writeFullSpec(ctx, message);
+      return writeFullSpec(ctx, message, attachments);
     }
     setRoute("quick");
-    return quickChange(ctx, message);
+    return quickChange(ctx, message, attachments);
   };
 
   /** Marks the action's chat turn as starting the task over, so later prompts leave out the turns before it. */
@@ -599,7 +635,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
    * Starts the task over from `target` (see `restartSession`) and says where it stands. With `note`, carries on
    * straight away: rewrites the plan or the spec from it, or writes a spec for it as a new request.
    */
-  const restart = async (ctx: ActionContext, target: RestartTarget, note: string | undefined): Promise<void> => {
+  const restart = async (
+    ctx: ActionContext,
+    target: RestartTarget,
+    note: string | undefined,
+    attachments: LoadedAttachments = NO_ATTACHMENTS,
+  ): Promise<void> => {
     progress(RESTART_STEPS[target]);
     const result = await restartSession(root, target, { signal: ctx.signal });
     if (result.moved) markStartsOver(ctx);
@@ -616,17 +657,17 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     switch (target) {
       case "plan":
         // A note asks for a new plan: written from the HLD alone, never as a revision of the one thrown away.
-        if (hasNote) return writePlan(ctx, note, { fresh: true });
+        if (hasNote) return writePlan(ctx, withAttachments(note, attachments), { fresh: true });
         ctx.notices.push(
           "Back at the LLD's review. Approve the LLD to start the chunks again, or tell me what to change.",
         );
         return;
       case "spec":
-        if (hasNote) return reviseSpec(ctx, note);
+        if (hasNote) return reviseSpec(ctx, note, attachments);
         ctx.notices.push("Back at the HLD's review. Approve it to plan again, or tell me what to change.");
         return;
       case "fresh":
-        if (hasNote) return writeFullSpec(ctx, note);
+        if (hasNote) return writeFullSpec(ctx, note, attachments);
         ctx.notices.push("Started over with a blank request. Describe what to build in the chat.");
         return;
       default:
@@ -654,7 +695,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   };
 
   /** Makes the session move the user asked for in the chat. */
-  const moveSession = async (ctx: ActionContext, move: SessionMove): Promise<void> => {
+  const moveSession = async (ctx: ActionContext, move: SessionMove, attachments: LoadedAttachments): Promise<void> => {
     const note = move.note ?? undefined;
     switch (move.action) {
       case "approve":
@@ -668,11 +709,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
           throw new LarkCodeError("Which chunk should I go back to? Name it, or pick it in the LLD panel.");
         return reopenChunk(ctx, move.chunkId);
       case "restart-plan":
-        return restart(ctx, "plan", note);
+        return restart(ctx, "plan", note, attachments);
       case "restart-spec":
-        return restart(ctx, "spec", note);
+        return restart(ctx, "spec", note, attachments);
       case "start-fresh":
-        return restart(ctx, "fresh", note);
+        return restart(ctx, "fresh", note, attachments);
       default:
         return assertNever(move.action);
     }
@@ -740,10 +781,15 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       "request" in params
         ? run({ type: "message", text: params.request, mode: "plan" }, (ctx) => writeFullSpec(ctx, params.request))
         : run({ type: "message", text: params.feedback, mode: "plan" }, (ctx) => reviseSpec(ctx, params.feedback)),
-    "session.chat": async ({ message, mode }) => {
+    "session.chat": async ({ message, mode, attachments = [] }) => {
       const effective = await effectiveMode(mode);
-      return run({ type: "message", text: message, mode: effective }, (ctx) => chat(ctx, message, effective));
+      const attached = await saveChatAttachments(root, attachments);
+      return run(
+        { type: "message", text: message, mode: effective, ...(attached.length > 0 ? { attachments: attached } : {}) },
+        (ctx) => chat(ctx, message, effective, attached),
+      );
     },
+    "session.readAttachment": ({ attachment }) => readChatImage(root, attachment),
     "session.setChatMode": ({ mode }) =>
       run(undefined, async (ctx) => {
         await setChatMode(new HarnessStore(root), mode);
@@ -756,10 +802,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     "session.takeOffer": ({ turnId, choice }) =>
       act(choice === "plan" ? "Draft a full plan" : "Do it as a quick change", async (ctx) => {
         await requireIdle();
-        const request = await takeChatOffer(root, turnId, choice);
+        const offer = await takeChatOffer(root, turnId, choice);
+        const attachments = await loadChatAttachments(root, offer.attachments);
         if (await startNewTask(root, { signal: ctx.signal })) markStartsOver(ctx);
         if (ctx.turn) ctx.turn.route = choice;
-        return choice === "plan" ? writeFullSpec(ctx, request) : quickChange(ctx, request);
+        return choice === "plan"
+          ? writeFullSpec(ctx, offer.request, attachments)
+          : quickChange(ctx, offer.request, attachments);
       }),
     "session.approve": async () => act(await approveLabel(), approveAction),
     "session.plan": ({ feedback }) =>
@@ -922,6 +971,7 @@ export const EXPLAIN_MODE_ACCESS: Readonly<Record<SessionMethod, "read" | "write
   "session.setChatMode": "read",
   "session.listFiles": "read",
   "session.readFile": "read",
+  "session.readAttachment": "read",
   "session.takeOffer": "write",
   "session.approve": "write",
   "session.plan": "write",

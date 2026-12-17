@@ -1,6 +1,7 @@
 import type { HarnessView, ResumeView } from "@larkcode/rpc";
-import type { ChatMode, Phase } from "@larkcode/schema";
+import type { ChatAttachment, ChatMode, Phase } from "@larkcode/schema";
 import { type FormEvent, useId, useState } from "react";
+import { pendingFromSaved, SavedAttachments } from "./chat/attachments.js";
 import { guideFor, type SessionAction } from "./phase-actions.js";
 import { useSessionContext } from "./session-context.js";
 import { StartOverMenu } from "./start-over.js";
@@ -25,7 +26,12 @@ export function DecisionCard(props: Props) {
   if (resume?.trigger.type === "message" && MESSAGE_PHASES.includes(harness.phase)) {
     return (
       <>
-        <ResumeMessageCard resume={resume} text={resume.trigger.text} mode={resume.trigger.mode} />
+        <ResumeMessageCard
+          resume={resume}
+          text={resume.trigger.text}
+          mode={resume.trigger.mode}
+          attachments={resume.trigger.attachments ?? []}
+        />
         <PhaseCard {...props} resume={null} />
       </>
     );
@@ -159,7 +165,17 @@ function PhaseCard({
 }
 
 /** Offers to send a message again that was cut short, with the work it had finished. */
-function ResumeMessageCard({ resume, text, mode }: { resume: ResumeView; text: string; mode: ChatMode }) {
+function ResumeMessageCard({
+  resume,
+  text,
+  mode,
+  attachments,
+}: {
+  resume: ResumeView;
+  text: string;
+  mode: ChatMode;
+  attachments: readonly ChatAttachment[];
+}) {
   const { state, controls } = useSessionContext();
   const isBusy = state.busy !== undefined;
   return (
@@ -169,10 +185,16 @@ function ResumeMessageCard({ resume, text, mode }: { resume: ResumeView; text: s
           <strong>Pick up where you left off</strong>
         </div>
         <p className="decision-quote">{text}</p>
+        {attachments.length > 0 ? <SavedAttachments attachments={attachments} /> : null}
         <p className="decision-resume">{savedNote(resume)}</p>
       </div>
       <div className="decision-actions">
-        <button type="button" className="primary" disabled={isBusy} onClick={() => void controls.chat(text, mode)}>
+        <button
+          type="button"
+          className="primary"
+          disabled={isBusy}
+          onClick={() => void controls.chat(text, mode, attachments.map(pendingFromSaved))}
+        >
           Resume
         </button>
         <button
