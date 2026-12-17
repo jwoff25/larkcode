@@ -3713,3 +3713,15 @@ beside the code stays in view just below the header.
 
 **Expected:** the header takes at most about 40% of the panel's height and scrolls on its own; the code keeps the rest
 and scrolls separately.
+
+## Many files at once (GL)
+
+### GL-1 Approving a chunk after an unignored npm install
+
+1. In a new project with no `.gitignore`, start a task whose first chunk adds a `package.json`.
+2. When the chunk is presented, run `npm install` in the terminal panel (it adds thousands of files under
+   `node_modules/`), then press Approve.
+
+**Expected:** no "spawn EBADF" and no "Something went wrong inside LarkCode". LarkCode reviews the edits (it may take a
+while with so many files) instead of failing. Adding `node_modules/` to a `.gitignore` before approving leaves the
+dependencies out of the review.

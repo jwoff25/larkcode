@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKPOINT_REF_PREFIX, isTestFile, LEGACY_REF_ROOT, REF_ROOT } from "@larkcode/schema";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
+import { ProcessLimit } from "./process-limit.js";
 import { HARNESS_DIR, HARNESS_FILES } from "./store.js";
 
 /** Pathspecs for `.harness/resume.json` wherever the project sits in the repository. */
@@ -136,6 +137,16 @@ interface RepoPaths {
  * is slow on Windows, so the move runs once per folder per process instead of once per helper.
  */
 const legacyRefsMovedIn = new Map<string, Promise<void>>();
+
+/** The most git processes LarkCode runs at once, across every helper in this process. */
+export const MAX_CONCURRENT_GIT = 8;
+
+/**
+ * Every git process goes through this, so callers can map over thousands of files (a diff per file when a chunk's
+ * edits include an unignored node_modules) without running out of file descriptors (see `ProcessLimit`).
+ * Exported for tests.
+ */
+export const gitProcesses = new ProcessLimit(MAX_CONCURRENT_GIT);
 
 /**
  * Thin wrapper over the system git. Checkpoints are snapshot commits stored under `refs/larkcode/`,
@@ -772,20 +783,24 @@ function gitFailure(args: string[], result: GitResult): LarkCodeError {
   return new LarkCodeError(`git ${args[0]} failed (exit ${result.exitCode}): ${detail}`);
 }
 
+/** How one git process runs. */
+interface RunGitOptions {
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  signal: AbortSignal | undefined;
+  timeoutMs: number;
+  input: string | undefined;
+}
+
 /**
- * Spawns git with an argument array (no shell). Resolves with the exit code for normal failures and rejects
+ * Spawns git with an argument array (no shell), once a slot in `gitProcesses` is free. Resolves with the exit code for normal failures and rejects
  * only when git couldn't run, timed out, or was aborted.
  */
-function runGit(
-  args: string[],
-  options: {
-    cwd: string;
-    env: NodeJS.ProcessEnv;
-    signal: AbortSignal | undefined;
-    timeoutMs: number;
-    input: string | undefined;
-  },
-): Promise<GitResult> {
+function runGit(args: string[], options: RunGitOptions): Promise<GitResult> {
+  return gitProcesses.run(() => spawnGit(args, options));
+}
+
+function spawnGit(args: string[], options: RunGitOptions): Promise<GitResult> {
   const { cwd, env, signal, timeoutMs, input } = options;
   return new Promise((resolve, reject) => {
     const child = execFile(

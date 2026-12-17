@@ -2,7 +2,7 @@ import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LarkCodeError } from "./errors.js";
-import { GitHelper } from "./git.js";
+import { GitHelper, gitProcesses, MAX_CONCURRENT_GIT } from "./git.js";
 import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
@@ -181,5 +181,16 @@ describe("GitHelper", () => {
   it("reports a missing folder as a LarkCodeError", async () => {
     const missing = join(await tempDir(), "missing");
     await expect(new GitHelper(missing).isRepo()).rejects.toThrow(/Could not run git in/);
+  });
+
+  // Approving a chunk whose edits include an unignored node_modules asked for one diff per file, thousands of git
+  // processes at once, and on macOS every spawn then failed with "spawn EBADF".
+  it("runs only a few git processes at once, however many calls are made together", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const helper = new GitHelper(root);
+    const head = git(root, "rev-parse", "HEAD");
+    const shas = await Promise.all(Array.from({ length: 200 }, () => helper.resolveRef("HEAD")));
+    expect(shas).toEqual(Array.from({ length: 200 }, () => head));
+    expect(gitProcesses.peak).toBe(MAX_CONCURRENT_GIT);
   });
 });
