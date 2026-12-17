@@ -256,6 +256,7 @@ export async function generateForPlan(
         budget: config.budget,
       },
       explorer: snapshotExplorer((paths) => commitSource(git, baseSha, paths), snapshot),
+      existingPaths: await git.listFilesAt(baseSha),
       onProgress,
       signal: options.signal,
     });

@@ -23,6 +23,7 @@ import { type RolePrompt, runRole } from "./roles.js";
 import { renderFile } from "./snapshot.js";
 import { type UnusedSupport, unusedSupport, unusedSupportIssues } from "./support-usage.js";
 import { undeclaredPackageIssues, undeclaredPackages } from "./undeclared-packages.js";
+import { unwiredFileIssues, unwiredFilesInCommit, unwiredWarning } from "./wiring.js";
 
 /** How many times the chunker may rewrite a chunk before LarkCode gives up: the first try plus two fixes. */
 export const MAX_CHUNK_CODE_ROUNDS = 3;
@@ -50,9 +51,15 @@ export const DEPENDENCY_FILE_RULE =
   "(such as package.json, pyproject.toml, requirements.txt, go.mod or Cargo.toml) too: that file may change in any " +
   "chunk. Never write a lockfile.";
 
-/** The rewrite's output schema for one plan chunk: whole files, each one the chunk lists or a dependency manifest. */
-export function chunkCodeOutputSchema(allowedFiles: readonly string[]): z.ZodType<ChunkCodeOutput> {
-  const allowed = new Set(allowedFiles);
+/**
+ * The rewrite's output schema for one plan chunk: whole files, each one the chunk lists, a dependency manifest, or one
+ * of `wiringFiles` (existing program files the chunk may change to wire its new code in).
+ */
+export function chunkCodeOutputSchema(
+  allowedFiles: readonly string[],
+  wiringFiles: readonly string[] = [],
+): z.ZodType<ChunkCodeOutput> {
+  const allowed = new Set([...allowedFiles, ...wiringFiles]);
   return z.strictObject({
     files: z
       .array(FileContentSchema)
@@ -64,7 +71,10 @@ export function chunkCodeOutputSchema(allowedFiles: readonly string[]): z.ZodTyp
             ctx.addIssue({
               code: "custom",
               path: [i, "path"],
-              message: `${file.path} isn't one of this chunk's files (${allowedFiles.join(", ")}) or a dependency manifest`,
+              message:
+                `${file.path} isn't one of this chunk's files (${allowedFiles.join(", ")})` +
+                (wiringFiles.length > 0 ? ", an existing program file" : "") +
+                " or a dependency manifest",
             });
           }
         });
@@ -166,6 +176,11 @@ export type ChunkCodeEvent =
    */
   | { type: "chunk-unused-support"; message: string }
   /**
+   * No attempt both built and wired its new code into the program, so LarkCode kept the last one that built; `message`
+   * says which files nothing uses yet, for the user.
+   */
+  | { type: "chunk-unwired"; message: string }
+  /**
    * The kept attempt fails a check that the project already failed the same way before the chunk, so LarkCode didn't
    * count it against the chunk; `message` says which, for the user.
    */
@@ -226,8 +241,9 @@ export interface CheckedChunkContext<TInput extends { problems?: ChunkProblems }
   rounds: number;
   /**
    * `retry` also sends back any type, enum or SCREAMING_CASE constant the chunk adds that its code doesn't use (see
-   * `unusedSupport`); when no attempt both builds and passes that, the last attempt that built is kept with a
-   * `chunk-unused-support` event. `off` checks only the build.
+   * `unusedSupport`), and any new code file nothing in the project uses (see `unwiredFiles`), so the user can try
+   * every chunk by hand; when no attempt both builds and passes those, the last attempt that built is kept with a
+   * `chunk-unused-support` or `chunk-unwired` event. `off` checks only the build.
    */
   supportCheck: "retry" | "off";
   /** The error to throw when no attempt builds, from the last round's problems. */
@@ -256,8 +272,10 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
   let hasAskedForSetupFix = false;
   /** Whether any attempt got past the setup command, so a later setup failure is the chunk's doing. */
   let hasSetupPassed = false;
-  /** The last attempt that built but left support code unused, kept if no later one does better. */
-  let builtWithUnused: { sha: string; unused: UnusedSupport[]; preExisting?: FailedCheck } | undefined;
+  /** The last attempt that built but left support code unused or new code unwired, kept if no later one does better. */
+  let builtWithUnused:
+    | { sha: string; unused: UnusedSupport[]; unwired: string[]; preExisting?: FailedCheck }
+    | undefined;
   for (let round = 1; round <= rounds; round++) {
     onProgress({ type: "chunk-rewriting", round });
     const { value } = await runRole(chunker, prompt, { ...input, problems } as TInput, { signal, explorer });
@@ -274,9 +292,18 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
       })),
     );
     const unused = context.supportCheck === "retry" ? unusedSupport(changed) : [];
+    const paths = await git.listFilesAt(sha);
+    const unwired =
+      context.supportCheck === "retry"
+        ? await unwiredFilesInCommit(
+            git,
+            { baseSha, sha, paths },
+            changed.flatMap((file) => (file.before === undefined ? [{ path: file.path, content: file.after }] : [])),
+          )
+        : [];
     // Checked without installing anything, so it holds even when the install fails and the build can't run.
     const undeclared = undeclaredPackageIssues(
-      await undeclaredPackages(changed, (path) => git.tryShowFile(sha, path), await git.listFilesAt(sha)),
+      await undeclaredPackages(changed, (path) => git.tryShowFile(sha, path), paths),
     );
     onProgress({ type: "chunk-building" });
     const outcome = await worktree.run(sha, ["setup", ...smokeSteps(value.files.map((f) => f.path))]);
@@ -301,7 +328,7 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
       continue;
     }
     const passes = (outcome.ok || preExisting !== undefined) && undeclared.length === 0;
-    if (passes && unused.length === 0) {
+    if (passes && unused.length === 0 && unwired.length === 0) {
       reportOversize(sizes.oversize, onProgress);
       reportPreExisting(preExisting, onProgress);
       return sha;
@@ -310,7 +337,7 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
       ...undeclared,
       ...(outcome.ok || preExisting
         ? passes
-          ? unusedSupportIssues(unused)
+          ? [...unusedSupportIssues(unused), ...unwiredFileIssues(unwired)]
           : []
         : [
             breaksSetup
@@ -320,18 +347,23 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
                 describeFailure(outcome, comparison?.kind === "added" ? comparison.lines : undefined),
           ]),
     ];
-    if (passes) builtWithUnused = { sha, unused, preExisting };
+    if (passes) builtWithUnused = { sha, unused, unwired, preExisting };
     // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
     onProgress({ type: "chunk-rewrite-failed", round, issues });
     failures = issues;
     problems = { previous: value, issues: [...issues, ...sizes.oversize.map((o) => o.message)] };
   }
   if (builtWithUnused !== undefined) {
-    const names = builtWithUnused.unused.map((u) => u.name).join(", ");
-    onProgress({
-      type: "chunk-unused-support",
-      message: `This chunk adds ${names} before any of its code uses ${builtWithUnused.unused.length === 1 ? "it" : "them"}; LarkCode kept it because it builds.`,
-    });
+    if (builtWithUnused.unused.length > 0) {
+      const names = builtWithUnused.unused.map((u) => u.name).join(", ");
+      onProgress({
+        type: "chunk-unused-support",
+        message: `This chunk adds ${names} before any of its code uses ${builtWithUnused.unused.length === 1 ? "it" : "them"}; LarkCode kept it because it builds.`,
+      });
+    }
+    if (builtWithUnused.unwired.length > 0) {
+      onProgress({ type: "chunk-unwired", message: unwiredWarning(builtWithUnused.unwired) });
+    }
     reportPreExisting(builtWithUnused.preExisting, onProgress);
     return builtWithUnused.sha;
   }

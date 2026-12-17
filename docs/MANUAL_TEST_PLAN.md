@@ -3886,3 +3886,31 @@ Both look right in dark mode.
 **Expected:** each test is a card. A step with code to paste or a request body shows it as a laid-out block under
 the step (JSON indented, long `curl` commands wrapped), not squeezed into backticks. "Expect" sits in a shaded box.
 A checked test greys out and its title is struck through; a bar shows how many are checked off.
+
+## Chunks wire in what they add (WI)
+
+### WI-1 A new component or module arrives wired into the program
+
+1. In a just-in-time plan for a web app that already has an entry point (`main.jsx` rendering `App.jsx`), approve up
+   to a chunk that adds a new component, for example a courtroom scene that `App.jsx` still shows as a stub.
+
+**Expected:** the chunk's changes include the existing file that mounts the new component (`App.jsx` here), even when
+the plan didn't list it, and the stub is replaced. Following the chunk's manual tests, you see the new UI in the
+running app. Repeat with a Python project (a new module that `main.py` must import) and a Rust one (`mod x;` in
+`main.rs`): the chunk wires each in the same way.
+
+### WI-2 A chunk that never gets wired in says so, and its manual tests don't send you looking for it
+
+1. Use a chunker model that ignores the wiring rule (or a plan whose new file truly has nowhere to go yet), so a chunk
+   arrives that adds a file nothing uses.
+
+**Expected:** the chunk still arrives if it builds, with a line saying "Nothing in the project uses <file> yet, so it
+can't be tried by hand until a later chunk wires it in". Its manual tests don't ask you to look for that file's
+behaviour in the running app: they use a REPL, a script or the unit tests, or say in the note that nothing uses it yet.
+
+### WI-3 Framework-loaded and first files aren't flagged
+
+1. In a Next.js project, approve a chunk that adds `pages/about.tsx`; in a Spring project, one that adds a
+   `@RestController`; in a brand-new project, the first chunk that adds a module before any entry point exists.
+
+**Expected:** none of these is sent back to the chunker as unwired, and none costs an extra attempt.

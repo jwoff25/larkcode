@@ -342,6 +342,43 @@ describe("just-in-time delivery", () => {
     expect(first.chunk.id).toBe("001");
   });
 
+  it("sends back a new file nothing uses, and lets the chunker wire it into an existing file the chunk doesn't list", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    await mkdir(join(root, "src"));
+    await writeFile(join(root, "src", "main.mjs"), "export const run = () => 0;\n");
+    const wiredMain = 'import { sum } from "./sum.mjs";\nexport const run = () => sum(0, 0);\n';
+    const { chunker, providerFor } = deliveryModels(
+      [EXPLAIN_1],
+      [CHUNK_1, filesReply({ "src/sum.mjs": SUM_V1, "src/main.mjs": wiredMain })],
+    );
+
+    const first = await presentChunk(root, { providerFor, env });
+
+    expect(chunker.requests[1]?.messages.at(-1)?.content).toContain(
+      "src/sum.mjs is new in this chunk, but nothing in the project uses it, so the user can't try it.",
+    );
+    expect(first.chunk.changes.map((change) => change.file).sort()).toEqual(["src/main.mjs", "src/sum.mjs"]);
+    expect(await readProjectFile(root, "src/main.mjs")).toBe(wiredMain);
+  });
+
+  it("keeps a building chunk whose new file the chunker never wires in, and says so", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    await mkdir(join(root, "src"));
+    await writeFile(join(root, "src", "main.mjs"), "export const run = () => 0;\n");
+    const { providerFor } = deliveryModels([EXPLAIN_1], Array(MAX_CHUNK_GENERATE_ROUNDS).fill(CHUNK_1));
+    const events: DeliveryEvent[] = [];
+
+    const first = await presentChunk(root, { providerFor, env, onProgress: (e) => events.push(e) });
+
+    expect(events.find((e) => e.type === "chunk-unwired")).toEqual({
+      type: "chunk-unwired",
+      message:
+        "Nothing in the project uses src/sum.mjs yet, so it can't be tried by hand until a later chunk wires it " +
+        "in. LarkCode kept the chunk because it builds.",
+    });
+    expect(first.chunk.id).toBe("001");
+  });
+
   it("goes straight to the next chunk after a change of direction, logging it in the spec instead of re-planning", async () => {
     const { root, store } = await justInTimeProject(await tempDir());
     const { providerFor } = deliveryModels([EXPLAIN_1], [CHUNK_1]);

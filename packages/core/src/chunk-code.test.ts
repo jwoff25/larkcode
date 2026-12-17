@@ -43,6 +43,16 @@ describe("chunkCodeOutputSchema", () => {
       "package-lock.json isn't one of this chunk's files (src/a.mjs) or a dependency manifest",
     );
   });
+
+  it("lets a just-in-time chunk change an existing program file to wire its code in", () => {
+    const schema = chunkCodeOutputSchema(["src/a.mjs"], ["src/main.mjs"]);
+    const file = (path: string) => ({ files: [{ path, content: "x" }] });
+
+    expect(schema.safeParse(file("src/main.mjs")).success).toBe(true);
+    expect(JSON.stringify(schema.safeParse(file("src/b.mjs")).error?.issues)).toContain(
+      "src/b.mjs isn't one of this chunk's files (src/a.mjs), an existing program file or a dependency manifest",
+    );
+  });
 });
 
 describe("rewriteChunk", () => {

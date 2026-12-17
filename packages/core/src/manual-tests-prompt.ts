@@ -79,6 +79,8 @@ export interface ManualTestsInput {
   files: readonly ExplainedFile[];
   /** Files the project's scripts run that this chunk's result doesn't have yet. */
   notRunnableYet?: readonly NotRunnableYet[];
+  /** Files the chunk adds that nothing in the project uses yet (see `unwiredFiles`): the running program can't reach them. */
+  unwired?: readonly string[];
 }
 
 /**
@@ -107,6 +109,10 @@ export const manualTestsPrompt: RolePrompt<ManualTestsInput, ManualTestsDraft> =
     "Never ask the user to run a file or command that doesn't exist yet. When the input lists entry points that " +
     "aren't in the project yet, don't start the program: test through the chunk's tests, a REPL or a short script " +
     "that imports the code, or give no tests and say in note which chunk makes it runnable.\n" +
+    "Test only what the running program really reaches. Go by the files, not by the plan: when the input lists " +
+    "new files nothing uses yet, the user can't see them by running the program (a component no page renders, a " +
+    "route no router mounts), so never ask them to look for that behaviour in the app. Test that code through a " +
+    "REPL, a short script or its unit tests, or give no tests for it and say in note that nothing uses it yet.\n" +
     "note: anything needed before the tests (such as starting the dev server), or null. When the chunk can't be " +
     "tried by hand yet (a type or helper nothing uses, say), give no tests and use note to say why and when it " +
     "can be.\n\n" +
@@ -116,7 +122,7 @@ export const manualTestsPrompt: RolePrompt<ManualTestsInput, ManualTestsDraft> =
 };
 
 function renderManualTestsInput(input: ManualTestsInput): string {
-  const { spec, depth, checks, planChunk, chunk, builtSoFar, files, notRunnableYet = [] } = input;
+  const { spec, depth, checks, planChunk, chunk, builtSoFar, files, notRunnableYet = [], unwired = [] } = input;
   const style =
     depth === "teach"
       ? "Depth: teach. The reader is learning: spell out every step and say what each result shows. 2 to 4 tests."
@@ -141,6 +147,13 @@ function renderManualTestsInput(input: ManualTestsInput): string {
                 `- ${entry.path}, which ${describeEntryPoint(entry)} needs; ` +
                 (arrivesIn === undefined ? "no later chunk adds it" : `it arrives in "${arrivesIn}"`),
             )
+            .join("\n")}`,
+        ]),
+    ...(unwired.length === 0
+      ? []
+      : [
+          `New in this chunk, but nothing in the project uses these yet, so the running program doesn't reach them:\n${unwired
+            .map((path) => `- ${path}`)
             .join("\n")}`,
         ]),
     ...files.map((file) =>

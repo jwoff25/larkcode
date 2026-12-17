@@ -283,6 +283,9 @@ describe("runnable entry points first", () => {
   it("tells the chunker and the re-planner to deliver the entry point early and wire features into it", () => {
     expect(RUNNABLE_FIRST_RULE).toMatch(/earliest chunk/);
     expect(RUNNABLE_FIRST_RULE).toMatch(/Adapters, providers/);
+    expect(RUNNABLE_FIRST_RULE).toMatch(
+      /Every chunk wires in what it adds.*replaced by the chunk that builds the real thing/s,
+    );
     expect(RUNNABLE_FIRST_RULE).toMatch(/verify only runs commands and files that exist/);
     expect(chunkPlanPrompt([]).system).toContain(RUNNABLE_FIRST_RULE);
     expect(replanPrompt({ done: [], remaining: [], affected: [] }).system).toContain(RUNNABLE_FIRST_RULE);
