@@ -2141,29 +2141,40 @@ tr.is-selected {
   cursor: pointer;
 }
 
+/* The label and the clear button share the first row; "Ask LarkCode" sits under them, so a narrow
+   notes card never squeezes the label into one word per line or puts the button over it. */
 .code-selection-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px 4px;
   margin-bottom: 8px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--border);
 }
 
 .code-selection-label {
-  flex: 1;
-  min-width: 0;
+  grid-column: 1;
+  grid-row: 1;
+  align-self: center;
   font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .code-selection-bar .primary {
-  display: inline-flex;
-  align-items: center;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  justify-self: start;
   gap: 4px;
+  min-height: 24px;
+  padding: 2px 10px;
+  font-size: 12px;
 }
 
 .code-selection-clear {
+  grid-column: 2;
+  grid-row: 1;
   width: 22px;
   height: 22px;
   min-height: 22px;

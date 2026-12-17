@@ -3489,6 +3489,16 @@ are empty.
 **Expected:** 2. The chip is back. 3. The "Pick up where you left off" card shows the chip, and Resume sends the lines
 again.
 
+### AQ-6 The selection bar fits a narrow notes card
+
+1. Make the Code panel narrow (the notes card about 300 px wide) and select one line of a file with a short path.
+2. Select lines of a file with a long path (for example `packages/ui/src/annotated-code.tsx`).
+3. Repeat in the dark theme.
+
+**Expected:** 1. "Line N of <file> selected" reads as one line with the × at its right, and the Ask LarkCode button
+sits under it; nothing overlaps. 2. The label wraps at word or path breaks, never one word per line, and the button
+stays under it. 3. Same layout.
+
 ## Planning explores large projects (PE)
 
 Planning and chunking prompts carry one snapshot of the project: every path, plus the text of files up to 50 KB each
