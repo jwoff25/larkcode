@@ -54,6 +54,8 @@ larkcode review accept 1                                 # (or reject 1 / answer
 larkcode reject --reason "too clever"                    # or ask for a different approach to the current chunk
 larkcode replan                                          # after a change of direction: see the plan diff, then approve or reject
 larkcode back                                            # or take the current chunk out and reopen the last one
+larkcode history                                         # every approved chunk is a commit on your branch
+larkcode revert 1a2b3c4 src/parser.ts                    # undo a chunk's commit, or only some of its files
 larkcode next                                            # show the waiting chunk again
 larkcode status                                          # where you are and what to do next
 ```
@@ -62,6 +64,9 @@ Each chunk is written into your files when it is shown, so you can run it, read 
 Approving takes a checkpoint (`refs/larkcode/checkpoints/chunk-NNN`) of the project as it is, your edits included; if
 you changed the project, the next chunk is rewritten to fit your code instead of being copied from the plan.
 `larkcode back` refuses to undo a chunk whose files you have changed unless you pass `--discard-edits`.
+Each approved chunk also becomes its own commit on your current branch, titled after the chunk, so `git log` reads
+as the plan. `larkcode revert <commit> [file...]` (or the History tab in the app) undoes a chunk, or only some of its
+files, with a new commit; history is never rewritten.
 
 `larkcode spec --feedback "..."` revises the spec. The spec proposes the project's `setup`, `build` and `test`
 commands, saved under `checks` in `.harness/config.json`; `larkcode plan` runs them in a temporary git worktree, never

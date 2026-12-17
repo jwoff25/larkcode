@@ -16,6 +16,12 @@ The first public release.
 
 ### Added
 
+- Each approved chunk is its own commit on your current branch, titled after the chunk (with a `LarkCode-Chunk:`
+  trailer), holding the chunk's files and any edits you made to the project since the last approval, but never
+  `.harness/` or anything else you have uncommitted or staged. The app's new History tab and `larkcode history` list
+  them with their files, and the Revert buttons or `larkcode revert <commit> [file...]` undo a whole chunk or single
+  files with a new commit, keeping later changes to the same files where they don't overlap.
+
 - The spec is now the **High Level Design (HLD)** and the plan the **Low Level Design (LLD)**, in the app, the CLI
   (`larkcode hld` and `larkcode lld`; `spec` and `plan` still work) and the docs. The HLD has a description,
   background, suggested tech stack, user and functional requirements, an architecture diagram and risks, and names no

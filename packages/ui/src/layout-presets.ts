@@ -9,7 +9,7 @@ export const DOCK_PANEL_IDS = ["changes", "code", "review", "spec"] as const;
 export type DockPanelId = (typeof DOCK_PANEL_IDS)[number];
 
 /** The panels in the sliding sidebar on the right, in the order its tabs show them. */
-export const SIDE_PANEL_IDS = ["plan", "description", "quiz", "tests"] as const;
+export const SIDE_PANEL_IDS = ["plan", "description", "quiz", "tests", "history"] as const;
 export type SidePanelId = (typeof SIDE_PANEL_IDS)[number];
 
 export type PanelId = DockPanelId | SidePanelId;
@@ -22,6 +22,7 @@ export const PANEL_TITLES: Readonly<Record<PanelId, string>> = {
   changes: "Changes",
   code: "Code",
   description: "Description",
+  history: "History",
   plan: "LLD",
   quiz: "Quiz",
   review: "Review",

@@ -6,6 +6,7 @@ import {
   ChunkSchema,
   EditCategorySchema,
   EnvVarNameSchema,
+  GitShaSchema,
   LayoutFileSchema,
   LayoutSettingSchema,
   ManualTestModeSchema,
@@ -154,6 +155,26 @@ export const BrowsableFileSchema = z.strictObject({
   noteCount: z.int().min(0),
 });
 export type BrowsableFileView = z.infer<typeof BrowsableFileSchema>;
+
+/** A file an approved chunk's commit changed, and whether a later revert undid that change. */
+export const ChunkCommitFileSchema = z.strictObject({
+  path: ProjectPathSchema,
+  status: z.enum(["added", "modified", "deleted"]),
+  reverted: z.boolean(),
+});
+
+/** An approved chunk's commit on the project's current branch, for the History panel. */
+export const ChunkCommitViewSchema = z.strictObject({
+  sha: GitShaSchema,
+  chunkId: ChunkIdSchema,
+  /** The commit's subject: the chunk's title when it was approved. */
+  title: z.string(),
+  /** The author date, ISO 8601. */
+  date: z.string(),
+  files: z.array(ChunkCommitFileSchema),
+  reverted: z.enum(["none", "some", "all"]),
+});
+export type ChunkCommitView = z.infer<typeof ChunkCommitViewSchema>;
 
 /** One file in the code browser, with the margin notes that still apply to it, at the lines they are on now. */
 export const BrowsedFileSchema = z.strictObject({
@@ -310,6 +331,13 @@ export const RPC_METHODS = {
   /** One file from `session.listFiles`, with its margin notes. Changes nothing. */
   "session.readFile": { params: z.strictObject({ path: ProjectPathSchema }), result: BrowsedFileSchema },
   /** Takes up the open offer of a full plan in a chat turn: draft the plan, or do it as a quick change anyway. */
+  /** The approved chunks' commits on the current branch, newest first. */
+  "session.chunkCommits": { params: NoParamsSchema, result: z.array(ChunkCommitViewSchema) },
+  /** Undoes a chunk commit, or only `files` of it, with a new commit on the current branch. */
+  "session.revertCommit": {
+    params: z.strictObject({ sha: GitShaSchema, files: z.array(ProjectPathSchema).min(1).optional() }),
+    result: ActionResultSchema,
+  },
   "session.takeOffer": {
     params: z.strictObject({ turnId: z.string().min(1), choice: z.enum(["plan", "quick"]) }),
     result: ActionResultSchema,

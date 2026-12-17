@@ -2736,3 +2736,72 @@ tr.has-note.note-tested .gutter {
   margin-top: 6px;
   font-size: 12px;
 }
+
+.history-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.history-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.history-commit {
+  border-top: 1px solid var(--border);
+  padding: 10px 0;
+}
+
+.history-commit-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.history-meta {
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.history-files {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.history-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 12.5px;
+}
+
+.history-status {
+  width: 14px;
+  flex: none;
+  font-family: var(--mono);
+  color: var(--fg-faint);
+}
+
+.history-path {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+}
+
+.history-file.reverted .history-path {
+  color: var(--fg-muted);
+  text-decoration: line-through;
+}
+
+.history-confirm {
+  display: inline-flex;
+  gap: 4px;
+  flex: none;
+}

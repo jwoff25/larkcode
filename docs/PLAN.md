@@ -306,6 +306,23 @@ undoes one step.
   `refs/larkcode/checkpoints/chunk-NNN`, marks the chunk approved and moves to the next chunk's GENERATE_CHUNK, or to
   DONE after the last one. Edits are kept but not classified yet (M4); the next chunk sees them because it is
   rewritten to fit.
+- **Chunk commits.** Once the approval is saved, core also commits the chunk on the user's current branch
+  (`commitApprovedChunk`): every project file outside `.harness/` that differs between the previous approval's
+  checkpoint (`cursor.approvedSha`) and this one, with its content from this checkpoint. That is the chunk plus any
+  edits since the last approval; other uncommitted or staged work stays out. The commit is built with a throwaway
+  index on HEAD, the branch moves with `update-ref` guarded by the old HEAD, and the same entries are staged in the
+  real index so `git status` is clean for them. The subject is the chunk's title and a `LarkCode-Chunk: NNN` trailer
+  marks it. Nothing is committed when HEAD already has those files (a chunk approved again after `back`), and the
+  commit is skipped, with a warning, while git is mid-merge, rebase, cherry-pick, revert or bisect; a failure is a
+  warning too, since the approval is already saved. Commits are not signed, like checkpoints. `back`, `restart` and
+  jumps never rewrite history: an undone chunk's commit stays, its files show as uncommitted changes, and approving
+  again commits only what differs from HEAD.
+- **Reverting chunks.** `listChunkCommits` reads the trailers from the branch's last 500 commits;
+  `revertChunkCommit` undoes a chunk commit, or some of its files, with a new commit carrying a
+  `LarkCode-Reverts: <sha>` trailer (so the History lists those files as reverted), then writes the files back. A file
+  still as the chunk left it returns to its parent's version; one changed since gets a three-way `git merge-file` that
+  keeps the later changes. It refuses files with uncommitted changes, overlapping later changes, files the commit
+  didn't touch, commits that aren't chunk commits on the branch, explain mode, and git mid-merge or similar.
 - **back → REWIND.** At AWAIT_DECISION, `back` restores the chunk's files from its base snapshot and reopens the
   previous chunk for a decision (from chunk 001 it returns to PLAN_REVIEW). It refuses if the user has changed the
   chunk's files since it was presented, unless `--discard-edits` is given; other files are never touched. At

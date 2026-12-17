@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFile, lstat, rm } from "node:fs/promises";
+import { copyFile, lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKPOINT_REF_PREFIX, isTestFile, LEGACY_REF_ROOT, REF_ROOT } from "@larkcode/schema";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
@@ -47,6 +48,61 @@ export interface ChunkLines {
 export interface FileContent {
   readonly path: string;
   readonly content: string;
+}
+
+/** A file in a commit's tree. */
+export interface TreeEntry {
+  /** Such as `100644`, or `100755` for an executable. */
+  readonly mode: string;
+  readonly blob: string;
+}
+
+/** A file to set in a commit, by its path from the repository's top: its new entry, or undefined to delete it. */
+export interface PathChange {
+  readonly path: string;
+  readonly entry: TreeEntry | undefined;
+}
+
+/** A commit as `recentCommits` lists it. */
+export interface CommitSummary {
+  readonly sha: string;
+  /** The first parent, or undefined for a root commit. */
+  readonly parent: string | undefined;
+  /** The author date, ISO 8601. */
+  readonly date: string;
+  readonly subject: string;
+  /** The requested trailers the commit has, by key. */
+  readonly trailers: Readonly<Record<string, string>>;
+}
+
+/** How a commit changed one file. */
+export interface FileChange {
+  /** POSIX, relative to the helper's `cwd`. */
+  readonly path: string;
+  readonly status: "added" | "modified" | "deleted";
+}
+
+/** The tree with no files, which every repository can name without storing it. */
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+/** Files in the git folder that mean an operation is under way, with how to name it to the user. */
+const OPERATION_MARKERS: readonly (readonly [string, string])[] = [
+  ["MERGE_HEAD", "a merge"],
+  ["rebase-merge", "a rebase"],
+  ["rebase-apply", "a rebase or git am"],
+  ["CHERRY_PICK_HEAD", "a cherry-pick"],
+  ["REVERT_HEAD", "a revert"],
+  ["BISECT_LOG", "a bisect"],
+];
+
+/** A line for `git update-index --index-info` that sets or (with mode 0) removes a path. */
+function indexInfoLine({ path, entry }: PathChange): string {
+  return entry ? `${entry.mode} ${entry.blob}\t${path}` : `0 ${"0".repeat(40)}\t${path}`;
+}
+
+/** A pathspec that matches `path` exactly, even when it holds glob characters. */
+function literalPath(path: string): string {
+  return `:(literal)${path}`;
 }
 
 /** Mode for files new to the tree: a regular, non-executable file. */
@@ -177,6 +233,161 @@ export class GitHelper {
     } finally {
       await rm(tmpIndex, { force: true });
     }
+  }
+
+  /**
+   * Commits `changes` on top of HEAD and moves the current branch (or a detached HEAD) to the new commit, as `git commit`
+   * would, then stages the same entries in the real index so `git status` shows them as committed. The working tree is
+   * not touched: callers write the files themselves. Builds the tree with a throwaway index, so whatever else the user
+   * has staged stays staged and out of the commit. Paths are from the repository's top. Returns the new commit, or
+   * undefined when the changes leave HEAD's files as they are (nothing is committed).
+   * @throws LarkCodeError when HEAD moved while the commit was being made.
+   */
+  async commitOnHead(options: { changes: readonly PathChange[]; message: string }): Promise<string | undefined> {
+    const { changes, message } = options;
+    if (changes.length === 0) return undefined;
+    const [{ gitDir, top }, head, identity] = await Promise.all([this.paths(), this.headSha(), this.identityEnv()]);
+    const indexInfo = `${changes.map(indexInfoLine).join("\n")}\n`;
+    const tmpIndex = join(gitDir, `larkcode-index-${process.pid}-${randomUUID()}`);
+    let sha: string;
+    try {
+      const env = { ...identity, GIT_INDEX_FILE: tmpIndex };
+      const g = (args: string[], input?: string) => this.git(args, { cwd: top, env, input });
+      await g(head ? ["read-tree", head] : ["read-tree", "--empty"]);
+      await g(["update-index", "--index-info"], indexInfo);
+      const tree = await g(["write-tree"]);
+      if (tree === (head ? await this.treeOf(head) : EMPTY_TREE)) return undefined;
+      // Like checkpoints, these commits are made without a terminal, where a signing prompt could never be answered.
+      sha = await g(["commit-tree", "--no-gpg-sign", tree, ...(head ? ["-p", head] : []), "-m", message]);
+    } finally {
+      await rm(tmpIndex, { force: true });
+    }
+    // The old value makes the move fail, rather than drop a commit, if something else moved HEAD meanwhile.
+    const subject = message.split("\n")[0] ?? "";
+    await this.git(["update-ref", "-m", `commit: ${subject}`, "HEAD", sha, head ?? ""], { cwd: top });
+    await this.git(["update-index", "--index-info"], { cwd: top, input: indexInfo });
+    return sha;
+  }
+
+  /** The mode and blob of each of `paths` (from the repository's top) in commit `sha`; missing files are left out. */
+  async treeEntries(sha: string, paths: readonly string[]): Promise<Map<string, TreeEntry>> {
+    const entries = new Map<string, TreeEntry>();
+    if (paths.length === 0) return entries;
+    const listing = await this.git(["ls-tree", "-z", "--full-tree", sha, "--", ...paths.map(literalPath)]);
+    for (const line of listing.split("\0")) {
+      // Each entry is "<mode> <type> <object>\t<path>".
+      const [meta, path] = line.split("\t");
+      const [mode, type, blob] = meta?.split(" ") ?? [];
+      if (path !== undefined && type === "blob" && mode !== undefined && blob !== undefined)
+        entries.set(path, { mode, blob });
+    }
+    return entries;
+  }
+
+  /** Project-relative POSIX paths (from `cwd`) as paths from the repository's top. */
+  async fromTop(paths: readonly string[]): Promise<string[]> {
+    const { prefix } = await this.paths();
+    return paths.map((path) => prefix + path);
+  }
+
+  /** Stores `content` as a blob, exactly as given (no line-ending filters), and returns its id. */
+  writeBlob(content: string): Promise<string> {
+    return this.git(["hash-object", "-w", "--no-filters", "--stdin"], { input: content });
+  }
+
+  /** The text of blob `blob`. */
+  async readBlob(blob: string): Promise<string> {
+    const result = await this.tryGit(["cat-file", "blob", blob]);
+    if (result.exitCode !== 0) throw gitFailure(["cat-file", "blob", blob], result);
+    return result.stdout;
+  }
+
+  /** Writes `paths` (relative to `cwd`) from the real index to the working tree, overwriting what is there. */
+  async checkoutFromIndex(paths: readonly string[]): Promise<void> {
+    if (paths.length > 0) await this.git(["checkout-index", "--force", "--quiet", "--", ...paths]);
+  }
+
+  /**
+   * A three-way merge of text: `current` with the change from `base` to `other` applied, as `git merge-file`
+   * does. Undefined when the change conflicts with `current`.
+   */
+  async mergeText(options: { current: string; base: string; other: string }): Promise<string | undefined> {
+    const dir = await mkdtemp(join(tmpdir(), "larkcode-merge-"));
+    try {
+      const files = ["current", "base", "other"] as const;
+      await Promise.all(files.map((name) => writeFile(join(dir, name), options[name])));
+      const args = ["merge-file", "--stdout", "--quiet", ...files.map((name) => join(dir, name))];
+      const result = await this.runGit(args);
+      // merge-file exits with the number of conflicts; a negative exit (255 here) is an error, such as binary input.
+      if (result.exitCode === 0) return result.stdout;
+      if (result.exitCode > 0 && result.exitCode < 128) return undefined;
+      throw gitFailure(args, result);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  /** What git is in the middle of (such as "a merge"), or undefined when no merge, rebase or similar is under way. */
+  async operationInProgress(): Promise<string | undefined> {
+    const { gitDir } = await this.paths();
+    for (const [file, name] of OPERATION_MARKERS) {
+      if (await exists(join(gitDir, file))) return name;
+    }
+    return undefined;
+  }
+
+  /** Whether commit `ancestor` is `descendant` or one of its ancestors. */
+  async isAncestor(ancestor: string, descendant: string): Promise<boolean> {
+    const args = ["merge-base", "--is-ancestor", ancestor, descendant];
+    const result = await this.tryGit(args);
+    if (result.exitCode === 0) return true;
+    if (result.exitCode === 1) return false;
+    throw gitFailure(args, result);
+  }
+
+  /**
+   * The newest commits reachable from HEAD that change something below `cwd`, newest first, with the values of the
+   * given trailer keys (the last value wins when a key is repeated). Empty in a repository with no commits.
+   */
+  async recentCommits(options: { limit: number; trailers: readonly string[] }): Promise<CommitSummary[]> {
+    if ((await this.headSha()) === undefined) return [];
+    const trailerFormats = options.trailers.map((key) => `%(trailers:key=${key},valueonly,separator=%x1d)`);
+    const format = ["%H", "%P", "%aI", "%s", ...trailerFormats].join("%x1f");
+    const listing = await this.git([
+      "log",
+      `--max-count=${options.limit}`,
+      `--format=%x1e${format}`,
+      "HEAD",
+      "--",
+      ".",
+    ]);
+    return listing
+      .split("\x1e")
+      .filter((record) => record.trim() !== "")
+      .map((record) => {
+        const [sha = "", parents = "", date = "", subject = "", ...values] = record.trim().split("\x1f");
+        const trailers: Record<string, string> = {};
+        options.trailers.forEach((key, i) => {
+          const value = values[i]?.split("\x1d").pop()?.trim();
+          if (value) trailers[key] = value;
+        });
+        return { sha, parent: parents.split(" ")[0] || undefined, date, subject, trailers };
+      });
+  }
+
+  /** The files commit `sha` changes within `pathspec` (relative to `cwd`), compared with its first parent. */
+  async commitChanges(sha: string, pathspec: readonly string[]): Promise<FileChange[]> {
+    const args = ["diff-tree", "-r", "-z", "--root", "--no-commit-id", "--name-status", "--no-renames", "--relative"];
+    const listing = await this.git([...args, sha, "--", ...pathspec]);
+    const fields = listing.split("\0");
+    const changes: FileChange[] = [];
+    for (let i = 0; i + 1 < fields.length; i += 2) {
+      const status = fields[i];
+      const path = fields[i + 1];
+      if (path === undefined || path === "") continue;
+      changes.push({ path, status: status === "A" ? "added" : status === "D" ? "deleted" : "modified" });
+    }
+    return changes;
   }
 
   /** Project files git would snapshot: tracked and untracked, minus ignored ones, as POSIX paths from the top. */

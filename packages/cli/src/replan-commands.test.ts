@@ -173,6 +173,7 @@ describe("larkcode reject and replan", () => {
     expect(await run(["approve"], io)).toBe(0);
     expect(out).toEqual([
       expect.stringMatching(/^Approved "Add sum as a function"\. Checkpoint [0-9a-f]{12}/),
+      expect.stringMatching(/^Committed it to your branch as [0-9a-f]{7}\./),
       "You changed direction, so LarkCode is updating the rest of the LLD...",
       '  Building after "Total the list"...',
       "",

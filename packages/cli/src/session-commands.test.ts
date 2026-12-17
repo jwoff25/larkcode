@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +7,8 @@ import { fakeModelServer, type RecordedRequest } from "@larkcode/providers/testi
 import { afterEach, describe, expect, it } from "vitest";
 import { run } from "./cli.js";
 import type { Io } from "./io.js";
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -336,6 +339,7 @@ describe("next, approve and back: the approval loop", () => {
     expect(await run(["approve"], io)).toBe(0);
     expect(out.splice(0)).toEqual([
       expect.stringMatching(/^Approved "Chunk 002"\./),
+      expect.stringMatching(/^Committed it to your branch as [0-9a-f]{7}\. Undo it any time with "larkcode revert"\.$/),
       "That was the last chunk: the whole plan is built.",
       expect.stringMatching(/^Next: Every chunk is approved\./),
     ]);
@@ -346,6 +350,26 @@ describe("next, approve and back: the approval loop", () => {
     expect(out.splice(0, 2)).toEqual(["Phase: DONE", "Plan: 2 chunks, 2 approved"]);
     expect(await run(["plan"], io)).toBe(0);
     expect(out).toContain("  1. Chunk 001 [approved] (1 lines: src/sum.mjs)");
+    out.length = 0;
+
+    // Each chunk is a commit, which can be undone file by file.
+    expect(await run(["history"], io)).toBe(0);
+    expect(out.splice(0)).toEqual([
+      "2 chunk commits on this branch, newest first:",
+      expect.stringMatching(/^ {2}[0-9a-f]{7} {2}Chunk 002 {2}\(\d{4}-\d\d-\d\d \d\d:\d\d\)$/),
+      "           A src/main.mjs",
+      "           A test.mjs",
+      expect.stringMatching(/^ {2}[0-9a-f]{7} {2}Chunk 001 /),
+      "           A src/sum.mjs",
+      'Undo one with "larkcode revert <commit>", or only some files with "larkcode revert <commit> <file>...".',
+    ]);
+    const second = git(io.cwd, "rev-parse", "--short=7", "HEAD");
+    expect(await run(["revert", second, "./test.mjs"], io)).toBe(0);
+    expect(out.splice(0)).toEqual([expect.stringMatching(/^Reverted test\.mjs with a new commit [0-9a-f]{7}\.$/)]);
+    await expect(readProjectFile(io.cwd, "test.mjs")).rejects.toThrow(/ENOENT/);
+    expect(await readProjectFile(io.cwd, "src/main.mjs")).toBe(MAIN);
+    expect(await run(["history"], io)).toBe(0);
+    expect(out).toContain("           A test.mjs  (reverted)");
     expect(err).toEqual([]);
   });
 

@@ -1,4 +1,5 @@
 import { type Chunk, type Cursor, isJustInTime, type PlanChunk, type Review } from "@larkcode/schema";
+import { type ChunkCommitResult, commitApprovedChunk } from "./chunk-commits.js";
 import { chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC, withStatus } from "./chunk-state.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
 import { type Checkpoint, GitHelper } from "./git.js";
@@ -27,6 +28,10 @@ export interface ChunkApproval {
   replanning: boolean;
   /** Set when the chunk's explanations couldn't be kept as margin notes (the approval itself is saved). */
   notesWarning?: string;
+  /** The chunk's commit on the user's branch (see `commitApprovedChunk`). */
+  commit: ChunkCommitResult;
+  /** Set when the chunk couldn't be committed (the approval itself is saved). */
+  commitWarning?: string;
 }
 
 /** The outcome of asking to approve a chunk: approved, or waiting at RECONCILE for the user to settle the review. */
@@ -173,6 +178,7 @@ async function finishApproval(
     chunkId: replanning ? planChunk.id : (next?.id ?? null),
     approvedSha: checkpoint.sha,
   });
+  const commit = await commitChunk(store, { cursor, checkpoint, planChunk });
   const notesWarning = await keepChunkNotes(store, chunk, now);
   return {
     chunkId: planChunk.id,
@@ -182,7 +188,38 @@ async function finishApproval(
     nextChunk: next,
     replanning,
     ...(notesWarning === undefined ? {} : { notesWarning }),
+    commit: commit.result,
+    ...(commit.warning === undefined ? {} : { commitWarning: commit.warning }),
   };
+}
+
+/**
+ * Commits the approved chunk on the user's branch, from the last approval's checkpoint to this one, so each chunk is
+ * its own commit to look at or revert. Like margin notes, the commit is a convenience on top of the saved approval, so
+ * a failure comes back as a warning to show.
+ */
+async function commitChunk(
+  store: HarnessStore,
+  options: { cursor: Cursor; checkpoint: Checkpoint; planChunk: PlanChunk },
+): Promise<{ result: ChunkCommitResult; warning?: string }> {
+  const { cursor, checkpoint, planChunk } = options;
+  if (cursor.approvedSha === null) return { result: { outcome: "skipped", reason: "no checkpoint before the chunk" } };
+  try {
+    const result = await commitApprovedChunk(new GitHelper(store.projectRoot), {
+      fromSha: cursor.approvedSha,
+      toSha: checkpoint.sha,
+      chunkId: planChunk.id,
+      title: planChunk.title,
+    });
+    if (result.outcome !== "skipped") return { result };
+    return { result, warning: `Didn't commit "${planChunk.title}" to your branch: ${result.reason}.` };
+  } catch (err) {
+    const reason = errorMessage(err);
+    return {
+      result: { outcome: "skipped", reason },
+      warning: `Couldn't commit "${planChunk.title}" to your branch: ${reason}`,
+    };
+  }
 }
 
 /**
