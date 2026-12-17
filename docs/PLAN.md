@@ -624,15 +624,18 @@ by the code.
 
 - **Terminal panel.** A shell in the project folder under the workspace, toggled by the header's Terminal button or
   View > Toggle Terminal (Ctrl+\` on every OS; Cmd+\` switches windows on macOS). The main process runs it in a
-  pseudo-terminal with node-pty (`terminal-host.ts`, one shell per window; `pty-loader.ts` loads node-pty on the first
+  pseudo-terminal with node-pty (`terminal-host.ts`, up to 8 shells per window, one per terminal tab; `pty-loader.ts` loads node-pty on the first
   terminal and makes its macOS `spawn-helper` executable, which node-pty 1.1.0 publishes without the execute bit).
   The shell is `$SHELL` (a login shell on macOS, so a Finder-launched app still gets the profile's PATH) or
   PowerShell on Windows, with the app's environment minus `ELECTRON_*` and never the keys saved in the app. RPC
-  `terminal.open` (start, or reattach to the running shell with its last 200k characters), `terminal.write`,
+  `terminal.list` (the running shells, for a reloaded page), `terminal.open` (start a new shell, or reattach to one by
+  id with its last 200k characters), `terminal.write`,
   `terminal.resize`, `terminal.kill`; output comes back as `terminal.output` notifications batched every 8 ms, and
   `terminal.exit` (-1 when killed). The renderer draws it with xterm.js (loaded on first open; `connectTerminal`
-  holds output that arrives before `terminal.open` answers). Hiding the panel keeps the shell and scrollback; the
-  shell ends when it exits, is killed from the panel, the window opens another project or closes. It is the user's
+  holds output that arrives before `terminal.open` answers). Each tab has its own xterm.js screen and connection
+  (`terminal-tab.tsx`); New Terminal (+, View > New Terminal, Ctrl+Shift+\`) opens a tab, and closing a tab ends its
+  shell. Hiding the panel keeps the shells and scrollback; a shell ends when it exits, is killed or its tab closed, the
+  window opens another project or closes. It is the user's
   own shell, so explain mode doesn't block it.
 - **Packaging.** electron-builder 26 (pinned exactly), configured by `packages/desktop/src/build/builder-config.ts`, a
   tested pure function of the environment that `electron-builder.config.mjs` runs directly (Node's type stripping):

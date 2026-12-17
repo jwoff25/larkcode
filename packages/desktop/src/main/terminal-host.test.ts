@@ -1,3 +1,4 @@
+import { TERMINAL_LIMIT } from "@larkcode/rpc";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeSpawn } from "./fake-pty.js";
 import {
@@ -100,17 +101,64 @@ describe("a window's terminal", () => {
     ]);
   });
 
-  it("keeps one shell: opening again reattaches with what it printed and the new size", () => {
+  it("reattaches to a shell by id with what it printed and the new size", () => {
     vi.useFakeTimers();
-    const { terminals, started } = host();
+    const { terminals, notify, started } = host();
     const first = terminals.open({ cwd: "/work/demo", cols: 80, rows: 24 });
     started[0]?.print("hello\r\n");
 
-    const again = terminals.open({ cwd: "/work/demo", cols: 90, rows: 20 });
+    const again = terminals.open({ cwd: "/work/demo", cols: 90, rows: 20, terminalId: first.terminalId });
 
     expect(started).toHaveLength(1);
     expect(again).toEqual({ ...first, backlog: "hello\r\n" });
     expect(started[0]?.sizes).toEqual([{ cols: 90, rows: 20 }]);
+    // The gathered output went out before the answer, so the page finds it in the backlog.
+    expect(notify).toHaveBeenCalledWith("terminal.output", { terminalId: first.terminalId, data: "hello\r\n" });
+    expect(() => terminals.open({ cwd: "/work/demo", cols: 80, rows: 24, terminalId: "terminal-9" })).toThrow(
+      "That terminal has ended.",
+    );
+  });
+
+  it("runs several shells side by side, each with its own input and output", () => {
+    vi.useFakeTimers();
+    const { terminals, notify, started } = host();
+    const one = terminals.open({ cwd: "/work/demo", cols: 80, rows: 24 });
+    const two = terminals.open({ cwd: "/work/demo", cols: 80, rows: 24 });
+
+    terminals.write(two.terminalId, "npm test\r");
+    started[0]?.print("one\r\n");
+    started[1]?.print("two\r\n");
+    vi.advanceTimersByTime(5);
+    terminals.kill(one.terminalId);
+
+    expect([one.terminalId, two.terminalId]).toEqual(["terminal-1", "terminal-2"]);
+    expect(started[0]?.written).toEqual([]);
+    expect(started[1]?.written).toEqual(["npm test\r"]);
+    expect(notify.mock.calls).toEqual([
+      ["terminal.output", { terminalId: "terminal-1", data: "one\r\n" }],
+      ["terminal.output", { terminalId: "terminal-2", data: "two\r\n" }],
+      ["terminal.exit", { terminalId: "terminal-1", exitCode: KILLED_EXIT_CODE }],
+    ]);
+    expect(started[1]?.isKilled).toBe(false);
+    expect(terminals.list("/work/demo")).toEqual([{ terminalId: "terminal-2", shell: "/bin/zsh" }]);
+    expect(terminals.list("/work/other")).toEqual([]);
+    terminals.dispose();
+    expect(started[1]?.isKilled).toBe(true);
+    expect(terminals.list("/work/demo")).toEqual([]);
+  });
+
+  it(`runs at most ${TERMINAL_LIMIT} shells in a window`, () => {
+    const { terminals } = host();
+    const opened = Array.from({ length: TERMINAL_LIMIT }, () =>
+      terminals.open({ cwd: "/work/demo", cols: 80, rows: 24 }),
+    );
+
+    expect(() => terminals.open({ cwd: "/work/demo", cols: 80, rows: 24 })).toThrow(
+      `${TERMINAL_LIMIT} terminals are open, the most a window runs. Close one first.`,
+    );
+    terminals.kill(opened[0]?.terminalId ?? "");
+    expect(terminals.open({ cwd: "/work/demo", cols: 80, rows: 24 }).terminalId).toBe(`terminal-${TERMINAL_LIMIT + 1}`);
+    terminals.dispose();
   });
 
   it("keeps only the end of a long backlog", () => {
@@ -121,7 +169,7 @@ describe("a window's terminal", () => {
     started[0]?.print("x".repeat(TERMINAL_BACKLOG_LIMIT));
     started[0]?.print("end");
 
-    const { backlog } = terminals.open({ cwd: "/work/demo", cols: 80, rows: 24 });
+    const { backlog } = terminals.open({ cwd: "/work/demo", cols: 80, rows: 24, terminalId: "terminal-1" });
 
     expect(backlog).toHaveLength(TERMINAL_BACKLOG_LIMIT);
     expect(backlog.endsWith("xend")).toBe(true);
@@ -158,16 +206,17 @@ describe("a window's terminal", () => {
     expect(notify.mock.calls).toEqual([["terminal.exit", { terminalId, exitCode: KILLED_EXIT_CODE }]]);
   });
 
-  it("ends the old project's shell when opened for another project", () => {
+  it("ends the old project's shells when opened for another project", () => {
     const { terminals, started } = host();
+    terminals.open({ cwd: "/work/one", cols: 80, rows: 24 });
     terminals.open({ cwd: "/work/one", cols: 80, rows: 24 });
 
     const view = terminals.open({ cwd: "/work/two", cols: 80, rows: 24 });
 
-    expect(started[0]?.isKilled).toBe(true);
-    expect(view).toMatchObject({ terminalId: "terminal-2", cwd: "/work/two", backlog: "" });
+    expect(started.map((pty) => pty.isKilled)).toEqual([true, true, false]);
+    expect(view).toMatchObject({ terminalId: "terminal-3", cwd: "/work/two", backlog: "" });
     terminals.dispose();
-    expect(started[1]?.isKilled).toBe(true);
+    expect(started[2]?.isKilled).toBe(true);
   });
 
   it("says which shell couldn't start", () => {

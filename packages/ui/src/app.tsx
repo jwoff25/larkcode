@@ -42,8 +42,13 @@ export function App({ client, highlighter }: Props) {
   const [keysVersion, setKeysVersion] = useState(0);
   /** The project the Settings dialog was opened for; it closes if another project is opened in the window. */
   const [settingsProject, setSettingsProject] = useState<string | undefined>(undefined);
-  /** The terminal panel: the project it was opened in (it is only shown there) and whether it is showing. */
-  const [terminal, setTerminal] = useState<{ projectRoot: string; isOpen: boolean } | undefined>(undefined);
+  /**
+   * The terminal panel: the project it was opened in (it is only shown there), whether it is showing, and how many
+   * New Terminal commands it has had (each opens a tab).
+   */
+  const [terminal, setTerminal] = useState<
+    { projectRoot: string; isOpen: boolean; newTabRequests: number } | undefined
+  >(undefined);
   const menuCommand = useRef<(command: MenuCommand) => void>(() => {});
   const [state, controls] = useSession(client, (command) => menuCommand.current(command));
   const phase = state.view?.harness?.phase;
@@ -90,7 +95,20 @@ export function App({ client, highlighter }: Props) {
     const projectRoot = state.view?.harness ? state.view.projectRoot : undefined;
     if (projectRoot === undefined) return;
     setTerminal((current) =>
-      current?.projectRoot === projectRoot ? { projectRoot, isOpen: !current.isOpen } : { projectRoot, isOpen: true },
+      current?.projectRoot === projectRoot
+        ? { ...current, isOpen: !current.isOpen }
+        : { projectRoot, isOpen: true, newTabRequests: 0 },
+    );
+  };
+
+  /** Shows the terminal panel in a set-up project with a new terminal tab. */
+  const newTerminal = (): void => {
+    const projectRoot = state.view?.harness ? state.view.projectRoot : undefined;
+    if (projectRoot === undefined) return;
+    setTerminal((current) =>
+      current?.projectRoot === projectRoot
+        ? { ...current, isOpen: true, newTabRequests: current.newTabRequests + 1 }
+        : { projectRoot, isOpen: true, newTabRequests: 1 },
     );
   };
 
@@ -114,6 +132,10 @@ export function App({ client, highlighter }: Props) {
     }
     if (command === "toggleTerminal") {
       toggleTerminal();
+      return;
+    }
+    if (command === "newTerminal") {
+      newTerminal();
       return;
     }
     if (!phase || state.busy || !canRun(phase, command)) return;
@@ -151,6 +173,7 @@ export function App({ client, highlighter }: Props) {
           // Undefined until the terminal is first opened in this project: no shell starts before the user asks.
           isOpen: terminal?.projectRoot === state.view.projectRoot ? terminal.isOpen : undefined,
           onToggle: () => menuCommand.current("toggleTerminal"),
+          newTabRequests: terminal?.projectRoot === state.view.projectRoot ? terminal.newTabRequests : 0,
         }}
       />
     );

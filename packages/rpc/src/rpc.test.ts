@@ -58,6 +58,7 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
     "session.answerQuestion": async () => null,
     "session.cancel": async () => null,
     "session.discardResume": result,
+    "terminal.list": async () => [{ terminalId: "terminal-1", shell: "/bin/zsh" }],
     "terminal.open": async () => ({ terminalId: "terminal-1", shell: "/bin/zsh", cwd: "/work/demo", backlog: "" }),
     "terminal.write": async () => null,
     "terminal.resize": async () => null,
@@ -293,6 +294,19 @@ describe("the terminal methods", () => {
     await vi.waitFor(() => expect(output).toHaveBeenCalledWith({ terminalId: "terminal-1", data: "a.ts\r\n" }));
 
     expect(write).toHaveBeenCalledWith({ terminalId: "terminal-1", data: "ls\r" });
+  });
+
+  it("list the running terminals and reattach to one by id", async () => {
+    const open = vi.fn(async () => ({ terminalId: "terminal-1", shell: "/bin/zsh", cwd: "/work/demo", backlog: "" }));
+    const { client } = connect({ "terminal.open": open });
+
+    expect(await client.call("terminal.list", {})).toEqual([{ terminalId: "terminal-1", shell: "/bin/zsh" }]);
+    await client.call("terminal.open", { cols: 80, rows: 24, terminalId: "terminal-1" });
+
+    expect(open).toHaveBeenCalledWith({ cols: 80, rows: 24, terminalId: "terminal-1" });
+    await expect(client.call("terminal.open", { cols: 80, rows: 24, terminalId: "" })).rejects.toMatchObject({
+      code: RPC_ERROR_CODES.invalidParams,
+    });
   });
 
   it("refuse a size no screen has, and empty input", async () => {

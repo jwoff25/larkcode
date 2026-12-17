@@ -1,5 +1,5 @@
 import { LarkCodeError } from "@larkcode/core";
-import type { RpcServer, TerminalView } from "@larkcode/rpc";
+import { type RpcServer, TERMINAL_LIMIT, type TerminalSummary, type TerminalView } from "@larkcode/rpc";
 
 /** The part of a pseudo-terminal process (node-pty's `IPty`) the host uses; faked in tests. */
 export interface PtyProcess {
@@ -34,17 +34,23 @@ export interface TerminalHostOptions {
   flushDelayMs?: number;
 }
 
-/** The terminal behind one window: at most one shell, in the open project's folder. */
+/** The terminals behind one window: up to `TERMINAL_LIMIT` shells, all in the open project's folder. */
 export interface TerminalHost {
-  /** Starts the shell in `cwd`, or returns the running one with its backlog. */
-  open(options: { cwd: string; cols: number; rows: number }): TerminalView;
-  /** @throws LarkCodeError when `terminalId` isn't the running shell (it ended, or the project changed). */
+  /**
+   * Starts a new shell in `cwd`, or, given `terminalId`, returns that running shell with its backlog. Shells running
+   * in another folder (the previous project's) are ended first.
+   * @throws LarkCodeError when `terminalId` isn't running, `TERMINAL_LIMIT` shells already run, or the shell can't start.
+   */
+  open(options: { cwd: string; cols: number; rows: number; terminalId?: string }): TerminalView;
+  /** The shells running in `cwd`, oldest first. */
+  list(cwd: string): TerminalSummary[];
+  /** @throws LarkCodeError when `terminalId` isn't a running shell (it ended, or the project changed). */
   write(terminalId: string, data: string): void;
-  /** @throws LarkCodeError when `terminalId` isn't the running shell. */
+  /** @throws LarkCodeError when `terminalId` isn't a running shell. */
   resize(terminalId: string, size: { cols: number; rows: number }): void;
   /** Ends the shell if `terminalId` is still running; does nothing otherwise. */
   kill(terminalId: string): void;
-  /** Ends the shell, if any; for closing the window or opening another project. */
+  /** Ends every shell; for closing the window or opening another project. */
   dispose(): void;
 }
 
@@ -104,13 +110,14 @@ interface RunningTerminal {
 }
 
 /**
- * One window's terminal. The shell keeps running while the panel is hidden, and only ends when the user kills it,
- * it exits, another project is opened in the window or the window closes. Its output goes to the page as
- * `terminal.output` notifications, gathered for a few milliseconds at a time.
+ * One window's terminals. Each shell keeps running while the panel is hidden, and only ends when the user kills it
+ * (or closes its tab), it exits, another project is opened in the window or the window closes. Output goes to the
+ * page as `terminal.output` notifications, gathered for a few milliseconds at a time.
  */
 export function createTerminalHost(options: TerminalHostOptions): TerminalHost {
   const flushDelayMs = options.flushDelayMs ?? DEFAULT_FLUSH_DELAY_MS;
-  let running: RunningTerminal | undefined;
+  /** The running shells by id, oldest first (a Map keeps insertion order). */
+  const running = new Map<string, RunningTerminal>();
   let started = 0;
 
   const flush = (terminal: RunningTerminal): void => {
@@ -123,77 +130,93 @@ export function createTerminalHost(options: TerminalHostOptions): TerminalHost {
   };
 
   const end = (terminal: RunningTerminal, exitCode: number): void => {
-    if (running !== terminal) return;
+    if (running.get(terminal.terminalId) !== terminal) return;
     flush(terminal);
     terminal.stopListening();
-    running = undefined;
+    running.delete(terminal.terminalId);
     options.notify("terminal.exit", { terminalId: terminal.terminalId, exitCode });
   };
 
   const current = (terminalId: string): RunningTerminal => {
-    if (running?.terminalId !== terminalId) throw new LarkCodeError("That terminal has ended. Open a new one.");
-    return running;
+    const terminal = running.get(terminalId);
+    if (!terminal) throw new LarkCodeError("That terminal has ended. Open a new one.");
+    return terminal;
   };
 
   const kill = (terminalId: string): void => {
-    if (running?.terminalId !== terminalId) return;
-    const terminal = running;
+    const terminal = running.get(terminalId);
+    if (!terminal) return;
     end(terminal, KILLED_EXIT_CODE);
     terminal.pty.kill();
   };
   const dispose = (): void => {
-    if (running) kill(running.terminalId);
+    for (const terminalId of [...running.keys()]) kill(terminalId);
+  };
+
+  const reattach = (terminalId: string, size: { cols: number; rows: number }): TerminalView => {
+    const terminal = current(terminalId);
+    // What was gathered goes out now, before the answer, so the backlog holds everything sent so far and the page
+    // can drop output that reached it before the answer.
+    flush(terminal);
+    terminal.pty.resize(size.cols, size.rows);
+    return { terminalId, shell: terminal.shell, cwd: terminal.cwd, backlog: terminal.backlog };
+  };
+
+  const start = ({ cwd, cols, rows }: { cwd: string; cols: number; rows: number }): TerminalView => {
+    if (running.size >= TERMINAL_LIMIT)
+      throw new LarkCodeError(`${TERMINAL_LIMIT} terminals are open, the most a window runs. Close one first.`);
+    const shell = defaultShell(options.platform, options.env);
+    let pty: PtyProcess;
+    try {
+      pty = options.spawn(shell.file, shell.args, {
+        name: "xterm-256color",
+        cwd,
+        cols,
+        rows,
+        env: terminalEnv(options.env, options.platform),
+      });
+    } catch (err) {
+      if (err instanceof LarkCodeError) throw err;
+      throw new LarkCodeError(
+        `The terminal couldn't start ${shell.file}: ${err instanceof Error ? err.message : String(err)}`,
+        { cause: err },
+      );
+    }
+    started += 1;
+    const terminal: RunningTerminal = {
+      terminalId: `terminal-${started}`,
+      shell: shell.file,
+      cwd,
+      pty,
+      backlog: "",
+      pending: "",
+      flushTimer: undefined,
+      stopListening: () => {},
+    };
+    const dataListener = pty.onData((data) => {
+      if (running.get(terminal.terminalId) !== terminal) return;
+      terminal.backlog = keepEnd(terminal.backlog + data, TERMINAL_BACKLOG_LIMIT);
+      terminal.pending += data;
+      terminal.flushTimer ??= setTimeout(() => flush(terminal), flushDelayMs);
+    });
+    const exitListener = pty.onExit(({ exitCode }) => end(terminal, exitCode));
+    terminal.stopListening = () => {
+      dataListener.dispose();
+      exitListener.dispose();
+    };
+    running.set(terminal.terminalId, terminal);
+    return { terminalId: terminal.terminalId, shell: terminal.shell, cwd, backlog: "" };
   };
 
   return {
-    open({ cwd, cols, rows }) {
-      if (running && running.cwd !== cwd) dispose();
-      if (running) {
-        flush(running);
-        running.pty.resize(cols, rows);
-        return { terminalId: running.terminalId, shell: running.shell, cwd, backlog: running.backlog };
-      }
-      const shell = defaultShell(options.platform, options.env);
-      let pty: PtyProcess;
-      try {
-        pty = options.spawn(shell.file, shell.args, {
-          name: "xterm-256color",
-          cwd,
-          cols,
-          rows,
-          env: terminalEnv(options.env, options.platform),
-        });
-      } catch (err) {
-        if (err instanceof LarkCodeError) throw err;
-        throw new LarkCodeError(
-          `The terminal couldn't start ${shell.file}: ${err instanceof Error ? err.message : String(err)}`,
-          { cause: err },
-        );
-      }
-      started += 1;
-      const terminal: RunningTerminal = {
-        terminalId: `terminal-${started}`,
-        shell: shell.file,
-        cwd,
-        pty,
-        backlog: "",
-        pending: "",
-        flushTimer: undefined,
-        stopListening: () => {},
-      };
-      const dataListener = pty.onData((data) => {
-        if (running !== terminal) return;
-        terminal.backlog = keepEnd(terminal.backlog + data, TERMINAL_BACKLOG_LIMIT);
-        terminal.pending += data;
-        terminal.flushTimer ??= setTimeout(() => flush(terminal), flushDelayMs);
-      });
-      const exitListener = pty.onExit(({ exitCode }) => end(terminal, exitCode));
-      terminal.stopListening = () => {
-        dataListener.dispose();
-        exitListener.dispose();
-      };
-      running = terminal;
-      return { terminalId: terminal.terminalId, shell: terminal.shell, cwd, backlog: "" };
+    open({ cwd, cols, rows, terminalId }) {
+      for (const terminal of [...running.values()]) if (terminal.cwd !== cwd) kill(terminal.terminalId);
+      return terminalId === undefined ? start({ cwd, cols, rows }) : reattach(terminalId, { cols, rows });
+    },
+    list(cwd) {
+      return [...running.values()]
+        .filter((terminal) => terminal.cwd === cwd)
+        .map(({ terminalId, shell }) => ({ terminalId, shell }));
     },
     write(terminalId, data) {
       current(terminalId).pty.write(data);

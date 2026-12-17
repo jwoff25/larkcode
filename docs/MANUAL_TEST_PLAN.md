@@ -2689,6 +2689,50 @@ are gone. Closing the window ends the shell too. A project you never opened the 
 
 **Expected:** the terminal works as in TM-1. On macOS the first shell starts without `posix_spawnp failed`.
 
+### TM-9 Several terminals in tabs
+
+1. Open the terminal, run `export X=one`, then press **+** in its toolbar.
+2. In the second tab run `echo $X`, then `sleep 100`.
+3. Click tab 1 and run `echo $X`. Press Ctrl+Shift+\` (View > New Terminal).
+4. With a tab focused, press ArrowLeft, ArrowRight, Home and End.
+5. Press **+** until it greys out.
+
+**Expected:** 1. A second tab, `2 zsh` (or your shell), opens selected with a fresh prompt in the project folder; tab 1
+is still listed. 2. `echo $X` prints an empty line: each tab has its own shell. 3. Tab 1 shows its earlier output and
+prints `one`, while tab 2's `sleep` keeps running; the shortcut opens tab 3 with the cursor in it and never types a
+character into a shell. 4. The selection moves between tabs (wrapping at the ends) and the screen follows. 5. It stops
+at 8 tabs; its tooltip says 8 is the most a window runs.
+
+### TM-10 Close a tab, kill and restart in a tab
+
+1. With three tabs open, run `sleep 1000 &` and `echo $!` in tab 2, then press the × on tab 2.
+2. In a system terminal, run `ps -p <PID>`.
+3. Select the last tab and press the bin button, then the restart button.
+4. Close every tab with its ×, then press `Terminal` in the header.
+
+**Expected:** 1. Tab 2 disappears, the tabs renumber (1, 2), and the tab after the closed one is selected (or the one
+before, for the last). 2. The `sleep` is gone. 3. The bin and restart act on the selected tab only; the other tabs'
+shells keep running. 4. Closing the last tab hides the panel and unpresses the header button; opening it again starts
+one new tab.
+
+### TM-11 Tabs survive hiding and reloading
+
+1. Open two tabs and run `top` (or `vim`) in one and `ls` in the other.
+2. Hide the panel with Ctrl+\` and show it again.
+3. Reload the window (View > Reload) and open the terminal again.
+4. Resize the window, then switch tabs and run `tput cols` in each.
+
+**Expected:** 2. Both tabs come back as they were. 3. After the reload the same two tabs come back, in order, with
+their earlier output, and typing still reaches each shell; nothing is shown twice. 4. Each tab reports the panel's
+width once it is selected.
+
+### TM-12 Another project ends every tab
+
+1. Open three tabs, then open another project in the same window and open its terminal.
+
+**Expected:** the new project's terminal has one tab in the new folder; the old project's three shells are gone
+(check with `ps`).
+
 ## Runnable from the start (RF)
 
 The chunker delivers the files the user runs (a server, a CLI, anything a package.json script names) in the first

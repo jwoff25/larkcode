@@ -1,7 +1,13 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { type MethodHandlers, TERMINAL_LIMIT } from "@larkcode/rpc";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
-import { clampTerminalHeight, shellName, TERMINAL_HEIGHT_STORAGE_KEY } from "./terminal/terminal-panel.js";
+import {
+  clampTerminalHeight,
+  neighbourAfterClose,
+  shellName,
+  TERMINAL_HEIGHT_STORAGE_KEY,
+} from "./terminal/terminal-panel.js";
 import { isToggleShortcut, shouldTypeKey, type XtermScreen } from "./terminal/xterm-screen.js";
 import { fakeSession, sessionView, userError } from "./test-fixtures.js";
 
@@ -46,9 +52,10 @@ vi.mock("./terminal/xterm-screen.js", async (importOriginal) => {
   };
 });
 
-async function openWorkspace() {
+async function openWorkspace(overrides: Partial<MethodHandlers> = {}) {
   const view = sessionView();
   const session = fakeSession({
+    ...overrides,
     "app.listRecentProjects": vi.fn(async () => [
       { path: view.projectRoot, name: view.projectName, openedAt: "2026-11-29T10:00:00.000Z" },
     ]),
@@ -61,6 +68,9 @@ async function openWorkspace() {
 }
 
 const terminalRegion = () => screen.queryByRole("region", { name: "Terminal" });
+/** The terminal's tabs (the workspace has tab lists of its own); works while the panel is hidden too. */
+const terminalTabs = () =>
+  within(screen.getByLabelText("Terminal", { selector: "section" })).queryAllByRole("tab", { hidden: true });
 
 describe("the terminal panel", () => {
   it("starts no shell until the user opens it", async () => {
@@ -128,6 +138,104 @@ describe("the terminal panel", () => {
     expect(screen.getByText("Not running")).toBeTruthy();
   });
 
+  it("opens more terminals in tabs, each with its own shell, and switches between them", async () => {
+    const { handlers, server, toggle } = await openWorkspace();
+    fireEvent.click(toggle);
+    await screen.findByText("zsh");
+    const first = screens.at(-1);
+
+    fireEvent.click(screen.getByRole("button", { name: "New terminal" }));
+    await waitFor(() => expect(terminalTabs()).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByText("zsh")).toHaveLength(2));
+    const second = screens.at(-1);
+    const [tabOne, tabTwo] = terminalTabs();
+    expect(tabTwo?.getAttribute("aria-selected")).toBe("true");
+    second?.typed("ls\r");
+    server.notify("terminal.output", { terminalId: "terminal-1", data: "one" });
+    server.notify("terminal.output", { terminalId: "terminal-2", data: "two" });
+
+    await waitFor(() =>
+      expect(handlers["terminal.write"]).toHaveBeenCalledWith({ terminalId: "terminal-2", data: "ls\r" }),
+    );
+    await waitFor(() => expect(first?.text).toBe("one"));
+    expect(second?.text).toBe("two");
+    const panels = within(screen.getByLabelText("Terminal", { selector: "section" })).getAllByRole("tabpanel", {
+      hidden: true,
+    });
+    expect(panels.map((panel) => panel.hidden)).toEqual([true, false]);
+
+    if (tabOne) fireEvent.click(tabOne);
+    expect(tabOne?.getAttribute("aria-selected")).toBe("true");
+    expect(panels.map((panel) => panel.hidden)).toEqual([false, true]);
+    if (tabOne) fireEvent.keyDown(tabOne, { key: "ArrowRight" });
+    expect(tabTwo?.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("closes a tab and its shell, and hides the panel when the last one closes", async () => {
+    const { handlers, toggle } = await openWorkspace();
+    fireEvent.click(toggle);
+    await screen.findByText("zsh");
+    fireEvent.click(screen.getByRole("button", { name: "New terminal" }));
+    await waitFor(() => expect(screen.getAllByText("zsh")).toHaveLength(2));
+
+    fireEvent.click(screen.getByRole("button", { name: "Close terminal 2" }));
+    await waitFor(() => expect(handlers["terminal.kill"]).toHaveBeenCalledWith({ terminalId: "terminal-2" }));
+    expect(terminalTabs()).toHaveLength(1);
+    expect(terminalTabs()[0]?.getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Close terminal 1" }));
+
+    await waitFor(() => expect(handlers["terminal.kill"]).toHaveBeenCalledWith({ terminalId: "terminal-1" }));
+    await waitFor(() => expect(screen.getByLabelText("Terminal", { selector: "section" }).hidden).toBe(true));
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(handlers["terminal.open"]).toHaveBeenCalledTimes(3));
+    expect(terminalTabs()).toHaveLength(1);
+  });
+
+  it("opens a new terminal tab from the menu, showing the panel if it is hidden", async () => {
+    const { handlers, server } = await openWorkspace();
+
+    server.notify("app.menuCommand", { command: "newTerminal" });
+    await waitFor(() => expect(terminalRegion()).toBeTruthy());
+    await waitFor(() => expect(handlers["terminal.open"]).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Hide the terminal" }));
+    server.notify("app.menuCommand", { command: "newTerminal" });
+
+    await waitFor(() => expect(terminalTabs()).toHaveLength(2));
+    expect(terminalRegion()).toBeTruthy();
+    expect(handlers["terminal.open"]).toHaveBeenCalledTimes(2);
+  });
+
+  it("reattaches to the shells still running after a reload", async () => {
+    const { handlers, toggle } = await openWorkspace({
+      "terminal.list": vi.fn(async () => [
+        { terminalId: "terminal-4", shell: "/bin/zsh" },
+        { terminalId: "terminal-6", shell: "/bin/bash" },
+      ]),
+    });
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(terminalTabs()).toHaveLength(2));
+    await waitFor(() => expect(handlers["terminal.open"]).toHaveBeenCalledTimes(2));
+    expect(handlers["terminal.open"]).toHaveBeenCalledWith({ cols: 80, rows: 24, terminalId: "terminal-4" });
+    expect(handlers["terminal.open"]).toHaveBeenCalledWith({ cols: 80, rows: 24, terminalId: "terminal-6" });
+    expect(terminalTabs()[0]?.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it(`stops at ${TERMINAL_LIMIT} tabs`, async () => {
+    const { toggle } = await openWorkspace();
+    fireEvent.click(toggle);
+    await screen.findByText("zsh");
+    const add = screen.getByRole("button", { name: "New terminal" });
+
+    for (let opened = 1; opened < TERMINAL_LIMIT; opened += 1) fireEvent.click(add);
+
+    await waitFor(() => expect(terminalTabs()).toHaveLength(TERMINAL_LIMIT));
+    expect(add.hasAttribute("disabled")).toBe(true);
+    expect(within(screen.getByRole("tablist", { name: "Terminals" })).getByText(String(TERMINAL_LIMIT))).toBeTruthy();
+  });
+
   it("remembers its height, within limits", async () => {
     localStorage.setItem(TERMINAL_HEIGHT_STORAGE_KEY, "5000");
     const { toggle } = await openWorkspace();
@@ -144,6 +252,12 @@ describe("the terminal panel", () => {
 });
 
 describe("terminal helpers", () => {
+  it("select the next tab when one closes, or the one before when it was last", () => {
+    expect(neighbourAfterClose(["a", "b", "c"], 1)).toBe("c");
+    expect(neighbourAfterClose(["a", "b", "c"], 2)).toBe("b");
+    expect(neighbourAfterClose(["a"], 0)).toBeUndefined();
+  });
+
   it("name the shell without its folder", () => {
     expect(shellName("/bin/zsh")).toBe("zsh");
     expect(shellName("C:\\Windows\\System32\\powershell.exe")).toBe("powershell.exe");
@@ -153,6 +267,7 @@ describe("terminal helpers", () => {
   it("keep Ctrl+` for the menu instead of typing it into the shell", () => {
     expect(isToggleShortcut({ ctrlKey: true, key: "`", code: "Backquote" })).toBe(true);
     expect(isToggleShortcut({ ctrlKey: true, key: "Dead", code: "Backquote" })).toBe(true);
+    expect(isToggleShortcut({ ctrlKey: true, key: "~", code: "Backquote" })).toBe(true);
     expect(isToggleShortcut({ ctrlKey: false, key: "`", code: "Backquote" })).toBe(false);
     expect(isToggleShortcut({ ctrlKey: true, key: "c", code: "KeyC" })).toBe(false);
   });

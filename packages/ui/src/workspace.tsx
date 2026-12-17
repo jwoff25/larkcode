@@ -26,6 +26,8 @@ type Props = {
     /** Whether the terminal panel shows; undefined before it was first opened in this project. */
     isOpen: boolean | undefined;
     onToggle: () => void;
+    /** Counts New Terminal commands in this project; each opens a terminal tab. */
+    newTabRequests: number;
   };
 };
 
@@ -172,6 +174,7 @@ export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings
           isOpen={terminal.isOpen}
           onClose={terminal.onToggle}
           scheme={scheme}
+          newTabRequests={terminal.newTabRequests}
         />
       )}
     </main>
