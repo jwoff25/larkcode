@@ -394,6 +394,19 @@ describe("the desktop session service", () => {
     expect(back.notices).toEqual(["**Add src/b.mjs** is waiting for your decision again."]);
     expect(back.view.harness?.phase).toBe("AWAIT_DECISION");
 
+    const commits = await handlers["session.chunkCommits"]({});
+    expect(commits.map((c) => [c.chunkId, c.title, c.files.map((f) => f.path)])).toEqual([
+      ["002", "Add src/b.mjs", ["src/b.mjs"]],
+      ["001", "Add src/a.mjs", ["src/a.mjs"]],
+    ]);
+    const first001 = commits[1]?.sha ?? "";
+    const reverted = await handlers["session.revertCommit"]({ sha: first001 });
+    expect(reverted.notices).toEqual([
+      expect.stringMatching(/^Reverted \*\*Add src\/a\.mjs\*\* in src\/a\.mjs with a new commit \([0-9a-f]{7}\)\.$/),
+    ]);
+    await expect(readFile(join(root, "src/a.mjs"), "utf8")).rejects.toThrow(/ENOENT/);
+    expect((await handlers["session.chunkCommits"]({}))[1]?.reverted).toBe("all");
+
     expect(sent.map((s) => s.params)).toContainEqual({ message: "Planning the chunks..." });
     expect(sent.map((s) => s.params)).toContainEqual({ message: "Explaining it..." });
   });
@@ -1130,6 +1143,7 @@ describe("the desktop session service", () => {
         "session.reexplain": {},
         "session.decideReviewItem": { item: 1, decision: "accept" },
         "session.answerReviewItem": { item: 1, category: "bug" },
+        "session.revertCommit": { sha: "a".repeat(40) },
       };
       const writes = (Object.keys(EXPLAIN_MODE_ACCESS) as SessionMethod[]).filter(
         (method) => EXPLAIN_MODE_ACCESS[method] === "write",

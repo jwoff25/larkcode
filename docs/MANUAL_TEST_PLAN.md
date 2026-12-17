@@ -2974,3 +2974,64 @@ sidebar doesn't open.
 **Expected:** 1. It loads with no warning: the middle keeps your arrangement of Changes, Code, HLD and Review; the
 other panels are in the sidebar; What's next is gone. 2. Learner and Minimal put the middle panels in one group of
 tabs; Pro splits Review beside the code. Light and dark mode both look right.
+
+## Chunk commits and reverts (CC)
+
+Every approved chunk is its own commit on the project's current branch, titled after the chunk. The History tab in the
+sidebar (and `larkcode history`) lists them with their files; a chunk, or one file of it, can be reverted with a new
+commit. Run these in a scratch project that is a git repository with at least one commit.
+
+### CC-1 One commit per approved chunk
+
+1. Before starting, create an untracked `notes.txt` and stage a change to an existing file (`git add`).
+2. Approve the HLD and LLD, then approve two chunks. Edit one of the second chunk's files before approving it.
+3. Run `git log --stat` and `git status` in a terminal.
+
+**Expected:** 2. Each chunk approval says the chunk was approved; the CLI also prints `Committed it to your branch as
+<sha>`. 3. One new commit per chunk, newest first, each with the chunk's title as its subject and a
+`LarkCode-Chunk: 00N` trailer. Each holds only that chunk's files (the second includes your edit). No `.harness/`
+files are committed. `notes.txt` is still untracked and your staged change is still staged, in no chunk commit.
+
+### CC-2 The History tab
+
+1. Open the sidebar's `History` tab after CC-1.
+2. Click `Revert` next to one file of the newest chunk, then `Cancel`.
+3. Click `Revert` next to that file again, then `Confirm revert`.
+4. Click `Revert chunk` on the older chunk and confirm.
+
+**Expected:** 1. Both chunks are listed newest first, with a short sha, a date and their files marked A/M/D. 2. Nothing
+happens; the buttons go back to `Revert`. 3. The chat shows `Revert “<title>” in <file>` and says which new commit undid
+it; the file is back as it was before the chunk (or gone, if the chunk added it), the file shows struck through, and
+the chunk is marked `partly reverted`. 4. Every file of that chunk is put back, and it is marked `reverted` with its
+buttons disabled. `git log` shows `Revert "<title>"` commits with `LarkCode-Reverts:` trailers; no commit was
+rewritten.
+
+### CC-3 Reverting keeps later work, and refuses what would lose it
+
+1. Approve a chunk that changes a file, then a later chunk (or your own commit) that changes a different part of the
+   same file. Revert the first chunk's file from the History tab.
+2. Edit a file of an older chunk in your editor without committing, then try to revert that chunk.
+3. Commit a change that edits the same lines the older chunk wrote, then try to revert that chunk's file.
+4. Revert something while the chunk on show has changed the same file (not yet approved).
+
+**Expected:** 1. Only the first chunk's change is taken out; the later change stays. 2. and 4. Refused: the file "has
+changes that aren't committed yet", with what to do; nothing changes. 3. Refused: later changes "overlap" the chunk,
+so it can't be taken out cleanly; nothing changes.
+
+### CC-4 The CLI
+
+1. In a project with approved chunks, run `larkcode history`.
+2. Run `larkcode revert <sha> <file>` with a sha from the list, then `larkcode history` again.
+3. Run `larkcode revert <sha of one of your own commits>`.
+
+**Expected:** 1. The chunk commits, newest first, with their files. 2. `Reverted <file> with a new commit <sha>.`; the
+history marks that file `(reverted)`. 3. Refused: it isn't one of LarkCode's chunk commits on this branch.
+
+### CC-5 Going back and mid-merge
+
+1. Approve a chunk, then use `Back` twice so the chunk is taken out of your files, then approve it again.
+2. Start a `git merge` that stops with a conflict, then approve a chunk in LarkCode. Abort the merge afterwards.
+
+**Expected:** 1. No commit is rewritten: the first commit stays, and approving again makes no duplicate commit when
+the files are the same. 2. The chunk is approved, with a notice that it wasn't committed because git is in the middle
+of a merge; HEAD doesn't move.

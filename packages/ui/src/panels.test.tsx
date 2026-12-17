@@ -580,3 +580,60 @@ describe("the Code panel", () => {
     expect(await within(code).findByText("This file is binary or too large to show.")).toBeTruthy();
   });
 });
+
+describe("the History panel", () => {
+  const SHA = "a".repeat(40);
+  const COMMIT = {
+    sha: SHA,
+    chunkId: "001",
+    title: "Add the sum function",
+    date: "2026-12-17T08:00:00.000Z",
+    files: [
+      { path: "src/sum.js", status: "added" as const, reverted: false },
+      { path: "README.md", status: "modified" as const, reverted: true },
+    ],
+    reverted: "some" as const,
+  };
+
+  it("lists the chunk commits and reverts a file only after a second click", async () => {
+    const view = sessionView();
+    const { handlers } = await openApp(view, { "session.chunkCommits": vi.fn(async () => [COMMIT]) });
+
+    const panel = openSidePanel("History");
+    expect(await within(panel).findByText("Add the sum function")).toBeTruthy();
+    expect(within(panel).getByText("partly reverted")).toBeTruthy();
+    expect(within(panel).getByText("aaaaaaa")).toBeTruthy();
+    expect(
+      (within(panel).getByRole("button", { name: "Revert README.md in “Add the sum function”" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Revert src/sum.js in “Add the sum function”" }));
+    expect(handlers["session.revertCommit"]).not.toHaveBeenCalled();
+    fireEvent.click(within(panel).getByRole("button", { name: "Confirm revert" }));
+
+    await waitFor(() =>
+      expect(handlers["session.revertCommit"]).toHaveBeenCalledWith({ sha: SHA, files: ["src/sum.js"] }),
+    );
+  });
+
+  it("reverts a whole chunk, and can be talked out of it", async () => {
+    const { handlers } = await openApp(sessionView(), { "session.chunkCommits": vi.fn(async () => [COMMIT]) });
+    const panel = openSidePanel("History");
+    const revertChunk = await within(panel).findByRole("button", { name: "Revert “Add the sum function”" });
+
+    fireEvent.click(revertChunk);
+    fireEvent.click(within(panel).getByRole("button", { name: "Cancel" }));
+    expect(within(panel).queryByRole("button", { name: "Confirm revert" })).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "Revert “Add the sum function”" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Confirm revert" }));
+
+    await waitFor(() => expect(handlers["session.revertCommit"]).toHaveBeenCalledWith({ sha: SHA }));
+  });
+
+  it("says when nothing is committed yet", async () => {
+    await openApp(sessionView());
+    const panel = openSidePanel("History");
+    expect(await within(panel).findByText(/No chunks committed yet/)).toBeTruthy();
+  });
+});

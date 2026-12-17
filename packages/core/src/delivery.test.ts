@@ -89,7 +89,13 @@ describe("nextChunk and approve: the approval loop", () => {
       expect(await readProjectFile(root, path)).toBe(content);
     }
     expect(chunker.requests).toEqual([]);
-    expect(git(root, "rev-parse", "HEAD")).toBe(headBefore);
+    // Each approved chunk is its own commit on the user's branch, titled after the chunk, without LarkCode's state.
+    expect(
+      git(root, "log", "--format=%s|%(trailers:key=LarkCode-Chunk,valueonly,separator=)", `${headBefore}..HEAD`),
+    ).toBe(["Chunk 003|003", "Chunk 002|002", "Chunk 001|001"].join("\n"));
+    expect(git(root, "show", "--format=", "--name-only", "HEAD~2")).toBe("src/sum.mjs");
+    expect(lastApproval).toMatchObject({ commit: { outcome: "committed", files: ["src/sum.mjs", "test.mjs"] } });
+    expect(git(root, "status", "--porcelain", "--", "src", "test.mjs")).toBe("");
     const transitions = (await store.readLog()).flatMap((e) => (e.type === "transition" ? [`${e.from}>${e.to}`] : []));
     expect(transitions.slice(-4)).toEqual([
       "AWAIT_DECISION>GENERATE_CHUNK",
@@ -97,6 +103,23 @@ describe("nextChunk and approve: the approval loop", () => {
       "PRESENT>AWAIT_DECISION",
       "AWAIT_DECISION>DONE",
     ]);
+  });
+
+  it("still approves a chunk while git is mid-merge, but leaves the commit out with a warning", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    await presentChunk(root, { ...deliveryModels(EXPLANATIONS), env });
+    const head = git(root, "rev-parse", "HEAD");
+    await writeFile(join(root, ".git", "MERGE_HEAD"), `${head}\n`);
+
+    const approval = await approve(root);
+
+    expect(approval).toMatchObject({
+      approved: "chunk",
+      commit: { outcome: "skipped" },
+      commitWarning: `Didn't commit "Chunk 001" to your branch: git is in the middle of a merge.`,
+    });
+    expect(git(root, "rev-parse", "HEAD")).toBe(head);
+    expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "002" });
   });
 
   it("tells the explainer a chunk is the last one when every later chunk will be skipped", async () => {
