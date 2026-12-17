@@ -194,7 +194,7 @@ describe("rewriteChunk", () => {
 
       expect(chunker.requests).toHaveLength(3);
       expect(chunker.requests[2]?.messages.at(-1)?.content).toContain(
-        'src/a.mjs imports "socket.io-client", but package.json doesn\'t list it',
+        'src/a.mjs imports "socket.io-client", but package.json doesn\'t declare it',
       );
       expect(git(root, "show", `${sha}:package.json`)).toContain("socket.io-client");
     } finally {

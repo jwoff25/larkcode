@@ -47,7 +47,8 @@ export function isDependencyFileForAnyChunk(path: string): boolean {
 /** Tells the chunker which files beyond the chunk's own it may change. */
 export const DEPENDENCY_FILE_RULE =
   "If the chunk's code needs a package the project doesn't have yet, add it to the project's dependency manifest " +
-  "(such as package.json or requirements.txt) too: that file may change in any chunk. Never write a lockfile.";
+  "(such as package.json, pyproject.toml, requirements.txt, go.mod or Cargo.toml) too: that file may change in any " +
+  "chunk. Never write a lockfile.";
 
 /** The rewrite's output schema for one plan chunk: whole files, each one the chunk lists or a dependency manifest. */
 export function chunkCodeOutputSchema(allowedFiles: readonly string[]): z.ZodType<ChunkCodeOutput> {
@@ -275,7 +276,7 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
     const unused = context.supportCheck === "retry" ? unusedSupport(changed) : [];
     // Checked without installing anything, so it holds even when the install fails and the build can't run.
     const undeclared = undeclaredPackageIssues(
-      await undeclaredPackages(changed, (path) => git.tryShowFile(sha, path), await topLevelNames(git, sha)),
+      await undeclaredPackages(changed, (path) => git.tryShowFile(sha, path), await git.listFilesAt(sha)),
     );
     onProgress({ type: "chunk-building" });
     const outcome = await worktree.run(sha, ["setup", ...smokeSteps(value.files.map((f) => f.path))]);
@@ -339,17 +340,13 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
 
 type FailedCheck = Extract<CheckOutcome, { ok: false }>;
 
-/** The names of the top-level files and folders in commit `sha`. */
-async function topLevelNames(git: GitHelper, sha: string): Promise<Set<string>> {
-  return new Set((await git.listFilesAt(sha)).map((path) => path.split("/")[0] ?? path));
-}
-
 /** What the chunker is told when the project's setup command failed before its chunk as well. */
 function setupFixRequest(failed: FailedCheck): string {
   return (
     `The project's setup command fails on the project as it is, before this chunk too, so nothing could be built or ` +
-    `tested. ${describeFailure(failed)}\nFix it in this chunk with the smallest change to the dependency manifest ` +
-    "(such as package.json): for a version conflict, pick versions of the conflicting packages that work together, " +
+    `tested. ${describeFailure(failed)}\nFix it in this chunk with the smallest change to the project's dependency ` +
+    "manifest (whichever this project uses: package.json, pyproject.toml, requirements.txt, go.mod, Cargo.toml, " +
+    "Gemfile, ...): for a version conflict, pick versions of the conflicting packages that work together, " +
     "keeping the versions the user chose where you can. Keep the rest of the chunk as it was."
   );
 }

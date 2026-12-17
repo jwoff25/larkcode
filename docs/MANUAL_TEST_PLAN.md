@@ -3815,12 +3815,14 @@ tests run. If the second try still can't install (no network, say), the chunker 
 and the reply says setup already failed the same way before it, with the error, so you know its build and tests didn't
 run.
 
-### LP-8 A chunk can't import a package that package.json doesn't list
+### LP-8 A chunk can't import a package the project's manifest doesn't declare, in any language
 
-1. In a project whose `npm install` fails (a version conflict), ask for a chunk whose code imports a package the
-   project doesn't have yet (such as `socket.io-client`).
+1. In a project whose install command fails (a version conflict), ask for a chunk whose code imports a package the
+   project doesn't have yet: `socket.io-client` in a Node project, `redis` in a Python one (`requirements.txt` or
+   `pyproject.toml`), `github.com/google/uuid` in Go (`go.mod`), `reqwest` in Rust (`Cargo.toml`).
 
-**Expected:** the chunk never arrives with that import alone. Either it adds the package to `package.json` in the same
-chunk, or, after its attempts, LarkCode says it couldn't write the chunk, naming the file and the package
-("... imports "socket.io-client", but package.json doesn't list it"). A chunk whose earlier attempt fixed the install
-can't come back with the install broken again.
+**Expected:** the chunk never arrives with that import alone. Either it adds the package to the manifest in the same
+chunk, or, after its attempts, LarkCode says it couldn't write the chunk, naming the file, the package and the
+manifest ("... imports "redis", but requirements.txt doesn't declare it"). Standard-library imports, the project's own
+modules and packages it already declares are never flagged; a Python project with a `setup.py` isn't checked. A chunk
+whose earlier attempt fixed the install can't come back with the install broken again.
