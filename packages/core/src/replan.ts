@@ -18,6 +18,7 @@ import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
+import { commitExplorer } from "./project-tools.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { affectedChunkIds, driftOf, isOpen, type ReplanOutput, type ReplanShape } from "./replan-plan.js";
 import {
@@ -174,6 +175,7 @@ export async function replan(projectRoot: string, options: ReplanOptions): Promi
         budget: config.budget,
         revision,
       },
+      explorer: await commitExplorer(git, request.baseSha),
       onProgress: options.onProgress,
       signal: options.signal,
     });

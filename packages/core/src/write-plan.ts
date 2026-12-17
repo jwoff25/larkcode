@@ -24,6 +24,7 @@ import {
 } from "./chunk-plan.js";
 import { LarkCodeError } from "./errors.js";
 import type { ChunkLines, GitHelper } from "./git.js";
+import type { ProjectExplorer } from "./project-tools.js";
 import { runRole } from "./roles.js";
 
 /** Progress reported while the plan is written and checked. */
@@ -43,6 +44,8 @@ export interface WritePlanContext {
   worktree: CheckWorktree;
   baseSha: string;
   input: Omit<ChunkPlanPromptInput, "problems">;
+  /** Lets the chunker look at project files the request leaves out. */
+  explorer?: ProjectExplorer;
   onProgress: (event: PlanEvent) => void;
   signal?: AbortSignal;
 }
@@ -63,7 +66,7 @@ export interface CheckedPlan {
  * @throws LarkCodeError when the chunker fails, or every attempt has a chunk that changes nothing.
  */
 export async function writePlan(context: WritePlanContext): Promise<CheckedPlan> {
-  const { chunker, git, worktree, baseSha, input, onProgress, signal } = context;
+  const { chunker, git, worktree, baseSha, input, explorer, onProgress, signal } = context;
   const answerKeyPaths = input.answerKey.map((f) => f.path);
   const answerKey = new Map(input.answerKey.map((f) => [f.path, f.content]));
   const prompt = chunkPlanPrompt(answerKeyPaths);
@@ -76,7 +79,7 @@ export async function writePlan(context: WritePlanContext): Promise<CheckedPlan>
 
   for (let round = 1; round <= MAX_PLAN_ROUNDS; round++) {
     onProgress({ type: "plan-writing", round });
-    const { value } = await runRole(chunker, prompt, { ...input, problems }, { signal });
+    const { value } = await runRole(chunker, prompt, { ...input, problems }, { signal, explorer });
     const staged = await commitStages(git, baseSha, value.chunks, answerKey);
     const sizes = checkBudget(
       value.chunks,

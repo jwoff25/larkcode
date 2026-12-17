@@ -5,6 +5,7 @@ import { z } from "zod";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
+import { type ProjectExplorer, snapshotExplorer, workingTreeSource } from "./project-tools.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
@@ -358,7 +359,8 @@ export async function writeSpec(
     git.listFiles().then((paths) => readProjectSnapshot(paths, workingTreeReader(root))),
   ]);
   const planner = options.providerFor("planner");
-  const roleOptions = { signal: options.signal, images: options.images };
+  const explorer = snapshotExplorer((paths) => workingTreeSource(git, root, paths), snapshot);
+  const roleOptions = { signal: options.signal, images: options.images, explorer };
   const project = renderSnapshot(snapshot);
 
   let request: string;
@@ -366,7 +368,7 @@ export async function writeSpec(
   let revision: SpecPromptInput["revision"];
   if (source.kind === "request") {
     request = source.request;
-    answers = options.quick ? [] : await askQuestions(planner, { request, project }, options);
+    answers = options.quick ? [] : await askQuestions(planner, { request, project }, { ...options, explorer });
   } else {
     const [savedRequest, spec] = await Promise.all([
       store.readText(HARNESS_FILES.request),
@@ -402,13 +404,14 @@ export async function writeSpec(
 async function askQuestions(
   planner: ModelProvider,
   input: { request: string; project: string },
-  options: WriteSpecOptions,
+  options: WriteSpecOptions & { explorer: ProjectExplorer },
 ): Promise<QuestionAndAnswer[]> {
   const { ask } = options;
   if (!ask) return [];
   const { value } = await runRole(planner, specQuestionsPrompt, input, {
     signal: options.signal,
     images: options.images,
+    explorer: options.explorer,
   });
   const answers: QuestionAndAnswer[] = [];
   // One at a time: each question waits for the user.

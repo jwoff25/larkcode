@@ -216,7 +216,11 @@ with the HLD, and it is deleted with the plan on a restart from the spec or a ne
 `lld.md`. The app's panels are titled HLD and LLD; the LLD panel shows `lld.md` above the chunks.
 
 - **SPEC.** The planner sees the request and a snapshot of the project (git's file list without ignored files,
-  `.harness/`, `.git/` or `.env` files; text contents up to a size budget). On a terminal it asks up to five
+  `.harness/`, `.git/` or `.env` files; text contents up to a size budget). When the budget leaves files out, the
+  planner and chunker first explore the project on demand (`ProjectExplorer`: search with a regular expression, read a
+  file or a range of its lines, list a folder; up to three rounds, read only, the same files the snapshot may show),
+  as Claude Code and Codex do, so the plan builds on code the snapshot couldn't hold. Re-plans and alternatives, which
+  show only a few files, always may. On a terminal it asks up to five
   clarifying questions, each with up to four suggested answers the user can pick by number or ignore for their own
   answer (or leave blank to let the planner decide); otherwise it records its assumptions instead. The structured spec is rendered into `spec.md`,
   and the request is saved in `request.md`. The spec also proposes the project's `setup`, `build` and `test`

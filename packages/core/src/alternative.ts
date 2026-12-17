@@ -8,6 +8,7 @@ import { CHUNK_TITLE_RULE, checkBudget, chunkLineLimit, oversizeWarning, withOve
 import { CODE_CRAFT_RULES } from "./code-craft.js";
 import { LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
+import type { ProjectExplorer } from "./project-tools.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { renderFile } from "./snapshot.js";
 import { writingGuide } from "./writing-guide.js";
@@ -116,6 +117,8 @@ export interface WriteAlternativeContext {
   /** The snapshot the alternative applies to. */
   baseSha: string;
   input: Omit<AlternativePromptInput, "problems">;
+  /** Lets the chunker look at project files the request leaves out. */
+  explorer?: ProjectExplorer;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }
@@ -128,12 +131,12 @@ export interface WriteAlternativeContext {
  * @throws LarkCodeError when the chunker fails or no alternative passes after the last round.
  */
 export async function writeAlternative(context: WriteAlternativeContext): Promise<CheckedAlternative> {
-  const { chunker, git, worktree, baseSha, input, onProgress, signal } = context;
+  const { chunker, git, worktree, baseSha, input, explorer, onProgress, signal } = context;
   let problems: AlternativePromptInput["problems"];
   let failures: string[] = [];
   for (let round = 1; round <= MAX_CHUNK_CODE_ROUNDS; round++) {
     onProgress({ type: "chunk-rewriting", round });
-    const { value } = await runRole(chunker, alternativePrompt, { ...input, problems }, { signal });
+    const { value } = await runRole(chunker, alternativePrompt, { ...input, problems }, { signal, explorer });
     const sha = await git.commitFiles({
       base: baseSha,
       files: value.files,

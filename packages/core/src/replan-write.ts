@@ -4,6 +4,7 @@ import { type CheckWorktree, describeFailure, smokeProblem, smokeSteps } from ".
 import { type BudgetCheck, checkBudget, type OversizeChunk, oversizeWarning, withOverBudget } from "./chunk-plan.js";
 import { LarkCodeError } from "./errors.js";
 import type { ChunkLines, FileContent, GitHelper } from "./git.js";
+import type { ProjectExplorer } from "./project-tools.js";
 import { MAX_REPLAN_ROUNDS, type NewEntry, planDiff, type ReplanOutput, replannedChunks } from "./replan-plan.js";
 import { type ReplanPromptInput, replanPrompt } from "./replan-prompt.js";
 import { runRole } from "./roles.js";
@@ -54,6 +55,8 @@ export async function buildReplanStages(
 export interface WriteReplanContext extends ReplanStageContext {
   chunker: ModelProvider;
   input: Omit<ReplanPromptInput, "problems">;
+  /** Lets the chunker look at project files the request leaves out. */
+  explorer?: ProjectExplorer;
   onProgress?: (event: ReplanEvent) => void;
   signal?: AbortSignal;
 }
@@ -72,14 +75,14 @@ export interface WrittenReplan {
  * @throws LarkCodeError when the chunker fails or no re-plan builds after the last round.
  */
 export async function writeReplan(context: WriteReplanContext): Promise<WrittenReplan> {
-  const { chunker, input, signal } = context;
+  const { chunker, input, explorer, signal } = context;
   const onProgress = context.onProgress ?? (() => {});
   const prompt = replanPrompt(input.shape);
   let problems: ReplanPromptInput["problems"];
   let failures: string[] = [];
   for (let round = 1; round <= MAX_REPLAN_ROUNDS; round++) {
     onProgress({ type: "replan-writing", round });
-    const { value } = await runRole(chunker, prompt, { ...input, problems }, { signal });
+    const { value } = await runRole(chunker, prompt, { ...input, problems }, { signal, explorer });
     const staged = await commitReplanStages(context, value);
     const sizes = newChunkSizes(value, staged, input.budget);
     const issues = [...sizes.empty];

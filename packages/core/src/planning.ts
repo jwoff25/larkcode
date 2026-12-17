@@ -18,6 +18,7 @@ import { LarkCodeError } from "./errors.js";
 import { type FileContent, GitHelper } from "./git.js";
 import { type OutlineEvent, renderLld, writeOutline } from "./outline-plan.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
+import { commitSource, type ProjectExplorer, snapshotExplorer } from "./project-tools.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { type ProjectSnapshot, renderSnapshot, snapshotAt } from "./snapshot.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
@@ -82,6 +83,8 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
   const [config, spec] = await Promise.all([store.readConfig(), store.readText(HARNESS_FILES.spec)]);
   const snapshot = await snapshotAt(git, baseSha);
   const project = renderSnapshot(snapshot);
+  // One explorer for the whole step: the chunker sees what the planner looked at for the answer key.
+  const explorer = snapshotExplorer((paths) => commitSource(git, baseSha, paths), snapshot);
   if (config.chunking !== "answer-key") {
     return outlineSession(store, cursor, {
       ...options,
@@ -90,6 +93,7 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
       spec,
       project,
       snapshot,
+      explorer,
       budget: config.budget,
       now,
     });
@@ -112,6 +116,7 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
         worktree,
         baseSha,
         input: { spec, project, checks: config.checks },
+        explorer,
         onProgress,
         signal: options.signal,
       });
@@ -153,6 +158,7 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
         quick: options.quick,
         entryPoints: entryPointsToBuild(snapshot, answerKeyFiles),
       },
+      explorer,
       onProgress,
       signal: options.signal,
     });
@@ -183,11 +189,12 @@ async function outlineSession(
     spec: string;
     project: string;
     snapshot: ProjectSnapshot;
+    explorer: ProjectExplorer;
     budget: Budget;
     now: () => Date;
   },
 ): Promise<PlanSessionResult> {
-  const { git, baseSha, spec, project, snapshot, budget, now, feedback, fresh, quick, signal } = context;
+  const { git, baseSha, spec, project, snapshot, explorer, budget, now, feedback, fresh, quick, signal } = context;
   const revising = cursor.phase === "PLAN_REVIEW" && feedback !== undefined;
   const revision =
     revising && !fresh ? { lld: await store.readLld(), plan: await store.readPlan(), feedback } : undefined;
@@ -204,6 +211,7 @@ async function outlineSession(
       entryPoints: missingEntryPoints(findEntryPoints(snapshotFiles(snapshot)), snapshot.paths),
     },
     existingPaths: snapshot.paths,
+    explorer,
     onProgress: context.onProgress ?? (() => {}),
     signal,
   });

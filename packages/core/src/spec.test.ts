@@ -160,6 +160,23 @@ describe("writeSpec", () => {
     expect(requests[0]?.messages[0]?.content).toContain("The architecture diagram is optional for a quick change");
   });
 
+  it("lets the planner search and read files a large project's snapshot leaves out", async () => {
+    const { root } = await project();
+    await writeFile(join(root, "big.ts"), `export function countWords() {}\n${"// filler\n".repeat(6000)}`);
+    const tools = [{ tool: "search", path: "", pattern: "countWords", startLine: 0, endLine: 0 }];
+    const { provider, requests } = scriptedProvider([
+      JSON.stringify({ tools }),
+      JSON.stringify({ tools: [] }),
+      JSON.stringify({ ...draft, diagrams: [] }),
+    ]);
+
+    await writeSpec(root, { kind: "request", request: "count words" }, { providerFor: only(provider), quick: true });
+
+    expect(requests).toHaveLength(3);
+    expect(requests[2]?.messages[0]?.content).toContain("Contents not shown (binary or too large): big.ts");
+    expect(requests[2]?.messages[0]?.content).toContain("big.ts:1: export function countWords() {}");
+  });
+
   it("gives the planner the writing principles and the diagram rules", async () => {
     const { root } = await project();
     const { provider, requests } = scriptedProvider([JSON.stringify(draft)]);

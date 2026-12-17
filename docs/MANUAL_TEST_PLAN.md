@@ -3477,3 +3477,47 @@ are empty.
 
 **Expected:** 2. The chip is back. 3. The "Pick up where you left off" card shows the chip, and Resume sends the lines
 again.
+
+## Planning explores large projects (PE)
+
+Planning and chunking prompts carry one snapshot of the project: every path, plus the text of files up to 50 KB each
+and 200 KB in all. When the snapshot leaves files out, each role (planner, chunker) may first look at the project:
+search it for a pattern, read a file or a range of its lines, and list folders, for up to 3 rounds, before it answers.
+Re-planning and alternatives to a rejected chunk, which only show a few files, always get that chance. The tools only
+read the project's own files (as git lists them, minus `.harness/`, `.git` and `.env` files); they never run commands
+and never write. Each look is a `model-call` event named `explore` in `.harness/log.jsonl`.
+
+Set up: a project with LarkCode set up and more than 200 KB of source, such as a clone of a mid-size open-source
+repository, with a function `parseConfig` defined in a file the snapshot leaves out (a file over 50 KB, or one late in
+the path order).
+
+### PE-1 The plan builds on code the snapshot left out
+
+1. Ask for a change that should reuse `parseConfig`, such as "add a --config flag that loads settings with the existing
+   config parser". Approve the spec, then write the plan.
+2. Open `.harness/log.jsonl`.
+
+**Expected:** `model-call` events named `explore` appear before the spec, answer key or outline calls. The LLD and the
+chunks reuse `parseConfig` from its real file rather than writing a second parser.
+
+### PE-2 A small project doesn't pay for exploring
+
+1. In a small project (well under 200 KB), write a spec and a plan.
+
+**Expected:** no `explore` events in `.harness/log.jsonl`; the number of model calls is the same as before this
+feature.
+
+### PE-3 Private files stay out
+
+1. In the large project, add a tracked `.env` holding `SECRET_TOKEN=abc123`, and a word that appears only there.
+2. Ask for a change that mentions that word, and write the spec and plan.
+
+**Expected:** nothing in the spec, plan or chunks quotes `abc123`; the tools report no match for the word.
+
+### PE-4 Re-planning can look beyond the chunk's own files
+
+1. In a just-in-time plan, edit a file a later chunk depends on so the plan no longer fits, and let LarkCode re-plan
+   (or reject a chunk and ask for an alternative).
+
+**Expected:** `.harness/log.jsonl` shows an `explore` call for the chunker before the `replan` (or alternative) call,
+and the proposal uses names that exist in files it wasn't shown.
