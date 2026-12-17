@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { TRUST_ALL_ENDPOINTS } from "./endpoint-trust.js";
 import { LarkCodeError } from "./errors.js";
-import { providerForRole, type RolePrompt, runRole } from "./roles.js";
+import { DECISIVE_THINKING_RULE, providerForRole, type RolePrompt, runRole } from "./roles.js";
 
 const echoPrompt: RolePrompt<{ topic: string }, { summary: string }> = {
   role: "explainer",
@@ -24,6 +24,15 @@ describe("runRole", () => {
     expect(result.value).toEqual({ summary: "Short." });
     expect(requests[0]?.messages).toEqual([{ role: "user", content: "Topic: parsers" }]);
     expect(requests[0]?.system).toContain("Summarise the topic.");
+  });
+
+  it("asks every role to decide once rather than reason in circles", async () => {
+    const { provider, requests } = scriptedProvider(['{"summary":"Short."}']);
+
+    await runRole(provider, echoPrompt, { topic: "parsers" });
+
+    expect(requests[0]?.system).toMatch(/^Summarise the topic\.\n\nThink efficiently\./);
+    expect(requests[0]?.system).toContain(DECISIVE_THINKING_RULE);
   });
 
   it("turns exhausted retries into a LarkCodeError naming the role", async () => {

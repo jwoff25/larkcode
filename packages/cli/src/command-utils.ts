@@ -7,6 +7,7 @@ import {
   endpointTrust,
   HarnessStore,
   LarkCodeError,
+  loggingCalls,
   providerForRole,
   trustQuestion,
 } from "@larkcode/core";
@@ -32,7 +33,7 @@ export async function openStore(root: string): Promise<HarnessStore> {
 export async function providersFor(store: HarnessStore, io: Io): Promise<(role: Role) => ModelProvider> {
   const config = await store.readConfig();
   const trust = cliEndpointTrust(io);
-  return (role) => providerForRole(config, role, { env: io.env, fetch: io.fetch, trust });
+  return (role) => loggingCalls(providerForRole(config, role, { env: io.env, fetch: io.fetch, trust }), role, store);
 }
 
 /** The user's allowed endpoints, asking on the terminal about a new one (and refusing it when there is none). */

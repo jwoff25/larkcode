@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX, PREFETCH_REF_PREFIX } from "@larkcode/schema";
@@ -7,7 +7,7 @@ import { MAX_CHUNK_GENERATE_ROUNDS } from "./chunk-generate.js";
 import type { DeliveryEvent } from "./chunk-writer.js";
 import { nextChunk } from "./delivery.js";
 import { LarkCodeError } from "./errors.js";
-import { lldIssues, outlineIssues } from "./outline-plan.js";
+import { lldIssues, outlineIssues, repairOutlineChunks } from "./outline-plan.js";
 import { type PlanningEvent, planSession } from "./planning.js";
 import { prefetchNextChunk } from "./prefetch.js";
 import { approve } from "./session.js";
@@ -165,6 +165,67 @@ describe("outlineIssues", () => {
   });
 });
 
+describe("repairOutlineChunks", () => {
+  it("fixes the mistakes that have one obvious fix, so they don't cost another outline", () => {
+    const chunks = [
+      outlined(
+        "005",
+        ["src/types.ts", "src/server.ts", "src/unused.ts"],
+        [
+          item("RoomStatus", "src/types.ts", { kind: "type" }),
+          item("startServer", "src/server.ts", { action: "change" }),
+          item("route", "src/routes.ts"),
+        ],
+        { boilerplate: true, dependsOn: ["009"] },
+      ),
+      outlined("009", ["src/server.ts"], [item("startServer", "src/server.ts")], { dependsOn: ["005", "009"] }),
+    ];
+
+    const repaired = repairOutlineChunks(chunks, []);
+
+    expect(repaired).toEqual([
+      outlined(
+        "001",
+        ["src/types.ts", "src/server.ts", "src/routes.ts"],
+        [
+          item("RoomStatus", "src/types.ts", { kind: "type", usedBy: "startServer" }),
+          item("startServer", "src/server.ts"),
+          item("route", "src/routes.ts"),
+        ],
+        { title: "Chunk 005", intent: "Adds piece 005." },
+      ),
+      outlined("002", ["src/server.ts"], [item("startServer", "src/server.ts", { action: "change" })], {
+        dependsOn: ["001"],
+        title: "Chunk 009",
+        intent: "Adds piece 009.",
+      }),
+    ]);
+    expect(outlineIssues(repaired, [])).toEqual([]);
+  });
+
+  it("leaves a support item alone in its chunk for the model, since only it knows where the item belongs", () => {
+    const chunks = [outlined("001", ["src/types.ts"], [item("STATUS", "src/types.ts", { kind: "constant" })])];
+
+    expect(repairOutlineChunks(chunks, [])).toEqual(chunks);
+    expect(outlineIssues(chunks, [])).toHaveLength(1);
+  });
+
+  it("lets an outline with only fixable mistakes through on the first call", async () => {
+    const { root, store } = await justInTimeProject(await tempDir());
+    await store.writeCursor({ ...(await store.readCursor()), phase: "PLAN_REVIEW", chunkId: null });
+    const misnumbered = { ...OUTLINE, chunks: OUTLINE.chunks.map((c, i) => ({ ...c, id: `00${i + 3}` })) };
+    const chunker = scriptedProvider([JSON.stringify(misnumbered)]);
+
+    await planSession(root, { providerFor: () => chunker.provider, env, feedback: "renumber" });
+
+    expect(chunker.requests).toHaveLength(1);
+    expect((await store.readPlan()).chunks.map((c) => [c.id, c.dependsOn])).toEqual([
+      ["001", []],
+      ["002", ["001"]],
+    ]);
+  });
+});
+
 describe("just-in-time delivery", () => {
   it("writes each chunk against the project as it is, checking the build, and never shows one that fails", async () => {
     const { root, store } = await justInTimeProject(await tempDir());
@@ -218,9 +279,49 @@ describe("just-in-time delivery", () => {
 
     await expect(result).rejects.toThrow(LarkCodeError);
     await expect(result).rejects.toThrow(
-      /"Chunk 001" didn't pass its checks after 4 attempts, so LarkCode didn't show it/,
+      new RegExp(
+        `"Chunk 001" didn't pass its checks after ${MAX_CHUNK_GENERATE_ROUNDS} attempts, so LarkCode didn't show it`,
+      ),
     );
     expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "001" });
+  });
+
+  it("keeps a chunk whose build fails only the way it already failed before it, without asking again", async () => {
+    const { root, store } = await justInTimeProject(await tempDir());
+    await mkdir(join(root, "src"));
+    await writeFile(join(root, "src", "zz-legacy.mjs"), 'throw new Error("legacy is broken");\n');
+    const { chunker, providerFor } = deliveryModels([EXPLAIN_1], [CHUNK_1]);
+    const events: DeliveryEvent[] = [];
+
+    const first = await presentChunk(root, { providerFor, env, onProgress: (e) => events.push(e) });
+
+    expect(first.chunk.id).toBe("001");
+    expect(chunker.requests).toHaveLength(1);
+    const preExisting = events.find((e) => e.type === "chunk-preexisting-failure");
+    expect(preExisting && "message" in preExisting ? preExisting.message : "").toMatch(
+      /^The build already failed the same way before this chunk, so LarkCode didn't count it against the chunk\. The build command .* failed \(exit code 1\): Error: legacy is broken$/,
+    );
+    // Both runs are in the log, with how long they took: the chunk's, then the base's.
+    const checkRuns = (await store.readLog()).filter((e) => e.type === "check");
+    expect(checkRuns.map((e) => [e.step, e.exitCode])).toEqual([
+      ["build", 1],
+      ["build", 1],
+    ]);
+  });
+
+  it("sends back only the failures a chunk adds when the build already failed before it", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    await mkdir(join(root, "src"));
+    await writeFile(join(root, "src", "zz-legacy.mjs"), 'throw new Error("legacy is broken");\n');
+    const broken = filesReply({ "src/sum.mjs": 'throw new Error("sum is broken");\n' });
+    const { chunker, providerFor } = deliveryModels([EXPLAIN_1], [broken, CHUNK_1]);
+
+    await presentChunk(root, { providerFor, env });
+
+    const feedback = chunker.requests[1]?.messages.at(-1)?.content ?? "";
+    expect(feedback).toContain(
+      "New failures (the others were already there before this chunk; leave them):\nError: sum is broken\n",
+    );
   });
 
   it("sends back a constant the chunk adds but doesn't use, and keeps a building attempt if it never stops", async () => {

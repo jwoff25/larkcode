@@ -65,8 +65,8 @@ prompt and check its reply.
   setup screen or **Settings…**, and save its key with `larkcode keys set deepseek` (or `qwen`, `kimi`, `glm`,
   `minimax`). Their thinking models reason before they answer, so a reply can take minutes. LarkCode streams every reply and
   only gives up after 180 seconds with nothing received (or 30 minutes in all). Qwen models (including the Token
-  Plan) get a 16,384-token thinking budget and, unless `maxOutputTokens` is set, a 32,768-token reply limit, so a
-  long or looping chain of thought can't run on.
+  Plan) get an 8,192-token thinking budget (set `thinkingBudget` on a role to change it) and, unless
+  `maxOutputTokens` is set, a 32,768-token reply limit, so a long or looping chain of thought can't run on.
 - **Alibaba Token Plan.** Model Studio's Token Plan subscription (Personal edition, `sk-sp-…` keys) is its own
   provider, `alibaba-token-plan`, because its keys work only on its own endpoint
   (`https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`) and pay-as-you-go keys don't work there.
@@ -103,6 +103,7 @@ prompt and check its reply.
 | `apiKeyEnv`       | Read the key from this variable instead of the default (local servers: adds a key)             |
 | `maxContext`      | The model's context window, in tokens                                                          |
 | `maxOutputTokens` | The reply limit; set it for Claude models newer than LarkCode knows, which otherwise get 4,096 |
+| `thinkingBudget`  | Qwen and Token Plan only: the most tokens the model may think per reply (default 8,192)        |
 
 API keys come from environment variables or, in the desktop app, from keys saved under **API keys…**. They are never
 written to `.harness/`, which you may commit.

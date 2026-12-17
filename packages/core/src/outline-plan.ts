@@ -228,10 +228,70 @@ export function outlineIssues(chunks: readonly OutlinedChunk[], existingPaths: r
   return issues;
 }
 
-/** The outline's output schema for one project: shape plus `lldIssues` and `outlineIssues`. */
+/**
+ * Fixes the outline mistakes that have one obvious fix, so they don't cost a whole new outline (minutes of thinking
+ * for a slow model): ids out of sequence are renumbered (and `dependsOn` follows), dependencies on the chunk itself or
+ * later ones are dropped, a file an item is in joins the chunk's files and a listed file with no item leaves them,
+ * `boilerplate` is cleared on a chunk with program code, a second `add` of the same thing becomes `change` and a
+ * `change` of something that doesn't exist yet becomes `add`, and a support item whose `usedBy` names nothing in its
+ * chunk is pointed at the chunk's first other item that isn't support. What is left for `outlineIssues` needs the
+ * model: a support item alone in its chunk. Pure.
+ */
+export function repairOutlineChunks(
+  chunks: readonly OutlinedChunk[],
+  existingPaths: readonly string[],
+): OutlinedChunk[] {
+  const renamed = new Map(chunks.map((chunk, i) => [chunk.id, chunkIdAt(i)]));
+  const existing = new Set(existingPaths);
+  const added = new Set<string>();
+  const touched = new Set<string>();
+  return chunks.map((chunk, i) => {
+    const id = chunkIdAt(i);
+    const earlier = new Set(chunks.slice(0, i).map((_, j) => chunkIdAt(j)));
+    const dependsOn = [
+      ...new Set(chunk.dependsOn.map((dep) => renamed.get(dep) ?? dep).filter((dep) => earlier.has(dep))),
+    ];
+    const items = chunk.items.map((item) => {
+      const key = `${item.name} in ${item.file}`;
+      const exists = added.has(key) || touched.has(item.file) || existing.has(item.file);
+      const action =
+        item.action === "add" && added.has(key) ? "change" : item.action === "change" && !exists ? "add" : item.action;
+      return { ...item, action } as const;
+    });
+    const names = items.map((item) => item.name);
+    const user = items.find((item) => !SUPPORT_ITEM_KINDS.has(item.kind))?.name;
+    const linked = items.map((item) => {
+      const isUnlinked =
+        item.action === "add" &&
+        SUPPORT_ITEM_KINDS.has(item.kind) &&
+        (item.usedBy === undefined || item.usedBy === item.name || !names.includes(item.usedBy));
+      return isUnlinked && user !== undefined ? { ...item, usedBy: user } : item;
+    });
+    const itemFiles = linked.map((item) => item.file).filter((file) => WritablePathSchema.safeParse(file).success);
+    const files = [...new Set([...chunk.files.filter((file) => itemFiles.includes(file)), ...itemFiles])];
+    for (const item of linked) {
+      added.add(`${item.name} in ${item.file}`);
+      touched.add(item.file);
+    }
+    return {
+      ...chunk,
+      id,
+      dependsOn,
+      files: files.length === 0 ? chunk.files : files,
+      boilerplate: chunk.boilerplate && files.every((file) => fileKind(file) !== "code"),
+      items: linked,
+    };
+  });
+}
+
+/**
+ * The outline's output schema for one project: shape, then `repairOutlineChunks`, then `lldIssues` and the
+ * `outlineIssues` the repair couldn't fix.
+ */
 export function outlineOutputSchema(existingPaths: readonly string[], quick = false): z.ZodType<OutlineOutput> {
   return z
     .strictObject({ design: LldDesignSchema, chunks: z.array(OutlinedChunkSchema).min(1).max(MAX_PLAN_CHUNKS) })
+    .transform((outline) => ({ ...outline, chunks: repairOutlineChunks(outline.chunks, existingPaths) }))
     .superRefine((outline, ctx) => {
       for (const issue of [...lldIssues(outline.design, quick), ...outlineIssues(outline.chunks, existingPaths)]) {
         ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });

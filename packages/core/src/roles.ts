@@ -24,6 +24,15 @@ export interface RolePrompt<TInput, TOutput> {
   render(input: TInput): Message[];
 }
 
+/**
+ * Added to every role's instructions. Thinking models (Qwen, DeepSeek) otherwise reason in circles ("wait, but...",
+ * "actually...") for minutes before they answer, which made planning and chunking slow.
+ */
+export const DECISIVE_THINKING_RULE =
+  "Think efficiently. Everything you need is in this request: work from it, and don't speculate about files or " +
+  "output you can't see. Decide each question once, from the facts given, and move on; don't reopen a decision " +
+  "you have made unless a fact here contradicts it. Once you know what to answer, stop thinking and answer.";
+
 /** Per-call options for `runRole`. */
 export interface RunRoleOptions {
   signal?: AbortSignal;
@@ -46,7 +55,7 @@ export async function runRole<TInput, TOutput>(
     return await generateObject(provider, {
       name: prompt.name,
       schema: prompt.schema,
-      system: prompt.system,
+      system: `${prompt.system}\n\n${DECISIVE_THINKING_RULE}`,
       messages: prompt.render(input),
       maxAttempts: options.maxAttempts,
       signal: options.signal,

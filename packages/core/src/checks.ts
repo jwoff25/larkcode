@@ -13,6 +13,23 @@ export const DEFAULT_CHECK_TIMEOUT_MS = 10 * 60_000;
 /** How much of a command's output is kept: the end, where the error usually is. */
 export const MAX_CHECK_OUTPUT_CHARS = 8_000;
 
+/**
+ * How many failure lines (see `FAILURE_LINE_PATTERN`) are kept from a command's whole output. A monorepo's test run
+ * ends with a long summary, so the failing test's name is often far above the kept end.
+ */
+export const MAX_FAILURE_LINES = 60;
+
+/**
+ * Lines that name what failed, in the output of common build tools and test runners: vitest and jest (`FAIL`, `×`),
+ * TypeScript and most compilers (`error TS2304:`, `error:`), thrown errors and assertions, Go (`--- FAIL`) and pytest
+ * (`FAILED`, `E   `).
+ */
+const FAILURE_LINE_PATTERN =
+  /\bFAIL(?:ED)?\b|^\s*(?:\S+:\s+)?[×✗✖]\s|\berror(?: [A-Z]+\d+)?:|\b\w*Error:|Test timed out|^E\s{2,}\S/;
+
+/** Terminal colour and cursor codes, which some tools print even into a pipe. */
+const ANSI_PATTERN = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g");
+
 /** Environment variables whose names look like credentials. Check commands run model-written code. */
 const SECRET_NAME_PATTERN = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|PRIVATE|COOKIE/i;
 
@@ -83,6 +100,63 @@ export interface CommandResult {
   timedOut: boolean;
   /** Interleaved stdout and stderr, cut to the last `MAX_CHECK_OUTPUT_CHARS` characters. */
   output: string;
+  /**
+   * The lines of the whole output that name a failure (see `failureLines`), up to `MAX_FAILURE_LINES`, including
+   * those cut from `output`. Absent from results saved before LarkCode collected them.
+   */
+  failureLines?: string[];
+}
+
+/**
+ * Collects the failure lines of a command's output as it streams in, so they survive when the output itself is cut
+ * to its end.
+ */
+export class FailureLineCollector {
+  private partial = "";
+  private readonly lines = new Set<string>();
+
+  /** Adds a piece of output, which may end in the middle of a line. */
+  add(text: string): void {
+    const parts = (this.partial + text).split("\n");
+    this.partial = parts.pop() ?? "";
+    for (const line of parts) this.keep(line);
+  }
+
+  /** The failure lines seen so far, including an unfinished last line, in the order they appeared. */
+  result(): string[] {
+    if (this.partial !== "") this.keep(this.partial);
+    this.partial = "";
+    return [...this.lines];
+  }
+
+  private keep(raw: string): void {
+    const line = raw.replace(ANSI_PATTERN, "").trimEnd();
+    if (this.lines.size < MAX_FAILURE_LINES && FAILURE_LINE_PATTERN.test(line)) this.lines.add(line.trim());
+  }
+}
+
+/** The lines of `output` that name a failure (see `FailureLineCollector`). */
+export function failureLines(output: string): string[] {
+  const collector = new FailureLineCollector();
+  collector.add(output);
+  return collector.result();
+}
+
+/**
+ * The failure lines of `chunk`'s run that `base`'s run of the same command doesn't have. Durations are ignored, so a
+ * test that took longer this time still matches.
+ */
+export function newFailureLines(chunk: CommandResult, base: CommandResult): string[] {
+  const known = new Set(linesOf(base).map(withoutDurations));
+  return linesOf(chunk).filter((line) => !known.has(withoutDurations(line)));
+}
+
+function linesOf(result: CommandResult): string[] {
+  return result.failureLines ?? failureLines(result.output);
+}
+
+function withoutDurations(line: string): string {
+  return line.replace(/\d+(?:\.\d+)?\s?(?:ms|s)\b/g, "#");
 }
 
 /** Options for `runCommand`. */
@@ -104,8 +178,11 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
   if (program === undefined) throw new Error("runCommand needs a program to run");
   return new Promise((resolve, reject) => {
     let output = "";
+    const failures = new FailureLineCollector();
     const append = (data: Buffer) => {
-      output = (output + data.toString("utf8")).slice(-MAX_CHECK_OUTPUT_CHARS);
+      const text = data.toString("utf8");
+      failures.add(text);
+      output = (output + text).slice(-MAX_CHECK_OUTPUT_CHARS);
     };
     let child: ChildProcess;
     try {
@@ -141,7 +218,7 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
     child.on("close", (code) => {
       clearTimeout(timer);
       if (options.signal?.aborted || hasFailedToStart) return;
-      resolve({ exitCode: code, timedOut: code === null, output });
+      resolve({ exitCode: code, timedOut: code === null, output, failureLines: failures.result() });
     });
   });
 }
@@ -223,13 +300,19 @@ export async function runChecks(
   }
 }
 
-/** The first line of a failed check's output worth showing: the error, not the command's echo. */
+/**
+ * The first line of a failed check's output worth showing: its first failure line (see `failureLines`), else the
+ * first line that mentions an error, not the command's echo.
+ */
 export function failureSummary(outcome: Extract<CheckOutcome, { ok: false }>): string {
   const lines = outcome.result.output
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "" && !line.startsWith(">") && !/^(Scope:|.* build\$ |.* build: Done$)/.test(line));
-  const error = lines.find((line) => /error|not found|cannot|failed|missing|ENOENT/i.test(line)) ?? lines.at(-1);
+  const error =
+    linesOf(outcome.result)[0] ??
+    lines.find((line) => /error|not found|cannot|failed|missing|ENOENT/i.test(line)) ??
+    lines.at(-1);
   const how = outcome.result.timedOut ? "timed out" : `failed (exit code ${outcome.result.exitCode})`;
   return `The ${outcome.step} command \`${outcome.command.join(" ")}\` ${how}${error ? `: ${error}` : ""}`;
 }
@@ -243,9 +326,18 @@ export interface CheckCache {
   remember(key: string, run: () => Promise<CheckOutcome>): Promise<CheckOutcome>;
 }
 
+/** One finished check command, for the log (see `logCheckRun`). */
+export interface CheckRun {
+  step: CheckStep;
+  ms: number;
+  result: CommandResult;
+}
+
 /** Options for `CheckWorktree`. */
 export interface CheckWorktreeOptions {
   checks: Checks | undefined;
+  /** Called after every command that ran, such as `logCheckRun(store)`. */
+  onRun?: (run: CheckRun) => Promise<void>;
   /** Where finished check runs are remembered (see `CheckCache`). */
   cache?: CheckCache;
   /** The environment commands run with; scrub it with `scrubEnv` first. */
@@ -308,12 +400,14 @@ export class CheckWorktree {
         skipped.push(step);
         continue;
       }
+      const startedAt = Date.now();
       const result = await runCommand(command, {
         cwd: dir,
         env: this.options.env,
         timeoutMs: this.options.checks?.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
         signal: this.options.signal,
       });
+      await this.options.onRun?.({ step, ms: Date.now() - startedAt, result });
       if (result.exitCode !== 0) {
         if (step === "setup") this.setUpFor = undefined;
         return { ok: false, step, command, result };
@@ -358,11 +452,48 @@ export class CheckWorktree {
   }
 }
 
-/** Describes a failed check for the user and, as retry feedback, for the model. */
-export function describeFailure(outcome: Extract<CheckOutcome, { ok: false }>): string {
+/**
+ * Describes a failed check for the user and, as retry feedback, for the model: the failure lines from the whole output
+ * that its kept end no longer shows, then that end. `onlyLines`, when set, replaces the failure lines: the ones the
+ * chunk added, when the same check already failed before it.
+ */
+export function describeFailure(outcome: Extract<CheckOutcome, { ok: false }>, onlyLines?: readonly string[]): string {
   const how = outcome.result.timedOut ? "timed out" : `exited with code ${outcome.result.exitCode}`;
   const output = outcome.result.output.trim() || "(no output)";
-  return `The ${outcome.step} command \`${outcome.command.join(" ")}\` ${how}. Output (last part):\n${output}`;
+  const lines = (onlyLines ?? linesOf(outcome.result)).filter((line) => onlyLines || !output.includes(line));
+  const heading =
+    onlyLines === undefined
+      ? "Failures earlier in the output"
+      : "New failures (the others were already there before this chunk; leave them)";
+  const failures = lines.length === 0 ? "" : `\n${heading}:\n${lines.join("\n")}`;
+  return `The ${outcome.step} command \`${outcome.command.join(" ")}\` ${how}.${failures}\nOutput (last part):\n${output}`;
+}
+
+/** How a failed check compares with the same checks on the commit before the chunk. */
+export type BaseComparison =
+  /** The base passed the step, or failed an earlier one: the chunk caused the failure. */
+  | { kind: "new" }
+  /** The base failed the same step, and the chunk's run names no failure the base's doesn't. */
+  | { kind: "pre-existing" }
+  /** The base failed the same step, but the chunk's run names these failures too. */
+  | { kind: "added"; lines: string[] };
+
+/**
+ * Runs the checks that failed on a chunk against the commit it applies to, to tell failures the chunk caused from
+ * ones the project already had (a test that times out on this machine, a package that was already broken). The run is
+ * cached by tree like any other, so it costs one run per base at most.
+ */
+export async function compareWithBase(
+  worktree: Pick<CheckWorktree, "run" | "commandFor">,
+  baseSha: string,
+  failed: Extract<CheckOutcome, { ok: false }>,
+): Promise<BaseComparison> {
+  const order: CheckStep[] = ["setup", "build", "test"];
+  const steps = order.slice(0, order.indexOf(failed.step) + 1);
+  const base = await runChecks(worktree, baseSha, steps);
+  if (base.ok || base.step !== failed.step) return { kind: "new" };
+  const lines = newFailureLines(failed.result, base.result);
+  return lines.length === 0 ? { kind: "pre-existing" } : { kind: "added", lines };
 }
 
 function definedEntries(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
