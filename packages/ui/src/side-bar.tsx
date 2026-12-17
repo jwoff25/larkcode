@@ -12,6 +12,7 @@ import type { FocusMoment } from "./dock-layout.js";
 import { Close, Pin } from "./icons.js";
 import { PANEL_TITLES, SIDE_PANEL_IDS, type SidePanelId } from "./layout-presets.js";
 import { DescriptionPanel } from "./panels/description-panel.js";
+import { HistoryPanel } from "./panels/history-panel.js";
 import { ManualTestsPanel } from "./panels/manual-tests-panel.js";
 import { PlanPanel } from "./panels/plan-panel.js";
 import { QuizPanel } from "./panels/quiz-panel.js";
@@ -21,6 +22,7 @@ const PANELS: Readonly<Record<SidePanelId, FunctionComponent>> = {
   description: DescriptionPanel,
   quiz: QuizPanel,
   tests: ManualTestsPanel,
+  history: HistoryPanel,
 };
 
 /** Where the window remembers whether the user keeps the sidebar open, and how wide they made it. */

@@ -154,6 +154,8 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.setChatMode": vi.fn(done),
     "session.listFiles": vi.fn(async () => []),
     "session.readFile": vi.fn(async ({ path }) => ({ path, content: "", notes: [] })),
+    "session.chunkCommits": vi.fn(async () => []),
+    "session.revertCommit": vi.fn(done),
     "session.takeOffer": vi.fn(done),
     "session.approve": vi.fn(done),
     "session.plan": vi.fn(done),

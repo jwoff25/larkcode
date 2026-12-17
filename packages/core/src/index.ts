@@ -6,6 +6,7 @@ export * from "./chat.js";
 export * from "./chat-state.js";
 export * from "./checks.js";
 export * from "./chunk-code.js";
+export * from "./chunk-commits.js";
 export * from "./chunk-files.js";
 export * from "./chunk-generate.js";
 export * from "./chunk-plan.js";

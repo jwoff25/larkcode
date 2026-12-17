@@ -14,6 +14,8 @@
 | `larkcode approve`               | Approves whatever is waiting: the HLD, the LLD, a chunk or a re-plan    |
 | `larkcode reject --reason "..."` | Asks for a different approach to the current chunk                      |
 | `larkcode back`                  | Takes the current chunk out and reopens the previous one                |
+| `larkcode history`               | Lists each approved chunk's commit on your branch, with its files       |
+| `larkcode revert <commit>`       | Undoes a chunk's commit (or only the files you name) with a new commit  |
 | `larkcode review`                | Shows the review of your edits; `accept`, `reject` or `answer` an item  |
 | `larkcode replan`                | Shows or revises a proposed re-plan                                     |
 | `larkcode quiz`                  | Takes the quiz on the current chunk                                     |

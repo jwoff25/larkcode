@@ -34,6 +34,8 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
     "session.setChatMode": result,
     "session.listFiles": async () => [{ path: "src/a.ts", noteCount: 1 }],
     "session.readFile": async ({ path }) => ({ path, content: "export const a = 1;\n", notes: [] }),
+    "session.chunkCommits": async () => [],
+    "session.revertCommit": result,
     "session.takeOffer": result,
     "session.approve": result,
     "session.plan": result,

@@ -19,6 +19,7 @@ import { backCommand, nextCommand, restartCommand } from "./chunk-commands.js";
 import { cliEndpointTrust } from "./command-utils.js";
 import { configCommand } from "./config-commands.js";
 import { doctorCommand } from "./doctor-commands.js";
+import { historyCommand, revertCommand } from "./history-commands.js";
 import { hookCommand } from "./hook-commands.js";
 import { initCommand, modelsCommand } from "./init-commands.js";
 import type { Io } from "./io.js";
@@ -128,6 +129,12 @@ Working on a project:
                  them from the newest sound checkpoint (restore), or remove them
                  to set the project up again (reset). The old files are saved
                  first; your code is never changed
+  history [path] List the approved chunks' commits on your branch (each approved
+                 chunk is its own commit), with the files each changed
+  revert <commit> [file...]
+                 Undo a chunk's commit, or only some of its files, with a new
+                 commit; later changes to those files are kept
+                   --path <dir>                The project (default: the current directory)
   status [path]  Show where the session is and what to do next
                    --json                      As JSON, for scripts and agent tools
   chat-mode [code|plan|explain] [path]
@@ -195,6 +202,10 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await backCommand(rest, await withKeys(io));
       case "restart":
         return await restartCommand(rest, io);
+      case "history":
+        return await historyCommand(rest, io);
+      case "revert":
+        return await revertCommand(rest, io);
       case "review":
         return await reviewCommand(rest, await withKeys(io));
       case "reject":

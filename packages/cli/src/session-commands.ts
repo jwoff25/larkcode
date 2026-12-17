@@ -102,6 +102,12 @@ export async function approveCommand(args: string[], io: Io): Promise<number> {
       io.out(
         `Approved "${chunkName(plan, result.chunkId)}". Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`,
       );
+      if (result.commit.outcome === "committed") {
+        io.out(
+          `Committed it to your branch as ${result.commit.sha.slice(0, 7)}. Undo it any time with "larkcode revert".`,
+        );
+      }
+      if (result.commitWarning) io.out(result.commitWarning);
       if (result.hasEdits) io.out("Your own changes are kept in the checkpoint, and later chunks build on them.");
       for (const chunk of skippedLater(result.review))
         io.out(`"${chunkName(plan, chunk)}" will be skipped: you've already written it.`);

@@ -43,7 +43,7 @@ describe("the sidebar", () => {
       within(screen.getByRole("navigation", { name: "Sidebar panels" }))
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["LLD", "Description", "Quiz", "Manual tests"]);
+    ).toEqual(["LLD", "Description", "Quiz", "Manual tests", "History"]);
     expect(screen.queryByText("What's next")).toBeNull();
   });
 

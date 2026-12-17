@@ -22,10 +22,11 @@ export type ActionMethod = Exclude<
   | "session.checkModels"
   | "session.listFiles"
   | "session.readFile"
+  | "session.chunkCommits"
 >;
 
 /** Session methods that only read the project, for panels that fetch what they show (the code browser). */
-export type ReadMethod = "session.listFiles" | "session.readFile";
+export type ReadMethod = "session.listFiles" | "session.readFile" | "session.chunkCommits";
 
 /** Host methods that answer at once and don't change the session: settings, keys, layout files. */
 export type AppRequestMethod =

@@ -5,6 +5,7 @@ import {
   back,
   CHAT_IDLE_PHASES,
   ChatTurnBuilder,
+  type ChunkCommit,
   checkManualTests,
   checkModels,
   decideReviewItem,
@@ -21,6 +22,7 @@ import {
   type KeyedEndpoint,
   LarkCodeError,
   listBrowsableFiles,
+  listChunkCommits,
   type ModelCheckResult,
   modelCheckTargets,
   nextChunk,
@@ -42,6 +44,7 @@ import {
   replan,
   resolveSuggestedAnswer,
   restartSession,
+  revertChunkCommit,
   type SessionMove,
   saveLayout,
   saveSettings,
@@ -59,7 +62,14 @@ import {
   writeSpec,
 } from "@larkcode/core";
 import type { ModelProvider } from "@larkcode/providers";
-import type { ActionResult, MethodHandlers, MethodName, ModelCheckView, RpcServer } from "@larkcode/rpc";
+import type {
+  ActionResult,
+  ChunkCommitView,
+  MethodHandlers,
+  MethodName,
+  ModelCheckView,
+  RpcServer,
+} from "@larkcode/rpc";
 import {
   assertNever,
   type ChatMode,
@@ -422,6 +432,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       case "chunk":
         ctx.notices.push(`Approved **${await chunkTitle(result.chunkId)}**.`);
         if (result.notesWarning) ctx.notices.push(result.notesWarning);
+        if (result.commitWarning) ctx.notices.push(result.commitWarning);
         if (result.hasEdits) ctx.notices.push("Your own changes are kept, and later chunks build on them.");
         if (result.replanning) return followUp(ctx, "Your approval is saved.", () => runReplan(ctx, undefined));
         if (result.nextChunk) return followUp(ctx, "Your approval is saved.", () => presentNext(ctx));
@@ -856,6 +867,18 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       }),
     "session.listFiles": () => listBrowsableFiles(root),
     "session.readFile": ({ path }) => readBrowsableFile(root, path),
+    "session.chunkCommits": async () => (await listChunkCommits(root)).map(toChunkCommitView),
+    "session.revertCommit": async ({ sha, files }) => {
+      const commit = (await listChunkCommits(root)).find((c) => c.sha === sha);
+      const title = commit?.title ?? sha.slice(0, 7);
+      const where = files === undefined ? "" : files.length === 1 ? ` in ${files[0]}` : ` in ${files.length} files`;
+      return act(`Revert "${title}"${where}`, async (ctx) => {
+        const result = await revertChunkCommit(root, { commit: sha, files });
+        ctx.notices.push(
+          `Reverted **${title}** in ${result.files.join(", ")} with a new commit (${result.sha.slice(0, 7)}).`,
+        );
+      });
+    },
     "session.takeOffer": ({ turnId, choice }) =>
       act(choice === "plan" ? "Draft a full plan" : "Do it as a quick change", async (ctx) => {
         await requireIdle();
@@ -1006,6 +1029,8 @@ export const EXPLAIN_MODE_ACCESS: Readonly<Record<SessionMethod, "read" | "write
   "session.setChatMode": "read",
   "session.listFiles": "read",
   "session.readFile": "read",
+  "session.chunkCommits": "read",
+  "session.revertCommit": "write",
   "session.takeOffer": "write",
   "session.approve": "write",
   "session.plan": "write",
@@ -1053,6 +1078,12 @@ function refusedInExplainMode(root: string, handlers: SessionHandlers): SessionH
           };
   }
   return guarded as SessionHandlers;
+}
+
+/** A chunk commit as the History panel shows it. */
+function toChunkCommitView(commit: ChunkCommit): ChunkCommitView {
+  const { sha, chunkId, title, date, files, reverted } = commit;
+  return { sha, chunkId, title, date, files, reverted };
 }
 
 /** One model's test result, in words for the Settings dialog. */
