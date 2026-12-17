@@ -1,5 +1,5 @@
 import { mkdir, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper, gitProcesses, MAX_CONCURRENT_GIT } from "./git.js";
@@ -192,5 +192,40 @@ describe("GitHelper", () => {
     const shas = await Promise.all(Array.from({ length: 200 }, () => helper.resolveRef("HEAD")));
     expect(shas).toEqual(Array.from({ length: 200 }, () => head));
     expect(gitProcesses.peak).toBe(MAX_CONCURRENT_GIT);
+  });
+
+  // A project with no .gitignore, where a chunk's npm install put thousands of files in node_modules: the approval
+  // checkpoint copied them all, and reviewing them broke the approval.
+  it("leaves untracked dependency, build and cache folders out of checkpoints and file lists, without a .gitignore", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const files: Record<string, string> = {
+      "package.json": "{}",
+      "node_modules/left-pad/index.js": "module.exports = 1;\n",
+      "client/node_modules/vite/index.js": "export {};\n",
+      ".venv/pyvenv.cfg": "home = /usr/bin\n",
+      "app/__pycache__/main.pyc": "x",
+      "dist/bundle.js": "bundle\n",
+      "build/icon.svg": "<svg/>\n",
+      "src/app.js": "console.log(1);\n",
+    };
+    for (const [path, content] of Object.entries(files)) {
+      await mkdir(join(root, dirname(path)), { recursive: true });
+      await writeFile(join(root, path), content);
+    }
+    // A folder the user has committed stays theirs, and its changes still go into checkpoints.
+    await mkdir(join(root, "vendor"), { recursive: true });
+    await writeFile(join(root, "vendor", "kept.js"), "v1\n");
+    await writeFile(join(root, "go.mod"), "module demo\n");
+    git(root, "add", "vendor/kept.js");
+    git(root, "commit", "--quiet", "-m", "vendor");
+    await writeFile(join(root, "vendor", "kept.js"), "v2\n");
+    await writeFile(join(root, "vendor", "new.js"), "new\n");
+
+    const helper = new GitHelper(root);
+    const expected = ["README.md", "build/icon.svg", "go.mod", "package.json", "src/app.js", "vendor/kept.js"];
+    expect(await helper.listFiles()).toEqual(expected);
+    const { sha } = await helper.checkpoint("deps", "deps");
+    expect(await helper.listFilesAt(sha)).toEqual(expected);
+    expect(await helper.showFile(sha, "vendor/kept.js")).toBe("v2\n");
   });
 });

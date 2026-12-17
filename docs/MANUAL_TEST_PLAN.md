@@ -3722,6 +3722,17 @@ and scrolls separately.
 2. When the chunk is presented, run `npm install` in the terminal panel (it adds thousands of files under
    `node_modules/`), then press Approve.
 
-**Expected:** no "spawn EBADF" and no "Something went wrong inside LarkCode". LarkCode reviews the edits (it may take a
-while with so many files) instead of failing. Adding `node_modules/` to a `.gitignore` before approving leaves the
-dependencies out of the review.
+**Expected:** no "spawn EBADF" and no "Something went wrong inside LarkCode". The chunk is approved straight away with no
+review of your edits: `node_modules/` is left out of the checkpoint even though no `.gitignore` lists it, and the
+History tab's commit for the chunk has no file under `node_modules/`.
+
+### GL-2 Dependency and build folders of other languages stay out
+
+1. In a project with no `.gitignore`, while a chunk is presented, create a Python virtual environment
+   (`python3 -m venv env`) and run a Python file so a `__pycache__` folder appears. In a Rust project, run
+   `cargo build` (it fills `target/`); in a .NET project, `dotnet build` (`bin/` and `obj/`).
+2. Approve the chunk, then open the Code panel.
+
+**Expected:** the approval doesn't review those folders as your edits, and the Code panel doesn't list their files. A
+`build/` or `bin/` folder of your own (with no Gradle, CMake or .NET project beside it) is still shown and checkpointed,
+and so is any of these folders you have committed to git.

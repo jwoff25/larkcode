@@ -122,6 +122,28 @@ describe("nextChunk and approve: the approval loop", () => {
     expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "002" });
   });
 
+  // debate-dot-net had no .gitignore, and the user ran npm install on the chunk: the approval reviewed every installed
+  // file as an edit, and on macOS failed with "spawn EBADF". The fixture's .gitignore lists node_modules, so this
+  // installs Python packages, which it doesn't list.
+  it("approves without a review when only installed packages and caches appeared that no .gitignore lists", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    await presentChunk(root, { ...deliveryModels(EXPLANATIONS), env });
+    const site = join(root, "env", "lib", "python3.12", "site-packages");
+    await mkdir(site, { recursive: true });
+    await writeFile(join(root, "env", "pyvenv.cfg"), "home = /usr/bin\n");
+    for (let i = 0; i < 50; i++) await writeFile(join(site, `pkg_${i}.py`), `VALUE = ${i}\n`);
+    await mkdir(join(root, "src", "__pycache__"), { recursive: true });
+    await writeFile(join(root, "src", "__pycache__", "sum.cpython-312.pyc"), "compiled");
+
+    const approval = await approve(root);
+
+    if (approval.approved !== "chunk") throw new Error(`expected a chunk approval, got ${approval.approved}`);
+    expect(approval.hasEdits).toBe(false);
+    const files = git(root, "ls-tree", "-r", "--name-only", approval.checkpoint.sha);
+    expect(files).not.toMatch(/^env\/|__pycache__/m);
+    expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "002" });
+  });
+
   it("tells the explainer a chunk is the last one when every later chunk will be skipped", async () => {
     const { root, store } = await deliveringProject(await tempDir());
     const plan = await store.readPlan();

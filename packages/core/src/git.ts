@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFile, lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKPOINT_REF_PREFIX, isTestFile, LEGACY_REF_ROOT, REF_ROOT } from "@larkcode/schema";
+import { dependencyFolders, isInFolders } from "./dependency-folders.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { ProcessLimit } from "./process-limit.js";
 import { HARNESS_DIR, HARNESS_FILES } from "./store.js";
@@ -207,8 +208,16 @@ export class GitHelper {
     try {
       await copyRealIndex(join(gitDir, "index"), tmpIndex);
       const env = { ...identity, GIT_INDEX_FILE: tmpIndex };
-      const g = (args: string[]) => this.git(args, { cwd: top, env });
-      await g(["add", "--all", "--", ".", NOT_RESUME_JOURNAL]);
+      const g = (args: string[], input?: string) => this.git(args, { cwd: top, env, input });
+      // Untracked dependency, build and cache folders stay out even without a .gitignore (see dependency-folders.ts).
+      // Pathspecs go through stdin, since a Python project can have hundreds of __pycache__ folders.
+      const skipped = (await this.untrackedDependencyFolders(top)).map((folder) => `:(exclude,literal)${folder}`);
+      await g(
+        ["add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul"],
+        [".", NOT_RESUME_JOURNAL, ...skipped].join("\0"),
+      );
+      // Tracked files inside those folders still follow the working tree, as the user chose to commit them.
+      await g(["add", "--update", "--", "."]);
       // LarkCode's own state goes into every checkpoint even though the project's .gitignore keeps it out of commits.
       if (await exists(join(this.cwd, HARNESS_DIR))) {
         await this.git(["add", "--all", "--force", "--", HARNESS_DIR, NOT_RESUME_JOURNAL], { env });
@@ -416,9 +425,38 @@ export class GitHelper {
 
   /** Project files git would snapshot: tracked and untracked, minus ignored ones, as POSIX paths from the top. */
   async listFiles(): Promise<string[]> {
-    const listing = await this.git(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"]);
-    // An untracked nested repository is listed as its folder, with a trailing slash; it holds no files of ours.
-    return listing.split("\0").filter((path) => path !== "" && !path.endsWith("/"));
+    const [tracked, untracked] = await Promise.all([
+      this.git(["ls-files", "-z", "--cached", "--deduplicate"]),
+      this.untrackedFiles(this.cwd),
+    ]);
+    const skipped = await this.dependencyFoldersAmong(untracked, this.cwd);
+    const others = untracked.filter((path) => !isInFolders(path, skipped));
+    return [...new Set([...splitNul(tracked), ...others])].sort();
+  }
+
+  /**
+   * The untracked (and not ignored) dependency, build and cache folders below `dir`, relative to it, such as a
+   * node_modules that no `.gitignore` lists (see `dependencyFolders`).
+   */
+  async untrackedDependencyFolders(dir: string = this.cwd): Promise<string[]> {
+    return this.dependencyFoldersAmong(await this.untrackedFiles(dir), dir);
+  }
+
+  private dependencyFoldersAmong(untracked: readonly string[], dir: string): Promise<string[]> {
+    return dependencyFolders(untracked, async (folder) => {
+      try {
+        return await readdir(join(dir, ...folder.split("/").filter(Boolean)));
+      } catch {
+        // A folder that vanished or can't be read has no manifest to find.
+        return [];
+      }
+    });
+  }
+
+  /** Untracked, not ignored files below `dir`, relative to it. An untracked nested repository (a `dir/` entry) holds none of ours. */
+  private async untrackedFiles(dir: string): Promise<string[]> {
+    const listing = await this.git(["ls-files", "-z", "--others", "--exclude-standard"], { cwd: dir });
+    return splitNul(listing).filter((path) => !path.endsWith("/"));
   }
 
   /** The file paths in commit `sha` below `cwd`, relative to `cwd`, as POSIX paths. Submodules are left out. */
@@ -756,6 +794,10 @@ export class GitHelper {
     }
     await this.runGit(["update-ref", "--stdin"], { input: `${lines.join("\n")}\n` });
   }
+}
+
+function splitNul(listing: string): string[] {
+  return listing.split("\0").filter((path) => path !== "");
 }
 
 /** Parses `for-each-ref --format="%(objectname) %(refname)"` output. */
