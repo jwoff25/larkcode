@@ -64,13 +64,26 @@ describe("loadProjectGuidance and renderProjectGuidance", () => {
     expect(text).not.toContain("Short subjects.");
   });
 
-  it("gives nothing for a project with no instruction files or skills", async () => {
+  it("gives nothing for a project with no instruction files or skills, and the built-in skills turned off", async () => {
     const [root, home] = await Promise.all([tempDir(), tempDir()]);
     await makeRepoWithCommit(root);
+    await initHarness(root);
+    const store = new HarnessStore(root);
+    await store.writeConfig({ ...(await store.readConfig()), skills: { builtin: false } });
 
     const guidance = await loadProjectGuidance(root, { home, env: { LARKCODE_CONFIG_DIR: join(home, "lc") } });
 
     expect(renderProjectGuidance(guidance)).toBeUndefined();
+  });
+
+  it("lists LarkCode's built-in skills by default, and gives one in use in full", async () => {
+    const { root, options } = await guidedProject();
+    await new HarnessStore(root).writeActiveSkills({ active: ["systematic-debugging"] });
+
+    const text = renderProjectGuidance(await loadProjectGuidance(root, options)) ?? "";
+
+    expect(text).toMatch(/^- test-driven-development: Use when designing .*\[built-in skill\]$/m);
+    expect(text).toContain('<skill name="systematic-debugging">\n# Systematic Debugging\n');
   });
 });
 

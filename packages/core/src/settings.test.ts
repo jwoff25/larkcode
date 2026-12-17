@@ -63,6 +63,20 @@ describe("saveSettings", () => {
     expect(result.changes).toEqual(["Test command: npm test → not set"]);
   });
 
+  it("turns the built-in skills off and on again, writing them down only while off", async () => {
+    const { root, store } = await setUpProject();
+    const before = await store.readConfig();
+
+    const off = await saveSettings(root, { ...projectSettings(before), skills: { builtin: false } });
+    const offConfig = await store.readConfig();
+    const on = await saveSettings(root, { ...projectSettings(offConfig), skills: { builtin: true } });
+
+    expect(off.changes).toEqual(["Built-in skills: on → off"]);
+    expect(offConfig.skills).toEqual({ builtin: false });
+    expect(on.changes).toEqual(["Built-in skills: off → on"]);
+    expect(await store.readConfig()).toEqual(before);
+  });
+
   it("reports no changes, and leaves the file alone, when the settings are the same", async () => {
     const { root, store } = await setUpProject();
     const before = await store.readText("config.json");

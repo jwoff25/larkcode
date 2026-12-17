@@ -44,6 +44,7 @@ describe("larkcode config", () => {
     expect(shown).toContain("models.planner not set");
     expect(shown).toContain("checks.build not set");
     expect(shown).toContain("checks.timeoutMs default");
+    expect(shown).toContain("skills.builtin on");
     expect(out.at(-1)).toMatch(/Change one with "larkcode config set <key> <value>"/);
   });
 
@@ -166,6 +167,16 @@ describe("applySetting", () => {
     expect(() => applySetting(withKey, "models.explainer.apiKeyEnv", "not a name")).toThrow(
       /environment variable name/,
     );
+  });
+
+  it("turns the built-in skills off and on, and shows the setting", () => {
+    const off = applySetting(settings, "skills.builtin", "off");
+
+    expect(off.skills).toEqual({ builtin: false });
+    expect(settingLines(off)).toContainEqual(["skills.builtin", "off"]);
+    expect(applySetting(off, "skills.builtin", "on").skills).toEqual({ builtin: true });
+    expect(applySetting(off, "skills.builtin", undefined).skills).toEqual({ builtin: true });
+    expect(() => applySetting(settings, "skills.builtin", "maybe")).toThrow(/takes on or off, not "maybe"/);
   });
 
   it("round-trips commands through the listing", () => {

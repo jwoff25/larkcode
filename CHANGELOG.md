@@ -22,6 +22,9 @@ The first public release.
   (`SKILL.md` folders in `.claude/skills`, `.agents/skills` and the same folders in your home): the HLD picks the
   skills that fit the task and lists them, and the models that write it follow them in full. `larkcode skills`
   shows what the models are given.
+- Built-in skills: `test-driven-development` and `systematic-debugging` (adapted from obra/superpowers, MIT) and
+  `frontend-design` (adapted from anthropics/skills, Apache-2.0). Your own skill of the same name replaces one, and
+  Settings (or `larkcode config set skills.builtin off`) turns them off.
 - Each approved chunk is its own commit on your current branch, titled after the chunk (with a `LarkCode-Chunk:`
   trailer), holding the chunk's files and any edits you made to the project since the last approval, but never
   `.harness/` or anything else you have uncommitted or staged. The app's new History tab and `larkcode history` list

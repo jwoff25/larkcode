@@ -242,6 +242,22 @@ export function SettingsDialog({ settings, onClose }: Props) {
             </div>
           </fieldset>
 
+          <fieldset>
+            <legend>Skills</legend>
+            <p className="muted">
+              The models that design and write code follow your AGENTS.md and CLAUDE.md files, and use your own skills
+              from .claude/skills, with these built-in ones after them.
+            </p>
+            <label className="radio">
+              <input
+                type="checkbox"
+                checked={form.builtinSkills}
+                onChange={(event) => update({ builtinSkills: event.target.checked })}
+              />
+              Use LarkCode's built-in skills (test-driven development, systematic debugging, frontend design)
+            </label>
+          </fieldset>
+
           {errorCount > 0 ? (
             <p role="alert" className="error-text">
               {errorCount === 1

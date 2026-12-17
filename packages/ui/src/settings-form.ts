@@ -51,6 +51,8 @@ export type SettingsForm = {
   boilerplateMax: string;
   models: Record<Role, ModelFields>;
   checks: CheckFields;
+  /** Whether the models get LarkCode's built-in skills. */
+  builtinSkills: boolean;
 };
 
 /** A form field's key, such as `targetMin` or `models.planner.baseUrl`; `budget` is the budget as a whole. */
@@ -87,6 +89,7 @@ export function toSettingsForm(settings: ProjectSettings): SettingsForm {
       quizmaster: toModelFields(settings.models.quizmaster),
     },
     checks: toCheckFields(settings.checks),
+    builtinSkills: settings.skills?.builtin !== false,
   };
 }
 
@@ -236,6 +239,7 @@ export function parseSettingsForm(form: SettingsForm): ParsedSettingsForm {
     budget: { targetMin, targetMax, boilerplateMax },
     models,
     ...(checks === undefined ? {} : { checks }),
+    skills: { builtin: form.builtinSkills },
   });
   if (parsed.success) return { ok: true, settings: parsed.data };
   for (const issue of parsed.error.issues) {

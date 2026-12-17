@@ -1,7 +1,8 @@
-import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { discoverSkills, MAX_SKILL_BODY_CHARS, parseSkillFile, readSkillBody } from "./skills.js";
+import { BUILTIN_SKILL_FILES } from "./builtin-skills.generated.js";
+import { builtinSkills, discoverSkills, MAX_SKILL_BODY_CHARS, parseSkillFile, readSkillBody } from "./skills.js";
 import { useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
@@ -78,7 +79,7 @@ describe("discoverSkills", () => {
     await put(home, "larkcode/skills/notes/SKILL.md", skillFile("notes", "Takes notes."));
     await put(root, ".claude/skills/empty/README.md", "No SKILL.md here.");
 
-    const result = await discoverSkills(root, { home, env });
+    const result = await discoverSkills(root, { home, env, builtin: false });
 
     expect(result.skills.map((s) => [s.name, s.scope, s.description])).toEqual([
       ["deploy", "project", "Deploys the project."],
@@ -86,7 +87,7 @@ describe("discoverSkills", () => {
       ["commits", "user", "Writes commit messages."],
       ["notes", "user", "Takes notes."],
     ]);
-    expect(result.skills[0]?.file).toBe(join(root, ".claude", "skills", "deploy", "SKILL.md"));
+    expect(result.skills[0]).toMatchObject({ file: join(root, ".claude", "skills", "deploy", "SKILL.md") });
     expect(result.problems).toEqual([
       "~/.claude/skills/deploy/SKILL.md is hidden by the skill of the same name in " +
         `${join(root, ".claude", "skills", "deploy")}.`,
@@ -98,7 +99,7 @@ describe("discoverSkills", () => {
     await put(root, ".claude/skills/broken/SKILL.md", "no front matter");
     await put(root, ".claude/skills/good/SKILL.md", skillFile("good", "Works."));
 
-    const result = await discoverSkills(root, { home, env });
+    const result = await discoverSkills(root, { home, env, builtin: false });
 
     expect(result.skills.map((s) => s.name)).toEqual(["good"]);
     expect(result.problems).toEqual([
@@ -113,7 +114,7 @@ describe("discoverSkills", () => {
     await mkdir(join(root, ".claude", "skills"), { recursive: true });
     await symlink(elsewhere, join(root, ".claude", "skills", "sneaky"));
 
-    const result = await discoverSkills(root, { home, env });
+    const result = await discoverSkills(root, { home, env, builtin: false });
 
     expect(result.skills).toEqual([]);
     expect(result.problems).toEqual([
@@ -124,7 +125,7 @@ describe("discoverSkills", () => {
   it("finds nothing when there are no skill folders", async () => {
     const { root, home, env } = await folders();
 
-    expect(await discoverSkills(root, { home, env })).toEqual({ skills: [], problems: [] });
+    expect(await discoverSkills(root, { home, env, builtin: false })).toEqual({ skills: [], problems: [] });
   });
 });
 
@@ -132,9 +133,72 @@ describe("readSkillBody", () => {
   it("returns the instructions without the front matter, cut when very long", async () => {
     const { root, home, env } = await folders();
     await put(root, ".claude/skills/long/SKILL.md", skillFile("long", "Long.", "y".repeat(MAX_SKILL_BODY_CHARS + 5)));
-    const [skill] = (await discoverSkills(root, { home, env })).skills;
+    const [skill] = (await discoverSkills(root, { home, env, builtin: false })).skills;
     if (!skill) throw new Error("no skill found");
 
     expect(await readSkillBody(skill)).toBe(`${"y".repeat(MAX_SKILL_BODY_CHARS)}\n[... the rest of SKILL.md was cut]`);
+  });
+});
+
+describe("built-in skills", () => {
+  const folder = join(import.meta.dirname, "..", "builtin-skills");
+
+  it("are compiled from builtin-skills/ (run scripts/generate-builtin-skills.mjs after editing them)", async () => {
+    const names = (await readdir(folder, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name);
+    const onDisk = await Promise.all(
+      names.sort().map(async (name) => ({
+        folder: name,
+        skill: await readFile(join(folder, name, "SKILL.md"), "utf8"),
+        license: await readFile(join(folder, name, "LICENSE"), "utf8"),
+      })),
+    );
+
+    expect(BUILTIN_SKILL_FILES).toEqual(onDisk);
+  });
+
+  it("are the three adapted skills, each named after its folder, with a license", () => {
+    expect(builtinSkills().map((s) => s.name)).toEqual([
+      "frontend-design",
+      "systematic-debugging",
+      "test-driven-development",
+    ]);
+    for (const file of BUILTIN_SKILL_FILES) {
+      expect(parseSkillFile(file.skill, file.folder)).toMatchObject({ ok: true, frontMatter: { name: file.folder } });
+      expect(file.license).toMatch(/MIT License|Apache License/);
+    }
+  });
+
+  it("come after the project's and the user's skills, and a skill of the same name replaces one", async () => {
+    const { root, home, env } = await folders();
+    await put(
+      root,
+      ".claude/skills/test-driven-development/SKILL.md",
+      skillFile("test-driven-development", "Our TDD."),
+    );
+
+    const result = await discoverSkills(root, { home, env, builtin: true });
+
+    expect(result.skills.map((s) => [s.name, s.scope])).toEqual([
+      ["test-driven-development", "project"],
+      ["frontend-design", "builtin"],
+      ["systematic-debugging", "builtin"],
+    ]);
+    expect(result.problems).toEqual([]);
+  });
+
+  it("are left out when turned off", async () => {
+    const { root, home, env } = await folders();
+
+    expect((await discoverSkills(root, { home, env, builtin: false })).skills).toEqual([]);
+  });
+
+  it("give their instructions from memory, with no front matter", async () => {
+    const skill = builtinSkills().find((s) => s.name === "systematic-debugging");
+    if (!skill) throw new Error("missing built-in skill");
+
+    const body = await readSkillBody(skill);
+
+    expect(body).toMatch(/^# Systematic Debugging\n/);
+    expect(body).toContain("## In LarkCode");
   });
 });

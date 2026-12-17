@@ -3,6 +3,7 @@ import {
   AnswerKeySchema,
   applyModePreset,
   assertNever,
+  builtinSkillsOn,
   CHECKPOINT_REF_PREFIX,
   ChunkSchema,
   ConfigSchema,
@@ -465,7 +466,21 @@ describe("project settings", () => {
       manualTests: { mode: "off" },
       budget: { targetMin: 50, targetMax: 70, boilerplateMax: 150 },
       models: {},
+      skills: { builtin: true },
     });
+  });
+
+  it("keep the built-in skills setting, and write it down only when it is off", () => {
+    const config = defaultConfig("learn");
+    const off = withProjectSettings(config, { ...projectSettings(config), skills: { builtin: false } });
+
+    expect(off.skills).toEqual({ builtin: false });
+    expect(builtinSkillsOn(off)).toBe(false);
+    expect(projectSettings(off).skills).toEqual({ builtin: false });
+    const { skills: _kept, ...withoutSkills } = projectSettings(off);
+    expect(withProjectSettings(off, withoutSkills).skills).toEqual({ builtin: false });
+    expect(withProjectSettings(off, { ...projectSettings(off), skills: { builtin: true } })).toEqual(config);
+    expect(builtinSkillsOn(config)).toBe(true);
   });
 
   it("replace only those fields when applied to a config", () => {
@@ -512,6 +527,7 @@ describe("applyModePreset", () => {
       budget: { targetMin: 50, targetMax: 70, boilerplateMax: 150 },
       models,
       checks,
+      skills: { builtin: true },
     });
   });
 

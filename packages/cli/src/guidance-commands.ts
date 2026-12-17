@@ -28,7 +28,8 @@ export async function skillsCommand(args: string[], io: Io): Promise<number> {
     const active = new Set(guidance.active.map((a) => a.skill.name));
     io.out("Skills:");
     for (const skill of guidance.skills) {
-      io.out(`  ${skill.name}${active.has(skill.name) ? " [in use]" : ""}  (${skill.scope}) ${skill.description}`);
+      const scope = skill.scope === "builtin" ? "built-in" : skill.scope;
+      io.out(`  ${skill.name}${active.has(skill.name) ? " [in use]" : ""}  (${scope}) ${skill.description}`);
     }
   }
   if (guidance.problems.length > 0) {

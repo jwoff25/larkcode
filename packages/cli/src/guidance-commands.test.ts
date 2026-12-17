@@ -54,13 +54,18 @@ describe("larkcode skills", () => {
       "  api/CLAUDE.md  (for api/)",
       "Skills:",
       "  routes [in use]  (project) Adds routes.",
+      expect.stringMatching(/^ {2}frontend-design {2}\(built-in\) /),
+      expect.stringMatching(/^ {2}systematic-debugging {2}\(built-in\) /),
+      expect.stringMatching(/^ {2}test-driven-development {2}\(built-in\) /),
       "Left out:",
       "  ~/.agents/skills/broken/SKILL.md was left out: it has no front matter (a block between --- lines at the top).",
     ]);
   });
 
-  it("says how to add instructions and skills when there are none", async () => {
+  it("says how to add instructions and skills when there are none and the built-in ones are off", async () => {
     const { io, out } = await project();
+    expect(await run(["config", "set", "skills.builtin", "off"], io)).toBe(0);
+    out.length = 0;
 
     expect(await run(["skills"], io)).toBe(0);
 

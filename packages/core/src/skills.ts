@@ -2,6 +2,7 @@ import { readdir, readFile, realpath } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { type SkillFrontMatter, SkillFrontMatterSchema } from "@larkcode/schema";
 import { parse as parseYaml } from "yaml";
+import { BUILTIN_SKILL_FILES } from "./builtin-skills.generated.js";
 import { errorMessage, hasErrorCode } from "./errors.js";
 import { type InstructionScope, type InstructionsOptions, realFolder } from "./instructions.js";
 import { isInside } from "./permissions.js";
@@ -22,8 +23,11 @@ export interface SkillRoot {
   dir: string;
 }
 
-/** One Agent Skill found on disk. */
-export interface Skill {
+/** One Agent Skill: the user's or the project's, found on disk, or one of LarkCode's own (see `builtinSkills`). */
+export type Skill = DiskSkill | BuiltinSkill;
+
+/** A skill in one of the `skillRoots`. */
+export interface DiskSkill {
   name: string;
   description: string;
   scope: InstructionScope;
@@ -31,6 +35,15 @@ export interface Skill {
   dir: string;
   /** Its `SKILL.md`, absolute. */
   file: string;
+}
+
+/** A skill LarkCode ships with (`builtin-skills/` in the core package), carried in memory. */
+export interface BuiltinSkill {
+  name: string;
+  description: string;
+  scope: "builtin";
+  /** Its instructions: `SKILL.md` without the front matter. */
+  body: string;
 }
 
 /** Skills found for a project, and why any were left out. */
@@ -64,7 +77,7 @@ export function skillRoots(projectRoot: string, options: InstructionsOptions): S
  * user's. A `SKILL.md` without a valid name and description is left out, and so is a project skill whose folder links
  * outside the project.
  */
-export async function discoverSkills(projectRoot: string, options: InstructionsOptions): Promise<DiscoveredSkills> {
+export async function discoverSkills(projectRoot: string, options: DiscoverSkillsOptions): Promise<DiscoveredSkills> {
   const root = await realFolder(projectRoot);
   const skills: Skill[] = [];
   const problems: string[] = [];
@@ -87,7 +100,7 @@ export async function discoverSkills(projectRoot: string, options: InstructionsO
       const existing = skills.find((s) => s.name === name);
       if (existing) {
         problems.push(
-          `${showPath(file, options.home)} is hidden by the skill of the same name in ${showPath(existing.dir, options.home)}.`,
+          `${showPath(file, options.home)} is hidden by the skill of the same name in ${existingPlace(existing, options.home)}.`,
         );
         continue;
       }
@@ -98,7 +111,28 @@ export async function discoverSkills(projectRoot: string, options: InstructionsO
       skills.push({ name, description, scope: skillRoot.scope, dir, file });
     }
   }
-  return { skills, problems };
+  // Last, so the user's and the project's skills of the same name win.
+  const builtin = options.builtin ? builtinSkills().filter((b) => !skills.some((s) => s.name === b.name)) : [];
+  return { skills: [...skills, ...builtin], problems };
+}
+
+/** Options for `discoverSkills`. */
+export interface DiscoverSkillsOptions extends InstructionsOptions {
+  /** Whether to add LarkCode's built-in skills (see `builtinSkillsOn`). */
+  builtin: boolean;
+}
+
+/**
+ * LarkCode's built-in skills, from `builtin-skills/` in the core package.
+ * @throws Error when one doesn't parse, which is a bug in LarkCode (a test parses them all).
+ */
+export function builtinSkills(): BuiltinSkill[] {
+  return BUILTIN_SKILL_FILES.map(({ folder, skill }) => {
+    const parsed = parseSkillFile(skill, folder);
+    if (!parsed.ok) throw new Error(`The built-in skill ${folder} is broken: ${parsed.error}`);
+    const { name, description } = parsed.frontMatter;
+    return { name, description, scope: "builtin", body: parsed.body };
+  });
 }
 
 /**
@@ -125,11 +159,20 @@ export function parseSkillFile(text: string, folder: string): ParsedSkillFile {
 
 /** The instructions of `skill` (its `SKILL.md` without the front matter), cut at `MAX_SKILL_BODY_CHARS`. */
 export async function readSkillBody(skill: Skill): Promise<string> {
-  const parsed = parseSkillFile(await readFile(skill.file, "utf8"), skill.name);
-  const body = parsed.ok ? parsed.body : "";
+  const body = skill.scope === "builtin" ? skill.body : await diskSkillBody(skill);
   return body.length > MAX_SKILL_BODY_CHARS
     ? `${body.slice(0, MAX_SKILL_BODY_CHARS)}\n[... the rest of ${SKILL_FILE} was cut]`
     : body;
+}
+
+/** Where a skill is, for messages. */
+function existingPlace(skill: Skill, home: string): string {
+  return skill.scope === "builtin" ? "LarkCode" : showPath(skill.dir, home);
+}
+
+async function diskSkillBody(skill: DiskSkill): Promise<string> {
+  const parsed = parseSkillFile(await readFile(skill.file, "utf8"), skill.name);
+  return parsed.ok ? parsed.body : "";
 }
 
 /** `path` for messages: starting with `~` inside the home folder. */
