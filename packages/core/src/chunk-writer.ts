@@ -11,6 +11,7 @@ import {
   type Role,
 } from "@larkcode/schema";
 import { type RejectedApproach, repeatsRejected, writeAlternative } from "./alternative.js";
+import { logCheckRun } from "./call-log.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, rewriteChunk } from "./chunk-code.js";
 import { generateChunk } from "./chunk-generate.js";
@@ -233,6 +234,7 @@ export async function generateForPlan(
     env: scrubEnv(options.env, apiKeyEnvNames(config)),
     signal: options.signal,
     cache: options.checkCache,
+    onRun: logCheckRun(store),
   });
   try {
     return await generateChunk({
@@ -322,6 +324,7 @@ async function rewriteForUserChanges(
     env: scrubEnv(options.env, apiKeyEnvNames(config)),
     signal: options.signal,
     cache: options.checkCache,
+    onRun: logCheckRun(store),
   });
   try {
     return await rewriteChunk({
@@ -378,6 +381,7 @@ async function alternativeForChunk(
     env: scrubEnv(options.env, apiKeyEnvNames(config)),
     signal: options.signal,
     cache: options.checkCache,
+    onRun: logCheckRun(store),
   });
   try {
     return await writeAlternative({

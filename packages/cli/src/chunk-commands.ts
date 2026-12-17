@@ -132,6 +132,7 @@ function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
       if (event.round > 1) io.out(`  Fixing the chunk (attempt ${event.round})...`);
       return;
     case "chunk-unused-support":
+    case "chunk-preexisting-failure":
       io.out(`  ${event.message}`);
       return;
     case "chunk-building":

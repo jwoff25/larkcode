@@ -4,11 +4,17 @@ import { describe, expect, it } from "vitest";
 import {
   type CheckOutcome,
   CheckWorktree,
+  type CommandResult,
+  compareWithBase,
   describeFailure,
+  FailureLineCollector,
+  failureLines,
   failureSummary,
   isDependencyManifest,
   isEnvironmentFailure,
   MAX_CHECK_OUTPUT_CHARS,
+  MAX_FAILURE_LINES,
+  newFailureLines,
   runChecks,
   runCommand,
   scrubEnv,
@@ -36,7 +42,7 @@ describe("runCommand", () => {
       [node, "-e", "console.log('out'); console.error('err'); process.exit(3)"],
       opts(await tempDir()),
     );
-    expect(result).toEqual({ exitCode: 3, timedOut: false, output: "out\nerr\n" });
+    expect(result).toEqual({ exitCode: 3, timedOut: false, output: "out\nerr\n", failureLines: [] });
   });
 
   it("keeps only the end of long output", async () => {
@@ -154,7 +160,7 @@ describe("CheckWorktree", () => {
       if (outcome.ok) return;
       expect(outcome.step).toBe("build");
       expect(describeFailure(outcome)).toMatch(
-        /^The build command `.*` exited with code 1\. Output \(last part\):\n.*ENOENT/s,
+        /^The build command `.*` exited with code 1\.\nOutput \(last part\):\n.*ENOENT/s,
       );
       // Back to `good`, with deps still installed from the first run.
       expect((await worktree.run(good, ["build"])).ok).toBe(true);
@@ -302,5 +308,129 @@ server build: sh: prisma: command not found
     } finally {
       await worktree.dispose();
     }
+  });
+});
+
+const failed = (output: string, step: "build" | "test" = "test"): Extract<CheckOutcome, { ok: false }> => ({
+  ok: false,
+  step,
+  command: ["pnpm", step],
+  result: { exitCode: 1, timedOut: false, output, failureLines: failureLines(output) },
+});
+
+describe("failure lines", () => {
+  it("picks out what failed in common test runners and compilers, without colour codes", () => {
+    const output = [
+      "@larkcode/core:test:  \u001b[31mFAIL\u001b[39m  src/a.test.ts > adds > sums two numbers",
+      "@larkcode/core:test: AssertionError: expected 3 to be 4",
+      "@larkcode/desktop:build: src/b.ts(3,5): error TS2304: Cannot find name 'x'.",
+      "   × src/c.test.ts > waits (20012ms)",
+      "--- FAIL: TestRooms (0.01s)",
+      "E       assert 1 == 2",
+      " Test Files  1 failed | 40 passed (41)",
+      "Tasks:    12 successful, 16 total",
+    ].join("\n");
+
+    expect(failureLines(output)).toEqual([
+      "@larkcode/core:test:  FAIL  src/a.test.ts > adds > sums two numbers",
+      "@larkcode/core:test: AssertionError: expected 3 to be 4",
+      "@larkcode/desktop:build: src/b.ts(3,5): error TS2304: Cannot find name 'x'.",
+      "× src/c.test.ts > waits (20012ms)",
+      "--- FAIL: TestRooms (0.01s)",
+      "E       assert 1 == 2",
+    ]);
+  });
+
+  it("finds lines split across pieces of streamed output, each once, up to the limit", () => {
+    const collector = new FailureLineCollector();
+    collector.add("ok\nFA");
+    collector.add("IL src/a.test.ts\nFAIL src/a.test.ts\n");
+    for (let i = 0; i < MAX_FAILURE_LINES + 5; i++) collector.add(`Error: number ${i}\n`);
+    collector.add("FAIL unfinished");
+
+    const lines = collector.result();
+    expect(lines[0]).toBe("FAIL src/a.test.ts");
+    expect(lines).toHaveLength(MAX_FAILURE_LINES);
+  });
+
+  it("are kept from the whole output, even after the output itself is cut to its end", async () => {
+    const script = `console.log("FAIL src/early.test.ts > breaks"); console.log("x".repeat(${MAX_CHECK_OUTPUT_CHARS * 2})); process.exit(1)`;
+    const result = await runCommand([node, "-e", script], opts(await tempDir()));
+
+    expect(result.output).not.toContain("FAIL src/early.test.ts");
+    expect(result.failureLines).toEqual(["FAIL src/early.test.ts > breaks"]);
+    const description = describeFailure({ ok: false, step: "test", command: ["npm", "test"], result });
+    expect(description).toMatch(
+      /^The test command `npm test` exited with code 1\.\nFailures earlier in the output:\nFAIL src\/early\.test\.ts > breaks\nOutput \(last part\):\nx+$/,
+    );
+  });
+
+  it("that the base run also has don't count as new, whatever the durations", () => {
+    const base: CommandResult = { exitCode: 1, timedOut: false, output: "× src/slow.test.ts > waits (20012ms)\n" };
+    const chunk: CommandResult = {
+      exitCode: 1,
+      timedOut: false,
+      output: "× src/slow.test.ts > waits (20480ms)\nFAIL src/new.test.ts > breaks\n",
+    };
+
+    expect(newFailureLines(chunk, base)).toEqual(["FAIL src/new.test.ts > breaks"]);
+  });
+});
+
+describe("compareWithBase", () => {
+  const worktreeAnswering = (outcome: CheckOutcome) => {
+    const runs: { sha: string; steps: readonly string[] }[] = [];
+    return {
+      runs,
+      worktree: {
+        run: async (sha: string, steps: readonly ("setup" | "build" | "test")[]) => {
+          runs.push({ sha, steps });
+          return outcome;
+        },
+        commandFor: () => undefined,
+      },
+    };
+  };
+
+  it("blames the chunk when the base passes, running the base only up to the failed step", async () => {
+    const { worktree, runs } = worktreeAnswering({ ok: true, passed: ["build"], skipped: [] });
+
+    expect(await compareWithBase(worktree, "base", failed("FAIL a", "build"))).toEqual({ kind: "new" });
+    expect(runs).toEqual([{ sha: "base", steps: ["setup", "build"] }]);
+  });
+
+  it("calls a failure pre-existing when the base fails the same step with the same failures", async () => {
+    const { worktree } = worktreeAnswering(failed("FAIL src/slow.test.ts (20001ms)\nunrelated noise"));
+
+    expect(await compareWithBase(worktree, "base", failed("FAIL src/slow.test.ts (20950ms)"))).toEqual({
+      kind: "pre-existing",
+    });
+  });
+
+  it("names only the failures the chunk added when the base already failed", async () => {
+    const { worktree } = worktreeAnswering(failed("FAIL src/slow.test.ts"));
+
+    expect(await compareWithBase(worktree, "base", failed("FAIL src/slow.test.ts\nFAIL src/new.test.ts"))).toEqual({
+      kind: "added",
+      lines: ["FAIL src/new.test.ts"],
+    });
+  });
+
+  it("blames the chunk when the base fails an earlier step, since the two runs can't be compared", async () => {
+    const { worktree } = worktreeAnswering(failed("error TS1: broken", "build"));
+
+    expect(await compareWithBase(worktree, "base", failed("FAIL src/a.test.ts"))).toEqual({ kind: "new" });
+  });
+});
+
+describe("describeFailure", () => {
+  it("lists only the chunk's new failures, and says the others were already there", () => {
+    const outcome = failed("FAIL src/old.test.ts\nFAIL src/new.test.ts");
+
+    expect(describeFailure(outcome, ["FAIL src/new.test.ts"])).toBe(
+      "The test command `pnpm test` exited with code 1.\n" +
+        "New failures (the others were already there before this chunk; leave them):\nFAIL src/new.test.ts\n" +
+        "Output (last part):\nFAIL src/old.test.ts\nFAIL src/new.test.ts",
+    );
   });
 });

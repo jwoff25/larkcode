@@ -17,7 +17,13 @@ export const SavedCheckOutcomeSchema = z.discriminatedUnion("ok", [
     ok: z.literal(false),
     step: CheckStepSchema,
     command: CommandSchema,
-    result: z.strictObject({ exitCode: z.number().int().nullable(), timedOut: z.boolean(), output: z.string() }),
+    result: z.strictObject({
+      exitCode: z.number().int().nullable(),
+      timedOut: z.boolean(),
+      output: z.string(),
+      /** The lines naming a failure, from the whole output (see `failureLines` in core). */
+      failureLines: z.array(z.string()).optional(),
+    }),
   }),
 ]);
 

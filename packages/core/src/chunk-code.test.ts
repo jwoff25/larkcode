@@ -82,10 +82,20 @@ describe("rewriteChunk", () => {
   });
 
   it("gives up when no rewrite builds, oversized or not", async () => {
-    const { result } = await rewrite([20, 5, 12], { build: [process.execPath, "-e", "process.exit(1)"] });
+    // The build fails once the chunk's file exists, so only the chunk is to blame.
+    const failsWithChunk = "process.exit(require('fs').existsSync('src/a.mjs') ? 1 : 0)";
+    const { result } = await rewrite([20, 5, 12], { build: [process.execPath, "-e", failsWithChunk] });
     expect(result).toBeInstanceOf(LarkCodeError);
     expect(String(result)).toMatch(
       /Chunk 002 couldn't be rewritten to fit your changes after 3 attempts:\n {2}- After this chunk the project doesn't build/,
     );
+  });
+
+  it("keeps the first rewrite when the build already failed the same way before it", async () => {
+    const { result, events, chunker } = await rewrite([5, 5], { build: [process.execPath, "-e", "process.exit(1)"] });
+
+    expect(typeof result).toBe("string");
+    expect(chunker.requests).toHaveLength(1);
+    expect(events.map((e) => e.type)).toEqual(["chunk-rewriting", "chunk-building", "chunk-preexisting-failure"]);
   });
 });

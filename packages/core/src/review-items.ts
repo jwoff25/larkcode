@@ -10,6 +10,7 @@ import {
   type ReviewItem,
   type Role,
 } from "@larkcode/schema";
+import { logCheckRun } from "./call-log.js";
 import { apiKeyEnvNames, CheckWorktree, describeFailure, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, rewriteChunk } from "./chunk-code.js";
 import { PROJECT_PATHSPEC } from "./chunk-state.js";
@@ -68,6 +69,7 @@ export async function processItems(
       checks: config.checks,
       env: scrubEnv(options.env, apiKeyEnvNames(config)),
       signal: options.signal,
+      onRun: logCheckRun(context.store),
     });
     return worktree;
   };

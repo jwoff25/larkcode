@@ -125,6 +125,20 @@ describe("createProvider: Chinese model makers", () => {
     },
   );
 
+  it.each(["qwen", "alibaba-token-plan"] as const)("uses a role's own thinking budget on %s", async (name) => {
+    const { fetch, requests } = scriptedFetch([{ body: openAiTextReply("ok") }]);
+    await createProvider(
+      { provider: name, model: "qwen3.8-max", thinkingBudget: 2048 },
+      { env: KEYS, fetch },
+    ).generateText({ system: "S", messages: [{ role: "user", content: "Hi" }] });
+
+    expect(requests[0]?.body).toMatchObject({ thinking_budget: 2048 });
+  });
+
+  it("keeps Qwen's default thinking budget at 8k tokens, half the 16k that let replies second-guess for minutes", () => {
+    expect(QWEN_THINKING_BUDGET).toBe(8_192);
+  });
+
   it("sends DeepSeek's rejected reply back with its reasoning field when it retries", async () => {
     const { fetch, requests } = scriptedFetch([
       { body: openAiTextReply("not json") },

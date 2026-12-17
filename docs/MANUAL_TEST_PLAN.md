@@ -2974,3 +2974,45 @@ sidebar doesn't open.
 **Expected:** 1. It loads with no warning: the middle keeps your arrangement of Changes, Code, HLD and Review; the
 other panels are in the sidebar; What's next is gone. 2. Learner and Minimal put the middle panels in one group of
 tabs; Pro splits Review beside the code. Light and dark mode both look right.
+
+## Faster planning and chunking (SP)
+
+Set every role to `alibaba-token-plan:qwen3.8-max` (or another thinking model) for these. `.harness/log.jsonl` now
+has a `model-call` line for every model request and a `check` line for every check command, each with `ms`.
+
+### SP-1 A chunk isn't blamed for failures the project already had
+
+1. In a monorepo whose full test run already has a failing or timing-out test (for example LarkCode itself on a
+   loaded Mac), plan a small change and ask for a chunk that adds a unit test.
+
+**Expected:** the chunk is shown after one attempt, with a step saying "The tests already failed the same way before
+this chunk, so LarkCode didn't count it against the chunk." and the first failing line. There is no "Fixing the chunk
+(attempt 2)". `log.jsonl` shows two `check` lines for the test step: the chunk's run, then the base's.
+
+### SP-2 A fix round shows the model what actually failed
+
+1. Ask for a chunk whose first attempt breaks a test (or the build), in a project whose test output ends with a long
+   summary (turbo, a monorepo).
+
+**Expected:** the retry is told the failing test names or compiler errors from anywhere in the output ("Failures
+earlier in the output"), not only the summary at the end. If the tests already failed before the chunk, it is told
+only the new failures, under "New failures (the others were already there before this chunk; leave them)". A chunk
+gets at most 3 attempts.
+
+### SP-3 Planning doesn't redo the whole outline for small mistakes
+
+1. Write a spec and plan a feature of about 8 chunks.
+2. Look at `log.jsonl`.
+
+**Expected:** the LLD and chunks usually take one `model-call` (`name` `chunk_plan`). Misnumbered chunks, a
+dependency on a later chunk, a file listed with no item, or `add`/`change` mix-ups are fixed by LarkCode, not sent
+back to the model. Only a type or constant alone in its chunk, a long code block or missing diagram costs a retry.
+
+### SP-4 Shorter thinking
+
+1. Plan and write a few chunks with Qwen, watching the reasoning stream in the chat.
+2. Add `"thinkingBudget": 16384` to the planner in `.harness/config.json` and plan again.
+
+**Expected:** 1. Each `model-call` is noticeably shorter than before (the default thinking budget is 8k tokens, down
+from 16k), and the reasoning goes in circles ("wait...", "actually...") less. 2. The setting is accepted and the
+planner thinks longer. A `thinkingBudget` on a non-Qwen provider is rejected as an invalid config.

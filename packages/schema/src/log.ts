@@ -6,7 +6,7 @@ import {
   HARNESS_FORMAT_VERSION,
   LEGACY_REF_ROOT,
 } from "./common.js";
-import { ModeSchema } from "./config.js";
+import { ModeSchema, RoleSchema } from "./config.js";
 import { PhaseSchema } from "./cursor.js";
 import { DriftSchema } from "./replan.js";
 
@@ -83,7 +83,34 @@ export const ManualTestsEventSchema = z.discriminatedUnion("outcome", [
   z.strictObject({ ...base, type: z.literal("manual-tests"), chunkId: ChunkIdSchema, outcome: z.literal("skipped") }),
 ]);
 
-/** One line of `log.jsonl`, the append-only record of every transition. */
+/**
+ * One request to a role's model, so a slow step can be traced to its calls: `ms` from the request to the end of the
+ * reply (thinking included), and `outcome` `failed` when the request itself failed (a reply that didn't match the
+ * schema is still `ok`: it is retried as another call).
+ */
+export const ModelCallEventSchema = z.strictObject({
+  ...base,
+  type: z.literal("model-call"),
+  role: RoleSchema,
+  /** What the role was asked for, such as `chunk_code` or `chunk_plan`. */
+  name: z.string().min(1),
+  ms: z.int().nonnegative(),
+  outcome: z.enum(["ok", "failed"]),
+  inputTokens: z.int().nonnegative().optional(),
+  outputTokens: z.int().nonnegative().optional(),
+});
+
+/** One check command run in the temporary worktree, with how long it took and how it ended. */
+export const CheckRunEventSchema = z.strictObject({
+  ...base,
+  type: z.literal("check"),
+  step: z.enum(["setup", "build", "test"]),
+  ms: z.int().nonnegative(),
+  /** Null when the command was killed: timed out or aborted. */
+  exitCode: z.int().nullable(),
+});
+
+/** One line of `log.jsonl`, the append-only record of every transition, model call and check run. */
 export const LogEventSchema = z.discriminatedUnion("type", [
   InitEventSchema,
   CheckpointEventSchema,
@@ -91,5 +118,7 @@ export const LogEventSchema = z.discriminatedUnion("type", [
   ReplanEventSchema,
   QuizEventSchema,
   ManualTestsEventSchema,
+  ModelCallEventSchema,
+  CheckRunEventSchema,
 ]);
 export type LogEvent = z.infer<typeof LogEventSchema>;

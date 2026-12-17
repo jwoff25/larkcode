@@ -12,6 +12,7 @@ import {
   type ReplanProposal,
   type Role,
 } from "@larkcode/schema";
+import { logCheckRun } from "./call-log.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
@@ -108,6 +109,7 @@ export async function replan(projectRoot: string, options: ReplanOptions): Promi
     env: scrubEnv(options.env, apiKeyEnvNames(config)),
     signal: options.signal,
     cache: options.checkCache,
+    onRun: logCheckRun(store),
   });
   const context = { git, worktree, baseSha: request.baseSha, remaining, stageOf };
 
