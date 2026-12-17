@@ -263,11 +263,14 @@ export const RPC_METHODS = {
    */
   "app.currentProject": { params: NoParamsSchema, result: SessionViewSchema.nullable() },
   /**
-   * Shows the host's folder picker and opens the chosen project in this window. Null when the user cancels, or when
-   * the project opened in another window: the one it is already open in, or a new one when this window already has a
-   * project.
+   * Shows the host's folder picker and opens the chosen project. Null when the user cancels, or when the project opened
+   * in another window: the one it is already open in, or a new one when this window already has a project, unless
+   * `inThisWindow` asks to replace that project here (which cancels its action in progress).
    */
-  "app.chooseProject": { params: NoParamsSchema, result: SessionViewSchema.nullable() },
+  "app.chooseProject": {
+    params: z.strictObject({ inThisWindow: z.boolean().optional() }),
+    result: SessionViewSchema.nullable(),
+  },
   /** Opens a recent project, as `app.chooseProject` does with the picked folder. */
   "app.openProject": { params: z.strictObject({ path: z.string().min(1) }), result: SessionViewSchema.nullable() },
   "app.listApiKeys": { params: NoParamsSchema, result: ApiKeysViewSchema },
@@ -405,6 +408,7 @@ export const RPC_METHODS = {
 /** A command chosen from the host's menu or keyboard shortcut, for the client to carry out. */
 export const MenuCommandSchema = z.enum([
   "openProject",
+  "openProjectHere",
   "apiKeys",
   "settings",
   "approve",

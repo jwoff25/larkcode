@@ -70,8 +70,9 @@ export const APP_NAME = "LarkCode";
 
 /**
  * One window's side of the RPC contract: `app.*` opens a project (one per window), and `session.*` goes to that
- * project's session service. A window keeps its project until it closes: asked for another, it has the host open
- * that one in a new window, so each project keeps working while the user starts on the next.
+ * project's session service. Asked for another project, a window has the host open it in a new window, so each project
+ * keeps working while the user starts on the next; the picker's `inThisWindow` switches this window's project instead,
+ * cancelling its action in progress.
  *
  * The page may only open a folder the user picked: through the picker (`app.chooseProject`) or from the recent
  * projects list. A project already open in another window brings that window to the front rather than opening twice,
@@ -102,8 +103,14 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     releaseProject = undefined;
   };
 
-  /** Opens `path` here; null when it opened in another window (see `createWindowSession`). */
-  const openProject = async (path: string): Promise<SessionView | null> => {
+  /**
+   * Opens `path`; null when it opened in another window (see `createWindowSession`). With a project already here,
+   * `existing` says whether the new one goes to a new window or replaces it (cancelling its action in progress).
+   */
+  const openProject = async (
+    path: string,
+    existing: "newWindow" | "replace" = "newWindow",
+  ): Promise<SessionView | null> => {
     const root = resolve(path);
     await requireFolder(root);
     const real = await realpath(root);
@@ -113,10 +120,11 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
       owner.focus();
       return null;
     }
-    if (service) {
+    if (service && existing === "newWindow") {
       options.openInNewWindow(root);
       return null;
     }
+    closeProject();
     const release = options.openProjects.claim(real, root, self);
     // Only when two windows opened the same project at the same moment; the other one won.
     if (!release) {
@@ -159,9 +167,10 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
       await hostOpening;
       return service ? service.handlers["session.getView"]({}) : null;
     },
-    "app.chooseProject": async () => {
+    "app.chooseProject": async ({ inThisWindow }) => {
       const folder = await options.chooseFolder();
-      return folder === undefined ? null : openProject(folder);
+      if (folder === undefined) return null;
+      return openProject(folder, inThisWindow ? "replace" : "newWindow");
     },
     "app.openProject": async ({ path }) => {
       const recent = await options.recents.read();

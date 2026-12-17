@@ -202,6 +202,35 @@ describe("a window's session", () => {
     expect(openProjects.projectRoots()).toEqual([a]);
   });
 
+  it("switches its own project in place when asked, giving the old one back", async () => {
+    const [a, b] = [await tempDir(), await tempDir()];
+    const openProjects = new OpenProjects();
+    const window = await windowSession(async () => b, { openProjects });
+    await window.open(a);
+
+    await expect(window.handlers["app.chooseProject"]({ inThisWindow: true })).resolves.toMatchObject({
+      projectRoot: b,
+    });
+
+    expect(window.openInNewWindow).not.toHaveBeenCalled();
+    await expect(window.handlers["session.getView"]({})).resolves.toMatchObject({ projectRoot: b });
+    expect(openProjects.projectRoots()).toEqual([b]);
+  });
+
+  it("brings the other window forward rather than switching to a project open there", async () => {
+    const [a, b] = [await tempDir(), await tempDir()];
+    const openProjects = new OpenProjects();
+    const other = await windowSession(undefined, { openProjects });
+    const window = await windowSession(async () => b, { openProjects });
+    await other.open(b);
+    await window.open(a);
+
+    await expect(window.handlers["app.chooseProject"]({ inThisWindow: true })).resolves.toBeNull();
+
+    expect(other.focusWindow).toHaveBeenCalledOnce();
+    await expect(window.handlers["session.getView"]({})).resolves.toMatchObject({ projectRoot: a });
+  });
+
   it("answers with its own project when asked for it again", async () => {
     const project = await tempDir();
     const window = await windowSession(async () => project);
@@ -248,15 +277,19 @@ describe("a window's session", () => {
     expect(shells[0]?.sizes).toEqual([{ cols: 100, rows: 30 }]);
   });
 
-  it("ends the terminal when the window closes", async () => {
-    const project = await tempDir();
-    const window = await windowSessionWithRecent(project);
-    await window.handlers["app.openProject"]({ path: project });
+  it("ends the terminal when the window switches project or closes", async () => {
+    const first = await tempDir();
+    const second = await tempDir();
+    const window = await windowSession(async () => second);
+    await window.open(first);
     const { terminalId } = await window.handlers["terminal.open"]({ cols: 80, rows: 24 });
 
+    await window.handlers["app.chooseProject"]({ inThisWindow: true });
+    await window.handlers["terminal.open"]({ cols: 80, rows: 24 });
     window.dispose();
 
-    expect(window.shells.map((shell) => shell.isKilled)).toEqual([true]);
+    expect(window.shells.map((shell) => shell.isKilled)).toEqual([true, true]);
+    expect(window.shells[1]?.options.cwd).toBe(second);
     expect(window.notify).toHaveBeenCalledWith("terminal.exit", { terminalId, exitCode: -1 });
     await expect(window.handlers["terminal.write"]({ terminalId, data: "ls\r" })).rejects.toThrow(
       "That terminal has ended.",

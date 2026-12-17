@@ -2988,6 +2988,17 @@ Run these in the desktop app (`pnpm desktop`) with two or three set-up projects,
 project and its step keeps running (its progress and Stop button stay). Both steps run at once and finish in their
 own windows. Picking a recent project on a start screen still opens it in that same window.
 
+### MW-1b Switch project in this window
+
+1. Open project A. Start a step, then choose File > Open Project in This Window… (Cmd/Ctrl+Shift+O).
+2. Let the step finish (or press Stop), open the terminal, then choose the menu item again and pick project B.
+3. Choose it again and pick a project already open in another window.
+4. Open a folder without LarkCode set up and press Open a different folder… on the setup screen.
+
+**Expected:** step 1 does nothing while the step runs. Step 2 replaces A with B in the same window: the title becomes
+`B — LarkCode`, the terminal's shell ends, an open Settings dialog closes and no new window opens. Step 3 brings the
+other window to the front and keeps B here. Step 4 replaces the folder in the same window.
+
 ### MW-2 A project open elsewhere comes to the front
 
 1. With A and B open in two windows, minimise A's window.

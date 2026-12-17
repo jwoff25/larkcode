@@ -369,6 +369,11 @@ function buildMenu(): Menu {
       submenu: [
         { label: "New Window", accelerator: "CmdOrCtrl+Shift+N", click: () => createWindow() },
         { label: "Open Project…", accelerator: "CmdOrCtrl+O", click: () => sendCommand("openProject") },
+        {
+          label: "Open Project in This Window…",
+          accelerator: "CmdOrCtrl+Shift+O",
+          click: () => sendCommand("openProjectHere"),
+        },
         ...(isMac ? [] : [{ type: "separator" as const }, settingsItem, apiKeysItem]),
         { type: "separator" },
         isMac ? { role: "close" } : { role: "quit" },

@@ -301,6 +301,19 @@ describe("the Settings dialog", () => {
     expect(handlers["session.saveSettings"]).not.toHaveBeenCalled();
   });
 
+  it("closes when the window switches to another project, so it never saves to the wrong one", async () => {
+    const other = { ...sessionView(), projectRoot: "/work/other", projectName: "other" };
+    const { server, handlers } = await openApp(sessionView());
+    await openSettings();
+    vi.mocked(handlers["app.chooseProject"]).mockResolvedValue(other);
+
+    server.notify("app.menuCommand", { command: "openProjectHere" });
+
+    await screen.findByRole("heading", { name: "other" });
+    expect(handlers["app.chooseProject"]).toHaveBeenCalledWith({ inThisWindow: true });
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+  });
+
   it("stays open on its project when Open Project opens another one in a new window", async () => {
     const { server, handlers } = await openApp(sessionView());
     await openSettings();
