@@ -4,6 +4,7 @@ import { ApiKeysDialog } from "./api-keys-dialog.js";
 import { useColorScheme } from "./color-scheme.js";
 import type { Highlighter } from "./highlight.js";
 import { canRun, type SessionActionId } from "./phase-actions.js";
+import { RecoveryScreen } from "./recovery-screen.js";
 import { SessionContext, type SessionContextValue } from "./session-context.js";
 import { SettingsDialog } from "./settings-dialog.js";
 import { SetupScreen } from "./setup-screen.js";
@@ -125,6 +126,9 @@ export function App({ client, highlighter }: Props) {
   const context: SessionContextValue = { state, controls, runAction, highlighter, scheme };
   const content = useMemo(() => {
     if (!state.view) return <StartScreen onOpenApiKeys={() => setShowingKeys(true)} />;
+    if (state.view.recovery) {
+      return <RecoveryScreen projectName={state.view.projectName} recovery={state.view.recovery} />;
+    }
     if (!state.view.harness) {
       return (
         <SetupScreen

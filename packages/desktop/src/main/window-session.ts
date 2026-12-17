@@ -117,7 +117,8 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
   const projectConfig = async () => {
     if (projectRoot === undefined) return undefined;
     const store = new HarnessStore(projectRoot);
-    return (await store.exists()) ? store.readConfig() : undefined;
+    // A broken config.json opens to the recovery screen; the API keys dialog then works as if none was set up.
+    return (await store.exists()) ? store.readConfig().catch(() => undefined) : undefined;
   };
 
   const handlers: MethodHandlers = {
@@ -165,6 +166,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     "session.checkModels": async (params) => current()["session.checkModels"](params),
     "session.answerQuestion": async (params) => current()["session.answerQuestion"](params),
     "session.cancel": async (params) => current()["session.cancel"](params),
+    "session.recover": async (params) => current()["session.recover"](params),
     "session.discardResume": async (params) => current()["session.discardResume"](params),
     // The terminal is the user's own shell, so explain mode (which keeps LarkCode from changing the project) leaves
     // it alone, as it leaves the user's editor alone.

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { access, appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   type AnswerKey,
@@ -88,6 +88,17 @@ export class HarnessStore {
       throw new LarkCodeError(`${this.dir} exists but is not a folder. Move or rename it, then try again.`);
     }
     return true;
+  }
+
+  /** Whether the file `file` (relative to `.harness/`) exists. */
+  async has(file: string): Promise<boolean> {
+    try {
+      await access(this.path(file));
+      return true;
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT")) return false;
+      throw err;
+    }
   }
 
   /** Reads and validates `config.json`. */
@@ -196,6 +207,11 @@ export class HarnessStore {
   /** Reads and validates `chunks/<id>/chunk.json`. */
   readChunk(id: ChunkId): Promise<Chunk> {
     return this.readJson(chunkFile(id), ChunkSchema);
+  }
+
+  /** Reads and validates `chunks/<id>/chunk.json`, or returns undefined when the chunk hasn't been written yet. */
+  async tryReadChunk(id: ChunkId): Promise<Chunk | undefined> {
+    return (await this.has(chunkFile(id))) ? this.readChunk(id) : undefined;
   }
 
   /** Validates and atomically writes `chunks/<id>/chunk.json`. */
@@ -308,7 +324,10 @@ export class HarnessStore {
     await appendFile(this.path(HARNESS_FILES.log), `${JSON.stringify(parsed.data)}\n`, "utf8");
   }
 
-  /** Reads every event in `log.jsonl`, or none if the file doesn't exist yet. Throws on the first bad line. */
+  /**
+   * Reads every event in `log.jsonl`, or none if the file doesn't exist yet. Throws on the first bad line, except a
+   * last line with no newline that doesn't parse: an append cut short by a crash, which is skipped.
+   */
   async readLog(): Promise<LogEvent[]> {
     let text: string;
     try {
@@ -318,19 +337,10 @@ export class HarnessStore {
       throw err;
     }
     const events: LogEvent[] = [];
-    // Number lines as an editor would, counting blank ones, so the error points at the right place.
-    for (const [i, line] of text.split("\n").entries()) {
-      if (line.trim() === "") continue;
-      const where = `${HARNESS_FILES.log} line ${i + 1}`;
-      let raw: unknown;
-      try {
-        raw = JSON.parse(line);
-      } catch (err) {
-        throw new HarnessValidationError(where, errorMessage(err), { cause: err });
-      }
-      const parsed = LogEventSchema.safeParse(raw);
-      if (!parsed.success) throw new HarnessValidationError(where, formatIssues(parsed.error));
-      events.push(parsed.data);
+    for (const line of parseLogLines(text)) {
+      if (line.isCutShort) continue;
+      if (!line.ok) throw new HarnessValidationError(`${HARNESS_FILES.log} line ${line.number}`, line.error);
+      events.push(line.event);
     }
     return events;
   }
@@ -367,6 +377,34 @@ export class HarnessStore {
   }
 }
 
+/** One non-blank line of `log.jsonl`: its event, or why it isn't one. */
+export type LogLine = { number: number; text: string; isCutShort: boolean } & (
+  | { ok: true; event: LogEvent }
+  | { ok: false; error: string }
+);
+
+/**
+ * Parses each non-blank line of `log.jsonl`. Lines are numbered as an editor would, counting blank ones, so an error
+ * points at the right place. `isCutShort` marks a last line with no newline that doesn't parse: an interrupted append.
+ */
+export function parseLogLines(text: string): LogLine[] {
+  const lines = text.split("\n");
+  const lastIndex = lines.length - 1;
+  return lines.flatMap((line, i): LogLine[] => {
+    if (line.trim() === "") return [];
+    const base = { number: i + 1, text: line };
+    let raw: unknown;
+    try {
+      raw = JSON.parse(line);
+    } catch (err) {
+      return [{ ...base, isCutShort: i === lastIndex, ok: false as const, error: errorMessage(err) }];
+    }
+    const parsed = LogEventSchema.safeParse(raw);
+    if (!parsed.success) return [{ ...base, isCutShort: false, ok: false as const, error: formatIssues(parsed.error) }];
+    return [{ ...base, isCutShort: false, ok: true as const, event: parsed.data }];
+  });
+}
+
 /** The path of a chunk's record inside `.harness/`. */
 function chunkFile(id: ChunkId): string {
   return join("chunks", id, "chunk.json");
@@ -392,13 +430,23 @@ function manualTestsFile(id: ChunkId): string {
   return join("chunks", id, "manual-tests.json");
 }
 
-/** Write to a sibling temp file, then rename, so a crash never leaves a half-written file. */
+/**
+ * Write to a sibling temp file, flush it to disk, then rename, so neither a crash nor a power cut leaves a
+ * half-written or empty file: readers see the old contents or the new ones.
+ */
 export async function atomicWrite(path: string, contents: string, options: { mode?: number } = {}): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.${randomUUID()}.tmp`;
   try {
     // `mode` applies when the file is created, so the temp file is never readable more widely than the result.
-    await writeFile(tmp, contents, { encoding: "utf8", mode: options.mode });
+    const handle = await open(tmp, "w", options.mode);
+    try {
+      await handle.writeFile(contents, "utf8");
+      // Without this, some file systems can commit the rename before the data, leaving an empty file after a crash.
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await rename(tmp, path);
   } catch (err) {
     await rm(tmp, { force: true });

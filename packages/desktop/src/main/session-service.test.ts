@@ -745,6 +745,54 @@ describe("the desktop session service", () => {
     expect(discarded.view.harness?.resume).toBeNull();
   });
 
+  it("opens a project with a broken chat to the recovery screen, and repairs it even though the chat holds the mode", async () => {
+    const root = await repo();
+    const { handlers } = start(root, {});
+    await handlers["session.init"]({ mode: "learn" });
+    await writeFile(join(root, ".harness", "chat.json"), '{"turns": [');
+
+    const broken = await handlers["session.getView"]({});
+
+    expect(broken.harness).toBeNull();
+    expect(broken.recovery).toEqual({
+      problems: [{ file: "chat.json", message: expect.any(String), repair: "remove" }],
+      restorePoint: null,
+    });
+    const repaired = await handlers["session.recover"]({ method: "repair" });
+    expect(repaired.notices[0]).toBe("Repaired chat.json.");
+    expect(repaired.view.recovery).toBeUndefined();
+    expect(repaired.view.harness?.phase).toBe("SPEC");
+  });
+
+  it("offers the newest sound checkpoint when a file the session needs is broken, and restores it", async () => {
+    const root = await repo();
+    const { handlers } = start(root, {});
+    await handlers["session.init"]({ mode: "learn" });
+    await writeFile(join(root, ".harness", "cursor.json"), "");
+
+    const broken = await handlers["session.getView"]({});
+
+    expect(broken.recovery?.problems).toEqual([
+      { file: "cursor.json", message: expect.any(String), repair: "restore" },
+    ]);
+    expect(broken.recovery?.restorePoint).toEqual({ label: "init", date: expect.any(String) });
+    const restored = await handlers["session.recover"]({ method: "restore" });
+    expect(restored.notices[0]).toMatch(/^Restored LarkCode's files from the checkpoint init \(/);
+    expect(restored.view.harness?.phase).toBe("SPEC");
+  });
+
+  it("starts fresh: the project opens as one LarkCode hasn't set up", async () => {
+    const root = await repo();
+    const { handlers } = start(root, {});
+    await handlers["session.init"]({ mode: "learn" });
+    await writeFile(join(root, ".harness", "config.json"), "{");
+
+    const reset = await handlers["session.recover"]({ method: "reset" });
+
+    expect(reset.view).toEqual({ projectRoot: root, projectName: expect.any(String), harness: null });
+    expect(await readFile(join(root, "README.md"), "utf8")).toBe("# demo\n");
+  });
+
   it("refuses an answer to a question that isn't waiting", async () => {
     const root = await repo();
     const { handlers } = start(root, {});

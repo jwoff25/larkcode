@@ -18,6 +18,8 @@ export * from "./errors.js";
 export * from "./explain.js";
 export * from "./explain-mode.js";
 export * from "./git.js";
+export * from "./harness-health.js";
+export * from "./harness-repair.js";
 export * from "./hunks.js";
 export * from "./init.js";
 export * from "./layout.js";

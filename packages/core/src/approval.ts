@@ -59,24 +59,19 @@ export async function approveChunk(
     };
 
   if (!options.reconcile) throw new Error("approveChunk: the chunk has edits, so reviewing them needs models");
+  // The review is saved before the session moves to RECONCILE, so RECONCILE always has one to settle: if the review
+  // fails, or the app is closed or crashes while the models work, the session is still at the chunk's decision and
+  // the user can simply approve again.
+  const review = await reviewEdits({
+    store,
+    git,
+    plan,
+    index,
+    chunk,
+    editsSha: checkpoint.sha,
+    reconcile: options.reconcile,
+  });
   const reconciling = await moveTo(store, cursor, "RECONCILE", { now });
-  let review: Review;
-  try {
-    review = await reviewEdits({
-      store,
-      git,
-      plan,
-      index,
-      chunk,
-      editsSha: checkpoint.sha,
-      reconcile: options.reconcile,
-    });
-  } catch (err) {
-    // Without a saved review there is nothing to settle at RECONCILE (and an older review.json may be stale), so
-    // go back to the chunk's decision: the user can simply approve again.
-    await moveTo(store, reconciling, "AWAIT_DECISION", { now });
-    throw err;
-  }
   if (pendingItems(review).length > 0) return { outcome: "review-pending", chunkId: planChunk.id, review };
   return { outcome: "approved", ...(await finishReview(store, reconciling, { git, now })) };
 }

@@ -25,6 +25,12 @@ export interface Checkpoint {
   readonly ref: string;
 }
 
+/** A checkpoint as listed: its ref, commit and when it was taken. */
+export interface ListedCheckpoint extends Checkpoint {
+  /** The commit's date, ISO 8601. */
+  readonly date: string;
+}
+
 /** Options shared by every git call a `GitHelper` makes. */
 export interface GitHelperOptions {
   /** Cancels any running git command. */
@@ -207,6 +213,21 @@ export class GitHelper {
       if (path !== undefined && type === "blob" && id !== undefined) ids.set(path, id);
     }
     return ids;
+  }
+
+  /** Every checkpoint under `refs/larkcode/checkpoints/`, newest first. */
+  async listCheckpoints(): Promise<ListedCheckpoint[]> {
+    const format = "%(refname)%00%(objectname)%00%(committerdate:iso-strict)";
+    const listing = await this.git([
+      "for-each-ref",
+      "--sort=-committerdate",
+      `--format=${format}`,
+      CHECKPOINT_REF_PREFIX,
+    ]);
+    return listing.split("\n").flatMap((line) => {
+      const [ref, sha, date] = line.split("\0");
+      return ref && sha && date ? [{ ref, sha, date: new Date(date).toISOString() }] : [];
+    });
   }
 
   /** Points `ref` at `sha`, creating the ref if needed. */
