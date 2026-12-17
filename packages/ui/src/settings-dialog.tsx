@@ -254,7 +254,7 @@ export function SettingsDialog({ settings, onClose }: Props) {
                 checked={form.builtinSkills}
                 onChange={(event) => update({ builtinSkills: event.target.checked })}
               />
-              Use LarkCode's built-in skills (test-driven development, systematic debugging, frontend design)
+              Use LarkCode's built-in skills (testing, debugging, security, API design, simplifying, docs and UI)
             </label>
           </fieldset>
 

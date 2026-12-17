@@ -3605,8 +3605,9 @@ the read) and answers from it. Reading another file in your home folder still as
 
 ## Built-in skills (BS)
 
-LarkCode ships three skills, adapted for it: `test-driven-development`, `systematic-debugging` and
-`frontend-design`. They are on by default, come after your own skills, and can be turned off in Settings.
+LarkCode ships eight skills, adapted for it: `test-driven-development`, `systematic-debugging`, `frontend-design`,
+`security-and-hardening`, `api-and-interface-design`, `code-simplification`, `documentation-and-adrs` and
+`frontend-ui-engineering`. They are on by default, come after your own skills, and can be turned off in Settings.
 
 Set up: a small Node.js project with a test command, set up with LarkCode, with no skills of its own.
 
@@ -3616,7 +3617,7 @@ Set up: a small Node.js project with a test command, set up with LarkCode, with 
 2. Open Settings in the desktop app, find **Skills**, untick **Use LarkCode's built-in skills** and save.
 3. Run `larkcode skills` and `larkcode config`; then `larkcode config set skills.builtin on`.
 
-**Expected:** step 1 lists the three skills marked `(built-in)`. After step 2 they are gone from the list, the
+**Expected:** step 1 lists the eight skills marked `(built-in)`. After step 2 they are gone from the list, the
 settings change says "Built-in skills: on → off", and `larkcode config` shows `skills.builtin off`. After step 3
 they are back, and `.harness/config.json` has no `skills` entry.
 
@@ -3652,3 +3653,41 @@ for you to approve before any code.
 
 **Expected:** `test-driven-development` is listed once, as `(project)` with your description, and the chunk's test is
 in `spec/`.
+
+### BS-6 A login form gets a threat model
+
+1. In a project with a web server, ask for "a login form with email and password".
+
+**Expected:** the HLD names `security-and-hardening`, lists the trust boundaries and abuse cases (for example,
+password guessing), and asks you about the auth choices rather than deciding them. The LLD hashes passwords, rate
+limits the login route and has a test for each abuse case. No secret appears in the code.
+
+### BS-7 A new endpoint gets a contract first
+
+1. Ask for "an endpoint that lists orders".
+
+**Expected:** the HLD names `api-and-interface-design` and describes the endpoint's input, output, errors and
+pagination. The first chunk adds the types or schema; the endpoint follows; errors share one shape.
+
+### BS-8 A clean-up keeps behaviour
+
+1. Ask to "simplify the function with the nested ifs" in a project with tests that cover it.
+
+**Expected:** the HLD names `code-simplification`, adds no features, and the chunks pass without any test being
+changed. Each explanation says why the behaviour is the same.
+
+### BS-9 A big decision gets an ADR
+
+1. Ask to "switch the storage from JSON files to SQLite".
+
+**Expected:** the HLD names `documentation-and-adrs`, and the LLD has a chunk that adds an ADR (in the project's
+existing ADR folder if there is one, otherwise `docs/decisions/`) with the context, the alternatives and the
+consequences, next to the change.
+
+### BS-10 A UI component is accessible
+
+1. Ask for "a dialog to rename a project" in a project with a React front end.
+
+**Expected:** the HLD names `frontend-ui-engineering` and lists the dialog's states. The code uses the project's own
+components, a `<button>` with a label for close, moves focus into the dialog and back on close, and the explanation
+lists what to check by hand (keyboard, screen reader).

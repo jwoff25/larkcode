@@ -51,8 +51,10 @@ LarkCode also finds [Agent Skills](https://agentskills.io): folders with a `SKIL
 picks the skills that fit the task and lists them under **Skills**, and the models that write the task then follow
 those skills in full. Run `larkcode skills` to see what the models are given, and why a file was left out.
 
-LarkCode also ships three built-in skills, adapted for its way of working: `test-driven-development` and
-`systematic-debugging` (from [obra/superpowers](https://github.com/obra/superpowers), MIT) and `frontend-design`
-(from [anthropics/skills](https://github.com/anthropics/skills), Apache-2.0). They are plain Markdown, with no
+LarkCode also ships eight built-in skills, adapted for its way of working: `test-driven-development` and
+`systematic-debugging` (from [obra/superpowers](https://github.com/obra/superpowers), MIT), `frontend-design`
+(from [anthropics/skills](https://github.com/anthropics/skills), Apache-2.0), and `security-and-hardening`,
+`api-and-interface-design`, `code-simplification`, `documentation-and-adrs` and `frontend-ui-engineering` (from
+[addyosmani/agent-skills](https://github.com/addyosmani/agent-skills), MIT). They are plain Markdown, with no
 scripts. A skill of yours with the same name replaces one, and **Use LarkCode's built-in skills** in Settings (or
 `larkcode config set skills.builtin off`) turns them off.
