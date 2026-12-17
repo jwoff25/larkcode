@@ -162,6 +162,7 @@ describe("a window's session", () => {
     const { handlers, shells } = await windowSession();
 
     await expect(handlers["terminal.open"]({ cols: 80, rows: 24 })).rejects.toThrow("Open a project first.");
+    await expect(handlers["terminal.list"]({})).resolves.toEqual([]);
     expect(shells).toHaveLength(0);
   });
 
@@ -171,12 +172,18 @@ describe("a window's session", () => {
     const { handlers, shells } = await windowSessionWithRecent(project);
     await handlers["app.openProject"]({ path: project });
 
+    expect(await handlers["terminal.list"]({})).toEqual([]);
     const { terminalId, cwd } = await handlers["terminal.open"]({ cols: 80, rows: 24 });
+    const second = await handlers["terminal.open"]({ cols: 80, rows: 24 });
     await handlers["terminal.write"]({ terminalId, data: "git status\r" });
     await handlers["terminal.resize"]({ terminalId, cols: 100, rows: 30 });
 
     expect(cwd).toBe(project);
     expect(shells[0]?.options.cwd).toBe(project);
+    expect(await handlers["terminal.list"]({})).toEqual([
+      { terminalId, shell: shells[0]?.file },
+      { terminalId: second.terminalId, shell: shells[1]?.file },
+    ]);
     expect(shells[0]?.written).toEqual(["git status\r"]);
     expect(shells[0]?.sizes).toEqual([{ cols: 100, rows: 30 }]);
   });

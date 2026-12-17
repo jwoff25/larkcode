@@ -45,7 +45,12 @@ shell (`$SHELL`, or PowerShell on Windows) in the project folder, so you can run
 leaving the app. Close it the same way, or with its × button: the shell keeps running and its output is still there
 when you open it again. The restart button starts a fresh shell, the bin ends it, and once a shell has ended, Enter
 starts a new one. Drag its top edge to make it taller; the height is remembered. Opening another project in the window
-ends the shell.
+ends its shells.
+
+Press **+** in the terminal's toolbar, or Ctrl+Shift+\`, to open another terminal in a new tab (up to 8). Each tab runs
+its own shell, so a dev server can keep running in one while you use git in another. Click a tab, or use the arrow keys
+on the tabs, to switch; the restart and bin buttons act on the tab you're in. The × on a tab closes it and ends its
+shell; closing the last tab hides the panel. Reloading the window (View > Reload) keeps every tab's shell.
 
 The terminal is yours, not LarkCode's: what you change there counts as your own edits (LarkCode reviews them like edits
 from your editor), and it works in explain mode too.
@@ -100,4 +105,5 @@ On a Linux desktop without a keyring, keys can't be saved; set them in the envir
 | Open project    | ⌘/Ctrl + O                 |
 | Settings…       | ⌘/Ctrl + ,                 |
 | Toggle terminal | Ctrl + \`                  |
+| New terminal    | Ctrl + Shift + \`          |
 | New window      | ⌘/Ctrl + Shift + N         |

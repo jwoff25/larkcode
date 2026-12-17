@@ -168,9 +168,10 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     "session.discardResume": async (params) => current()["session.discardResume"](params),
     // The terminal is the user's own shell, so explain mode (which keeps LarkCode from changing the project) leaves
     // it alone, as it leaves the user's editor alone.
-    "terminal.open": async (size) => {
+    "terminal.list": async () => (projectRoot === undefined ? [] : terminal.list(projectRoot)),
+    "terminal.open": async (params) => {
       if (projectRoot === undefined) throw new LarkCodeError("Open a project first.");
-      return terminal.open({ cwd: projectRoot, ...size });
+      return terminal.open({ cwd: projectRoot, ...params });
     },
     "terminal.write": async ({ terminalId, data }) => {
       terminal.write(terminalId, data);

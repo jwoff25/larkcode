@@ -29,6 +29,8 @@ export interface TerminalConnection {
   restart(): void;
   /** Ends the shell. */
   kill(): void;
+  /** Ends the shell, or the one still starting once it starts, and stops listening: for closing its tab. */
+  close(): void;
   /** Stops listening; the shell keeps running in the host, for the next connection to reattach to. */
   dispose(): void;
 }
@@ -40,19 +42,23 @@ export function endedMessage(exitCode: number): string {
 }
 
 /**
- * Connects `screen` to the open project's shell, starting one or reattaching to the one already running (whose
- * earlier output is replayed). Output that arrives before the host answers is held until it does, so nothing is lost
- * or shown twice.
+ * Connects `screen` to a new shell in the open project, or, given `attachTo`, to that running shell (whose earlier
+ * output is replayed). Output that arrives before the host answers is held until it does, so nothing is lost or
+ * shown twice: a new shell's is shown after the answer, and a running shell's is already in its backlog.
  */
 export function connectTerminal(options: {
   client: TerminalClient;
   screen: TerminalScreen;
   onStatus: (status: TerminalStatus) => void;
+  /** A running shell's id, from `terminal.list`; a new shell starts when it is left out. */
+  attachTo?: string;
 }): TerminalConnection {
   const { client, screen, onStatus } = options;
   let terminalId: string | undefined;
   let status: TerminalStatus = { kind: "starting" };
   let isDisposed = false;
+  /** Set when the tab closed: a shell still starting then is ended as soon as it has an id. */
+  let isClosing = false;
   /** Output for terminals this connection doesn't know yet, while `terminal.open` is answering. */
   let early: { terminalId: string; data: string }[] = [];
   /** Typed while the shell is starting; sent once it runs. */
@@ -72,16 +78,25 @@ export function connectTerminal(options: {
     client.call("terminal.write", { terminalId, data }).catch(fail);
   };
 
-  const start = (): void => {
+  const start = (attachTo?: string): void => {
+    // A restart that finishes after the tab closed starts nothing.
+    if (isDisposed) return;
     setStatus({ kind: "starting" });
     terminalId = undefined;
     early = [];
-    client.call("terminal.open", { cols: screen.cols, rows: screen.rows }).then(
+    const size = { cols: screen.cols, rows: screen.rows };
+    client.call("terminal.open", attachTo === undefined ? size : { ...size, terminalId: attachTo }).then(
       (opened) => {
+        if (isClosing) {
+          client.call("terminal.kill", { terminalId: opened.terminalId }).catch(() => {});
+          return;
+        }
         if (isDisposed) return;
         terminalId = opened.terminalId;
         if (opened.backlog !== "") screen.write(opened.backlog);
-        for (const output of early) if (output.terminalId === opened.terminalId) screen.write(output.data);
+        // The host sends a running shell's gathered output before it answers, so that output is in the backlog.
+        if (attachTo === undefined)
+          for (const output of early) if (output.terminalId === opened.terminalId) screen.write(output.data);
         early = [];
         setStatus({ kind: "running", shell: opened.shell });
         if (queued !== "") send(queued);
@@ -111,7 +126,12 @@ export function connectTerminal(options: {
     client.call("terminal.kill", { terminalId }).catch(fail);
   };
 
-  start();
+  const dispose = (): void => {
+    isDisposed = true;
+    for (const stop of stops) stop();
+  };
+
+  start(options.attachTo);
 
   return {
     input(data) {
@@ -136,12 +156,14 @@ export function connectTerminal(options: {
         return;
       }
       // Its `terminal.exit` is ignored (the id is cleared above), so no "ended" line lands on the new screen.
-      client.call("terminal.kill", { terminalId: running }).then(start, fail);
+      client.call("terminal.kill", { terminalId: running }).then(() => start(), fail);
     },
     kill,
-    dispose() {
-      isDisposed = true;
-      for (const stop of stops) stop();
+    close() {
+      isClosing = true;
+      kill();
+      dispose();
     },
+    dispose,
   };
 }
