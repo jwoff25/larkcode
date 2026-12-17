@@ -60,10 +60,11 @@ export type ChatTrigger = z.infer<typeof ChatTriggerSchema>;
 
 /**
  * One step LarkCode took during a turn, shown collapsed like a tool call: work it did (`step`), a clarifying
- * question the planner asked (`question`) and the user's answer to it (`answer`).
+ * question the planner asked (`question`) and the user's answer to it (`answer`). A `note` is LarkCode saying what it
+ * found or decided, in a sentence, shown as text in the conversation rather than collapsed.
  */
 export const ChatStepSchema = z.strictObject({
-  kind: z.enum(["step", "question", "answer"]),
+  kind: z.enum(["step", "question", "answer", "note"]),
   text: z.string().min(1),
 });
 export type ChatStep = z.infer<typeof ChatStepSchema>;

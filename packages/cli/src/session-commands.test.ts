@@ -321,8 +321,10 @@ describe("next, approve and back: the approval loop", () => {
         expect.stringMatching(/^ {2}· Explainer \(.+\) answered in \d+s$/),
       ]),
     );
-    // The step's own lines still come first and say what happened.
-    expect(out.find((line) => !line.startsWith("  · "))).toMatch(/^Approved "Chunk 001"\./);
+    // Notes print as plain lines, and the step's own lines still say what happened.
+    const plain = out.filter((line) => !line.startsWith("  · "));
+    expect(plain[0]).toBe("You didn't change the chunk's code, so I'm approving it as it is.");
+    expect(plain.find((line) => line.startsWith("Approved"))).toMatch(/^Approved "Chunk 001"\./);
   });
 
   it("keeps piped output to the step's own lines", async () => {

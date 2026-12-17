@@ -1,5 +1,5 @@
 import { type Chunk, type Cursor, isJustInTime, type PlanChunk, type Review } from "@larkcode/schema";
-import { trackActivity } from "./activity.js";
+import { narrate, trackActivity } from "./activity.js";
 import { type ChunkCommitResult, commitApprovedChunk } from "./chunk-commits.js";
 import { chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC, withStatus } from "./chunk-state.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
@@ -60,11 +60,13 @@ export async function approveChunk(
   const hasEdits = await trackActivity("Looking for your edits to the chunk", () =>
     git.hasChanges(chunk.appliedSha, checkpoint.sha, PROJECT_PATHSPEC),
   );
-  if (!hasEdits)
+  if (!hasEdits) {
+    narrate("You didn't change the chunk's code, so I'm approving it as it is.");
     return {
       outcome: "approved",
       ...(await finishApproval(store, cursor, { checkpoint, now, review: undefined, chunk })),
     };
+  }
 
   if (!options.reconcile) throw new Error("approveChunk: the chunk has edits, so reviewing them needs models");
   // The review is saved before the session moves to RECONCILE, so RECONCILE always has one to settle: if the review

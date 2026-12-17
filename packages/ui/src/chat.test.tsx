@@ -193,6 +193,49 @@ describe("the chat", () => {
     await waitFor(() => expect(screen.queryByRole("article", { name: "Your message" })).toBeNull());
   });
 
+  it("shows notes as text between groups of steps, live and in the saved turn", async () => {
+    let finish: (value: ActionResult) => void = () => {};
+    const chat = vi.fn(() => new Promise<ActionResult>((resolve) => (finish = resolve)));
+    const { server } = await openApp(idle(), { "session.chat": chat });
+    const note = "The install fails here too, so I'm asking the chunker to fix the dependencies.";
+
+    fireEvent.change(messageBox(), { target: { value: "approve it" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    const live = await screen.findByRole("article", { name: "Your message" });
+    server.notify("session.progress", { key: "check:1", message: "`npm install` failed in 3s", done: true });
+    server.notify("session.progress", { key: "note-1", message: note, done: true, note: true });
+    server.notify("session.progress", { key: "model:2", message: "Waiting for the chunker (qwen3.8-max)..." });
+
+    await within(live).findByText(note);
+    // The note is text, not a step: two groups of one step each, with the note between them.
+    expect(within(live).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(live).getAllByRole("button", { name: /1 step/ })).toHaveLength(2);
+
+    finish(
+      result(
+        idle({
+          chat: [
+            chatTurn({
+              trigger: { type: "message", text: "approve it", mode: "code" },
+              steps: [
+                { kind: "step", text: "`npm install` failed in 3s" },
+                { kind: "note", text: note },
+                { kind: "step", text: "Chunker answered in 9s" },
+              ],
+            }),
+          ],
+        }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
+    const saved = screen.getAllByRole("article", { name: "Your message" }).at(-1);
+    if (!saved) throw new Error("no saved turn");
+    expect(within(saved).getByText(note)).toBeTruthy();
+    // Saved step groups start collapsed; the note stays visible.
+    expect(within(saved).getAllByRole("button", { name: /1 step/ })).toHaveLength(2);
+    expect(within(saved).queryAllByRole("listitem")).toHaveLength(0);
+  });
+
   it("queues messages sent while busy and sends them in order once LarkCode is free", async () => {
     const finishes: Array<(value: ActionResult) => void> = [];
     const chat = vi.fn(() => new Promise<ActionResult>((resolve) => finishes.push(resolve)));

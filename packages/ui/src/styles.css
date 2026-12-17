@@ -3663,3 +3663,17 @@ tr.has-note.note-tested .gutter {
   gap: 4px;
   flex: none;
 }
+
+/* A note: LarkCode saying what it found or decided, as text between the step groups. */
+.chat-note {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-note > :first-child {
+  margin-top: 0;
+}
+
+.chat-note > :last-child {
+  margin-bottom: 0;
+}

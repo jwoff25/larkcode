@@ -22,4 +22,11 @@ describe("activityPrinter", () => {
       "  · Chunker (qwen3.8-max) answered in 16s",
     ]);
   });
+
+  it("prints a note as a plain line, without the bullet of a sub-step", () => {
+    const lines: string[] = [];
+    const print = activityPrinter({ out: (line) => lines.push(line) }, () => 0);
+    print({ key: "note-1", message: "You changed 2 files, so I'm reviewing them.", done: true, isNote: true });
+    expect(lines).toEqual(["You changed 2 files, so I'm reviewing them."]);
+  });
 });

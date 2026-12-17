@@ -429,6 +429,16 @@ describe("chat turns", () => {
     ]);
   });
 
+  it("keeps notes as their own kind of step, and keeps them when older steps are dropped", () => {
+    const builder = new ChatTurnBuilder({ type: "action", label: "Approve" }, new Date());
+    builder.addActivity("note-1", "You changed 2 files, so I'm reviewing them.", "note");
+    for (let i = 0; i < MAX_CHAT_STEPS; i++) builder.addStep("step", `step ${i}`);
+    const { steps } = builder.finish("done");
+    expect(steps).toHaveLength(MAX_CHAT_STEPS);
+    expect(steps[0]).toEqual({ kind: "note", text: "You changed 2 files, so I'm reviewing them." });
+    expect(steps[1]?.text).toBe("step 1");
+  });
+
   it("caps the steps a turn keeps", () => {
     const builder = new ChatTurnBuilder({ type: "action", label: "Next" }, new Date());
     for (let i = 0; i < MAX_CHAT_STEPS + 5; i++) builder.addStep("step", `step ${i}`);

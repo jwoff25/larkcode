@@ -521,7 +521,7 @@ export class ChatTurnBuilder {
   /** Set when the turn starts the task over, so later prompts leave out the turns before it. */
   startsOver = false;
   private reasoning = "";
-  private readonly steps: ChatStep[] = [];
+  private steps: ChatStep[] = [];
   /** The step each activity key last wrote, to rewrite it in place. */
   private readonly activitySteps = new Map<string, ChatStep>();
   private readonly reply: string[] = [];
@@ -538,26 +538,39 @@ export class ChatTurnBuilder {
     const last = this.steps.at(-1);
     if (last?.kind === kind && last.text === trimmed) return;
     this.steps.push({ kind, text: trimmed });
-    if (this.steps.length > MAX_CHAT_STEPS) this.steps.splice(0, this.steps.length - MAX_CHAT_STEPS);
+    this.keepLatestSteps();
+  }
+
+  /** Drops the oldest steps past `MAX_CHAT_STEPS`, keeping notes while there are other steps to drop. */
+  private keepLatestSteps(): void {
+    let excess = this.steps.length - MAX_CHAT_STEPS;
+    if (excess <= 0) return;
+    const others = this.steps.filter((step) => step.kind !== "note").length;
+    const dropsNotes = others < excess;
+    this.steps = this.steps.filter((step) => {
+      if (excess <= 0 || (!dropsNotes && step.kind === "note")) return true;
+      excess -= 1;
+      return false;
+    });
   }
 
   /**
    * Adds a step for activity `key` (see `Activity`), or rewrites that step when the key has reported before, so a
    * count or a finished command updates its own line instead of adding another.
    */
-  addActivity(key: string, text: string): void {
+  addActivity(key: string, text: string, kind: "step" | "note" = "step"): void {
     const trimmed = text.trim();
     if (trimmed === "") return;
     const earlier = this.activitySteps.get(key);
     const index = earlier === undefined ? -1 : this.steps.indexOf(earlier);
-    const step: ChatStep = { kind: "step", text: trimmed };
+    const step: ChatStep = { kind, text: trimmed };
     this.activitySteps.set(key, step);
     if (index !== -1) {
       this.steps[index] = step;
       return;
     }
     this.steps.push(step);
-    if (this.steps.length > MAX_CHAT_STEPS) this.steps.splice(0, this.steps.length - MAX_CHAT_STEPS);
+    this.keepLatestSteps();
   }
 
   addReasoning(delta: string): void {

@@ -10,6 +10,7 @@ import {
   PREFETCH_REF_PREFIX,
   type Role,
 } from "@larkcode/schema";
+import { narrate } from "./activity.js";
 import { type RejectedApproach, repeatsRejected, writeAlternative } from "./alternative.js";
 import { logCheckRun } from "./call-log.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
@@ -96,6 +97,8 @@ export async function writeChunk(
       source = "generated";
       preparing(source);
       prefetched = await takePrefetch(store, git, { base, planChunk });
+      if (prefetched !== undefined)
+        narrate("I'd already written and checked this chunk while you were on the last one, so it's ready now.");
       sha =
         prefetched?.appliedSha ??
         (await generateForPlan({ ...context, config, spec, baseSha: base.sha, planChunk, onProgress }));
@@ -111,6 +114,7 @@ export async function writeChunk(
     // After a rejection and a step back, the planned code may be the very approach the user turned down.
     if (!(await repeatsRejected(git, sha, planChunk.attempts, planChunk.files))) appliedSha = sha;
     else {
+      narrate("The planned code for this chunk is the approach you turned down, so I'm writing a different one.");
       source = "alternative";
       prefetched = undefined;
     }

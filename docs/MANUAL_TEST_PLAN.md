@@ -3848,6 +3848,22 @@ manifest ("... imports "redis", but requirements.txt doesn't declare it"). Stand
 modules and packages it already declares are never flagged; a Python project with a `setup.py` isn't checked. A chunk
 whose earlier attempt fixed the install can't come back with the install broken again.
 
+### LP-9 LarkCode says what it found and decided as text in the chat
+
+1. In the desktop app, show a chunk and approve it without editing anything.
+2. Show the next chunk, edit one of its files and `package-lock.json` (or another lockfile), then approve.
+3. In a project whose install command fails, ask for the next chunk.
+4. Run `larkcode approve` in a terminal after an edit.
+
+**Expected:** besides the collapsed steps, the chat shows short sentences as ordinary text, between groups of steps:
+"You didn't change the chunk's code, so I'm approving it as it is." (1); "You changed 2 files after the chunk was shown,
+so I'm checking ..." and a line saying the lockfile is generated, so the reviewer only sees a summary of it (2); the
+failing install command with its error, then that LarkCode is asking the chunker to fix the dependencies, and, for any
+attempt that goes back, "Attempt N at this chunk isn't right yet: ..." with the reason (3). A prefetched chunk says it
+was already written while you were on the last one. The steps between notes collapse into their own "N steps" groups,
+and the notes stay in the saved turn after the step finishes. In the terminal (4) notes print as plain lines, steps as
+indented `·` lines.
+
 ## Code and layout in notes, quizzes and manual tests (CF)
 
 ### CF-1 Code in the chunk's notes is laid out and highlighted

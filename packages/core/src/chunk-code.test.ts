@@ -155,9 +155,12 @@ describe("rewriteChunk", () => {
       expect(chunker.requests[1]?.messages.at(-1)?.content).toContain(
         "The project's setup command fails on the project as it is, before this chunk too",
       );
-      expect(activity.map((a) => a.message)).toContainEqual(
-        expect.stringMatching(/failed before this chunk too, so nothing could be built or tested: asking the chunker/),
-      );
+      const notes = activity.filter((a) => a.isNote).map((a) => a.message);
+      expect(notes).toEqual([
+        expect.stringMatching(
+          /failed before this chunk too, so nothing could be built or tested\. I'm asking the chunker to fix the dependencies/,
+        ),
+      ]);
     } finally {
       await worktree.dispose();
     }
@@ -185,23 +188,32 @@ describe("rewriteChunk", () => {
       JSON.stringify({ files: [code] }),
       JSON.stringify({ files: [code, manifest] }),
     ]);
+    const activity: Activity[] = [];
     try {
-      const sha = await rewriteChunk({
-        chunker: chunker.provider,
-        git: gitHelper,
-        worktree,
-        baseSha,
-        input: {
-          spec: "# Spec",
-          conventions: "# Conventions",
-          chunk,
-          files: [{ path: "src/a.mjs", current: undefined, planned: "a\n" }],
-          departures: "",
-          budget: { targetMin: 1, targetMax: 10, boilerplateMax: 15 },
-        },
-        onProgress: () => {},
-      });
+      const sha = await withActivity(
+        (a) => activity.push(a),
+        () =>
+          rewriteChunk({
+            chunker: chunker.provider,
+            git: gitHelper,
+            worktree,
+            baseSha,
+            input: {
+              spec: "# Spec",
+              conventions: "# Conventions",
+              chunk,
+              files: [{ path: "src/a.mjs", current: undefined, planned: "a\n" }],
+              departures: "",
+              budget: { targetMin: 1, targetMax: 10, boilerplateMax: 15 },
+            },
+            onProgress: () => {},
+          }),
+      );
 
+      expect(activity.filter((a) => a.isNote).map((a) => a.message)).toContainEqual(
+        "Attempt 2 at this chunk isn't right yet: it uses `socket.io-client` without adding it to the dependencies. " +
+          "I'm sending it back to the chunker with the details.",
+      );
       expect(chunker.requests).toHaveLength(3);
       expect(chunker.requests[2]?.messages.at(-1)?.content).toContain(
         'src/a.mjs imports "socket.io-client", but package.json doesn\'t declare it',
