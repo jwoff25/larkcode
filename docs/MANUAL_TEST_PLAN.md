@@ -3284,3 +3284,72 @@ can't read images, choose one that can for the planner role in Settings, or send
 **Expected:** 1. The queued message shows its chips; taking it back puts both the text and the files in the chat box.
 2. It is sent with its files once LarkCode is free. 3. The card shows the file; Resume sends the message with the same
 file, and the planner sees the image again.
+
+## Chat tools and permissions (CP)
+
+The chat can look outside what it was shown: it reads files, lists folders and runs commands (no shell) in the project
+and in other folders. What it may do without asking follows rules modelled on Claude Code's, kept in
+`permissions.json` in your LarkCode config folder (`~/.config/larkcode` on macOS and Linux, `%APPDATA%\LarkCode` on
+Windows), never in `.harness/`. `deny` rules win, then `ask`, then `allow`. With no rule, reading in the project and
+the extra folders, and read-only commands there (`ls`, `cat`, `head`, `tail`, `wc`, `grep`, ...), go ahead; anything
+else asks in the chat with "Yes, this once", "Yes, and always allow ..." and "No".
+
+Set up: a project with LarkCode set up, and a second folder outside it, such as `~/lc-other` holding `notes.txt`.
+
+### CP-1 Reading another folder asks first
+
+1. In the desktop app's chat (Code mode), ask "What files are in ~/lc-other, and what does notes.txt say?".
+2. Choose "Yes, this once" (or type `1`).
+3. Ask the same again.
+
+**Expected:** 1. Before answering, a question card asks "LarkCode wants to read `~/lc-other` ... Allow it?" with three
+choices. 2. The steps show `Read ~/lc-other` (and the file), and the answer names the files and quotes the notes.
+3. It asks again: "once" saved nothing.
+
+### CP-2 Always allow remembers the folder for this project
+
+1. Ask about `~/lc-other` again and choose "Yes, and always allow the folder `~/lc-other` in this project".
+2. Ask "Run ls -la in ~/lc-other".
+3. Open another project and ask about `~/lc-other` there.
+4. In a terminal, run `larkcode permissions` in the first project's folder.
+
+**Expected:** 1. Answered. 2. Runs with no question (`ls` is read-only and the folder is now an extra folder); the
+steps show `Run ls -la in ~/lc-other`. 3. Asks: the folder was saved for the first project only. 4. Lists the folder
+under "This project ... extra folders".
+
+### CP-3 Commands that aren't read-only ask every time unless allowed
+
+1. Ask "What's the latest commit in ~/lc-other?" in a folder that is a git repo, and say "Yes, this once".
+2. Ask again, and choose the "always allow `Bash(git log:*)` ..." answer.
+3. Ask a third time.
+
+**Expected:** 1. The card asks to run `git log ...`; with "once" the answer uses the real log. 2. Same, and the rule is
+saved. 3. No question.
+
+### CP-4 Saying no, or typing a reason
+
+1. Ask about `~/lc-other` in a new project and choose "No".
+2. Ask again, and type "Not that folder, look in ~/Desktop" in place of a choice.
+
+**Expected:** 1. The chat says it wasn't allowed and answers what it can, without claiming it looked. 2. The steps show
+your words as the answer; the model is told and may ask about `~/Desktop` instead (another card).
+
+### CP-5 Deny and ask rules, and the CLI
+
+1. `larkcode permissions deny "Read(~/lc-other/notes.txt)" --global`, then ask the chat to read that file.
+2. `larkcode permissions ask "Bash(ls:*)"`, then ask the chat to list the project's folder.
+3. Pipe it so there is no terminal: `echo | larkcode permissions allow Bash`. Then `larkcode permissions remove
+   "Bash(ls:*)"` and `larkcode permissions remove "Read(~/lc-other/notes.txt)" --global` in a terminal.
+4. Put a broken line in `permissions.json` and send a chat message that needs a tool.
+
+**Expected:** 1. Refused with no question; the chat says it isn't allowed. 2. Asks, and the card has no "always"
+choice. 3. The piped `allow` fails with "only lets you allow a rule in a terminal"; the removes print "Removed ...".
+4. The chat turn fails with a message naming `permissions.json` and saying to fix or delete it.
+
+### CP-6 Explain mode and secrets
+
+1. Switch the chat to Explain, and ask it to read `~/lc-other/notes.txt`.
+2. Ask it to run `env` (or `node -e "console.log(process.env)"`) in the project and allow it once.
+
+**Expected:** 1. Same question card and answer as in Code mode; nothing in the project changes. 2. The output has no
+API keys: variables that look like credentials and each model's key variable are removed.

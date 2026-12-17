@@ -5,6 +5,14 @@ import { z } from "zod";
 import { type LoadedAttachments, NO_ATTACHMENTS, withAttachments } from "./attachments.js";
 import { type ChatHistoryEntry, chatHistory, describeTask, pendingRequests } from "./chat.js";
 import { readSessionFacts, renderSessionFacts } from "./chat-state.js";
+import {
+  answerWithTools,
+  CHAT_TOOLS_GUIDE,
+  ChatToolCallsSchema,
+  type ChatToolResult,
+  type ChatToolsOptions,
+  renderToolResults,
+} from "./chat-tools.js";
 import { hasErrorCode } from "./errors.js";
 import { countLines, numberLines } from "./explain.js";
 import { GitHelper } from "./git.js";
@@ -24,6 +32,8 @@ const ExplainAnswerShapeSchema = z.strictObject({
   reply: z.string().min(1).max(12_000),
   /** Notes on the code the answer explains, saved as margin notes. */
   notes: z.array(AnnotationSchema).max(MAX_EXPLAIN_NOTES),
+  /** Files, folders or commands to look at before answering; LarkCode asks again with the results. */
+  tools: ChatToolCallsSchema,
 });
 export type ExplainAnswer = z.infer<typeof ExplainAnswerShapeSchema>;
 
@@ -59,6 +69,10 @@ export interface ExplainModePromptInput {
   task: string;
   history: readonly ChatHistoryEntry[];
   depth: Config["depth"];
+  /** What the tools the model asked for returned, newest last. */
+  toolResults?: readonly ChatToolResult[];
+  /** How many more rounds of tools the model may ask for after this one. */
+  toolRoundsLeft?: number;
 }
 
 /** The explainer's prompt in explain mode: answer, and anchor notes to the code the answer covers. */
@@ -81,6 +95,7 @@ export function explainModePrompt(snapshot: ProjectSnapshot): RolePrompt<Explain
       "so each must make sense on its own, without the chat. kind is block (what a block does), line (one tricky " +
       "line), why (a design choice) or warning (a pitfall or limitation). Leave notes empty when the answer isn't " +
       "about specific code, such as a question about the spec or the plan.\n\n" +
+      `${CHAT_TOOLS_GUIDE}\n\n` +
       writingGuide("explanation"),
     schema: explainAnswerSchema(snapshot),
     render: (input) => [{ role: "user", content: renderExplainModeInput(input) }],
@@ -110,6 +125,8 @@ function renderExplainModeInput(input: ExplainModePromptInput): string {
     );
   }
   parts.push(`The user's message:\n${message}`);
+  const tools = renderToolResults(input.toolResults ?? [], input.toolRoundsLeft ?? 0);
+  if (tools) parts.push(tools);
   return parts.join("\n\n");
 }
 
@@ -118,6 +135,8 @@ export interface ExplainMessageOptions extends SessionOptions {
   providerFor: (role: Role) => ModelProvider;
   /** The files attached to the message: text files are quoted in the prompt and images sent with it. */
   attachments?: LoadedAttachments;
+  /** Lets the explainer read files and run commands, within the user's permissions. Unset: it is refused any. */
+  tools?: ChatToolsOptions;
 }
 
 /** What `explainMessage` answered and which notes it saved. */
@@ -150,19 +169,24 @@ export async function explainMessage(
     git.listFiles().then((paths) => readProjectSnapshot(paths, workingTreeReader(root))),
   ]);
   const attachments = options.attachments ?? NO_ATTACHMENTS;
-  const { value: answer } = await runRole(
-    options.providerFor("explainer"),
-    explainModePrompt(snapshot),
-    {
-      message: withAttachments(message, attachments),
-      snapshot,
-      spec: spec.trim() === "" || spec === SPEC_TEMPLATE ? undefined : spec,
-      task: `${await describeTask(store, cursor)}\n\n${renderSessionFacts(await readSessionFacts(store, pendingRequests(chat.turns)))}`,
-      history: chatHistory(chat.turns),
-      depth: config.depth,
-    },
-    { signal: options.signal, images: attachments.images },
-  );
+  const prompt = explainModePrompt(snapshot);
+  const input: ExplainModePromptInput = {
+    message: withAttachments(message, attachments),
+    snapshot,
+    spec: spec.trim() === "" || spec === SPEC_TEMPLATE ? undefined : spec,
+    task: `${await describeTask(store, cursor)}\n\n${renderSessionFacts(await readSessionFacts(store, pendingRequests(chat.turns)))}`,
+    history: chatHistory(chat.turns),
+    depth: config.depth,
+  };
+  const answer = await answerWithTools(root, options.tools, async (toolResults, toolRoundsLeft) => {
+    const { value } = await runRole(
+      options.providerFor("explainer"),
+      prompt,
+      { ...input, toolResults, toolRoundsLeft },
+      { signal: options.signal, images: attachments.images },
+    );
+    return value;
+  });
   const contents = new Map(snapshot.files.map((f) => [f.path, f.content] as const));
   const notes = await saveMarginNotes(
     root,

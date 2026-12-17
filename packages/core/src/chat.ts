@@ -35,6 +35,14 @@ import {
   SessionActionSchema,
   type SessionFacts,
 } from "./chat-state.js";
+import {
+  answerWithTools,
+  CHAT_TOOLS_GUIDE,
+  ChatToolCallsSchema,
+  type ChatToolResult,
+  type ChatToolsOptions,
+  renderToolResults,
+} from "./chat-tools.js";
 import { QUICK_CHANGE_MAX_CHUNKS } from "./chunk-plan.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
@@ -87,6 +95,8 @@ export const TriageSchema = z.strictObject({
   estimatedChunks: z.int().min(0).max(100),
   /** Shown to the user: the answer, what the quick change will do, or why it needs a full plan. Light Markdown. */
   reply: z.string().min(1).max(8000),
+  /** Files, folders or commands to look at before answering; LarkCode asks again with the results. See `CHAT_TOOLS_GUIDE`. */
+  tools: ChatToolCallsSchema,
 });
 export type Triage = z.infer<typeof TriageSchema>;
 
@@ -110,6 +120,10 @@ export interface TriagePromptInput {
   budget: Budget;
   /** The session's facts and the session actions possible now, as prompt text (see `renderSessionFacts`). */
   state: string;
+  /** What the tools the model asked for returned, newest last. */
+  toolResults?: readonly ChatToolResult[];
+  /** How many more rounds of tools the model may ask for after this one. */
+  toolRoundsLeft?: number;
 }
 
 /** Asks the planner to answer a chat message or judge how big a change it is. */
@@ -155,9 +169,10 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "answer, whatever the conversation says was approved before. " +
     "Never say you did something the route doesn't do: answer changes nothing, so don't claim you approved, " +
     "wrote, reset or started anything. Be direct and concise; write like a senior engineer pairing with the user.\n\n" +
+    `${CHAT_TOOLS_GUIDE}\n\n` +
     writingGuide("chat"),
   schema: TriageSchema,
-  render: ({ message, mode, project, history, task, isIdle, budget, state }) => {
+  render: ({ message, mode, project, history, task, isIdle, budget, state, toolResults = [], toolRoundsLeft = 0 }) => {
     const parts = [
       project,
       `Line budget per chunk: about ${budget.targetMin} to ${budget.targetMax} lines (added plus removed).`,
@@ -174,6 +189,8 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
       );
     }
     parts.push(`The user's message:\n${message}`);
+    const tools = renderToolResults(toolResults, toolRoundsLeft);
+    if (tools) parts.push(tools);
     return [{ role: "user", content: parts.join("\n\n") }];
   },
 };
@@ -209,11 +226,14 @@ export interface TriageOptions extends SessionOptions {
   providerFor: (role: Role) => ModelProvider;
   /** The files attached to the message: text files are quoted in the prompt and images sent with it. */
   attachments?: LoadedAttachments;
+  /** Lets the planner read files and run commands, within the user's permissions. Unset: it is refused any. */
+  tools?: ChatToolsOptions;
 }
 
 /**
  * Has the planner read a chat message against the project, the conversation and the task under way. A change is
  * only routed `quick` when it fits in `QUICK_CHANGE_MAX_CHUNKS` chunks, and only `answer` while a task is under way.
+ * With `options.tools`, the planner may first read files and run commands, within the user's permissions.
  * @throws LarkCodeError when the planner model fails.
  */
 export async function triageMessage(
@@ -237,21 +257,25 @@ export async function triageMessage(
   const pending = pendingRequests(chat.turns);
   const facts = await readSessionFacts(store, pending);
   const attachments = options.attachments ?? NO_ATTACHMENTS;
-  const { value: triage } = await runRole(
-    options.providerFor("planner"),
-    triagePrompt,
-    {
-      message: withAttachments(message, attachments),
-      mode,
-      project: renderSnapshot(snapshot),
-      history: chatHistory(chat.turns),
-      task,
-      isIdle: canStartWork,
-      budget: config.budget,
-      state: `${renderSessionFacts(facts)}\n\n${renderSessionActions(facts)}`,
-    },
-    { signal: options.signal, images: attachments.images },
-  );
+  const input = {
+    message: withAttachments(message, attachments),
+    mode,
+    project: renderSnapshot(snapshot),
+    history: chatHistory(chat.turns),
+    task,
+    isIdle: canStartWork,
+    budget: config.budget,
+    state: `${renderSessionFacts(facts)}\n\n${renderSessionActions(facts)}`,
+  };
+  const triage = await answerWithTools(root, options.tools, async (toolResults, toolRoundsLeft) => {
+    const { value } = await runRole(
+      options.providerFor("planner"),
+      triagePrompt,
+      { ...input, toolResults, toolRoundsLeft },
+      { signal: options.signal, images: attachments.images },
+    );
+    return value;
+  });
   const route = routeFor(triage, cursor.phase);
   const base = { triage, canStartWork, pending, facts };
   if (triage.route !== "session" || triage.session === null || route === "quick" || route === "plan") {

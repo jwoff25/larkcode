@@ -1,7 +1,14 @@
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defaultKeysFile, defaultTrustFile, LarkCodeError, trustQuestion, UserKeyStore } from "@larkcode/core";
+import {
+  defaultKeysFile,
+  defaultPermissionsFile,
+  defaultTrustFile,
+  LarkCodeError,
+  trustQuestion,
+  UserKeyStore,
+} from "@larkcode/core";
 import { type MenuCommand, type RpcServer, type RpcTransport, serveRpc } from "@larkcode/rpc";
 import {
   app,
@@ -132,6 +139,7 @@ function createWindow(): BrowserWindow {
     spawnPty,
     platform: process.platform,
     trustFile: defaultTrustFile(process.env),
+    permissionsFile: defaultPermissionsFile(process.env),
     confirmEndpoint: async (endpoint) => {
       const { response } = await dialog.showMessageBox(window, {
         type: "warning",

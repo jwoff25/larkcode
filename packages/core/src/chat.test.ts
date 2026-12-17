@@ -35,6 +35,7 @@ const triage = (overrides: Partial<Triage> = {}): Triage => ({
   estimatedChunks: 1,
   reply: "I'll add `sum` to src/sum.mjs.",
   session: null,
+  tools: [],
   ...overrides,
 });
 

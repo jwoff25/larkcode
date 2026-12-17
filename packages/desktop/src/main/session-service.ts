@@ -1,14 +1,19 @@
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 import {
   answerReviewItem,
+  apiKeyEnvNames,
   approve,
   back,
   CHAT_IDLE_PHASES,
+  type ChatToolsOptions,
   ChatTurnBuilder,
   type ChunkCommit,
   checkManualTests,
   checkModels,
   decideReviewItem,
+  describeRequest,
+  displayPath,
   EndpointTrustStore,
   endpointTrust,
   explainMessage,
@@ -30,6 +35,9 @@ import {
   modelCheckTargets,
   NO_ATTACHMENTS,
   nextChunk,
+  type PermissionAnswer,
+  type PermissionQuestion,
+  PermissionStore,
   PhaseError,
   planSession,
   prefetchNextChunk,
@@ -117,6 +125,13 @@ export interface SessionServiceOptions {
   confirmEndpoint?: (endpoint: KeyedEndpoint) => Promise<boolean>;
   /** Replaces `fetch` for the model test (`session.checkModels`), for tests. */
   fetch?: typeof globalThis.fetch;
+  /**
+   * The file of what the chat may read and run (see `defaultPermissionsFile`); shared with the CLI. Unset: the chat
+   * can't read files or run commands.
+   */
+  permissionsFile?: string;
+  /** The user's home folder, for `~` in permission rules. Defaults to the OS's. */
+  home?: string;
 }
 
 /** The session behind one window: RPC handlers for its project, plus a way to stop work when the window closes. */
@@ -278,6 +293,28 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       });
       notify("session.question", { questionId, question, suggestions: [...suggestions] });
     });
+
+  /**
+   * What the chat needs to read files and run commands: the user's permissions, and the user to ask when they say
+   * so. Undefined without a permissions file.
+   */
+  const chatTools = async (ctx: ActionContext): Promise<ChatToolsOptions | undefined> => {
+    if (options.permissionsFile === undefined) return undefined;
+    const [config, environment] = await Promise.all([new HarnessStore(root).readConfig(), env()]);
+    const home = options.home ?? homedir();
+    return {
+      permissions: new PermissionStore(options.permissionsFile),
+      home,
+      env: environment,
+      secretEnvNames: apiKeyEnvNames(config),
+      ask: async (question) => {
+        const { text, suggestions } = permissionQuestion(question, { projectRoot: root, home });
+        return permissionAnswer(await ask(ctx.signal)(text, suggestions), suggestions);
+      },
+      onStep: progress,
+      signal: ctx.signal,
+    };
+  };
 
   /**
    * Runs `action` as the only action in progress and returns its notices with the session afterwards. With a
@@ -541,6 +578,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     progress("Reading the project, the HLD and the conversation...");
     const { answer, notes } = await explainMessage(root, message, {
       providerFor: await providers(),
+      tools: await chatTools(ctx),
       signal: ctx.signal,
       attachments,
     });
@@ -580,6 +618,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const providerFor = await providers();
     const { triage, route, move, refusal, pending } = await triageMessage(root, message, mode, {
       providerFor,
+      tools: await chatTools(ctx),
       signal: ctx.signal,
       attachments,
     });
@@ -1198,3 +1237,35 @@ const RESTART_STEPS: Readonly<Record<RestartTarget, string>> = {
   spec: "Saving a checkpoint, then taking the chunks out and dropping the LLD...",
   fresh: "Saving a checkpoint, then clearing the task...",
 };
+
+/** The answers offered when the chat asks to read or run something; "always" is left out when it would save nothing. */
+export const PERMISSION_ANSWERS = { once: "Yes, this once", deny: "No" } as const;
+
+/**
+ * The question the chat asks before it reads or runs something the permissions don't allow by themselves, and the
+ * answers it offers: once, always (saying what that saves for this project), or no.
+ */
+export function permissionQuestion(
+  question: PermissionQuestion,
+  context: { projectRoot: string; home: string },
+): { text: string; suggestions: string[] } {
+  const text = `LarkCode wants to ${describeRequest(question.request, context)}. ${question.reason}. Allow it?`;
+  const saved = [
+    ...question.always.rules.map((rule) => `\`${rule}\``),
+    ...question.always.directories.map((dir) => `the folder \`${displayPath(dir, context)}\``),
+  ];
+  // A request an ask rule covers is asked about every time, whatever is allowed.
+  const always =
+    question.rule === undefined && saved.length > 0
+      ? [`Yes, and always allow ${saved.join(" and ")} in this project`]
+      : [];
+  return { text, suggestions: [PERMISSION_ANSWERS.once, ...always, PERMISSION_ANSWERS.deny] };
+}
+
+/** What the user's answer to `permissionQuestion` means; anything typed in place of a suggestion is a no, passed on. */
+export function permissionAnswer(answer: string, suggestions: readonly string[]): PermissionAnswer {
+  if (answer === PERMISSION_ANSWERS.once) return { kind: "once" };
+  if (answer === PERMISSION_ANSWERS.deny || answer.trim() === "") return { kind: "deny" };
+  if (suggestions.includes(answer)) return { kind: "always" };
+  return { kind: "deny", note: answer };
+}
