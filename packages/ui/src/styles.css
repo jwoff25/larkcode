@@ -2750,12 +2750,16 @@ fieldset.segmented {
 }
 
 /* Terminal panel: under the chat and the panels, toggled with the header button or Ctrl+`. */
+/*
+ * The panel keeps the height the user gave it, but gives way to a window too short for it (down to the smallest
+ * terminal) so the window itself never has anything to scroll.
+ */
 .terminal-panel {
   position: relative;
-  flex: none;
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  min-height: 120px;
   border-top: 1px solid var(--border);
   background: var(--bg-elevated);
 }
@@ -2898,10 +2902,16 @@ body.is-resizing-rows .row-splitter::after {
   font-size: 12.5px;
 }
 
+/*
+ * Clipped, not scrollable: xterm.js keeps its hidden input box at the row the cursor was on, which can sit below a
+ * terminal that was just made shorter. Left unclipped it made the window taller than itself, and the window scrolled
+ * to show it, leaving an empty strip under the terminal.
+ */
 .terminal-screen {
   flex: 1;
   min-height: 0;
   padding: 4px 0 0 10px;
+  overflow: clip;
 }
 
 .terminal-screen[hidden] {
@@ -2910,6 +2920,14 @@ body.is-resizing-rows .row-splitter::after {
 
 .terminal-screen .xterm {
   height: 100%;
+}
+
+/*
+ * xterm.js paints the viewport black and only colours the rows; the part of a row left under the last one showed as
+ * a black bar. The panel behind it has the terminal's own background (TERMINAL_THEMES matches --bg-elevated).
+ */
+.terminal-screen .xterm .xterm-viewport {
+  background-color: transparent;
 }
 
 /*
