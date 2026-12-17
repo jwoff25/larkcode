@@ -16,6 +16,10 @@ The first public release.
 
 ### Added
 
+- Several projects at once in the desktop app. Open Project… in a window that already has a project opens the new
+  one in its own window, so a step running in the first keeps going; opening a project that is already open brings
+  its window to the front. The projects open when you quit reopen, one window each, at the next launch, and launching
+  the app again while it runs opens a new window instead of a second app.
 - The spec is now the **High Level Design (HLD)** and the plan the **Low Level Design (LLD)**, in the app, the CLI
   (`larkcode hld` and `larkcode lld`; `spec` and `plan` still work) and the docs. The HLD has a description,
   background, suggested tech stack, user and functional requirements, an architecture diagram and risks, and names no

@@ -186,6 +186,15 @@ export function useSession(
         if (isCurrent) setError(messageOf(err));
       },
     );
+    // A window the host opened with a project (a new window, or one reopened at launch) shows it straight away.
+    client.call("app.currentProject", {}).then(
+      (current) => {
+        if (isCurrent && current) setView((shown) => shown ?? current);
+      },
+      (err: unknown) => {
+        if (isCurrent) setError(messageOf(err));
+      },
+    );
     return () => {
       isCurrent = false;
       for (const stop of stops) stop();
@@ -237,17 +246,22 @@ export function useSession(
     [setQueue],
   );
 
+  /**
+   * Opens a project. Without one open here, opening is this window's action in progress. With one, the project opens
+   * in another window and this one carries on, so it's no action here: a step running in this project keeps running.
+   */
+  const open = async (call: () => Promise<SessionView | null>): Promise<void> => {
+    if (!view) {
+      await perform("Opening the project", async () => showProject(await call()), false);
+      return;
+    }
+    setError(undefined);
+    await call().catch((err: unknown) => setError(messageOf(err)));
+  };
+
   const controls: SessionControls = {
-    chooseProject: async () => {
-      await perform("Opening the project", async () => showProject(await client.call("app.chooseProject", {})), false);
-    },
-    openProject: async (path) => {
-      await perform(
-        "Opening the project",
-        async () => showProject(await client.call("app.openProject", { path })),
-        false,
-      );
-    },
+    chooseProject: () => open(() => client.call("app.chooseProject", {})),
+    openProject: (path) => open(() => client.call("app.openProject", { path })),
     run: (label, method, params) =>
       perform(
         label,

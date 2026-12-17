@@ -86,6 +86,14 @@ describe("the start screen", () => {
     await waitFor(() => expect(screen.queryByRole("note")).toBeNull());
   });
 
+  it("shows the project the window was opened with, without the start screen", async () => {
+    const { client, handlers } = fakeSession({ "app.currentProject": vi.fn(async () => sessionView()) });
+    render(<App client={client} />);
+
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeTruthy();
+    expect(handlers["app.openProject"]).not.toHaveBeenCalled();
+  });
+
   it("opens a folder from the picker", async () => {
     const choose = vi.fn(async () => sessionView());
     const { client } = fakeSession({ "app.chooseProject": choose });
@@ -250,22 +258,32 @@ describe("the workspace", () => {
     expect(await screen.findByRole("textbox", { name: /Why reject it/ })).toBeTruthy();
   });
 
-  it("ignores Open Project from the menu while a step runs, since opening would cancel it", async () => {
+  it("opens another project from the menu while a step runs, leaving the step running", async () => {
     let finish: (value: ActionResult) => void = () => {};
     const approve = vi.fn(() => new Promise<ActionResult>((resolve) => (finish = resolve)));
+    // The host opens it in another window, so this window keeps its project.
     const choose = vi.fn(async () => null);
     const { server } = await openApp(sessionView(), { "session.approve": approve, "app.chooseProject": choose });
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
     await waitFor(() => expect(approve).toHaveBeenCalled());
 
     server.notify("app.menuCommand", { command: "openProject" });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(choose).not.toHaveBeenCalled();
+    await waitFor(() => expect(choose).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
 
     const turn = chatTurn({ trigger: { type: "action", label: "Approve" }, reply: ["Approved chunk 001."] });
     finish(result(sessionView(harnessView({ chat: [turn] })), ["Approved chunk 001."]));
     expect(await screen.findByText("Approved chunk 001.")).toBeTruthy();
+  });
+
+  it("shows why another project didn't open, and keeps this one", async () => {
+    const choose = vi.fn(async () => userError("/work/gone doesn't exist. Choose another folder."));
+    const { server } = await openApp(sessionView(), { "app.chooseProject": choose });
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeTruthy();
+
     server.notify("app.menuCommand", { command: "openProject" });
-    await waitFor(() => expect(choose).toHaveBeenCalledTimes(1));
+
+    expect(await screen.findByText(/doesn't exist/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
   });
 });

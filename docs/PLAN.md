@@ -544,7 +544,8 @@ its quiz (or straight after PRESENT when quizzes are off) instead of going to AW
 
 An Electron app for macOS, Windows, and Linux. You can open it from the dock or Start menu, or with `larkcode open [path]` from a terminal. Desktop features:
 
-- a project picker with recent projects, and multiple windows (one session per window)
+- a project picker with recent projects, and multiple windows (one project and session per window, all working at
+  once; the windows open at quit open again at launch)
 - native menus and keyboard shortcuts (approve, reject, re-explain, back)
 - OS notifications ("chunk ready", "edits detected") and a dock badge when a chunk is waiting
 - an "Open in editor" button that jumps to a file and line in your configured editor (VS Code, Cursor, JetBrains, Zed, …)
@@ -598,7 +599,16 @@ review of your edits and take or decline a re-plan.
   notifications...) is denied, and IPC is accepted only from a window's top-level frame. The page can open only a
   folder the user picked: `app.openProject` accepts paths from the recent-projects list, anything else goes through
   the native picker (`app.chooseProject`). A project open in one window can't be opened in another (two sessions
-  would both write `.harness/`), and the recent-projects file is shared by all windows with its updates serialised.
+  would both write `.harness/`): opening it again brings its window to the front (`OpenProjects`, keyed by real
+  path). The recent-projects file is shared by all windows with its updates serialised.
+- **Several projects at once.** A window keeps its project until it closes. Open Project… (or a recent project) in a
+  window that already has one opens it in a new window, so a step running in the first keeps running; the host opens
+  it with `WindowSession.open` and the page finds it with `app.currentProject` (which waits for that open). The app
+  is single-instance (`requestSingleInstanceLock`): launching it again opens a new window in the running app, so two
+  processes never open one project. The projects open at quit are saved in `open-windows.json` in the app's data
+  folder (`OpenWindowsStore`, written whenever a project opens or closes, frozen while quitting or when the last
+  window closes on Windows and Linux) and each opens in its own window at the next launch; missing folders are skipped
+  and an unreadable file means one empty window. The macOS Dock menu has New Window.
 - **UI.** A start screen with recent projects and "Open a project folder…"; a setup screen for a folder without
   `.harness/` (choose the mode); then the workspace: a header, the actions bar (the phase's actions, primary first:
   Approve · Reject… with an optional reason · Back, plus Cancel while something runs and a "discard my edits"
@@ -632,7 +642,7 @@ by the code.
   `terminal.resize`, `terminal.kill`; output comes back as `terminal.output` notifications batched every 8 ms, and
   `terminal.exit` (-1 when killed). The renderer draws it with xterm.js (loaded on first open; `connectTerminal`
   holds output that arrives before `terminal.open` answers). Hiding the panel keeps the shell and scrollback; the
-  shell ends when it exits, is killed from the panel, the window opens another project or closes. It is the user's
+  shell ends when it exits, is killed from the panel or the window closes. It is the user's
   own shell, so explain mode doesn't block it.
 - **Packaging.** electron-builder 26 (pinned exactly), configured by `packages/desktop/src/build/builder-config.ts`, a
   tested pure function of the environment that `electron-builder.config.mjs` runs directly (Node's type stripping):
@@ -726,7 +736,7 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   above the chat box, and sent with the mode it was written in once the session is idle, one per idle moment, so the
   backend still runs one action at a time. Each can be taken back into the box (Edit, or Up in an empty box) or
   removed. A failure or Stop pauses the queue until Resume, so queued messages never run on into a state the user
-  didn't expect. The queue is per window and is dropped when another project opens.
+  didn't expect. The queue is per window.
 
 ### Resuming an interrupted step
 

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defaultKeysFile, defaultTrustFile, LarkCodeError, trustQuestion, UserKeyStore } from "@larkcode/core";
@@ -20,6 +20,7 @@ import { ApiKeyStore, safeStorageCipher } from "./api-key-store.js";
 import { sourceRunIconPath } from "./app-icon.js";
 import { addLineOnce, appLocationProblem, cliBinDir, installCliLauncher, pathSetup } from "./cli-install.js";
 import { OpenProjects } from "./open-projects.js";
+import { OpenWindowsStore } from "./open-windows-store.js";
 import { lazyNodePtySpawn } from "./pty-loader.js";
 import { RecentProjectsStore } from "./recent-projects.js";
 import { startUpdates, updatePolicy } from "./updates.js";
@@ -45,7 +46,18 @@ app.setName(APP_NAME);
 const recents = new RecentProjectsStore(join(app.getPath("userData"), "recent-projects.json"), (problem) =>
   console.warn(problem),
 );
-const openProjects = new OpenProjects();
+/** The projects open at the last quit, opened again at launch. */
+const openWindows = new OpenWindowsStore(join(app.getPath("userData"), "open-windows.json"), (problem) =>
+  console.warn(`LarkCode: ${problem}`),
+);
+/**
+ * Set once the app is quitting (or the last window closes where that quits), so the windows closing on the way out
+ * don't empty the list of projects to open next time.
+ */
+let isOpenWindowsListFinal = false;
+const openProjects = new OpenProjects((projectRoots) => {
+  if (!isOpenWindowsListFinal) void openWindows.save(projectRoots);
+});
 /** API keys saved in the app, encrypted with the OS keychain; shared by every window. */
 const apiKeys = new ApiKeyStore(
   join(app.getPath("userData"), "api-keys.json"),
@@ -70,7 +82,20 @@ const STOP_WAIT_MS = 5_000;
 // when Chromium's sandbox is switched off on the command line (root in a Linux container), where it can't start.
 if (!app.commandLine.hasSwitch("no-sandbox")) app.enableSandbox();
 
-function createWindow(): BrowserWindow {
+/**
+ * One LarkCode instance per user: a second launch opens a new window in the first one instead, so two app processes
+ * never open the same project (each would think it was the only one).
+ */
+const isFirstInstance = app.requestSingleInstanceLock();
+if (!isFirstInstance) app.quit();
+
+/** Shows why a project the user asked for didn't open in its new window. */
+function showOpenFailure(projectRoot: string, message: string): void {
+  dialog.showErrorBox(`${projectRoot} couldn't be opened`, message);
+}
+
+/** Opens a window; with `projectRoot`, it opens that project, and `onOpenFailed` hears why if it can't. */
+function createWindow(projectRoot?: string, onOpenFailed = showOpenFailure): BrowserWindow {
   const window = new BrowserWindow({
     title: APP_NAME,
     width: 1400,
@@ -129,6 +154,13 @@ function createWindow(): BrowserWindow {
       },
     },
     setTitle: (title) => window.setTitle(title),
+    focusWindow: () => {
+      if (window.isDestroyed()) return;
+      if (window.isMinimized()) window.restore();
+      window.show();
+      window.focus();
+    },
+    openInNewWindow: (root) => void createWindow(root),
     spawnPty,
     platform: process.platform,
     trustFile: defaultTrustFile(process.env),
@@ -152,6 +184,15 @@ function createWindow(): BrowserWindow {
     onBug: (err, method) => console.error(`LarkCode: ${method} failed unexpectedly`, err),
   });
   notify = server.notify;
+  if (projectRoot !== undefined) {
+    session.open(projectRoot).then(
+      (view) => {
+        // Already open in another window, which came to the front; this one isn't needed.
+        if (view === null && !window.isDestroyed()) window.close();
+      },
+      (err: unknown) => onOpenFailed(projectRoot, err instanceof Error ? err.message : String(err)),
+    );
+  }
   connections.set(webContentsId, {
     deliver: (message) => {
       for (const listener of listeners) listener(message);
@@ -167,7 +208,11 @@ function createWindow(): BrowserWindow {
   let isCloseConfirmed = false;
   window.on("close", (event) => {
     const step = isCloseConfirmed ? undefined : session.busyWith();
-    if (step === undefined) return;
+    if (step === undefined) {
+      // Where closing the last window quits the app, its project is one to open again next time.
+      if (process.platform !== "darwin" && BrowserWindow.getAllWindows().length === 1) isOpenWindowsListFinal = true;
+      return;
+    }
     event.preventDefault();
     void confirmClose(step);
   });
@@ -184,7 +229,14 @@ function createWindow(): BrowserWindow {
       defaultId: 0,
       cancelId: 0,
     });
-    if (response !== 1 || window.isDestroyed()) return;
+    if (response !== 1 || window.isDestroyed()) {
+      // The quit was called off, so the windows still open are the ones to reopen next time.
+      if (wasQuitting) {
+        isOpenWindowsListFinal = false;
+        void openWindows.save(openProjects.projectRoots());
+      }
+      return;
+    }
     isCloseConfirmed = true;
     // Let the step stop and save what it finished, but never hang the close on it.
     await Promise.race([session.stop(), new Promise((resolveWait) => setTimeout(resolveWait, STOP_WAIT_MS))]);
@@ -358,7 +410,34 @@ function buildMenu(): Menu {
   return Menu.buildFromTemplate(template);
 }
 
+/** Opens a window for each project open at the last quit that is still there, or one empty window. */
+async function openStartWindows(): Promise<void> {
+  const projects = (await openWindows.read()).filter(isFolder);
+  if (projects.length === 0) {
+    createWindow();
+    return;
+  }
+  // A project that can't open again leaves its window on the start screen; there's no one to tell yet.
+  const warn = (projectRoot: string, message: string) =>
+    console.warn(`LarkCode: couldn't reopen ${projectRoot}: ${message}`);
+  for (const projectRoot of projects) createWindow(projectRoot, warn);
+}
+
+function isFolder(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// A second launch (from the Dock, Start menu or a terminal) asks this instance for a window.
+app.on("second-instance", () => {
+  if (app.isReady()) createWindow();
+});
+
 void app.whenReady().then(() => {
+  if (!isFirstInstance) return;
   // On macOS the dock shows the app bundle's icon, which is Electron's when running from source.
   if (SOURCE_RUN_ICON && process.platform === "darwin") app.dock?.setIcon(SOURCE_RUN_ICON);
   // The app asks for no permissions (camera, notifications, clipboard reads...), so every request is refused.
@@ -393,7 +472,10 @@ void app.whenReady().then(() => {
   });
   checkForUpdates = () => updates.checkNow();
   Menu.setApplicationMenu(buildMenu());
-  createWindow();
+  if (process.platform === "darwin") {
+    app.dock?.setMenu(Menu.buildFromTemplate([{ label: "New Window", click: () => createWindow() }]));
+  }
+  void openStartWindows();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -401,6 +483,7 @@ void app.whenReady().then(() => {
 
 app.on("before-quit", () => {
   isQuitting = true;
+  isOpenWindowsListFinal = true;
 });
 
 app.on("window-all-closed", () => {
