@@ -100,6 +100,51 @@ describe("createProvider: anthropic", () => {
   });
 });
 
+describe("images", () => {
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const withImage: TextRequest = {
+    system: "Be brief.",
+    messages: [{ role: "user", content: "What is this?", images: [{ mediaType: "image/png", data: PNG }] }],
+  };
+
+  it("sends a user message's images after its text, as Anthropic image blocks", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: anthropicTextReply("A dot.") }]);
+
+    await createProvider(anthropic, { env: KEYS, fetch }).generateText(withImage);
+
+    expect(requests[0]?.body).toMatchObject({
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "What is this?" },
+            { type: "image", source: { type: "base64", media_type: "image/png", data: PNG } },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("sends them as data URLs to OpenAI-style APIs", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: openAiTextReply("A dot.") }]);
+
+    await createProvider(openai, { env: KEYS, fetch }).generateText(withImage);
+
+    expect(requests[0]?.body).toMatchObject({
+      messages: [
+        { role: "system", content: "Be brief." },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "What is this?" },
+            { type: "image_url", image_url: { url: `data:image/png;base64,${PNG}` } },
+          ],
+        },
+      ],
+    });
+  });
+});
+
 describe("createProvider: openai", () => {
   it("calls Chat Completions with a bearer token and a non-strict JSON Schema", async () => {
     const { fetch, requests } = scriptedFetch([{ body: openAiTextReply('{"answer":"42"}') }]);

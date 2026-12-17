@@ -145,6 +145,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     "session.setChatMode": async (params) => current()["session.setChatMode"](params),
     "session.listFiles": async (params) => current()["session.listFiles"](params),
     "session.readFile": async (params) => current()["session.readFile"](params),
+    "session.readAttachment": async (params) => current()["session.readAttachment"](params),
     "session.takeOffer": async (params) => current()["session.takeOffer"](params),
     "session.approve": async (params) => current()["session.approve"](params),
     "session.plan": async (params) => current()["session.plan"](params),

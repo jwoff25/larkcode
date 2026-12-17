@@ -157,6 +157,7 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.readFile": vi.fn(async ({ path }) => ({ path, content: "", notes: [] })),
     "session.chunkCommits": vi.fn(async () => []),
     "session.revertCommit": vi.fn(done),
+    "session.readAttachment": vi.fn(async () => ({ mediaType: "image/png" as const, data: "iVBORw0KGgo=" })),
     "session.takeOffer": vi.fn(done),
     "session.approve": vi.fn(done),
     "session.plan": vi.fn(done),

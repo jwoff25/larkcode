@@ -1,8 +1,9 @@
 import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { ModelProvider } from "@larkcode/providers";
+import type { MessageImage, ModelProvider } from "@larkcode/providers";
 import {
   type Budget,
+  type ChatAttachment,
   type ChatMode,
   type ChatOffer,
   type ChatRoute,
@@ -19,6 +20,13 @@ import {
   type Role,
 } from "@larkcode/schema";
 import { z } from "zod";
+import {
+  attachmentNote,
+  type LoadedAttachments,
+  NO_ATTACHMENTS,
+  removeUnusedAttachments,
+  withAttachments,
+} from "./attachments.js";
 import {
   checkSessionAction,
   readSessionFacts,
@@ -199,6 +207,8 @@ export interface TriageResult {
 /** Options for `triageMessage`. */
 export interface TriageOptions extends SessionOptions {
   providerFor: (role: Role) => ModelProvider;
+  /** The files attached to the message: text files are quoted in the prompt and images sent with it. */
+  attachments?: LoadedAttachments;
 }
 
 /**
@@ -226,11 +236,12 @@ export async function triageMessage(
   const task = hasTask ? await describeTask(store, cursor) : undefined;
   const pending = pendingRequests(chat.turns);
   const facts = await readSessionFacts(store, pending);
+  const attachments = options.attachments ?? NO_ATTACHMENTS;
   const { value: triage } = await runRole(
     options.providerFor("planner"),
     triagePrompt,
     {
-      message,
+      message: withAttachments(message, attachments),
       mode,
       project: renderSnapshot(snapshot),
       history: chatHistory(chat.turns),
@@ -239,7 +250,7 @@ export async function triageMessage(
       budget: config.budget,
       state: `${renderSessionFacts(facts)}\n\n${renderSessionActions(facts)}`,
     },
-    { signal: options.signal },
+    { signal: options.signal, images: attachments.images },
   );
   const route = routeFor(triage, cursor.phase);
   const base = { triage, canStartWork, pending, facts };
@@ -299,12 +310,16 @@ function sizedRoute(triage: Triage): "quick" | "plan" {
 /**
  * The last few exchanges, as prompt context: messages and button presses alike, since a press (Approve HLD, Draft a
  * full plan) moves the session as surely as a message, and a model shown only the messages thinks it never happened.
+ * An earlier message's attachments are named but not sent again.
  */
 export function chatHistory(turns: readonly ChatTurn[]): ChatHistoryEntry[] {
   return currentTaskTurns(turns)
     .slice(-CHAT_HISTORY_TURNS)
     .map((turn) => ({
-      user: turn.trigger.type === "message" ? turn.trigger.text : `(pressed the "${turn.trigger.label}" button)`,
+      user:
+        turn.trigger.type === "message"
+          ? `${turn.trigger.text}${attachmentNote(turn.trigger.attachments)}`
+          : `(pressed the "${turn.trigger.label}" button)`,
       reply:
         [
           ...turn.reply,
@@ -424,6 +439,8 @@ export interface QuickChangeOptions extends SessionOptions {
   /** The environment check commands run with (credentials are removed first). */
   env: Readonly<Record<string, string | undefined>>;
   onProgress?: (event: PlanningEvent) => void;
+  /** Images the user attached to the request, for the spec writer to see (see `WriteSpecOptions.images`). */
+  images?: readonly MessageImage[];
 }
 
 /** What `startQuickChange` set up. */
@@ -453,7 +470,7 @@ export async function startQuickChange(
   const { draft } = await writeSpec(
     root,
     { kind: "request", request },
-    { ...common, providerFor: options.providerFor, quick: true },
+    { ...common, providerFor: options.providerFor, quick: true, images: options.images },
   );
   await approve(root, common);
   const { plan } = await planSession(root, {
@@ -541,18 +558,32 @@ export async function recordChatTurn(projectRoot: string, turn: Omit<ChatTurn, "
   const earlier = settled
     ? chat.turns.map((t) => (t.offer?.status === "open" ? { ...t, offer: { ...t.offer, status: settled } } : t))
     : chat.turns;
-  await store.writeChat({ ...chat, turns: [...earlier, recorded].slice(-MAX_CHAT_TURNS) });
+  const all = [...earlier, recorded];
+  const kept = all.slice(-MAX_CHAT_TURNS);
+  await store.writeChat({ ...chat, turns: kept });
+  await removeUnusedAttachments(projectRoot, kept, all.slice(0, all.length - kept.length));
   return recorded;
+}
+
+/** The request a taken offer was for, with the files attached to the message that asked for it. */
+export interface TakenOffer {
+  request: string;
+  attachments: readonly ChatAttachment[];
 }
 
 /**
  * Takes up the open plan offer in turn `turnId`: marks it `plan` or `quick` and returns the request it was for.
  * @throws LarkCodeError when there is no such turn or its offer isn't open any more.
  */
-export async function takeChatOffer(projectRoot: string, turnId: string, choice: "plan" | "quick"): Promise<string> {
+export async function takeChatOffer(
+  projectRoot: string,
+  turnId: string,
+  choice: "plan" | "quick",
+): Promise<TakenOffer> {
   const store = new HarnessStore(resolve(projectRoot));
   const chat = await store.readChat();
-  const offer = chat.turns.find((t) => t.id === turnId)?.offer;
+  const turn = chat.turns.find((t) => t.id === turnId);
+  const offer = turn?.offer;
   if (offer?.status !== "open") {
     throw new LarkCodeError("That offer isn't open any more. Send the request again to start over.");
   }
@@ -561,7 +592,7 @@ export async function takeChatOffer(projectRoot: string, turnId: string, choice:
     ...chat,
     turns: chat.turns.map((t) => (t.id === turnId ? { ...t, offer: { request, status: choice } } : t)),
   });
-  return request;
+  return { request, attachments: turn?.trigger.type === "message" ? (turn.trigger.attachments ?? []) : [] };
 }
 
 /**

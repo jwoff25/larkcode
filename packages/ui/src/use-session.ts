@@ -12,6 +12,7 @@ import type {
 import { RpcCallError } from "@larkcode/rpc";
 import type { ChatMode, ChatTrigger } from "@larkcode/schema";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { PendingAttachment } from "./chat/attachments.js";
 
 /** Methods that run a session step and answer with an `ActionResult`. */
 export type ActionMethod = Exclude<
@@ -23,10 +24,14 @@ export type ActionMethod = Exclude<
   | "session.listFiles"
   | "session.readFile"
   | "session.chunkCommits"
+  | "session.readAttachment"
 >;
 
-/** Session methods that only read the project, for panels that fetch what they show (the code browser). */
-export type ReadMethod = "session.listFiles" | "session.readFile" | "session.chunkCommits";
+/**
+ * Session methods that only read the project, for panels that fetch what they show (the code browser, the chat's
+ * image thumbnails, the History tab).
+ */
+export type ReadMethod = "session.listFiles" | "session.readFile" | "session.chunkCommits" | "session.readAttachment";
 
 /** Host methods that answer at once and don't change the session: settings, keys, layout files. */
 export type AppRequestMethod =
@@ -47,6 +52,8 @@ export interface PendingQuestion {
 /** The chat turn of the action in progress, as it streams in; it is saved to the chat when the action ends. */
 export interface LiveTurn {
   trigger: ChatTrigger;
+  /** The files sent with the message, shown with it until the turn is saved. */
+  attachments: readonly PendingAttachment[];
   /** Progress lines, oldest first. */
   steps: string[];
   /** Reasoning streamed so far (the end of it, when long). */
@@ -61,6 +68,8 @@ export interface QueuedMessage {
   text: string;
   /** The chat mode when it was queued. */
   mode: ChatMode;
+  /** The files to send with it. */
+  attachments: readonly PendingAttachment[];
 }
 
 /** Everything the UI shows about the connection to the session. */
@@ -93,10 +102,10 @@ export interface SessionControls {
   openProject(path: string): Promise<void>;
   /** Runs a session step; resolves true when it succeeded. */
   run<M extends ActionMethod>(label: string, method: M, params: MethodParams<M>): Promise<boolean>;
-  /** Sends a chat message; resolves true when it was handled. */
-  chat(message: string, mode: ChatMode): Promise<boolean>;
+  /** Sends a chat message, with any attached files; resolves true when it was handled. */
+  chat(message: string, mode: ChatMode, attachments?: readonly PendingAttachment[]): Promise<boolean>;
   /** Adds a message to the queue, to be sent once the session is free (in order, one at a time). */
-  queueMessage(message: string, mode: ChatMode): void;
+  queueMessage(message: string, mode: ChatMode, attachments?: readonly PendingAttachment[]): void;
   /** Takes a message off the queue, for editing or dropping; returns it, or undefined when it already left. */
   unqueueMessage(id: string): QueuedMessage | undefined;
   /** Sends the queued messages again after a failure or Stop paused them. */
@@ -204,11 +213,12 @@ export function useSession(
       call: () => Promise<void>,
       refreshOnError: boolean,
       trigger?: ChatTrigger,
+      attachments: readonly PendingAttachment[] = [],
     ): Promise<boolean> => {
       setBusy(label);
       setProgress([]);
       setError(undefined);
-      setLive(trigger && { trigger, steps: [], reasoning: "", startedAt: Date.now() });
+      setLive(trigger && { trigger, attachments, steps: [], reasoning: "", startedAt: Date.now() });
       try {
         await call();
         return true;
@@ -262,20 +272,25 @@ export function useSession(
         true,
         QUIET_METHODS.has(method) ? undefined : { type: "action", label },
       ),
-    chat: (message, mode) =>
+    chat: (message, mode, attachments = []) =>
       perform(
         mode === "plan" ? "Planning" : mode === "explain" ? "Explaining" : "Thinking",
         async () => {
-          const result = await client.call("session.chat", { message, mode });
+          const result = await client.call("session.chat", {
+            message,
+            mode,
+            ...(attachments.length > 0 ? { attachments: attachments.map((a) => a.source) } : {}),
+          });
           setView(result.view);
           setNotices([]);
         },
         true,
         { type: "message", text: message, mode },
+        attachments,
       ),
-    queueMessage: (message, mode) => {
+    queueMessage: (message, mode, attachments = []) => {
       nextQueueId.current += 1;
-      setQueue([...queueRef.current, { id: `q${nextQueueId.current}`, text: message, mode }]);
+      setQueue([...queueRef.current, { id: `q${nextQueueId.current}`, text: message, mode, attachments }]);
     },
     unqueueMessage: (id) => {
       const item = queueRef.current.find((queued) => queued.id === id);
@@ -351,7 +366,7 @@ export function useSession(
     const [next, ...rest] = queue;
     if (!next) return;
     setQueue(rest);
-    void sendNext(next.text, next.mode);
+    void sendNext(next.text, next.mode, next.attachments);
   }, [busy, queuePaused, queue, view, setQueue, sendNext]);
 
   return [{ view, recentProjects, busy, progress, notices, error, question, live, queue, queuePaused }, controls];

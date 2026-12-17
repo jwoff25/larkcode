@@ -1,9 +1,22 @@
 import type { z } from "zod";
 
+/** An image sent to the model with a message, such as a screenshot the user attached in the chat. */
+export interface MessageImage {
+  /** `image/png`, `image/jpeg`, `image/gif` or `image/webp`. */
+  mediaType: string;
+  /** The image's bytes, base64-encoded. */
+  data: string;
+}
+
 /** One turn of a conversation. System instructions travel separately, in `TextRequest.system`. */
 export interface Message {
   role: "user" | "assistant";
   content: string;
+  /**
+   * Images sent after the text, for user messages only. Models that can't read images reject the request, so only
+   * set them when the user attached some.
+   */
+  images?: readonly MessageImage[];
 }
 
 /**

@@ -74,6 +74,20 @@ describe("writeSpec", () => {
     expect((await store.readLog()).at(-1)).toMatchObject({ type: "transition", from: "SPEC", to: "SPEC_REVIEW" });
   });
 
+  it("shows attached images to the planner while it asks its questions and writes the spec", async () => {
+    const { root } = await project();
+    const { provider, requests } = scriptedProvider([JSON.stringify({ questions: [] }), JSON.stringify(draft)]);
+    const image = { mediaType: "image/png", data: "iVBORw0KGgo=" };
+
+    await writeSpec(
+      root,
+      { kind: "request", request: "build this page" },
+      { providerFor: only(provider), ask: async () => "", images: [image] },
+    );
+
+    expect(requests.map((r) => r.messages[0]?.images)).toEqual([[image], [image]]);
+  });
+
   it("skips the questions when nobody can answer them", async () => {
     const { root } = await project();
     const { provider, requests } = scriptedProvider([JSON.stringify(draft)]);

@@ -57,3 +57,7 @@ export function specDraftFixture(checks: Record<string, string[]> = {}): Record<
     checks,
   };
 }
+
+/** A 1×1 PNG, base64-encoded, for attachment tests. */
+export const PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";

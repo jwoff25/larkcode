@@ -3,6 +3,7 @@ import {
   createProvider,
   generateObject,
   type Message,
+  type MessageImage,
   type ModelProvider,
   type ObjectResponse,
   ProviderConfigError,
@@ -38,6 +39,8 @@ export interface RunRoleOptions {
   signal?: AbortSignal;
   /** Total attempts at valid output; see `generateObject`. */
   maxAttempts?: number;
+  /** Images the user attached, sent with the prompt's last user message. */
+  images?: readonly MessageImage[];
 }
 
 /**
@@ -56,16 +59,29 @@ export async function runRole<TInput, TOutput>(
       name: prompt.name,
       schema: prompt.schema,
       system: `${prompt.system}\n\n${DECISIVE_THINKING_RULE}`,
-      messages: prompt.render(input),
+      messages: withImages(prompt.render(input), options.images ?? []),
       maxAttempts: options.maxAttempts,
       signal: options.signal,
     });
   } catch (err) {
     if (err instanceof ProviderRequestError || err instanceof StructuredOutputError) {
-      throw new LarkCodeError(`The ${prompt.role} model failed. ${err.message}`, { cause: err });
+      const imageHint =
+        err instanceof ProviderRequestError && (options.images?.length ?? 0) > 0
+          ? " The message had images attached: if this model can't read images, choose one that can for the " +
+            `${prompt.role} role in Settings, or send the message without them.`
+          : "";
+      throw new LarkCodeError(`The ${prompt.role} model failed. ${err.message}${imageHint}`, { cause: err });
     }
     throw err;
   }
+}
+
+/** `messages` with `images` added to the last user message, which is the one that carries the user's request. */
+export function withImages(messages: readonly Message[], images: readonly MessageImage[]): Message[] {
+  if (images.length === 0) return [...messages];
+  const last = messages.findLastIndex((m) => m.role === "user");
+  if (last === -1) throw new Error("withImages: the prompt has no user message to attach the images to");
+  return messages.map((m, i) => (i === last ? { ...m, images: [...(m.images ?? []), ...images] } : m));
 }
 
 /** How providers are built from the config: where keys come from, and who allows custom endpoints. */

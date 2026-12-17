@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ChatAttachmentSchema, MAX_CHAT_ATTACHMENTS } from "./attachment.js";
 
 /** Most turns `chat.json` keeps; older ones are dropped first. */
 export const MAX_CHAT_TURNS = 200;
@@ -18,7 +19,13 @@ export type ChatMode = z.infer<typeof ChatModeSchema>;
 
 /** What started a turn: a message the user typed, or a button they pressed (Approve, Reject, ...). */
 export const ChatTriggerSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("message"), text: z.string().min(1), mode: ChatModeSchema }),
+  z.strictObject({
+    type: z.literal("message"),
+    text: z.string().min(1),
+    mode: ChatModeSchema,
+    /** The files attached to the message, if any. */
+    attachments: z.array(ChatAttachmentSchema).min(1).max(MAX_CHAT_ATTACHMENTS).optional(),
+  }),
   z.strictObject({ type: z.literal("action"), label: z.string().min(1) }),
 ]);
 export type ChatTrigger = z.infer<typeof ChatTriggerSchema>;

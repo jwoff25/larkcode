@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
 import { AnnotationSchema, type Config, type Role } from "@larkcode/schema";
 import { z } from "zod";
+import { type LoadedAttachments, NO_ATTACHMENTS, withAttachments } from "./attachments.js";
 import { type ChatHistoryEntry, chatHistory, describeTask, pendingRequests } from "./chat.js";
 import { readSessionFacts, renderSessionFacts } from "./chat-state.js";
 import { hasErrorCode } from "./errors.js";
@@ -115,6 +116,8 @@ function renderExplainModeInput(input: ExplainModePromptInput): string {
 /** Options for `explainMessage`. */
 export interface ExplainMessageOptions extends SessionOptions {
   providerFor: (role: Role) => ModelProvider;
+  /** The files attached to the message: text files are quoted in the prompt and images sent with it. */
+  attachments?: LoadedAttachments;
 }
 
 /** What `explainMessage` answered and which notes it saved. */
@@ -146,18 +149,19 @@ export async function explainMessage(
     }),
     git.listFiles().then((paths) => readProjectSnapshot(paths, workingTreeReader(root))),
   ]);
+  const attachments = options.attachments ?? NO_ATTACHMENTS;
   const { value: answer } = await runRole(
     options.providerFor("explainer"),
     explainModePrompt(snapshot),
     {
-      message,
+      message: withAttachments(message, attachments),
       snapshot,
       spec: spec.trim() === "" || spec === SPEC_TEMPLATE ? undefined : spec,
       task: `${await describeTask(store, cursor)}\n\n${renderSessionFacts(await readSessionFacts(store, pendingRequests(chat.turns)))}`,
       history: chatHistory(chat.turns),
       depth: config.depth,
     },
-    { signal: options.signal },
+    { signal: options.signal, images: attachments.images },
   );
   const contents = new Map(snapshot.files.map((f) => [f.path, f.content] as const));
   const notes = await saveMarginNotes(

@@ -113,6 +113,7 @@ docs/
   answer-key.json    # where the hidden reference implementation lives (git commits, see section 4)
   replan.json        # the latest minimal re-plan: what changed, the plan diff and the drift
   chat.json          # the desktop chat: its turns and its mode (code, plan or explain)
+  attachments/       # files attached to chat messages, named <sha256>.<png|jpg|gif|webp|txt>
   margin-notes.json  # saved explanations, each anchored to a hash of the lines it explains
   resume.json        # what an interrupted step had finished (model replies, check runs, answers), to resume it
   chunks/
@@ -753,6 +754,20 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   backend still runs one action at a time. Each can be taken back into the box (Edit, or Up in an empty box) or
   removed. A failure or Stop pauses the queue until Resume, so queued messages never run on into a state the user
   didn't expect. The queue is per window and is dropped when another project opens.
+
+- **Attachments.** The chat box takes images (PNG, JPEG, GIF, WebP, up to 5 MB) and UTF-8 text files (up to
+  256 KB each, 512 KB in all), at most 10 per message, from the paperclip button, a paste (a screenshot; copied text
+  still pastes as text) or a drop on the chat. `sniffAttachment` (schema) judges the kind from the bytes, in the
+  renderer as files are added and again in core. `session.chat` takes `attachments`: new files as `{ name, data }`
+  (base64), or ones an earlier message saved, when a message is resumed. Core `saveChatAttachments` checks and saves
+  them in `.harness/attachments/` under their SHA-256, and the turn's trigger records them (`ChatAttachmentSchema`:
+  id, name, kind, size); the chat shows them as chips, with thumbnails from `session.readAttachment`. For the models,
+  `withAttachments` adds the images' names and quotes each text file in the message text, and `runRole`'s `images`
+  sends the images with the prompt's last user message (`Message.images`; the AI SDK adapter turns them into image
+  parts). The triage, explain mode and the spec writer (questions and draft, new requests and feedback) see the
+  images; the spec has to describe what matters in them, since later steps only read the spec. Plan and re-plan
+  feedback get the text files only. Earlier messages' attachments are named in the history, not sent again. Text files
+  become part of `request.md`. A taken plan offer reloads its message's files. Files go once no kept turn uses them.
 
 ### Resuming an interrupted step
 

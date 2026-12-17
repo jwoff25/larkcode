@@ -36,6 +36,7 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
     "session.readFile": async ({ path }) => ({ path, content: "export const a = 1;\n", notes: [] }),
     "session.chunkCommits": async () => [],
     "session.revertCommit": result,
+    "session.readAttachment": async () => ({ mediaType: "image/png", data: "iVBORw0KGgo=" }),
     "session.takeOffer": result,
     "session.approve": result,
     "session.plan": result,

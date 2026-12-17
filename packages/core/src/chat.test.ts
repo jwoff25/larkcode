@@ -1,8 +1,9 @@
-import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { scriptedProvider } from "@larkcode/providers/testing";
-import { type ChatTurn, MAX_CHAT_STEPS, MAX_CHAT_TURNS, type Role } from "@larkcode/schema";
+import { type ChatAttachment, type ChatTurn, MAX_CHAT_STEPS, MAX_CHAT_TURNS, type Role } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
+import { ATTACHMENTS_DIR, loadChatAttachments, saveChatAttachments } from "./attachments.js";
 import {
   ChatTurnBuilder,
   chatHistory,
@@ -24,7 +25,7 @@ import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { BUILD_SCRIPT, CHECKS, deliveringProject, item, LLD_DESIGN, outlined } from "./test-fixtures.js";
-import { git, makeRepoWithCommit, specDraftFixture, useTempDirs } from "./test-utils.js";
+import { git, makeRepoWithCommit, PNG_BASE64, specDraftFixture, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
 
@@ -130,6 +131,27 @@ describe("triageMessage", () => {
     const result = await triageMessage(root, "What is this?", "code", { providerFor });
 
     expect(result).toMatchObject({ route: "answer", triage: { session: null } });
+  });
+
+  it("quotes attached text files in the message and sends attached images with it", async () => {
+    const root = await idleProject();
+    const attachments = await loadChatAttachments(
+      root,
+      await saveChatAttachments(root, [
+        { name: "error.log", data: Buffer.from("TypeError: x is undefined\n").toString("base64") },
+        { name: "screen.png", data: PNG_BASE64 },
+      ]),
+    );
+    const { planner, providerFor } = plannerOnly([triage({ route: "answer", estimatedChunks: 0 })]);
+
+    await triageMessage(root, "Why does this fail?", "code", { providerFor, attachments });
+
+    const message = planner.requests[0]?.messages[0];
+    expect(message?.content).toContain(
+      "The user's message:\nWhy does this fail?\n\nThe user attached an image: `screen.png`.",
+    );
+    expect(message?.content).toContain("The user attached the file `error.log`:\n```\nTypeError: x is undefined\n```");
+    expect(message?.images).toEqual([{ mediaType: "image/png", data: PNG_BASE64 }]);
   });
 
   it("says plan mode in the prompt", async () => {
@@ -250,6 +272,15 @@ describe("chatHistory", () => {
       { user: "build a todo app", reply: "Hi." },
     ]);
     expect(currentTaskTurns(turns).map((t) => t.id)).toEqual(["t2", "t3"]);
+  });
+
+  it("names an earlier message's attachments without sending them again", () => {
+    const attachments: ChatAttachment[] = [{ kind: "text", id: `${"a".repeat(64)}.txt`, name: "notes.md", bytes: 5 }];
+    const turns = [
+      { id: "t1", ...turn({ trigger: { type: "message", text: "Read this", mode: "code", attachments } }) },
+    ];
+
+    expect(chatHistory(turns)).toEqual([{ user: "Read this [attached: notes.md]", reply: "Hi." }]);
   });
 
   it("keeps the last turns, button presses and failures included", () => {
@@ -442,12 +473,49 @@ describe("chat turns", () => {
       turn({ route: "offer", offer: { request: "Build a blog", status: "open" } }),
     );
 
-    expect(await takeChatOffer(root, id, "plan")).toBe("Build a blog");
+    expect(await takeChatOffer(root, id, "plan")).toEqual({ request: "Build a blog", attachments: [] });
     expect((await new HarnessStore(root).readChat()).turns[0]?.offer).toEqual({
       request: "Build a blog",
       status: "plan",
     });
     await expect(takeChatOffer(root, id, "quick")).rejects.toThrow(/isn't open any more/);
     await expect(takeChatOffer(root, "t99", "quick")).rejects.toThrow(LarkCodeError);
+  });
+
+  it("returns the files the offered request was sent with", async () => {
+    const root = await idleProject();
+    const [sketch] = await saveChatAttachments(root, [{ name: "sketch.png", data: PNG_BASE64 }]);
+    const attachments = sketch ? [sketch] : [];
+    const { id } = await recordChatTurn(
+      root,
+      turn({
+        trigger: { type: "message", text: "Build this page", mode: "code", attachments },
+        route: "offer",
+        offer: { request: "Build this page", status: "open" },
+      }),
+    );
+
+    expect(await takeChatOffer(root, id, "quick")).toEqual({ request: "Build this page", attachments });
+  });
+
+  it("deletes attached files once every turn that used them has left the chat", async () => {
+    const root = await idleProject();
+    const [shared, onlyOld] = await saveChatAttachments(root, [
+      { name: "shared.txt", data: Buffer.from("shared").toString("base64") },
+      { name: "old.txt", data: Buffer.from("old").toString("base64") },
+    ]);
+    if (!shared || !onlyOld) throw new Error("expected two attachments");
+    const message = (attachments: ChatAttachment[]) =>
+      turn({ trigger: { type: "message", text: "see attached", mode: "code", attachments } });
+    const dir = new HarnessStore(root).path(ATTACHMENTS_DIR);
+
+    await recordChatTurn(root, message([shared, onlyOld]));
+    await recordChatTurn(root, message([shared]));
+    for (let i = 0; i < MAX_CHAT_TURNS - 2; i++) await recordChatTurn(root, turn());
+    expect(await readdir(dir)).toHaveLength(2);
+
+    await recordChatTurn(root, turn());
+
+    expect(await readdir(dir)).toEqual([shared.id]);
   });
 });
