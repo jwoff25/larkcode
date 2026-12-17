@@ -20,7 +20,8 @@ the spec / answer-key / plan phases and the check commands they run in a tempora
 rejection with alternatives and the minimal re-plan: `reject`, `replan`, quiz mode: `startQuiz`, `submitQuiz`,
 `skipQuiz`, `reexplainChunk`, manual tests: `startManualTests`, `checkManualTests`, `skipManualTests`, recovery of a
 broken `.harness/`: `checkHarness`, `recoverHarness` (repair, restore from a checkpoint, or reset), and
-`checkWrite`, the guard that keeps an agent's edits to the current chunk and its line budget),
+`ProjectExplorer`, which lets planning and chunking roles search, list and read project files the snapshot left out,
+and `checkWrite`, the guard that keeps an agent's edits to the current chunk and its line budget),
 `@larkcode/cli` (the `larkcode` command), `@larkcode/rpc` (the JSON-RPC 2.0 contract, server and client clients use to
 drive a session; no Node imports), `@larkcode/ui` (the React UI: project picker, dockview panels, hover annotations; no
 Electron imports) and `@larkcode/desktop` (the Electron shell: the session service and window wiring in the main

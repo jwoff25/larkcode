@@ -11,6 +11,7 @@ import {
 import { chunkLineLimit } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
 import type { GitHelper } from "./git.js";
+import type { ProjectExplorer } from "./project-tools.js";
 import type { RolePrompt } from "./roles.js";
 import { renderFile } from "./snapshot.js";
 import { writingGuide } from "./writing-guide.js";
@@ -133,6 +134,8 @@ export interface GenerateChunkContext {
   /** The snapshot the chunk applies to. */
   baseSha: string;
   input: Omit<ChunkGeneratePromptInput, "problems">;
+  /** Lets the chunker look at project files the request leaves out. */
+  explorer?: ProjectExplorer;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }

@@ -15,6 +15,7 @@ import { checkBudget, chunkLineLimit, type OversizeChunk, oversizeWarning } from
 import { CODE_CRAFT_RULES } from "./code-craft.js";
 import { LarkCodeError } from "./errors.js";
 import type { FileContent, GitHelper } from "./git.js";
+import type { ProjectExplorer } from "./project-tools.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { renderFile } from "./snapshot.js";
 import { type UnusedSupport, unusedSupport, unusedSupportIssues } from "./support-usage.js";
@@ -211,6 +212,8 @@ export interface CheckedChunkContext<TInput extends { problems?: ChunkProblems }
   supportCheck: "retry" | "off";
   /** The error to throw when no attempt builds, from the last round's problems. */
   failure: (failures: readonly string[]) => string;
+  /** Lets the chunker look at project files the request leaves out. */
+  explorer?: ProjectExplorer;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }
@@ -225,14 +228,15 @@ export interface CheckedChunkContext<TInput extends { problems?: ChunkProblems }
 export async function writeCheckedChunk<TInput extends { problems?: ChunkProblems }>(
   context: CheckedChunkContext<TInput>,
 ): Promise<string> {
-  const { chunker, git, worktree, baseSha, chunk, budget, prompt, input, rounds, onProgress, signal } = context;
+  const { chunker, git, worktree, baseSha, chunk, budget, prompt, input, rounds, explorer, onProgress, signal } =
+    context;
   let problems: ChunkProblems | undefined;
   let failures: string[] = [];
   /** The last attempt that built but left support code unused, kept if no later one does better. */
   let builtWithUnused: { sha: string; unused: UnusedSupport[]; preExisting?: FailedCheck } | undefined;
   for (let round = 1; round <= rounds; round++) {
     onProgress({ type: "chunk-rewriting", round });
-    const { value } = await runRole(chunker, prompt, { ...input, problems } as TInput, { signal });
+    const { value } = await runRole(chunker, prompt, { ...input, problems } as TInput, { signal, explorer });
     const sha = await git.commitFiles({ base: baseSha, files: value.files, message: `LarkCode: chunk ${chunk.id}` });
     const lines = await git.chunkLines(baseSha, sha);
     // No change means the project already has the chunk's code: the caller skips the chunk.

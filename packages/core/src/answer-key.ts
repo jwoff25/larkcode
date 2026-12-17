@@ -12,6 +12,7 @@ import {
 } from "./checks.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
 import type { FileContent, GitHelper } from "./git.js";
+import type { ProjectExplorer } from "./project-tools.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { isPrivatePath, renderFile } from "./snapshot.js";
 import { writingGuide } from "./writing-guide.js";
@@ -109,6 +110,8 @@ export interface WriteAnswerKeyContext {
   worktree: CheckWorktree;
   baseSha: string;
   input: Omit<AnswerKeyPromptInput, "failure">;
+  /** Lets the planner look at project files the request leaves out. */
+  explorer?: ProjectExplorer;
   onProgress: (event: AnswerKeyEvent) => void;
   signal?: AbortSignal;
 }
@@ -122,12 +125,12 @@ export interface WriteAnswerKeyContext {
  * @throws LarkCodeError when the planner fails.
  */
 export async function writeAnswerKey(context: WriteAnswerKeyContext): Promise<CheckedAnswerKey> {
-  const { planner, git, worktree, baseSha, input, onProgress, signal } = context;
+  const { planner, git, worktree, baseSha, input, explorer, onProgress, signal } = context;
   let failure: AnswerKeyPromptInput["failure"];
   let last: { sha: string; files: FileContent[]; outcome: Extract<CheckOutcome, { ok: false }> } | undefined;
   for (let round = 1; round <= MAX_ANSWER_KEY_ROUNDS; round++) {
     onProgress({ type: "answer-key-writing", round });
-    const { value } = await runRole(planner, answerKeyPrompt, { ...input, failure }, { signal });
+    const { value } = await runRole(planner, answerKeyPrompt, { ...input, failure }, { signal, explorer });
     const sha = await git.commitFiles({ base: baseSha, files: value.files, message: "LarkCode: answer key" });
     const outcome = await runChecks(worktree, sha, ANSWER_KEY_STEPS);
     if (outcome.ok)

@@ -14,6 +14,7 @@ import type { Config, ModelRef, Role } from "@larkcode/schema";
 import type { z } from "zod";
 import { type EndpointTrust, gateProvider, keyedEndpoint } from "./endpoint-trust.js";
 import { LarkCodeError } from "./errors.js";
+import { type ExploreOutput, ExploreOutputSchema, type ProjectExplorer } from "./project-tools.js";
 
 /** One model role's prompt: its instructions, how its input becomes messages, and the schema its output must match. */
 export interface RolePrompt<TInput, TOutput> {
@@ -34,6 +35,14 @@ export const DECISIVE_THINKING_RULE =
   "output you can't see. Decide each question once, from the facts given, and move on; don't reopen a decision " +
   "you have made unless a fact here contradicts it. Once you know what to answer, stop thinking and answer.";
 
+/** Added to a role's instructions while it looks at the project, so it doesn't try to answer early. */
+const EXPLORE_SYSTEM_NOTE =
+  "Right now you are only looking at the project before you answer: reply with the tools you want, and you answer " +
+  "in the next request.";
+
+/** Attempts at a valid tools list: exploring is optional, so a model that keeps failing it answers without. */
+const EXPLORE_ATTEMPTS = 2;
+
 /** Per-call options for `runRole`. */
 export interface RunRoleOptions {
   signal?: AbortSignal;
@@ -41,6 +50,11 @@ export interface RunRoleOptions {
   maxAttempts?: number;
   /** Images the user attached, sent with the prompt's last user message. */
   images?: readonly MessageImage[];
+  /**
+   * Lets the model look at project files before it answers (see `ProjectExplorer`), and shows it what it found. The
+   * answer itself is still one validated call.
+   */
+  explorer?: ProjectExplorer;
 }
 
 /**
@@ -54,12 +68,39 @@ export async function runRole<TInput, TOutput>(
   input: TInput,
   options: RunRoleOptions = {},
 ): Promise<ObjectResponse<TOutput>> {
+  const { explorer } = options;
+  let messages = prompt.render(input);
+  if (explorer) {
+    if (explorer.shouldExplore(prompt.role)) {
+      try {
+        await explorer.explore(
+          async (exploreMessages) => {
+            const explorePrompt: RolePrompt<null, ExploreOutput> = {
+              role: prompt.role,
+              name: "explore",
+              system: `${prompt.system}\n\n${EXPLORE_SYSTEM_NOTE}`,
+              schema: ExploreOutputSchema,
+              render: () => exploreMessages,
+            };
+            return (
+              await runRole(provider, explorePrompt, null, { signal: options.signal, maxAttempts: EXPLORE_ATTEMPTS })
+            ).value;
+          },
+          { role: prompt.role, messages },
+        );
+      } catch (err) {
+        // A model that can't produce the tools list can still answer from the request alone, as before tools.
+        if (!(err instanceof LarkCodeError && err.cause instanceof StructuredOutputError)) throw err;
+      }
+    }
+    messages = explorer.withFindings(messages);
+  }
   try {
     return await generateObject(provider, {
       name: prompt.name,
       schema: prompt.schema,
       system: `${prompt.system}\n\n${DECISIVE_THINKING_RULE}`,
-      messages: withImages(prompt.render(input), options.images ?? []),
+      messages: withImages(messages, options.images ?? []),
       maxAttempts: options.maxAttempts,
       signal: options.signal,
     });

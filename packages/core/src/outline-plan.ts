@@ -19,6 +19,7 @@ import {
   RUNNABLE_FIRST_RULE,
 } from "./chunk-plan.js";
 import { type EntryPoint, renderEntryPoints } from "./entry-points.js";
+import type { ProjectExplorer } from "./project-tools.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { DIAGRAM_RULES, FLOW_DIAGRAM_KINDS, renderFigures, SpecDiagramSchema } from "./spec.js";
 import { writingGuide } from "./writing-guide.js";
@@ -387,6 +388,8 @@ export interface WriteOutlineContext {
   input: OutlinePromptInput;
   /** The project's files before the plan, so items may change what is already there. */
   existingPaths: readonly string[];
+  /** Lets the chunker look at project files the request leaves out. */
+  explorer?: ProjectExplorer;
   onProgress: (event: OutlineEvent) => void;
   signal?: AbortSignal;
 }
@@ -404,9 +407,9 @@ export interface Outline {
  * @throws LarkCodeError when the chunker fails or never writes a valid outline.
  */
 export async function writeOutline(context: WriteOutlineContext): Promise<Outline> {
-  const { chunker, input, existingPaths, onProgress, signal } = context;
+  const { chunker, input, existingPaths, explorer, onProgress, signal } = context;
   onProgress({ type: "plan-outlining" });
-  const { value } = await runRole(chunker, outlinePrompt(existingPaths, input.quick), input, { signal });
+  const { value } = await runRole(chunker, outlinePrompt(existingPaths, input.quick), input, { signal, explorer });
   return {
     design: value.design,
     chunks: value.chunks.map((chunk) => ({

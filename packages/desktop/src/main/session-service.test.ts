@@ -81,8 +81,16 @@ function models(
     if (existing) return existing;
     const scripted = scriptedProvider((replies[role] ?? []).map((reply) => JSON.stringify(reply)));
     requests.set(role, scripted.requests);
-    providers.set(role, scripted.provider);
-    return scripted.provider;
+    // A request to look around the project before answering gets no tools, so tests script only the answers.
+    const provider: ModelProvider = {
+      ...scripted.provider,
+      generateText: (request) =>
+        request.json?.name === "explore"
+          ? Promise.resolve({ text: '{"tools":[]}', usage: {}, finishReason: "stop", warnings: [] })
+          : scripted.provider.generateText(request),
+    };
+    providers.set(role, provider);
+    return provider;
   };
 }
 

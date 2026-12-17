@@ -41,6 +41,13 @@ export interface GitHelperOptions {
 
 type GitResult = { exitCode: number; stdout: string; stderr: string };
 
+/** One line `GitHelper.grep` found: the file, its 1-based line number and the line's text. */
+export interface GrepMatch {
+  path: string;
+  line: number;
+  text: string;
+}
+
 /** Extra settings for one git call. */
 type GitCallOptions = { cwd?: string; env?: Record<string, string>; input?: string };
 
@@ -454,6 +461,47 @@ export class GitHelper {
       .filter((ref) => ref !== "")
       .map((ref) => `delete ${ref}`);
     if (lines.length > 0) await this.git(["update-ref", "--stdin"], { input: `${lines.join("\n")}\n` });
+  }
+
+  /**
+   * Lines that match the extended regular expression `pattern`, ignoring case, in the text files under `paths` (relative
+   * to `cwd`, POSIX, taken literally; empty: every file below `cwd`). Searches commit `sha`, or the working tree
+   * (tracked and untracked files, minus ignored ones) when `sha` is undefined. At most `maxPerFile` matches per file.
+   * @throws Error when git fails, such as for a pattern that isn't a valid regular expression.
+   */
+  async grep(options: {
+    pattern: string;
+    sha?: string;
+    paths: readonly string[];
+    maxPerFile: number;
+  }): Promise<GrepMatch[]> {
+    const { pattern, sha, paths, maxPerFile } = options;
+    const pathspecs = paths.length === 0 ? ["."] : paths.map((path) => `:(literal)${path}`);
+    const args = [
+      "grep",
+      "-z",
+      "-n",
+      "-I",
+      "-i",
+      "-E",
+      `--max-count=${maxPerFile}`,
+      ...(sha === undefined ? ["--untracked"] : []),
+      "-e",
+      pattern,
+      ...(sha === undefined ? [] : [sha]),
+      "--",
+      ...pathspecs,
+    ];
+    const result = await this.tryGit(args);
+    // Exit code 1 means nothing matched.
+    if (result.exitCode === 1) return [];
+    if (result.exitCode !== 0) throw gitFailure(args, result);
+    const prefix = sha === undefined ? "" : `${sha}:`;
+    return result.stdout.split("\n").flatMap((line) => {
+      const [path, lineNumber, ...text] = line.split("\0");
+      if (path === undefined || lineNumber === undefined || text.length === 0) return [];
+      return [{ path: path.slice(prefix.length), line: Number(lineNumber), text: text.join("\0") }];
+    });
   }
 
   /** The text of `path` (relative to `cwd`, POSIX) as committed in `sha`. */

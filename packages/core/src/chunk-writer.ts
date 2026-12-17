@@ -20,6 +20,7 @@ import { LarkCodeError } from "./errors.js";
 import { type ExplainedFile, explainPrompt } from "./explain.js";
 import type { Checkpoint, GitHelper } from "./git.js";
 import type { SessionOptions } from "./phases.js";
+import { commitExplorer, commitSource, snapshotExplorer } from "./project-tools.js";
 import { runRole } from "./roles.js";
 import { renderSnapshot, snapshotAt } from "./snapshot.js";
 import { HARNESS_FILES, type HarnessStore } from "./store.js";
@@ -254,6 +255,7 @@ export async function generateForPlan(
         checks: config.checks,
         budget: config.budget,
       },
+      explorer: snapshotExplorer((paths) => commitSource(git, baseSha, paths), snapshot),
       onProgress,
       signal: options.signal,
     });
@@ -390,6 +392,7 @@ async function alternativeForChunk(
       worktree,
       baseSha: base.sha,
       input: { spec, conventions, chunk: planChunk, rejected, files, laterChunks, budget: config.budget },
+      explorer: await commitExplorer(git, base.sha),
       onProgress,
       signal: options.signal,
     });

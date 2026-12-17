@@ -205,10 +205,25 @@ export function deliveryModels(
 } {
   const explainer = scriptedProvider(explainerReplies);
   const chunker = scriptedProvider(chunkerReplies.map((r) => JSON.stringify(r)));
+  const chunkerProvider = skippingExplore(chunker.provider);
   return {
     explainer,
     chunker,
-    providerFor: (role) => (role === "explainer" ? explainer.provider : chunker.provider),
+    providerFor: (role) => (role === "explainer" ? explainer.provider : chunkerProvider),
+  };
+}
+
+/**
+ * `provider`, answering every request to explore the project (see `ProjectExplorer`) with no tools, without using up
+ * or recording a scripted reply, so tests of re-plans and alternatives script only the answers they check.
+ */
+export function skippingExplore(provider: ModelProvider): ModelProvider {
+  return {
+    ...provider,
+    generateText: (request) =>
+      request.json?.name === "explore"
+        ? Promise.resolve({ text: '{"tools":[]}', usage: {}, finishReason: "stop", warnings: [] })
+        : provider.generateText(request),
   };
 }
 
