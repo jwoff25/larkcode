@@ -10,7 +10,7 @@ import type {
   SessionView,
 } from "@larkcode/rpc";
 import { RpcCallError } from "@larkcode/rpc";
-import type { ChatMode, ChatTrigger } from "@larkcode/schema";
+import type { ChatMode, ChatTrigger, CodeSelection } from "@larkcode/schema";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PendingAttachment } from "./chat/attachments.js";
 
@@ -70,6 +70,14 @@ export interface QueuedMessage {
   mode: ChatMode;
   /** The files to send with it. */
   attachments: readonly PendingAttachment[];
+  /** The lines of code it asks about. */
+  code?: CodeSelection;
+}
+
+/** What a chat message carries besides its text: attached files, and the lines of code it asks about. */
+export interface MessageExtras {
+  attachments?: readonly PendingAttachment[];
+  code?: CodeSelection;
 }
 
 /** Everything the UI shows about the connection to the session. */
@@ -106,10 +114,10 @@ export interface SessionControls {
   openProject(path: string): Promise<void>;
   /** Runs a session step; resolves true when it succeeded. */
   run<M extends ActionMethod>(label: string, method: M, params: MethodParams<M>): Promise<boolean>;
-  /** Sends a chat message, with any attached files; resolves true when it was handled. */
-  chat(message: string, mode: ChatMode, attachments?: readonly PendingAttachment[]): Promise<boolean>;
+  /** Sends a chat message, with any attached files and selected code; resolves true when it was handled. */
+  chat(message: string, mode: ChatMode, extras?: MessageExtras): Promise<boolean>;
   /** Adds a message to the queue, to be sent once the session is free (in order, one at a time). */
-  queueMessage(message: string, mode: ChatMode, attachments?: readonly PendingAttachment[]): void;
+  queueMessage(message: string, mode: ChatMode, extras?: MessageExtras): void;
   /** Takes a message off the queue, for editing or dropping; returns it, or undefined when it already left. */
   unqueueMessage(id: string): QueuedMessage | undefined;
   /** Sends the queued messages again after a failure or Stop paused them. */
@@ -292,7 +300,7 @@ export function useSession(
         true,
         QUIET_METHODS.has(method) ? undefined : { type: "action", label },
       ),
-    chat: (message, mode, attachments = []) =>
+    chat: (message, mode, { attachments = [], code } = {}) =>
       perform(
         mode === "plan" ? "Planning" : mode === "explain" ? "Explaining" : "Thinking",
         async () => {
@@ -300,17 +308,21 @@ export function useSession(
             message,
             mode,
             ...(attachments.length > 0 ? { attachments: attachments.map((a) => a.source) } : {}),
+            ...(code ? { code } : {}),
           });
           setView(result.view);
           setNotices([]);
         },
         true,
-        { type: "message", text: message, mode },
+        { type: "message", text: message, mode, ...(code ? { code } : {}) },
         attachments,
       ),
-    queueMessage: (message, mode, attachments = []) => {
+    queueMessage: (message, mode, { attachments = [], code } = {}) => {
       nextQueueId.current += 1;
-      setQueue([...queueRef.current, { id: `q${nextQueueId.current}`, text: message, mode, attachments }]);
+      setQueue([
+        ...queueRef.current,
+        { id: `q${nextQueueId.current}`, text: message, mode, attachments, ...(code ? { code } : {}) },
+      ]);
     },
     unqueueMessage: (id) => {
       const item = queueRef.current.find((queued) => queued.id === id);
@@ -386,7 +398,7 @@ export function useSession(
     const [next, ...rest] = queue;
     if (!next) return;
     setQueue(rest);
-    void sendNext(next.text, next.mode, next.attachments);
+    void sendNext(next.text, next.mode, { attachments: next.attachments, code: next.code });
   }, [busy, queuePaused, queue, view, setQueue, sendNext]);
 
   return [{ view, recentProjects, busy, progress, notices, error, question, live, queue, queuePaused }, controls];

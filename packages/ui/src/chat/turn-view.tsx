@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Alert, Book, Check, ChevronRight, ListPlan, Pencil, Question, Spinner, Wrench } from "../icons.js";
 import type { LiveTurn, PendingQuestion } from "../use-session.js";
 import { type PendingAttachment, PendingAttachments, SavedAttachments } from "./attachments.js";
+import { CodeSelectionView } from "./code-selection-view.js";
 import { InlineMarkdown, Markdown } from "./markdown.js";
 
 const ROUTE_LABELS: Readonly<Record<ChatRoute, string>> = {
@@ -43,6 +44,7 @@ export function TriggerView({ trigger, pending }: { trigger: ChatTrigger; pendin
         ) : null}
         {trigger.attachments ? <SavedAttachments attachments={trigger.attachments} /> : null}
         {pending ? <PendingAttachments attachments={pending} /> : null}
+        {trigger.code ? <CodeSelectionView code={trigger.code} /> : null}
         <p>{trigger.text}</p>
       </div>
     </div>

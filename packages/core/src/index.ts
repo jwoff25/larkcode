@@ -16,6 +16,7 @@ export * from "./chunk-plan.js";
 export * from "./chunk-state.js";
 export * from "./chunk-writer.js";
 export * from "./code-browser.js";
+export * from "./code-selection.js";
 export * from "./delivery.js";
 export * from "./endpoint-trust.js";
 export * from "./entry-points.js";

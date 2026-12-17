@@ -1,6 +1,7 @@
 import { Book, Close, ListPlan, Pencil } from "../icons.js";
 import type { QueuedMessage } from "../use-session.js";
 import { PendingAttachments } from "./attachments.js";
+import { CodeSelectionView } from "./code-selection-view.js";
 
 type Props = {
   queue: readonly QueuedMessage[];
@@ -44,6 +45,7 @@ export function QueuedMessages({ queue, isPaused, onEdit, onRemove, onResume }: 
                 </span>
               ) : null}
               <PendingAttachments attachments={item.attachments} />
+              {item.code ? <CodeSelectionView code={item.code} /> : null}
               <p>{item.text}</p>
             </div>
             <button

@@ -73,6 +73,7 @@ import {
   takeChatOffer,
   triageMessage,
   withAttachments,
+  withCodeSelection,
   withoutCliGuidance,
   writeSpec,
 } from "@larkcode/core";
@@ -941,12 +942,19 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       "request" in params
         ? run({ type: "message", text: params.request, mode: "plan" }, (ctx) => writeFullSpec(ctx, params.request))
         : run({ type: "message", text: params.feedback, mode: "plan" }, (ctx) => reviseSpec(ctx, params.feedback)),
-    "session.chat": async ({ message, mode, attachments = [] }) => {
+    "session.chat": async ({ message, mode, attachments = [], code }) => {
       const effective = await effectiveMode(mode);
       const attached = await saveChatAttachments(root, attachments);
       return run(
-        { type: "message", text: message, mode: effective, ...(attached.length > 0 ? { attachments: attached } : {}) },
-        (ctx) => chat(ctx, message, effective, attached),
+        {
+          type: "message",
+          text: message,
+          mode: effective,
+          ...(attached.length > 0 ? { attachments: attached } : {}),
+          ...(code ? { code } : {}),
+        },
+        // The models read the selected code with the message, wherever it goes: an answer, feedback or new work.
+        (ctx) => chat(ctx, withCodeSelection(message, code), effective, attached),
       );
     },
     "session.readAttachment": ({ attachment }) => readChatImage(root, attachment),

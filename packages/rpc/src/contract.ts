@@ -7,6 +7,7 @@ import {
   ChatTurnSchema,
   ChunkIdSchema,
   ChunkSchema,
+  CodeSelectionSchema,
   EditCategorySchema,
   EnvVarNameSchema,
   GitShaSchema,
@@ -355,7 +356,8 @@ export const RPC_METHODS = {
    * back to a chunk, start over from the plan, the spec or a new request); otherwise it is answered. In explain mode (`mode`, or the chat's saved mode) it is only ever explained, and
    * the explanations of code are saved as margin notes. `attachments` are files sent with the message: new ones
    * (images and text files, checked and saved in `.harness/attachments/`) or ones an earlier message saved, when a
-   * message is sent again.
+   * message is sent again. `code` is the lines the user selected in the Changes or Code panel to ask about: the
+   * models read the message as being about them.
    */
   "session.chat": {
     params: z.strictObject({
@@ -365,6 +367,7 @@ export const RPC_METHODS = {
         .array(z.union([ChatAttachmentUploadSchema, ChatAttachmentSchema]))
         .max(MAX_CHAT_ATTACHMENTS)
         .optional(),
+      code: CodeSelectionSchema.optional(),
     }),
     result: ActionResultSchema,
   },

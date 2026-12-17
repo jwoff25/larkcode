@@ -6,7 +6,7 @@ import { annotationsForFile, unitTestNotes } from "../annotations.js";
 import { countChanges, parseDiffRows } from "../diff-rows.js";
 import { FILE_KIND_LABELS, fileKindClass } from "../file-kinds.js";
 import { guideFor } from "../phase-actions.js";
-import { useHarness } from "../session-context.js";
+import { useHarness, useSessionContext } from "../session-context.js";
 import { useTokens } from "../use-tokens.js";
 
 type ViewMode = "diff" | "file";
@@ -31,6 +31,7 @@ export function ChangesPanel() {
 
 function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
   const { chunk } = presented;
+  const { askAboutCode } = useSessionContext();
   const [selectedFile, setSelectedFile] = useState(chunk.changes[0]?.file ?? "");
   const [focusLine, setFocusLine] = useState<number | undefined>(undefined);
   const [mode, setMode] = useState<ViewMode>("diff");
@@ -40,6 +41,18 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
   const change = chunk.changes.find((c) => c.file === selectedFile) ?? chunk.changes[0];
   const content = presented.files.find((f) => f.file === change?.file)?.content ?? null;
   const tokens = useTokens(content, change?.file ?? "");
+  const diffRows = useMemo(() => parseDiffRows(change?.patch ?? ""), [change?.patch]);
+  // Memoised: the code view keeps a selection of lines for as long as its rows stay the same.
+  const rows: CodeRow[] = useMemo(
+    () =>
+      mode === "diff" || content === null
+        ? diffRows.map((row, i) => ({ key: `d${i}`, ...row }))
+        : content
+            .replace(/\n$/, "")
+            .split("\n")
+            .map((text, i) => ({ key: `f${i}`, kind: "line", text, newLine: i + 1 })),
+    [mode, content, diffRows],
+  );
   if (!change) return null;
 
   const select = (file: string, line?: number) => {
@@ -52,15 +65,7 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
     return { label: link.label, onClick: () => select(link.file, link.line) };
   };
 
-  const diffRows = parseDiffRows(change.patch);
   const { added, removed } = countChanges(diffRows);
-  const rows: CodeRow[] =
-    mode === "diff" || content === null
-      ? diffRows.map((row, i) => ({ key: `d${i}`, ...row }))
-      : content
-          .replace(/\n$/, "")
-          .split("\n")
-          .map((text, i) => ({ key: `f${i}`, kind: "line", text, newLine: i + 1 }));
 
   return (
     <div className="panel changes">
@@ -114,6 +119,7 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
         tokens={tokens}
         actionFor={actionFor}
         focusLine={focusLine}
+        onAsk={askAboutCode}
       />
     </div>
   );

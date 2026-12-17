@@ -94,7 +94,8 @@ export function explainModePrompt(snapshot: ProjectSnapshot): RolePrompt<Explain
       "numbers). Notes are saved and shown beside that code in the code browser for as long as it stays the same, " +
       "so each must make sense on its own, without the chat. kind is block (what a block does), line (one tricky " +
       "line), why (a design choice) or warning (a pitfall or limitation). Leave notes empty when the answer isn't " +
-      "about specific code, such as a question about the spec or the plan.\n\n" +
+      "about specific code, such as a question about the spec or the plan. When the user selected lines to ask about, " +
+      "answer about those lines and put at least one note on them.\n\n" +
       `${CHAT_TOOLS_GUIDE}\n\n` +
       writingGuide("explanation"),
     schema: explainAnswerSchema(snapshot),

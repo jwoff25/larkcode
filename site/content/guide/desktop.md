@@ -47,6 +47,14 @@ any code, and the notes from each answer are added to the Code panel. Explain mo
 on, every button that would change something is disabled, and LarkCode itself refuses to write a project file or move
 the session, from the app, the command line (`larkcode chat-mode`) or Claude Code. Switch back to Code or Plan to act.
 
+## Asking about specific lines
+
+In the **Changes** and **Code** panels you can ask about particular lines. Drag across the code, or click a line
+number and Shift-click another, then press **Ask LarkCode** in the notes card. The lines go to the chat box as a chip;
+type your question (or just press Enter to have them explained). LarkCode reads the question with those lines, in
+whatever mode the chat is in: in Explain mode the answer also leaves margin notes on them, and in Code mode you can ask
+for a change to just those lines.
+
 ## Terminal
 
 Press **Terminal** in the header, or Ctrl+\` (on every OS), to open a terminal under the panels. It runs your usual

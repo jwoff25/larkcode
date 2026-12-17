@@ -1341,6 +1341,30 @@ describe("the desktop session service", () => {
       });
     });
 
+    it("explains the lines the user selected, with the message, and keeps the selection on the turn", async () => {
+      const { handlers, requests } = await presentFirstChunk(await repo(), {
+        explainer: [
+          {
+            reply: "It exports `a`.",
+            notes: [{ file: "src/a.mjs", range: { startLine: 1, endLine: 1 }, kind: "line", text: "Exports a." }],
+          },
+        ],
+      });
+      const code = { file: "src/a.mjs", range: { startLine: 1, endLine: 1 }, view: "file" as const, text: A.trim() };
+
+      const result = await handlers["session.chat"]({ message: "why export it?", mode: "explain", code });
+
+      const prompt = requests.get("explainer")?.at(-1)?.messages[0]?.content ?? "";
+      expect(prompt).toContain(
+        "The user selected line 1 of src/a.mjs, as the file is now:\n```\n1 | export const a = 1;\n```\n\n" +
+          "Their message is about those lines:\nwhy export it?",
+      );
+      expect(result.view.harness?.chat.at(-1)).toMatchObject({
+        trigger: { type: "message", text: "why export it?", mode: "explain", code },
+        route: "explain",
+      });
+    });
+
     it("refuses every action that would change something until the user leaves explain mode", async () => {
       const { handlers } = await presentFirstChunk(await repo(), { explainer: [explanation("src/b.mjs", 2, false)] });
       await handlers["session.setChatMode"]({ mode: "explain" });
