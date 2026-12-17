@@ -54,6 +54,19 @@ describe("the Changes panel", () => {
     expect(within(notes()).getByText(/Hover over a marked line/)).toBeTruthy();
   });
 
+  it("keeps the file tabs and the view toggle above the code, out of its scroll area", async () => {
+    await openApp(sessionView());
+    const changes = await screen.findByRole("region", { name: "Changes" });
+    const code = within(changes).getByTestId("changes-code");
+    // Only the code scrolls, so the header stays in view however far down the file is scrolled.
+    expect(within(code).getByText("export function sum(a, b) {")).toBeTruthy();
+    expect(within(code).queryByRole("tablist", { name: "Files in this chunk" })).toBeNull();
+    expect(within(code).queryByRole("button", { name: "Diff" })).toBeNull();
+    const header = within(changes).getByRole("tablist", { name: "Files in this chunk" }).parentElement;
+    expect(header?.classList.contains("changes-header")).toBe(true);
+    expect(header?.compareDocumentPosition(code)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("switches between the diff and the full file, and between files", async () => {
     const second = { file: "src/main.js", patch: "--- a/src/main.js\n+++ b/src/main.js\n@@ -1 +1 @@\n-old\n+new\n" };
     const chunk = { ...CHUNK, changes: [...CHUNK.changes, second] };

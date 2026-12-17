@@ -3691,3 +3691,25 @@ consequences, next to the change.
 **Expected:** the HLD names `frontend-ui-engineering` and lists the dialog's states. The code uses the project's own
 components, a `<button>` with a label for close, moves focus into the dialog and back on close, and the explanation
 lists what to check by hand (keyboard, screen reader).
+
+## Changes panel header (CH)
+
+The header of the Changes panel (the file count, the file tabs, the `+/−` line counts and the Diff / Full file toggle)
+stays at the top of the panel while the code scrolls beneath it.
+
+### CH-1 The header stays in view while you scroll a file
+
+1. Present a chunk that changes several files, at least one of them long.
+2. In the Changes panel, choose the long file and click **Full file**. Scroll down to the end of the file.
+
+**Expected:** the file tabs, the line counts and the Diff / Full file toggle stay at the top of the panel the whole
+way down; only the code moves. Clicking another file tab or **Diff** works without scrolling back up. A pinned note
+beside the code stays in view just below the header.
+
+### CH-2 Many file tabs don't push the code out of a short panel
+
+1. Present a chunk that changes many files (enough that the tabs wrap onto three or more rows).
+2. Drag the Changes panel's edge to make it short.
+
+**Expected:** the header takes at most about 40% of the panel's height and scrolls on its own; the code keeps the rest
+and scrolls separately.

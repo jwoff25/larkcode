@@ -69,7 +69,8 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
 
   return (
     <div className="panel changes">
-      <div className="toolbar">
+      {/* The header stays put while the code scrolls beneath it, so the file tabs and view toggle are always in reach. */}
+      <div className="toolbar changes-header">
         {chunk.changes.length > 1 ? (
           <span className="badge" title="This chunk changes more than one file">
             {chunk.changes.length} files
@@ -110,17 +111,19 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
           </button>
         </fieldset>
       </div>
-      <AnnotatedCode
-        // A new file or a followed link starts afresh, with the linked line pinned.
-        key={`${change.file}:${focusLine ?? ""}`}
-        file={change.file}
-        rows={rows}
-        annotations={annotationsForFile(notes, change.file)}
-        tokens={tokens}
-        actionFor={actionFor}
-        focusLine={focusLine}
-        onAsk={askAboutCode}
-      />
+      <div className="changes-code" data-testid="changes-code">
+        <AnnotatedCode
+          // A new file or a followed link starts afresh, with the linked line pinned.
+          key={`${change.file}:${focusLine ?? ""}`}
+          file={change.file}
+          rows={rows}
+          annotations={annotationsForFile(notes, change.file)}
+          tokens={tokens}
+          actionFor={actionFor}
+          focusLine={focusLine}
+          onAsk={askAboutCode}
+        />
+      </div>
     </div>
   );
 }

@@ -1966,6 +1966,31 @@ body.is-resizing .splitter::after {
   margin-left: auto;
 }
 
+/*
+ * The Changes panel scrolls only its code: the header with the file tabs, the line counts and the Diff / Full file
+ * toggle stays at the top, and the notes beside the code stick to the top of the code's own scroll area.
+ */
+.panel.changes {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+.changes-header {
+  flex: none;
+  /* A long list of file tabs scrolls on its own rather than squeezing the code out of the panel. */
+  max-height: 40%;
+  overflow-y: auto;
+}
+
+.changes-code {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 24px;
+}
+
 /* Notes sit beside the code, never above it: a note that pushed the code down would move the line under the pointer. */
 .annotated-code {
   display: grid;
