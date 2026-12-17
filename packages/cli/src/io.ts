@@ -5,6 +5,8 @@ export interface Io {
   cwd: string;
   /** Environment variables; API keys are read from here. */
   env: Readonly<Record<string, string | undefined>>;
+  /** The user's home folder, where their own instruction files and skills are. Defaults to the OS's. */
+  home?: string;
   /** Replaces the global `fetch` for model calls, for tests. */
   fetch?: typeof globalThis.fetch;
   /**

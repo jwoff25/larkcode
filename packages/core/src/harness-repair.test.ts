@@ -56,6 +56,7 @@ describe("checkHarness", () => {
     await writeFile(store.path(HARNESS_FILES.chat), '{"turns": [');
     await writeFile(store.path(HARNESS_FILES.plan), "{}");
     await writeFile(store.path("chunks/001/quiz.json"), "[]");
+    await writeFile(store.path(HARNESS_FILES.skills), '{"active": ["Not A Name"]}');
     const log = await store.readText(HARNESS_FILES.log);
     await writeFile(store.path(HARNESS_FILES.log), `not json\n${log}`);
 
@@ -64,10 +65,11 @@ describe("checkHarness", () => {
     expect(problems.map(({ file, repair }) => ({ file, repair }))).toEqual([
       { file: "plan.json", repair: "restore" },
       { file: "chat.json", repair: "remove" },
+      { file: "skills.json", repair: "remove" },
       { file: "log.jsonl", repair: "drop-bad-lines" },
       { file: "chunks/001/quiz.json", repair: "remove" },
     ]);
-    expect(problems[2]?.message).toMatch(/^line 1 is invalid: /);
+    expect(problems[3]?.message).toMatch(/^line 1 is invalid: /);
   });
 
   it("finds a cursor that points at a chunk the plan doesn't have", async () => {

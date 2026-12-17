@@ -55,6 +55,7 @@ larkcode reject --reason "too clever"                    # or ask for a differen
 larkcode replan                                          # after a change of direction: see the plan diff, then approve or reject
 larkcode back                                            # or take the current chunk out and reopen the last one
 larkcode history                                         # every approved chunk is a commit on your branch
+larkcode skills                                          # the AGENTS.md / CLAUDE.md files and skills the models follow
 larkcode revert 1a2b3c4 src/parser.ts                    # undo a chunk's commit, or only some of its files
 larkcode next                                            # show the waiting chunk again
 larkcode status                                          # where you are and what to do next

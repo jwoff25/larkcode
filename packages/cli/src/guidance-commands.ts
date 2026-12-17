@@ -1,0 +1,39 @@
+import { homedir } from "node:os";
+import { loadProjectGuidance } from "@larkcode/core";
+import { singlePath } from "./command-utils.js";
+import type { Io } from "./io.js";
+
+/**
+ * `larkcode skills [path]`: the instruction files (AGENTS.md, CLAUDE.md) and skills the models are given for the
+ * project, the skills the current task uses, and any that were left out and why.
+ */
+export async function skillsCommand(args: string[], io: Io): Promise<number> {
+  const root = singlePath("skills", args, io);
+  const guidance = await loadProjectGuidance(root, { home: io.home ?? homedir(), env: io.env });
+  if (guidance.instructions.length === 0) {
+    io.out("Instructions: none. Add an AGENTS.md or CLAUDE.md to the project for the models to follow.");
+  } else {
+    io.out("Instructions the models follow:");
+    for (const file of guidance.instructions) {
+      const notes = [
+        file.appliesTo ? `for ${file.appliesTo}/` : undefined,
+        file.importedBy ? `imported by ${file.importedBy}` : undefined,
+      ].filter((note) => note !== undefined);
+      io.out(`  ${file.label}${notes.length > 0 ? `  (${notes.join(", ")})` : ""}`);
+    }
+  }
+  if (guidance.skills.length === 0) {
+    io.out("Skills: none. Add one as .claude/skills/<name>/SKILL.md or .agents/skills/<name>/SKILL.md.");
+  } else {
+    const active = new Set(guidance.active.map((a) => a.skill.name));
+    io.out("Skills:");
+    for (const skill of guidance.skills) {
+      io.out(`  ${skill.name}${active.has(skill.name) ? " [in use]" : ""}  (${skill.scope}) ${skill.description}`);
+    }
+  }
+  if (guidance.problems.length > 0) {
+    io.out("Left out:");
+    for (const problem of guidance.problems) io.out(`  ${problem}`);
+  }
+  return 0;
+}

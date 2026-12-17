@@ -20,6 +20,7 @@ import {
   foldRequests,
   gitignoreMessage,
   goToChunk,
+  guidedProviders,
   HarnessStore,
   hasProviderKey,
   initHarness,
@@ -91,6 +92,7 @@ import {
   type ChatAttachment,
   type ChatMode,
   type ChatTrigger,
+  type Config,
   chunkName,
   DEFAULT_SETUP_MODELS,
   isJustInTime,
@@ -232,8 +234,16 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const store = new HarnessStore(root);
     const config = await store.readConfig();
     const environment = await env();
-    return (role) => journaled(loggingCalls(providerForRole(config, role, { env: environment, trust }), role, store));
+    const guided = guidedRoleProviders(config, environment);
+    return (role) => journaled(loggingCalls(guided(role), role, store));
   };
+
+  /** The model for each role; the roles that design and write code get the project's instructions and skills. */
+  const guidedRoleProviders = (config: Config, environment: Readonly<Record<string, string | undefined>>) =>
+    guidedProviders(root, (role) => providerForRole(config, role, { env: environment, trust }), {
+      home: options.home ?? homedir(),
+      env: environment,
+    });
 
   /**
    * Starts writing the next chunk of a just-in-time plan in the background (see `prefetchNextChunk`), unless that is
@@ -246,9 +256,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const done = (async () => {
       const store = new HarnessStore(root);
       const [config, environment] = await Promise.all([store.readConfig(), env()]);
-      const providerFor =
-        options.providerFor ??
-        ((role: Role) => loggingCalls(providerForRole(config, role, { env: environment, trust }), role, store));
+      const guided = guidedRoleProviders(config, environment);
+      const providerFor = options.providerFor ?? ((role: Role) => loggingCalls(guided(role), role, store));
       await prefetchNextChunk(root, { providerFor, env: environment, signal: controller.signal });
     })()
       .catch((err: unknown) => {

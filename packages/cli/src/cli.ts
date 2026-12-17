@@ -19,6 +19,7 @@ import { backCommand, nextCommand, restartCommand } from "./chunk-commands.js";
 import { cliEndpointTrust } from "./command-utils.js";
 import { configCommand } from "./config-commands.js";
 import { doctorCommand } from "./doctor-commands.js";
+import { skillsCommand } from "./guidance-commands.js";
 import { historyCommand, revertCommand } from "./history-commands.js";
 import { hookCommand } from "./hook-commands.js";
 import { initCommand, modelsCommand } from "./init-commands.js";
@@ -130,6 +131,9 @@ Working on a project:
                  them from the newest sound checkpoint (restore), or remove them
                  to set the project up again (reset). The old files are saved
                  first; your code is never changed
+  skills [path]  List the AGENTS.md / CLAUDE.md instructions and the skills the
+                 models are given, the skills the current task uses, and any
+                 left out and why
   history [path] List the approved chunks' commits on your branch (each approved
                  chunk is its own commit), with the files each changed
   revert <commit> [file...]
@@ -213,6 +217,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await restartCommand(rest, io);
       case "history":
         return await historyCommand(rest, io);
+      case "skills":
+        return await skillsCommand(rest, io);
       case "revert":
         return await revertCommand(rest, io);
       case "review":

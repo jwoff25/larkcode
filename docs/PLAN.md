@@ -116,6 +116,7 @@ docs/
   attachments/       # files attached to chat messages, named <sha256>.<png|jpg|gif|webp|txt>
   margin-notes.json  # saved explanations, each anchored to a hash of the lines it explains
   resume.json        # what an interrupted step had finished (model replies, check runs, answers), to resume it
+  skills.json        # the user's skills the planner chose for the current task (written with the HLD)
   chunks/
     003/
       chunk.json     # code changes + annotations (see below)
@@ -802,6 +803,29 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   Start over; a message cut short before it changed the phase gets its own card that sends it again. Closing a window
   (or quitting) while a step runs asks first (`SessionService.busyWith`), then cancels it and waits up to 5 s
   (`stop()`) so its work is saved. The CLI doesn't journal yet.
+
+### Project instructions and skills
+
+- **Instruction files** (core `loadInstructions`): the user's `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and
+  `AGENTS.md` in the LarkCode user folder, then the project's `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md` and
+  `CLAUDE.local.md`, folder by folder from the root down (a file below the root is marked as applying to its folder),
+  then the root's `.claude/rules/**.md`. Both CLAUDE.md and AGENTS.md are read; `@path` imports are followed up to
+  4 deep, and a file reached twice is read once. A project file may only import from the project, and a user file
+  only from the home folder. LarkCode's own `<!-- larkcode:start -->` section of AGENTS.md is left out. Limits: 16k
+  characters a file, 48k in all.
+- **Skills** (core `discoverSkills`, the Agent Skills format of agentskills.io): `<root>/<name>/SKILL.md` with YAML
+  front matter (`name`, defaulting to the folder, and `description`, required; other fields ignored). Roots, first
+  wins on a name: the project's `.claude/skills` and `.agents/skills`, then the user's `~/.claude/skills`,
+  `~/.agents/skills` and `skills` in the LarkCode user folder. A project skill that links outside the project is
+  left out.
+- **Delivery** (core `guidedProviders`, used by the CLI's `providersFor` and the desktop session service): the
+  planner, chunker and reconciler get, at the end of every system prompt, the instruction files, a list of every
+  skill (name, description, path) and the full instructions of the skills in use. The guidance is read again for
+  each model call. LarkCode's own rules win over the instructions where they conflict.
+- **Choosing skills**: the HLD's `skills` field (`SpecDraftSchema`) names the skills the task follows; `writeSpec`
+  saves them in `.harness/skills.json` (`ActiveSkillsSchema`) and lists them in `spec.md`. The chat can read any
+  listed skill with its read tool: the user's skill folders are readable without asking, like the project.
+  `larkcode skills` lists what the models get, and what was left out and why.
 
 ### Margin notes and explain mode
 

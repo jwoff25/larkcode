@@ -3521,3 +3521,84 @@ feature.
 
 **Expected:** `.harness/log.jsonl` shows an `explore` call for the chunker before the `replan` (or alternative) call,
 and the proposal uses names that exist in files it wasn't shown.
+
+## Project instructions and skills (IS)
+
+The models that design, write and review code (planner, chunker, reconciler) follow the project's and the user's
+AGENTS.md / CLAUDE.md files, and use Agent Skills (`SKILL.md` folders) from the project and the home folder.
+
+Set up: a project with LarkCode set up (a small Node.js project works). Back up `~/.claude/CLAUDE.md` and
+`~/.claude/skills/` if you have them.
+
+### IS-1 AGENTS.md and CLAUDE.md shape the code
+
+1. Add `AGENTS.md` at the project root saying "Name every exported function with a `do` prefix, such as `doSum`."
+2. Add `CLAUDE.md` with one line, `@AGENTS.md`, and a `CLAUDE.local.md` saying "Write comments in French."
+3. Run `larkcode skills` in the project.
+4. Ask for a small change (in the app's chat or with `larkcode hld "add a function that doubles a number"`), approve
+   the HLD and the LLD, and look at the first chunk.
+
+**Expected:** step 3 lists `CLAUDE.md`, `AGENTS.md (imported by CLAUDE.md)` and `CLAUDE.local.md`, each once. The
+chunk's exported functions start with `do`, and its comments are in French.
+
+### IS-2 A subfolder's file applies to that folder
+
+1. Add `web/AGENTS.md` saying "Files in this folder use tabs for indentation."
+2. Run `larkcode skills`, then ask for a change that adds a file under `web/` and one at the root.
+
+**Expected:** `larkcode skills` shows `web/AGENTS.md  (for web/)`. The new file under `web/` is indented with tabs;
+the one at the root follows the project's usual style.
+
+### IS-3 LarkCode's own AGENTS.md section isn't given to its models
+
+1. Run `larkcode init --agent-notes` (or set the project up with agent notes) so AGENTS.md has a
+   `<!-- larkcode:start -->` section, and nothing else in AGENTS.md.
+2. Run `larkcode skills`.
+
+**Expected:** "Instructions: none ..." (the LarkCode section is for other agents that drive LarkCode).
+
+### IS-4 An import can't reach outside the project
+
+1. Put a file `~/lc-secret.md` with the text `secret`. Add a line `@~/lc-secret.md` to the project's AGENTS.md.
+2. Run `larkcode skills`.
+
+**Expected:** under "Left out:", "AGENTS.md imports ~/lc-secret.md, which is outside the project, so it was left
+out." The same line in `~/.claude/CLAUDE.md` instead is followed (listed as imported by `~/.claude/CLAUDE.md`).
+
+### IS-5 The HLD picks a skill and the chunks follow it
+
+1. Create `.claude/skills/http-routes/SKILL.md`:
+
+   ```markdown
+   ---
+   name: http-routes
+   description: How to add an HTTP route to this project. Use when a task adds or changes a route.
+   ---
+   Every route handler lives in its own file under routes/ and starts with the comment `// route: <path>`.
+   ```
+2. Create `~/.claude/skills/release-notes/SKILL.md` with the description "Writes release notes." and any body.
+3. Run `larkcode skills`.
+4. Ask for "add a /health route that returns ok" and read the HLD.
+5. Approve the HLD and the LLD and read the chunks.
+6. Run `larkcode skills` again, then ask for a task that has nothing to do with routes and read its HLD.
+
+**Expected:** step 3 lists `http-routes (project)` and `release-notes (user)`. The HLD from step 4 ends with a
+**Skills** section naming `http-routes` (not `release-notes`). The route's handler is in its own file under `routes/`
+and starts with `// route: /health`. Step 6 first shows `http-routes [in use]`; the unrelated task's HLD has no
+Skills section, and `larkcode skills` no longer marks it in use.
+
+### IS-6 Skills that can't be used are explained
+
+1. Add `.agents/skills/Bad Skill/SKILL.md` with no front matter, and `~/.claude/skills/http-routes/SKILL.md` (same
+   name as the project's skill from IS-5) with a valid front matter.
+2. Run `larkcode skills`.
+
+**Expected:** under "Left out:", the bad skill "has no front matter", and the user's `http-routes` "is hidden by the
+skill of the same name" in the project. The project's `http-routes` is still listed.
+
+### IS-7 The chat reads a skill on request
+
+1. In the desktop app's chat, ask "What does my release-notes skill say?".
+
+**Expected:** the chat reads `~/.claude/skills/release-notes/SKILL.md` without asking for permission (its step shows
+the read) and answers from it. Reading another file in your home folder still asks.

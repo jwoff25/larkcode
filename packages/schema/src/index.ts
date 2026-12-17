@@ -20,3 +20,4 @@ export * from "./quiz.js";
 export * from "./replan.js";
 export * from "./resume.js";
 export * from "./review.js";
+export * from "./skills.js";

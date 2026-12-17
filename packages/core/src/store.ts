@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { access, appendFile, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
+  type ActiveSkills,
+  ActiveSkillsSchema,
   type AnswerKey,
   AnswerKeySchema,
   type Chat,
@@ -57,6 +59,8 @@ export const HARNESS_FILES = {
   chat: "chat.json",
   marginNotes: "margin-notes.json",
   resume: "resume.json",
+  /** The skills the planner chose for the current task (see `ActiveSkillsSchema`). */
+  skills: "skills.json",
 } as const;
 
 /**
@@ -202,6 +206,17 @@ export class HarnessStore {
   /** Validates and atomically writes `margin-notes.json`. */
   writeMarginNotes(notes: MarginNotes): Promise<void> {
     return this.writeJson(HARNESS_FILES.marginNotes, MarginNotesSchema, notes);
+  }
+
+  /** Reads and validates `skills.json`, or returns no skills when the task has none. */
+  async readActiveSkills(): Promise<ActiveSkills> {
+    if (!(await this.has(HARNESS_FILES.skills))) return { active: [] };
+    return this.readJson(HARNESS_FILES.skills, ActiveSkillsSchema);
+  }
+
+  /** Validates and atomically writes `skills.json`. */
+  writeActiveSkills(skills: ActiveSkills): Promise<void> {
+    return this.writeJson(HARNESS_FILES.skills, ActiveSkillsSchema, skills);
   }
 
   /** Reads and validates `chunks/<id>/chunk.json`. */

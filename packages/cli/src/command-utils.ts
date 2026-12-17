@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
@@ -5,6 +6,7 @@ import {
   type EndpointTrust,
   EndpointTrustStore,
   endpointTrust,
+  guidedProviders,
   HarnessStore,
   LarkCodeError,
   loggingCalls,
@@ -29,11 +31,19 @@ export async function openStore(root: string): Promise<HarnessStore> {
   return store;
 }
 
-/** Providers are created on first use, so a role that isn't needed doesn't need a key. */
+/**
+ * Providers are created on first use, so a role that isn't needed doesn't need a key. The roles that design and write
+ * code get the project's AGENTS.md / CLAUDE.md instructions and skills (see `guidedProviders`).
+ */
 export async function providersFor(store: HarnessStore, io: Io): Promise<(role: Role) => ModelProvider> {
   const config = await store.readConfig();
   const trust = cliEndpointTrust(io);
-  return (role) => loggingCalls(providerForRole(config, role, { env: io.env, fetch: io.fetch, trust }), role, store);
+  const guided = guidedProviders(
+    store.projectRoot,
+    (role) => providerForRole(config, role, { env: io.env, fetch: io.fetch, trust }),
+    { home: io.home ?? homedir(), env: io.env },
+  );
+  return (role) => loggingCalls(guided(role), role, store);
 }
 
 /** The user's allowed endpoints, asking on the terminal about a new one (and refusing it when there is none). */
