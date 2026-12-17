@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import type { Chunk, EditCategory, Plan, PlanChunk, Proposal, Review, ReviewItem } from "@larkcode/schema";
-import { reportActivity, trackActivity } from "./activity.js";
+import { narrate, trackActivity } from "./activity.js";
 import { applyChunk } from "./chunk-files.js";
 import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
@@ -44,11 +44,10 @@ export async function reviewEdits(options: {
   });
   const hunks = await trackActivity("Reading your edits", async () => {
     const paths = await git.changedFiles(chunk.appliedSha, editsSha, PROJECT_PATHSPEC);
-    reportActivity({
-      key: "edits-files",
-      message: `You changed ${paths.length} file${paths.length === 1 ? "" : "s"}`,
-      done: true,
-    });
+    narrate(
+      `You changed ${paths.length === 1 ? "1 file" : `${paths.length} files`} after the chunk was shown, so I'm ` +
+        "checking what each edit means for the rest of the plan before moving on.",
+    );
     const diffs = await Promise.all(
       paths.map(async (file) => ({ file, patch: await git.diff(chunk.appliedSha, editsSha, [file]) })),
     );
@@ -212,6 +211,7 @@ async function classify(
   // reviewer minutes and say nothing about what the user meant.
   const generated = new Set(contents.filter((f) => isGeneratedFile(f.path, f.content)).map((f) => f.path));
   const editedFiles = contents.filter((f) => !generated.has(f.path));
+  if (generated.size > 0 && answer === undefined) narrate(generatedNote([...generated]));
   const shownHunks = hunks.map((h) =>
     generated.has(h.file) ? { ...h, patch: generatedDiffSummary(h.file, h.patch) } : h,
   );
@@ -252,4 +252,11 @@ async function applyProposal(
         `Make the change by hand if you want it, then run "larkcode review reject ${itemNumber}".`,
     );
   }
+}
+
+/** The note that says which edited files are generated, so the reviewer gets their names instead of their contents. */
+export function generatedNote(paths: readonly string[]): string {
+  const shown = paths.length > 3 ? `${paths.slice(0, 3).join(", ")} and ${paths.length - 3} more` : paths.join(", ");
+  const verb = paths.length === 1 ? "is" : "are";
+  return `${shown} ${verb} generated (a lockfile, minified code or build output), so the reviewer only sees a one-line summary of ${paths.length === 1 ? "it" : "them"}.`;
 }

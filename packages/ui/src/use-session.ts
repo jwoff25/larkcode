@@ -69,27 +69,37 @@ export interface LiveStep {
   key?: string;
   /** True once a keyed step has reported that it finished. */
   done?: boolean;
+  /** True for a note: a sentence on what LarkCode found or decided, shown as text between the steps. */
+  isNote?: boolean;
   /** When the line was first shown, for how long its step has been running. */
   startedAt: number;
 }
 
 /**
  * `steps` with a progress notification applied: a notification whose `key` matches an earlier line rewrites that line
- * (keeping when it started); anything else is a new line, with only the latest `limit` kept.
+ * (keeping when it started); anything else is a new line. Only the latest `limit` steps are kept, but every note:
+ * the notes are the story of the turn, and there are few of them.
  */
 export function withProgress(
   steps: readonly LiveStep[],
-  progress: { message: string; key?: string; done?: boolean },
+  progress: { message: string; key?: string; done?: boolean; note?: boolean },
   now: number,
   limit = PROGRESS_LIMIT,
 ): LiveStep[] {
-  const { message, key, done } = progress;
+  const { message, key, done, note } = progress;
   const finished = done ? { done } : {};
   const index = key === undefined ? -1 : steps.findIndex((step) => step.key === key);
   if (index !== -1) return steps.map((step, i) => (i === index ? { ...step, text: message, ...finished } : step));
-  return [...steps, { text: message, ...(key === undefined ? {} : { key }), ...finished, startedAt: now }].slice(
-    -limit,
-  );
+  const added: LiveStep = {
+    text: message,
+    ...(key === undefined ? {} : { key }),
+    ...finished,
+    ...(note ? { isNote: true } : {}),
+    startedAt: now,
+  };
+  const next = [...steps, added];
+  let excess = next.filter((step) => !step.isNote).length - limit;
+  return excess <= 0 ? next : next.filter((step) => step.isNote || excess-- <= 0);
 }
 
 /** A chat message sent while LarkCode was busy, waiting to be sent when it is free. */

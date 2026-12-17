@@ -131,6 +131,50 @@ function StepsView({ steps }: { steps: readonly ChatStep[] }) {
   );
 }
 
+/** A run of a turn's steps: notes stand alone, and the steps between them are grouped. */
+export type StepRun<T> =
+  | { type: "note"; item: T; index: number }
+  | { type: "steps"; items: { item: T; index: number }[] };
+
+/**
+ * Splits `items` into runs for the chat: each note on its own, shown as text, and the steps between two notes as one
+ * group, shown collapsed. Each item keeps its index in `items`.
+ */
+export function stepRuns<T>(items: readonly T[], isNote: (item: T) => boolean): StepRun<T>[] {
+  const runs: StepRun<T>[] = [];
+  items.forEach((item, index) => {
+    const last = runs.at(-1);
+    if (isNote(item)) runs.push({ type: "note", item, index });
+    else if (last?.type === "steps") last.items.push({ item, index });
+    else runs.push({ type: "steps", items: [{ item, index }] });
+  });
+  return runs;
+}
+
+/** A note: what LarkCode found or decided, as a line of text among the steps. */
+function NoteView({ text }: { text: string }) {
+  return (
+    <div className="markdown chat-note">
+      <Markdown text={text} />
+    </div>
+  );
+}
+
+/** A recorded turn's steps: notes as text, and the steps between them collapsed. */
+function SavedStepsView({ steps }: { steps: readonly ChatStep[] }) {
+  return (
+    <>
+      {stepRuns(steps, (step) => step.kind === "note").map((run) =>
+        run.type === "note" ? (
+          <NoteView key={`note-${run.index}`} text={run.item.text} />
+        ) : (
+          <StepsView key={`steps-${run.items[0]?.index}`} steps={run.items.map(({ item }) => item)} />
+        ),
+      )}
+    </>
+  );
+}
+
 /** A recorded turn: the trigger, then LarkCode's reasoning and steps (collapsed), its reply and any plan offer. */
 export function TurnView({
   turn,
@@ -148,7 +192,7 @@ export function TurnView({
       <div className={`chat-assistant${failed ? " is-failed" : ""}`}>
         {turn.route ? <div className="chat-route">{ROUTE_LABELS[turn.route]}</div> : null}
         {turn.reasoning ? <ReasoningView text={turn.reasoning} /> : null}
-        {turn.steps.length > 0 ? <StepsView steps={turn.steps} /> : null}
+        {turn.steps.length > 0 ? <SavedStepsView steps={turn.steps} /> : null}
         <div className="chat-reply">
           {turn.reply.map((paragraph, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed once written and may repeat an entry, so its position is part of its identity.
@@ -195,26 +239,37 @@ export interface QuestionControls {
 
 /**
  * Whether a live step is still running: a keyed sub-step until it reports that it is done (a check command, a model
- * call), and otherwise only the latest step.
+ * call), and otherwise only the latest step. A note is never running.
  */
 export function isRunningStep(steps: readonly LiveStep[], index: number): boolean {
   const step = steps[index];
-  if (step === undefined || step.done) return false;
-  return step.key !== undefined || index === steps.length - 1;
+  if (step === undefined || step.done || step.isNote) return false;
+  return step.key !== undefined || steps.slice(index + 1).every((later) => later.isNote);
 }
 
-/** The steps of the turn in progress, open, each running one with a spinner and how long it has been going. */
-function LiveStepsView({ steps, now, isPaused }: { steps: readonly LiveStep[]; now: number; isPaused: boolean }) {
+/** A group of the live turn's steps, open, each running one with a spinner and how long it has been going. */
+function LiveStepsView({
+  steps,
+  group,
+  now,
+  isPaused,
+}: {
+  steps: readonly LiveStep[];
+  group: readonly { item: LiveStep; index: number }[];
+  now: number;
+  isPaused: boolean;
+}) {
+  const isGroupRunning = !isPaused && group.some(({ index }) => isRunningStep(steps, index));
   return (
     <Collapsible
       className="chat-steps"
-      icon={isPaused ? <Wrench size={12} /> : <Spinner size={12} />}
-      summary={`${steps.length} step${steps.length === 1 ? "" : "s"}`}
+      icon={isGroupRunning ? <Spinner size={12} /> : <Wrench size={12} />}
+      summary={`${group.length} step${group.length === 1 ? "" : "s"}`}
       startsOpen
     >
       <ol className="chat-step-list">
-        {steps.map((step, i) => {
-          const isRunning = !isPaused && isRunningStep(steps, i);
+        {group.map(({ item: step, index }) => {
+          const isRunning = !isPaused && isRunningStep(steps, index);
           return (
             <li
               key={step.key ?? `${step.startedAt}:${step.text}`}
@@ -238,7 +293,7 @@ function LiveStepsView({ steps, now, isPaused }: { steps: readonly LiveStep[]; n
 }
 
 /**
- * The turn in progress: what started it, the reasoning and steps so far (each running step with its own timer), and
+ * The turn in progress: what started it, the reasoning, notes and steps so far (each running step with its own timer), and
  * the planner's question, if any. The chat box's Stop button cancels it.
  */
 export function LiveTurnView({
@@ -254,7 +309,19 @@ export function LiveTurnView({
       <TriggerView trigger={live.trigger} pending={live.attachments} />
       <div className="chat-assistant">
         {live.reasoning ? <ReasoningView text={live.reasoning} isLive={!question} /> : null}
-        {steps.length > 0 ? <LiveStepsView steps={steps} now={now} isPaused={question !== undefined} /> : null}
+        {stepRuns(steps, (step) => step.isNote === true).map((run) =>
+          run.type === "note" ? (
+            <NoteView key={run.item.key ?? `${run.item.startedAt}:${run.item.text}`} text={run.item.text} />
+          ) : (
+            <LiveStepsView
+              key={run.items[0]?.item.key ?? `${run.items[0]?.item.startedAt}`}
+              steps={steps}
+              group={run.items}
+              now={now}
+              isPaused={question !== undefined}
+            />
+          ),
+        )}
         {question ? (
           <QuestionCard question={question} {...controls} />
         ) : (

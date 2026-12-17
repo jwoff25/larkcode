@@ -463,6 +463,10 @@ describe("the desktop session service", () => {
     expect(steps.filter((text) => text.startsWith("Committing the chunk to your branch"))).toEqual([
       expect.stringMatching(/: done in \d+s$/),
     ]);
+    // What LarkCode decided is a note: sent marked as one, and kept in the turn as text rather than a step.
+    const approvedAsIs = "You didn't change the chunk's code, so I'm approving it as it is.";
+    expect(keyed).toContainEqual({ key: expect.any(String), message: approvedAsIs, done: true, note: true });
+    expect(turn?.steps).toContainEqual({ kind: "note", text: approvedAsIs });
   });
 
   it("resumes a session run in Claude Code, with the edits Claude was allowed to make", async () => {

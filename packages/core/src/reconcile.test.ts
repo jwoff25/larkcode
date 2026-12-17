@@ -103,12 +103,14 @@ describe("reconciling the user's edits to a presented chunk", () => {
       expect.arrayContaining([
         "Saving a checkpoint of the project: done in #s",
         "Looking for your edits to the chunk: done in #s",
-        "You changed 2 files",
+        "You changed 2 files after the chunk was shown, so I'm checking what each edit means for the rest of the plan before moving on.",
+        "package-lock.json is generated (a lockfile, minified code or build output), so the reviewer only sees a one-line summary of it.",
         "Reading your edits: done in #s",
         expect.stringMatching(/^Reviewer \(model\) answered in #s$/),
         "Committing the chunk to your branch: done in #s",
       ]),
     );
+    expect(activity.filter((a) => a.isNote).map((a) => a.message)).toHaveLength(2);
   });
 
   it("bug: flags it with a build-checked fix, waits for the user, and applies the fix only when accepted", async () => {

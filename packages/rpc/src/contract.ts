@@ -513,6 +513,8 @@ export const RPC_NOTIFICATIONS = {
     key: z.string().min(1).optional(),
     /** True on a keyed step's last update, when it has finished. */
     done: z.boolean().optional(),
+    /** True for a note: a sentence on what LarkCode found or decided, shown as text rather than as a step. */
+    note: z.boolean().optional(),
   }),
   /** Reasoning a model streams during the action in progress, for models that show it. */
   "session.reasoning": z.strictObject({ delta: z.string().min(1) }),

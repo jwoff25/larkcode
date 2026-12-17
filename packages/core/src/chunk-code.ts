@@ -1,7 +1,7 @@
 import type { ModelProvider } from "@larkcode/providers";
 import type { Budget, PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
-import { reportActivity, uniqueActivityKey } from "./activity.js";
+import { narrate } from "./activity.js";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
 import {
   type CheckOutcome,
@@ -319,11 +319,10 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
     // unchecked. Only once: a failure it can't fix (no network, a missing tool) is the user's to see.
     if (preExisting?.step === "setup" && !hasAskedForSetupFix && round < rounds) {
       hasAskedForSetupFix = true;
-      reportActivity({
-        key: uniqueActivityKey("setup-fix"),
-        message: `${failureSummary(preExisting)}. It failed before this chunk too, so nothing could be built or tested: asking the chunker to fix the dependencies in this chunk`,
-        done: true,
-      });
+      narrate(
+        `${failureSummary(preExisting)}. It failed before this chunk too, so nothing could be built or tested. ` +
+          "I'm asking the chunker to fix the dependencies as part of this chunk.",
+      );
       problems = { previous: value, issues: [setupFixRequest(preExisting), ...undeclared] };
       continue;
     }
@@ -348,6 +347,8 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
           ]),
     ];
     if (passes) builtWithUnused = { sha, unused, unwired, preExisting };
+    if (round < rounds)
+      narrate(retryNote(round, { undeclared: undeclaredNames(undeclared), unused, unwired, outcome, preExisting }));
     // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
     onProgress({ type: "chunk-rewrite-failed", round, issues });
     failures = issues;
@@ -397,4 +398,45 @@ function reportPreExisting(failed: FailedCheck | undefined, onProgress: (event: 
 function reportOversize(oversize: readonly OversizeChunk[], onProgress: (event: ChunkCodeEvent) => void): void {
   if (oversize.length === 0) return;
   onProgress({ type: "chunk-oversize", chunks: [...oversize], message: oversizeWarning(oversize) });
+}
+
+/** The package names in `undeclaredPackageIssues` messages (`… imports "name", but …`). */
+function undeclaredNames(issues: readonly string[]): string[] {
+  return issues.map((issue) => /imports "([^"]+)"/.exec(issue)?.[1]).filter((name) => name !== undefined);
+}
+
+/** The note for an attempt that goes back to the chunker: what was wrong with it, in a sentence. */
+export function retryNote(
+  round: number,
+  found: {
+    undeclared: readonly string[];
+    unused: readonly UnusedSupport[];
+    unwired: readonly string[];
+    outcome: CheckOutcome;
+    preExisting: FailedCheck | undefined;
+  },
+): string {
+  const { undeclared, unused, unwired, outcome, preExisting } = found;
+  const problems: string[] = [];
+  if (undeclared.length > 0)
+    problems.push(
+      `it uses ${quotedList(undeclared)} without adding ${undeclared.length === 1 ? "it" : "them"} to the dependencies`,
+    );
+  if (!outcome.ok && preExisting === undefined) problems.push(`${smokeProblem(outcome)} (${failureSummary(outcome)})`);
+  else if (problems.length === 0) {
+    if (unused.length > 0)
+      problems.push(
+        `it adds ${quotedList(unused.map((u) => u.name))} before anything uses ${unused.length === 1 ? "it" : "them"}`,
+      );
+    if (unwired.length > 0)
+      problems.push(
+        `nothing in the program uses ${quotedList(unwired)} yet, so you couldn't try ${unwired.length === 1 ? "it" : "them"}`,
+      );
+  }
+  return `Attempt ${round} at this chunk isn't right yet: ${problems.join(", and ")}. I'm sending it back to the chunker with the details.`;
+}
+
+function quotedList(names: readonly string[]): string {
+  const quoted = names.map((name) => `\`${name}\``);
+  return quoted.length <= 1 ? quoted.join("") : `${quoted.slice(0, -1).join(", ")} and ${quoted.at(-1)}`;
 }

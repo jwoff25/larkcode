@@ -203,9 +203,9 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   };
 
   /** Shows a sub-step of the action in progress (see `Activity`), updating its line when its key reports again. */
-  const activity = ({ key, message, done }: Activity): void => {
-    turn?.addActivity(key, message);
-    notify("session.progress", { message, key, ...(done ? { done } : {}) });
+  const activity = ({ key, message, done, isNote }: Activity): void => {
+    turn?.addActivity(key, message, isNote ? "note" : "step");
+    notify("session.progress", { message, key, ...(done ? { done } : {}), ...(isNote ? { note: true } : {}) });
   };
 
   const onProgress = (event: ProgressEvent): void => {

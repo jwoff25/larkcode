@@ -18,6 +18,11 @@ export interface Activity {
   message: string;
   /** True on the sub-step's last report, when it has finished (or failed); later reports of the key are not expected. */
   done?: boolean;
+  /**
+   * True for a note: a sentence on what the step found or decided ("npm install fails here too, so I'm asking the
+   * chunker to fix the dependency versions"), shown as text in the conversation rather than among the steps.
+   */
+  isNote?: boolean;
 }
 
 /** Receives activities as they happen. */
@@ -33,6 +38,15 @@ export function withActivity<T>(listener: ActivityListener, action: () => Promis
 /** Reports what the current step is doing to the client running it, if any is listening. */
 export function reportActivity(activity: Activity): void {
   listeners.getStore()?.(activity);
+}
+
+/**
+ * Says, in a sentence for the user, what the current step found or decided and what it does next, the way a person
+ * narrates their work. Keep notes to the moments that matter (a failure and what is being done about it, a shortcut
+ * taken); routine sub-steps are activities.
+ */
+export function narrate(text: string): void {
+  reportActivity({ key: uniqueActivityKey("note"), message: text, done: true, isNote: true });
 }
 
 /** A key no other activity in this process has used, for sub-steps that each need their own line. */
