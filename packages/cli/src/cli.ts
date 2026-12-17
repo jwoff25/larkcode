@@ -23,6 +23,7 @@ import { hookCommand } from "./hook-commands.js";
 import { initCommand, modelsCommand } from "./init-commands.js";
 import type { Io } from "./io.js";
 import { keysCommand } from "./keys-commands.js";
+import { permissionsCommand } from "./permissions-commands.js";
 import { quizCommand, reexplainCommand } from "./quiz-commands.js";
 import { rejectCommand, replanCommand } from "./replan-commands.js";
 import { reviewCommand } from "./review-commands.js";
@@ -143,6 +144,14 @@ Working on a project:
                    --api-key-env <VAR>         Read the API key from this variable
   trust [path]   Allow the custom endpoints (baseUrl) in .harness/config.json to
                  receive your API keys; LarkCode asks before using a new one
+  permissions    Show what the chat may read and run without asking, for this
+                 project and every project (rules work like Claude Code's)
+    allow|ask|deny <rule>...   Add rules such as "Read(~/notes/**)", "Bash(git log:*)"
+                               or "Bash(npm test)"; deny wins, then ask, then allow
+    add-dir <folder>...        Let the chat read and look around in another folder
+    remove <rule|folder>...    Take a rule or a folder out again
+                   --global                    For every project, not just this one
+                   --project <path>            For that project (default: this folder)
 
 Options:
   -h, --help     Show this help
@@ -210,6 +219,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await hookCommand(rest, io);
       case "trust":
         return await trustCommand(rest, await withKeys(io));
+      case "permissions":
+        return await permissionsCommand(rest, io);
       default:
         io.err(`Unknown command: ${command}\n\n${HELP}`);
         return 1;

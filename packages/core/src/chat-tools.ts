@@ -1,0 +1,279 @@
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { relative, resolve } from "node:path";
+import { z } from "zod";
+import { runCommand, scrubEnv } from "./checks.js";
+import { errorMessage, hasErrorCode, LarkCodeError } from "./errors.js";
+import {
+  alwaysAllowFor,
+  decidePermission,
+  expandPath,
+  isInside,
+  type PermissionContext,
+  type PermissionRule,
+  type PermissionStore,
+  type ToolRequest,
+} from "./permissions.js";
+
+/** Most tool calls the chat may make while answering one message, over all its rounds. */
+export const MAX_TOOL_CALLS_PER_MESSAGE = 16;
+
+/** Most times the chat model is asked again with tool results before it must answer. */
+export const MAX_TOOL_ROUNDS = 5;
+
+/** Most characters of one tool's output the model is shown. */
+export const MAX_TOOL_OUTPUT_CHARS = 8000;
+
+/** How long a command the chat runs may take. */
+export const CHAT_COMMAND_TIMEOUT_MS = 30_000;
+
+/** Most folder entries one read lists. */
+const MAX_LISTED_ENTRIES = 300;
+
+/**
+ * A tool call the chat model asks for: `read` a file or list a folder at `path`, or `run` `command` (the program and
+ * its arguments, with no shell) in the folder `path`. Paths are absolute, start with `~`, or are relative to the
+ * project.
+ */
+export const ChatToolCallSchema = z.strictObject({
+  tool: z.enum(["read", "run"]),
+  path: z.string().min(1),
+  /** For `run`: the program and its arguments, such as ["ls", "-la"]. Empty for `read`. */
+  command: z.array(z.string().min(1)).max(64),
+});
+export type ChatToolCall = z.infer<typeof ChatToolCallSchema>;
+
+/** The `tools` field of a chat model's answer: what it wants to look at before it answers. */
+export const ChatToolCallsSchema = z.array(ChatToolCallSchema).max(8).default([]);
+
+/** What came of one tool call, as the model is shown it. */
+export interface ChatToolResult {
+  call: ChatToolCall;
+  status: "done" | "denied" | "failed";
+  output: string;
+}
+
+/** The user's answer when asked whether the chat may go ahead. */
+export type PermissionAnswer = { kind: "once" } | { kind: "always" } | { kind: "deny"; note?: string };
+
+/** A request the permissions say to ask about. */
+export interface PermissionQuestion {
+  request: ToolRequest;
+  /** Why it needs asking, such as "Outside the project and the extra folders". */
+  reason: string;
+  /** The `ask` rule that says to ask, if one does. */
+  rule?: PermissionRule;
+  /** What "always allow" would save for this project. */
+  always: { rules: PermissionRule[]; directories: string[] };
+}
+
+/** What the chat needs to use tools. */
+export interface ChatToolsOptions {
+  permissions: PermissionStore;
+  /** The user's home folder, for `~`. */
+  home: string;
+  /** The environment commands run with; anything that looks like a credential is removed first. */
+  env: Readonly<Record<string, string | undefined>>;
+  /** Names of more variables to keep from commands, such as each model's `apiKeyEnv`. */
+  secretEnvNames?: readonly string[];
+  /** Asks the user. Unset: requests that need asking are refused. */
+  ask?: (question: PermissionQuestion) => Promise<PermissionAnswer>;
+  /** Told about each tool call, in a line for the chat's steps. */
+  onStep?: (text: string) => void;
+  signal?: AbortSignal;
+}
+
+/** System prompt text telling a chat model how to ask for tools. */
+export const CHAT_TOOLS_GUIDE =
+  "Tools: when the answer needs something you weren't shown, such as a file or folder outside the project, set " +
+  "tools to what you want to look at, and LarkCode asks you again with the results (reply and route are ignored " +
+  'until then). Each tool is {tool, path, command}. {"tool": "read", "path": P, "command": []} returns the text of ' +
+  'file P, or the entries of folder P. {"tool": "run", "path": P, "command": ["ls", "-la"]} runs a command in ' +
+  "folder P: the program, then each argument as its own string. There is no shell, so no pipes, redirects, globs, " +
+  "variables or &&. Paths are absolute, start with ~, or are relative to the project. Reading in the project and the " +
+  "extra folders the user allowed, and read-only commands there (ls, cat, head, tail, wc, grep, ...), go ahead; " +
+  "anything else asks the user, who may say no. Only use tools to look, never to change files: changes to the " +
+  "project go through LarkCode's reviewed chunks. Ask for several tools at once when you can. Leave tools empty " +
+  "when you can answer.";
+
+/**
+ * Asks a chat model for an answer, running the tools it asks for and asking again with their results, until it
+ * answers without tools or runs out of rounds (`MAX_TOOL_ROUNDS`). `ask` gets the results so far and how many more
+ * rounds are left after this one; at 0 the model must answer.
+ */
+export async function answerWithTools<T extends { tools: readonly ChatToolCall[] }>(
+  projectRoot: string,
+  tools: ChatToolsOptions | undefined,
+  ask: (results: readonly ChatToolResult[], roundsLeft: number) => Promise<T>,
+): Promise<T> {
+  const results: ChatToolResult[] = [];
+  for (let round = 0; ; round++) {
+    const roundsLeft = MAX_TOOL_ROUNDS - round;
+    const answer = await ask(results, roundsLeft);
+    if (answer.tools.length === 0 || roundsLeft === 0) return answer;
+    for (const call of answer.tools) {
+      results.push(
+        results.length >= MAX_TOOL_CALLS_PER_MESSAGE
+          ? { call, status: "denied", output: `Not run: at most ${MAX_TOOL_CALLS_PER_MESSAGE} tools per message.` }
+          : tools
+            ? await runChatTool(projectRoot, call, tools)
+            : { call, status: "denied", output: "Tools aren't available here." },
+      );
+    }
+  }
+}
+
+/** The tool results as prompt text, or undefined before any tool ran. */
+export function renderToolResults(results: readonly ChatToolResult[], roundsLeft: number): string | undefined {
+  if (results.length === 0) return undefined;
+  const blocks = results.map((result, i) => {
+    const { call } = result;
+    const what = call.tool === "read" ? `read ${call.path}` : `run ${JSON.stringify(call.command)} in ${call.path}`;
+    return `--- tool ${i + 1}: ${what} (${result.status}) ---\n${result.output}\n--- end of tool ${i + 1} ---`;
+  });
+  const next =
+    roundsLeft === 0
+      ? "That was the last round of tools: leave tools empty and answer now with what you have."
+      : "Answer now, or ask for more tools if you still need them.";
+  return `Results of the tools you asked for:\n${blocks.join("\n\n")}\n\n${next}`;
+}
+
+/**
+ * Runs one tool call if the permissions allow it, asking the user when they say to.
+ * @returns a result for the model: never throws for a refused, missing or failing tool.
+ */
+export async function runChatTool(
+  projectRoot: string,
+  call: ChatToolCall,
+  options: ChatToolsOptions,
+): Promise<ChatToolResult> {
+  const context: PermissionContext = { projectRoot: resolve(projectRoot), home: options.home };
+  const step = (text: string) => options.onStep?.(text);
+  if (call.tool === "run" && call.command.length === 0) {
+    return { call, status: "failed", output: "command is empty: give the program and its arguments." };
+  }
+  // Rules are judged on the real path, so a symlink in the project can't reach outside it unasked.
+  const target = await realPath(expandPath(call.path, context));
+  const request: ToolRequest =
+    call.tool === "read" ? { tool: "read", path: target } : { tool: "run", cwd: target, command: call.command };
+  const label = describeRequest(request, context);
+  const permissions = await options.permissions.forProject(context.projectRoot);
+  const decision = decidePermission(request, permissions, context);
+  if (decision.decision === "deny") {
+    step(`Not allowed to ${label}`);
+    return { call, status: "denied", output: `Not allowed: ${decision.reason}.` };
+  }
+  if (decision.decision === "ask") {
+    if (!options.ask) {
+      step(`Not allowed to ${label}`);
+      return {
+        call,
+        status: "denied",
+        output: "Not allowed: this needs the user's permission, and they can't be asked here.",
+      };
+    }
+    const answer = await options.ask({
+      request,
+      reason: decision.reason,
+      ...(decision.rule ? { rule: decision.rule } : {}),
+      always: alwaysAllowFor(request, permissions, context),
+    });
+    if (answer.kind === "deny") {
+      step(`You didn't allow LarkCode to ${label}`);
+      const note = answer.note ? ` They said: ${answer.note}` : "";
+      return { call, status: "denied", output: `The user didn't allow this.${note}` };
+    }
+    if (answer.kind === "always") {
+      const always = alwaysAllowFor(request, permissions, context);
+      await options.permissions.add(
+        { kind: "project", projectRoot: context.projectRoot },
+        { list: "allow", rules: always.rules, directories: always.directories },
+      );
+    }
+  }
+  step(`${capitalise(label)}`);
+  try {
+    return request.tool === "read"
+      ? { call, status: "done", output: await readForChat(request.path) }
+      : { call, status: "done", output: await runForChat(request, options) };
+  } catch (err) {
+    if (options.signal?.aborted) throw err;
+    return { call, status: "failed", output: errorMessage(err) };
+  }
+}
+
+/** A request in words, with paths under the home folder shortened to `~`: "run `ls -la` in `~/notes`". */
+export function describeRequest(request: ToolRequest, context: PermissionContext): string {
+  if (request.tool === "read") return `read \`${displayPath(request.path, context)}\``;
+  return `run \`${request.command.join(" ")}\` in \`${displayPath(request.cwd, context)}\``;
+}
+
+/** `path` relative to the project when inside it, else with the home folder shortened to `~`. */
+export function displayPath(path: string, context: PermissionContext): string {
+  if (isInside(context.projectRoot, path)) return relative(context.projectRoot, path) || ".";
+  if (isInside(context.home, path)) {
+    const rest = relative(context.home, path);
+    return rest === "" ? "~" : `~/${rest.split("\\").join("/")}`;
+  }
+  return path;
+}
+
+async function realPath(path: string): Promise<string> {
+  try {
+    return await realpath(path);
+  } catch (err) {
+    if (hasErrorCode(err, "ENOENT")) return path;
+    throw err;
+  }
+}
+
+/** A file's text, or a folder's entries (folders end in `/`), cut to `MAX_TOOL_OUTPUT_CHARS`. */
+async function readForChat(path: string): Promise<string> {
+  let info: Awaited<ReturnType<typeof stat>>;
+  try {
+    info = await stat(path);
+  } catch (err) {
+    if (hasErrorCode(err, "ENOENT")) throw new LarkCodeError(`${path} doesn't exist.`, { cause: err });
+    throw err;
+  }
+  if (info.isDirectory()) {
+    const entries = await readdir(path, { withFileTypes: true });
+    const names = entries
+      .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
+      .sort((a, b) => a.localeCompare(b));
+    const shown = names.slice(0, MAX_LISTED_ENTRIES);
+    const more = names.length - shown.length;
+    if (names.length === 0) return "(empty folder)";
+    return `${shown.join("\n")}${more > 0 ? `\n... and ${more} more` : ""}`;
+  }
+  const buffer = await readFile(path);
+  if (buffer.subarray(0, 8000).includes(0)) return `(binary file, ${buffer.length} bytes)`;
+  return cut(buffer.toString("utf8"));
+}
+
+async function runForChat(request: Extract<ToolRequest, { tool: "run" }>, options: ChatToolsOptions): Promise<string> {
+  // Spawning in a missing folder reports the program as missing, which would mislead the model.
+  const folder = await stat(request.cwd).catch((err: unknown) => {
+    if (hasErrorCode(err, "ENOENT")) return undefined;
+    throw err;
+  });
+  if (!folder?.isDirectory()) throw new LarkCodeError(`${request.cwd} isn't a folder, so the command can't run there.`);
+  const result = await runCommand([...request.command], {
+    cwd: request.cwd,
+    env: scrubEnv(options.env, options.secretEnvNames),
+    timeoutMs: CHAT_COMMAND_TIMEOUT_MS,
+    signal: options.signal,
+  });
+  const ending = result.timedOut
+    ? `Timed out after ${CHAT_COMMAND_TIMEOUT_MS / 1000}s.`
+    : `Exit code ${result.exitCode ?? "none"}.`;
+  return `${cut(result.output) || "(no output)"}\n${ending}`;
+}
+
+function cut(text: string): string {
+  if (text.length <= MAX_TOOL_OUTPUT_CHARS) return text;
+  return `${text.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n... (cut: ${text.length - MAX_TOOL_OUTPUT_CHARS} more characters)`;
+}
+
+function capitalise(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
