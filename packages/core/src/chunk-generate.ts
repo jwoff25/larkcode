@@ -1,5 +1,5 @@
 import type { ModelProvider } from "@larkcode/providers";
-import type { Budget, CheckCommands, PlanChunk, PlanItem } from "@larkcode/schema";
+import { type Budget, type CheckCommands, fileKind, type PlanChunk, type PlanItem } from "@larkcode/schema";
 import type { CheckWorktree } from "./checks.js";
 import {
   type ChunkCodeEvent,
@@ -11,6 +11,7 @@ import {
 } from "./chunk-code.js";
 import { chunkLineLimit } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
+import { isGeneratedPath } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import type { RolePrompt } from "./roles.js";
@@ -45,8 +46,25 @@ export interface ChunkGeneratePromptInput {
   problems?: ChunkProblems;
 }
 
-/** The chunker's prompt for writing one chunk of a just-in-time plan against the real project. */
-export function chunkGeneratePrompt(chunk: PlanChunk): RolePrompt<ChunkGeneratePromptInput, ChunkCodeOutput> {
+/**
+ * Tells the chunker to leave every chunk's new code reachable by the user, in any language. LarkCode checks it after
+ * each attempt (see `unwiredFiles`) and sends anything nothing uses back.
+ */
+export const WIRING_RULE =
+  "Wire the chunk's new code in, so the user can try it by hand as soon as the chunk is in: every new module, " +
+  "component, page, route, handler, command or class must be imported and mounted, registered, routed or called " +
+  "by the code that runs (the entry point, router, parent component, main module or registry), and must replace " +
+  "any stub or placeholder that stood in for it. When that code is in a file the chunk doesn't list, change that " +
+  "existing file too, with only the lines the wiring needs. LarkCode sends back any new file nothing uses.";
+
+/**
+ * The chunker's prompt for writing one chunk of a just-in-time plan against the real project. `existingPaths` are the
+ * project's files before the chunk: the chunker may change its program files to wire the chunk in.
+ */
+export function chunkGeneratePrompt(
+  chunk: PlanChunk,
+  existingPaths: readonly string[] = [],
+): RolePrompt<ChunkGeneratePromptInput, ChunkCodeOutput> {
   return {
     role: "chunker",
     name: "chunk_code",
@@ -64,14 +82,15 @@ export function chunkGeneratePrompt(chunk: PlanChunk): RolePrompt<ChunkGenerateP
       "stub that compiles.\n" +
       "- Keep the code already in the project, follow its style and naming, and extend files rather than rewrite " +
       "them.\n" +
-      "- Return the full new contents of each file you change. Only change the chunk's files. Stay within the " +
-      "line budget; tests don't count against it.\n" +
+      "- Return the full new contents of each file you change. Only change the chunk's files, plus what the " +
+      "wiring rule below needs. Stay within the line budget; tests don't count against it.\n" +
+      `- ${WIRING_RULE}\n` +
       `- ${DEPENDENCY_FILE_RULE}\n` +
       "- Follow the conventions the user's edits taught.\n" +
       "- If the project already does everything the chunk asks, return the chunk's files unchanged.\n\n" +
       `${CODE_CRAFT_RULES}\n\n` +
       writingGuide("code"),
-    schema: chunkCodeOutputSchema(chunk.files),
+    schema: chunkCodeOutputSchema(chunk.files, wiringFilesOf(existingPaths)),
     render: (input) => renderChunkGenerateMessages(input),
   };
 }
@@ -112,6 +131,11 @@ function renderChunkGenerateMessages(
   ];
 }
 
+/** The existing files a chunk may change to wire its code in: program code, not tests, config or generated files. */
+function wiringFilesOf(paths: readonly string[]): string[] {
+  return paths.filter((path) => fileKind(path) === "code" && !isGeneratedPath(path) && !path.startsWith(".harness/"));
+}
+
 function renderItems(items: readonly PlanItem[]): string {
   if (items.length === 0) return "- (none listed: follow the intent)";
   return items
@@ -138,13 +162,16 @@ export interface GenerateChunkContext {
   input: Omit<ChunkGeneratePromptInput, "problems">;
   /** Lets the chunker look at project files the request leaves out. */
   explorer?: ProjectExplorer;
+  /** The project's files at `baseSha`; the chunker may change its program files to wire the chunk in. */
+  existingPaths?: readonly string[];
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }
 
 /**
  * Writes one just-in-time chunk on top of `baseSha` and checks it: the build (and tests, when it changes one) must
- * pass, and every type, enum and SCREAMING_CASE constant it adds must be used by its own code. Problems go back to the
+ * pass, every type, enum and SCREAMING_CASE constant it adds must be used by its own code, and every new code file must
+ * be wired into the program (see `unwiredFiles`), changing an existing file for that if need be. Problems go back to the
  * chunker, up to `MAX_CHUNK_GENERATE_ROUNDS`. A chunk that never builds is never returned. Returns the commit (objects
  * only), which is `baseSha`'s tree unchanged when the project already does what the chunk asks.
  * @throws LarkCodeError when the chunker fails or no attempt builds after the last round.
@@ -155,7 +182,7 @@ export function generateChunk(context: GenerateChunkContext): Promise<string> {
     ...context,
     chunk: input.chunk,
     budget: input.budget,
-    prompt: chunkGeneratePrompt(input.chunk),
+    prompt: chunkGeneratePrompt(input.chunk, context.existingPaths),
     rounds: MAX_CHUNK_GENERATE_ROUNDS,
     supportCheck: "retry",
     failure: (failures) =>

@@ -5,12 +5,14 @@ import { currentChunk } from "./chunk-state.js";
 import { explainedFiles } from "./chunk-writer.js";
 import { findEntryPoints, missingEntryPoints } from "./entry-points.js";
 import { LarkCodeError } from "./errors.js";
+import type { ExplainedFile } from "./explain.js";
 import { GitHelper } from "./git.js";
 import { manualTestsPromptFor, type NotRunnableYet } from "./manual-tests-prompt.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { runRole } from "./roles.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
+import { unwiredFilesInCommit } from "./wiring.js";
 
 /** Progress while manual tests are written, for a client to show. */
 export type ManualTestsEvent = { type: "manual-tests-writing" };
@@ -68,6 +70,7 @@ export async function startManualTests(projectRoot: string, options: ManualTests
     explainedFiles(git, chunk.baseSha, chunk.appliedSha),
     runnableAt(git, chunk.appliedSha, plan, index),
   ]);
+  const unwired = await unwiredInChunk(git, chunk, files, runnable.paths);
   const builtSoFar = plan.chunks
     .slice(0, index)
     .filter((c) => c.status === "approved" || c.status === "partial" || c.status === "skipped");
@@ -86,6 +89,7 @@ export async function startManualTests(projectRoot: string, options: ManualTests
       builtSoFar,
       files,
       notRunnableYet: runnable.notRunnableYet,
+      unwired,
     },
     { signal: options.signal },
   );
@@ -122,6 +126,21 @@ async function runnableAt(
     arrivesIn: later.find((c) => c.files.includes(entry.path))?.title,
   }));
   return { paths, notRunnableYet };
+}
+
+/** The files `chunk` adds that nothing in the project (with the chunk applied) uses yet. */
+async function unwiredInChunk(
+  git: GitHelper,
+  chunk: Chunk,
+  files: readonly ExplainedFile[],
+  paths: readonly string[],
+): Promise<string[]> {
+  const added: { path: string; content: string }[] = [];
+  for (const { path, content } of files) {
+    if (content !== undefined && (await git.tryShowFile(chunk.baseSha, path)) === undefined)
+      added.push({ path, content });
+  }
+  return unwiredFilesInCommit(git, { baseSha: chunk.baseSha, sha: chunk.appliedSha, paths }, added);
 }
 
 /** Which tests to check off (or un-check), by 1-based number. */

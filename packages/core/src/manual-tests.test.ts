@@ -1,5 +1,8 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { defaultConfig, type ManualTestMode, type QuizMode } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
+import { MAX_CHUNK_GENERATE_ROUNDS } from "./chunk-generate.js";
 import { LarkCodeError } from "./errors.js";
 import {
   checkManualTests,
@@ -21,6 +24,8 @@ import {
   deliveringProject,
   deliveryModels,
   EXPLANATIONS,
+  filesReply,
+  justInTimeProject,
   planned,
   presentChunk,
   SUM_V1,
@@ -253,5 +258,26 @@ describe("manual tests before the entry point exists", () => {
     );
     const retry = JSON.stringify(models.explainer.requests[2]?.messages ?? []);
     expect(retry).toContain("src/main.mjs isn't in the project yet");
+  });
+
+  it("tells the explainer which new files nothing uses yet, so it doesn't send the user looking for them", async () => {
+    const { root, store } = await justInTimeProject(await tempDir());
+    await store.writeConfig({ ...(await store.readConfig()), manualTests: { mode: "optional" } });
+    await mkdir(join(root, "src"), { recursive: true });
+    await writeFile(join(root, "src", "index.mjs"), "export const run = () => 0;\n");
+    const unwiredSum = filesReply({ "src/sum.mjs": SUM_V1 });
+    const models = deliveryModels(
+      [EXPLANATIONS[0] ?? "", JSON.stringify(twoTests)],
+      Array(MAX_CHUNK_GENERATE_ROUNDS).fill(unwiredSum),
+    );
+    await presentChunk(root, { providerFor: models.providerFor, env });
+
+    await startManualTests(root, { providerFor: models.providerFor });
+
+    const input = models.explainer.requests[1]?.messages[0]?.content ?? "";
+    expect(input).toContain(
+      "New in this chunk, but nothing in the project uses these yet, so the running program doesn't reach them:\n- src/sum.mjs",
+    );
+    expect(models.explainer.requests[1]?.system).toMatch(/Test only what the running program really reaches/);
   });
 });

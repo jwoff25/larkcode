@@ -57,6 +57,12 @@ export const RUNNABLE_FIRST_RULE =
   "Adapters, providers, clients for outside services, routes and features come after, and the chunk that adds " +
   "one also wires it into the entry point, so the user can run every chunk's result. Never leave the entry point " +
   "for the end.\n" +
+  "- Every chunk wires in what it adds, in any language: a new module, component, page, route, handler, command " +
+  "or class is imported and mounted, registered, routed or called by the code that runs, in the same chunk. List " +
+  "the file that does that (the entry point, router, parent component, main module or registry) in the chunk's " +
+  "files, with a change item for the wiring. A stub or placeholder standing in for later work is replaced by the " +
+  "chunk that builds the real thing, so that chunk lists the stub's file too. Never leave new code that nothing " +
+  "uses for a later chunk to connect: its verify step couldn't be done.\n" +
   "- verify only runs commands and files that exist after the chunk. Before the entry point exists, verify with " +
   "the chunk's tests or the build, not by starting the program.";
 
