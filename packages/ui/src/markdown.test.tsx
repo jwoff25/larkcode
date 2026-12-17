@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AnnotatedCode } from "./annotated-code.js";
 import { App } from "./app.js";
-import { InlineMarkdown, Markdown, parseBlocks } from "./chat/markdown.js";
+import { InlineMarkdown, Markdown, parseBlocks, RichText } from "./chat/markdown.js";
 import { QuestionCard } from "./chat/turn-view.js";
 import { fakeSession, harnessView, planChunk, sessionView } from "./test-fixtures.js";
 
@@ -223,5 +223,28 @@ describe("the Spec panel", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Live Debate Courtroom Platform" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Request" })).toBeNull();
     expect(screen.getAllByText(/Two users debate live/)).toHaveLength(1);
+  });
+});
+
+describe("code in Markdown", () => {
+  it("tidies a fenced block's indents, and reflows it only where asked", async () => {
+    const text = "```js\n    const total = items.reduce((sum,x)=>sum+x,0);\n```";
+    const { container, rerender } = render(<Markdown text={text} />);
+    expect(container.querySelector("pre")?.textContent).toBe("const total = items.reduce((sum,x)=>sum+x,0);");
+
+    rerender(<Markdown text={text} reflowCode />);
+    await waitFor(() =>
+      expect(container.querySelector("pre")?.textContent).toBe("const total = items.reduce((sum, x) => sum + x, 0);"),
+    );
+  });
+
+  it("renders one-paragraph text inline and text with a code block as blocks", () => {
+    const { container, rerender } = render(<RichText text="Run `npm test`" />);
+    expect(container.querySelector(".rich-inline code")?.textContent).toBe("npm test");
+    expect(container.querySelector("pre")).toBeNull();
+
+    rerender(<RichText text={"Run this:\n```bash\nnpm test\n```"} />);
+    expect(container.querySelector(".rich-blocks p")?.textContent).toBe("Run this:");
+    expect(container.querySelector(".rich-blocks pre")?.textContent).toBe("npm test");
   });
 });

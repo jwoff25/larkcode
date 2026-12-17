@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { CodeBlock } from "../code-block.js";
 import { MermaidDiagram } from "./mermaid-diagram.js";
 
 /** One item of a Markdown list: its first paragraph, then anything nested under it (more paragraphs, sub-lists). */
@@ -340,17 +341,19 @@ export function renderInline(text: string, keyPrefix = ""): ReactNode[] {
   return nodes;
 }
 
-function renderBlocks(blocks: readonly MarkdownBlock[], keyPrefix: string): ReactNode[] {
+/** How code blocks in rendered Markdown are laid out. */
+interface RenderOptions {
+  /** Reflow fenced code with Prettier where its language allows (see `CodeBlock`). */
+  reflowCode?: boolean;
+}
+
+function renderBlocks(blocks: readonly MarkdownBlock[], keyPrefix: string, options: RenderOptions = {}): ReactNode[] {
   return blocks.map((block, i) => {
     const key = `${keyPrefix}${block.kind}-${i}`;
     switch (block.kind) {
       case "code":
         if (block.lang === "mermaid") return <MermaidDiagram key={key} source={block.text} />;
-        return (
-          <pre key={key} className="md-code">
-            {block.text}
-          </pre>
-        );
+        return <CodeBlock key={key} code={block.text} lang={block.lang} reflow={options.reflowCode} />;
       case "heading": {
         const Tag = `h${block.level}` as const;
         return (
@@ -362,7 +365,7 @@ function renderBlocks(blocks: readonly MarkdownBlock[], keyPrefix: string): Reac
       case "quote":
         return (
           <blockquote key={key} className="md-quote">
-            {renderBlocks(block.blocks, `${key}-`)}
+            {renderBlocks(block.blocks, `${key}-`, options)}
           </blockquote>
         );
       case "rule":
@@ -402,7 +405,7 @@ function renderBlocks(blocks: readonly MarkdownBlock[], keyPrefix: string): Reac
           // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed once written and may repeat an entry, so its position is part of its identity.
           <li key={`${j}-${item.text}`}>
             {renderInline(item.text)}
-            {renderBlocks(item.children, `${key}-${j}-`)}
+            {renderBlocks(item.children, `${key}-${j}-`, options)}
           </li>
         ));
         return block.ordered ? (
@@ -421,10 +424,24 @@ function renderBlocks(blocks: readonly MarkdownBlock[], keyPrefix: string): Reac
 
 /**
  * Model-written Markdown (a chat reply, the spec, a note) rendered with `parseBlocks` and `renderInline`. Put it in a
- * `.markdown` box (or `.chat-reply-text`) so its blocks are spaced.
+ * `.markdown` box (or `.chat-reply-text`) so its blocks are spaced. Fenced code is tidied and highlighted; with
+ * `reflowCode` it is also laid out by Prettier where its language allows.
  */
-export function Markdown({ text }: { text: string }) {
-  return <>{renderBlocks(parseBlocks(text), "")}</>;
+export function Markdown({ text, reflowCode = false }: { text: string; reflowCode?: boolean }) {
+  return <>{renderBlocks(parseBlocks(text), "", { reflowCode })}</>;
+}
+
+/**
+ * Model-written text that is usually one line but may hold blocks (a fenced snippet, a second paragraph, a list):
+ * inline Markdown in a span when it is a single paragraph, otherwise the blocks in a `.markdown` box. For quiz
+ * prompts and choices and manual-test steps, where a model sometimes puts a code block.
+ */
+export function RichText({ text, reflowCode = false }: { text: string; reflowCode?: boolean }) {
+  const blocks = parseBlocks(text);
+  const only = blocks[0];
+  if (blocks.length === 1 && only?.kind === "paragraph")
+    return <span className="rich-inline">{renderInline(only.text)}</span>;
+  return <div className="markdown rich-blocks">{renderBlocks(blocks, "", { reflowCode })}</div>;
 }
 
 /**

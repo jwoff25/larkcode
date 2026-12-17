@@ -3847,3 +3847,42 @@ chunk, or, after its attempts, LarkCode says it couldn't write the chunk, naming
 manifest ("... imports "redis", but requirements.txt doesn't declare it"). Standard-library imports, the project's own
 modules and packages it already declares are never flagged; a Python project with a `setup.py` isn't checked. A chunk
 whose earlier attempt fixed the install can't come back with the install broken again.
+
+## Code and layout in notes, quizzes and manual tests (CF)
+
+### CF-1 Code in the chunk's notes is laid out and highlighted
+
+1. Present a chunk whose summary, notes or Verify text holds a fenced code block (ask the chat to "show a usage
+   example in the explanation" if none does), and open the Description panel.
+
+**Expected:** the panel starts with "Chunk N of M" over the title. Code blocks are coloured, indented and spread one
+statement per line even if the model wrote them on one line (JavaScript, TypeScript, JSON, CSS, HTML, YAML); a long
+shell command is wrapped with `\` before its options. Notes are grouped under their file, each a card with its lines and
+kind ("Note", "Why", "Watch out") and a coloured edge; why-notes show the choice, "Instead of" the alternative, and the
+reason; Verify sits in its own box.
+
+### CF-2 Quiz questions are cards, and their code keeps its line numbers
+
+1. Take a quiz on a chunk with a question that shows code.
+
+**Expected:** each question is a card headed "Question N of M". Its snippet has line numbers in a gutter (copying the
+code doesn't copy the numbers); a snippet that came with no indents is indented from its braces, and no line moves,
+so "line 3" in the question still means line 3. Choices are large rows with a letter badge; the picked one is marked.
+"N of M answered" sits beside Check my answers.
+
+### CF-3 A graded round shows the right answer next to yours
+
+1. Answer one question wrongly and submit.
+
+**Expected:** a banner says the score, how many were right and the pass mark, with a bar and a tick at the pass mark.
+A wrong question has a red edge and "Not quite", the concept it checked, your choice in red with why it is wrong, the
+right choice in green and the explanation under a dashed line. A right one has a green edge and "Your answer, right".
+Both look right in dark mode.
+
+### CF-4 Manual tests show code to paste as blocks
+
+1. Get manual tests for a chunk with an API or a REPL step.
+
+**Expected:** each test is a card. A step with code to paste or a request body shows it as a laid-out block under
+the step (JSON indented, long `curl` commands wrapped), not squeezed into backticks. "Expect" sits in a shaded box.
+A checked test greys out and its title is struck through; a bar shows how many are checked off.

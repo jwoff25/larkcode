@@ -1104,9 +1104,13 @@ body.is-resizing .splitter::after {
   background: var(--bg-sunken);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 8px 10px;
+  padding: 8px 12px;
   overflow-x: auto;
   margin: 0 0 8px;
+}
+
+.md-code.is-numbered {
+  padding-left: 0;
 }
 
 /* A ```mermaid block, drawn as an image (see chat/mermaid-diagram.tsx). */
@@ -2353,82 +2357,589 @@ fieldset.segmented {
   margin: 0 0 0 auto;
 }
 
-.quiz-form ol,
-.quiz-results {
-  padding-left: 20px;
+/*
+ * Reading panels (Description, Quiz, Manual tests): a measure that keeps lines readable, an eyebrow over the title,
+ * and cards for each note, question and test.
+ */
+.panel.doc {
+  line-height: 1.55;
 }
 
-.quiz-form li,
-.quiz-results li {
-  margin-bottom: 14px;
+.panel.doc > * {
+  max-width: 780px;
 }
 
-.quiz-form fieldset {
+.doc-head {
+  margin: 0 0 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.doc-head h2 {
+  margin: 2px 0 0;
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+.doc-eyebrow {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--fg-faint);
+}
+
+.doc-source {
+  margin: 8px 0 0;
+  text-transform: none;
+}
+
+.doc-summary {
+  font-size: 14px;
+}
+
+.doc-section {
+  margin-top: 22px;
+}
+
+.panel .doc-section > h3 {
+  margin: 0 0 10px;
+}
+
+/* Code in reading panels and Markdown: laid out by code-format.ts, highlighted, optionally numbered. */
+.code-block {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  tab-size: 4;
+  white-space: pre;
+  overflow-x: auto;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  margin: 0 0 10px;
+}
+
+.code-block > code {
+  font: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  display: block;
+  min-width: max-content;
+}
+
+.code-block.is-numbered {
+  counter-reset: code-line;
+  padding-left: 0;
+}
+
+.code-block.is-numbered .code-line::before {
+  counter-increment: code-line;
+  content: counter(code-line);
+  display: inline-block;
+  width: 3.2em;
+  padding-right: 1em;
+  margin-right: 0.2em;
+  text-align: right;
+  color: var(--fg-faint);
+  border-right: 1px solid var(--border);
+  user-select: none;
+}
+
+.rich-blocks > :last-child {
+  margin-bottom: 0;
+}
+
+/* Notes in the Description panel, grouped by file. */
+.note-group + .note-group {
+  margin-top: 14px;
+}
+
+.note-file {
+  margin: 0 0 6px;
+}
+
+.note-file code {
+  font-size: 12px;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--fg-muted);
+}
+
+.note-list,
+.why-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.note-item {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--note-block);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+}
+
+.note-item.note-line {
+  border-left-color: var(--note-line);
+}
+
+.note-item.note-why {
+  border-left-color: var(--note-why);
+}
+
+.note-item.note-warning {
+  border-left-color: var(--note-warning);
+}
+
+.note-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+
+.note-lines {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.kind {
+  border-radius: 999px;
+  padding: 0 7px;
+  line-height: 17px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.why-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--note-why);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.why-decision {
+  font-weight: 600;
+}
+
+.why-alternative {
+  margin: 2px 0 6px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+
+.why-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--fg-faint);
+  margin-right: 2px;
+}
+
+.verify-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+}
+
+/* The quiz: one card per question, choices as large targets. */
+.quiz-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.panel .quiz-intro p {
+  margin: 0;
+}
+
+.quiz-questions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.quiz-question {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+.quiz-question fieldset {
   border: none;
   margin: 0;
   padding: 0;
+  min-width: 0;
 }
 
-.quiz-form legend {
-  margin-bottom: 4px;
+.quiz-question-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--fg-faint);
 }
 
-.quiz-form .choice {
-  display: block;
-  margin: 2px 0;
+.quiz-concept {
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 500;
+  font-size: 12px;
 }
 
-.quiz-form textarea,
-.quiz-form input:not([type="radio"]) {
-  width: 100%;
-  box-sizing: border-box;
+.quiz-prompt {
+  font-size: 14px;
+  font-weight: 500;
+  margin: 0 0 10px;
 }
 
-.quiz .code {
-  font-family: var(--mono);
-  overflow-x: auto;
-  padding: 6px 8px;
+.quiz-prompt .markdown {
+  font-weight: 400;
+}
+
+.quiz-code {
+  margin: 0 0 12px;
+}
+
+.quiz-choices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quiz-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
+  background: var(--bg);
+  cursor: pointer;
+  transition:
+    border-color 0.12s,
+    background-color 0.12s;
 }
 
-.manual-test-list {
-  padding-left: 20px;
+label.quiz-choice:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
 }
 
-.manual-test-list > li {
+.quiz-choice input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+label.quiz-choice:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+label.quiz-choice:has(input:disabled) {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.quiz-choice.is-picked {
+  border-color: color-mix(in srgb, var(--lark) 70%, var(--border-strong));
+  background: var(--active-bg);
+}
+
+.quiz-letter {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--fg-muted);
+  background: var(--bg-elevated);
+}
+
+.quiz-choice.is-picked .quiz-letter {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+.quiz-choice-text {
+  flex: 1;
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.quiz-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.quiz-earlier {
+  margin-bottom: 12px;
+}
+
+.panel .quiz-earlier > summary {
+  cursor: pointer;
+  color: var(--fg-muted);
+  margin-bottom: 8px;
+}
+
+/* A graded question: green or red edge, the picked and the right choice marked. */
+.quiz-question.verdict-correct {
+  border-left: 3px solid var(--success);
+}
+
+.quiz-question.verdict-incorrect {
+  border-left: 3px solid var(--error-fg);
+}
+
+.verdict-badge {
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 600;
+}
+
+.verdict-badge.verdict-correct {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 40%, var(--border));
+}
+
+.verdict-badge.verdict-incorrect {
+  color: var(--error-fg);
+  border-color: color-mix(in srgb, var(--error-fg) 40%, var(--border));
+}
+
+.quiz-choices.is-graded .quiz-choice {
+  cursor: default;
+}
+
+.quiz-choice.is-right {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+  background: color-mix(in srgb, var(--success) 9%, var(--bg));
+}
+
+.quiz-choice.is-right .quiz-letter {
+  background: var(--success);
+  border-color: var(--success);
+  color: var(--bg);
+}
+
+.quiz-choice.is-picked.is-wrong {
+  border-color: color-mix(in srgb, var(--error-fg) 45%, var(--border));
+  background: var(--error-bg);
+}
+
+.quiz-choice.is-picked.is-wrong .quiz-letter {
+  background: var(--error-fg);
+  border-color: var(--error-fg);
+  color: var(--bg);
+}
+
+.quiz-choice-tag {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--fg-muted);
+}
+
+.quiz-why {
+  margin-top: 4px;
+  color: var(--fg-muted);
+}
+
+.quiz-explanation {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.quiz-score {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.panel .quiz-score p {
+  margin: 0 0 8px;
+}
+
+.quiz-score.is-passed strong {
+  color: var(--success);
+}
+
+.quiz-score.is-failed strong {
+  color: var(--error-fg);
+}
+
+.quiz-meter {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  overflow: visible;
+}
+
+.quiz-meter-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+  background: var(--lark);
+}
+
+.quiz-score.is-passed .quiz-meter-fill {
+  background: var(--success);
+}
+
+.quiz-meter-mark {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--fg-muted);
+  border-radius: 1px;
+}
+
+.reexplanation {
+  border-left: 3px solid var(--lark);
+  background: var(--lark-soft);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  padding: 10px 14px;
   margin-bottom: 14px;
 }
 
-.manual-test-steps {
-  margin: 4px 0;
-  padding-left: 22px;
+.panel .reexplanation h3 {
+  margin-top: 0;
 }
 
-.manual-test-list > li.checked .manual-test-steps,
-.manual-test-list > li.checked p {
-  color: var(--fg-muted);
+/* Manual tests: a card per test, numbered steps, the expected result set apart. */
+.manual-test-note {
+  margin-bottom: 12px;
+}
+
+.manual-test-progress {
+  margin-bottom: 14px;
+}
+
+.manual-test-progress p {
+  margin: 0 0 6px;
+}
+
+.manual-test-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.manual-test-list > li {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 12px 16px;
+  box-shadow: var(--shadow-sm);
 }
 
 .manual-test-title {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-weight: 600;
+  font-size: 14px;
 }
 
-.reexplanation {
-  border-left: 3px solid var(--accent);
-  padding-left: 10px;
-  margin-bottom: 12px;
+.manual-test-steps {
+  margin: 8px 0;
+  padding-left: 24px;
 }
 
-.verdict-correct {
-  color: var(--accent);
+.manual-test-steps > li {
+  margin: 4px 0;
+  padding-left: 2px;
 }
 
-.verdict-incorrect {
-  color: var(--error-fg);
+.manual-test-steps > li::marker {
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.manual-test-steps .rich-inline {
+  white-space: pre-line;
+}
+
+.manual-test-steps .code-block {
+  margin: 6px 0;
+}
+
+.manual-test-expect {
+  background: var(--bg-subtle);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+}
+
+.manual-test-expect-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--fg-faint);
+}
+
+.manual-test-list > li.checked {
+  background: var(--bg-subtle);
+  box-shadow: none;
+}
+
+.manual-test-list > li.checked .manual-test-steps,
+.manual-test-list > li.checked .manual-test-expect {
+  color: var(--fg-muted);
+}
+
+.manual-test-list > li.checked label {
+  text-decoration: line-through;
+  text-decoration-color: var(--fg-faint);
 }
 
 .layout-menu {

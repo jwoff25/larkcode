@@ -85,14 +85,36 @@ const KIND_RULES: Record<WritingKind, string> = {
     "citing the file and the change. A question to the user asks one thing and offers the likely answers.",
   "manual-tests":
     "Writing manual tests: a title that names what is checked; numbered steps, one action each, with exact " +
-    "commands and inputs; an expected result the user can compare with what they see.",
+    "commands and inputs; an expected result the user can compare with what they see. A step that needs code or " +
+    "a request body to paste says what to do in a sentence, then gives the code in a fenced block.",
   code:
     "Writing code comments and summaries: doc comments on declarations in the language's standard format; other " +
     "comments only for a non-obvious why; keep each comment true to the code beside it; use the same terms as the " +
     "spec.",
 };
 
+/**
+ * How code inside prose is laid out (a quiz snippet, a command in a manual test, an example in a note). Models tend
+ * to squeeze code onto one line when they write it into a JSON string; the reader should see it as it would sit in a
+ * well-formatted source file.
+ */
+export const CODE_LAYOUT_RULES = [
+  "How to lay out code in your text:",
+  "- A name, a short expression or a one-line command goes in `backticks`. Anything longer (several statements, a " +
+    "function, a JSON body, a multi-line command) goes in a fenced block that names its language (```ts, ```json, " +
+    "```bash) on lines of its own, never squeezed into one line or into backticks.",
+  "- Write code as it would appear in a well-formatted file of the project: one statement per line, the project's " +
+    "indentation for every nested block, a space after commas and around operators and braces, the project's " +
+    "quotes and semicolons, and lines under about 80 characters. In JSON strings, line breaks are \\n and indents " +
+    "are spaces; keep them.",
+  "- Show only the lines that matter, but keep them complete enough to read on their own.",
+].join("\n");
+
+/** Kinds whose text often carries code, so they also get `CODE_LAYOUT_RULES`. */
+const KINDS_WITH_CODE: ReadonlySet<WritingKind> = new Set(["explanation", "quiz", "manual-tests", "chat", "review"]);
+
 /** The shared writing principles followed by the rules for `kind`, ready to append to a system prompt. */
 export function writingGuide(kind: WritingKind): string {
-  return `${WRITING_PRINCIPLES}\n\n${KIND_RULES[kind]}`;
+  const code = KINDS_WITH_CODE.has(kind) ? `\n\n${CODE_LAYOUT_RULES}` : "";
+  return `${WRITING_PRINCIPLES}\n\n${KIND_RULES[kind]}${code}`;
 }
