@@ -3422,3 +3422,58 @@ project from the new window brings the first window to the front (MW-2).
 
 **Expected:** it starts with one empty window (a warning is logged in the terminal that started it in dev mode), and
 the file is rewritten as soon as a project opens.
+
+## Asking about selected lines (AQ)
+
+In the Changes panel (a chunk's diff or full file) and the Code panel, select lines and ask LarkCode about them. The
+question goes to the chat with those lines as context, in whatever mode the chat is in; in Explain mode the answer
+also leaves margin notes on the lines.
+
+### AQ-1 Select by line number and ask
+
+1. With a chunk on show, in the Changes panel click the new-file line number of the chunk's first line, then
+   Shift-click the number three lines further down.
+2. Click **Ask LarkCode** in the notes card.
+3. Type "Why is this written this way?" and press Enter.
+
+**Expected:** 1. The four rows are tinted with a bar on the left, and the notes card says "Lines N–M of <file>
+selected" with an **Ask LarkCode** button and a ×; no note is pinned. 2. The chat box shows a chip "Lines N–M of
+<file>" and takes the focus; the placeholder reads "Ask about the selected lines, or send to have them explained…".
+Clicking the chip opens it to the code, with `+`/`-` markers. 3. Your message shows the same chip above its text,
+and the reply is about those lines.
+
+### AQ-2 Drag across code in the Code panel, and send nothing else
+
+1. Open the Code panel, pick a file and drag across several lines of code with the mouse.
+2. Click **Ask LarkCode**, then press Enter without typing.
+
+**Expected:** 1. Every line the drag touched is selected (even partly selected first and last lines). 2. The message
+"Explain these lines." is sent with the chip, and LarkCode explains them.
+
+### AQ-3 Explain mode leaves margin notes
+
+1. Switch the chat to Explain, select a block in the Code panel, ask "What does this do?".
+
+**Expected:** the answer is about the block, and the Code panel shows at least one new margin note on those lines
+(Refresh if needed). Nothing in the project changes.
+
+### AQ-4 Clearing, changing views and limits
+
+1. Select a line, then click the × in the notes card.
+2. Select a line in the Changes panel's Diff view, then switch to Full file.
+3. Ask about a line, then remove the chip from the chat box with its ×.
+4. In the Code panel, select an entire large generated file (over 20,000 characters).
+5. Select a blank line.
+
+**Expected:** 1. The selection goes. 2. The selection goes (the rows changed). 3. The chip goes; the next message is
+sent without code. 4. The notes card says it's too much code to ask about, with no Ask button. 5. It says the lines
+are empty.
+
+### AQ-5 Queued and interrupted questions keep their lines
+
+1. While LarkCode is busy, ask about selected lines: the message is queued with its chip.
+2. Edit the queued message (pencil): its text and its chip come back to the chat box.
+3. Ask about lines, and quit the app while it is answering; open the project again.
+
+**Expected:** 2. The chip is back. 3. The "Pick up where you left off" card shows the chip, and Resume sends the lines
+again.

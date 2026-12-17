@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { ChatSchema, type ChatTurn, ChatTurnSchema, emptyChat, MAX_CHAT_REASONING, MAX_CHAT_TURNS } from "./index.js";
+import {
+  ChatSchema,
+  type ChatTurn,
+  ChatTurnSchema,
+  CodeSelectionSchema,
+  describeCodeSelection,
+  emptyChat,
+  MAX_CHAT_REASONING,
+  MAX_CHAT_TURNS,
+  MAX_CODE_SELECTION_CHARS,
+} from "./index.js";
 
 const turn = (id: string, overrides: Partial<ChatTurn> = {}): ChatTurn => ({
   id,
@@ -53,5 +63,29 @@ describe("chat.json", () => {
   it("caps the number of turns", () => {
     const turns = Array.from({ length: MAX_CHAT_TURNS + 1 }, (_, i) => turn(`t${i + 1}`));
     expect(ChatSchema.safeParse({ turns }).success).toBe(false);
+  });
+});
+
+describe("code selections", () => {
+  const selection = { file: "src/a.ts", range: { startLine: 3, endLine: 5 }, view: "file" as const, text: "a\nb\nc" };
+
+  it("ride on a message turn", () => {
+    const parsed = ChatTurnSchema.parse(
+      turn("t1", { trigger: { type: "message", text: "Why?", mode: "explain", code: selection } }),
+    );
+    expect(parsed.trigger).toMatchObject({ code: selection });
+  });
+
+  it("refuse paths outside the project, backwards ranges and oversized code", () => {
+    expect(CodeSelectionSchema.safeParse({ ...selection, file: "../x.ts" }).success).toBe(false);
+    expect(CodeSelectionSchema.safeParse({ ...selection, range: { startLine: 5, endLine: 3 } }).success).toBe(false);
+    expect(
+      CodeSelectionSchema.safeParse({ ...selection, text: "x".repeat(MAX_CODE_SELECTION_CHARS + 1) }).success,
+    ).toBe(false);
+  });
+
+  it("are described as a line or a range", () => {
+    expect(describeCodeSelection(selection)).toBe("lines 3–5 of src/a.ts");
+    expect(describeCodeSelection({ ...selection, range: { startLine: 7, endLine: 7 } })).toBe("line 7 of src/a.ts");
   });
 });

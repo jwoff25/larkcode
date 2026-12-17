@@ -1,4 +1,5 @@
 import type { HarnessView, SessionView } from "@larkcode/rpc";
+import type { CodeSelection } from "@larkcode/schema";
 import { createContext, useContext } from "react";
 import type { ColorScheme, Highlighter } from "./highlight.js";
 import type { SessionActionId } from "./phase-actions.js";
@@ -12,6 +13,12 @@ export interface SessionContextValue {
   runAction(id: SessionActionId, options?: { reason?: string }): Promise<boolean>;
   highlighter: Highlighter | undefined;
   scheme: ColorScheme;
+  /** Lines the user chose to ask about in a code panel, waiting in the chat box for their question. */
+  codeQuestion: CodeSelection | undefined;
+  /** Puts `selection` in the chat box, replacing any there, for the user to ask about. */
+  askAboutCode(selection: CodeSelection): void;
+  /** Takes the selected lines out of the chat box. */
+  clearCodeQuestion(): void;
 }
 
 /** Provided by `App` around the workspace; dockview renders panels inside it. */

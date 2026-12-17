@@ -16,6 +16,7 @@ import {
   sniffAttachment,
   unsupportedAttachmentMessage,
 } from "@larkcode/schema";
+import { fenced } from "./code-selection.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { HarnessStore } from "./store.js";
 
@@ -181,11 +182,7 @@ export function withAttachments(message: string, loaded: LoadedAttachments): str
         "matters wherever you rely on it.",
     );
   }
-  for (const { name, text } of loaded.texts) {
-    const longestRun = Math.max(2, ...[...text.matchAll(/`+/g)].map((match) => match[0].length));
-    const fence = "`".repeat(longestRun + 1);
-    parts.push(`The user attached the file \`${name}\`:\n${fence}\n${text.replace(/\n$/, "")}\n${fence}`);
-  }
+  for (const { name, text } of loaded.texts) parts.push(`The user attached the file \`${name}\`:\n${fenced(text)}`);
   return parts.join("\n\n");
 }
 

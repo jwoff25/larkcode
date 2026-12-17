@@ -15,6 +15,7 @@ import { DecisionCard } from "../decision-card.js";
 import { Alert, ArrowUp, Lock, Paperclip, Stop } from "../icons.js";
 import { useSessionContext } from "../session-context.js";
 import { addAttachments, type PendingAttachment, PendingAttachments, readAttachmentFiles } from "./attachments.js";
+import { CodeSelectionView } from "./code-selection-view.js";
 import { ModeMenu, nextMode } from "./mode-menu.js";
 import { QueuedMessages } from "./queued-messages.js";
 import { LiveTurnView, TurnView } from "./turn-view.js";
@@ -48,6 +49,9 @@ export function composerPlaceholder(
   }
 }
 
+/** What a message about selected lines says when the user sends it without typing anything. */
+export const DEFAULT_CODE_QUESTION = "Explain these lines.";
+
 const EXAMPLES = [
   "Explain how this project is organised",
   "Add a --verbose flag to the CLI",
@@ -68,7 +72,7 @@ type Props = {
  * waiting for, and the chat box with the Code / Plan / Explain mode menu.
  */
 export function ChatPanel({ projectName, harness, ...decision }: Props) {
-  const { state, controls } = useSessionContext();
+  const { state, controls, codeQuestion, askAboutCode, clearCodeQuestion } = useSessionContext();
   // The mode is the project's (`chat.json`), not the window's: core enforces explain mode's read-only rule.
   const mode = harness.chatMode;
   const [text, setText] = useState("");
@@ -84,8 +88,10 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
   const inputId = useId();
   const isBusy = state.busy !== undefined;
   const question = state.question;
-  // An answer may be blank (the planner then decides); a message may not. A message sent while busy is queued.
-  const canSend = question !== undefined || text.trim() !== "";
+  // An answer may be blank (the planner then decides); a message may not, unless it asks about selected lines. A
+  // message sent while busy is queued.
+  const hasMessage = text.trim() !== "" || codeQuestion !== undefined;
+  const canSend = question !== undefined || hasMessage;
   const willQueue = isBusy && question === undefined;
   const turns = harness.chat;
   const lastTurn = turns.at(-1);
@@ -122,11 +128,13 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
       void controls.answerQuestion(message);
       return;
     }
-    const sent = attachmentsRef.current;
+    const extras = { attachments: attachmentsRef.current, code: codeQuestion };
     setAttachments([]);
     setAttachError(undefined);
-    if (isBusy) controls.queueMessage(message, mode, sent);
-    else void controls.chat(message, mode, sent);
+    clearCodeQuestion();
+    const said = message === "" ? DEFAULT_CODE_QUESTION : message;
+    if (isBusy) controls.queueMessage(said, mode, extras);
+    else void controls.chat(said, mode, extras);
   };
 
   /** Takes a queued message back into the chat box (above anything already typed) to edit and send again. */
@@ -135,6 +143,7 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
     if (!item) return;
     setText((current) => (current.trim() === "" ? item.text : `${item.text}\n\n${current}`));
     setAttachments([...item.attachments, ...attachmentsRef.current]);
+    if (item.code) askAboutCode(item.code);
     input.current?.focus();
   };
 
@@ -201,6 +210,11 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
   useEffect(() => {
     if (question) input.current?.focus();
   }, [question]);
+
+  // Lines chosen in a code panel wait here for the question about them.
+  useEffect(() => {
+    if (codeQuestion) input.current?.focus();
+  }, [codeQuestion]);
 
   return (
     <section
@@ -295,6 +309,7 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
             send();
           }}
         >
+          {codeQuestion ? <CodeSelectionView code={codeQuestion} onRemove={clearCodeQuestion} /> : null}
           <PendingAttachments
             attachments={attachments}
             onRemove={(key) => setAttachments(attachmentsRef.current.filter((a) => a.key !== key))}
@@ -316,13 +331,11 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
             ref={input}
             value={text}
             rows={1}
-            placeholder={composerPlaceholder(
-              harness.phase,
-              mode,
-              question !== undefined,
-              isBusy,
-              attachments.length > 0,
-            )}
+            placeholder={
+              codeQuestion && !question
+                ? "Ask about the selected lines, or send to have them explained…"
+                : composerPlaceholder(harness.phase, mode, question !== undefined, isBusy, attachments.length > 0)
+            }
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
@@ -357,7 +370,7 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
               </span>
             ) : null}
             <span className="composer-hint">{isBusy && !question ? state.busy : null}</span>
-            {willQueue && text.trim() !== "" ? (
+            {willQueue && hasMessage ? (
               <button
                 type="submit"
                 className="composer-send is-queue"

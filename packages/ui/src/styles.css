@@ -2081,6 +2081,89 @@ tr.is-active {
   background: var(--active-bg);
 }
 
+/* Selected lines, to ask LarkCode about. Line numbers select lines when the panel can ask. */
+tr.is-selected {
+  background: var(--active-bg);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.line-number.is-selectable {
+  cursor: pointer;
+}
+
+.code-selection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.code-selection-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.code-selection-bar .primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.code-selection-clear {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+}
+
+/* The lines a message asks about: a chip that opens to show them. */
+.code-selection {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 4px 4px 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  font-size: 12px;
+}
+
+.code-selection details {
+  flex: 1;
+  min-width: 0;
+}
+
+.code-selection summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.code-selection-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-selection-text {
+  max-height: 200px;
+  margin: 6px 0 2px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.chat-user-bubble .code-selection {
+  margin: 4px 0 6px;
+}
+
 .note-marker {
   width: 10px;
   height: 1.2em;

@@ -637,3 +637,91 @@ describe("the History panel", () => {
     expect(await within(panel).findByText(/No chunks committed yet/)).toBeTruthy();
   });
 });
+
+describe("asking about selected lines", () => {
+  const lineNumber = (region: HTMLElement, text: string): HTMLElement => {
+    const row = within(region).getByText(text).closest("tr");
+    const cell = row?.querySelectorAll("td.line-number")[1];
+    if (!(cell instanceof HTMLElement)) throw new Error(`no line number for ${text}`);
+    return cell;
+  };
+
+  it("selects a chunk's lines by their numbers and asks about them in the chat", async () => {
+    const { handlers } = await openApp(sessionView());
+    const changes = await screen.findByRole("region", { name: "Changes" });
+
+    fireEvent.click(lineNumber(changes, "export function sum(a, b) {"));
+    fireEvent.click(lineNumber(changes, "return a + b;"), { shiftKey: true });
+    expect(within(notes()).getByText("Lines 1–2 of src/sum.js selected")).toBeTruthy();
+    // Selecting doesn't pin the line's notes.
+    expect(within(notes()).queryByText(/pinned/)).toBeNull();
+    fireEvent.click(within(notes()).getByRole("button", { name: "Ask LarkCode" }));
+
+    const chat = screen.getByRole("region", { name: "Chat" });
+    expect(within(chat).getByText("Lines 1–2 of src/sum.js")).toBeTruthy();
+    const box = within(chat).getByRole("textbox", { name: "Message LarkCode" });
+    expect(document.activeElement).toBe(box);
+    fireEvent.change(box, { target: { value: "Why not an arrow function?" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+
+    await waitFor(() =>
+      expect(handlers["session.chat"]).toHaveBeenCalledWith({
+        message: "Why not an arrow function?",
+        mode: "code",
+        code: {
+          file: "src/sum.js",
+          range: { startLine: 1, endLine: 2 },
+          view: "diff",
+          text: "+export function sum(a, b) {\n+  return a + b;",
+        },
+      }),
+    );
+    expect(within(chat).queryByRole("button", { name: /Don't ask about/ })).toBeNull();
+  });
+
+  it("selects the lines dragged across in the Code panel, and sends them alone to be explained", async () => {
+    const { handlers } = await openApp(sessionView(), {
+      "session.listFiles": vi.fn(async () => [{ path: "src/sum.js", noteCount: 0 }]),
+      "session.readFile": vi.fn(async ({ path }: { path: string }) => ({ path, content: SUM, notes: [] })),
+    });
+    const code = await showPanel("Code");
+    fireEvent.click(await within(code).findByRole("button", { name: "sum.js" }));
+    const first = await within(code).findByText("export function sum(a, b) {");
+    const last = within(code).getByText("}");
+    const selection = document.getSelection();
+    if (!selection) throw new Error("no selection");
+    selection.setBaseAndExtent(last, 0, first, 1);
+    fireEvent.mouseUp(within(code).getByRole("table"));
+
+    const bar = within(code).getByText("Lines 1–3 of src/sum.js selected").closest("div");
+    if (!(bar instanceof HTMLElement)) throw new Error("no selection bar");
+    fireEvent.click(within(bar).getByRole("button", { name: "Ask LarkCode" }));
+    const chat = screen.getByRole("region", { name: "Chat" });
+    const box = within(chat).getByRole("textbox", { name: "Message LarkCode" });
+    expect(box.getAttribute("placeholder")).toMatch(/Ask about the selected lines/);
+    fireEvent.click(within(chat).getByRole("button", { name: "Send" }));
+
+    await waitFor(() =>
+      expect(handlers["session.chat"]).toHaveBeenCalledWith({
+        message: "Explain these lines.",
+        mode: "code",
+        code: { file: "src/sum.js", range: { startLine: 1, endLine: 3 }, view: "file", text: SUM.trimEnd() },
+      }),
+    );
+  });
+
+  it("lets the selection be cleared, or taken out of the chat box", async () => {
+    await openApp(sessionView());
+    const changes = await screen.findByRole("region", { name: "Changes" });
+    fireEvent.click(lineNumber(changes, "return a + b;"));
+    expect(within(notes()).getByText("Line 2 of src/sum.js selected")).toBeTruthy();
+    fireEvent.click(within(notes()).getByRole("button", { name: "Clear the selection" }));
+    expect(within(notes()).queryByText(/selected/)).toBeNull();
+
+    fireEvent.click(lineNumber(changes, "return a + b;"));
+    fireEvent.click(within(notes()).getByRole("button", { name: "Ask LarkCode" }));
+    const chat = screen.getByRole("region", { name: "Chat" });
+    fireEvent.click(within(chat).getByRole("button", { name: "Don't ask about line 2 of src/sum.js" }));
+    expect(within(chat).queryByText("Line 2 of src/sum.js")).toBeNull();
+  });
+});

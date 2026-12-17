@@ -1,7 +1,8 @@
 import type { HarnessView, ResumeView } from "@larkcode/rpc";
-import type { ChatAttachment, ChatMode, Phase } from "@larkcode/schema";
+import type { ChatAttachment, ChatMode, CodeSelection, Phase } from "@larkcode/schema";
 import { type FormEvent, useId, useState } from "react";
 import { pendingFromSaved, SavedAttachments } from "./chat/attachments.js";
+import { CodeSelectionView } from "./chat/code-selection-view.js";
 import { guideFor, type SessionAction } from "./phase-actions.js";
 import { useSessionContext } from "./session-context.js";
 import { StartOverMenu } from "./start-over.js";
@@ -31,6 +32,7 @@ export function DecisionCard(props: Props) {
           text={resume.trigger.text}
           mode={resume.trigger.mode}
           attachments={resume.trigger.attachments ?? []}
+          code={resume.trigger.code}
         />
         <PhaseCard {...props} resume={null} />
       </>
@@ -170,11 +172,13 @@ function ResumeMessageCard({
   text,
   mode,
   attachments,
+  code,
 }: {
   resume: ResumeView;
   text: string;
   mode: ChatMode;
   attachments: readonly ChatAttachment[];
+  code: CodeSelection | undefined;
 }) {
   const { state, controls } = useSessionContext();
   const isBusy = state.busy !== undefined;
@@ -186,6 +190,7 @@ function ResumeMessageCard({
         </div>
         <p className="decision-quote">{text}</p>
         {attachments.length > 0 ? <SavedAttachments attachments={attachments} /> : null}
+        {code ? <CodeSelectionView code={code} /> : null}
         <p className="decision-resume">{savedNote(resume)}</p>
       </div>
       <div className="decision-actions">
@@ -193,7 +198,7 @@ function ResumeMessageCard({
           type="button"
           className="primary"
           disabled={isBusy}
-          onClick={() => void controls.chat(text, mode, attachments.map(pendingFromSaved))}
+          onClick={() => void controls.chat(text, mode, { attachments: attachments.map(pendingFromSaved), code })}
         >
           Resume
         </button>

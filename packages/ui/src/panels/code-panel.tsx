@@ -214,6 +214,7 @@ function FileView({
   view: unknown;
 }) {
   const { harness } = useHarness();
+  const { askAboutCode } = useSessionContext();
   const [file, setFile] = useState<BrowsedFileView | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
 
@@ -272,6 +273,7 @@ function FileView({
             const note = notes[index];
             return note ? noteSource(note, harness.plan) : undefined;
           }}
+          onAsk={askAboutCode}
         />
       )}
     </>

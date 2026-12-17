@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { ChatAttachmentSchema, MAX_CHAT_ATTACHMENTS } from "./attachment.js";
+import { LineRangeSchema } from "./chunk.js";
+import { ProjectPathSchema } from "./common.js";
 
 /** Most turns `chat.json` keeps; older ones are dropped first. */
 export const MAX_CHAT_TURNS = 200;
@@ -17,6 +19,30 @@ export const MAX_CHAT_STEPS = 200;
 export const ChatModeSchema = z.enum(["code", "plan", "explain"]);
 export type ChatMode = z.infer<typeof ChatModeSchema>;
 
+/** Most characters of code one message can carry as its selection. */
+export const MAX_CODE_SELECTION_CHARS = 20_000;
+
+/**
+ * Lines of code the user selected in the Changes or Code panel to ask about: the message is about them. `view` says
+ * where they were chosen: `file` (lines of the file as it is), or `diff` (rows of a chunk's diff, each with its `+`,
+ * `-` or space marker). `range` numbers the lines in the file as it is now, except for a selection of removed lines
+ * only, which numbers them in the file as it was.
+ */
+export const CodeSelectionSchema = z.strictObject({
+  file: ProjectPathSchema,
+  range: LineRangeSchema,
+  view: z.enum(["file", "diff"]),
+  text: z.string().min(1).max(MAX_CODE_SELECTION_CHARS),
+});
+export type CodeSelection = z.infer<typeof CodeSelectionSchema>;
+
+/** "lines 12–18 of src/a.ts" (or "line 12 of …"), for the chat and the prompts. */
+export function describeCodeSelection(selection: Pick<CodeSelection, "file" | "range">): string {
+  const { startLine, endLine } = selection.range;
+  const lines = startLine === endLine ? `line ${startLine}` : `lines ${startLine}–${endLine}`;
+  return `${lines} of ${selection.file}`;
+}
+
 /** What started a turn: a message the user typed, or a button they pressed (Approve, Reject, ...). */
 export const ChatTriggerSchema = z.discriminatedUnion("type", [
   z.strictObject({
@@ -25,6 +51,8 @@ export const ChatTriggerSchema = z.discriminatedUnion("type", [
     mode: ChatModeSchema,
     /** The files attached to the message, if any. */
     attachments: z.array(ChatAttachmentSchema).min(1).max(MAX_CHAT_ATTACHMENTS).optional(),
+    /** The lines of code the message asks about, when the user selected some. */
+    code: CodeSelectionSchema.optional(),
   }),
   z.strictObject({ type: z.literal("action"), label: z.string().min(1) }),
 ]);

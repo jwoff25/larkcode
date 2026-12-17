@@ -44,6 +44,16 @@ describe("the chat", () => {
     expect(within(turn).getByText("Planning the chunks...")).toBeTruthy();
   });
 
+  it("shows the lines a message asked about, opening to the code", async () => {
+    const code = { file: "src/sum.js", range: { startLine: 1, endLine: 2 }, view: "diff" as const, text: "+a\n+b" };
+    await openApp(idle({ chat: [chatTurn({ trigger: { type: "message", text: "Why?", mode: "code", code } })] }));
+
+    const turn = screen.getByRole("article", { name: "Your message" });
+    const chip = within(turn).getByText("Lines 1–2 of src/sum.js");
+    expect(within(turn).getByText("+a +b", { normalizer: (t) => t.replace(/\s+/g, " ") })).toBeTruthy();
+    expect(chip.closest("details")?.open).toBe(false);
+  });
+
   it("shows a button press as a small line and a failed step as an error", async () => {
     const failed = chatTurn({
       id: "t2",
@@ -382,6 +392,27 @@ describe("resuming an interrupted step", () => {
         mode: "code",
         attachments: [notes],
       }),
+    );
+  });
+
+  it("sends an interrupted message's selected lines again with it", async () => {
+    const code = {
+      file: "src/sum.js",
+      range: { startLine: 2, endLine: 2 },
+      view: "file" as const,
+      text: "  return a + b;",
+    };
+    const view = idle({
+      resume: { trigger: { type: "message", text: "Why?", mode: "explain", code }, ...saved },
+    });
+    const { handlers } = await openApp(view);
+    const card = screen.getByRole("region", { name: "Interrupted message" });
+    expect(within(card).getByText("Line 2 of src/sum.js")).toBeTruthy();
+
+    fireEvent.click(within(card).getByRole("button", { name: "Resume" }));
+
+    await waitFor(() =>
+      expect(handlers["session.chat"]).toHaveBeenCalledWith({ message: "Why?", mode: "explain", code }),
     );
   });
 

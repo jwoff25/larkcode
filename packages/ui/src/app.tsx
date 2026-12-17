@@ -1,4 +1,5 @@
 import type { MenuCommand, RpcClient } from "@larkcode/rpc";
+import type { CodeSelection } from "@larkcode/schema";
 import { useMemo, useRef, useState } from "react";
 import { ApiKeysDialog } from "./api-keys-dialog.js";
 import { useColorScheme } from "./color-scheme.js";
@@ -50,6 +51,7 @@ export function App({ client, highlighter }: Props) {
   const [terminal, setTerminal] = useState<
     { projectRoot: string; isOpen: boolean; newTabRequests: number } | undefined
   >(undefined);
+  const [codeQuestion, setCodeQuestion] = useState<CodeSelection | undefined>(undefined);
   const menuCommand = useRef<(command: MenuCommand) => void>(() => {});
   const [state, controls] = useSession(client, (command) => menuCommand.current(command));
   const phase = state.view?.harness?.phase;
@@ -150,7 +152,23 @@ export function App({ client, highlighter }: Props) {
     else void runAction(command);
   };
 
-  const context: SessionContextValue = { state, controls, runAction, highlighter, scheme };
+  // Selected lines belong to the project they were chosen in.
+  const projectRoot = state.view?.projectRoot;
+  const [codeQuestionRoot, setCodeQuestionRoot] = useState(projectRoot);
+  if (codeQuestionRoot !== projectRoot) {
+    setCodeQuestionRoot(projectRoot);
+    setCodeQuestion(undefined);
+  }
+  const context: SessionContextValue = {
+    state,
+    controls,
+    runAction,
+    highlighter,
+    scheme,
+    codeQuestion,
+    askAboutCode: setCodeQuestion,
+    clearCodeQuestion: () => setCodeQuestion(undefined),
+  };
   const content = useMemo(() => {
     if (!state.view) return <StartScreen onOpenApiKeys={() => setShowingKeys(true)} />;
     if (state.view.recovery) {

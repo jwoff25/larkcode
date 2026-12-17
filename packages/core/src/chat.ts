@@ -44,6 +44,7 @@ import {
   renderToolResults,
 } from "./chat-tools.js";
 import { QUICK_CHANGE_MAX_CHUNKS } from "./chunk-plan.js";
+import { codeSelectionNote } from "./code-selection.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
@@ -342,7 +343,7 @@ export function chatHistory(turns: readonly ChatTurn[]): ChatHistoryEntry[] {
     .map((turn) => ({
       user:
         turn.trigger.type === "message"
-          ? `${turn.trigger.text}${attachmentNote(turn.trigger.attachments)}`
+          ? `${turn.trigger.text}${attachmentNote(turn.trigger.attachments)}${codeSelectionNote(turn.trigger.code)}`
           : `(pressed the "${turn.trigger.label}" button)`,
       reply:
         [
