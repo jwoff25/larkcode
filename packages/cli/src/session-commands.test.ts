@@ -302,6 +302,39 @@ describe("next, approve and back: the approval loop", () => {
 
   const readProjectFile = (cwd: string, path: string) => readFile(join(cwd, ...path.split("/")), "utf8");
 
+  it("prints what approving is doing, step by step, on a terminal", async () => {
+    const { io, out } = await presentingProject();
+    expect(await run(["next"], io)).toBe(0);
+    out.length = 0;
+
+    expect(await run(["approve"], { ...io, stdoutIsTTY: true })).toBe(0);
+
+    const activity = out.filter((line) => line.startsWith("  · "));
+    expect(activity).toEqual(
+      expect.arrayContaining([
+        "  · Saving a checkpoint of the project...",
+        expect.stringMatching(/^ {2}· Saving a checkpoint of the project: done in \d+s$/),
+        "  · Looking for your edits to the chunk...",
+        "  · Committing the chunk to your branch...",
+        expect.stringMatching(/^ {2}· Committing the chunk to your branch: done in \d+s$/),
+        expect.stringMatching(/^ {2}· Waiting for the explainer \(.+\)\.\.\.$/),
+        expect.stringMatching(/^ {2}· Explainer \(.+\) answered in \d+s$/),
+      ]),
+    );
+    // The step's own lines still come first and say what happened.
+    expect(out.find((line) => !line.startsWith("  · "))).toMatch(/^Approved "Chunk 001"\./);
+  });
+
+  it("keeps piped output to the step's own lines", async () => {
+    const { io, out } = await presentingProject();
+    expect(await run(["next"], io)).toBe(0);
+    out.length = 0;
+
+    expect(await run(["approve"], { ...io, stdoutIsTTY: false })).toBe(0);
+
+    expect(out.filter((line) => line.startsWith("  · "))).toEqual([]);
+  });
+
   it("builds the whole feature by approving every chunk", async () => {
     const { io, out, err } = await presentingProject();
 

@@ -6,6 +6,7 @@ import {
   type ChunkCodeOutput,
   type ChunkProblems,
   chunkCodeOutputSchema,
+  DEPENDENCY_FILE_RULE,
   writeCheckedChunk,
 } from "./chunk-code.js";
 import { chunkLineLimit } from "./chunk-plan.js";
@@ -65,6 +66,7 @@ export function chunkGeneratePrompt(chunk: PlanChunk): RolePrompt<ChunkGenerateP
       "them.\n" +
       "- Return the full new contents of each file you change. Only change the chunk's files. Stay within the " +
       "line budget; tests don't count against it.\n" +
+      `- ${DEPENDENCY_FILE_RULE}\n` +
       "- Follow the conventions the user's edits taught.\n" +
       "- If the project already does everything the chunk asks, return the chunk's files unchanged.\n\n" +
       `${CODE_CRAFT_RULES}\n\n` +

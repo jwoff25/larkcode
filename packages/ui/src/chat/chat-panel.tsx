@@ -192,7 +192,7 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
   };
 
   // Follow new content while the user is at the bottom; leave them where they are if they scrolled up to read.
-  const contentKey = `${turns.length}:${state.live?.steps.length ?? 0}:${state.live?.reasoning.length ?? 0}:${question?.questionId ?? ""}:${isBusy}`;
+  const contentKey = `${turns.length}:${state.live?.steps.map((step) => step.text).join("\n").length ?? 0}:${state.live?.reasoning.length ?? 0}:${question?.questionId ?? ""}:${isBusy}`;
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element && isNearBottom.current && contentKey) element.scrollTop = element.scrollHeight;

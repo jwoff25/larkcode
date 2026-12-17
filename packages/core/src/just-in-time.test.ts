@@ -9,7 +9,7 @@ import { nextChunk } from "./delivery.js";
 import { LarkCodeError } from "./errors.js";
 import { lldIssues, outlineIssues, repairOutlineChunks } from "./outline-plan.js";
 import { type PlanningEvent, planSession } from "./planning.js";
-import { prefetchNextChunk } from "./prefetch.js";
+import { canPrefetchNextChunk, prefetchNextChunk } from "./prefetch.js";
 import { approve } from "./session.js";
 import { HARNESS_FILES } from "./store.js";
 import {
@@ -418,6 +418,17 @@ describe("prefetchNextChunk", () => {
     expect(chunker.requests[2]?.messages[0]?.content).toContain("// Adds.");
     expect(await readProjectFile(root, "src/main.mjs")).toBe(`// Totals.\n${MAIN}`);
     expect(second.chunk.id).toBe("002");
+  });
+
+  it("says whether there is a next chunk to write ahead, so clients can start it whenever the user is reviewing", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { providerFor } = deliveryModels([EXPLAIN_1, EXPLAIN_2], [CHUNK_1, CHUNK_2]);
+    expect(await canPrefetchNextChunk(root)).toBe(false);
+    await presentChunk(root, { providerFor, env });
+
+    expect(await canPrefetchNextChunk(root)).toBe(true);
+    await prefetchNextChunk(root, { providerFor, env });
+    expect(await canPrefetchNextChunk(root)).toBe(false);
   });
 
   it("does nothing when no chunk is waiting", async () => {

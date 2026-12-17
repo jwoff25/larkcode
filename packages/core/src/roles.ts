@@ -12,6 +12,7 @@ import {
 } from "@larkcode/providers";
 import type { Config, ModelRef, Role } from "@larkcode/schema";
 import type { z } from "zod";
+import { reportingCalls } from "./activity.js";
 import { type EndpointTrust, gateProvider, keyedEndpoint } from "./endpoint-trust.js";
 import { LarkCodeError } from "./errors.js";
 import { type ExploreOutput, ExploreOutputSchema, type ProjectExplorer } from "./project-tools.js";
@@ -96,7 +97,7 @@ export async function runRole<TInput, TOutput>(
     messages = explorer.withFindings(messages);
   }
   try {
-    return await generateObject(provider, {
+    return await generateObject(reportingCalls(provider, prompt.role), {
       name: prompt.name,
       schema: prompt.schema,
       system: `${prompt.system}\n\n${DECISIVE_THINKING_RULE}`,

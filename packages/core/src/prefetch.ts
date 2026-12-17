@@ -1,5 +1,12 @@
 import { resolve } from "node:path";
-import { isJustInTime, type Phase, type PlanChunk, PREFETCH_REF_PREFIX } from "@larkcode/schema";
+import {
+  type Cursor,
+  isJustInTime,
+  type Phase,
+  type Plan,
+  type PlanChunk,
+  PREFETCH_REF_PREFIX,
+} from "@larkcode/schema";
 import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { type ChunkWriterOptions, explainChunk, explainedFiles, generateForPlan } from "./chunk-writer.js";
 import { GitHelper } from "./git.js";
@@ -29,19 +36,9 @@ export async function prefetchNextChunk(projectRoot: string, options: ChunkWrite
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
-  if (!WAITING_PHASES.includes(cursor.phase) || (await isReadOnly(store))) {
-    return { outcome: "not-needed", reason: "not-waiting" };
-  }
-  if (!isJustInTime(await store.readAnswerKey())) return { outcome: "not-needed", reason: "not-just-in-time" };
-  const plan = await store.readPlan();
-  const { planChunk: current, index } = currentChunk(plan, cursor);
-  const next = plan.chunks[index + 1];
-  if (next?.status !== "pending") return { outcome: "not-needed", reason: "no-next-chunk" };
-  const { appliedSha: baseSha } = await store.readChunk(current.id);
-  const existing = await store.tryReadPrefetch(next.id);
-  if (existing?.baseSha === baseSha && JSON.stringify(existing.planChunk) === JSON.stringify(next)) {
-    return { outcome: "not-needed", reason: "already-prefetched" };
-  }
+  const target = await prefetchTarget(store, cursor);
+  if (target.outcome === "not-needed") return target;
+  const { plan, index, next, baseSha } = target;
 
   const git = new GitHelper(root, { signal: options.signal });
   const [config, spec] = await Promise.all([store.readConfig(), store.readText(HARNESS_FILES.spec)]);
@@ -77,4 +74,36 @@ export async function prefetchNextChunk(projectRoot: string, options: ChunkWrite
     },
   });
   return { outcome: "prefetched", chunk: next };
+}
+
+/**
+ * Whether the session waits on the user with a next chunk that `prefetchNextChunk` would write now: clients call it
+ * after every step and when a project opens, so the next chunk is being written whenever the user is reviewing.
+ */
+export async function canPrefetchNextChunk(projectRoot: string): Promise<boolean> {
+  const store = new HarnessStore(resolve(projectRoot));
+  const target = await prefetchTarget(store, await store.readCursor());
+  return target.outcome === "write";
+}
+
+type PrefetchTarget =
+  | Extract<PrefetchResult, { outcome: "not-needed" }>
+  | { outcome: "write"; plan: Plan; index: number; next: PlanChunk; baseSha: string };
+
+/** The chunk a prefetch would write, on which base, or why there is none. */
+async function prefetchTarget(store: HarnessStore, cursor: Cursor): Promise<PrefetchTarget> {
+  if (!WAITING_PHASES.includes(cursor.phase) || (await isReadOnly(store))) {
+    return { outcome: "not-needed", reason: "not-waiting" };
+  }
+  if (!isJustInTime(await store.readAnswerKey())) return { outcome: "not-needed", reason: "not-just-in-time" };
+  const plan = await store.readPlan();
+  const { planChunk: current, index } = currentChunk(plan, cursor);
+  const next = plan.chunks[index + 1];
+  if (next?.status !== "pending") return { outcome: "not-needed", reason: "no-next-chunk" };
+  const { appliedSha: baseSha } = await store.readChunk(current.id);
+  const existing = await store.tryReadPrefetch(next.id);
+  if (existing?.baseSha === baseSha && JSON.stringify(existing.planChunk) === JSON.stringify(next)) {
+    return { outcome: "not-needed", reason: "already-prefetched" };
+  }
+  return { outcome: "write", plan, index, next, baseSha };
 }

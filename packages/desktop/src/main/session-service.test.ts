@@ -277,7 +277,8 @@ describe("the desktop session service", () => {
       projectRoot: root,
       env: async () => ({ ANTHROPIC_API_KEY: "sk-test" }),
       notify: (name, params) => {
-        if (name === "session.progress" && "message" in params) progress.push(params.message);
+        // Sub-steps (keyed) are covered elsewhere; this is about the step's own lines.
+        if (name === "session.progress" && "message" in params && !("key" in params)) progress.push(params.message);
       },
       trustFile: join(root, "..", `${Date.now()}-trusted.json`),
       fetch: server.fetch,
@@ -433,6 +434,35 @@ describe("the desktop session service", () => {
 
     expect(sent.map((s) => s.params)).toContainEqual({ message: "Planning the chunks..." });
     expect(sent.map((s) => s.params)).toContainEqual({ message: "Explaining it..." });
+  });
+
+  it("sends each sub-step of an approval live, and records it in the turn as one line updated in place", async () => {
+    const root = await repo();
+    const { handlers, sent } = await presentFirstChunk(root, { explainer: [explanation("src/b.mjs", 2, false)] });
+    sent.length = 0;
+
+    await handlers["session.approve"]({});
+
+    const keyed = sent.flatMap((s) => (s.name === "session.progress" && s.params.key !== undefined ? [s.params] : []));
+    const committing = keyed.filter((p) => p.message.startsWith("Committing the chunk to your branch"));
+    expect(committing).toEqual([
+      { key: expect.any(String), message: "Committing the chunk to your branch..." },
+      {
+        key: committing[0]?.key,
+        message: expect.stringMatching(/^Committing the chunk to your branch: done in \d+s$/),
+        done: true,
+      },
+    ]);
+    expect(keyed).toContainEqual({
+      key: expect.any(String),
+      message: expect.stringMatching(/^Explainer \(.+\) answered in \d+s$/),
+      done: true,
+    });
+    const turn = (await new HarnessStore(root).readChat()).turns.at(-1);
+    const steps = turn?.steps.map((step) => step.text) ?? [];
+    expect(steps.filter((text) => text.startsWith("Committing the chunk to your branch"))).toEqual([
+      expect.stringMatching(/: done in \d+s$/),
+    ]);
   });
 
   it("resumes a session run in Claude Code, with the edits Claude was allowed to make", async () => {

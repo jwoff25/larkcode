@@ -4,6 +4,7 @@ import { copyFile, lstat, mkdtemp, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKPOINT_REF_PREFIX, isTestFile, LEGACY_REF_ROOT, REF_ROOT } from "@larkcode/schema";
+import { trackActivity } from "./activity.js";
 import { dependencyFolders, isInFolders } from "./dependency-folders.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { ProcessLimit } from "./process-limit.js";
@@ -203,6 +204,10 @@ export class GitHelper {
    */
   async checkpoint(label: string, message: string): Promise<Checkpoint> {
     if (!CHECKPOINT_LABEL_PATTERN.test(label)) throw new Error(`Invalid checkpoint label: ${JSON.stringify(label)}`);
+    return trackActivity("Saving a checkpoint of the project", () => this.writeCheckpoint(label, message));
+  }
+
+  private async writeCheckpoint(label: string, message: string): Promise<Checkpoint> {
     const [{ top, gitDir }, parent, identity] = await Promise.all([this.paths(), this.headSha(), this.identityEnv()]);
     const tmpIndex = join(gitDir, `larkcode-index-${process.pid}-${Date.now()}`);
     try {

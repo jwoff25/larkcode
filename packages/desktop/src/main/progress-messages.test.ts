@@ -44,6 +44,8 @@ describe("describeProgress", () => {
     expect(describeProgress(unchecked)).toBe("After chunk 009 ...");
     expect(isWarningEvent(unchecked)).toBe(true);
     expect(isWarningEvent({ type: "answer-key-unchecked", message: "x" })).toBe(true);
+    // A check the project already failed (an npm install that can't resolve) is the user's to fix: it goes in the reply.
+    expect(isWarningEvent({ type: "chunk-preexisting-failure", message: "Setup already failed..." })).toBe(true);
   });
 
   it("skips steps that aren't worth showing", () => {

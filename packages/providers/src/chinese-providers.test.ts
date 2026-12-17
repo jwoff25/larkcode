@@ -175,6 +175,17 @@ describe("createProvider: Chinese model makers", () => {
     expect(reasoning.join("")).toBe("The user wants the answer.");
   });
 
+  it("streams the reply text to onText as well as returning it", async () => {
+    const { fetch } = scriptedFetch([{ body: openAiTextReply('{"answer":"42"}') }]);
+    const provider = createProvider({ provider: "deepseek", model: "deepseek-v4-pro" }, { env: KEYS, fetch });
+    const text: string[] = [];
+
+    const response = await provider.generateText({ system: "Q", messages: ask, onText: (delta) => text.push(delta) });
+
+    expect(response.text).toBe('{"answer":"42"}');
+    expect(text.join("")).toBe('{"answer":"42"}');
+  });
+
   it("reads MiniMax's JSON after the thinking it puts in the reply", async () => {
     const reply = '<think>The user wants {"answer"} as JSON.</think>\n{"answer":"42"}';
     const { fetch } = scriptedFetch([{ body: openAiTextReply(reply) }]);

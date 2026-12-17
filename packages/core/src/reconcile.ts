@@ -1,8 +1,10 @@
 import { resolve } from "node:path";
 import type { Chunk, EditCategory, Plan, PlanChunk, Proposal, Review, ReviewItem } from "@larkcode/schema";
+import { reportActivity, trackActivity } from "./activity.js";
 import { applyChunk } from "./chunk-files.js";
 import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
+import { generatedDiffSummary, isGeneratedFile } from "./generated-files.js";
 import { GitHelper } from "./git.js";
 import { splitHunks } from "./hunks.js";
 import { requirePhase, type SessionOptions } from "./phases.js";
@@ -40,11 +42,18 @@ export async function reviewEdits(options: {
     editsSha,
     options: options.reconcile,
   });
-  const paths = await git.changedFiles(chunk.appliedSha, editsSha, PROJECT_PATHSPEC);
-  const diffs = await Promise.all(
-    paths.map(async (file) => ({ file, patch: await git.diff(chunk.appliedSha, editsSha, [file]) })),
-  );
-  const hunks = splitHunks(diffs);
+  const hunks = await trackActivity("Reading your edits", async () => {
+    const paths = await git.changedFiles(chunk.appliedSha, editsSha, PROJECT_PATHSPEC);
+    reportActivity({
+      key: "edits-files",
+      message: `You changed ${paths.length} file${paths.length === 1 ? "" : "s"}`,
+      done: true,
+    });
+    const diffs = await Promise.all(
+      paths.map(async (file) => ({ file, patch: await git.diff(chunk.appliedSha, editsSha, [file]) })),
+    );
+    return splitHunks(diffs);
+  });
   if (hunks.length === 0) throw new Error("reviewEdits: the edits have no hunks");
   context.options.onProgress?.({ type: "edits-classifying", hunkCount: hunks.length });
   const modelItems = await classify(context, hunks, undefined);
@@ -196,10 +205,17 @@ async function classify(
   const { git, plan, planChunk, index, chunk, editsSha, spec, conventions, options } = context;
   const later = laterChunks(plan, index);
   const files = [...new Set(hunks.map((h) => h.file))];
-  const editedFiles = await Promise.all(
+  const contents = await Promise.all(
     files.map(async (path) => ({ path, content: await git.tryShowFile(editsSha, path) })),
   );
-  const prompt = reconcilePrompt({ hunks, laterChunkIds: later.map((c) => c.id), answer });
+  // Lockfiles, minified code and build output are named with their line counts, never read in full: they cost the
+  // reviewer minutes and say nothing about what the user meant.
+  const generated = new Set(contents.filter((f) => isGeneratedFile(f.path, f.content)).map((f) => f.path));
+  const editedFiles = contents.filter((f) => !generated.has(f.path));
+  const shownHunks = hunks.map((h) =>
+    generated.has(h.file) ? { ...h, patch: generatedDiffSummary(h.file, h.patch) } : h,
+  );
+  const prompt = reconcilePrompt({ hunks: shownHunks, laterChunkIds: later.map((c) => c.id), answer });
   const { value } = await runRole(
     options.providerFor("reconciler"),
     prompt,
@@ -209,7 +225,7 @@ async function classify(
       chunk: planChunk,
       presented: chunk.changes.map((c) => c.patch),
       laterChunks: later,
-      hunks,
+      hunks: shownHunks,
       editedFiles,
       answer,
     },

@@ -73,10 +73,21 @@ export function describeProgress(event: ProgressEvent): string | undefined {
   }
 }
 
-const WARNING_EVENTS = new Set<ProgressEvent["type"]>(["plan-unchecked", "answer-key-unchecked"]);
+const WARNING_EVENTS = new Set<ProgressEvent["type"]>([
+  "plan-unchecked",
+  "answer-key-unchecked",
+  "chunk-preexisting-failure",
+]);
 
-/** A warning: LarkCode kept going past a failed check rather than stop the step. */
-export type WarningEvent = Extract<ProgressEvent, { type: "plan-unchecked" | "answer-key-unchecked" }>;
+/**
+ * A warning: LarkCode kept going past a failed check rather than stop the step. A check the project already failed
+ * (such as an `npm install` that can't resolve its packages) means the chunk wasn't fully checked, and only the user
+ * can fix it, so it belongs in the reply rather than buried in the steps.
+ */
+export type WarningEvent = Extract<
+  ProgressEvent,
+  { type: "plan-unchecked" | "answer-key-unchecked" | "chunk-preexisting-failure" }
+>;
 
 /** Whether `event` is a warning worth repeating in the step's reply, not just showing as a step. */
 export function isWarningEvent(event: ProgressEvent): event is WarningEvent {

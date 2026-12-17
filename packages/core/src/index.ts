@@ -1,3 +1,4 @@
+export * from "./activity.js";
 export * from "./agent-notes.js";
 export * from "./alternative.js";
 export * from "./answer-key.js";
@@ -23,6 +24,7 @@ export * from "./entry-points.js";
 export * from "./errors.js";
 export * from "./explain.js";
 export * from "./explain-mode.js";
+export * from "./generated-files.js";
 export * from "./git.js";
 export * from "./harness-health.js";
 export * from "./harness-repair.js";

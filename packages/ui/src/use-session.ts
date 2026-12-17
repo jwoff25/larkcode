@@ -55,11 +55,41 @@ export interface LiveTurn {
   /** The files sent with the message, shown with it until the turn is saved. */
   attachments: readonly PendingAttachment[];
   /** Progress lines, oldest first. */
-  steps: string[];
+  steps: LiveStep[];
   /** Reasoning streamed so far (the end of it, when long). */
   reasoning: string;
   /** When it started, for the elapsed time. */
   startedAt: number;
+}
+
+/** One progress line of the turn in progress. */
+export interface LiveStep {
+  text: string;
+  /** The activity key that updates this line in place, if any. */
+  key?: string;
+  /** True once a keyed step has reported that it finished. */
+  done?: boolean;
+  /** When the line was first shown, for how long its step has been running. */
+  startedAt: number;
+}
+
+/**
+ * `steps` with a progress notification applied: a notification whose `key` matches an earlier line rewrites that line
+ * (keeping when it started); anything else is a new line, with only the latest `limit` kept.
+ */
+export function withProgress(
+  steps: readonly LiveStep[],
+  progress: { message: string; key?: string; done?: boolean },
+  now: number,
+  limit = PROGRESS_LIMIT,
+): LiveStep[] {
+  const { message, key, done } = progress;
+  const finished = done ? { done } : {};
+  const index = key === undefined ? -1 : steps.findIndex((step) => step.key === key);
+  if (index !== -1) return steps.map((step, i) => (i === index ? { ...step, text: message, ...finished } : step));
+  return [...steps, { text: message, ...(key === undefined ? {} : { key }), ...finished, startedAt: now }].slice(
+    -limit,
+  );
 }
 
 /** A chat message sent while LarkCode was busy, waiting to be sent when it is free. */
@@ -190,9 +220,11 @@ export function useSession(
 
   useEffect(() => {
     const stops = [
-      client.on("session.progress", ({ message }) => {
-        setProgress((lines) => [...lines, message].slice(-PROGRESS_LIMIT));
-        setLive((turn) => turn && { ...turn, steps: [...turn.steps, message].slice(-PROGRESS_LIMIT) });
+      client.on("session.progress", (update) => {
+        const now = Date.now();
+        // Keyed updates rewrite their line, so the status line always shows the newest message.
+        setProgress((lines) => [...lines, update.message].slice(-PROGRESS_LIMIT));
+        setLive((turn) => turn && { ...turn, steps: withProgress(turn.steps, update, now) });
       }),
       client.on("session.reasoning", ({ delta }) =>
         setLive((turn) => turn && { ...turn, reasoning: (turn.reasoning + delta).slice(-LIVE_REASONING_LIMIT) }),

@@ -504,8 +504,16 @@ export type MenuCommand = z.infer<typeof MenuCommandSchema>;
 /** Every notification the server sends to the client. */
 export const RPC_NOTIFICATIONS = {
   "app.menuCommand": z.strictObject({ command: MenuCommandSchema }),
-  /** A step of a long action, such as "Building...". */
-  "session.progress": z.strictObject({ message: z.string().min(1) }),
+  /**
+   * A step of a long action, such as "Building...". With a `key`, a later notification with the same key updates that
+   * step in place (a count going up, a command finishing) instead of adding another, until one says it is `done`.
+   */
+  "session.progress": z.strictObject({
+    message: z.string().min(1),
+    key: z.string().min(1).optional(),
+    /** True on a keyed step's last update, when it has finished. */
+    done: z.boolean().optional(),
+  }),
   /** Reasoning a model streams during the action in progress, for models that show it. */
   "session.reasoning": z.strictObject({ delta: z.string().min(1) }),
   /**

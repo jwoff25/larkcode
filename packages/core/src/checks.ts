@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Checks, type Command, type Config, isTestFile } from "@larkcode/schema";
 import crossSpawn from "cross-spawn";
+import { formatDuration, reportActivity, uniqueActivityKey } from "./activity.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 
@@ -401,13 +402,18 @@ export class CheckWorktree {
         continue;
       }
       const startedAt = Date.now();
+      const key = uniqueActivityKey("check");
+      const shown = `\`${command.join(" ")}\``;
+      reportActivity({ key, message: `Running ${shown} (${step})...` });
       const result = await runCommand(command, {
         cwd: dir,
         env: this.options.env,
         timeoutMs: this.options.checks?.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
         signal: this.options.signal,
       });
-      await this.options.onRun?.({ step, ms: Date.now() - startedAt, result });
+      const ms = Date.now() - startedAt;
+      reportActivity({ key, message: `${shown} ${checkResultText(result)} in ${formatDuration(ms)}`, done: true });
+      await this.options.onRun?.({ step, ms, result });
       if (result.exitCode !== 0) {
         if (step === "setup") this.setUpFor = undefined;
         return { ok: false, step, command, result };
@@ -494,6 +500,12 @@ export async function compareWithBase(
   if (base.ok || base.step !== failed.step) return { kind: "new" };
   const lines = newFailureLines(failed.result, base.result);
   return lines.length === 0 ? { kind: "pre-existing" } : { kind: "added", lines };
+}
+
+/** How a check command ended, for a progress line: "passed", "failed (exit code 1)", "timed out". */
+function checkResultText(result: CommandResult): string {
+  if (result.timedOut) return "timed out";
+  return result.exitCode === 0 ? "passed" : `failed (exit code ${result.exitCode})`;
 }
 
 function definedEntries(env: Readonly<Record<string, string | undefined>>): Record<string, string> {

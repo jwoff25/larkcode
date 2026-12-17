@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import {
+  type Activity,
   answerReviewItem,
   apiKeyEnvNames,
   approve,
@@ -9,6 +10,7 @@ import {
   type ChatToolsOptions,
   ChatTurnBuilder,
   type ChunkCommit,
+  canPrefetchNextChunk,
   checkManualTests,
   checkModels,
   decideReviewItem,
@@ -73,6 +75,7 @@ import {
   submitQuiz,
   takeChatOffer,
   triageMessage,
+  withActivity,
   withAttachments,
   withCodeSelection,
   withoutCliGuidance,
@@ -199,6 +202,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     notify("session.reasoning", { delta });
   };
 
+  /** Shows a sub-step of the action in progress (see `Activity`), updating its line when its key reports again. */
+  const activity = ({ key, message, done }: Activity): void => {
+    turn?.addActivity(key, message);
+    notify("session.progress", { message, key, ...(done ? { done } : {}) });
+  };
+
   const onProgress = (event: ProgressEvent): void => {
     const message = describeProgress(event);
     if (message) progress(message);
@@ -268,6 +277,16 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         if (prefetching?.controller === controller) prefetching = undefined;
       });
     prefetching = { controller, done };
+  };
+
+  /**
+   * Starts writing the next chunk in the background when the session waits on the user with one to write: after any
+   * step, and when the project opens. A head start only, so anything in the way (no `.harness/` yet, a plan written
+   * ahead of time) just means no prefetch.
+   */
+  const startPrefetchIfWaiting = async (): Promise<void> => {
+    if (prefetching || running) return;
+    if (await canPrefetchNextChunk(root).catch(() => false)) startPrefetch();
   };
 
   /** Asks the user the planner's question, unless they answered it before the action was interrupted. */
@@ -348,7 +367,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       journal = context.journal;
       notices = context.notices;
       try {
-        await action(context);
+        await withActivity(activity, () => action(context));
       } catch (err) {
         await context.journal?.finish();
         if (context.turn) {
@@ -372,6 +391,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       }
       return context;
     });
+    // Whatever the step was, if the session now waits on the user, the next chunk can be written meanwhile.
+    void startPrefetchIfWaiting();
     return { notices: forUi(ctx.notices), view: await readSessionView(root) };
   };
 
@@ -1111,6 +1132,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       }),
   };
 
+  // A project opened while a chunk waits for review gets its next chunk written now, not on approval.
+  void startPrefetchIfWaiting();
   return {
     handlers: refusedInExplainMode(root, handlers),
     dispose: () => {

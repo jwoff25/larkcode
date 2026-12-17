@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { hasErrorCode } from "./errors.js";
+import { isGeneratedFile } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 import { HARNESS_DIR } from "./store.js";
 
@@ -17,6 +18,11 @@ export interface ProjectSnapshot {
   readonly files: readonly { path: string; content: string }[];
   /** Paths whose contents were left out (binary, too large, or over the total budget). */
   readonly omitted: readonly string[];
+  /**
+   * Generated files (lockfiles, minified code, build output; see `isGeneratedFile`) whose contents were left out on
+   * purpose. Unlike `omitted`, nothing in them is worth looking up, so they don't make a role explore.
+   */
+  readonly generated?: readonly string[];
 }
 
 /**
@@ -54,11 +60,16 @@ export async function readProjectSnapshot(paths: readonly string[], read: FileRe
   const present: string[] = [];
   const files: { path: string; content: string }[] = [];
   const omitted: string[] = [];
+  const generated: string[] = [];
   let total = 0;
   for (const path of visible) {
     const content = await read(path);
     if (content === undefined) continue; // tracked by git but deleted from the working tree
     present.push(path);
+    if (isGeneratedFile(path, content)) {
+      generated.push(path);
+      continue;
+    }
     const size = Buffer.byteLength(content);
     if (size > MAX_SNAPSHOT_FILE_BYTES || total + size > MAX_SNAPSHOT_TOTAL_BYTES || content.includes("\0")) {
       omitted.push(path);
@@ -67,7 +78,7 @@ export async function readProjectSnapshot(paths: readonly string[], read: FileRe
     total += size;
     files.push({ path, content });
   }
-  return { paths: present, files, omitted };
+  return { paths: present, files, omitted, ...(generated.length > 0 ? { generated } : {}) };
 }
 
 /** The project's text files as committed in `sha`, for a prompt (see `readProjectSnapshot`). */
@@ -85,6 +96,11 @@ export function renderSnapshot(snapshot: ProjectSnapshot): string {
   for (const file of snapshot.files) sections.push(renderFile(file.path, file.content));
   if (snapshot.omitted.length > 0) {
     sections.push(`Contents not shown (binary or too large): ${snapshot.omitted.join(", ")}`);
+  }
+  if (snapshot.generated && snapshot.generated.length > 0) {
+    sections.push(
+      `Generated, contents not shown (lockfiles, minified code, build output): ${snapshot.generated.join(", ")}`,
+    );
   }
   return sections.join("\n\n");
 }

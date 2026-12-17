@@ -1,4 +1,5 @@
 import { type Chunk, type Cursor, isJustInTime, type PlanChunk, type Review } from "@larkcode/schema";
+import { trackActivity } from "./activity.js";
 import { type ChunkCommitResult, commitApprovedChunk } from "./chunk-commits.js";
 import { chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC, withStatus } from "./chunk-state.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
@@ -56,7 +57,9 @@ export async function approveChunk(
   const { planChunk, index } = currentChunk(plan, cursor);
   const chunk = await store.readChunk(planChunk.id);
   const checkpoint = await takeApprovalCheckpoint(store, git, planChunk.id, now);
-  const hasEdits = await git.hasChanges(chunk.appliedSha, checkpoint.sha, PROJECT_PATHSPEC);
+  const hasEdits = await trackActivity("Looking for your edits to the chunk", () =>
+    git.hasChanges(chunk.appliedSha, checkpoint.sha, PROJECT_PATHSPEC),
+  );
   if (!hasEdits)
     return {
       outcome: "approved",
@@ -173,8 +176,12 @@ async function finishApproval(
     chunkId: replanning ? planChunk.id : (next?.id ?? null),
     approvedSha: checkpoint.sha,
   });
-  const commit = await commitChunk(store, { cursor, checkpoint, planChunk });
-  const notesWarning = await keepChunkNotes(store, chunk, now);
+  const commit = await trackActivity("Committing the chunk to your branch", () =>
+    commitChunk(store, { cursor, checkpoint, planChunk }),
+  );
+  const notesWarning = await trackActivity("Keeping the chunk's explanations as margin notes", () =>
+    keepChunkNotes(store, chunk, now),
+  );
   return {
     chunkId: planChunk.id,
     checkpoint,

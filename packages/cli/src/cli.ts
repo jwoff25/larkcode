@@ -9,10 +9,12 @@ import {
   type ModelCheckTarget,
   modelCheckTargets,
   TRUST_ALL_ENDPOINTS,
+  withActivity,
 } from "@larkcode/core";
 import type { TokenUsage } from "@larkcode/providers";
 import { type ModelRef, ModelRefSchema, ProviderKindSchema } from "@larkcode/schema";
 import { z } from "zod";
+import { activityPrinter } from "./activity-printer.js";
 import { printBanner } from "./banner.js";
 import { chatModeCommand } from "./chat-mode-commands.js";
 import { backCommand, nextCommand, restartCommand } from "./chunk-commands.js";
@@ -175,6 +177,15 @@ Options:
   -h, --help     Show this help
   -v, --version  Show the version`;
 
+/**
+ * Runs a command that does long work (model calls, checks, checkpoints), printing its sub-steps as they happen (see
+ * `activityPrinter`) when a person is watching the terminal. Piped output keeps to the step's own lines, and commands
+ * whose output programs read, such as `hook`, don't use it at all.
+ */
+function showingActivity(io: Io, command: () => Promise<number>): Promise<number> {
+  return io.stdoutIsTTY ? withActivity(activityPrinter(io), command) : command();
+}
+
 /** Runs one CLI invocation and returns the exit code. Kept free of process globals so tests can drive it. */
 export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<number> {
   try {
@@ -203,16 +214,16 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await doctorCommand(rest, io);
       case "hld":
       case "spec":
-        return await specCommand(rest, await withKeys(io));
+        return await showingActivity(io, async () => specCommand(rest, await withKeys(io)));
       case "approve":
-        return await approveCommand(rest, await withKeys(io));
+        return await showingActivity(io, async () => approveCommand(rest, await withKeys(io)));
       case "lld":
       case "plan":
-        return await planCommand(rest, await withKeys(io));
+        return await showingActivity(io, async () => planCommand(rest, await withKeys(io)));
       case "next":
-        return await nextCommand(rest, await withKeys(io));
+        return await showingActivity(io, async () => nextCommand(rest, await withKeys(io)));
       case "back":
-        return await backCommand(rest, await withKeys(io));
+        return await showingActivity(io, async () => backCommand(rest, await withKeys(io)));
       case "restart":
         return await restartCommand(rest, io);
       case "history":
@@ -222,17 +233,17 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
       case "revert":
         return await revertCommand(rest, io);
       case "review":
-        return await reviewCommand(rest, await withKeys(io));
+        return await showingActivity(io, async () => reviewCommand(rest, await withKeys(io)));
       case "reject":
-        return await rejectCommand(rest, await withKeys(io));
+        return await showingActivity(io, async () => rejectCommand(rest, await withKeys(io)));
       case "quiz":
-        return await quizCommand(rest, await withKeys(io));
+        return await showingActivity(io, async () => quizCommand(rest, await withKeys(io)));
       case "reexplain":
-        return await reexplainCommand(rest, await withKeys(io));
+        return await showingActivity(io, async () => reexplainCommand(rest, await withKeys(io)));
       case "verify":
-        return await verifyCommand(rest, await withKeys(io));
+        return await showingActivity(io, async () => verifyCommand(rest, await withKeys(io)));
       case "replan":
-        return await replanCommand(rest, await withKeys(io));
+        return await showingActivity(io, async () => replanCommand(rest, await withKeys(io)));
       case "status":
         return await statusCommand(rest, io);
       case "chat-mode":

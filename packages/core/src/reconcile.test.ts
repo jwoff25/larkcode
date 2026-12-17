@@ -2,6 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Review } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
+import { type Activity, withActivity } from "./activity.js";
 import type { DeliveryEvent } from "./chunk-writer.js";
 import { nextChunk } from "./delivery.js";
 import { LarkCodeError } from "./errors.js";
@@ -73,6 +74,41 @@ describe("reconciling the user's edits to a presented chunk", () => {
     expect(prompt).toContain("Later chunks not done yet:\n- 002: Chunk 002");
     const transitions = (await store.readLog()).flatMap((e) => (e.type === "transition" ? [`${e.from}>${e.to}`] : []));
     expect(transitions.slice(-2)).toEqual(["AWAIT_DECISION>RECONCILE", "RECONCILE>GENERATE_CHUNK"]);
+  });
+
+  it("shows the reviewer generated files by name and size only, and reports each step of the approval", async () => {
+    const { root, store } = await presentedProject();
+    await writeFile(join(root, "src", "sum.mjs"), `// Adds two numbers.\n${SUM_V1}`);
+    const lockfile = `{\n${'  "a": 1,\n'.repeat(500)}  "z": 1\n}\n`;
+    await writeFile(join(root, "package-lock.json"), lockfile);
+    const { reconciler, reconcile } = reconcileModels([styleReply(["h1", "h2"], "Start each module with a comment.")]);
+    const activity: Activity[] = [];
+
+    const result = await withActivity(
+      (a) => activity.push(a),
+      () => approve(root, { reconcile }),
+    );
+
+    expect(result).toMatchObject({ approved: "chunk", hasEdits: true });
+    const prompt = reconciler.requests[0]?.messages[0]?.content ?? "";
+    expect(prompt).toContain(
+      "[package-lock.json is generated (a lockfile, minified code or build output): 503 lines added, 0 removed",
+    );
+    expect(prompt).not.toContain('"a": 1');
+    // The review keeps the whole diff: only the prompt leaves it out.
+    const review = await store.readReview("001");
+    expect(review.hunks.find((h) => h.file === "package-lock.json")?.patch).toContain('+  "a": 1,');
+    const finished = activity.filter((a) => a.done).map((a) => a.message.replace(/\d+s$/, "#s"));
+    expect(finished).toEqual(
+      expect.arrayContaining([
+        "Saving a checkpoint of the project: done in #s",
+        "Looking for your edits to the chunk: done in #s",
+        "You changed 2 files",
+        "Reading your edits: done in #s",
+        expect.stringMatching(/^Reviewer \(model\) answered in #s$/),
+        "Committing the chunk to your branch: done in #s",
+      ]),
+    );
   });
 
   it("bug: flags it with a build-checked fix, waits for the user, and applies the fix only when accepted", async () => {

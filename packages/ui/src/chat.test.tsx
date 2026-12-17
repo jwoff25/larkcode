@@ -164,6 +164,35 @@ describe("the chat", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
   });
 
+  it("shows each sub-step of the turn in progress on its own line, updated in place, with a timer while it runs", async () => {
+    let finish: (value: ActionResult) => void = () => {};
+    const chat = vi.fn(() => new Promise<ActionResult>((resolve) => (finish = resolve)));
+    const { server } = await openApp(idle(), { "session.chat": chat });
+
+    fireEvent.change(messageBox(), { target: { value: "approve it" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    const live = await screen.findByRole("article", { name: "Your message" });
+    server.notify("session.progress", { key: "check:1", message: "Running `npm test` (test)..." });
+    server.notify("session.progress", { key: "model:2", message: "Waiting for the chunker (qwen3.8-max)..." });
+    server.notify("session.progress", {
+      key: "model:2",
+      message: "Chunker (qwen3.8-max) is writing its answer: 1,200 characters so far",
+    });
+    server.notify("session.progress", { key: "check:1", message: "`npm test` passed in 12s", done: true });
+
+    await waitFor(() => expect(within(live).getAllByRole("listitem")[0]?.textContent).toBe("npm test passed in 12s"));
+    const lines = within(live).getAllByRole("listitem");
+    expect(lines.map((line) => line.textContent)).toEqual([
+      "npm test passed in 12s",
+      expect.stringMatching(/^Chunker \(qwen3\.8-max\) is writing its answer: 1,200 characters so far\d+s$/),
+    ]);
+    // Only the step still running has a timer.
+    expect(lines[0]?.className).not.toContain("is-running");
+    expect(lines[1]?.className).toContain("is-running");
+    finish(result(idle()));
+    await waitFor(() => expect(screen.queryByRole("article", { name: "Your message" })).toBeNull());
+  });
+
   it("queues messages sent while busy and sends them in order once LarkCode is free", async () => {
     const finishes: Array<(value: ActionResult) => void> = [];
     const chat = vi.fn(() => new Promise<ActionResult>((resolve) => finishes.push(resolve)));

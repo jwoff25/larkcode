@@ -53,6 +53,11 @@ export interface TextRequest {
    * Never part of the reply text; models that keep their reasoning hidden never call it.
    */
   onReasoning?: (delta: string) => void;
+  /**
+   * Receives the reply text as it streams, so a client can show that a long answer is still coming. The whole reply
+   * is still returned in `TextResponse.text`.
+   */
+  onText?: (delta: string) => void;
 }
 
 /** Token counts for one or more calls. Some providers don't report them, so both are optional. */

@@ -27,7 +27,20 @@ describe("chunkCodeOutputSchema", () => {
     const schema = chunkCodeOutputSchema(chunk.files);
     expect(schema.safeParse({ files: [{ path: "src/a.mjs", content: "x\n" }] }).success).toBe(true);
     const result = schema.safeParse({ files: [{ path: "src/b.mjs", content: "x\n" }] });
-    expect(result.error?.issues[0]?.message).toBe("src/b.mjs isn't one of this chunk's files (src/a.mjs)");
+    expect(result.error?.issues[0]?.message).toBe(
+      "src/b.mjs isn't one of this chunk's files (src/a.mjs) or a dependency manifest",
+    );
+  });
+
+  it("lets any chunk add a dependency to a manifest, but never write a lockfile", () => {
+    const schema = chunkCodeOutputSchema(chunk.files);
+    const manifest = { path: "package.json", content: '{ "dependencies": { "socket.io-client": "^4.8.0" } }\n' };
+    expect(schema.safeParse({ files: [{ path: "src/a.mjs", content: "x\n" }, manifest] }).success).toBe(true);
+    expect(schema.safeParse({ files: [{ path: "server/requirements.txt", content: "flask\n" }] }).success).toBe(true);
+    const lockfile = schema.safeParse({ files: [{ path: "package-lock.json", content: "{}\n" }] });
+    expect(lockfile.error?.issues[0]?.message).toBe(
+      "package-lock.json isn't one of this chunk's files (src/a.mjs) or a dependency manifest",
+    );
   });
 });
 

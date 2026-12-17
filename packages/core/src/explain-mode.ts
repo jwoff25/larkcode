@@ -113,6 +113,10 @@ function renderExplainModeInput(input: ExplainModePromptInput): string {
   ];
   if (snapshot.omitted.length > 0)
     parts.push(`Contents not shown (binary or too large): ${snapshot.omitted.join(", ")}`);
+  if (snapshot.generated && snapshot.generated.length > 0)
+    parts.push(
+      `Generated, contents not shown (lockfiles, minified code, build output): ${snapshot.generated.join(", ")}`,
+    );
   parts.push(spec ? `The spec:\n${spec}` : "No spec has been written yet.");
   parts.push(`The session:\n${task}`);
   parts.push(

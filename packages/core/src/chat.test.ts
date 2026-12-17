@@ -415,6 +415,20 @@ describe("chat turns", () => {
     });
   });
 
+  it("rewrites an activity's step in place when its key reports again", () => {
+    const builder = new ChatTurnBuilder({ type: "action", label: "Approve" }, new Date());
+    builder.addActivity("check:1", "Running `npm test` (test)...");
+    builder.addStep("step", "Building...");
+    builder.addActivity("check:1", "`npm test` passed in 12s");
+    builder.addActivity("model:2", "Waiting for the explainer (qwen3.8-max)...");
+
+    expect(builder.finish("done").steps).toEqual([
+      { kind: "step", text: "`npm test` passed in 12s" },
+      { kind: "step", text: "Building..." },
+      { kind: "step", text: "Waiting for the explainer (qwen3.8-max)..." },
+    ]);
+  });
+
   it("caps the steps a turn keeps", () => {
     const builder = new ChatTurnBuilder({ type: "action", label: "Next" }, new Date());
     for (let i = 0; i < MAX_CHAT_STEPS + 5; i++) builder.addStep("step", `step ${i}`);

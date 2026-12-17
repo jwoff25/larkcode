@@ -3747,3 +3747,67 @@ and so is any of these folders you have committed to git.
 **Expected:** the `1 of N` pill and "Your decision" each stay on one line, side by side, at every width. When the chat
 is wide the chunk title sits beside them and wraps under itself; when it is narrow the title moves to its own line
 below. A short title is shown in full; a very long one shows up to three lines and its full text on hover.
+
+## Live progress and faster steps (LP)
+
+### LP-1 Approving shows each sub-step as it happens
+
+1. Present a chunk in a just-in-time plan, edit one of its files, then press Approve.
+2. Watch the chat while it works.
+
+**Expected:** the turn's steps are open and grow one line at a time: "Saving a checkpoint of the project...", "Looking
+for your edits to the chunk...", "You changed N files", "Waiting for the reviewer (model)...", then each check command
+("Running `npm run build` (build)...") and each model call. A running line has a spinner and its own timer on the right;
+when it finishes, the same line changes to its result ("...: done in 3s", "`npm test` passed in 12s", "Chunker (model)
+answered in 1m 25s") instead of a new line being added. The overall timer still counts at the bottom, and the chat box's
+Stop button cancels the step.
+
+### LP-2 A model that thinks silently still shows signs of life
+
+1. Use a thinking model (Qwen, DeepSeek) for the chunker and ask for the next chunk.
+
+**Expected:** within a few seconds the chunker's line reads "Chunker (model) is thinking: N characters of reasoning
+so far" and the count rises about once a second; once it answers, the line reads "...is writing its answer: N
+characters so far", then "answered in ...". The reasoning itself is still in "Thinking…" above the steps.
+
+### LP-3 The CLI prints sub-steps on a terminal only
+
+1. In a terminal, run `larkcode approve` on a presented chunk.
+2. Run it again on the next chunk with its output piped: `larkcode approve | cat`.
+
+**Expected:** on the terminal, indented lines starting with `·` show each sub-step when it starts and ends, and a long model call
+prints an update at most every 15 seconds. Piped, only the usual lines are printed.
+
+### LP-4 Lockfiles and build output don't slow the review of your edits
+
+1. Present a chunk, then run `npm install` and `npm run build` so `package-lock.json` and a built `dist/` folder appear
+   (no `.gitignore` entry for `dist/`). Press Approve.
+
+**Expected:** the reviewer answers in seconds, not minutes; the `model-call` event for `edit_review` in
+`.harness/log.jsonl` shows a few thousand input tokens, not 100k+. The Review panel, if it opens, still shows the full
+diffs. The chunker doesn't start by exploring the project just because those files exist.
+
+### LP-5 A chunk can add the package its code needs
+
+1. In a just-in-time plan, approve up to a chunk whose code imports a package `package.json` doesn't list yet (for
+   example a Socket.IO client) and whose files don't include `package.json`.
+
+**Expected:** the chunk arrives with `package.json` among its changes, adding just that dependency; the chunker isn't
+asked a second time because it touched `package.json`. It never writes `package-lock.json`.
+
+### LP-6 The next chunk is written while you review, even after reopening the app
+
+1. Present a chunk in a just-in-time plan, quit the app, and open the project again.
+2. Wait a minute or two (take the quiz, read the chunk), then approve without editing anything.
+
+**Expected:** the approval shows "Finishing the chunk LarkCode started writing while you reviewed the last one..." or
+presents the next chunk within seconds, without a fresh round of chunker and explainer calls in `log.jsonl` after the
+approval.
+
+### LP-7 A check the project already fails is said in the reply
+
+1. Make `npm install` fail in the project (for example two dependencies whose versions conflict), then ask for the
+   next chunk.
+
+**Expected:** the reply under the chunk says that setup already failed the same way before the chunk, with the error
+(such as `npm error code ERESOLVE`), so you know the chunk's build and tests didn't run and what to fix.

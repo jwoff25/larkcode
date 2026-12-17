@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { type Activity, withActivity } from "./activity.js";
 import {
   type CheckOutcome,
   CheckWorktree,
@@ -170,6 +171,33 @@ describe("CheckWorktree", () => {
     }
     expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);
     expect(git(root, "status", "--porcelain")).toBe("");
+  });
+
+  it("reports each command as it starts and how it ended", async () => {
+    const { root, good, bad } = await repoWithTwoCommits();
+    const worktree = new CheckWorktree(new GitHelper(root), { checks, env: { PATH: process.env.PATH ?? "" } });
+    const seen: Activity[] = [];
+    try {
+      await withActivity(
+        (activity) => seen.push(activity),
+        async () => {
+          await worktree.run(good, ["build"]);
+          await worktree.run(bad, ["build"]);
+        },
+      );
+    } finally {
+      await worktree.dispose();
+    }
+
+    const shown = (command: readonly string[]) => `\`${command.join(" ")}\``;
+    expect(seen.map(({ message, done }) => ({ message: message.replace(/\d+s$/, "#s"), done }))).toEqual([
+      { message: `Running ${shown(checks.setup)} (setup)...`, done: undefined },
+      { message: `${shown(checks.setup)} passed in #s`, done: true },
+      { message: `Running ${shown(checks.build)} (build)...`, done: undefined },
+      { message: `${shown(checks.build)} passed in #s`, done: true },
+      { message: `Running ${shown(checks.build)} (build)...`, done: undefined },
+      { message: `${shown(checks.build)} failed (exit code 1) in #s`, done: true },
+    ]);
   });
 
   it("removes the worktree from git's list when cancelled mid-command", async () => {

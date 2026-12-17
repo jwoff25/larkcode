@@ -73,6 +73,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         idle.reset();
         if (part.type === "error") throw part.error;
         if (part.type === "reasoning-delta" && part.text !== "") request.onReasoning?.(part.text);
+        else if (part.type === "text-delta" && part.text !== "") request.onText?.(part.text);
       }
       const [text, finishReason, usage] = await Promise.all([result.text, result.finishReason, result.totalUsage]);
       return {

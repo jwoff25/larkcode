@@ -522,6 +522,8 @@ export class ChatTurnBuilder {
   startsOver = false;
   private reasoning = "";
   private readonly steps: ChatStep[] = [];
+  /** The step each activity key last wrote, to rewrite it in place. */
+  private readonly activitySteps = new Map<string, ChatStep>();
   private readonly reply: string[] = [];
 
   constructor(
@@ -536,6 +538,25 @@ export class ChatTurnBuilder {
     const last = this.steps.at(-1);
     if (last?.kind === kind && last.text === trimmed) return;
     this.steps.push({ kind, text: trimmed });
+    if (this.steps.length > MAX_CHAT_STEPS) this.steps.splice(0, this.steps.length - MAX_CHAT_STEPS);
+  }
+
+  /**
+   * Adds a step for activity `key` (see `Activity`), or rewrites that step when the key has reported before, so a
+   * count or a finished command updates its own line instead of adding another.
+   */
+  addActivity(key: string, text: string): void {
+    const trimmed = text.trim();
+    if (trimmed === "") return;
+    const earlier = this.activitySteps.get(key);
+    const index = earlier === undefined ? -1 : this.steps.indexOf(earlier);
+    const step: ChatStep = { kind: "step", text: trimmed };
+    this.activitySteps.set(key, step);
+    if (index !== -1) {
+      this.steps[index] = step;
+      return;
+    }
+    this.steps.push(step);
     if (this.steps.length > MAX_CHAT_STEPS) this.steps.splice(0, this.steps.length - MAX_CHAT_STEPS);
   }
 

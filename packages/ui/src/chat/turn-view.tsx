@@ -1,7 +1,7 @@
 import type { ChatRoute, ChatStep, ChatTrigger, ChatTurn } from "@larkcode/schema";
 import { type ReactNode, useEffect, useState } from "react";
 import { Alert, Book, Check, ChevronRight, ListPlan, Pencil, Question, Spinner, Wrench } from "../icons.js";
-import type { LiveTurn, PendingQuestion } from "../use-session.js";
+import type { LiveStep, LiveTurn, PendingQuestion } from "../use-session.js";
 import { type PendingAttachment, PendingAttachments, SavedAttachments } from "./attachments.js";
 import { CodeSelectionView } from "./code-selection-view.js";
 import { InlineMarkdown, Markdown } from "./markdown.js";
@@ -52,7 +52,7 @@ export function TriggerView({ trigger, pending }: { trigger: ChatTrigger; pendin
 }
 
 /**
- * A section that starts collapsed, like a tool call in Claude Code: a one-line summary that opens to show the
+ * A section that starts collapsed (unless `startsOpen`), like a tool call in Claude Code: a one-line summary that opens to show the
  * details. Open state is the user's alone; new content doesn't open it.
  */
 function Collapsible({
@@ -60,13 +60,16 @@ function Collapsible({
   icon,
   children,
   className,
+  startsOpen = false,
 }: {
   summary: ReactNode;
   icon: ReactNode;
   children: ReactNode;
   className?: string;
+  /** Opens it at first, for what is happening right now. */
+  startsOpen?: boolean;
 }) {
-  const [isOpen, setOpen] = useState(false);
+  const [isOpen, setOpen] = useState(startsOpen);
   return (
     <div className={`chat-collapsible${className ? ` ${className}` : ""}${isOpen ? " is-open" : ""}`}>
       <button type="button" className="chat-collapsible-toggle" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
@@ -107,22 +110,16 @@ function StepIcon({ kind }: { kind: ChatStep["kind"] }) {
   return <Check size={12} />;
 }
 
-function StepsView({ steps, isLive }: { steps: readonly ChatStep[]; isLive?: boolean }) {
+function StepsView({ steps }: { steps: readonly ChatStep[] }) {
   const count = steps.length;
-  const latest = steps.at(-1)?.text;
-  const summary = isLive && latest ? <InlineMarkdown text={latest} /> : `${count} step${count === 1 ? "" : "s"}`;
   return (
-    <Collapsible className="chat-steps" icon={isLive ? <Spinner size={12} /> : <Wrench size={12} />} summary={summary}>
+    <Collapsible className="chat-steps" icon={<Wrench size={12} />} summary={`${count} step${count === 1 ? "" : "s"}`}>
       <ol className="chat-step-list">
         {steps.map((step, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed once written and may repeat an entry, so its position is part of its identity.
           <li key={`${i}-${step.text}`} className={`chat-step chat-step-${step.kind}`}>
             <span className="chat-step-icon">
-              {isLive && i === count - 1 && step.kind === "step" ? (
-                <Spinner size={11} />
-              ) : (
-                <StepIcon kind={step.kind} />
-              )}
+              <StepIcon kind={step.kind} />
             </span>
             <span>
               <InlineMarkdown text={step.text} />
@@ -196,20 +193,68 @@ export interface QuestionControls {
   onOther: () => void;
 }
 
-/** The turn in progress: what started it, the reasoning and steps so far, and the planner's question, if any. */
+/**
+ * Whether a live step is still running: a keyed sub-step until it reports that it is done (a check command, a model
+ * call), and otherwise only the latest step.
+ */
+export function isRunningStep(steps: readonly LiveStep[], index: number): boolean {
+  const step = steps[index];
+  if (step === undefined || step.done) return false;
+  return step.key !== undefined || index === steps.length - 1;
+}
+
+/** The steps of the turn in progress, open, each running one with a spinner and how long it has been going. */
+function LiveStepsView({ steps, now, isPaused }: { steps: readonly LiveStep[]; now: number; isPaused: boolean }) {
+  return (
+    <Collapsible
+      className="chat-steps"
+      icon={isPaused ? <Wrench size={12} /> : <Spinner size={12} />}
+      summary={`${steps.length} step${steps.length === 1 ? "" : "s"}`}
+      startsOpen
+    >
+      <ol className="chat-step-list">
+        {steps.map((step, i) => {
+          const isRunning = !isPaused && isRunningStep(steps, i);
+          return (
+            <li
+              key={step.key ?? `${step.startedAt}:${step.text}`}
+              className={`chat-step chat-step-step${isRunning ? " is-running" : ""}`}
+            >
+              <span className="chat-step-icon">{isRunning ? <Spinner size={11} /> : <Check size={12} />}</span>
+              <span>
+                <InlineMarkdown text={step.text} />
+              </span>
+              {isRunning ? (
+                <span className="chat-elapsed chat-step-elapsed">
+                  {formatElapsed(Math.max(0, Math.floor((now - step.startedAt) / 1000)))}
+                </span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+    </Collapsible>
+  );
+}
+
+/**
+ * The turn in progress: what started it, the reasoning and steps so far (each running step with its own timer), and
+ * the planner's question, if any. The chat box's Stop button cancels it.
+ */
 export function LiveTurnView({
   live,
   question,
   ...controls
 }: { live: LiveTurn; question: PendingQuestion | undefined } & QuestionControls) {
-  const elapsed = useElapsed(live.startedAt);
-  const steps: ChatStep[] = live.steps.map((text) => ({ kind: "step", text }));
+  const now = useNow();
+  const elapsed = Math.max(0, Math.floor((now - live.startedAt) / 1000));
+  const { steps } = live;
   return (
     <article className="chat-turn is-live" aria-label={turnLabel(live.trigger)} aria-busy="true">
       <TriggerView trigger={live.trigger} pending={live.attachments} />
       <div className="chat-assistant">
         {live.reasoning ? <ReasoningView text={live.reasoning} isLive={!question} /> : null}
-        {steps.length > 0 ? <StepsView steps={steps} isLive={!question} /> : null}
+        {steps.length > 0 ? <LiveStepsView steps={steps} now={now} isPaused={question !== undefined} /> : null}
         {question ? (
           <QuestionCard question={question} {...controls} />
         ) : (
@@ -281,14 +326,14 @@ function turnLabel(trigger: ChatTrigger): string {
   return trigger.type === "message" ? "Your message" : trigger.label;
 }
 
-/** Seconds since `startedAt`, updated every second. */
-function useElapsed(startedAt: number): number {
+/** The time now, updated every second. */
+function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  return Math.max(0, Math.floor((now - startedAt) / 1000));
+  return now;
 }
 
 /** "4s", "1m 05s". */

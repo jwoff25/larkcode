@@ -19,7 +19,11 @@ const reader =
 
 describe("readProjectSnapshot", () => {
   it("keeps text files, lists but omits binary and oversized ones, and skips missing ones", async () => {
-    const files = { "b.ts": "b", "a.ts": "a", "img.png": "\0PNG", "big.txt": "x".repeat(MAX_SNAPSHOT_FILE_BYTES + 1) };
+    const big = "x"
+      .repeat(99)
+      .concat("\n")
+      .repeat(MAX_SNAPSHOT_FILE_BYTES / 100 + 1);
+    const files = { "b.ts": "b", "a.ts": "a", "img.png": "\0PNG", "big.txt": big };
 
     const snapshot = await readProjectSnapshot([...Object.keys(files), "deleted.ts"], reader(files));
 
@@ -29,6 +33,24 @@ describe("readProjectSnapshot", () => {
       { path: "b.ts", content: "b" },
     ]);
     expect(snapshot.omitted).toEqual(["big.txt", "img.png"]);
+  });
+
+  it("names generated files without their contents and without counting them as left out", async () => {
+    const files = {
+      "package-lock.json": '{\n  "lockfileVersion": 3\n}\n',
+      "client/dist/index.html": "<html></html>\n",
+      "public/vendor.js": `var a=${"1+".repeat(2000)}1;\n`,
+      "src/app.js": "export const app = 1;\n",
+    };
+
+    const snapshot = await readProjectSnapshot(Object.keys(files), reader(files));
+
+    expect(snapshot.files).toEqual([{ path: "src/app.js", content: "export const app = 1;\n" }]);
+    expect(snapshot.omitted).toEqual([]);
+    expect(snapshot.generated).toEqual(["client/dist/index.html", "package-lock.json", "public/vendor.js"]);
+    expect(renderSnapshot(snapshot)).toContain(
+      "Generated, contents not shown (lockfiles, minified code, build output): client/dist/index.html, package-lock.json, public/vendor.js",
+    );
   });
 
   it("never includes LarkCode state, git internals or .env files", async () => {

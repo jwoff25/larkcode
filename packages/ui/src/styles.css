@@ -1204,6 +1204,16 @@ body.is-resizing .splitter::after {
   font-variant-numeric: tabular-nums;
 }
 
+.chat-step-elapsed {
+  margin-left: auto;
+  padding-left: 8px;
+  flex-shrink: 0;
+}
+
+.chat-step.is-running {
+  color: var(--fg);
+}
+
 .chat-question {
   border: 1px solid color-mix(in srgb, var(--lark) 55%, var(--border));
   background: var(--lark-soft);

@@ -8,12 +8,14 @@ import {
   compareWithBase,
   describeFailure,
   failureSummary,
+  isDependencyManifest,
   smokeProblem,
   smokeSteps,
 } from "./checks.js";
 import { checkBudget, chunkLineLimit, type OversizeChunk, oversizeWarning } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
 import { LarkCodeError } from "./errors.js";
+import { isGeneratedPath } from "./generated-files.js";
 import type { FileContent, GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import { type RolePrompt, runRole } from "./roles.js";
@@ -31,7 +33,21 @@ export interface ChunkCodeOutput {
   files: FileContent[];
 }
 
-/** The rewrite's output schema for one plan chunk: whole files, each one the chunk lists. */
+/**
+ * Whether a chunk may change `path` although its plan entry doesn't list it: a dependency manifest such as
+ * `package.json` or `requirements.txt` (never a lockfile), so a chunk whose code imports a new package can add it.
+ * Without this the chunker argued with itself over code that can't build, and burned a round on the rejected file.
+ */
+export function isDependencyFileForAnyChunk(path: string): boolean {
+  return isDependencyManifest(path) && !isGeneratedPath(path);
+}
+
+/** Tells the chunker which files beyond the chunk's own it may change. */
+export const DEPENDENCY_FILE_RULE =
+  "If the chunk's code needs a package the project doesn't have yet, add it to the project's dependency manifest " +
+  "(such as package.json or requirements.txt) too: that file may change in any chunk. Never write a lockfile.";
+
+/** The rewrite's output schema for one plan chunk: whole files, each one the chunk lists or a dependency manifest. */
 export function chunkCodeOutputSchema(allowedFiles: readonly string[]): z.ZodType<ChunkCodeOutput> {
   const allowed = new Set(allowedFiles);
   return z.strictObject({
@@ -41,11 +57,11 @@ export function chunkCodeOutputSchema(allowedFiles: readonly string[]): z.ZodTyp
       .superRefine(refineUniquePaths)
       .superRefine((files, ctx) => {
         files.forEach((file, i) => {
-          if (!allowed.has(file.path)) {
+          if (!allowed.has(file.path) && !isDependencyFileForAnyChunk(file.path)) {
             ctx.addIssue({
               code: "custom",
               path: [i, "path"],
-              message: `${file.path} isn't one of this chunk's files (${allowedFiles.join(", ")})`,
+              message: `${file.path} isn't one of this chunk's files (${allowedFiles.join(", ")}) or a dependency manifest`,
             });
           }
         });
@@ -87,6 +103,7 @@ export function chunkCodePrompt(chunk: PlanChunk): RolePrompt<ChunkCodePromptInp
       "- Do what the chunk's intent says, using the planned contents as your guide, adapted to the real code.\n" +
       "- Return the full new contents of each file you change. Only change the chunk's files. Stay within the " +
       "line budget, and leave the project building.\n" +
+      `- ${DEPENDENCY_FILE_RULE}\n` +
       "- Follow the conventions the user's edits taught.\n" +
       "- If the project already does everything the intent asks, return the chunk's files unchanged.\n\n" +
       CODE_CRAFT_RULES,
