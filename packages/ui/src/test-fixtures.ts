@@ -177,6 +177,7 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.checkModels": vi.fn(async () => []),
     "session.answerQuestion": vi.fn(async () => null),
     "session.cancel": vi.fn(async () => null),
+    "session.recover": vi.fn(done),
     "session.discardResume": vi.fn(done),
     "terminal.open": vi.fn(async () => ({
       terminalId: "terminal-1",

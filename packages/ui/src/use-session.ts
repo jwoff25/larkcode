@@ -134,6 +134,7 @@ const QUIET_METHODS: ReadonlySet<ActionMethod> = new Set([
   "session.checkManualTests",
   "session.setChatMode",
   "session.discardResume",
+  "session.recover",
 ]);
 
 /**

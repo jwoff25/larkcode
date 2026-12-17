@@ -4,6 +4,7 @@ import { access } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import {
+  checkHarness,
   defaultKeysFile,
   HarnessStore,
   LarkCodeError,
@@ -159,6 +160,14 @@ async function projectChecks(root: string, env: Io["env"]): Promise<DoctorCheck[
   const store = new HarnessStore(root);
   if (!(await store.exists())) {
     return [{ status: "info", message: `no LarkCode project in ${root} (run "larkcode init" in a project folder)` }];
+  }
+  const problems = await checkHarness(root);
+  if (problems.length > 0) {
+    return problems.map((problem) => ({
+      status: "fail",
+      message: `.harness/${problem.file} ${problem.message}`,
+      fix: "larkcode recover   (shows the ways to repair, restore or start fresh)",
+    }));
   }
   const config = await store.readConfig();
   const unset = RoleSchema.options.filter((role) => !config.models[role]);

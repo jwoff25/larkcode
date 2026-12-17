@@ -23,8 +23,15 @@
 | `larkcode status [--json]`       | Where the session is and what to do next                                |
 | `larkcode chat-mode [<mode>]`    | Shows or switches the chat mode; `explain` makes the session read-only  |
 | `larkcode check-models`          | Checks that each configured model returns valid output                  |
+| `larkcode recover [<how>]`       | Shows what is broken in `.harness/`; `repair`, `restore` or `reset` it  |
 
 The CLI and the desktop app read and write the same `.harness/` folder, so you can switch between them at any point.
+
+If LarkCode's files in `.harness/` are ever broken (a file cut short, or a session stopped halfway through a step),
+the project still opens: the desktop app shows what is wrong and the same three ways out as `larkcode recover`.
+`repair` fixes what can be fixed in place, `restore` brings back LarkCode's files from the newest checkpoint that
+checks out, and `reset` removes them so you set the project up again. Each one first saves the old files in a
+checkpoint (`refs/larkcode/checkpoints/before-...`) and never changes your code.
 
 ## Settings from the command line
 

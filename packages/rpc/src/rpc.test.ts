@@ -57,6 +57,7 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
     "session.checkModels": async () => [],
     "session.answerQuestion": async () => null,
     "session.cancel": async () => null,
+    "session.recover": result,
     "session.discardResume": result,
     "terminal.open": async () => ({ terminalId: "terminal-1", shell: "/bin/zsh", cwd: "/work/demo", backlog: "" }),
     "terminal.write": async () => null,

@@ -92,4 +92,21 @@ describe("HarnessStore", () => {
     const store = await storeWithFile("log.jsonl", `${good}\r\n\r\n${good}\r\n{"type":"bogus"}\r\n`);
     await expect(store.readLog()).rejects.toThrow(/log\.jsonl line 4 is invalid/);
   });
+
+  it("skips a last log line that a crash cut short, but not a bad line before it", async () => {
+    const ts = "2026-01-02T03:04:05.000Z";
+    const good = JSON.stringify({ ts, type: "init", version: 1, mode: "learn" });
+    const cutShort = await storeWithFile("log.jsonl", `${good}\n{"ts":"2026-01-02T03:0`);
+    expect(await cutShort.readLog()).toEqual([{ ts, type: "init", version: 1, mode: "learn" }]);
+
+    const broken = await storeWithFile("log.jsonl", `{"ts":"2026-01-02T03:0\n${good}\n`);
+    await expect(broken.readLog()).rejects.toThrow(/log\.jsonl line 1 is invalid/);
+  });
+
+  it("tells whether a file exists, and reads a chunk only once it is written", async () => {
+    const store = await storeWithFile("conventions.md", "");
+    expect(await store.has("conventions.md")).toBe(true);
+    expect(await store.has("chunks/001/chunk.json")).toBe(false);
+    expect(await store.tryReadChunk("001")).toBeUndefined();
+  });
 });

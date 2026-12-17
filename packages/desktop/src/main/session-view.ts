@@ -1,10 +1,14 @@
 import { basename, resolve } from "node:path";
 import {
+  checkHarness,
+  checkpointLabel,
   currentChunk,
+  findRestorePoint,
   GitHelper,
   HARNESS_FILES,
   HarnessStore,
   hasErrorCode,
+  isRepairable,
   pendingItems,
   readCurrentManualTests,
   readCurrentQuiz,
@@ -17,6 +21,7 @@ import type {
   QuizQuestionPrompt,
   QuizRoundView,
   QuizView,
+  RecoveryView,
   SessionView,
 } from "@larkcode/rpc";
 import {
@@ -38,13 +43,32 @@ import {
 const PRESENTED_PHASES: readonly Phase[] = ["QUIZ", "VERIFY", "AWAIT_DECISION", "RECONCILE"];
 const REPLAN_PHASES: readonly Phase[] = ["REPLAN", "REPLAN_REVIEW"];
 
-/** Reads everything a client shows for the project at `projectRoot` from `.harness/` and git. Changes nothing. */
+/**
+ * Reads everything a client shows for the project at `projectRoot` from `.harness/` and git. Changes nothing. When
+ * `.harness/` is broken, the view has `recovery` instead of `harness`, so the project still opens.
+ */
 export async function readSessionView(projectRoot: string): Promise<SessionView> {
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   const projectName = basename(root) || root;
   if (!(await store.exists())) return { projectRoot: root, projectName, harness: null };
-  return { projectRoot: root, projectName, harness: await readHarnessView(store) };
+  try {
+    return { projectRoot: root, projectName, harness: await readHarnessView(store) };
+  } catch (err) {
+    const recovery = await readRecoveryView(root);
+    if (!recovery) throw err;
+    return { projectRoot: root, projectName, harness: null, recovery };
+  }
+}
+
+/** What is wrong with `.harness/`, or undefined when every file checks out (so the failure lies elsewhere). */
+async function readRecoveryView(root: string): Promise<RecoveryView | undefined> {
+  const [first, ...rest] = await checkHarness(root);
+  if (!first) return undefined;
+  const problems = [first, ...rest];
+  // Looking through checkpoints reads git, so only when a repair can't fix everything.
+  const point = problems.every(isRepairable) ? undefined : await findRestorePoint(root);
+  return { problems, restorePoint: point ? { label: checkpointLabel(point), date: point.date } : null };
 }
 
 async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
