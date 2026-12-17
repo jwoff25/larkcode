@@ -20,6 +20,16 @@ describe("the settings form", () => {
     expect(parseSettingsForm(toSettingsForm(SETTINGS))).toEqual({ ok: true, settings: SETTINGS });
   });
 
+  it("shows the built-in skills as on unless the settings turn them off", () => {
+    const { skills: _skills, ...withoutSkills } = SETTINGS;
+
+    expect(toSettingsForm(withoutSkills).builtinSkills).toBe(true);
+    expect(toSettingsForm({ ...SETTINGS, skills: { builtin: false } }).builtinSkills).toBe(false);
+    expect(parseSettingsForm(form({ builtinSkills: false }))).toMatchObject({
+      settings: { skills: { builtin: false } },
+    });
+  });
+
   it("shows the pass mark as a percentage and turns it back into a fraction", () => {
     const fields = form({ passPercent: " 65 " });
     expect(toSettingsForm(SETTINGS).passPercent).toBe("80");

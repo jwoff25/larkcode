@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import type { ModelProvider, TextRequest, TextResponse } from "@larkcode/providers";
-import type { Role } from "@larkcode/schema";
+import { type ActiveSkills, builtinSkillsOn, type Role } from "@larkcode/schema";
 import { GitHelper } from "./git.js";
 import { type InstructionFile, type InstructionsOptions, loadInstructions } from "./instructions.js";
 import { discoverSkills, readSkillBody, type Skill } from "./skills.js";
@@ -28,16 +28,21 @@ export interface ProjectGuidance {
   problems: string[];
 }
 
+const NO_ACTIVE_SKILLS: ActiveSkills = { active: [] };
+
 /** Reads the project's and the user's instruction files and skills, and the skills the current task uses. */
 export async function loadProjectGuidance(projectRoot: string, options: InstructionsOptions): Promise<ProjectGuidance> {
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   const git = new GitHelper(root);
-  const [files, discovered, chosen] = await Promise.all([
+  const hasHarness = await store.exists();
+  const [files, config, chosen] = await Promise.all([
     git.listFiles(),
-    discoverSkills(root, options),
-    store.exists().then((exists) => (exists ? store.readActiveSkills() : { active: [] })),
+    hasHarness ? store.readConfig() : undefined,
+    hasHarness ? store.readActiveSkills() : NO_ACTIVE_SKILLS,
   ]);
+  const builtin = config === undefined || builtinSkillsOn(config);
+  const discovered = await discoverSkills(root, { ...options, builtin });
   const instructions = await loadInstructions(root, files, options);
   const activeSkills = discovered.skills.filter((skill) => chosen.active.includes(skill.name));
   const active = await Promise.all(activeSkills.map(async (skill) => ({ skill, body: await readSkillBody(skill) })));
@@ -86,12 +91,13 @@ function renderSkills(guidance: ProjectGuidance): string | undefined {
   const listed = guidance.skills.map(
     (skill) =>
       `- ${skill.name}${activeNames.has(skill.name) ? " (in use)" : ""}: ${skill.description} ` +
-      `[${skill.scope} skill, ${skill.file}]`,
+      (skill.scope === "builtin" ? "[built-in skill]" : `[${skill.scope} skill, ${skill.file}]`),
   );
-  const active = guidance.active.map(
-    ({ skill, body }) =>
-      `<skill name="${skill.name}" folder="${skill.dir}">\n${body}\n</skill>\n` +
-      `Paths in the ${skill.name} skill are relative to its folder.`,
+  const active = guidance.active.map(({ skill, body }) =>
+    skill.scope === "builtin"
+      ? `<skill name="${skill.name}">\n${body}\n</skill>`
+      : `<skill name="${skill.name}" folder="${skill.dir}">\n${body}\n</skill>\n` +
+        `Paths in the ${skill.name} skill are relative to its folder.`,
   );
   return [
     "# Skills\n\n" +

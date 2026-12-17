@@ -37,6 +37,7 @@ export const SETTING_KEYS = [
   ...MODEL_OPTIONS.map((field) => `models.<role>.${field}`),
   ...CHECK_COMMANDS.map((command) => `checks.${command}`),
   "checks.timeoutMs",
+  "skills.builtin",
 ] as const;
 
 /** Every setting as `[key, value]` lines, in the order `larkcode config` shows them. Unset optional fields are left out. */
@@ -63,6 +64,7 @@ export function settingLines(settings: ProjectSettings): [string, string][] {
   }
   const timeoutMs = settings.checks?.timeoutMs;
   lines.push(["checks.timeoutMs", timeoutMs === undefined ? "default" : String(timeoutMs)]);
+  lines.push(["skills.builtin", settings.skills?.builtin === false ? "off" : "on"]);
   return lines;
 }
 
@@ -109,7 +111,19 @@ export function applySetting(settings: ProjectSettings, key: string, value: stri
     const { checks: _old, ...rest } = settings;
     return Object.keys(kept).length === 0 ? rest : { ...rest, checks: kept };
   }
+  if (section === "skills" && name === "builtin" && field === undefined) {
+    // Unsetting goes back to the default, on.
+    return { ...settings, skills: { builtin: value === undefined ? true : onOff(key, value) } };
+  }
   throw unknownKey(key);
+}
+
+/** "on" or "off" (also "true" or "false") as a boolean. */
+function onOff(key: string, text: string): boolean {
+  const word = text.trim().toLowerCase();
+  if (word === "on" || word === "true") return true;
+  if (word === "off" || word === "false") return false;
+  throw new LarkCodeError(`${key} takes on or off, not "${text}".`);
 }
 
 /** One role's model after `models.<role>[.<field>]` is set to `value` (or unset). */

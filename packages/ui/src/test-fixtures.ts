@@ -77,6 +77,7 @@ export const SETTINGS: ProjectSettings = {
   manualTests: { mode: "off" },
   budget: { targetMin: 30, targetMax: 50, boilerplateMax: 150 },
   models: { planner: { provider: "anthropic", model: "claude-sonnet-4-5" } },
+  skills: { builtin: true },
 };
 
 /** A finished chat turn started by a message; override any field. */

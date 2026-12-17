@@ -139,6 +139,19 @@ describe("the Settings dialog", () => {
     );
   });
 
+  it("turns the built-in skills off", async () => {
+    const save = vi.fn(async () => result(sessionView()));
+    await openApp(sessionView(), { "session.saveSettings": save });
+    const dialog = await openSettings();
+    const checkbox = within(dialog).getByRole("checkbox", { name: /Use LarkCode's built-in skills/ });
+
+    expect(checkbox).toHaveProperty("checked", true);
+    fireEvent.click(checkbox);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ settings: { ...SETTINGS, skills: { builtin: false } } }));
+  });
+
   it("puts every role on a provider's default model, and fills in a default when a role's provider changes", async () => {
     const save = vi.fn(async () => result(sessionView()));
     await openApp(sessionView(), { "session.saveSettings": save });

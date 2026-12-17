@@ -63,6 +63,7 @@ export function describeSettingsChanges(before: ProjectSettings, after: ProjectS
     compare(`${capitalise(command)} command`, commandText(before.checks, command), commandText(after.checks, command));
   }
   compare("Check time limit", timeoutText(before.checks), timeoutText(after.checks));
+  compare("Built-in skills", builtinSkillsText(before), builtinSkillsText(after));
   return changes;
 }
 
@@ -73,6 +74,11 @@ function commandText(checks: Checks | undefined, command: "setup" | "build" | "t
 
 function timeoutText(checks: Checks | undefined): string {
   return checks?.timeoutMs === undefined ? "default" : `${checks.timeoutMs / 1000}s`;
+}
+
+/** Settings without a `skills` field keep the config's, which `projectSettings` always fills in; absent reads as on. */
+function builtinSkillsText(settings: ProjectSettings): string {
+  return settings.skills?.builtin === false ? "off" : "on";
 }
 
 function capitalise(word: string): string {

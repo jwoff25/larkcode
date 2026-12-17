@@ -3602,3 +3602,53 @@ skill of the same name" in the project. The project's `http-routes` is still lis
 
 **Expected:** the chat reads `~/.claude/skills/release-notes/SKILL.md` without asking for permission (its step shows
 the read) and answers from it. Reading another file in your home folder still asks.
+
+## Built-in skills (BS)
+
+LarkCode ships three skills, adapted for it: `test-driven-development`, `systematic-debugging` and
+`frontend-design`. They are on by default, come after your own skills, and can be turned off in Settings.
+
+Set up: a small Node.js project with a test command, set up with LarkCode, with no skills of its own.
+
+### BS-1 They are listed and can be turned off
+
+1. Run `larkcode skills`.
+2. Open Settings in the desktop app, find **Skills**, untick **Use LarkCode's built-in skills** and save.
+3. Run `larkcode skills` and `larkcode config`; then `larkcode config set skills.builtin on`.
+
+**Expected:** step 1 lists the three skills marked `(built-in)`. After step 2 they are gone from the list, the
+settings change says "Built-in skills: on → off", and `larkcode config` shows `skills.builtin off`. After step 3
+they are back, and `.harness/config.json` has no `skills` entry.
+
+### BS-2 A feature is designed test first
+
+1. Ask for "add a function that converts Celsius to Fahrenheit".
+2. Read the HLD, approve it, approve the LLD and read the chunk.
+
+**Expected:** the HLD's **Skills** section names `test-driven-development`. The chunk has the test and the code
+together, test first, and passes the checks; its explanation says what the test checks and what would make it fail.
+
+### BS-3 A bug fix names its root cause first
+
+1. Put a bug in the project (for example, an off-by-one in a loop that a test doesn't cover yet).
+2. Ask "the total is wrong by one for lists of three items, fix it".
+
+**Expected:** the HLD names `systematic-debugging` (and usually `test-driven-development`), and states the root
+cause and the evidence for it before the fix. The chunk starts with a test that reproduces the bug, then one fix at
+the source, with no unrelated changes.
+
+### BS-4 A UI task gets a design plan
+
+1. Ask for "a landing page for a neighbourhood bakery" in a project with a web front end.
+
+**Expected:** the HLD names `frontend-design` and includes a design plan (named colours, typefaces, a layout idea)
+for you to approve before any code.
+
+### BS-5 Your own skill replaces a built-in one
+
+1. Add `.claude/skills/test-driven-development/SKILL.md` with the description "Our team's testing rules." and a body
+   saying "Tests go in a `spec/` folder."
+2. Run `larkcode skills`, then ask for a small feature.
+
+**Expected:** `test-driven-development` is listed once, as `(project)` with your description, and the chunk's test is
+in `spec/`.

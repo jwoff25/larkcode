@@ -12,6 +12,7 @@ import { QuizSchema } from "./quiz.js";
 import { ReplanSchema } from "./replan.js";
 import { ResumeJournalSchema } from "./resume.js";
 import { ReviewSchema } from "./review.js";
+import { ActiveSkillsSchema } from "./skills.js";
 
 /** The JSON-backed `.harness/` files, keyed by their path inside `.harness/`. */
 export const harnessFileSchemas = {
@@ -28,6 +29,7 @@ export const harnessFileSchemas = {
   "chat.json": ChatSchema,
   "margin-notes.json": MarginNotesSchema,
   "resume.json": ResumeJournalSchema,
+  "skills.json": ActiveSkillsSchema,
 } as const;
 
 /** A key of `harnessFileSchemas`. */

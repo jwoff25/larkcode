@@ -249,6 +249,15 @@ export const ChecksSchema = CheckCommandsSchema.extend({
 });
 export type Checks = z.infer<typeof ChecksSchema>;
 
+/** The `skills` settings: whether the models get LarkCode's built-in skills. */
+export const SkillSettingsSchema = z.strictObject({ builtin: z.boolean() });
+export type SkillSettings = z.infer<typeof SkillSettingsSchema>;
+
+/** Whether LarkCode's built-in skills are on for `config`: they are unless turned off. */
+export function builtinSkillsOn(config: Pick<Config, "skills">): boolean {
+  return config.skills?.builtin ?? true;
+}
+
 /** `.harness/config.json`: mode, depth, quiz and manual test settings, budget and per-role models. */
 export const ConfigSchema = z.strictObject({
   version: z.literal(HARNESS_FORMAT_VERSION),
@@ -274,6 +283,8 @@ export const ConfigSchema = z.strictObject({
    * chunk adds, and each chunk's code is written against the real project when the user reaches it.
    */
   chunking: ChunkingSchema.optional(),
+  /** Skills: `builtin` turns LarkCode's built-in skills on or off. Absent means on. */
+  skills: SkillSettingsSchema.optional(),
 });
 export type Config = z.infer<typeof ConfigSchema>;
 
@@ -291,6 +302,8 @@ export const ProjectSettingsSchema = z.strictObject({
   models: ConfigSchema.shape.models,
   /** Absent means none are set, as before the planner writes a spec. */
   checks: ChecksSchema.optional(),
+  /** Absent keeps the config's own (built-in skills on unless turned off). */
+  skills: SkillSettingsSchema.optional(),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
 
@@ -304,13 +317,18 @@ export function projectSettings(config: Config): ProjectSettings {
     budget: config.budget,
     models: config.models,
     ...(config.checks === undefined ? {} : { checks: config.checks }),
+    skills: { builtin: builtinSkillsOn(config) },
   };
 }
 
-/** `config` with `settings` in place of its own; the layout is kept. Settings without checks remove them. */
+/**
+ * `config` with `settings` in place of its own; the layout is kept. Settings without checks remove them; settings
+ * without `skills` keep the config's. Built-in skills are only written down when turned off, since on is the default.
+ */
 export function withProjectSettings(config: Config, settings: ProjectSettings): Config {
-  const { checks: _oldChecks, ...rest } = config;
-  return { ...rest, ...settings };
+  const { checks: _oldChecks, skills: oldSkills, ...rest } = config;
+  const { skills = oldSkills, ...others } = settings;
+  return { ...rest, ...others, ...(skills?.builtin === false ? { skills: { builtin: false } } : {}) };
 }
 
 /**

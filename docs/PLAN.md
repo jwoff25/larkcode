@@ -818,6 +818,12 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   wins on a name: the project's `.claude/skills` and `.agents/skills`, then the user's `~/.claude/skills`,
   `~/.agents/skills` and `skills` in the LarkCode user folder. A project skill that links outside the project is
   left out.
+- **Built-in skills** (`packages/core/builtin-skills/`, compiled into `builtin-skills.generated.ts` by
+  `scripts/generate-builtin-skills.mjs` because the desktop app bundles core): `test-driven-development` and
+  `systematic-debugging` (adapted from obra/superpowers, MIT) and `frontend-design` (adapted from anthropics/skills,
+  Apache-2.0), each with its license and an "In LarkCode" section. Plain Markdown, no scripts. Listed after every
+  other skill, and replaced by a project or user skill of the same name. `skills.builtin` in `config.json` (absent
+  means on; only `false` is written) turns them off, from Settings or `larkcode config set skills.builtin off`.
 - **Delivery** (core `guidedProviders`, used by the CLI's `providersFor` and the desktop session service): the
   planner, chunker and reconciler get, at the end of every system prompt, the instruction files, a list of every
   skill (name, description, path) and the full instructions of the skills in use. The guidance is read again for

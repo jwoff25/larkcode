@@ -31,6 +31,7 @@ values before writing.
 | `models`             | The model for each role (see [Models and providers](./models))                                                                                                            |
 | `checks`             | The project's `setup`, `build` and `test` commands, as argument lists; written with the spec                                                                              |
 | `checks.timeoutMs`   | Time limit for each check command                                                                                                                                         |
+| `skills.builtin`     | `false` turns off LarkCode's built-in skills (see below); absent means on                                                                                                 |
 | `layout`             | The desktop app's panels: `{ "preset": "learner" \| "pro" \| "minimal" }`, or `{ "preset": "custom", "dock": { ... } }` saved from the app                                |
 
 The rest of `.harness/` (the spec, plan, chunks, reviews and log) is written by LarkCode. Edit `spec.md` freely before
@@ -49,3 +50,9 @@ LarkCode also finds [Agent Skills](https://agentskills.io): folders with a `SKIL
 `.agents/skills/`, in the project or your home folder. The models see every skill's name and description; the HLD
 picks the skills that fit the task and lists them under **Skills**, and the models that write the task then follow
 those skills in full. Run `larkcode skills` to see what the models are given, and why a file was left out.
+
+LarkCode also ships three built-in skills, adapted for its way of working: `test-driven-development` and
+`systematic-debugging` (from [obra/superpowers](https://github.com/obra/superpowers), MIT) and `frontend-design`
+(from [anthropics/skills](https://github.com/anthropics/skills), Apache-2.0). They are plain Markdown, with no
+scripts. A skill of yours with the same name replaces one, and **Use LarkCode's built-in skills** in Settings (or
+`larkcode config set skills.builtin off`) turns them off.
