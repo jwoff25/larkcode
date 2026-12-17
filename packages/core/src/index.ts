@@ -2,6 +2,7 @@ export * from "./agent-notes.js";
 export * from "./alternative.js";
 export * from "./answer-key.js";
 export * from "./approval.js";
+export * from "./call-log.js";
 export * from "./chat.js";
 export * from "./chat-state.js";
 export * from "./checks.js";

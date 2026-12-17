@@ -2,7 +2,15 @@ import type { ModelProvider } from "@larkcode/providers";
 import type { Budget, PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
-import { type CheckWorktree, describeFailure, smokeProblem, smokeSteps } from "./checks.js";
+import {
+  type CheckOutcome,
+  type CheckWorktree,
+  compareWithBase,
+  describeFailure,
+  failureSummary,
+  smokeProblem,
+  smokeSteps,
+} from "./checks.js";
 import { checkBudget, chunkLineLimit, type OversizeChunk, oversizeWarning } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
 import { LarkCodeError } from "./errors.js";
@@ -135,7 +143,12 @@ export type ChunkCodeEvent =
    * No attempt both built and used every type and constant it added, so LarkCode kept the last one that built;
    * `message` says what arrived early, for the user.
    */
-  | { type: "chunk-unused-support"; message: string };
+  | { type: "chunk-unused-support"; message: string }
+  /**
+   * The kept attempt fails a check that the project already failed the same way before the chunk, so LarkCode didn't
+   * count it against the chunk; `message` says which, for the user.
+   */
+  | { type: "chunk-preexisting-failure"; message: string };
 
 /** What `rewriteChunk` needs. */
 export interface RewriteChunkContext {
@@ -216,7 +229,7 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
   let problems: ChunkProblems | undefined;
   let failures: string[] = [];
   /** The last attempt that built but left support code unused, kept if no later one does better. */
-  let builtWithUnused: { sha: string; unused: UnusedSupport[] } | undefined;
+  let builtWithUnused: { sha: string; unused: UnusedSupport[]; preExisting?: FailedCheck } | undefined;
   for (let round = 1; round <= rounds; round++) {
     onProgress({ type: "chunk-rewriting", round });
     const { value } = await runRole(chunker, prompt, { ...input, problems } as TInput, { signal });
@@ -239,14 +252,23 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
         : [];
     onProgress({ type: "chunk-building" });
     const outcome = await worktree.run(sha, ["setup", ...smokeSteps(value.files.map((f) => f.path))]);
-    if (outcome.ok && unused.length === 0) {
+    // A failure the project already had isn't this chunk's to fix: asking again only burns a round.
+    const comparison = outcome.ok ? undefined : await compareWithBase(worktree, baseSha, outcome);
+    const preExisting = !outcome.ok && comparison?.kind === "pre-existing" ? outcome : undefined;
+    const passes = outcome.ok || preExisting !== undefined;
+    if (passes && unused.length === 0) {
       reportOversize(sizes.oversize, onProgress);
+      reportPreExisting(preExisting, onProgress);
       return sha;
     }
-    const issues = outcome.ok
-      ? unusedSupportIssues(unused)
-      : [`After this chunk ${smokeProblem(outcome)}. ${describeFailure(outcome)}`];
-    if (outcome.ok) builtWithUnused = { sha, unused };
+    const issues =
+      outcome.ok || preExisting
+        ? unusedSupportIssues(unused)
+        : [
+            `After this chunk ${smokeProblem(outcome)}. ` +
+              describeFailure(outcome, comparison?.kind === "added" ? comparison.lines : undefined),
+          ];
+    if (passes) builtWithUnused = { sha, unused, preExisting };
     // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
     onProgress({ type: "chunk-rewrite-failed", round, issues });
     failures = issues;
@@ -258,9 +280,23 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
       type: "chunk-unused-support",
       message: `This chunk adds ${names} before any of its code uses ${builtWithUnused.unused.length === 1 ? "it" : "them"}; LarkCode kept it because it builds.`,
     });
+    reportPreExisting(builtWithUnused.preExisting, onProgress);
     return builtWithUnused.sha;
   }
   throw new LarkCodeError(context.failure(failures));
+}
+
+type FailedCheck = Extract<CheckOutcome, { ok: false }>;
+
+function reportPreExisting(failed: FailedCheck | undefined, onProgress: (event: ChunkCodeEvent) => void): void {
+  if (failed === undefined) return;
+  const what = failed.step === "test" ? "The tests" : failed.step === "build" ? "The build" : "Setup";
+  onProgress({
+    type: "chunk-preexisting-failure",
+    message:
+      `${what} already failed the same way before this chunk, so LarkCode didn't count it against the chunk. ` +
+      `${failureSummary(failed)}`,
+  });
 }
 
 function reportOversize(oversize: readonly OversizeChunk[], onProgress: (event: ChunkCodeEvent) => void): void {

@@ -191,6 +191,7 @@ export function printReconcileProgress(event: ReconcileEvent, io: Io): void {
       // The line budget is the chunker's guidance only; the user doesn't need to hear about it.
       return;
     case "chunk-unused-support":
+    case "chunk-preexisting-failure":
       io.out(`  ${event.message}`);
       return;
     default:

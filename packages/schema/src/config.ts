@@ -162,6 +162,15 @@ const modelRefFields = {
   maxOutputTokens: z.int().positive().optional(),
 };
 
+/** Settings only Qwen's thinking models have. */
+const qwenFields = {
+  /**
+   * The most tokens the model may think before it answers. Unset uses LarkCode's default (`QWEN_THINKING_BUDGET` in
+   * `@larkcode/providers`); raise it for a role that needs deeper reasoning, lower it for speed.
+   */
+  thinkingBudget: z.int().positive().optional(),
+};
+
 /**
  * Which model a role runs on, and how to reach it. API keys never live here: `.harness/` may be committed, so only
  * the name of the variable that holds the key is stored. `openai-compatible` has no default endpoint, so it needs
@@ -172,8 +181,13 @@ export const ModelRefSchema = z.discriminatedUnion("provider", [
   z.strictObject({ provider: z.literal("openai"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("google"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("deepseek"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
-  z.strictObject({ provider: z.literal("qwen"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
-  z.strictObject({ provider: z.literal("alibaba-token-plan"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
+  z.strictObject({ provider: z.literal("qwen"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields, ...qwenFields }),
+  z.strictObject({
+    provider: z.literal("alibaba-token-plan"),
+    baseUrl: BaseUrlSchema.optional(),
+    ...modelRefFields,
+    ...qwenFields,
+  }),
   z.strictObject({ provider: z.literal("kimi"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("glm"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("minimax"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),

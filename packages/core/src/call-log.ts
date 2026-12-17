@@ -1,0 +1,47 @@
+import type { ModelProvider, TextRequest, TextResponse } from "@larkcode/providers";
+import type { Role } from "@larkcode/schema";
+import type { CheckRun } from "./checks.js";
+import type { HarnessStore } from "./store.js";
+
+/** Where call records go: the session's `.harness/` store. */
+type LogSink = Pick<HarnessStore, "appendLog">;
+
+/**
+ * `provider`, with every request it makes recorded in `log.jsonl` as a `model-call` event: what it was asked for, how
+ * long it took (thinking included) and its token counts. A failed request is recorded too, then rethrown.
+ */
+export function loggingCalls(provider: ModelProvider, role: Role, log: LogSink): ModelProvider {
+  return {
+    id: provider.id,
+    capabilities: provider.capabilities,
+    async generateText(request: TextRequest): Promise<TextResponse> {
+      const startedAt = Date.now();
+      const record = (outcome: "ok" | "failed", response?: TextResponse) =>
+        log.appendLog({
+          ts: new Date().toISOString(),
+          type: "model-call",
+          role,
+          name: request.json?.name ?? "text",
+          ms: Date.now() - startedAt,
+          outcome,
+          ...(response?.usage.inputTokens === undefined ? {} : { inputTokens: response.usage.inputTokens }),
+          ...(response?.usage.outputTokens === undefined ? {} : { outputTokens: response.usage.outputTokens }),
+        });
+      let response: TextResponse;
+      try {
+        response = await provider.generateText(request);
+      } catch (err) {
+        await record("failed");
+        throw err;
+      }
+      await record("ok", response);
+      return response;
+    },
+  };
+}
+
+/** A `CheckWorktree` `onRun` that records each check command in `log.jsonl` as a `check` event. */
+export function logCheckRun(log: LogSink): (run: CheckRun) => Promise<void> {
+  return ({ step, ms, result }) =>
+    log.appendLog({ ts: new Date().toISOString(), type: "check", step, ms, exitCode: result.exitCode });
+}

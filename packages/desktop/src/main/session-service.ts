@@ -23,6 +23,7 @@ import {
   LarkCodeError,
   listBrowsableFiles,
   listChunkCommits,
+  loggingCalls,
   type ModelCheckResult,
   modelCheckTargets,
   nextChunk,
@@ -205,9 +206,10 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       const providerFor = options.providerFor;
       return (role) => journaled(providerFor(role));
     }
-    const config = await new HarnessStore(root).readConfig();
+    const store = new HarnessStore(root);
+    const config = await store.readConfig();
     const environment = await env();
-    return (role) => journaled(providerForRole(config, role, { env: environment, trust }));
+    return (role) => journaled(loggingCalls(providerForRole(config, role, { env: environment, trust }), role, store));
   };
 
   /**
@@ -219,9 +221,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     if (prefetching) return;
     const controller = new AbortController();
     const done = (async () => {
-      const [config, environment] = await Promise.all([new HarnessStore(root).readConfig(), env()]);
+      const store = new HarnessStore(root);
+      const [config, environment] = await Promise.all([store.readConfig(), env()]);
       const providerFor =
-        options.providerFor ?? ((role: Role) => providerForRole(config, role, { env: environment, trust }));
+        options.providerFor ??
+        ((role: Role) => loggingCalls(providerForRole(config, role, { env: environment, trust }), role, store));
       await prefetchNextChunk(root, { providerFor, env: environment, signal: controller.signal });
     })()
       .catch((err: unknown) => {

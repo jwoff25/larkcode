@@ -48,6 +48,7 @@ export function describeProgress(event: ProgressEvent): string | undefined {
     case "chunk-rewriting":
       return event.round > 1 ? `Fixing the chunk (attempt ${event.round})...` : undefined;
     case "chunk-unused-support":
+    case "chunk-preexisting-failure":
       return event.message;
     case "chunk-building":
       return "Building...";

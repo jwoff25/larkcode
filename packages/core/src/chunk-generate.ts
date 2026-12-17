@@ -16,11 +16,11 @@ import { renderFile } from "./snapshot.js";
 import { writingGuide } from "./writing-guide.js";
 
 /**
- * How many times the chunker may write a just-in-time chunk before LarkCode gives up: the first try plus three fixes.
- * One more than other chunk writers, because each round costs only this chunk, and a chunk that doesn't build is never
- * presented.
+ * How many times the chunker may write a just-in-time chunk before LarkCode gives up: the first try plus two fixes.
+ * Each round is a model call plus a build (and test) run, which can take minutes, so failures the project already had
+ * don't cost one (see `compareWithBase`).
  */
-export const MAX_CHUNK_GENERATE_ROUNDS = 4;
+export const MAX_CHUNK_GENERATE_ROUNDS = 3;
 
 /** Input to the just-in-time chunk prompt. */
 export interface ChunkGeneratePromptInput {

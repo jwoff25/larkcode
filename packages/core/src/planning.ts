@@ -11,6 +11,7 @@ import {
   type Role,
 } from "@larkcode/schema";
 import { type AnswerKeyEvent, writeAnswerKey } from "./answer-key.js";
+import { logCheckRun } from "./call-log.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type EntryPoint, findEntryPoints, missingEntryPoints } from "./entry-points.js";
 import { LarkCodeError } from "./errors.js";
@@ -98,6 +99,7 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
     env: scrubEnv(options.env, apiKeyEnvNames(config)),
     signal: options.signal,
     cache: options.checkCache,
+    onRun: logCheckRun(store),
   });
 
   try {

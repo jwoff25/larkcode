@@ -93,6 +93,15 @@ describe("config", () => {
     expect(ConfigSchema.safeParse({ ...defaultConfig(), models }).success).toBe(false);
   });
 
+  it("takes a thinking budget only for Qwen's thinking models", () => {
+    const qwen = { planner: { provider: "alibaba-token-plan", model: "qwen3.8-max", thinkingBudget: 4096 } };
+    expect(ConfigSchema.safeParse({ ...defaultConfig(), models: qwen }).success).toBe(true);
+    const zero = { planner: { provider: "qwen", model: "qwen3.8-max", thinkingBudget: 0 } };
+    expect(ConfigSchema.safeParse({ ...defaultConfig(), models: zero }).success).toBe(false);
+    const other = { planner: { provider: "anthropic", model: "x", thinkingBudget: 4096 } };
+    expect(ConfigSchema.safeParse({ ...defaultConfig(), models: other }).success).toBe(false);
+  });
+
   it("rejects a non-positive maxOutputTokens", () => {
     const models = { planner: { provider: "anthropic", model: "x", maxOutputTokens: 0 } };
     expect(ConfigSchema.safeParse({ ...defaultConfig(), models }).success).toBe(false);
@@ -320,6 +329,15 @@ describe("log events", () => {
     expect(LogEventSchema.parse({ ts, type: "init", version: 1, mode: "pro" }).type).toBe("init");
     expect(LogEventSchema.safeParse({ ts, type: "init", version: 1 }).success).toBe(false);
     expect(LogEventSchema.safeParse({ ts, type: "nope" }).success).toBe(false);
+  });
+
+  it("records model calls and check runs with how long they took", () => {
+    const ts = new Date().toISOString();
+    const call = { ts, type: "model-call", role: "chunker", name: "chunk_code", ms: 95_000, outcome: "ok" };
+    expect(LogEventSchema.parse({ ...call, inputTokens: 40_000, outputTokens: 9_000 })).toMatchObject(call);
+    expect(LogEventSchema.safeParse({ ...call, role: "nobody" }).success).toBe(false);
+    expect(LogEventSchema.parse({ ts, type: "check", step: "test", ms: 300_000, exitCode: null }).type).toBe("check");
+    expect(LogEventSchema.safeParse({ ts, type: "check", step: "lint", ms: 1, exitCode: 0 }).success).toBe(false);
   });
 });
 
