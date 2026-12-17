@@ -276,6 +276,26 @@ describe("the workspace", () => {
     expect(await screen.findByText("Approved chunk 001.")).toBeTruthy();
   });
 
+  it("switches project in this window from the menu, but not while a step runs, since that would cancel it", async () => {
+    let finish: (value: ActionResult) => void = () => {};
+    const approve = vi.fn(() => new Promise<ActionResult>((resolve) => (finish = resolve)));
+    const other = { ...sessionView(), projectRoot: "/work/other", projectName: "other" };
+    const choose = vi.fn(async () => other);
+    const { server } = await openApp(sessionView(), { "session.approve": approve, "app.chooseProject": choose });
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(approve).toHaveBeenCalled());
+
+    server.notify("app.menuCommand", { command: "openProjectHere" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(choose).not.toHaveBeenCalled();
+
+    finish(result(sessionView()));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
+    server.notify("app.menuCommand", { command: "openProjectHere" });
+    expect(await screen.findByRole("heading", { name: "other" })).toBeTruthy();
+    expect(choose).toHaveBeenCalledWith({ inThisWindow: true });
+  });
+
   it("shows why another project didn't open, and keeps this one", async () => {
     const choose = vi.fn(async () => userError("/work/gone doesn't exist. Choose another folder."));
     const { server } = await openApp(sessionView(), { "app.chooseProject": choose });

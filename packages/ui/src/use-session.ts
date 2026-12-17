@@ -88,7 +88,11 @@ export interface SessionState {
 
 /** What the UI can ask of the session. Each call reports failures in `error`, never by throwing. */
 export interface SessionControls {
-  chooseProject(): Promise<void>;
+  /**
+   * Picks a project with the host's folder picker. With a project open here, it opens in a new window unless
+   * `inThisWindow`, which replaces this window's project.
+   */
+  chooseProject(options?: { inThisWindow?: boolean }): Promise<void>;
   openProject(path: string): Promise<void>;
   /** Runs a session step; resolves true when it succeeded. */
   run<M extends ActionMethod>(label: string, method: M, params: MethodParams<M>): Promise<boolean>;
@@ -247,11 +251,12 @@ export function useSession(
   );
 
   /**
-   * Opens a project. Without one open here, opening is this window's action in progress. With one, the project opens
-   * in another window and this one carries on, so it's no action here: a step running in this project keeps running.
+   * Opens a project. When it opens here (no project yet, or `inThisWindow`), opening is this window's action in
+   * progress. Otherwise it opens in another window and this one carries on, so it's no action here: a step running in
+   * this project keeps running.
    */
-  const open = async (call: () => Promise<SessionView | null>): Promise<void> => {
-    if (!view) {
+  const open = async (call: () => Promise<SessionView | null>, inThisWindow = false): Promise<void> => {
+    if (!view || inThisWindow) {
       await perform("Opening the project", async () => showProject(await call()), false);
       return;
     }
@@ -260,7 +265,8 @@ export function useSession(
   };
 
   const controls: SessionControls = {
-    chooseProject: () => open(() => client.call("app.chooseProject", {})),
+    chooseProject: ({ inThisWindow = false } = {}) =>
+      open(() => client.call("app.chooseProject", inThisWindow ? { inThisWindow } : {}), inThisWindow),
     openProject: (path) => open(() => client.call("app.openProject", { path })),
     run: (label, method, params) =>
       perform(

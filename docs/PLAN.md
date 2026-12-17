@@ -601,8 +601,10 @@ review of your edits and take or decline a re-plan.
   the native picker (`app.chooseProject`). A project open in one window can't be opened in another (two sessions
   would both write `.harness/`): opening it again brings its window to the front (`OpenProjects`, keyed by real
   path). The recent-projects file is shared by all windows with its updates serialised.
-- **Several projects at once.** A window keeps its project until it closes. Open Project… (or a recent project) in a
-  window that already has one opens it in a new window, so a step running in the first keeps running; the host opens
+- **Several projects at once.** Open Project… in a window that already has a project opens it in a new window, so a
+  step running in the first keeps running. File > Open Project in This Window… (Cmd/Ctrl+Shift+O, and the setup
+  screen's Open a different folder…) switches the window's project instead (`app.chooseProject` with
+  `inThisWindow`), only while it is idle because switching cancels its step; the host opens
   it with `WindowSession.open` and the page finds it with `app.currentProject` (which waits for that open). The app
   is single-instance (`requestSingleInstanceLock`): launching it again opens a new window in the running app, so two
   processes never open one project. The projects open at quit are saved in `open-windows.json` in the app's data
@@ -642,7 +644,7 @@ by the code.
   `terminal.resize`, `terminal.kill`; output comes back as `terminal.output` notifications batched every 8 ms, and
   `terminal.exit` (-1 when killed). The renderer draws it with xterm.js (loaded on first open; `connectTerminal`
   holds output that arrives before `terminal.open` answers). Hiding the panel keeps the shell and scrollback; the
-  shell ends when it exits, is killed from the panel or the window closes. It is the user's
+  shell ends when it exits, is killed from the panel, the window switches project or closes. It is the user's
   own shell, so explain mode doesn't block it.
 - **Packaging.** electron-builder 26 (pinned exactly), configured by `packages/desktop/src/build/builder-config.ts`, a
   tested pure function of the environment that `electron-builder.config.mjs` runs directly (Node's type stripping):
@@ -736,7 +738,7 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   above the chat box, and sent with the mode it was written in once the session is idle, one per idle moment, so the
   backend still runs one action at a time. Each can be taken back into the box (Edit, or Up in an empty box) or
   removed. A failure or Stop pauses the queue until Resume, so queued messages never run on into a state the user
-  didn't expect. The queue is per window.
+  didn't expect. The queue is per window and is dropped when the window switches project.
 
 ### Resuming an interrupted step
 

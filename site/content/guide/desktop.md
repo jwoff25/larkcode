@@ -7,7 +7,8 @@ use the actions bar (Approve, Reject, Back, ...), the Session menu or its shortc
 
 Each window has one project, and every window works at the same time: start a plan in one project and keep reviewing
 chunks in another. **File > Open Project…** in a window that already has a project opens the new one in its own
-window, so whatever the first window is doing carries on. Opening a project that is already open brings its window to
+window, so whatever the first window is doing carries on. To switch the current window to another project instead,
+use **File > Open Project in This Window…** (⌘/Ctrl + Shift + O) once it has finished what it is doing. Opening a project that is already open brings its window to
 the front instead of opening it twice. When you quit, LarkCode remembers which projects were open and opens a window
 for each of them the next time it starts. Launching the app again while it runs just opens a new window.
 
@@ -52,7 +53,8 @@ Press **Terminal** in the header, or Ctrl+\` (on every OS), to open a terminal u
 shell (`$SHELL`, or PowerShell on Windows) in the project folder, so you can run the project, its tests or git without
 leaving the app. Close it the same way, or with its × button: the shell keeps running and its output is still there
 when you open it again. The restart button starts a fresh shell, the bin ends it, and once a shell has ended, Enter
-starts a new one. Drag its top edge to make it taller; the height is remembered. Closing the window ends the shell.
+starts a new one. Drag its top edge to make it taller; the height is remembered. Switching the window to another
+project, or closing it, ends the shell.
 
 The terminal is yours, not LarkCode's: what you change there counts as your own edits (LarkCode reviews them like edits
 from your editor), and it works in explain mode too.
@@ -96,15 +98,16 @@ On a Linux desktop without a keyring, keys can't be saved; set them in the envir
 
 ## Keyboard shortcuts
 
-| Action          | Shortcut                   |
-| --------------- | -------------------------- |
-| Approve         | ⌘/Ctrl + Enter             |
-| Reject…         | ⌘/Ctrl + Shift + Backspace |
-| Back            | ⌘/Ctrl + Shift + B         |
-| Show next chunk | ⌘/Ctrl + Shift + Enter     |
-| Re-explain      | ⌘/Ctrl + Shift + E         |
-| Cancel          | ⌘/Ctrl + .                 |
-| Open project    | ⌘/Ctrl + O                 |
-| Settings…       | ⌘/Ctrl + ,                 |
-| Toggle terminal | Ctrl + \`                  |
-| New window      | ⌘/Ctrl + Shift + N         |
+| Action                      | Shortcut                   |
+| --------------------------- | -------------------------- |
+| Approve                     | ⌘/Ctrl + Enter             |
+| Reject…                     | ⌘/Ctrl + Shift + Backspace |
+| Back                        | ⌘/Ctrl + Shift + B         |
+| Show next chunk             | ⌘/Ctrl + Shift + Enter     |
+| Re-explain                  | ⌘/Ctrl + Shift + E         |
+| Cancel                      | ⌘/Ctrl + .                 |
+| Open project                | ⌘/Ctrl + O                 |
+| Settings…                   | ⌘/Ctrl + ,                 |
+| Toggle terminal             | Ctrl + \`                  |
+| New window                  | ⌘/Ctrl + Shift + N         |
+| Open project in this window | ⌘/Ctrl + Shift + O         |

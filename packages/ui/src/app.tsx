@@ -100,6 +100,11 @@ export function App({ client, highlighter }: Props) {
       if (state.view || !state.busy) void controls.chooseProject();
       return;
     }
+    if (command === "openProjectHere") {
+      // Switching this window's project cancels its running step, so wait until it finishes (or is cancelled).
+      if (!state.busy) void controls.chooseProject({ inThisWindow: true });
+      return;
+    }
     if (command === "apiKeys") {
       setShowingKeys(true);
       return;
