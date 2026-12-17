@@ -3,6 +3,14 @@
 The app drives the same session as the CLI, in dockable panels. Open a project folder, set LarkCode up in it, and
 use the actions bar (Approve, Reject, Back, ...), the Session menu or its shortcuts.
 
+## Several projects at once
+
+Each window has one project, and every window works at the same time: start a plan in one project and keep reviewing
+chunks in another. **File > Open Project…** in a window that already has a project opens the new one in its own
+window, so whatever the first window is doing carries on. Opening a project that is already open brings its window to
+the front instead of opening it twice. When you quit, LarkCode remembers which projects were open and opens a window
+for each of them the next time it starts. Launching the app again while it runs just opens a new window.
+
 ## Panels
 
 | Panel        | Shows                                                                  |
@@ -44,8 +52,7 @@ Press **Terminal** in the header, or Ctrl+\` (on every OS), to open a terminal u
 shell (`$SHELL`, or PowerShell on Windows) in the project folder, so you can run the project, its tests or git without
 leaving the app. Close it the same way, or with its × button: the shell keeps running and its output is still there
 when you open it again. The restart button starts a fresh shell, the bin ends it, and once a shell has ended, Enter
-starts a new one. Drag its top edge to make it taller; the height is remembered. Opening another project in the window
-ends the shell.
+starts a new one. Drag its top edge to make it taller; the height is remembered. Closing the window ends the shell.
 
 The terminal is yours, not LarkCode's: what you change there counts as your own edits (LarkCode reviews them like edits
 from your editor), and it works in explain mode too.
