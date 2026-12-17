@@ -3736,3 +3736,14 @@ History tab's commit for the chunk has no file under `node_modules/`.
 **Expected:** the approval doesn't review those folders as your edits, and the Code panel doesn't list their files. A
 `build/` or `bin/` folder of your own (with no Gradle, CMake or .NET project beside it) is still shown and checkpointed,
 and so is any of these folders you have committed to git.
+
+## Decision card (DC)
+
+### DC-1 The decision card header stays tidy at any chat width
+
+1. Present a chunk in a plan with ten or more chunks, so the card shows `1 of N` with two digits, and a long chunk title.
+2. Drag the chat panel from wide to as narrow as it goes.
+
+**Expected:** the `1 of N` pill and "Your decision" each stay on one line, side by side, at every width. When the chat
+is wide the chunk title sits beside them and wraps under itself; when it is narrow the title moves to its own line
+below. A short title is shown in full; a very long one shows up to three lines and its full text on hover.

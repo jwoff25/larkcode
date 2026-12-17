@@ -294,6 +294,18 @@ describe("the chat", () => {
     expect(within(card).getByRole("button", { name: "Approve" })).toBeTruthy();
     expect(messageBox().getAttribute("placeholder")).toBe("Ask about this chunk or the LLD…");
   });
+
+  it("keeps the position and the label together, apart from the chunk's title, which is shown in full", async () => {
+    await openApp(sessionView());
+    const card = screen.getByRole("region", { name: "Next step" });
+    const heading = within(card).getByText("1 of 2").parentElement;
+    // The heading group never wraps; the title sits beside it and takes whatever room is left.
+    expect(heading?.classList.contains("decision-heading")).toBe(true);
+    expect(within(heading as HTMLElement).getByText("Your decision")).toBeTruthy();
+    const title = within(card).getByText("Chunk 001 title");
+    expect(heading?.contains(title)).toBe(false);
+    expect(title.parentElement).toBe(heading?.parentElement);
+  });
 });
 
 describe("chat helpers", () => {

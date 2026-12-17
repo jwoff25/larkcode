@@ -1340,8 +1340,10 @@ body.is-resizing .splitter::after {
 
 .decision-title {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 2px;
   font-size: 13px;
 }
 
@@ -1349,12 +1351,25 @@ body.is-resizing .splitter::after {
   font-weight: 600;
 }
 
-.decision-chunk {
-  color: var(--fg-muted);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* The position pill and the phase label never shrink or wrap. */
+.decision-heading {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 8px;
   white-space: nowrap;
+}
+
+/* The chunk's title takes the rest of the line and wraps; when less than ~12em is left it gets a line of its own. */
+.decision-chunk {
+  flex: 1 1 12em;
+  min-width: 0;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .decision-position {

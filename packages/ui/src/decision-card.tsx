@@ -98,8 +98,11 @@ function PhaseCard({
     <section className="decision-card" aria-label="Next step">
       <div className="decision-text">
         <div className="decision-title">
-          {position ? <span className="decision-position">{position}</span> : null}
-          <strong>{guide.title}</strong>
+          {/* The position and the label stay on one line; the chunk's title takes the rest and wraps. */}
+          <span className="decision-heading">
+            {position ? <span className="decision-position">{position}</span> : null}
+            <strong>{guide.title}</strong>
+          </span>
           {current ? (
             <span className="decision-chunk" title={current.title}>
               {current.title}
