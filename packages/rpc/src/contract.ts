@@ -300,9 +300,22 @@ export interface MethodSpec {
  */
 export const RPC_METHODS = {
   "app.listRecentProjects": { params: NoParamsSchema, result: z.array(RecentProjectSchema) },
-  /** Shows the host's folder picker and opens the chosen project; null when the user cancels. */
-  "app.chooseProject": { params: NoParamsSchema, result: SessionViewSchema.nullable() },
-  "app.openProject": { params: z.strictObject({ path: z.string().min(1) }), result: SessionViewSchema },
+  /**
+   * The project open in this window, or null when none is. A window the host opened with a project (a new window, or
+   * one restored at launch) already has one when its page loads.
+   */
+  "app.currentProject": { params: NoParamsSchema, result: SessionViewSchema.nullable() },
+  /**
+   * Shows the host's folder picker and opens the chosen project. Null when the user cancels, or when the project opened
+   * in another window: the one it is already open in, or a new one when this window already has a project, unless
+   * `inThisWindow` asks to replace that project here (which cancels its action in progress).
+   */
+  "app.chooseProject": {
+    params: z.strictObject({ inThisWindow: z.boolean().optional() }),
+    result: SessionViewSchema.nullable(),
+  },
+  /** Opens a recent project, as `app.chooseProject` does with the picked folder. */
+  "app.openProject": { params: z.strictObject({ path: z.string().min(1) }), result: SessionViewSchema.nullable() },
   "app.listApiKeys": { params: NoParamsSchema, result: ApiKeysViewSchema },
   /** Saves a key, encrypted with the OS keychain; models started after this use it. */
   "app.saveApiKey": {
@@ -471,6 +484,7 @@ export const RPC_METHODS = {
 /** A command chosen from the host's menu or keyboard shortcut, for the client to carry out. */
 export const MenuCommandSchema = z.enum([
   "openProject",
+  "openProjectHere",
   "apiKeys",
   "settings",
   "approve",

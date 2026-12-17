@@ -130,7 +130,7 @@ export function SetupScreen({ projectName, onOpenApiKeys, keysVersion }: Props) 
         >
           Set up LarkCode here
         </button>
-        <button type="button" disabled={isBusy} onClick={() => void controls.chooseProject()}>
+        <button type="button" disabled={isBusy} onClick={() => void controls.chooseProject({ inThisWindow: true })}>
           Open a different folder…
         </button>
       </div>

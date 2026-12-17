@@ -20,6 +20,7 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
   const result = async () => done;
   return {
     "app.listRecentProjects": async () => [],
+    "app.currentProject": async () => null,
     "app.chooseProject": async () => null,
     "app.openProject": async () => VIEW,
     "app.listApiKeys": async () => ({ canSave: false, keys: [] }),

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UserKeyStore } from "@larkcode/core";
@@ -35,6 +35,8 @@ async function windowSession(
 ) {
   const setTitle = vi.fn();
   const notify = vi.fn();
+  const focusWindow = vi.fn();
+  const openInNewWindow = vi.fn();
   const pty = fakeSpawn();
   const recents = shared.recents ?? new RecentProjectsStore(join(await tempDir(), "recent.json"), vi.fn());
   const session = createWindowSession({
@@ -47,6 +49,8 @@ async function windowSession(
     chooseFolder,
     layoutDialogs: { chooseSavePath: async () => undefined, chooseOpenPath: async () => undefined },
     setTitle,
+    focusWindow,
+    openInNewWindow,
     now: () => new Date("2026-11-29T10:00:00.000Z"),
     trustFile: join(await tempDir(), "trusted-endpoints.json"),
     spawnPty: pty.spawn,
@@ -55,6 +59,9 @@ async function windowSession(
   sessions.push(session);
   return {
     handlers: session.handlers,
+    open: session.open,
+    focusWindow,
+    openInNewWindow,
     setTitle,
     recents,
     notify,
@@ -83,6 +90,7 @@ describe("a window's session", () => {
     const { handlers, setTitle } = await windowSessionWithRecent(project);
 
     const view = await handlers["app.openProject"]({ path: project });
+    if (!view) throw new Error("The project should open in this window.");
 
     expect(view).toMatchObject({ projectRoot: project, harness: null });
     expect(setTitle).toHaveBeenCalledWith(`${view.projectName} — LarkCode`);
@@ -122,7 +130,30 @@ describe("a window's session", () => {
     await expect(handlers["session.getView"]({})).rejects.toThrow("Open a project first.");
   });
 
-  it("refuses a project already open in another window until that window closes", async () => {
+  it("tells the page which project the window has, so a window opened with one shows it", async () => {
+    const project = await tempDir();
+    const window = await windowSession();
+    await expect(window.handlers["app.currentProject"]({})).resolves.toBeNull();
+
+    const view = await window.open(project);
+
+    expect(view).toMatchObject({ projectRoot: project });
+    await expect(window.handlers["app.currentProject"]({})).resolves.toEqual(view);
+    expect(await window.handlers["app.listRecentProjects"]({})).toMatchObject([{ path: project }]);
+  });
+
+  it("waits for the project the host is opening before telling the page", async () => {
+    const project = await tempDir();
+    const window = await windowSession();
+
+    const opening = window.open(project);
+    const current = window.handlers["app.currentProject"]({});
+
+    await expect(current).resolves.toMatchObject({ projectRoot: project });
+    await expect(opening).resolves.toMatchObject({ projectRoot: project });
+  });
+
+  it("brings the other window to the front for a project already open there, until that window closes", async () => {
     const project = await tempDir();
     const openProjects = new OpenProjects();
     const recents = new RecentProjectsStore(join(await tempDir(), "recent.json"), vi.fn());
@@ -131,10 +162,11 @@ describe("a window's session", () => {
     const second = await windowSession(async () => project, { recents, openProjects });
     await first.handlers["app.openProject"]({ path: project });
 
-    await expect(second.handlers["app.openProject"]({ path: project })).rejects.toThrow(
-      "already open in another LarkCode window",
-    );
-    await expect(second.handlers["app.chooseProject"]({})).rejects.toThrow("already open in another LarkCode window");
+    await expect(second.handlers["app.openProject"]({ path: project })).resolves.toBeNull();
+    await expect(second.handlers["app.chooseProject"]({})).resolves.toBeNull();
+    await expect(second.open(project)).resolves.toBeNull();
+    expect(first.focusWindow).toHaveBeenCalledTimes(3);
+    await expect(second.handlers["app.currentProject"]({})).resolves.toBeNull();
 
     first.dispose();
     await expect(second.handlers["app.openProject"]({ path: project })).resolves.toMatchObject({
@@ -142,20 +174,84 @@ describe("a window's session", () => {
     });
   });
 
-  it("gives a project back when the window opens a different one", async () => {
+  it("finds the other window through a symlink to the same folder", async () => {
+    const project = await tempDir();
+    const link = join(await tempDir(), "link");
+    // A junction on Windows, which needs no admin rights; other systems ignore the type.
+    await symlink(project, link, "junction");
+    const openProjects = new OpenProjects();
+    const first = await windowSession(undefined, { openProjects });
+    const second = await windowSession(async () => link, { openProjects });
+    await first.open(project);
+
+    await expect(second.handlers["app.chooseProject"]({})).resolves.toBeNull();
+    expect(first.focusWindow).toHaveBeenCalledOnce();
+  });
+
+  it("opens another project in a new window, keeping its own project working", async () => {
     const [a, b] = [await tempDir(), await tempDir()];
     const openProjects = new OpenProjects();
-    const recents = new RecentProjectsStore(join(await tempDir(), "recent.json"), vi.fn());
-    await recents.add(a, new Date());
-    await recents.add(b, new Date());
-    const first = await windowSession(undefined, { recents, openProjects });
-    const second = await windowSession(undefined, { recents, openProjects });
+    const window = await windowSession(async () => b, { openProjects });
+    await window.open(a);
 
-    await first.handlers["app.openProject"]({ path: a });
-    await first.handlers["app.openProject"]({ path: b });
+    await expect(window.handlers["app.chooseProject"]({})).resolves.toBeNull();
+    await expect(window.open(b)).resolves.toBeNull();
 
-    await expect(second.handlers["app.openProject"]({ path: a })).resolves.toMatchObject({ projectRoot: a });
-    await expect(second.handlers["app.openProject"]({ path: b })).rejects.toThrow("already open");
+    expect(window.openInNewWindow.mock.calls).toEqual([[b], [b]]);
+    await expect(window.handlers["session.getView"]({})).resolves.toMatchObject({ projectRoot: a });
+    expect(openProjects.projectRoots()).toEqual([a]);
+  });
+
+  it("switches its own project in place when asked, giving the old one back", async () => {
+    const [a, b] = [await tempDir(), await tempDir()];
+    const openProjects = new OpenProjects();
+    const window = await windowSession(async () => b, { openProjects });
+    await window.open(a);
+
+    await expect(window.handlers["app.chooseProject"]({ inThisWindow: true })).resolves.toMatchObject({
+      projectRoot: b,
+    });
+
+    expect(window.openInNewWindow).not.toHaveBeenCalled();
+    await expect(window.handlers["session.getView"]({})).resolves.toMatchObject({ projectRoot: b });
+    expect(openProjects.projectRoots()).toEqual([b]);
+  });
+
+  it("brings the other window forward rather than switching to a project open there", async () => {
+    const [a, b] = [await tempDir(), await tempDir()];
+    const openProjects = new OpenProjects();
+    const other = await windowSession(undefined, { openProjects });
+    const window = await windowSession(async () => b, { openProjects });
+    await other.open(b);
+    await window.open(a);
+
+    await expect(window.handlers["app.chooseProject"]({ inThisWindow: true })).resolves.toBeNull();
+
+    expect(other.focusWindow).toHaveBeenCalledOnce();
+    await expect(window.handlers["session.getView"]({})).resolves.toMatchObject({ projectRoot: a });
+  });
+
+  it("answers with its own project when asked for it again", async () => {
+    const project = await tempDir();
+    const window = await windowSession(async () => project);
+    const view = await window.open(project);
+
+    await expect(window.handlers["app.chooseProject"]({})).resolves.toEqual(view);
+    expect(window.openInNewWindow).not.toHaveBeenCalled();
+    expect(window.focusWindow).not.toHaveBeenCalled();
+  });
+
+  it("gives its project back when it closes", async () => {
+    const project = await tempDir();
+    const openProjects = new OpenProjects();
+    const first = await windowSession(undefined, { openProjects });
+    await first.open(project);
+
+    first.dispose();
+
+    expect(openProjects.projectRoots()).toEqual([]);
+    const second = await windowSession(undefined, { openProjects });
+    await expect(second.open(project)).resolves.toMatchObject({ projectRoot: project });
   });
 
   it("needs a project before it starts a terminal", async () => {
@@ -188,15 +284,14 @@ describe("a window's session", () => {
     expect(shells[0]?.sizes).toEqual([{ cols: 100, rows: 30 }]);
   });
 
-  it("ends the terminal when the window opens another project or closes", async () => {
+  it("ends the terminal when the window switches project or closes", async () => {
     const first = await tempDir();
     const second = await tempDir();
-    const window = await windowSessionWithRecent(first);
-    await window.recents.add(second, new Date("2026-11-28T11:00:00.000Z"));
-    await window.handlers["app.openProject"]({ path: first });
+    const window = await windowSession(async () => second);
+    await window.open(first);
     const { terminalId } = await window.handlers["terminal.open"]({ cols: 80, rows: 24 });
 
-    await window.handlers["app.openProject"]({ path: second });
+    await window.handlers["app.chooseProject"]({ inThisWindow: true });
     await window.handlers["terminal.open"]({ cols: 80, rows: 24 });
     window.dispose();
 

@@ -968,12 +968,11 @@ shows no Content Security Policy violations during the whole run.
 ### M6-17 One window per project
 
 1. Open project A in a window. Press Cmd/Ctrl+Shift+N and, in the new window, pick project A again (from the recent
-   list and with Open Project…).
+   list, then through Open a project folder…).
 2. Close the first window, then open project A in the second window again.
-3. In one window, open project A, then open project B in that same window; in another window, open project A.
 
-**Expected:** step 1 shows `… is already open in another LarkCode window. Switch to that window instead.` both times
-and the second window stays on its start screen. Steps 2 and 3 open project A normally.
+**Expected:** step 1 brings the first window to the front both times (restoring it if minimised) and the second
+window stays on its start screen. Step 2 opens project A normally.
 
 ### M6-18 Open Project while a step runs
 
@@ -3353,3 +3352,73 @@ choice. 3. The piped `allow` fails with "only lets you allow a rule in a termina
 
 **Expected:** 1. Same question card and answer as in Code mode; nothing in the project changes. 2. The output has no
 API keys: variables that look like credentials and each model's key variable are removed.
+
+## Several projects at once (MW)
+
+Run these in the desktop app (`pnpm desktop`) with two or three set-up projects, on macOS and on Windows or Linux.
+
+### MW-1 Open Project opens a new window
+
+1. Open project A. Start a step that takes a while (approve a chunk, or ask the chat to plan something).
+2. While it runs, choose File > Open Project… (Cmd/Ctrl+O) and pick project B.
+3. In B's window, start a step too.
+
+**Expected:** the menu works while A is busy. B opens in a new window titled `B — LarkCode`; A's window keeps its
+project and its step keeps running (its progress and Stop button stay). Both steps run at once and finish in their
+own windows. Picking a recent project on a start screen still opens it in that same window.
+
+### MW-1b Switch project in this window
+
+1. Open project A. Start a step, then choose File > Open Project in This Window… (Cmd/Ctrl+Shift+O).
+2. Let the step finish (or press Stop), open the terminal, then choose the menu item again and pick project B.
+3. Choose it again and pick a project already open in another window.
+4. Open a folder without LarkCode set up and press Open a different folder… on the setup screen.
+
+**Expected:** step 1 does nothing while the step runs. Step 2 replaces A with B in the same window: the title becomes
+`B — LarkCode`, the terminal's shell ends, an open Settings dialog closes and no new window opens. Step 3 brings the
+other window to the front and keeps B here. Step 4 replaces the folder in the same window.
+
+### MW-2 A project open elsewhere comes to the front
+
+1. With A and B open in two windows, minimise A's window.
+2. In B's window, choose Open Project… and pick A's folder (also try a symlink to it on macOS/Linux).
+
+**Expected:** A's window is restored and comes to the front; B's window keeps B and no third window opens.
+
+### MW-3 Windows come back after a restart
+
+1. Open A, B and an empty window (Cmd/Ctrl+Shift+N). Quit the app (Cmd+Q, or File > Quit).
+2. Start the app again.
+3. Quit with only A open, rename B's folder, then start again.
+4. On Windows or Linux, close every window one by one with the close button (the app quits with the last), then
+   start again.
+
+**Expected:** step 2 opens a window for A and one for B, each on its project (no start screen flash that stays), in
+the order they were opened; the empty window doesn't come back. Step 3 opens only A. Step 4 opens the project of the
+last window closed. When nothing was open, the app starts with one empty window.
+
+### MW-4 Quitting while a step runs, then keeping it
+
+1. Open A and B. Start a step in A, then quit the app.
+2. Answer Keep Working in A's "LarkCode is still working" dialog. Close B, quit again and answer Close Anyway.
+3. Start the app again.
+
+**Expected:** step 2 keeps A open and running. Step 3 opens only A (B was closed before the quit that went through).
+
+### MW-5 One app at a time
+
+1. With the app running and a project open, start LarkCode again from the Dock, Start menu or a terminal
+   (or run `pnpm desktop` a second time).
+2. On macOS, right-click the Dock icon and choose New Window.
+
+**Expected:** no second app starts: the running app opens a new, empty window each time. Opening the first window's
+project from the new window brings the first window to the front (MW-2).
+
+### MW-6 A broken open-windows file
+
+1. Quit the app. In its data folder (macOS `~/Library/Application Support/LarkCode`, Windows
+   `%APPDATA%\LarkCode`, Linux `~/.config/LarkCode`), replace `open-windows.json` with `{oops`.
+2. Start the app.
+
+**Expected:** it starts with one empty window (a warning is logged in the terminal that started it in dev mode), and
+the file is rewritten as soon as a project opens.

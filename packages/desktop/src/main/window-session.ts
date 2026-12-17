@@ -29,6 +29,13 @@ export interface WindowSessionOptions {
   layoutDialogs: LayoutFileDialogs;
   /** Called with the window's new title when a project is opened. */
   setTitle: (title: string) => void;
+  /** Brings this window to the front, when another window asks for the project open here. */
+  focusWindow: () => void;
+  /**
+   * Opens `projectRoot` in a new window. Called when this window, which already has a project, is asked for another
+   * one: each window keeps its project, so several can work at once.
+   */
+  openInNewWindow: (projectRoot: string) => void;
   /** Clock override for tests. */
   now?: () => Date;
   /** Replaces the configured models, for tests. */
@@ -48,6 +55,11 @@ export interface WindowSessionOptions {
 /** The handlers behind one window, and a way to stop its work when the window closes. */
 export interface WindowSession {
   handlers: MethodHandlers;
+  /**
+   * Opens a project the host chose (a new window's, or one restored at launch), as the page's `app.openProject` does
+   * but without needing it in the recent list. Null when it opened in another window instead.
+   */
+  open(path: string): Promise<SessionView | null>;
   dispose(): void;
   /** What the open project's action in progress is, if one is running (see `SessionService.busyWith`). */
   busyWith(): string | undefined;
@@ -60,16 +72,23 @@ export const APP_NAME = "LarkCode";
 
 /**
  * One window's side of the RPC contract: `app.*` opens a project (one per window), and `session.*` goes to that
- * project's session service. Opening another project in the same window cancels the previous project's action.
+ * project's session service. Asked for another project, a window has the host open it in a new window, so each project
+ * keeps working while the user starts on the next; the picker's `inThisWindow` switches this window's project instead,
+ * cancelling its action in progress.
  *
  * The page may only open a folder the user picked: through the picker (`app.chooseProject`) or from the recent
- * projects list. A project already open in another window is refused, so two sessions never share a `.harness/`.
+ * projects list. A project already open in another window brings that window to the front rather than opening twice,
+ * so two sessions never share a `.harness/`.
  */
 export function createWindowSession(options: WindowSessionOptions): WindowSession {
   const now = options.now ?? (() => new Date());
   let service: SessionService | undefined;
   let releaseProject: (() => void) | undefined;
   let projectRoot: string | undefined;
+  /** The project the host is opening here, which `app.currentProject` waits for (the page may load first). */
+  let hostOpening: Promise<unknown> = Promise.resolve();
+  /** This window, as other windows see it in `openProjects`. */
+  const self = { focus: options.focusWindow };
   const terminal = createTerminalHost({
     spawn: options.spawnPty,
     notify: options.notify,
@@ -86,14 +105,34 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     releaseProject = undefined;
   };
 
-  const openProject = async (path: string): Promise<SessionView> => {
+  /**
+   * Opens `path`; null when it opened in another window (see `createWindowSession`). With a project already here,
+   * `existing` says whether the new one goes to a new window or replaces it (cancelling its action in progress).
+   */
+  const openProject = async (
+    path: string,
+    existing: "newWindow" | "replace" = "newWindow",
+  ): Promise<SessionView | null> => {
     const root = resolve(path);
     await requireFolder(root);
-    const release = options.openProjects.claim(await realpath(root));
-    if (!release) {
-      throw new LarkCodeError(`${root} is already open in another ${APP_NAME} window. Switch to that window instead.`);
+    const real = await realpath(root);
+    const owner = options.openProjects.windowOf(real);
+    if (owner === self && service) return service.handlers["session.getView"]({});
+    if (owner) {
+      owner.focus();
+      return null;
+    }
+    if (service && existing === "newWindow") {
+      options.openInNewWindow(root);
+      return null;
     }
     closeProject();
+    const release = options.openProjects.claim(real, root, self);
+    // Only when two windows opened the same project at the same moment; the other one won.
+    if (!release) {
+      options.openProjects.windowOf(real)?.focus();
+      return null;
+    }
     releaseProject = release;
     projectRoot = root;
     service = createSessionService({
@@ -128,9 +167,14 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     ...createApiKeyHandlers({ keys: options.apiKeys, cliKeys: options.cliKeys, baseEnv: options.env, projectConfig }),
     ...createLayoutFileHandlers(options.layoutDialogs),
     "app.listRecentProjects": () => options.recents.read(),
-    "app.chooseProject": async () => {
+    "app.currentProject": async () => {
+      await hostOpening;
+      return service ? service.handlers["session.getView"]({}) : null;
+    },
+    "app.chooseProject": async ({ inThisWindow }) => {
       const folder = await options.chooseFolder();
-      return folder === undefined ? null : openProject(folder);
+      if (folder === undefined) return null;
+      return openProject(folder, inThisWindow ? "replace" : "newWindow");
     },
     "app.openProject": async ({ path }) => {
       const recent = await options.recents.read();
@@ -196,6 +240,11 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
   };
   return {
     handlers,
+    open: (path) => {
+      const opening = openProject(path);
+      hostOpening = opening.catch(() => undefined);
+      return opening;
+    },
     dispose: closeProject,
     busyWith: () => service?.busyWith(),
     stop: async () => service?.stop(),

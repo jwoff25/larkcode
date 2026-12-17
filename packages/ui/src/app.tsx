@@ -115,8 +115,13 @@ export function App({ client, highlighter }: Props) {
 
   menuCommand.current = (command) => {
     if (command === "openProject") {
-      // Opening another project cancels the running step, so wait until it finishes (or is cancelled).
-      if (!state.busy) void controls.chooseProject();
+      // With a project open here, the next one opens in another window, so a running step needn't finish first.
+      if (state.view || !state.busy) void controls.chooseProject();
+      return;
+    }
+    if (command === "openProjectHere") {
+      // Switching this window's project cancels its running step, so wait until it finishes (or is cancelled).
+      if (!state.busy) void controls.chooseProject({ inThisWindow: true });
       return;
     }
     if (command === "apiKeys") {

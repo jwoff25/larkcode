@@ -98,7 +98,11 @@ export interface SessionState {
 
 /** What the UI can ask of the session. Each call reports failures in `error`, never by throwing. */
 export interface SessionControls {
-  chooseProject(): Promise<void>;
+  /**
+   * Picks a project with the host's folder picker. With a project open here, it opens in a new window unless
+   * `inThisWindow`, which replaces this window's project.
+   */
+  chooseProject(options?: { inThisWindow?: boolean }): Promise<void>;
   openProject(path: string): Promise<void>;
   /** Runs a session step; resolves true when it succeeded. */
   run<M extends ActionMethod>(label: string, method: M, params: MethodParams<M>): Promise<boolean>;
@@ -197,6 +201,15 @@ export function useSession(
         if (isCurrent) setError(messageOf(err));
       },
     );
+    // A window the host opened with a project (a new window, or one reopened at launch) shows it straight away.
+    client.call("app.currentProject", {}).then(
+      (current) => {
+        if (isCurrent && current) setView((shown) => shown ?? current);
+      },
+      (err: unknown) => {
+        if (isCurrent) setError(messageOf(err));
+      },
+    );
     return () => {
       isCurrent = false;
       for (const stop of stops) stop();
@@ -249,17 +262,24 @@ export function useSession(
     [setQueue],
   );
 
+  /**
+   * Opens a project. When it opens here (no project yet, or `inThisWindow`), opening is this window's action in
+   * progress. Otherwise it opens in another window and this one carries on, so it's no action here: a step running in
+   * this project keeps running.
+   */
+  const open = async (call: () => Promise<SessionView | null>, inThisWindow = false): Promise<void> => {
+    if (!view || inThisWindow) {
+      await perform("Opening the project", async () => showProject(await call()), false);
+      return;
+    }
+    setError(undefined);
+    await call().catch((err: unknown) => setError(messageOf(err)));
+  };
+
   const controls: SessionControls = {
-    chooseProject: async () => {
-      await perform("Opening the project", async () => showProject(await client.call("app.chooseProject", {})), false);
-    },
-    openProject: async (path) => {
-      await perform(
-        "Opening the project",
-        async () => showProject(await client.call("app.openProject", { path })),
-        false,
-      );
-    },
+    chooseProject: ({ inThisWindow = false } = {}) =>
+      open(() => client.call("app.chooseProject", inThisWindow ? { inThisWindow } : {}), inThisWindow),
+    openProject: (path) => open(() => client.call("app.openProject", { path })),
     run: (label, method, params) =>
       perform(
         label,

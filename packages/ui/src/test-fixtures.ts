@@ -141,6 +141,7 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
   let shellsStarted = 0;
   const handlers: MethodHandlers = {
     "app.listRecentProjects": vi.fn(async () => []),
+    "app.currentProject": vi.fn(async () => null),
     "app.chooseProject": vi.fn(async () => null),
     "app.openProject": vi.fn(async () => view),
     "app.listApiKeys": vi.fn(async () => API_KEYS),

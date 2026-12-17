@@ -21,7 +21,6 @@ The first public release.
   `.harness/` or anything else you have uncommitted or staged. The app's new History tab and `larkcode history` list
   them with their files, and the Revert buttons or `larkcode revert <commit> [file...]` undo a whole chunk or single
   files with a new commit, keeping later changes to the same files where they don't overlap.
-
 - Faster planning and chunking with thinking models. A chunk whose build or tests fail the same way they already
   failed before it is kept instead of being rewritten up to three more times; a fix round is told the failing test
   names and compiler errors from the whole output, not just the end of a monorepo's summary; a just-in-time chunk
@@ -29,6 +28,10 @@ The first public release.
   fixed by LarkCode instead of costing a new outline; Qwen's default thinking budget is 8,192 tokens (per role
   `thinkingBudget`), and every role is asked to decide once instead of second-guessing. `log.jsonl` records every
   model call and check command with its duration.
+- Several projects at once in the desktop app. Open Project… in a window that already has a project opens the new
+  one in its own window, so a step running in the first keeps going; opening a project that is already open brings
+  its window to the front, and File > Open Project in This Window… switches the current window's project instead. The projects open when you quit reopen, one window each, at the next launch, and launching
+  the app again while it runs opens a new window instead of a second app.
 - The spec is now the **High Level Design (HLD)** and the plan the **Low Level Design (LLD)**, in the app, the CLI
   (`larkcode hld` and `larkcode lld`; `spec` and `plan` still work) and the docs. The HLD has a description,
   background, suggested tech stack, user and functional requirements, an architecture diagram and risks, and names no
