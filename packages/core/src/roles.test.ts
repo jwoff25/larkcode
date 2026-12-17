@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { TRUST_ALL_ENDPOINTS } from "./endpoint-trust.js";
 import { LarkCodeError } from "./errors.js";
-import { providerForRole, type RolePrompt, runRole } from "./roles.js";
+import { providerForRole, type RolePrompt, runRole, withImages } from "./roles.js";
 
 const echoPrompt: RolePrompt<{ topic: string }, { summary: string }> = {
   role: "explainer",
@@ -46,6 +46,22 @@ describe("runRole", () => {
     );
   });
 
+  it("sends attached images with the last user message, and says what to do when the model rejects them", async () => {
+    const { provider, requests } = scriptedProvider(['{"summary":"A chart."}']);
+    const image = { mediaType: "image/png", data: "iVBORw0KGgo=" };
+
+    await runRole(provider, echoPrompt, { topic: "this" }, { images: [image] });
+
+    expect(requests[0]?.messages).toEqual([{ role: "user", content: "Topic: this", images: [image] }]);
+    provider.generateText = async () => {
+      throw new ProviderRequestError(provider.id, "request failed: image input is not supported");
+    };
+    await expect(runRole(provider, echoPrompt, { topic: "x" }, { images: [image] })).rejects.toThrow(
+      "image input is not supported The message had images attached: if this model can't read images, choose one " +
+        "that can for the explainer role in Settings, or send the message without them.",
+    );
+  });
+
   it("lets bugs through unchanged", async () => {
     const { provider } = scriptedProvider([]);
     const bug = new TypeError("boom");
@@ -54,6 +70,25 @@ describe("runRole", () => {
     };
 
     await expect(runRole(provider, echoPrompt, { topic: "x" })).rejects.toBe(bug);
+  });
+});
+
+describe("withImages", () => {
+  const image = { mediaType: "image/png", data: "iVBORw0KGgo=" };
+
+  it("adds the images to the last user message only", () => {
+    const messages = [
+      { role: "user" as const, content: "first" },
+      { role: "assistant" as const, content: "reply" },
+      { role: "user" as const, content: "second" },
+    ];
+
+    expect(withImages(messages, [image])).toEqual([messages[0], messages[1], { ...messages[2], images: [image] }]);
+    expect(withImages(messages, [])).toEqual(messages);
+  });
+
+  it("refuses a prompt with no user message to carry them", () => {
+    expect(() => withImages([{ role: "assistant", content: "hi" }], [image])).toThrow(/no user message/);
   });
 });
 

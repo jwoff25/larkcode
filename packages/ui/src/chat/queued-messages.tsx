@@ -1,5 +1,6 @@
 import { Book, Close, ListPlan, Pencil } from "../icons.js";
 import type { QueuedMessage } from "../use-session.js";
+import { PendingAttachments } from "./attachments.js";
 
 type Props = {
   queue: readonly QueuedMessage[];
@@ -42,6 +43,7 @@ export function QueuedMessages({ queue, isPaused, onEdit, onRemove, onResume }: 
                   <Book size={11} /> Explain
                 </span>
               ) : null}
+              <PendingAttachments attachments={item.attachments} />
               <p>{item.text}</p>
             </div>
             <button

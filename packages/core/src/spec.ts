@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { Message, ModelProvider } from "@larkcode/providers";
+import type { Message, MessageImage, ModelProvider } from "@larkcode/providers";
 import { type CheckCommands, CheckCommandsSchema, type Role } from "@larkcode/schema";
 import { z } from "zod";
 import { LarkCodeError } from "./errors.js";
@@ -316,6 +316,12 @@ export interface WriteSpecOptions extends SessionOptions {
   onStart?: () => void;
   /** True for a quick change from the chat: no clarifying questions, and a short spec (see `startQuickChange`). */
   quick?: boolean;
+  /**
+   * Images the user attached to the request or the feedback, such as a mockup or a screenshot of a bug. The planner
+   * sees them while it asks its questions and writes the spec, so the spec has to say what they show: later steps
+   * only read the spec.
+   */
+  images?: readonly MessageImage[];
 }
 
 /** What `writeSpec` wrote. */
@@ -352,7 +358,7 @@ export async function writeSpec(
     git.listFiles().then((paths) => readProjectSnapshot(paths, workingTreeReader(root))),
   ]);
   const planner = options.providerFor("planner");
-  const roleOptions = { signal: options.signal };
+  const roleOptions = { signal: options.signal, images: options.images };
   const project = renderSnapshot(snapshot);
 
   let request: string;
@@ -400,7 +406,10 @@ async function askQuestions(
 ): Promise<QuestionAndAnswer[]> {
   const { ask } = options;
   if (!ask) return [];
-  const { value } = await runRole(planner, specQuestionsPrompt, input, { signal: options.signal });
+  const { value } = await runRole(planner, specQuestionsPrompt, input, {
+    signal: options.signal,
+    images: options.images,
+  });
   const answers: QuestionAndAnswer[] = [];
   // One at a time: each question waits for the user.
   for (const { question, suggestions } of value.questions) {

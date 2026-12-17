@@ -154,6 +154,7 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.setChatMode": vi.fn(done),
     "session.listFiles": vi.fn(async () => []),
     "session.readFile": vi.fn(async ({ path }) => ({ path, content: "", notes: [] })),
+    "session.readAttachment": vi.fn(async () => ({ mediaType: "image/png" as const, data: "iVBORw0KGgo=" })),
     "session.takeOffer": vi.fn(done),
     "session.approve": vi.fn(done),
     "session.plan": vi.fn(done),

@@ -1,18 +1,35 @@
 import type { HarnessView } from "@larkcode/rpc";
 import type { ChatMode, Phase } from "@larkcode/schema";
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ClipboardEvent,
+  type DragEvent,
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { BirdLogo } from "../bird-logo.js";
 import { DecisionCard } from "../decision-card.js";
-import { Alert, ArrowUp, Lock, Stop } from "../icons.js";
+import { Alert, ArrowUp, Lock, Paperclip, Stop } from "../icons.js";
 import { useSessionContext } from "../session-context.js";
+import { addAttachments, type PendingAttachment, PendingAttachments, readAttachmentFiles } from "./attachments.js";
 import { ModeMenu, nextMode } from "./mode-menu.js";
 import { QueuedMessages } from "./queued-messages.js";
 import { LiveTurnView, TurnView } from "./turn-view.js";
 
 /** What the chat box does with the text in `phase`, and what it says while empty. */
-export function composerPlaceholder(phase: Phase, mode: ChatMode, hasQuestion: boolean, isBusy = false): string {
+export function composerPlaceholder(
+  phase: Phase,
+  mode: ChatMode,
+  hasQuestion: boolean,
+  isBusy = false,
+  hasAttachments = false,
+): string {
   if (hasQuestion) return "Answer the planner's question…";
   if (isBusy) return "Queue a message for when LarkCode is free…";
+  if (hasAttachments) return "Say what to do with the attached files…";
   if (mode === "explain") return "Ask about the HLD, the LLD or the code…";
   switch (phase) {
     case "SPEC_REVIEW":
@@ -55,8 +72,14 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
   // The mode is the project's (`chat.json`), not the window's: core enforces explain mode's read-only rule.
   const mode = harness.chatMode;
   const [text, setText] = useState("");
+  const [attachments, setAttachmentsState] = useState<PendingAttachment[]>([]);
+  // Read by the asynchronous file readers, which finish after later renders.
+  const attachmentsRef = useRef<PendingAttachment[]>([]);
+  const [attachError, setAttachError] = useState<string | undefined>(undefined);
+  const [isDragging, setDragging] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const filePicker = useRef<HTMLInputElement>(null);
   const isNearBottom = useRef(true);
   const inputId = useId();
   const isBusy = state.busy !== undefined;
@@ -74,14 +97,36 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
     if (next !== mode && !isBusy) void controls.run("Switching mode", "session.setChatMode", { mode: next });
   };
 
+  const setAttachments = (next: PendingAttachment[]) => {
+    attachmentsRef.current = next;
+    setAttachmentsState(next);
+  };
+
+  /** Reads and checks files the user picked, dropped or pasted, and adds those that can go with the message. */
+  const attach = async (files: readonly File[]) => {
+    if (files.length === 0) return;
+    const { readable, error } = await readAttachmentFiles(files);
+    const added = addAttachments(attachmentsRef.current, readable);
+    setAttachments(added.attachments);
+    setAttachError(error ?? added.error);
+    input.current?.focus();
+  };
+
   const send = () => {
     const message = text.trim();
     if (!canSend) return;
     setText("");
     isNearBottom.current = true;
-    if (question) void controls.answerQuestion(message);
-    else if (isBusy) controls.queueMessage(message, mode);
-    else void controls.chat(message, mode);
+    // An answer to the planner is text only: attached files wait in the box for the next message.
+    if (question) {
+      void controls.answerQuestion(message);
+      return;
+    }
+    const sent = attachmentsRef.current;
+    setAttachments([]);
+    setAttachError(undefined);
+    if (isBusy) controls.queueMessage(message, mode, sent);
+    else void controls.chat(message, mode, sent);
   };
 
   /** Takes a queued message back into the chat box (above anything already typed) to edit and send again. */
@@ -89,7 +134,35 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
     const item = controls.unqueueMessage(id);
     if (!item) return;
     setText((current) => (current.trim() === "" ? item.text : `${item.text}\n\n${current}`));
+    setAttachments([...item.attachments, ...attachmentsRef.current]);
     input.current?.focus();
+  };
+
+  // Pasted files (a screenshot, a copied image) are attached. Text that comes with them, as when copying from an
+  // editor or a web page, is pasted as text instead.
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = [...event.clipboardData.files];
+    if (files.length === 0 || event.clipboardData.types.includes("text/plain")) return;
+    event.preventDefault();
+    void attach(files);
+  };
+
+  const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+  const onDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setDragging(true);
+  };
+  const onDragLeave = (event: DragEvent<HTMLElement>) => {
+    const next = event.relatedTarget;
+    if (!(next instanceof Node) || !event.currentTarget.contains(next)) setDragging(false);
+  };
+  const onDrop = (event: DragEvent<HTMLElement>) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    setDragging(false);
+    void attach([...event.dataTransfer.files]);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -130,7 +203,18 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
   }, [question]);
 
   return (
-    <section className="chat" aria-label="Chat">
+    <section
+      className={`chat${isDragging ? " is-dropping" : ""}`}
+      aria-label="Chat"
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
+      {isDragging ? (
+        <div className="chat-drop-hint" aria-hidden="true">
+          <Paperclip size={18} /> Drop images or text files to attach them
+        </div>
+      ) : null}
       <div
         className="chat-scroll"
         ref={scroller}
@@ -211,6 +295,19 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
             send();
           }}
         >
+          <PendingAttachments
+            attachments={attachments}
+            onRemove={(key) => setAttachments(attachmentsRef.current.filter((a) => a.key !== key))}
+          />
+          {attachError ? (
+            <p role="alert" className="attachment-error">
+              <Alert size={12} />
+              <span>{attachError}</span>
+              <button type="button" className="ghost" onClick={() => setAttachError(undefined)}>
+                Dismiss
+              </button>
+            </p>
+          ) : null}
           <label htmlFor={inputId} className="visually-hidden">
             {question ? "Your answer" : "Message LarkCode"}
           </label>
@@ -219,11 +316,40 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
             ref={input}
             value={text}
             rows={1}
-            placeholder={composerPlaceholder(harness.phase, mode, question !== undefined, isBusy)}
+            placeholder={composerPlaceholder(
+              harness.phase,
+              mode,
+              question !== undefined,
+              isBusy,
+              attachments.length > 0,
+            )}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onKeyDown}
+            onPaste={onPaste}
           />
           <div className="composer-bar">
+            <input
+              ref={filePicker}
+              type="file"
+              multiple
+              hidden
+              aria-label="Choose files to attach"
+              onChange={(event) => {
+                const files = [...(event.currentTarget.files ?? [])];
+                // Cleared so picking the same file again still counts as a change.
+                event.currentTarget.value = "";
+                void attach(files);
+              }}
+            />
+            <button
+              type="button"
+              className="ghost composer-attach"
+              aria-label="Attach files"
+              title="Attach images or text files (or paste or drop them here)"
+              onClick={() => filePicker.current?.click()}
+            >
+              <Paperclip size={14} />
+            </button>
             <ModeMenu mode={mode} onChange={setMode} disabled={isBusy} />
             {mode === "explain" ? (
               <span className="read-only-badge" title="Explain mode changes nothing in the project">

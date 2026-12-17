@@ -1,7 +1,14 @@
 import { assertNever } from "@larkcode/schema";
-import { asSchema, type LanguageModel, type OutputInterface, streamText, type Warning } from "ai";
+import { asSchema, type LanguageModel, type ModelMessage, type OutputInterface, streamText, type Warning } from "ai";
 import { errorMessage, ProviderRequestError } from "./errors.js";
-import type { JsonResponseFormat, ModelCapabilities, ModelProvider, TextRequest, TextResponse } from "./types.js";
+import type {
+  JsonResponseFormat,
+  Message,
+  ModelCapabilities,
+  ModelProvider,
+  TextRequest,
+  TextResponse,
+} from "./types.js";
 
 /**
  * How long a model call may go without sending anything (no reply yet, or a pause mid-reply) before it is aborted.
@@ -51,7 +58,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
       const result = streamText({
         model,
         system: request.system,
-        messages: request.messages.map((m) => ({ role: m.role, content: m.content })),
+        messages: request.messages.map(toModelMessage),
         maxOutputTokens: request.maxOutputTokens ?? options.defaultMaxOutputTokens,
         maxRetries: TRANSIENT_RETRIES,
         abortSignal: signal,
@@ -97,6 +104,20 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
   }
 
   return { id, capabilities, generateText: generate };
+}
+
+/** A message in the AI SDK's shape: a user message with images becomes its text followed by one part per image. */
+export function toModelMessage(message: Message): ModelMessage {
+  if (message.role === "assistant") return { role: "assistant", content: message.content };
+  const images = message.images ?? [];
+  if (images.length === 0) return { role: "user", content: message.content };
+  return {
+    role: "user",
+    content: [
+      { type: "text", text: message.content },
+      ...images.map((image) => ({ type: "image" as const, image: image.data, mediaType: image.mediaType })),
+    ],
+  };
 }
 
 /**

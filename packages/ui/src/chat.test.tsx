@@ -365,11 +365,123 @@ describe("resuming an interrupted step", () => {
     );
   });
 
+  it("sends an interrupted message's files again with it", async () => {
+    const notes = { kind: "text" as const, id: `${"c".repeat(64)}.txt`, name: "notes.md", bytes: 12 };
+    const view = idle({
+      resume: { trigger: { type: "message", text: "Build it", mode: "code", attachments: [notes] }, ...saved },
+    });
+    const { handlers } = await openApp(view);
+    const card = screen.getByRole("region", { name: "Interrupted message" });
+    expect(within(card).getByText("notes.md")).toBeTruthy();
+
+    fireEvent.click(within(card).getByRole("button", { name: "Resume" }));
+
+    await waitFor(() =>
+      expect(handlers["session.chat"]).toHaveBeenCalledWith({
+        message: "Build it",
+        mode: "code",
+        attachments: [notes],
+      }),
+    );
+  });
+
   it("offers nothing in explain mode, which can't change anything", async () => {
     await openApp(
       idle({ chatMode: "explain", resume: { trigger: { type: "action", label: "Write the LLD" }, ...saved } }),
     );
     expect(screen.queryByRole("region", { name: "Interrupted message" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Resume/ })).toBeNull();
+  });
+});
+
+describe("attachments", () => {
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const pngFile = (name: string) => new File([Uint8Array.from(atob(PNG), (c) => c.charCodeAt(0))], name);
+  const textFile = (name: string, text: string) => new File([text], name, { type: "text/plain" });
+  const attachedFiles = () => screen.queryByRole("list", { name: "Attached files" });
+  const pick = (...files: File[]) =>
+    fireEvent.change(screen.getByLabelText("Choose files to attach"), { target: { files } });
+
+  it("attaches picked images and text files, shows them in the chat box, and sends them with the message", async () => {
+    const { handlers } = await openApp(idle());
+
+    pick(pngFile("screen.png"), textFile("notes.txt", "two constants"));
+
+    const chips = await screen.findByRole("list", { name: "Attached files" });
+    expect(within(chips).getByRole("img", { name: "screen.png" }).getAttribute("src")).toBe(
+      `data:image/png;base64,${PNG}`,
+    );
+    expect(within(chips).getByText("notes.txt")).toBeTruthy();
+    expect(messageBox().getAttribute("placeholder")).toBe("Say what to do with the attached files…");
+    fireEvent.change(messageBox(), { target: { value: "build this" } });
+    fireEvent.keyDown(messageBox(), { key: "Enter" });
+
+    await waitFor(() =>
+      expect(handlers["session.chat"]).toHaveBeenCalledWith({
+        message: "build this",
+        mode: "code",
+        attachments: [
+          { name: "screen.png", data: PNG },
+          { name: "notes.txt", data: btoa("two constants") },
+        ],
+      }),
+    );
+    await waitFor(() => expect(attachedFiles()).toBeNull());
+  });
+
+  it("refuses a file that is neither an image nor text, and lets an attached file be removed", async () => {
+    await openApp(idle());
+
+    pick(new File([new Uint8Array([0, 255, 1])], "app.bin"), textFile("a.txt", "a"));
+
+    expect((await screen.findByText(/Can't attach `app.bin`/)).closest("[role=alert]")).toBeTruthy();
+    const chips = await screen.findByRole("list", { name: "Attached files" });
+    expect(within(chips).getByText("a.txt")).toBeTruthy();
+    fireEvent.click(within(chips).getByRole("button", { name: "Remove a.txt" }));
+    expect(attachedFiles()).toBeNull();
+  });
+
+  it("attaches a pasted image, but pastes copied text as text", async () => {
+    await openApp(idle());
+
+    fireEvent.paste(messageBox(), {
+      clipboardData: { files: [pngFile("image.png")], types: ["Files", "text/plain"], getData: () => "x" },
+    });
+    expect(attachedFiles()).toBeNull();
+
+    fireEvent.paste(messageBox(), { clipboardData: { files: [pngFile("image.png")], types: ["Files"] } });
+
+    expect(within(await screen.findByRole("list", { name: "Attached files" })).getByText("image.png")).toBeTruthy();
+  });
+
+  it("attaches files dropped on the chat", async () => {
+    await openApp(idle());
+    const chat = screen.getByRole("region", { name: "Chat" });
+
+    fireEvent.dragOver(chat, { dataTransfer: { types: ["Files"], files: [] } });
+    expect(screen.getByText("Drop images or text files to attach them")).toBeTruthy();
+    fireEvent.drop(chat, { dataTransfer: { types: ["Files"], files: [textFile("log.txt", "boom")] } });
+
+    expect(within(await screen.findByRole("list", { name: "Attached files" })).getByText("log.txt")).toBeTruthy();
+    expect(screen.queryByText("Drop images or text files to attach them")).toBeNull();
+  });
+
+  it("shows a sent message's files, fetching an image's thumbnail from the project", async () => {
+    const image = {
+      kind: "image" as const,
+      id: `${"a".repeat(64)}.png`,
+      name: "bug.png",
+      mediaType: "image/png" as const,
+      bytes: 70,
+    };
+    const sent = chatTurn({ trigger: { type: "message", text: "Why?", mode: "code", attachments: [image] } });
+    const { handlers } = await openApp(idle({ chat: [sent] }), {
+      "session.readAttachment": vi.fn(async () => ({ mediaType: "image/png" as const, data: PNG })),
+    });
+
+    const turn = screen.getByRole("article", { name: "Your message" });
+    const thumbnail = await within(turn).findByRole("img", { name: "bug.png" });
+    expect(thumbnail.getAttribute("src")).toBe(`data:image/png;base64,${PNG}`);
+    expect(handlers["session.readAttachment"]).toHaveBeenCalledWith({ attachment: image });
   });
 });

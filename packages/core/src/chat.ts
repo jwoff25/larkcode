@@ -1,8 +1,9 @@
 import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { ModelProvider } from "@larkcode/providers";
+import type { MessageImage, ModelProvider } from "@larkcode/providers";
 import {
   type Budget,
+  type ChatAttachment,
   type ChatMode,
   type ChatOffer,
   type ChatRoute,
@@ -19,6 +20,13 @@ import {
   type Role,
 } from "@larkcode/schema";
 import { z } from "zod";
+import {
+  attachmentNote,
+  type LoadedAttachments,
+  NO_ATTACHMENTS,
+  removeUnusedAttachments,
+  withAttachments,
+} from "./attachments.js";
 import { QUICK_CHANGE_MAX_CHUNKS } from "./chunk-plan.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
@@ -182,6 +190,8 @@ export interface TriageResult {
 /** Options for `triageMessage`. */
 export interface TriageOptions extends SessionOptions {
   providerFor: (role: Role) => ModelProvider;
+  /** The files attached to the message: text files are quoted in the prompt and images sent with it. */
+  attachments?: LoadedAttachments;
 }
 
 /**
@@ -207,11 +217,12 @@ export async function triageMessage(
   const canStartWork = CHAT_IDLE_PHASES.includes(cursor.phase);
   const hasTask = cursor.phase !== "INIT" && cursor.phase !== "SPEC";
   const task = hasTask ? await describeTask(store, cursor) : undefined;
+  const attachments = options.attachments ?? NO_ATTACHMENTS;
   const { value: triage } = await runRole(
     options.providerFor("planner"),
     triagePrompt,
     {
-      message,
+      message: withAttachments(message, attachments),
       mode,
       project: renderSnapshot(snapshot),
       history: chatHistory(chat.turns),
@@ -219,7 +230,7 @@ export async function triageMessage(
       isIdle: canStartWork,
       budget: config.budget,
     },
-    { signal: options.signal },
+    { signal: options.signal, images: attachments.images },
   );
   return { triage, route: routeFor(triage, cursor.phase), canStartWork };
 }
@@ -250,14 +261,17 @@ function sizedRoute(triage: Triage): "quick" | "plan" {
   return triage.estimatedChunks > QUICK_CHANGE_MAX_CHUNKS ? "plan" : "quick";
 }
 
-/** The last few exchanges that started with a message, as prompt context. */
+/**
+ * The last few exchanges that started with a message, as prompt context. An earlier message's attachments are named
+ * but not sent again.
+ */
 export function chatHistory(turns: readonly ChatTurn[]): ChatHistoryEntry[] {
   return currentTaskTurns(turns)
-    .filter((turn) => turn.trigger.type === "message")
+    .flatMap((turn) => (turn.trigger.type === "message" ? [{ trigger: turn.trigger, reply: turn.reply }] : []))
     .slice(-CHAT_HISTORY_TURNS)
-    .map((turn) => ({
-      user: turn.trigger.type === "message" ? turn.trigger.text : "",
-      reply: turn.reply.join("\n") || "(no reply)",
+    .map(({ trigger, reply }) => ({
+      user: `${trigger.text}${attachmentNote(trigger.attachments)}`,
+      reply: reply.join("\n") || "(no reply)",
     }));
 }
 
@@ -333,6 +347,8 @@ export interface QuickChangeOptions extends SessionOptions {
   /** The environment check commands run with (credentials are removed first). */
   env: Readonly<Record<string, string | undefined>>;
   onProgress?: (event: PlanningEvent) => void;
+  /** Images the user attached to the request, for the spec writer to see (see `WriteSpecOptions.images`). */
+  images?: readonly MessageImage[];
 }
 
 /** What `startQuickChange` set up. */
@@ -362,7 +378,7 @@ export async function startQuickChange(
   const { draft } = await writeSpec(
     root,
     { kind: "request", request },
-    { ...common, providerFor: options.providerFor, quick: true },
+    { ...common, providerFor: options.providerFor, quick: true, images: options.images },
   );
   await approve(root, common);
   const { plan } = await planSession(root, {
@@ -450,18 +466,32 @@ export async function recordChatTurn(projectRoot: string, turn: Omit<ChatTurn, "
           t.offer?.status === "open" ? { ...t, offer: { ...t.offer, status: "dismissed" as const } } : t,
         )
       : chat.turns;
-  await store.writeChat({ ...chat, turns: [...earlier, recorded].slice(-MAX_CHAT_TURNS) });
+  const all = [...earlier, recorded];
+  const kept = all.slice(-MAX_CHAT_TURNS);
+  await store.writeChat({ ...chat, turns: kept });
+  await removeUnusedAttachments(projectRoot, kept, all.slice(0, all.length - kept.length));
   return recorded;
+}
+
+/** The request a taken offer was for, with the files attached to the message that asked for it. */
+export interface TakenOffer {
+  request: string;
+  attachments: readonly ChatAttachment[];
 }
 
 /**
  * Takes up the open plan offer in turn `turnId`: marks it `plan` or `quick` and returns the request it was for.
  * @throws LarkCodeError when there is no such turn or its offer isn't open any more.
  */
-export async function takeChatOffer(projectRoot: string, turnId: string, choice: "plan" | "quick"): Promise<string> {
+export async function takeChatOffer(
+  projectRoot: string,
+  turnId: string,
+  choice: "plan" | "quick",
+): Promise<TakenOffer> {
   const store = new HarnessStore(resolve(projectRoot));
   const chat = await store.readChat();
-  const offer = chat.turns.find((t) => t.id === turnId)?.offer;
+  const turn = chat.turns.find((t) => t.id === turnId);
+  const offer = turn?.offer;
   if (offer?.status !== "open") {
     throw new LarkCodeError("That offer isn't open any more. Send the request again to start over.");
   }
@@ -470,7 +500,7 @@ export async function takeChatOffer(projectRoot: string, turnId: string, choice:
     ...chat,
     turns: chat.turns.map((t) => (t.id === turnId ? { ...t, offer: { request, status: choice } } : t)),
   });
-  return request;
+  return { request, attachments: turn?.trigger.type === "message" ? (turn.trigger.attachments ?? []) : [] };
 }
 
 function nextTurnNumber(turns: readonly ChatTurn[]): number {
