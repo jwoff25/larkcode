@@ -22,13 +22,28 @@ async function draw(source: string, scheme: ColorScheme): Promise<string> {
     startOnLoad: false,
     securityLevel: "strict",
     theme: scheme === "dark" ? "dark" : "default",
+    // Without this, a diagram Mermaid can't parse is drawn as a bomb picture appended to the page body and left there.
+    suppressErrorRendering: true,
     htmlLabels: false,
     flowchart: { htmlLabels: false },
     fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif",
   });
   counter += 1;
-  const { svg } = await mermaid.render(`larkcode-diagram-${counter}`, source);
-  return sizedSvg(svg);
+  const id = `larkcode-diagram-${counter}`;
+  try {
+    const { svg } = await mermaid.render(id, source);
+    return sizedSvg(svg);
+  } finally {
+    removeScratch(id);
+  }
+}
+
+/**
+ * Mermaid draws into a scratch element it adds to the page body (`d<id>`, holding the `<id>` SVG). It removes that on
+ * success, but some failures leave it behind, where it shows under the whole app. Removes whatever is left.
+ */
+export function removeScratch(id: string): void {
+  for (const leftover of [`d${id}`, `i${id}`, id]) document.getElementById(leftover)?.remove();
 }
 
 /**
