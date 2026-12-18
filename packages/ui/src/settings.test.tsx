@@ -91,7 +91,7 @@ describe("the API keys dialog", () => {
 
     expect(await screen.findByText(/no keychain LarkCode can use/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "API keys" })).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog", { name: "API keys" })).toBeNull();
   });
 
@@ -124,8 +124,8 @@ describe("the Layout menu", () => {
 
     await waitFor(() => expect(saveLayout).toHaveBeenCalledWith({ layout: { preset: "pro" } }));
     await waitFor(() => expect(select.value).toBe("pro"));
-    // The new arrangement still shows the panel the phase needs (Changes, at AWAIT_DECISION).
-    expect(screen.getByText("Changes").closest(".dv-tab")?.className).toContain("dv-active-tab");
+    // The new arrangement still shows the panel the phase needs (This chunk, at AWAIT_DECISION).
+    expect(screen.getByText("This chunk").closest(".dv-tab")?.className).toContain("dv-active-tab");
   });
 
   it("keeps the panel the phase needs in front after laying the panels out again", async () => {
@@ -147,7 +147,7 @@ describe("the Layout menu", () => {
     await waitFor(() => expect(select.value).toBe("minimal"));
     expect(document.querySelectorAll(".dv-groupview")).toHaveLength(1);
     const activeTab = document.querySelector(".dv-tab.dv-active-tab");
-    expect(activeTab?.textContent).toContain("HLD");
+    expect(activeTab?.textContent).toContain("Plan");
   });
 
   it("saves the current arrangement to the project", async () => {

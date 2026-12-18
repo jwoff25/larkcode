@@ -39,7 +39,7 @@ export function guideFor(phase: Phase): PhaseGuide {
     case "SPEC_REVIEW":
       return {
         title: "Review the HLD",
-        hint: "Read the High Level Design in the HLD panel. Approve it, or ask for changes in the chat.",
+        hint: "Read the High Level Design in the Plan tab. Approve it, or ask for changes in the chat.",
         actions: [{ id: "approve", label: "Approve HLD" }],
       };
     case "ANSWER_KEY":
@@ -52,7 +52,7 @@ export function guideFor(phase: Phase): PhaseGuide {
     case "PLAN_REVIEW":
       return {
         title: "Review the LLD",
-        hint: "Look over the Low Level Design and its chunks in the LLD panel. Approve the LLD, or ask for changes in the chat.",
+        hint: "Look over the Low Level Design and its chunks in the Plan tab. Approve the LLD, or ask for changes in the chat.",
         actions: [{ id: "approve", label: "Approve LLD" }],
       };
     case "GENERATE_CHUNK":
@@ -119,7 +119,7 @@ export function guideFor(phase: Phase): PhaseGuide {
     case "REPLAN_REVIEW":
       return {
         title: "Review the LLD changes",
-        hint: "See the proposed changes in the LLD panel. Take them, keep the old LLD, or ask for changes in the chat.",
+        hint: "See the proposed changes in the Plan tab. Take them, keep the old LLD, or ask for changes in the chat.",
         actions: [
           { id: "approve", label: "Take the new LLD" },
           { id: "reject", label: "Keep the old LLD", asksReason: false },

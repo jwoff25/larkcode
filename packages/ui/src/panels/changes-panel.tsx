@@ -8,12 +8,16 @@ import { FILE_KIND_LABELS, fileKindClass } from "../file-kinds.js";
 import { guideFor } from "../phase-actions.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 import { useTokens } from "../use-tokens.js";
+import { useWorkspaceNav } from "../workspace-nav.js";
+import { ChunkDetails, ChunkIntro } from "./chunk-explanation.js";
+import { NotesToggle } from "./notes-toggle.js";
 
 type ViewMode = "diff" | "file";
 
 /**
- * The chunk's code: one file at a time, as a diff or the whole file, with hover annotations. File tabs are tinted by
- * what the file is for, and unit tests link to the code they check.
+ * The chunk you're on, read top to bottom: its title and summary, its code (one file at a time, as a diff or the whole
+ * file) with the notes in it, then why it was done this way and how to check it. File tabs are tinted by what the file
+ * is for, and unit tests link to the code they check.
  */
 export function ChangesPanel() {
   const { harness } = useHarness();
@@ -32,6 +36,7 @@ export function ChangesPanel() {
 function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
   const { chunk } = presented;
   const { askAboutCode } = useSessionContext();
+  const { notesMode } = useWorkspaceNav();
   const [selectedFile, setSelectedFile] = useState(chunk.changes[0]?.file ?? "");
   const [focusLine, setFocusLine] = useState<number | undefined>(undefined);
   const [mode, setMode] = useState<ViewMode>("diff");
@@ -69,7 +74,8 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
 
   return (
     <div className="panel changes">
-      {/* The header stays put while the code scrolls beneath it, so the file tabs and view toggle are always in reach. */}
+      <ChunkIntro presented={presented} />
+      {/* The header sticks to the top while the code scrolls beneath it, so the file tabs and toggles stay in reach. */}
       <div className="toolbar changes-header">
         {chunk.changes.length > 1 ? (
           <span className="badge" title="This chunk changes more than one file">
@@ -96,6 +102,7 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
         <span className="muted">
           +{added} −{removed}
         </span>
+        <NotesToggle />
         <fieldset className="segmented">
           <legend className="visually-hidden">Show</legend>
           <button type="button" aria-pressed={mode === "diff"} onClick={() => setMode("diff")}>
@@ -122,8 +129,10 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
           actionFor={actionFor}
           focusLine={focusLine}
           onAsk={askAboutCode}
+          notesMode={notesMode}
         />
       </div>
+      <ChunkDetails presented={presented} />
     </div>
   );
 }

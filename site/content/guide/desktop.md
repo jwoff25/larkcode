@@ -14,26 +14,31 @@ for each of them the next time it starts. Launching the app again while it runs 
 
 ## Panels
 
-| Panel        | Shows                                                                  |
-| ------------ | ---------------------------------------------------------------------- |
-| Changes      | The chunk's diff or full files, with hover annotations                 |
-| Code         | Every project file, highlighted, with its margin notes (see below)     |
-| Description  | The explanation, the reasoning behind each choice and how to check it  |
-| Quiz         | The chunk's quiz, your results, and "explain it another way"           |
-| Manual tests | Things to try by hand to see the chunk working, to check off           |
-| Plan         | Every chunk and its status, and a proposed re-plan with its diff       |
-| Review       | What LarkCode made of your edits: fixes to accept or reject, questions |
-| Spec         | Your request and the spec                                              |
+The header shows where the session is: **Request · HLD · LLD · Chunk 1 of 3 · 2 · 3 · Done**. Steps that are done
+have a tick and the current one is highlighted. Click a step to open what shows it: the HLD or LLD in Plan, the
+chunk you're on in This chunk, a later chunk in the LLD, and History at the end.
 
-Changes, Code, Review and HLD (the spec) fill the middle of the window. LLD (the plan), Description, Quiz and Manual
-tests live in the **sidebar** on the right, shown as a strip of tabs so the code gets the room:
+To the right of the chat, the panels sit in one row of tabs, in the order you use them:
 
-- **Hover** a tab to slide the sidebar out over the code for a quick look. It slides back when the pointer leaves.
-- **Click** a tab to open the sidebar in its own column; it stays until you click that tab again or press ×.
-- The **pin** in its header keeps it open in every project, like a fixed column. Drag its left edge to resize it.
+| Panel        | Shows                                                                                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| This chunk   | The chunk's title and summary, its code with the notes in it, then why it was done this way and how to check it                                            |
+| Quiz         | The chunk's quiz, your results, and "explain it another way"                                                                                               |
+| Manual tests | Things to try by hand to see the chunk working, to check off                                                                                               |
+| Plan         | The HLD (your request and the High Level Design) or the LLD (every chunk and its status, and a proposed re-plan with its diff), with a switch between them |
+| Code         | Every project file, highlighted, with its margin notes (see below)                                                                                         |
+| History      | The chunk commits, which you can revert                                                                                                                    |
+| Review       | What LarkCode made of your edits: fixes to accept or reject, questions                                                                                     |
 
-The panel that needs you comes to the front as the session moves on. For plan approval, a quiz or manual tests, the
-sidebar opens by itself on that panel and closes again once you're done, unless you had opened it yourself.
+The panel that needs you comes to the front as the session moves on: Plan when the HLD or LLD is ready, This chunk
+for each chunk, then Quiz and Manual tests. You can drag a tab to split the panels if you want two side by side.
+
+### Notes in the code
+
+A chunk's notes are cards in the code, each just above the lines it explains, so there's nothing to hover. The
+**Notes** switch above the code changes that: **Beside** shows them in a card next to the code for the line you hover
+or click (click again to unpin), and **Hidden** leaves only the coloured bars beside the marked lines. The window
+remembers your choice, and the Code panel uses it too.
 
 ## Margin notes and explain mode
 
@@ -77,11 +82,9 @@ from your editor), and it works in explain mode too.
 Drag a panel's tab to move it, split the window or stack panels as tabs. The **Layout** menu in the header has three
 presets:
 
-- **Learner**: Changes, Code, HLD and Review as tabs across the middle.
-- **Pro**: the same, with the review split off beside the code so both show at once.
-- **Minimal**: the middle panels as tabs in one group.
-
-Layouts arrange the middle; the sidebar is the same in all of them.
+- **Learner**: every panel as one row of tabs.
+- **Pro**: the same, with the review split off beside the chunk so both show at once.
+- **Minimal**: the same as Learner.
 
 A project starts with the preset that matches its mode. Choosing a preset, or **Save to project** for your own
 arrangement, saves it under `layout` in `.harness/config.json`, so it travels with the project. **Export…** writes the

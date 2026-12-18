@@ -381,20 +381,20 @@ describe("the desktop session service", () => {
 
     const spec = await handlers["session.writeSpec"]({ request: "export two constants" });
     expect(spec.notices).toEqual([
-      "Wrote the HLD: **Two constants**. Read it in the HLD panel, then approve it, or tell me what to change.",
+      "Wrote the HLD: **Two constants**. Read it in the Plan tab, then approve it, or tell me what to change.",
     ]);
     expect(spec.view.harness).toMatchObject({ phase: "SPEC_REVIEW", spec: expect.stringContaining("Two constants") });
 
     expect((await handlers["session.approve"]({})).view.harness?.phase).toBe("ANSWER_KEY");
 
     const plan = await handlers["session.plan"]({});
-    expect(plan.notices).toEqual(["Wrote the LLD: 2 chunks. Look it over in the LLD panel, then approve it."]);
+    expect(plan.notices).toEqual(["Wrote the LLD: 2 chunks. Look it over in the Plan tab, then approve it."]);
     expect(plan.view.harness?.plan.chunks.map((c) => c.id)).toEqual(["001", "002"]);
 
     const first = await handlers["session.approve"]({});
     expect(first.notices).toEqual([
       "Approved the LLD (2 chunks).",
-      "**Add src/a.mjs** (1 of 2) is in your files. Review it in the Changes panel, then approve it, reject it or go back.",
+      "**Add src/a.mjs** (1 of 2) is in your files. Review it in the This chunk tab, then approve it, reject it or go back.",
     ]);
     expect(first.view.harness).toMatchObject({
       phase: "AWAIT_DECISION",
@@ -406,7 +406,7 @@ describe("the desktop session service", () => {
     const second = await handlers["session.approve"]({});
     expect(second.notices).toEqual([
       "Approved **Add src/a.mjs**.",
-      "**Add src/b.mjs** (2 of 2) is in your files. Review it in the Changes panel, then approve it, reject it or go back.",
+      "**Add src/b.mjs** (2 of 2) is in your files. Review it in the This chunk tab, then approve it, reject it or go back.",
     ]);
     expect(second.view.harness?.presented?.chunk.id).toBe("002");
     expect(second.view.harness?.presented?.files).toEqual([{ file: "src/b.mjs", content: B }]);
@@ -569,7 +569,7 @@ describe("the desktop session service", () => {
 
     expect(result.notices).toEqual([
       "Rejected **Add src/a.mjs** and took it out of your files.",
-      "**Add a as a function** (1 of 2) is in your files. Review it in the Changes panel, then approve it, reject it or go back.",
+      "**Add a as a function** (1 of 2) is in your files. Review it in the This chunk tab, then approve it, reject it or go back.",
     ]);
     expect(result.view.harness).toMatchObject({
       phase: "AWAIT_DECISION",
@@ -923,7 +923,7 @@ describe("the desktop session service", () => {
         reply: [
           "I'll add `a` and `b`.",
           "Planned **Two constants** in 2 chunks.",
-          "**Add src/a.mjs** (1 of 2) is in your files. Review it in the Changes panel, then approve it, reject it or go back.",
+          "**Add src/a.mjs** (1 of 2) is in your files. Review it in the This chunk tab, then approve it, reject it or go back.",
         ],
       });
       expect(turn?.steps).toContainEqual({ kind: "step", text: "Reading the project and the conversation..." });
@@ -1323,13 +1323,13 @@ describe("the desktop session service", () => {
     it("never passes on a planner reply's CLI commands", async () => {
       const root = await repo();
       const { handlers } = start(root, {
-        planner: [triage("answer", 0, 'It is at the HLD. Run "larkcode lld" to go on.\n\nThe HLD panel shows it.')],
+        planner: [triage("answer", 0, 'It is at the HLD. Run "larkcode lld" to go on.\n\nThe Plan tab shows it.')],
       });
       await handlers["session.init"]({ mode: "pro" });
 
       const result = await handlers["session.chat"]({ message: "where are we?", mode: "code" });
 
-      expect(result.view.harness?.chat.at(-1)?.reply).toEqual(["It is at the HLD.\n\nThe HLD panel shows it."]);
+      expect(result.view.harness?.chat.at(-1)?.reply).toEqual(["It is at the HLD.\n\nThe Plan tab shows it."]);
     });
 
     it("records button presses and their failures in the chat", async () => {

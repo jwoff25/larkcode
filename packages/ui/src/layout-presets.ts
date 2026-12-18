@@ -2,32 +2,22 @@ import type { DockLayout, LayoutPreset, LayoutSetting } from "@larkcode/schema";
 import type { DockviewApi } from "dockview-react";
 
 /**
- * The panels in the middle dock, by id. A layout must contain all of them: the app brings each to the front when it's
- * needed.
+ * The panels, by id, in the order their tabs show: the chunk you're on first, then what follows it in the session (its
+ * quiz and manual tests), then the plan, the project's code, the history, and the review of your own edits. A layout
+ * must contain all of them: the app brings each to the front when it's needed.
  */
-export const DOCK_PANEL_IDS = ["changes", "code", "review", "spec"] as const;
+export const DOCK_PANEL_IDS = ["changes", "quiz", "tests", "plan", "code", "history", "review"] as const;
 export type DockPanelId = (typeof DOCK_PANEL_IDS)[number];
-
-/** The panels in the sliding sidebar on the right, in the order its tabs show them. */
-export const SIDE_PANEL_IDS = ["plan", "description", "quiz", "tests", "history"] as const;
-export type SidePanelId = (typeof SIDE_PANEL_IDS)[number];
-
-export type PanelId = DockPanelId | SidePanelId;
-
-export function isDockPanel(id: PanelId): id is DockPanelId {
-  return (DOCK_PANEL_IDS as readonly string[]).includes(id);
-}
+export type PanelId = DockPanelId;
 
 export const PANEL_TITLES: Readonly<Record<PanelId, string>> = {
-  changes: "Changes",
-  code: "Code",
-  description: "Description",
-  history: "History",
-  plan: "LLD",
+  changes: "This chunk",
   quiz: "Quiz",
-  review: "Review",
-  spec: "HLD",
   tests: "Manual tests",
+  plan: "Plan",
+  code: "Code",
+  history: "History",
+  review: "Review",
 };
 
 /** The preset names as the Layout menu shows them. */
@@ -43,24 +33,29 @@ function add(api: DockviewApi, id: DockPanelId, position?: Position, initialWidt
   api.addPanel({ id, component: id, title: PANEL_TITLES[id], position, initialWidth });
 }
 
-/** Learner: the chunk's changes, the code, the spec and any review as tabs, so the code gets the whole middle. */
-function learner(api: DockviewApi): void {
+/** Every panel as one row of tabs, in working order, so the panel you're reading gets the whole width. */
+function tabs(api: DockviewApi, ids: readonly DockPanelId[]): void {
   add(api, "changes");
-  for (const id of ["code", "spec", "review"] as const) add(api, id, { referencePanel: "changes" });
+  for (const id of ids) if (id !== "changes") add(api, id, { referencePanel: "changes" });
 }
 
-/** Pro: the review of the user's own edits beside the code, so both show at once. */
+/** Learner: one row of tabs; the panel the session needs comes to the front. */
+function learner(api: DockviewApi): void {
+  tabs(api, DOCK_PANEL_IDS);
+}
+
+/** Pro: the same, with the review of the user's own edits beside the chunk, so both show at once. */
 function pro(api: DockviewApi): void {
-  add(api, "changes");
-  add(api, "code", { referencePanel: "changes" });
-  add(api, "spec", { referencePanel: "changes" });
+  tabs(
+    api,
+    DOCK_PANEL_IDS.filter((id) => id !== "review"),
+  );
   add(api, "review", { referencePanel: "changes", direction: "right" }, 420);
 }
 
-/** Minimal: one group of tabs; the panel the session needs comes to the front. */
+/** Minimal: the same row of tabs as Learner. */
 function minimal(api: DockviewApi): void {
-  add(api, "changes");
-  for (const id of ["code", "review", "spec"] as const) add(api, id, { referencePanel: "changes" });
+  tabs(api, DOCK_PANEL_IDS);
 }
 
 const PRESETS: Readonly<Record<LayoutPreset, (api: DockviewApi) => void>> = { learner, pro, minimal };
@@ -95,8 +90,8 @@ function pruneNode(node: unknown, keep: ReadonlySet<string>): Json | undefined {
 }
 
 /**
- * A saved arrangement with only the dock's panels. Arrangements saved before the sidebar also hold the plan,
- * description, quiz and manual tests (now in the sidebar) and What's next (gone).
+ * A saved arrangement with only today's panels. Older arrangements may hold the HLD (`spec`, now part of Plan), the
+ * Description (now part of This chunk) and What's next (gone).
  */
 export function pruneDock(dock: DockLayout): DockLayout {
   const keep: ReadonlySet<string> = new Set(DOCK_PANEL_IDS);
@@ -113,9 +108,9 @@ export function pruneDock(dock: DockLayout): DockLayout {
 }
 
 /**
- * Replaces the panels with a saved arrangement, without the panels that now live in the sidebar, and adds any dock
- * panel it was saved without beside Changes. Returns false (and leaves the learner preset in place) when it can't be
- * loaded or has no Changes panel, such as one saved by another version.
+ * Replaces the panels with a saved arrangement, without the panels that are gone, and adds any panel it was saved
+ * without beside This chunk. Returns false (and leaves the learner preset in place) when it can't be
+ * loaded or has no This chunk tab, such as one saved by another version.
  */
 export function applyDock(api: DockviewApi, dock: DockLayout): boolean {
   try {

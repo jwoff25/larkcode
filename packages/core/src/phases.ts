@@ -125,12 +125,12 @@ export function uiNextStepHint(phase: Phase): string {
     case "SPEC":
       return "Describe what to build in the chat.";
     case "SPEC_REVIEW":
-      return "Read it in the HLD panel, then approve it, or tell me in the chat what to change.";
+      return "Read it in the Plan tab, then approve it, or tell me in the chat what to change.";
     case "ANSWER_KEY":
     case "PLAN":
       return "Press Write the LLD, or ask me in the chat to write it. To change the HLD first, ask me to go back to the HLD.";
     case "PLAN_REVIEW":
-      return "Look it over in the LLD panel, then approve it, or tell me in the chat what to change.";
+      return "Look it over in the Plan tab, then approve it, or tell me in the chat what to change.";
     case "GENERATE_CHUNK":
     case "PRESENT":
     case "ALTERNATIVE":
@@ -140,13 +140,13 @@ export function uiNextStepHint(phase: Phase): string {
     case "VERIFY":
       return "Get the manual tests in the Manual tests panel and check each one off, or skip them where they are optional.";
     case "AWAIT_DECISION":
-      return "Review it in the Changes panel, then approve it, reject it or go back.";
+      return "Review it in the This chunk tab, then approve it, reject it or go back.";
     case "RECONCILE":
       return "Answer each item in the Review panel, then approve the chunk.";
     case "REPLAN":
       return "Press Update the LLD, or go back to reopen the chunk.";
     case "REPLAN_REVIEW":
-      return "Look over the changes in the LLD panel, then take them or keep the old LLD.";
+      return "Look over the changes in the Plan tab, then take them or keep the old LLD.";
     case "CHECKPOINT":
     case "REWIND":
       return "Start fresh from the decision card's menu.";

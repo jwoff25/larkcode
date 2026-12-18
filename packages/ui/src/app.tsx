@@ -16,7 +16,7 @@ import { Workspace } from "./workspace.js";
 
 type Props = {
   client: RpcClient;
-  /** Highlights code in the Changes panel; without one, code is shown as plain text. */
+  /** Highlights code in the This chunk tab; without one, code is shown as plain text. */
   highlighter?: Highlighter;
 };
 

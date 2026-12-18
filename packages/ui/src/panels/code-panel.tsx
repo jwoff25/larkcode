@@ -7,6 +7,8 @@ import { ChevronDown, ChevronRight, FileIcon, Folder } from "../icons.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 import type { SessionControls } from "../use-session.js";
 import { useTokens } from "../use-tokens.js";
+import { useWorkspaceNav } from "../workspace-nav.js";
+import { NotesToggle } from "./notes-toggle.js";
 
 /** Files longer than this are shown without syntax highlighting. */
 export const MAX_HIGHLIGHT_CHARS = 200_000;
@@ -215,6 +217,7 @@ function FileView({
 }) {
   const { harness } = useHarness();
   const { askAboutCode } = useSessionContext();
+  const { notesMode } = useWorkspaceNav();
   const [file, setFile] = useState<BrowsedFileView | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
 
@@ -260,6 +263,7 @@ function FileView({
         <span className="muted">
           {notes.length === 0 ? "No margin notes" : `${notes.length} margin note${notes.length === 1 ? "" : "s"}`}
         </span>
+        {notes.length > 0 ? <NotesToggle /> : null}
       </div>
       {content === null ? (
         <p className="muted">This file is binary or too large to show.</p>
@@ -274,6 +278,7 @@ function FileView({
             return note ? noteSource(note, harness.plan) : undefined;
           }}
           onAsk={askAboutCode}
+          notesMode={notesMode}
         />
       )}
     </>

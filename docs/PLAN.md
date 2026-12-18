@@ -214,7 +214,7 @@ Design (LLD)**: for just-in-time chunking the chunker's outline starts with a `d
 LLD needs an architecture diagram and a UML flow diagram (`lldIssues`), and no code block in it may run past 15
 lines, so it shows parts of important functions or pseudocode, never whole functions. The chunk writer gets `lld.md`
 with the HLD, and it is deleted with the plan on a restart from the spec or a new task. Answer-key plans have no
-`lld.md`. The app's panels are titled HLD and LLD; the LLD panel shows `lld.md` above the chunks.
+`lld.md`. The app's Plan panel switches between the HLD and the LLD; the LLD shows `lld.md` above the chunks.
 
 - **SPEC.** The planner sees the request and a snapshot of the project (git's file list without ignored files,
   `.harness/`, `.git/` or `.env` files; text contents up to a size budget). When the budget leaves files out, the
@@ -531,7 +531,7 @@ with the Quiz panel.
   summary, annotations and why-notes replace the old ones in `chunk.json`; the code and any open quiz round stay.
 - **In the app.** The view carries the quiz with the settings; an open round's questions travel without their
   answers, explanations or the reasons for each choice (choices are plain text; the RPC schema refuses the rest), which arrive once the round is graded. The Quiz
-  panel shares the Description panel's group and comes to the front at QUIZ. The actions bar at QUIZ offers Take the
+  panel is a tab beside This chunk and comes to the front at QUIZ. The actions bar at QUIZ offers Take the
   quiz, Skip the quiz (only when optional), Re-explain, Reject… and Back; Re-explain is also on the chunk's decision
   and in the Session menu (Cmd/Ctrl+Shift+E).
 
@@ -580,18 +580,28 @@ An Electron app for macOS, Windows, and Linux. You can open it from the dock or 
 - an "Open in editor" button that jumps to a file and line in your configured editor (VS Code, Cursor, JetBrains, Zed, …)
 - auto-update via GitHub Releases
 
-The default panels:
+The workspace: the chat on the left, a **stage bar** across the header (Request · HLD · LLD · each chunk · Done, the
+current step highlighted; clicking a step opens the panel that shows it), and the panels on the right as **one row of
+tabs in working order** (dockview, so a tab can still be dragged to split):
 
-| Panel           | Contents                                                                                                                                                                                                         |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Changes**     | The chunk diff with Shiki highlighting. Hovering over an annotated range shows its annotation, and clicking pins it. Toggle between diff and full-file views. Shows a multi-file badge when a chunk spans files. |
-| **Description** | Full text: summary, block notes, why-notes, verify step                                                                                                                                                          |
-| **Quiz**        | Questions, answers, results, and the "re-explain" flow                                                                                                                                                           |
-| **Plan**        | All chunks with their status, a plan-diff view after a re-plan, and jump/rewind                                                                                                                                  |
-| **Review**      | Diff classification results after edits: flagged bugs with accept/reject buttons, convention updates                                                                                                             |
-| **Spec**        | `spec.md` and the decisions log                                                                                                                                                                                  |
-| **History**     | Past chunks, quizzes, and the event log                                                                                                                                                                          |
+| Panel            | Contents                                                                                                                                                                                                                      |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **This chunk**   | The chunk read top to bottom: eyebrow, title and summary; the diff or full file (Shiki) with its notes as cards in the code, each above the first line it explains; then why-notes, verify step and "explain it differently". |
+| **Quiz**         | Questions, answers, results, and the "re-explain" flow                                                                                                                                                                        |
+| **Manual tests** | Things to try by hand, to check off                                                                                                                                                                                           |
+| **Plan**         | A switch between the HLD (request, `spec.md`) and the LLD (`lld.md`, every chunk with its status, the plan diff after a re-plan, go back). It follows the phase: HLD until the spec is approved, LLD after.                   |
+| **Code**         | Every project file with its margin notes                                                                                                                                                                                      |
+| **History**      | The chunk commits, with revert                                                                                                                                                                                                |
+| **Review**       | Diff classification results after edits: flagged bugs with accept/reject buttons, convention updates                                                                                                                          |
 
+- **Notes mode:** a Notes switch above the code (This chunk and Code) picks **In the code** (the default: inline
+  cards, widest range first, nothing to hover), **Beside** (the older card next to the code for the hovered or pinned
+  line; the code scrolls sideways in its own column so the card never covers it) or **Hidden** (only the gutter
+  tint). Remembered per window in local storage (`larkcode.notesMode`).
+- The sidebar of earlier versions (LLD, Description, Quiz, Manual tests, History in a sliding drawer) is gone; its
+  panels joined the row of tabs and Description merged into This chunk. Saved arrangements drop `spec` and
+  `description` and gain the new panels beside This chunk; the window's remembered arrangement key moved to
+  `larkcode.layout.v3`.
 - **Customizable layout:** dockview drag, split, and tab. Layout presets ("Learner", "Pro", "Minimal") are saved to `config.json` and can be exported and shared.
 - **Actions bar:** Approve · I've edited · Reject (with a reason) · Re-explain · Back · Pause.
 - **The editor stays external:** the app watches the working tree (chokidar) and shows "edits detected".

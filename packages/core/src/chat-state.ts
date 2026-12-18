@@ -223,9 +223,9 @@ function hldLine(facts: SessionFacts): string {
     case "none":
       return "none written yet.";
     case "review":
-      return `written${title}, waiting for the user's review (shown in the HLD panel).`;
+      return `written${title}, waiting for the user's review (shown in the Plan tab).`;
     case "approved":
-      return `written${title} and approved (shown in the HLD panel).`;
+      return `written${title} and approved (shown in the Plan tab).`;
   }
 }
 
@@ -235,7 +235,7 @@ function lldLine(facts: SessionFacts): string {
     case "none":
       return "none written yet.";
     case "review":
-      return `written (${count}), waiting for the user's review (shown in the LLD panel).`;
+      return `written (${count}), waiting for the user's review (shown in the Plan tab).`;
     case "approved":
       return `written (${count}) and approved.`;
   }
