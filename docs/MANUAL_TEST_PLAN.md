@@ -3953,7 +3953,8 @@ moving the page.
 
 **Expected:** 1. The note card sticks just under the file tabs and switches; its heading is never hidden behind them.
 2. The same with the taller header. A note taller than the space left scrolls inside its card instead of running off
-the bottom of the panel.
+the bottom of the panel, even before the panel is scrolled (while the summary still shows above the code); scrolling
+the wheel over the card scrolls the note to its end without moving the code. The Code panel's card does the same.
 
 ## Token savings
 
