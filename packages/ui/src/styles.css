@@ -1842,6 +1842,8 @@ body.is-resizing .splitter::after {
 .panel.changes {
   --changes-header-height: 52px;
   --changes-view-height: 100vh;
+  --changes-code-top: 0px;
+  --changes-scroll: 0px;
 }
 
 .changes-header {
@@ -1859,13 +1861,20 @@ body.is-resizing .splitter::after {
 
 /*
  * The header sticks at the panel's top edge (its -14px cancels the panel's top padding), so the notes stick just under
- * it: the header's height, less that padding, plus a gap. A note taller than the room left scrolls inside its card
- * instead of running off the bottom.
+ * it: the header's height, less that padding, plus a gap. A note taller than the part of the panel below its top (under
+ * the header once stuck, lower while the summary above the code still shows) scrolls inside its card instead of running
+ * off the bottom.
  */
 .changes .note-card {
   top: calc(var(--changes-header-height) - 14px + 8px);
-  max-height: calc(var(--changes-view-height) - var(--changes-header-height) - 16px);
+  max-height: calc(
+    var(--changes-view-height) -
+    max(var(--changes-header-height) + 8px, var(--changes-code-top) - var(--changes-scroll)) -
+    8px
+  );
   overflow-y: auto;
+  /* Scrolling to the end of a long note doesn't carry on into the code. */
+  overscroll-behavior: contain;
 }
 
 .changes-code {
@@ -3103,6 +3112,13 @@ label.quiz-choice:has(input:disabled) {
 
 .code-file {
   container-type: inline-size;
+}
+
+/* In the Code panel too, a long note scrolls inside its card rather than running off the bottom of the window. */
+.code-file .note-card {
+  max-height: calc(100vh - 180px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /*

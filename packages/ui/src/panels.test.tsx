@@ -832,10 +832,16 @@ describe("notes beside the code while scrolling", () => {
     // jsdom has no layout, so the heights are 0px here; in the app they're the header's and the panel's.
     expect(panel.style.getPropertyValue("--changes-header-height")).toMatch(/^\d+px$/);
     expect(panel.style.getPropertyValue("--changes-view-height")).toMatch(/^\d+px$/);
+    expect(panel.style.getPropertyValue("--changes-code-top")).toMatch(/^-?\d+px$/);
+    expect(panel.style.getPropertyValue("--changes-scroll")).toBe("0px");
     const { default: css } = await import("./styles.css?raw");
     const card = /\n\.changes \.note-card \{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(card).toContain("top: calc(var(--changes-header-height)");
-    expect(card).toContain("max-height: calc(var(--changes-view-height)");
+    // A long note scrolls inside its card, which always fits in the part of the panel below its top.
+    expect(card.replace(/\s+/g, " ")).toContain(
+      "max-height: calc( var(--changes-view-height) - max(var(--changes-header-height) + 8px, var(--changes-code-top) - var(--changes-scroll)) - 8px );",
+    );
     expect(card).toContain("overflow-y: auto");
+    expect(card).toContain("overscroll-behavior: contain");
   });
 });
