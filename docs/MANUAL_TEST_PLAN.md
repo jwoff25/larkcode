@@ -4027,3 +4027,47 @@ you didn't have to make any. 3. `.harness/test-data/` is gone.
 
 **Expected:** no tests and a note saying why there is nothing to try by hand yet and which chunk makes it something
 to try; the chunk can be approved straight away even when manual tests are gated.
+
+## Going back keeps approved chunks
+
+### KC-1 Back by accident, then on again at once
+
+1. In a task with at least three chunks, approve chunks 1 and 2 and wait until chunk 3 is shown (let its next chunk
+   finish writing in the background too).
+2. Press **Back**.
+3. Look at the stage bar and the card above the chat.
+4. Press **Next chunk**.
+
+**Expected:** 2. Chunk 3 leaves your files and chunk 2 is shown again. 3. Chunk 2 still has its tick, chunk 3 reads
+as kept on hover, and the card says **Approved** with a **Next chunk** button instead of Approve; it warns that
+changing this chunk undoes the approval of the chunks kept after it. 4. Within a few seconds chunk 3 is back with the
+same code and notes, and the chat says it was ready because nothing before it changed. No "Finishing the chunk
+LarkCode started writing..." wait, and no model is called (`.harness/log.jsonl` has no new `model-call` events).
+
+### KC-2 Look back several chunks and come forward
+
+1. With chunks 1 to 3 approved and chunk 4 shown, click **1** in the stage bar.
+2. Click **3** in the stage bar.
+3. Press **Next chunk**.
+
+**Expected:** 1. Chunks 2 to 4 leave your files; chunk 1 shows as approved. 2. LarkCode comes forward through 1 and 2
+without asking you to approve anything and stops at 3, still approved. 3. Chunk 4 is back as it was, waiting for your
+decision (quiz or manual tests too, if they are on).
+
+### KC-3 Changing an approved chunk
+
+1. Go back to chunk 1 as in KC-2, then edit one of its files in your editor.
+2. Press **Next chunk**.
+3. Press **Never mind**, then **Next chunk** again and **Keep my change and redo later chunks**.
+
+**Expected:** 2. LarkCode doesn't move: it says you changed this chunk since you approved it, and that the approved
+chunks after it will be written again and need approving again. 3. Your edit is reviewed as usual, chunk 2 is
+written again on top of it (the models are called) and waits for your approval; the stage bar no longer shows
+chunks 2 and 3 as approved.
+
+### KC-4 The CLI
+
+1. With chunks 1 and 2 approved and chunk 3 shown, run `larkcode back --to 1`, then `larkcode approve` twice.
+
+**Expected:** `back` says the later chunks were kept and that chunk 1 stays approved. Each `approve` says it is moving
+on from a chunk you had already approved, and chunks 2 and 3 come back at once, chunk 2 still approved.

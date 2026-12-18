@@ -24,6 +24,7 @@ export type ActionMethod = Exclude<
   | "session.listFiles"
   | "session.readFile"
   | "session.chunkCommits"
+  | "session.changedSinceApproval"
   | "session.tokenUsage"
   | "session.readAttachment"
 >;
@@ -37,7 +38,8 @@ export type ReadMethod =
   | "session.readFile"
   | "session.chunkCommits"
   | "session.tokenUsage"
-  | "session.readAttachment";
+  | "session.readAttachment"
+  | "session.changedSinceApproval";
 
 /** Host methods that answer at once and don't change the session: settings, keys, layout files. */
 export type AppRequestMethod =

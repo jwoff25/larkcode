@@ -415,10 +415,10 @@ describe("next, approve and back: the approval loop", () => {
 
     expect(await run(["back", "--to", "1"], io)).toBe(0);
     expect(out.splice(0)).toEqual([
-      "Took 1 later chunk out of your files.",
+      "Took 1 later chunk out of your files, and kept it for when you come forward again.",
       "Everything as it was is saved in the checkpoint refs/larkcode/checkpoints/before-restart.",
-      '"Chunk 001" is waiting for your decision again.',
-      expect.stringMatching(/^Next: Review the chunk/),
+      '"Chunk 001" is the chunk on show again. You approved it, so it stays approved.',
+      expect.stringMatching(/^Next: "larkcode approve" moves on/),
     ]);
 
     expect(await run(["restart", "plan"], io)).toBe(0);
@@ -447,8 +447,8 @@ describe("next, approve and back: the approval loop", () => {
     expect(await run(["back", "--discard-edits"], io)).toBe(0);
     expect(out.splice(0)).toEqual([
       'Took "Chunk 002" out of your files (src/main.mjs, test.mjs).',
-      '"Chunk 001" is waiting for your decision again.',
-      expect.stringMatching(/^Next: Review the chunk/),
+      '"Chunk 001" is the chunk on show again. You approved it, so it stays approved.',
+      expect.stringMatching(/^Next: "larkcode approve" moves on/),
     ]);
     await expect(readProjectFile(io.cwd, "test.mjs")).rejects.toThrow(/ENOENT/);
 

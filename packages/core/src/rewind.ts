@@ -1,9 +1,10 @@
 import { resolve } from "node:path";
-import { CHECKPOINT_REF_PREFIX, type ChunkId, type Plan, type PlanChunk } from "@larkcode/schema";
+import type { ChunkId, Plan, PlanChunk } from "@larkcode/schema";
 import { unapplyChunk } from "./chunk-files.js";
-import { chunkCheckpointLabel, currentChunk, withStatus } from "./chunk-state.js";
+import { approvalRef, currentChunk, withStatus } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
+import { chunkAsApproved, keepChunk } from "./kept-chunks.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { HarnessStore } from "./store.js";
@@ -26,9 +27,11 @@ export interface BackResult {
 /**
  * Steps back one chunk. When the current chunk has been presented, its files are put back as they were before it
  * (only where the user hasn't changed them since, unless `discardEdits`). The previous chunk then waits for a
- * decision again, with the checkpoint before it as the approved one; before the first chunk, the session returns to
- * PLAN_REVIEW. Chunks the user wrote themselves (skipped) are passed over, so the reopened chunk is the nearest one
- * that was presented, and become pending again. At DONE it reopens the last presented chunk. At RECONCILE it leaves the review of the user's
+ * decision again, with the checkpoint before it as the approved one, unless it was approved: it stays approved, and
+ * the user moves on from it without deciding again (see `approveChunk`). Before the first chunk, the session returns to
+ * PLAN_REVIEW. The chunk taken out is kept, so getting to it again shows it at once (see `keepChunk`). Chunks the user
+ * wrote themselves (skipped) are passed over, so the reopened chunk is the nearest one that was presented; they become
+ * pending again, unless the reopened chunk is approved. At DONE it reopens the last presented chunk. At RECONCILE it leaves the review of the user's
  * edits and returns to the chunk's decision without touching any file. At ALTERNATIVE (a rejected chunk, already out
  * of the working tree) it reopens the previous chunk. At REPLAN and REPLAN_REVIEW it drops the re-plan (the old plan
  * stays) and reopens the approved chunk that triggered it, without touching files. Other files the user changed are
@@ -84,24 +87,32 @@ export async function back(projectRoot: string, options: BackOptions = {}): Prom
   } else {
     const { planChunk, index } = currentChunk(plan, cursor);
     if (cursor.phase !== "GENERATE_CHUNK" && cursor.phase !== "ALTERNATIVE") {
-      const chunk = await store.readChunk(planChunk.id);
+      // An approved chunk is taken out as it was approved, the user's edits then included.
+      const chunk = await chunkAsApproved(git, planChunk, await store.readChunk(planChunk.id));
       undone = {
         chunkId: chunk.id,
         files: await unapplyChunk(root, git, chunk, options.discardEdits ? "discard" : "refuse"),
       };
+      // Kept, so coming forward again shows it at once (and still approved, if it was) while nothing before changes.
+      await keepChunk(store, git, { plan, chunk });
     }
     plan = withStatus(plan, planChunk.id, "pending");
     reopenIndex = index;
   }
-  // Step back to the nearest chunk before reopenIndex that was presented; skipped ones have nothing to show. They
-  // become pending again: the reopened chunk's review (or nextChunk) decides afresh whether the user wrote them.
+  // Step back to the nearest chunk before reopenIndex that was presented; skipped ones have nothing to show.
   reopenIndex--;
+  const passed: ChunkId[] = [];
   for (let skipped = plan.chunks[reopenIndex]; skipped?.status === "skipped"; skipped = plan.chunks[reopenIndex]) {
-    plan = withStatus(plan, skipped.id, "pending");
+    passed.push(skipped.id);
     reopenIndex--;
   }
-
   const reopened = plan.chunks[reopenIndex];
+  // Under an approved chunk they stay skipped, as its approval stands. Otherwise they become pending again: the
+  // reopened chunk's review (or nextChunk) decides afresh whether the user wrote them.
+  if (reopened?.status !== "approved") {
+    for (const id of passed) plan = withStatus(plan, id, "pending");
+  }
+
   if (!reopened) {
     const answerKey = await store.readAnswerKey();
     await store.writePlan(plan);
@@ -109,9 +120,12 @@ export async function back(projectRoot: string, options: BackOptions = {}): Prom
     return { undone, leftReview: false, reopened: undefined };
   }
   const approvedSha = await checkpointBefore(git, store, plan, reopenIndex);
-  // The reopened chunk is decided again, so later chunks its review marked as already written are pending again.
-  plan = await withoutReviewSkips(store, plan, reopened.id);
-  await store.writePlan(withStatus(plan, reopened.id, "presented"));
+  // An approved chunk stays approved: the user is looking at it again, and moves on without deciding again unless they
+  // change it. Otherwise it is decided again, so later chunks its review marked as already written are pending again.
+  if (reopened.status !== "approved") {
+    plan = withStatus(await withoutReviewSkips(store, plan, reopened.id), reopened.id, "presented");
+  }
+  await store.writePlan(plan);
   await moveTo(store, cursor, "AWAIT_DECISION", { now, chunkId: reopened.id, approvedSha });
   return { undone, leftReview: false, reopened };
 }
@@ -120,7 +134,7 @@ export async function back(projectRoot: string, options: BackOptions = {}): Prom
 async function checkpointBefore(git: GitHelper, store: HarnessStore, plan: Plan, index: number): Promise<string> {
   const previous = plan.chunks[index - 1];
   if (!previous) return (await store.readAnswerKey()).baseSha;
-  const ref = `${CHECKPOINT_REF_PREFIX}${chunkCheckpointLabel(previous.id)}`;
+  const ref = approvalRef(previous.id);
   const sha = await git.resolveRef(ref);
   if (sha === undefined) throw new LarkCodeError(`The checkpoint ${ref} for chunk ${previous.id} is missing.`);
   return sha;
@@ -130,7 +144,7 @@ async function checkpointBefore(git: GitHelper, store: HarnessStore, plan: Plan,
  * The plan with the later chunks that chunk `chunkId`'s review marked skipped (the user had written them) pending
  * again, so approving the reopened chunk decides afresh, as `back` does for skipped chunks it passes over.
  */
-async function withoutReviewSkips(store: HarnessStore, plan: Plan, chunkId: ChunkId): Promise<Plan> {
+export async function withoutReviewSkips(store: HarnessStore, plan: Plan, chunkId: ChunkId): Promise<Plan> {
   const [review, chunk] = await Promise.all([store.tryReadReview(chunkId), store.readChunk(chunkId)]);
   // A review of an earlier presentation of the chunk (another appliedSha) didn't mark anything this time.
   if (review === undefined || review.appliedSha !== chunk.appliedSha) return plan;

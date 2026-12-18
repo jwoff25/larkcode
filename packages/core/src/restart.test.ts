@@ -149,7 +149,7 @@ describe("goToChunk", () => {
     expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "001" });
     expect(await exists(join(root, "src", "main.mjs"))).toBe(false);
     expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_V1);
-    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["presented", "pending", "pending"]);
+    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["approved", "pending", "pending"]);
   });
 
   it("works from DONE", async () => {

@@ -99,9 +99,12 @@ export async function approveCommand(args: string[], io: Io): Promise<number> {
     case "chunk": {
       const plan = await store.readPlan();
       if (result.review) printReview(result.review, plan, io, { approved: true });
-      io.out(
-        `Approved "${chunkName(plan, result.chunkId)}". Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`,
-      );
+      if (result.wasApproved)
+        io.out(`Moving on from "${chunkName(plan, result.chunkId)}", which you'd already approved.`);
+      else
+        io.out(
+          `Approved "${chunkName(plan, result.chunkId)}". Checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`,
+        );
       if (result.commit.outcome === "committed") {
         io.out(
           `Committed it to your branch as ${result.commit.sha.slice(0, 7)}. Undo it any time with "larkcode revert".`,

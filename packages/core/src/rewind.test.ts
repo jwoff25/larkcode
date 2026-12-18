@@ -46,7 +46,8 @@ describe("back", () => {
       approvedSha: answerKey.baseSha,
       attempt: 0,
     });
-    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["presented", "pending", "pending"]);
+    // An approved chunk stays approved when the user goes back to look at it.
+    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["approved", "pending", "pending"]);
   });
 
   it("goes back to the plan from the first chunk", async () => {
@@ -102,7 +103,7 @@ describe("back", () => {
 
     expect(await back(root)).toMatchObject({ undone: undefined, reopened: { id: "003" } });
     expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "003" });
-    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["approved", "approved", "presented"]);
+    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["approved", "approved", "approved"]);
   });
 
   it("refuses before delivery has started", async () => {

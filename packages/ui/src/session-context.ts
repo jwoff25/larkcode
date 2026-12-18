@@ -9,8 +9,17 @@ import type { SessionControls, SessionState } from "./use-session.js";
 export interface SessionContextValue {
   state: SessionState;
   controls: SessionControls;
-  /** Runs an actions-bar action, with the reason and discard choice the bar collected. */
-  runAction(id: SessionActionId, options?: { reason?: string }): Promise<boolean>;
+  /**
+   * Runs an actions-bar action, with the reason and discard choice the bar collected. Moving on from an approved
+   * chunk the user changed asks first (see `isConfirmingChange`), unless `confirmed`.
+   */
+  runAction(id: SessionActionId, options?: { reason?: string; confirmed?: boolean }): Promise<boolean>;
+  /**
+   * True while the actions bar asks whether to keep the user's change to an approved chunk, which undoes the approval
+   * of the approved chunks kept after it.
+   */
+  isConfirmingChange: boolean;
+  setConfirmingChange(isConfirming: boolean): void;
   highlighter: Highlighter | undefined;
   scheme: ColorScheme;
   /** Lines the user chose to ask about in a code panel, waiting in the chat box for their question. */

@@ -2,7 +2,7 @@ import type { ActionResult, MethodHandlers, SessionView } from "@larkcode/rpc";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
-import { chatTurn, fakeSession, harnessView, result, sessionView, userError } from "./test-fixtures.js";
+import { chatTurn, fakeSession, harnessView, planChunk, result, sessionView, userError } from "./test-fixtures.js";
 
 // Interactions use fireEvent: @testing-library/user-event had a burst of releases after a long pause (late 2026) and
 // is held back until those are reviewed.
@@ -122,6 +122,51 @@ describe("the workspace", () => {
 
     expect(await screen.findByText("Approved chunk 001.")).toBeTruthy();
     expect(approve).toHaveBeenCalledWith({});
+  });
+
+  it("moves on from an approved chunk with Next chunk, and warns what changing it would undo", async () => {
+    const approved = harnessView({
+      plan: { chunks: [planChunk("001", "approved"), planChunk("002")] },
+      keptChunks: [{ chunkId: "002", isApproved: true }],
+    });
+    const approve = vi.fn(async () => result(sessionView()));
+    const changed = vi.fn(async () => false);
+    await openApp(sessionView(approved), { "session.approve": approve, "session.changedSinceApproval": changed });
+
+    expect(await screen.findByText(/You approved this chunk already/)).toBeTruthy();
+    expect(screen.getByText(/undoes the approval of the approved chunk after it/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Next chunk" }));
+
+    await waitFor(() => expect(approve).toHaveBeenCalledWith({}));
+    expect(changed).toHaveBeenCalled();
+  });
+
+  it("asks before moving on from an approved chunk the user changed, which undoes the later approvals", async () => {
+    const approved = harnessView({
+      plan: { chunks: [planChunk("001", "approved"), planChunk("002"), planChunk("003")] },
+      keptChunks: [
+        { chunkId: "002", isApproved: true },
+        { chunkId: "003", isApproved: true },
+      ],
+    });
+    const approve = vi.fn(async () => result(sessionView()));
+    await openApp(sessionView(approved), {
+      "session.approve": approve,
+      "session.changedSinceApproval": vi.fn(async () => true),
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Next chunk" }));
+    const warning = await screen.findByText(/You changed this chunk since you approved it/);
+    expect(warning.textContent).toMatch(/the 2 approved chunks after it/);
+    expect(approve).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Never mind" }));
+    expect(screen.queryByText(/You changed this chunk since you approved it/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next chunk" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep my change and redo later chunks" }));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith({}));
   });
 
   it("asks why before rejecting, and passes the discard choice", async () => {

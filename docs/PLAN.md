@@ -299,6 +299,15 @@ slicing finished code pushed the chunker towards delivering it design-first (all
 chunk and shows the next. `larkcode next` shows the waiting chunk again (or retries writing it), and `larkcode back`
 undoes one step.
 
+- **Going back keeps the later chunks.** `back` (and `back --to`, or a chunk number in the app's stage bar) saves each
+  chunk it takes out of the files as `chunks/NNN/prefetch.json`, like a prefetched chunk: an approved one as approved
+  (its `chunk-NNN` checkpoint, edits included) with `approved: true`. An approved chunk it reopens stays approved, so
+  `approve` there only moves on (no review, commit or notes again), and the next chunk comes back from what was kept,
+  with no model call, while the project before it has exactly the files it was written on and its plan entry is
+  unchanged; an approved one comes back approved, at AWAIT_DECISION. Changing an approved chunk (or rejecting it)
+  drops what was kept after it, so those chunks are written again and approved again; the app warns first.
+  `forwardToChunk` comes forward through approved chunks to a kept one.
+
 - **GENERATE_CHUNK.** Core snapshots the working tree as `refs/larkcode/checkpoints/chunk-NNN-base`. If the project
   (outside `.harness/`) is exactly what the plan expected before this chunk (the previous stage, or the spec
   checkpoint for chunk 001), the chunk's files come straight from its stage commit: already build-checked, no model

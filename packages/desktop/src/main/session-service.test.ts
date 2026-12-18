@@ -416,7 +416,10 @@ describe("the desktop session service", () => {
     expect(done.view.harness).toMatchObject({ phase: "DONE", presented: null });
 
     const back = await handlers["session.back"]({ discardEdits: false });
-    expect(back.notices).toEqual(["**Add src/b.mjs** is waiting for your decision again."]);
+    expect(back.notices).toEqual([
+      "Showing **Add src/b.mjs**, which you approved. Press Next chunk to move on; the chunks after it come back as " +
+        "you left them. If you change this chunk, the approved ones after it are written again and need approving again.",
+    ]);
     expect(back.view.harness?.phase).toBe("AWAIT_DECISION");
 
     const commits = await handlers["session.chunkCommits"]({});
@@ -1198,8 +1201,18 @@ describe("the desktop session service", () => {
 
       const result = await handlers["session.goToChunk"]({ chunkId: "001" });
 
-      expect(result.view.harness).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "001" });
-      expect(result.notices[0]).toMatch(/^Took 1 later chunk out of your files\./);
+      expect(result.view.harness).toMatchObject({
+        phase: "AWAIT_DECISION",
+        chunkId: "001",
+        keptChunks: [{ chunkId: "002", isApproved: false }],
+      });
+      expect(result.notices[0]).toMatch(/^Took 1 later chunk out of your files and kept it/);
+      expect(await handlers["session.changedSinceApproval"]({})).toBe(false);
+
+      // Forward again: the kept chunk comes back without asking the models.
+      const forward = await handlers["session.goToChunk"]({ chunkId: "002" });
+      expect(forward.view.harness).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "002", keptChunks: [] });
+      expect(forward.notices).toEqual(["**Add src/b.mjs** is back in your files."]);
     });
 
     it("only answers while a task is under way", async () => {

@@ -44,6 +44,10 @@ export const ChunkFileSchema = z.strictObject({
 });
 export type ChunkFile = z.infer<typeof ChunkFileSchema>;
 
+/** A later chunk kept from before the user went back (see `HarnessView.keptChunks`). */
+export const KeptChunkViewSchema = z.strictObject({ chunkId: ChunkIdSchema, isApproved: z.boolean() });
+export type KeptChunkView = z.infer<typeof KeptChunkViewSchema>;
+
 /** The chunk waiting for the user's decision, with what the UI needs to show it. */
 export const PresentedChunkViewSchema = z.strictObject({
   chunk: ChunkSchema,
@@ -134,6 +138,11 @@ export const HarnessViewSchema = z.strictObject({
   review: ReviewSchema.nullable(),
   /** 1-based numbers of the review items the user must answer or decide before the chunk can be approved. */
   pendingReviewItems: z.array(z.int().positive()),
+  /**
+   * The chunks after the current one that are kept from before the user went back, in plan order: getting to them
+   * shows them at once, and an approved one comes back approved, while nothing before it changes.
+   */
+  keptChunks: z.array(KeptChunkViewSchema),
   /** The re-plan being written or reviewed (REPLAN and REPLAN_REVIEW only). */
   replan: ReplanSchema.nullable(),
   /** The panel layout from `config.json`, or the preset that matches the mode. */
@@ -434,8 +443,16 @@ export const RPC_METHODS = {
     params: z.strictObject({ to: z.enum(["plan", "spec", "fresh"]) }),
     result: ActionResultSchema,
   },
-  /** Goes back to an earlier, already presented chunk, undoing the later ones, so the task continues from there. */
+  /**
+   * Goes back to an earlier, already presented chunk, taking the later ones out of the files (they are kept, see
+   * `HarnessView.keptChunks`), or forward again to a later kept chunk through the approved ones in between.
+   */
   "session.goToChunk": { params: z.strictObject({ chunkId: ChunkIdSchema }), result: ActionResultSchema },
+  /**
+   * Whether the user changed the project since approving the chunk on show, which they went back to look at. Moving
+   * on then undoes the approval of the chunks kept after it. Takes a checkpoint, and changes nothing else.
+   */
+  "session.changedSinceApproval": { params: NoParamsSchema, result: z.boolean() },
   /** Starts the quiz on the presented chunk, or writes new questions after a failed round. */
   "session.startQuiz": { params: NoParamsSchema, result: ActionResultSchema },
   /** Grades the open round: one answer per question, in order. */

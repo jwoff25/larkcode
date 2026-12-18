@@ -10,6 +10,7 @@ import {
 import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { type ChunkWriterOptions, explainChunk, explainedFiles, generateForPlan } from "./chunk-writer.js";
 import { GitHelper } from "./git.js";
+import { chunkAsApproved } from "./kept-chunks.js";
 import { isReadOnly } from "./read-only.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 
@@ -36,11 +37,11 @@ export async function prefetchNextChunk(projectRoot: string, options: ChunkWrite
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
   const cursor = await store.readCursor();
-  const target = await prefetchTarget(store, cursor);
+  const git = new GitHelper(root, { signal: options.signal });
+  const target = await prefetchTarget(store, git, cursor);
   if (target.outcome === "not-needed") return target;
   const { plan, index, next, baseSha } = target;
 
-  const git = new GitHelper(root, { signal: options.signal });
   const [config, spec] = await Promise.all([store.readConfig(), store.readText(HARNESS_FILES.spec)]);
   const context = { root, store, git, plan, index: index + 1, options, now };
   const sha = await generateForPlan({
@@ -81,8 +82,9 @@ export async function prefetchNextChunk(projectRoot: string, options: ChunkWrite
  * after every step and when a project opens, so the next chunk is being written whenever the user is reviewing.
  */
 export async function canPrefetchNextChunk(projectRoot: string): Promise<boolean> {
-  const store = new HarnessStore(resolve(projectRoot));
-  const target = await prefetchTarget(store, await store.readCursor());
+  const root = resolve(projectRoot);
+  const store = new HarnessStore(root);
+  const target = await prefetchTarget(store, new GitHelper(root), await store.readCursor());
   return target.outcome === "write";
 }
 
@@ -91,7 +93,7 @@ type PrefetchTarget =
   | { outcome: "write"; plan: Plan; index: number; next: PlanChunk; baseSha: string };
 
 /** The chunk a prefetch would write, on which base, or why there is none. */
-async function prefetchTarget(store: HarnessStore, cursor: Cursor): Promise<PrefetchTarget> {
+async function prefetchTarget(store: HarnessStore, git: GitHelper, cursor: Cursor): Promise<PrefetchTarget> {
   if (!WAITING_PHASES.includes(cursor.phase) || (await isReadOnly(store))) {
     return { outcome: "not-needed", reason: "not-waiting" };
   }
@@ -100,9 +102,15 @@ async function prefetchTarget(store: HarnessStore, cursor: Cursor): Promise<Pref
   const { planChunk: current, index } = currentChunk(plan, cursor);
   const next = plan.chunks[index + 1];
   if (next?.status !== "pending") return { outcome: "not-needed", reason: "no-next-chunk" };
-  const { appliedSha: baseSha } = await store.readChunk(current.id);
+  // The next chunk builds on the current one as presented, or as approved when the user went back to look at it.
+  const { appliedSha: baseSha } = await chunkAsApproved(git, current, await store.readChunk(current.id));
   const existing = await store.tryReadPrefetch(next.id);
-  if (existing?.baseSha === baseSha && JSON.stringify(existing.planChunk) === JSON.stringify(next)) {
+  // A chunk kept from before (see `back`) or already prefetched on the same files is ready as it is.
+  if (
+    existing !== undefined &&
+    JSON.stringify(existing.planChunk) === JSON.stringify(next) &&
+    !(await git.hasChanges(existing.baseSha, baseSha, PROJECT_PATHSPEC))
+  ) {
     return { outcome: "not-needed", reason: "already-prefetched" };
   }
   return { outcome: "write", plan, index, next, baseSha };
