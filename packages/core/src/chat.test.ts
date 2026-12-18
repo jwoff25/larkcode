@@ -31,6 +31,7 @@ const tempDir = useTempDirs();
 
 const triage = (overrides: Partial<Triage> = {}): Triage => ({
   assessment: "One new export in src/sum.mjs.",
+  say: "",
   route: "quick",
   estimatedChunks: 1,
   reply: "I'll add `sum` to src/sum.mjs.",

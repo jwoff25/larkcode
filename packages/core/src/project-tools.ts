@@ -1,6 +1,8 @@
 import { type Message, withPerCallText } from "@larkcode/providers";
 import type { Role } from "@larkcode/schema";
 import { z } from "zod";
+import { narrate } from "./activity.js";
+import { SAY_GUIDE, ToolNarrationSchema } from "./chat-tools.js";
 import { errorMessage } from "./errors.js";
 import type { GitHelper, GrepMatch } from "./git.js";
 import { type FileReader, isPrivatePath, type ProjectSnapshot, workingTreeReader } from "./snapshot.js";
@@ -50,6 +52,8 @@ export type ProjectToolCall = z.infer<typeof ProjectToolCallSchema>;
 /** What a role answers while it explores: the tools it wants run, empty when it has what it needs. */
 export const ExploreOutputSchema = z.strictObject({
   tools: z.array(ProjectToolCallSchema).max(MAX_EXPLORE_CALLS_PER_ROUND),
+  /** What the role is looking for and why, shown in the chat as it works. See `SAY_GUIDE`. */
+  say: ToolNarrationSchema,
 });
 export type ExploreOutput = z.infer<typeof ExploreOutputSchema>;
 
@@ -79,7 +83,7 @@ export const EXPLORE_GUIDE =
   '"endLine": 0} lists a folder. Look for the existing code your answer builds on or must not duplicate: search ' +
   "for names before you assume something doesn't exist, then read what you find. Ask for several tools at once. " +
   `You get up to ${MAX_EXPLORE_ROUNDS} rounds. Reply with tools empty as soon as you have what you need, or ` +
-  "straight away if the request already shows enough.";
+  `straight away if the request already shows enough. ${SAY_GUIDE}`;
 
 /**
  * Lets a model look at project files on demand: list folders, search, and read files or lines of them. Reads only the
@@ -124,8 +128,9 @@ export class ProjectExplorer {
     for (let round = 1; round <= MAX_EXPLORE_ROUNDS; round++) {
       if (this.isSpent()) return;
       const roundsLeft = MAX_EXPLORE_ROUNDS - round;
-      const { tools } = await ask(withPerCallText(request.messages, this.exploreNote(roundsLeft)));
+      const { tools, say } = await ask(withPerCallText(request.messages, this.exploreNote(roundsLeft)));
       if (tools.length === 0) return;
+      if (say.trim()) narrate(say.trim());
       for (const call of tools) {
         if (this.isSpent()) break;
         const output = await this.run(call);

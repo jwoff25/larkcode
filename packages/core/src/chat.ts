@@ -42,6 +42,7 @@ import {
   type ChatToolResult,
   type ChatToolsOptions,
   renderToolResults,
+  ToolNarrationSchema,
 } from "./chat-tools.js";
 import { QUICK_CHANGE_MAX_CHUNKS } from "./chunk-plan.js";
 import { codeSelectionNote } from "./code-selection.js";
@@ -98,6 +99,8 @@ export const TriageSchema = z.strictObject({
   reply: z.string().min(1).max(8000),
   /** Files, folders or commands to look at before answering; LarkCode asks again with the results. See `CHAT_TOOLS_GUIDE`. */
   tools: ChatToolCallsSchema,
+  /** With `tools`: what the planner is checking and why, shown in the chat as it works. See `SAY_GUIDE`. */
+  say: ToolNarrationSchema,
 });
 export type Triage = z.infer<typeof TriageSchema>;
 

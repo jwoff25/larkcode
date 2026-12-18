@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { PlannedChunk } from "./chunk-plan.js";
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
-import { entryPointsToBuild, type PlanningEvent, planSession } from "./planning.js";
+import { entryPointsToBuild, type PlanningEvent, planNote, planSession } from "./planning.js";
 import { ResumeJournal } from "./resume-journal.js";
 import { approve } from "./session.js";
 import { writeSpec } from "./spec.js";
@@ -353,5 +353,15 @@ describe("entryPointsToBuild", () => {
       { path: "cli.mjs", content: "" },
     ];
     expect(entryPointsToBuild(snapshot, answerKey).map((e) => e.path)).toEqual(["cli.mjs"]);
+  });
+});
+
+describe("planNote", () => {
+  it("says how many chunks the work became and lists them, with at most eight titles", () => {
+    expect(planNote([{ title: "Add the counter" }, { title: "Print the count" }])).toBe(
+      "I've split the work into 2 chunks, each small enough to read and check on its own:\n1. Add the counter\n2. Print the count",
+    );
+    const many = Array.from({ length: 10 }, (_, i) => ({ title: `Chunk ${i + 1}` }));
+    expect(planNote(many).split("\n").at(-1)).toBe("…and 2 more.");
   });
 });
