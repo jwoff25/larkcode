@@ -2,7 +2,7 @@ import type { HarnessView, SessionView } from "@larkcode/rpc";
 import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useState } from "react";
 import { BirdLogo } from "./bird-logo.js";
 import { ChatPanel } from "./chat/chat-panel.js";
-import { DockLayout, focusMomentFor, planViewFor, useDockController } from "./dock-layout.js";
+import { DockLayout, focusMomentFor, focusPanelFor, planViewFor, useDockController } from "./dock-layout.js";
 import type { ColorScheme } from "./highlight.js";
 import { Gear, Key, TerminalIcon } from "./icons.js";
 import { LayoutMenu } from "./layout-menu.js";
@@ -55,12 +55,13 @@ function readChatWidth(): number {
 
 /**
  * A set-up project: a header with the session's steps, the chat on the left, and on the right one row of tabs in
- * working order (This chunk, Quiz, Manual tests, Plan, Code, History, Review), dockable if the user wants a split.
+ * working order (Changes, Quiz, Manual tests, Plan, Code, History, Review), dockable if the user wants a split.
  */
 export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings, terminal, ...decision }: Props) {
   const { controls } = useSessionContext();
-  const dock = useDockController(harness.layout, view.projectRoot, harness.phase, controls.showNotice);
   const focus = useMemo(() => focusMomentFor(harness), [harness]);
+  const needed = focus?.panel ?? focusPanelFor(harness.phase);
+  const dock = useDockController(harness.layout, view.projectRoot, needed, controls.showNotice);
   const [chatWidth, setChatWidth] = useState(readChatWidth);
   const [notesMode, setNotesMode] = useNotesMode();
   const [planView, setPlanView] = useState<PlanView>(() => planViewFor(harness.phase));

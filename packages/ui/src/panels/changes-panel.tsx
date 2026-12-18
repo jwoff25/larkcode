@@ -141,7 +141,7 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
 }
 
 /**
- * Tells the stylesheet where things are in This chunk, so the notes beside the code stick just under the sticky header
+ * Tells the stylesheet where things are in the Changes tab, so the notes beside the code stick just under the sticky header
  * (never behind it) and always fit in the part of the panel that shows: the header's height, the panel's, where the code
  * starts and how far the panel is scrolled (`--changes-header-height`, `--changes-view-height`, `--changes-code-top`,
  * `--changes-scroll`). The header's height changes with the window (its tabs and toggles wrap), so it's measured.

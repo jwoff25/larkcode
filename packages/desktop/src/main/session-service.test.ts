@@ -394,7 +394,7 @@ describe("the desktop session service", () => {
     const first = await handlers["session.approve"]({});
     expect(first.notices).toEqual([
       "Approved the LLD (2 chunks).",
-      "**Add src/a.mjs** (1 of 2) is in your files. Review it in the This chunk tab, then approve it, reject it or go back.",
+      "**Add src/a.mjs** (1 of 2) is in your files. Review it in the Changes tab, then approve it, reject it or go back.",
     ]);
     expect(first.view.harness).toMatchObject({
       phase: "AWAIT_DECISION",
@@ -406,7 +406,7 @@ describe("the desktop session service", () => {
     const second = await handlers["session.approve"]({});
     expect(second.notices).toEqual([
       "Approved **Add src/a.mjs**.",
-      "**Add src/b.mjs** (2 of 2) is in your files. Review it in the This chunk tab, then approve it, reject it or go back.",
+      "**Add src/b.mjs** (2 of 2) is in your files. Review it in the Changes tab, then approve it, reject it or go back.",
     ]);
     expect(second.view.harness?.presented?.chunk.id).toBe("002");
     expect(second.view.harness?.presented?.files).toEqual([{ file: "src/b.mjs", content: B }]);
@@ -572,7 +572,7 @@ describe("the desktop session service", () => {
 
     expect(result.notices).toEqual([
       "Rejected **Add src/a.mjs** and took it out of your files.",
-      "**Add a as a function** (1 of 2) is in your files. Review it in the This chunk tab, then approve it, reject it or go back.",
+      "**Add a as a function** (1 of 2) is in your files. Review it in the Changes tab, then approve it, reject it or go back.",
     ]);
     expect(result.view.harness).toMatchObject({
       phase: "AWAIT_DECISION",
@@ -928,7 +928,7 @@ describe("the desktop session service", () => {
         reply: [
           "I'll add `a` and `b`.",
           "Planned **Two constants** in 2 chunks.",
-          "**Add src/a.mjs** (1 of 2) is in your files. Review it in the This chunk tab, then approve it, reject it or go back.",
+          "**Add src/a.mjs** (1 of 2) is in your files. Review it in the Changes tab, then approve it, reject it or go back.",
         ],
       });
       expect(turn?.steps).toContainEqual({ kind: "step", text: "Reading the project and the conversation..." });

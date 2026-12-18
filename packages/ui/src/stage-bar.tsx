@@ -106,7 +106,7 @@ export function stagesFor(
 
 /**
  * The session's steps across the header, so where you are and what's left reads at a glance. Clicking a step opens
- * the panel that shows it: the HLD or LLD in Plan, the chunk you're on in This chunk, the rest of the chunks in the LLD,
+ * the panel that shows it: the HLD or LLD in Plan, the chunk you're on in the Changes tab, the rest of the chunks in the LLD,
  * and History at the end. Clicking an approved chunk before the one on show goes back to look at it again, and
  * clicking a chunk kept after it comes forward again.
  */

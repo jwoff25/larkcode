@@ -867,18 +867,18 @@ in the Spec panel and the chat says `Wrote the spec: ...`. Revising replaces it.
 
 **Expected:** progress messages for the answer key, checks and plan appear as the chat turn's steps. The Plan panel lists every
 chunk with its title, files and estimated lines. Approving the plan shows `Approved the plan (N chunks).` and the first
-chunk, with This chunk in front.
+chunk, with Changes in front.
 
 ### M6-6 Reading a chunk: hover notes, pinning, full file
 
-1. In This chunk, hover over a marked line, then move off it.
+1. In the Changes tab, hover over a marked line, then move off it.
 2. Tab to a line's note marker; press Enter on it, then move the pointer around.
 3. Click `Full file`, then `Diff`. If the chunk touches several files, switch between their tabs.
 
 **Expected:** hovering or focusing a marked line shows its notes beside the code, narrowest first, without moving the
 code under the pointer. Pressing the marker pins the note (`(pinned)`, marker pressed) until it is pressed again.
 Code is syntax-coloured in both light and dark mode. The file badge counts the files; each tab shows that file's diff
-or full content. This chunk shows the summary above the code and the why-notes below it.
+or full content. Changes shows the summary above the code and the why-notes below it.
 
 ### M6-7 Approving, going back and finishing
 
@@ -1113,11 +1113,11 @@ quiz.
 
 1. Set the project's quiz mode to `optional` and present a chunk. Click `Skip the quiz`.
 2. Click `Re-explain` (or press Cmd/Ctrl+Shift+E). Then type "why a constant" under `Something unclear?` in the
-   bottom of This chunk and click `Explain it differently`.
+   bottom of the Changes tab and click `Explain it differently`.
 
-**Expected:** step 1 moves to Your decision with Approve. Each re-explanation replaces This chunk's summary and notes
+**Expected:** step 1 moves to Your decision with Approve. Each re-explanation replaces Changes's summary and notes
 with a new explanation (the second aimed at your question) and the status line says `Explained the chunk again: see
-This chunk.` This chunk's code is unchanged.
+Changes.` Changes's code is unchanged.
 
 ### M7-12 A passed quiz left waiting at QUIZ
 
@@ -1357,7 +1357,7 @@ environment still show From the environment.
 4. Choose Save to project.
 
 **Expected:** step 1: the Layout menu shows Learner (every panel as one row of tabs) and
-Pro (the same, with Review split off beside This chunk) and Minimal (like Learner).
+Pro (the same, with Review split off beside Changes) and Minimal (like Learner).
 Step 2: the panels rearrange at once, the panel the phase needs stays in front, and
 `.harness/config.json` gains `"layout": { "preset": "minimal" }` (the middle panels as tabs in one group). Step 3: your arrangement comes back. Step 4: the menu shows Project layout, the notice
 says it was saved to `.harness/config.json`, and `layout` holds `"preset": "custom"` with the arrangement.
@@ -1367,7 +1367,7 @@ says it was saved to `.harness/config.json`, and `layout` holds `"preset": "cust
 1. Choose Export… and save the file. Open it in an editor.
 2. In another project, choose Import… and pick that file. Then try Import… with a JSON file that isn't a layout, and
    with a non-JSON file.
-3. Edit a project's `layout.dock` in `config.json` so This chunk is missing (delete its entry and its id in
+3. Edit a project's `layout.dock` in `config.json` so Changes is missing (delete its entry and its id in
    `grid`), and reopen it.
 
 **Expected:** step 1 suggests `<project>-layout.larkcode-layout.json`; the file has `larkcodeLayout: 1`, the name
@@ -2094,7 +2094,7 @@ opens it (the reasoning shows the model's thinking where the model streams it, t
 **Expected:** the turn is labelled `Quick change`. The steps show the answer key, plan and chunk being prepared (no
 clarifying questions, no spec or plan review). The reply says what will change, `Planned **...** in 1 chunk` (at most
 three), and that the chunk is in your files. The chunk is waiting for your decision with the usual card above the
-chat box (Approve, Reject…, Re-explain, Back) and This chunk in front. The Spec and Plan panels show the short
+chat box (Approve, Reject…, Re-explain, Back) and Changes in front. The Spec and Plan panels show the short
 spec and plan that were approved for you.
 
 ### CH-3 A big request gets an offer of a full plan
@@ -2197,11 +2197,11 @@ files and symbolic links are never listed. Before any chunk is approved the head
 
 ### MN-2 A chunk's explanations stay after it is approved
 
-1. Present a chunk and note its hover annotations in This chunk. Approve it.
+1. Present a chunk and note its hover annotations in the Changes tab. Approve it.
 2. Open the Code panel and pick the chunk's file. Hover a marked line, then click it.
 
 **Expected:** the file and its folder show a yellow note count; the file opens by default if it is the first with
-notes. The marked lines carry the same notes as in This chunk, captioned `From chunk 001`, and clicking pins
+notes. The marked lines carry the same notes as in the Changes tab, captioned `From chunk 001`, and clicking pins
 one. The notes are still there after a restart and after later chunks are approved.
 
 ### MN-3 Notes follow their code and vanish when it changes
@@ -2314,7 +2314,7 @@ quiz's re-explanation and the manual tests note render Markdown the same way.
 
 **Expected:** nothing switches while LarkCode is still working, so the tab you clicked stays open. The `Spec` tab
 opens when the spec is ready, and again when the revised spec is ready. Plan comes to the front when the plan is
-ready, `This chunk` comes to the front when each chunk is ready, `Quiz` comes to the front when the questions are
+ready, `Changes` comes to the front when each chunk is ready, `Quiz` comes to the front when the questions are
 ready and on `Manual tests` when the tests are written, and `Review` comes to the front when your edits are being
 reviewed. Asking a question in the chat that changes nothing leaves your tab
 alone. If you closed the panel that's needed, it reopens in the focused group.
@@ -2781,7 +2781,7 @@ chunks that need it.
 The chunker builds a feature forwards by functionality, the way a person writes it by hand: a file is set up with
 stubs and then filled in one group of functions at a time, constants, config and build commands arrive when first
 needed, unit tests ship with the function they test (and don't count against the line budget), and every chunk is
-smoke-tested. This chunk marks unit tests and links them to the code they check, and file tabs are tinted by
+smoke-tested. Changes marks unit tests and links them to the code they check, and file tabs are tinted by
 what the file is for.
 
 ### HP-1 One file, several chunks, by functionality
@@ -2812,7 +2812,7 @@ chunk. A chunk with a lot of test code isn't flagged or split because of its tes
 checked; a chunk that changes a test file also runs the tests, and a plan whose tests fail at a chunk is retried with
 "After chunk NNN the tests fail" in the feedback.
 
-### HP-4 Unit tests are marked and linked in This chunk
+### HP-4 Unit tests are marked and linked in the Changes tab
 
 1. Open a chunk that adds code and its unit tests in the app.
 2. Click the test file's tab, then hover a test.
@@ -3387,13 +3387,13 @@ the file is rewritten as soon as a project opens.
 
 ## Asking about selected lines (AQ)
 
-In This chunk (a chunk's diff or full file) and the Code panel, select lines and ask LarkCode about them. The
+In the Changes tab (a chunk's diff or full file) and the Code panel, select lines and ask LarkCode about them. The
 question goes to the chat with those lines as context, in whatever mode the chat is in; in Explain mode the answer
 also leaves margin notes on the lines.
 
 ### AQ-1 Select by line number and ask
 
-1. With a chunk on show, in This chunk click the new-file line number of the chunk's first line, then
+1. With a chunk on show, in the Changes tab click the new-file line number of the chunk's first line, then
    Shift-click the number three lines further down.
 2. Click **Ask LarkCode** in the notes card.
 3. Type "Why is this written this way?" and press Enter.
@@ -3422,7 +3422,7 @@ and the reply is about those lines.
 ### AQ-4 Clearing, changing views and limits
 
 1. Select a line, then click the × in the notes card.
-2. Select a line in This chunk's Diff view, then switch to Full file.
+2. Select a line in the Changes tab's Diff view, then switch to Full file.
 3. Ask about a line, then remove the chip from the chat box with its ×.
 4. In the Code panel, select an entire large generated file (over 20,000 characters).
 5. Select a blank line.
@@ -3699,15 +3699,15 @@ the HLD has no Skills section; the remaining chunks are written with them.
 
 **Expected:** the HLD has no Design direction section, and none of the design skills is in use.
 
-## This chunk panel header (CH)
+## Changes panel header (CH)
 
-The header of This chunk (the file count, the file tabs, the `+/−` line counts and the Diff / Full file toggle)
+The header of the Changes tab (the file count, the file tabs, the `+/−` line counts and the Diff / Full file toggle)
 stays at the top of the panel while the code scrolls beneath it.
 
 ### CH-1 The header stays in view while you scroll a file
 
 1. Present a chunk that changes several files, at least one of them long.
-2. In This chunk, choose the long file and click **Full file**. Scroll down to the end of the file.
+2. In the Changes tab, choose the long file and click **Full file**. Scroll down to the end of the file.
 
 **Expected:** the file tabs, the line counts and the Diff / Full file toggle stay at the top of the panel the whole
 way down; only the code moves. Clicking another file tab or **Diff** works without scrolling back up. A pinned note
@@ -3716,7 +3716,7 @@ beside the code stays in view just below the header.
 ### CH-2 Many file tabs don't push the code out of a short panel
 
 1. Present a chunk that changes many files (enough that the tabs wrap onto three or more rows).
-2. Drag This chunk's edge to make it short.
+2. Drag Changes's edge to make it short.
 
 **Expected:** the header takes at most about 40% of the panel's height and scrolls on its own; the code keeps the rest
 and scrolls separately.
@@ -3855,7 +3855,7 @@ indented `·` lines.
 ### CF-1 Code in the chunk's notes is laid out and highlighted
 
 1. Present a chunk whose summary, notes or Verify text holds a fenced code block (ask the chat to "show a usage
-   example in the explanation" if none does), and open This chunk.
+   example in the explanation" if none does), and open Changes.
 
 **Expected:** the panel starts with "Chunk N of M" over the title. Code blocks are coloured, indented and spread one
 statement per line even if the model wrote them on one line (JavaScript, TypeScript, JSON, CSS, HTML, YAML); a long
@@ -3920,15 +3920,15 @@ behaviour in the running app: they use a REPL, a script or the unit tests, or sa
 ## One row of tabs, stage bar and notes in the code (LR)
 
 The chat on the left; across the header a stage bar (Request · HLD · LLD · each chunk · Done); on the right one row
-of tabs in working order: This chunk, Quiz, Manual tests, Plan, Code, History, Review. A chunk's notes are cards in
+of tabs in working order: Changes, Quiz, Manual tests, Plan, Code, History, Review. A chunk's notes are cards in
 the code above the lines they explain.
 
-### LR-1 This chunk reads top to bottom
+### LR-1 Changes reads top to bottom
 
 1. Open a project at a chunk with several notes, some nested (a note on a whole function and notes on lines in it).
-2. Scroll This chunk to the bottom, then back up.
+2. Scroll Changes to the bottom, then back up.
 
-**Expected:** 1. This chunk is in front. It shows "Chunk N of M", the title and the summary, then the file tabs with
+**Expected:** 1. Changes is in front. It shows "Chunk N of M", the title and the summary, then the file tabs with
 the Notes and Diff / Full file switches, then the code. Each note is a coloured card just above the first line it
 explains, the wider note first; the marked lines keep their coloured bar. Nothing needs hovering and no note covers
 code. 2. The file tabs and switches stay at the top while the code scrolls under them. Below the code come Why,
@@ -3936,7 +3936,7 @@ Verify and "Explain it differently". There is no Description tab or sidebar.
 
 ### LR-2 Notes beside the code or hidden
 
-1. In This chunk, click Notes: `Beside`, then hover a marked line and click it.
+1. In the Changes tab, click Notes: `Beside`, then hover a marked line and click it.
 2. Make the panel narrow (widen the chat) with a long line in the code.
 3. Click `Hidden`, then restart the app.
 4. Open a file with margin notes in the Code tab.
@@ -3951,7 +3951,7 @@ bars; after the restart Hidden is still chosen. 4. The Code tab has the same Not
 2. At chunk 2, click `HLD`, `LLD`, `1`, `Chunk 2 of N` and `Done` in the header.
 
 **Expected:** 1. The current step is highlighted in yellow, finished steps have a green tick, later steps an empty
-circle. 2. HLD opens Plan on the HLD; LLD and chunk 1 open Plan on the LLD; Chunk 2 opens This chunk; Done opens
+circle. 2. HLD opens Plan on the HLD; LLD and chunk 1 open Plan on the LLD; Chunk 2 opens Changes; Done opens
 History. Clicking a step never changes the session. With many chunks the bar scrolls to keep the current step in view.
 
 ### LR-4 Plan follows the session
@@ -3968,7 +3968,7 @@ to the front showing the LLD. The HLD / LLD switch at the top of Plan works at a
 2. Choose Learner, Pro and Minimal from Layout.
 
 **Expected:** 1. It loads with no warning; HLD is gone (it's in Plan) and Quiz, Manual tests, Plan and History are tabs
-beside This chunk. 2. Learner and Minimal show every panel as one row of tabs; Pro splits Review beside This chunk.
+beside Changes. 2. Learner and Minimal show every panel as one row of tabs; Pro splits Review beside Changes.
 Light and dark mode both look right.
 
 ### LR-6 A long plan in a narrow window stays off the project's name
@@ -3983,7 +3983,7 @@ moving the page.
 
 ### LR-7 Notes beside the code stay readable while scrolling
 
-1. In This chunk, choose Notes: `Beside`. Pin a note on a line far down a long file, then scroll the code up and down.
+1. In the Changes tab, choose Notes: `Beside`. Pin a note on a line far down a long file, then scroll the code up and down.
 2. Repeat in a chunk with several files (so the file tabs wrap onto two lines) and in a short window.
 
 **Expected:** 1. The note card sticks just under the file tabs and switches; its heading is never hidden behind them.
@@ -4115,3 +4115,13 @@ chunks 2 and 3 as approved.
 
 **Expected:** `back` says the later chunks were kept and that chunk 1 stays approved. Each `approve` says it is moving
 on from a chunk you had already approved, and chunks 2 and 3 come back at once, chunk 2 still approved.
+
+### LR-8 A new chunk shows its changes first
+
+1. With manual tests on (gated) and the quiz off, approve a chunk so the next one arrives.
+2. Press `Get manual tests` on the decision card.
+3. Repeat with the quiz on (gated): approve a chunk, then press `Take the quiz`.
+
+**Expected:** 1. The Changes tab is in front (the tab is called Changes, not This chunk), not Manual tests. 2. Once the
+test cases are written, Manual tests comes to the front. 3. The same for the quiz: Changes first, Quiz once the
+questions are ready.

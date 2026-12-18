@@ -124,8 +124,8 @@ describe("the Layout menu", () => {
 
     await waitFor(() => expect(saveLayout).toHaveBeenCalledWith({ layout: { preset: "pro" } }));
     await waitFor(() => expect(select.value).toBe("pro"));
-    // The new arrangement still shows the panel the phase needs (This chunk, at AWAIT_DECISION).
-    expect(screen.getByText("This chunk").closest(".dv-tab")?.className).toContain("dv-active-tab");
+    // The new arrangement still shows the panel the phase needs (Changes, at AWAIT_DECISION).
+    expect(screen.getByText("Changes").closest(".dv-tab")?.className).toContain("dv-active-tab");
   });
 
   it("keeps the panel the phase needs in front after laying the panels out again", async () => {

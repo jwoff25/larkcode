@@ -540,7 +540,7 @@ with the Quiz panel.
   summary, annotations and why-notes replace the old ones in `chunk.json`; the code and any open quiz round stay.
 - **In the app.** The view carries the quiz with the settings; an open round's questions travel without their
   answers, explanations or the reasons for each choice (choices are plain text; the RPC schema refuses the rest), which arrive once the round is graded. The Quiz
-  panel is a tab beside This chunk and comes to the front at QUIZ. The actions bar at QUIZ offers Take the
+  panel is a tab beside Changes and comes to the front at QUIZ. The actions bar at QUIZ offers Take the
   quiz, Skip the quiz (only when optional), Re-explain, Reject… and Back; Re-explain is also on the chunk's decision
   and in the Session menu (Cmd/Ctrl+Shift+E).
 
@@ -610,7 +610,7 @@ tabs in working order** (dockview, so a tab can still be dragged to split):
 
 | Panel            | Contents                                                                                                                                                                                                                      |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **This chunk**   | The chunk read top to bottom: eyebrow, title and summary; the diff or full file (Shiki) with its notes as cards in the code, each above the first line it explains; then why-notes, verify step and "explain it differently". |
+| **Changes**      | The chunk read top to bottom: eyebrow, title and summary; the diff or full file (Shiki) with its notes as cards in the code, each above the first line it explains; then why-notes, verify step and "explain it differently". |
 | **Quiz**         | Questions, answers, results, and the "re-explain" flow                                                                                                                                                                        |
 | **Manual tests** | Things to try by hand, to check off                                                                                                                                                                                           |
 | **Plan**         | A switch between the HLD (request, `spec.md`) and the LLD (`lld.md`, every chunk with its status, the plan diff after a re-plan, go back). It follows the phase: HLD until the spec is approved, LLD after.                   |
@@ -618,13 +618,16 @@ tabs in working order** (dockview, so a tab can still be dragged to split):
 | **History**      | The chunk commits, with revert                                                                                                                                                                                                |
 | **Review**       | Diff classification results after edits: flagged bugs with accept/reject buttons, convention updates                                                                                                                          |
 
-- **Notes mode:** a Notes switch above the code (This chunk and Code) picks **In the code** (the default: inline
+- **What comes to the front:** a new chunk always shows Changes first. Quiz comes to the front only once a round of
+  questions exists, and Manual tests only once the test cases are written (`focusMomentFor`), so "Take the quiz" and
+  "Get manual tests" are pressed from the decision card with the code in view.
+- **Notes mode:** a Notes switch above the code (Changes and Code) picks **In the code** (the default: inline
   cards, widest range first, nothing to hover), **Beside** (the older card next to the code for the hovered or pinned
   line; the code scrolls sideways in its own column so the card never covers it) or **Hidden** (only the gutter
   tint). Remembered per window in local storage (`larkcode.notesMode`).
 - The sidebar of earlier versions (LLD, Description, Quiz, Manual tests, History in a sliding drawer) is gone; its
-  panels joined the row of tabs and Description merged into This chunk. Saved arrangements drop `spec` and
-  `description` and gain the new panels beside This chunk; the window's remembered arrangement key moved to
+  panels joined the row of tabs and Description merged into Changes. Saved arrangements drop `spec` and
+  `description` and gain the new panels beside Changes; the window's remembered arrangement key moved to
   `larkcode.layout.v3`.
 - **Customizable layout:** dockview drag, split, and tab. Layout presets ("Learner", "Pro", "Minimal") are saved to `config.json` and can be exported and shared.
 - **Actions bar:** Approve · I've edited · Reject (with a reason) · Re-explain · Back · Pause.

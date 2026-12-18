@@ -16,13 +16,13 @@ for each of them the next time it starts. Launching the app again while it runs 
 
 The header shows where the session is: **Request · HLD · LLD · Chunk 1 of 3 · 2 · 3 · Done**. Steps that are done
 have a tick and the current one is highlighted. Click a step to open what shows it: the HLD or LLD in Plan, the
-chunk you're on in This chunk, a later chunk in the LLD, and History at the end.
+chunk you're on in the Changes tab, a later chunk in the LLD, and History at the end.
 
 To the right of the chat, the panels sit in one row of tabs, in the order you use them:
 
 | Panel        | Shows                                                                                                                                                      |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| This chunk   | The chunk's title and summary, its code with the notes in it, then why it was done this way and how to check it                                            |
+| Changes      | The chunk's title and summary, its code with the notes in it, then why it was done this way and how to check it                                            |
 | Quiz         | The chunk's quiz, your results, and "explain it another way"                                                                                               |
 | Manual tests | Things to try by hand to see the chunk working, to check off                                                                                               |
 | Plan         | The HLD (your request and the High Level Design) or the LLD (every chunk and its status, and a proposed re-plan with its diff), with a switch between them |
@@ -30,8 +30,9 @@ To the right of the chat, the panels sit in one row of tabs, in the order you us
 | History      | The chunk commits, which you can revert                                                                                                                    |
 | Review       | What LarkCode made of your edits: fixes to accept or reject, questions                                                                                     |
 
-The panel that needs you comes to the front as the session moves on: Plan when the HLD or LLD is ready, This chunk
-for each chunk, then Quiz and Manual tests. You can drag a tab to split the panels if you want two side by side.
+The panel that needs you comes to the front as the session moves on: Plan when the HLD or LLD is ready, Changes
+for each chunk, then Quiz and Manual tests once their questions or test cases are written (a new chunk always
+shows its changes first). You can drag a tab to split the panels if you want two side by side.
 
 ### Notes in the code
 

@@ -83,7 +83,7 @@ describe("the stage bar", () => {
     render(<App client={session.client} />);
     fireEvent.click(screen.getByRole("button", { name: "Open a project folder…" }));
     const bar = await screen.findByRole("navigation", { name: "Progress" });
-    await waitFor(() => expect(activeTab()).toBe("This chunk"));
+    await waitFor(() => expect(activeTab()).toBe("Changes"));
 
     const current = within(bar).getByRole("button", { name: "Chunk 1 of 2" });
     expect(current.getAttribute("aria-current")).toBe("step");
@@ -99,7 +99,7 @@ describe("the stage bar", () => {
     expect(await screen.findByRole("region", { name: "LLD" })).toBeTruthy();
 
     fireEvent.click(current);
-    await waitFor(() => expect(activeTab()).toBe("This chunk"));
+    await waitFor(() => expect(activeTab()).toBe("Changes"));
 
     fireEvent.click(within(bar).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(activeTab()).toBe("History"));

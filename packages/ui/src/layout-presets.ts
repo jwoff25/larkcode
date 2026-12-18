@@ -11,7 +11,7 @@ export type DockPanelId = (typeof DOCK_PANEL_IDS)[number];
 export type PanelId = DockPanelId;
 
 export const PANEL_TITLES: Readonly<Record<PanelId, string>> = {
-  changes: "This chunk",
+  changes: "Changes",
   quiz: "Quiz",
   tests: "Manual tests",
   plan: "Plan",
@@ -91,7 +91,7 @@ function pruneNode(node: unknown, keep: ReadonlySet<string>): Json | undefined {
 
 /**
  * A saved arrangement with only today's panels. Older arrangements may hold the HLD (`spec`, now part of Plan), the
- * Description (now part of This chunk) and What's next (gone).
+ * Description (now part of the Changes tab) and What's next (gone).
  */
 export function pruneDock(dock: DockLayout): DockLayout {
   const keep: ReadonlySet<string> = new Set(DOCK_PANEL_IDS);
@@ -109,8 +109,8 @@ export function pruneDock(dock: DockLayout): DockLayout {
 
 /**
  * Replaces the panels with a saved arrangement, without the panels that are gone, and adds any panel it was saved
- * without beside This chunk. Returns false (and leaves the learner preset in place) when it can't be
- * loaded or has no This chunk tab, such as one saved by another version.
+ * without beside Changes. Returns false (and leaves the learner preset in place) when it can't be
+ * loaded or has no Changes tab, such as one saved by another version.
  */
 export function applyDock(api: DockviewApi, dock: DockLayout): boolean {
   try {
