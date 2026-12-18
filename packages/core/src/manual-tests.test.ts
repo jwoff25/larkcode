@@ -1,4 +1,5 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { defaultConfig, type ManualTestMode, type QuizMode } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
@@ -37,14 +38,26 @@ const tempDir = useTempDirs();
 const env = { ...process.env };
 
 const twoTests = {
-  note: "Start a Node REPL in the project folder first.",
+  note: "Open a terminal in the project folder first.",
+  tests: [
+    { title: "Adds two numbers", steps: ["Run: node sum.mjs 2 3"], expected: "5" },
+    { title: "Adds negatives", steps: ["Run: node sum.mjs -1 -2"], expected: "-3" },
+  ],
+  testData: [],
+};
+
+const withData = {
+  note: null,
   tests: [
     {
-      title: "Adds two numbers",
-      steps: ['Run: const { sum } = await import("./src/sum.mjs")', "Run: sum(2, 3)"],
-      expected: "5",
+      title: "Sums a file",
+      steps: ["Run: node sum.mjs --file .harness/test-data/numbers.txt"],
+      expected: "6",
     },
-    { title: "Adds negatives", steps: ["Run: sum(-1, -2)"], expected: "-3" },
+  ],
+  testData: [
+    { path: "numbers.txt", content: "1\n2\n3\n" },
+    { path: "more/empty.txt", content: "" },
   ],
 };
 
@@ -121,7 +134,7 @@ describe("gated manual tests", () => {
   });
 
   it("lets a chunk with nothing to try by hand be approved straight away", async () => {
-    const nothing = { note: "This chunk only adds a helper nothing calls yet.", tests: [] };
+    const nothing = { note: "This chunk only adds a helper nothing calls yet.", tests: [], testData: [] };
     const { root, store, providerFor } = await manualTestsProject("gated", [nothing]);
 
     const { manualTests } = await startManualTests(root, { providerFor });
@@ -157,6 +170,59 @@ describe("gated manual tests", () => {
     expect(await store.readCursor()).toMatchObject({ phase: "ALTERNATIVE" });
     await back(root);
     expect(await store.readCursor()).toMatchObject({ phase: "PLAN_REVIEW" });
+  });
+});
+
+describe("test data for manual tests", () => {
+  const dataDir = (root: string) => join(root, ".harness", "test-data");
+
+  it("writes the test data before the tests and deletes it when the chunk leaves them", async () => {
+    const { root, store, explainer, providerFor } = await manualTestsProject("gated", [withData]);
+
+    const { manualTests } = await startManualTests(root, { providerFor });
+
+    expect(manualTests.testData).toEqual(withData.testData);
+    expect(await readFile(join(dataDir(root), "numbers.txt"), "utf8")).toBe("1\n2\n3\n");
+    expect(await readFile(join(dataDir(root), "more", "empty.txt"), "utf8")).toBe("");
+    const system = explainer.requests[1]?.system ?? "";
+    expect(system).toContain("Never ask the user to run the unit or integration tests");
+    expect(system).toContain("LarkCode writes them to .harness/test-data/ before the user starts");
+    expect(system).toContain("don't force tests");
+    // Gone (a restored checkpoint, say): asking for the tests again puts the files back.
+    await rm(dataDir(root), { recursive: true });
+    await startManualTests(root, { providerFor });
+    expect(await readFile(join(dataDir(root), "numbers.txt"), "utf8")).toBe("1\n2\n3\n");
+
+    await checkManualTests(root, { numbers: [1], checked: true });
+    await approve(root);
+    expect(existsSync(dataDir(root))).toBe(false);
+    expect(await store.readLog()).toContainEqual(expect.objectContaining({ outcome: "passed", count: 1 }));
+  });
+
+  it("deletes the test data when the tests are skipped or the chunk is rejected", async () => {
+    const skipped = await manualTestsProject("optional", [withData]);
+    await startManualTests(skipped.root, { providerFor: skipped.providerFor });
+    await skipManualTests(skipped.root);
+    expect(existsSync(dataDir(skipped.root))).toBe(false);
+
+    const rejected = await manualTestsProject("gated", [withData]);
+    await startManualTests(rejected.root, { providerFor: rejected.providerFor });
+    await reject(rejected.root, { reason: "the sum is wrong" });
+    expect(existsSync(dataDir(rejected.root))).toBe(false);
+  });
+
+  it("retries a draft that has the user run the test suite, telling the explainer why", async () => {
+    const runsTests = {
+      note: null,
+      tests: [{ title: "Tests pass", steps: ["Run: npm test"], expected: "All green" }],
+      testData: [],
+    };
+    const { root, explainer, providerFor } = await manualTestsProject("optional", [runsTests, twoTests]);
+
+    const { manualTests } = await startManualTests(root, { providerFor });
+
+    expect(manualTests.tests.map((t) => t.title)).toEqual(["Adds two numbers", "Adds negatives"]);
+    expect(JSON.stringify(explainer.requests[2]?.messages ?? [])).toContain("runs automated tests");
   });
 });
 
@@ -206,11 +272,69 @@ describe("the gate order", () => {
 
 describe("the manual tests schema", () => {
   it("needs a note when there are no tests, and refuses two tests with the same title", () => {
-    expect(manualTestsDraftSchema.safeParse({ note: null, tests: [] }).success).toBe(false);
+    expect(manualTestsDraftSchema.safeParse({ note: null, tests: [], testData: [] }).success).toBe(false);
     const test = { title: "Adds", steps: ["Run it"], expected: "5" };
-    const repeated = manualTestsDraftSchema.safeParse({ note: null, tests: [test, { ...test, title: " adds " }] });
+    const repeated = manualTestsDraftSchema.safeParse({
+      note: null,
+      tests: [test, { ...test, title: " adds " }],
+      testData: [],
+    });
     expect(repeated.error?.issues[0]?.message).toBe("each test checks something different");
-    expect(manualTestsDraftSchema.safeParse({ note: null, tests: [test] }).success).toBe(true);
+    expect(manualTestsDraftSchema.safeParse({ note: null, tests: [test], testData: [] }).success).toBe(true);
+  });
+
+  it("refuses steps that run the automated tests or have the user write code, and keeps the user's own actions", () => {
+    const schema = manualTestsDraftSchemaFor([], [], { test: ["make", "check"] });
+    const draft = (step: string) => ({
+      note: null,
+      tests: [{ title: "It works", steps: [step], expected: "ok" }],
+      testData: [],
+    });
+    const message = (step: string) => schema.safeParse(draft(step)).error?.issues[0]?.message ?? "";
+
+    for (const step of [
+      "Run: pnpm test",
+      "Run `npm run test -- sum`",
+      "Run npx vitest run src/sum.test.ts",
+      "Run pytest -k sum",
+      "Run: go test ./...",
+      "Run make check",
+    ]) {
+      expect(message(step), step).toContain("runs automated tests");
+    }
+    for (const step of [
+      "Open a Node REPL",
+      'Run: node -e "console.log(1)"',
+      "Run python3 -c 'import app'",
+      "Create a script called try.mjs",
+      "Paste the following code into the console",
+    ]) {
+      expect(message(step), step).toContain("write or run code of their own");
+    }
+    for (const step of [
+      "Open http://localhost:5173 and click Add",
+      "Run: node cli.mjs import .harness/test-data/users.csv",
+      "Press Enter",
+      "Run: pnpm dev",
+    ]) {
+      expect(schema.safeParse(draft(step)).success, step).toBe(true);
+    }
+  });
+
+  it("keeps test data inside the test data folder, one file per path", () => {
+    const test = { title: "Imports", steps: ["Import the file"], expected: "3 rows" };
+    const draft = (testData: unknown) => ({ note: null, tests: [test], testData });
+    for (const path of ["../escape.txt", "/etc/passwd", ".env", "a/../b", "a\\b", "dir/.hidden", ""]) {
+      expect(manualTestsDraftSchema.safeParse(draft([{ path, content: "x" }])).success, path).toBe(false);
+    }
+    const clash = manualTestsDraftSchema.safeParse(
+      draft([
+        { path: "a", content: "" },
+        { path: "a/b.txt", content: "" },
+      ]),
+    );
+    expect(clash.error?.issues[0]?.message).toContain("a clashes with a/b.txt");
+    expect(manualTestsDraftSchema.safeParse(draft([{ path: "in/users.csv", content: "id\n1\n" }])).success).toBe(true);
   });
 });
 
@@ -219,14 +343,18 @@ describe("manual tests before the entry point exists", () => {
 
   it("refuses a step that runs a missing entry point, by script or by file", () => {
     const schema = manualTestsDraftSchemaFor([server], ["package.json"]);
-    const draft = (step: string) => ({ note: null, tests: [{ title: "Login", steps: [step], expected: "200" }] });
+    const draft = (step: string) => ({
+      note: null,
+      tests: [{ title: "Login", steps: [step], expected: "200" }],
+      testData: [],
+    });
     const result = schema.safeParse(draft("Run: pnpm dev"));
     expect(result.error?.issues[0]).toMatchObject({
       path: ["tests", 0, "steps", 0],
       message: expect.stringContaining("src/server.ts isn't in the project yet"),
     });
     expect(schema.safeParse(draft("Run: npx tsx src/server.ts")).success).toBe(false);
-    expect(schema.safeParse(draft("Run: pnpm test src/auth.test.ts")).success).toBe(true);
+    expect(schema.safeParse(draft("Open http://localhost:3000/login")).success).toBe(true);
   });
 
   it("tells the explainer which chunk adds the entry point and retries a test that runs it anyway", async () => {
@@ -242,7 +370,11 @@ describe("manual tests before the entry point exists", () => {
       },
     });
     await store.writeConfig({ ...(await store.readConfig()), manualTests: { mode: "optional" } });
-    const runsMissing = { note: null, tests: [{ title: "Starts", steps: ["Run: npm start"], expected: "No error" }] };
+    const runsMissing = {
+      note: null,
+      tests: [{ title: "Starts", steps: ["Run: npm start"], expected: "No error" }],
+      testData: [],
+    };
     const models = deliveryModels([EXPLANATIONS[0] ?? "", JSON.stringify(runsMissing), JSON.stringify(twoTests)]);
     await presentChunk(root, { providerFor: models.providerFor, env });
 

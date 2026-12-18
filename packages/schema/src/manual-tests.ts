@@ -4,6 +4,42 @@ import { ChunkIdSchema, GitShaSchema } from "./common.js";
 /** The most manual tests suggested for one chunk. */
 export const MAX_MANUAL_TESTS = 6;
 
+/** The most test data files LarkCode prepares for one chunk's manual tests. */
+export const MAX_MANUAL_TEST_DATA_FILES = 6;
+
+/** The largest test data file, in characters. */
+export const MAX_MANUAL_TEST_DATA_CHARS = 20_000;
+
+/** The folder, inside `.harness/`, where LarkCode writes the test data for the manual tests being tried. */
+export const MANUAL_TEST_DATA_DIR = "test-data";
+
+/**
+ * A test data file's path inside the test data folder: relative, `/`-separated, each part letters, digits, `.`, `_`
+ * or `-`, and none starting with a dot (so no `..` and no hidden files).
+ */
+export const ManualTestDataPathSchema = z
+  .string()
+  .max(200)
+  .regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/, {
+    message: "a relative path such as sample.csv or input/users.json: letters, digits, . _ - and /, no leading dots",
+  });
+
+/**
+ * A file LarkCode writes before the user tries the manual tests and deletes when they are done with them, such as a
+ * sample CSV for a command to import, so the user never has to make test data by hand.
+ */
+export const ManualTestDataSchema = z.strictObject({
+  /** Where the file goes inside `.harness/test-data/`. */
+  path: ManualTestDataPathSchema,
+  content: z.string().max(MAX_MANUAL_TEST_DATA_CHARS),
+});
+export type ManualTestData = z.infer<typeof ManualTestDataSchema>;
+
+/** The project-relative path of a test data file, as the user's steps name it. */
+export function manualTestDataPath(path: string): string {
+  return `.harness/${MANUAL_TEST_DATA_DIR}/${path}`;
+}
+
 /** One check the user does by hand, such as running the app and trying the new feature. */
 export const ManualTestSchema = z.strictObject({
   /** What the test checks, in a few words, such as "Empty name is refused". */
@@ -30,6 +66,11 @@ export const ManualTestsSchema = z
     /** Anything the user needs before or between the tests, or why there are none; null when there's nothing. */
     note: z.string().min(1).nullable(),
     tests: z.array(ManualTestSchema).max(MAX_MANUAL_TESTS),
+    /**
+     * The test data LarkCode prepared for these tests in `.harness/test-data/`, written before they are tried and
+     * deleted once the chunk leaves them. Absent in files written before there was test data.
+     */
+    testData: z.array(ManualTestDataSchema).max(MAX_MANUAL_TEST_DATA_FILES).optional(),
   })
   .refine((manual) => manual.tests.length > 0 || manual.note !== null, {
     path: ["note"],
@@ -38,5 +79,12 @@ export const ManualTestsSchema = z
   .refine((manual) => new Set(manual.tests.map((test) => test.title)).size === manual.tests.length, {
     path: ["tests"],
     message: "each test needs its own title",
-  });
+  })
+  .refine(
+    (manual) => new Set((manual.testData ?? []).map((file) => file.path)).size === (manual.testData ?? []).length,
+    {
+      path: ["testData"],
+      message: "each test data file needs its own path",
+    },
+  );
 export type ManualTests = z.infer<typeof ManualTestsSchema>;

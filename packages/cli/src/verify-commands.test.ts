@@ -65,9 +65,10 @@ function reply(request: RecordedRequest): string {
     return JSON.stringify({
       note: null,
       tests: [
-        { title: "Adds two numbers", steps: ["Open a Node REPL", "Run sum(2, 3)"], expected: "5" },
-        { title: "Adds negatives", steps: ["Run sum(-1, -2)"], expected: "-3" },
+        { title: "Adds two numbers", steps: ["Open a terminal", "Run node sum.mjs 2 3"], expected: "5" },
+        { title: "Adds negatives", steps: ["Run node sum.mjs -1 -2"], expected: "-3" },
       ],
+      testData: [{ path: "numbers.txt", content: "1\n2\n" }],
     });
   }
   if (body.includes("You are the explainer")) {
@@ -120,14 +121,16 @@ async function verifyProject(): Promise<{ io: Io; out: string[]; err: string[] }
 const CHECKLIST = [
   "",
   'Manual tests for "Chunk 001":',
+  "LarkCode made these files for the tests and deletes them when you're done with the tests:",
+  "  .harness/test-data/numbers.txt",
   "",
   "[ ] 1. Adds two numbers",
-  "      1) Open a Node REPL",
-  "      2) Run sum(2, 3)",
+  "      1) Open a terminal",
+  "      2) Run node sum.mjs 2 3",
   "      Expect: 5",
   "",
   "[ ] 2. Adds negatives",
-  "      1) Run sum(-1, -2)",
+  "      1) Run node sum.mjs -1 -2",
   "      Expect: -3",
 ];
 

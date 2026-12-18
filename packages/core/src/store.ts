@@ -20,6 +20,9 @@ import {
   isLegacyQuiz,
   type LogEvent,
   LogEventSchema,
+  MANUAL_TEST_DATA_DIR,
+  type ManualTestData,
+  ManualTestDataSchema,
   type ManualTests,
   ManualTestsSchema,
   type MarginNotes,
@@ -309,6 +312,23 @@ export class HarnessStore {
   /** Validates and atomically writes `chunks/<id>/manual-tests.json`. */
   writeManualTests(manualTests: ManualTests): Promise<void> {
     return this.writeJson(manualTestsFile(manualTests.chunkId), ManualTestsSchema, manualTests);
+  }
+
+  /**
+   * Replaces whatever is in `.harness/test-data/` with `files`: the test data for the manual tests being tried. The
+   * schema keeps each path inside the folder.
+   */
+  async writeManualTestData(files: readonly ManualTestData[]): Promise<void> {
+    await this.removeManualTestData();
+    for (const file of files) {
+      const { path } = ManualTestDataSchema.parse(file);
+      await atomicWrite(this.path(join(MANUAL_TEST_DATA_DIR, ...path.split("/"))), file.content);
+    }
+  }
+
+  /** Deletes `.harness/test-data/`, if it is there: the manual tests it was for are done with. */
+  async removeManualTestData(): Promise<void> {
+    await rm(this.path(MANUAL_TEST_DATA_DIR), { recursive: true, force: true });
   }
 
   /** The Low Level Design (`lld.md`), or "" for a plan made before there was one, such as an answer-key plan. */

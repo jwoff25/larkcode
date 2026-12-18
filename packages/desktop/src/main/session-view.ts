@@ -30,6 +30,7 @@ import {
   type Cursor,
   defaultLayoutPreset,
   type ManualTests,
+  manualTestDataPath,
   manualTestMode,
   type Phase,
   type Plan,
@@ -143,6 +144,7 @@ export function toManualTestsView(config: Config, manualTests: ManualTests | und
     note: manualTests?.note ?? null,
     tests: manualTests?.tests ?? [],
     isWritten: manualTests !== undefined,
+    testData: (manualTests?.testData ?? []).map((file) => manualTestDataPath(file.path)),
   };
 }
 

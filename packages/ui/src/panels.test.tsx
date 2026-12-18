@@ -528,14 +528,14 @@ describe("the Quiz panel", () => {
 
 describe("the Manual tests panel", () => {
   const tests = [
-    { title: "Adds two numbers", steps: ["Open a Node REPL", "Run sum(2, 3)"], expected: "5", checked: true },
-    { title: "Adds negatives", steps: ["Run sum(-1, -2)"], expected: "-3", checked: false },
+    { title: "Adds two numbers", steps: ["Open a terminal", "Run node sum.mjs 2 3"], expected: "5", checked: true },
+    { title: "Adds negatives", steps: ["Run node sum.mjs -1 -2"], expected: "-3", checked: false },
   ];
   const verifying = (manualTests: Partial<HarnessView["manualTests"] & object> = {}) =>
     sessionView(
       harnessView({
         phase: "VERIFY",
-        manualTests: { mode: "gated", note: null, tests: [], isWritten: false, ...manualTests },
+        manualTests: { mode: "gated", note: null, tests: [], isWritten: false, testData: [], ...manualTests },
       }),
     );
 
@@ -551,13 +551,20 @@ describe("the Manual tests panel", () => {
   });
 
   it("checks tests off one at a time and holds Approve until every one is checked", async () => {
-    const view = verifying({ isWritten: true, note: "Start a REPL first.", tests });
+    const view = verifying({
+      isWritten: true,
+      note: "Open a terminal first.",
+      tests,
+      testData: [".harness/test-data/numbers.txt"],
+    });
     const { handlers } = await openApp(view, { "session.checkManualTests": vi.fn(async () => result(view)) });
     const panel = await screen.findByRole("region", { name: "Manual tests" });
 
     expect(within(panel).getByText("1 of 2 checked off")).toBeTruthy();
-    expect(within(panel).getByText("Start a REPL first.")).toBeTruthy();
-    expect(within(panel).getByText("Run sum(2, 3)")).toBeTruthy();
+    expect(within(panel).getByText("Open a terminal first.")).toBeTruthy();
+    expect(within(panel).getByText(/LarkCode made these files for the tests/)).toBeTruthy();
+    expect(within(panel).getByText(".harness/test-data/numbers.txt")).toBeTruthy();
+    expect(within(panel).getByText("Run node sum.mjs 2 3")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Get manual tests" })).toBeNull();
     expect(screen.getByRole("button", { name: "Approve" })).toHaveProperty("disabled", true);
 

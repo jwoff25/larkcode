@@ -550,6 +550,18 @@ its quiz (or straight after PRESENT when quizzes are off) instead of going to AW
   with the same title. A chunk that can't be tried by hand yet (a type nothing uses) gets no tests and a `note` saying
   why; `note` can also say what to do first, such as starting the dev server. Asking again returns the saved tests,
   with what is checked off, without a model call.
+- **What a user would do.** Manual tests drive the program as a user does: click through the UI, run its CLI
+  command, send a request to its server. They never have the user run the unit or integration tests, the build or
+  the type checker (LarkCode runs those itself), and never have them write code, a script or a stub, open a REPL or
+  run `node -e`/`python -c`. The draft schema refuses such a step (a test runner, the project's own `test` command,
+  a REPL or inline script) with a reason, so the explainer retries. A chunk with nothing a user can see or do gets no
+  tests rather than forced ones.
+- **Test data.** A test that needs input files lists them in `testData` (at most 6, 20,000 characters each, paths
+  inside the folder only). `startManualTests` writes them to `.harness/test-data/` before the user starts (and again
+  when asked for the saved tests, in case they went), steps name them by that path, and `manual-tests.json` keeps
+  them. The folder is deleted when the chunk leaves VERIFY, however it leaves (approve, skip, reject, back), so the
+  user neither makes nor cleans up test data. Files a program can only read from a fixed place in the project are out
+  of scope: the tests pass the prepared file the way a user would (an argument, a file picker, pasted text).
 - **Checking off.** `checkManualTests` checks off (or un-checks) tests by number; a number that isn't a test changes
   nothing. Checking off the last one doesn't move the session: the user approves the chunk.
 - **Gating.** `approve` at VERIFY with every test checked off (or none to do) logs a `manual-tests` event with
@@ -561,8 +573,8 @@ its quiz (or straight after PRESENT when quizzes are off) instead of going to AW
   A failing test is fixed by editing the chunk (reviewed on approve) or by rejecting it with what failed.
 - **`manual-tests.json`** keeps the tests for one presentation of a chunk, keyed by its `appliedSha`: a chunk
   presented again (after a rejection, say) gets new tests.
-- **In the app.** The view carries `manualTests` (mode, note, tests, whether they are written) whenever a chunk is
-  presented. The Manual tests panel sits with the Quiz panel and comes to the front at VERIFY; a layout saved before
+- **In the app.** The view carries `manualTests` (mode, note, tests, whether they are written, the test data paths)
+  whenever a chunk is presented; the panel and `larkcode verify` list the prepared files above the tests. The Manual tests panel sits with the Quiz panel and comes to the front at VERIFY; a layout saved before
   it existed gets it beside the Quiz panel. The actions bar at VERIFY offers Get manual tests (until they are
   written), Approve (disabled while gated tests are left), Skip manual tests (only when optional), Re-explain,
   Reject… and Back.

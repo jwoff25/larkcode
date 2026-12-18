@@ -32,6 +32,8 @@ export async function moveTo(
     attempt: 0,
   };
   await store.writeCursor(next);
+  // The test data LarkCode prepared for the manual tests goes once the chunk leaves them, however it leaves.
+  if (cursor.phase === "VERIFY" && to !== "VERIFY") await store.removeManualTestData();
   const ts = options.now().toISOString();
   await store.appendLog({ ts, type: "transition", from: cursor.phase, to, chunkId: next.chunkId });
   return next;
