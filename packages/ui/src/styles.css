@@ -421,30 +421,6 @@ code {
   gap: 2px;
 }
 
-.progress-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--fg-muted);
-  white-space: nowrap;
-}
-
-.progress-track {
-  width: 64px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--bg-hover);
-  overflow: hidden;
-}
-
-.progress-fill {
-  display: block;
-  height: 100%;
-  background: var(--lark);
-  border-radius: inherit;
-}
-
 .workspace-body {
   flex: 1;
   min-height: 0;
@@ -488,165 +464,6 @@ body.is-resizing .splitter::after {
   min-width: 0;
   min-height: 0;
   background: var(--bg-elevated);
-}
-
-/*
- * The sidebar on the right: a rail of tabs, and a drawer that slides out over the code while hovered (peek) or takes
- * its own column when opened or pinned.
- */
-.sidebar {
-  --rail-width: 34px;
-  position: relative;
-  display: flex;
-  min-width: var(--rail-width);
-  min-height: 0;
-  z-index: 6;
-}
-
-.sidebar-drawer {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: var(--rail-width);
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--bg-elevated);
-  border-left: 1px solid var(--border);
-  box-shadow: var(--shadow-md);
-  transform: translateX(16px);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition:
-    transform 160ms ease,
-    opacity 160ms ease,
-    visibility 0s linear 160ms;
-}
-
-.sidebar[data-state="peek"] .sidebar-drawer {
-  transform: none;
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transition:
-    transform 160ms ease,
-    opacity 160ms ease;
-}
-
-.sidebar[data-state="open"] .sidebar-drawer,
-.sidebar[data-state="pinned"] .sidebar-drawer {
-  position: relative;
-  right: auto;
-  transform: none;
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  box-shadow: none;
-  transition: none;
-}
-
-.sidebar-resize {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -4px;
-  width: 8px;
-  z-index: 2;
-  cursor: col-resize;
-  outline-offset: -2px;
-}
-
-.sidebar-resize:hover,
-.sidebar-resize:focus-visible {
-  background: linear-gradient(to right, transparent 3px, var(--lark) 3px, var(--lark) 5px, transparent 5px);
-}
-
-.sidebar-header {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 34px;
-  flex-shrink: 0;
-  padding: 0 6px 0 16px;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
-}
-
-.sidebar-header h2 {
-  flex: 1;
-  margin: 0;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.sidebar-header .icon-button {
-  min-height: 24px;
-  padding: 3px 6px;
-}
-
-.sidebar-header .icon-button[aria-pressed="true"] {
-  color: var(--lark-ink);
-  background: var(--lark-soft);
-}
-
-.sidebar-panel {
-  flex: 1;
-  min-height: 0;
-}
-
-.sidebar-panel[hidden] {
-  display: none;
-}
-
-.sidebar-rail {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: var(--rail-width);
-  flex-shrink: 0;
-  padding: 8px 0;
-  background: var(--bg);
-  border-left: 1px solid var(--border);
-}
-
-.sidebar-tab {
-  position: relative;
-  min-height: 0;
-  padding: 12px 0;
-  margin: 0 4px;
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  color: var(--fg-muted);
-  font-size: 12px;
-  writing-mode: vertical-rl;
-  border-radius: var(--radius-sm);
-}
-
-.sidebar-tab:hover:not(:disabled) {
-  color: var(--fg);
-}
-
-.sidebar-tab[aria-pressed="true"] {
-  color: var(--fg);
-  background: var(--bg-elevated);
-  border-color: var(--border);
-  box-shadow: inset -2px 0 0 var(--fg);
-}
-
-.sidebar-tab[data-attention="true"]::after {
-  content: "";
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--lark);
-  box-shadow: 0 0 0 1.5px var(--bg);
 }
 
 .popover,
@@ -1996,28 +1813,42 @@ body.is-resizing .splitter::after {
 }
 
 /*
- * The Changes panel scrolls only its code: the header with the file tabs, the line counts and the Diff / Full file
- * toggle stays at the top, and the notes beside the code stick to the top of the code's own scroll area.
+ * This chunk reads top to bottom and scrolls as one page: the title and summary, then the code, then why and how to
+ * check it. The header with the file tabs and toggles sticks to the top while the page scrolls under it, and the notes
+ * beside the code (when shown there) stick just below it.
  */
 .panel.changes {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding-bottom: 0;
+  --changes-header-height: 46px;
 }
 
 .changes-header {
-  flex: none;
-  /* A long list of file tabs scrolls on its own rather than squeezing the code out of the panel. */
-  max-height: 40%;
+  position: sticky;
+  top: -14px;
+  z-index: 3;
+  margin: 0 -18px 10px;
+  padding: 8px 18px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+  /* A long list of file tabs scrolls on its own rather than covering the code. */
+  max-height: 40vh;
   overflow-y: auto;
 }
 
+.changes .note-card {
+  top: calc(var(--changes-header-height) - 4px);
+}
+
 .changes-code {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding-bottom: 24px;
+  padding-bottom: 8px;
+}
+
+.chunk-intro .doc-summary {
+  max-width: 780px;
+  margin-top: 6px;
+}
+
+.chunk-details > * {
+  max-width: 780px;
 }
 
 /* Notes sit beside the code, never above it: a note that pushed the code down would move the line under the pointer. */
@@ -3676,4 +3507,228 @@ tr.has-note.note-tested .gutter {
 
 .chat-note > :last-child {
   margin-bottom: 0;
+}
+
+/* The session's steps across the header: Request, HLD, LLD, each chunk, Done. */
+.stage-bar {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.stage-bar ol {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.stage-bar li {
+  flex: none;
+}
+
+.stage-sep {
+  width: 12px;
+  height: 1px;
+  margin: 0 2px;
+  background: var(--border-strong);
+}
+
+.stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: none;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.stage:hover {
+  background: var(--bg-hover);
+}
+
+.stage-done {
+  color: var(--fg);
+}
+
+.stage-done::before {
+  content: "✓";
+  color: var(--success);
+  font-weight: 700;
+}
+
+.stage-todo::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--fg-faint);
+}
+
+.stage-current {
+  background: var(--lark-soft);
+  color: var(--lark-ink);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lark) 60%, var(--border));
+}
+
+.stage-current:hover {
+  background: var(--lark-soft);
+}
+
+.stage-chunk.stage-done,
+.stage-chunk.stage-todo {
+  padding: 3px 6px;
+}
+
+/* Where the code's notes show. */
+.notes-toggle {
+  margin-left: auto;
+}
+
+.notes-toggle-label {
+  float: left;
+  padding: 0 8px 0 0;
+  font-size: 12px;
+  color: var(--fg-faint);
+  line-height: 26px;
+}
+
+.notes-toggle + .segmented {
+  margin-left: 0;
+}
+
+/* Inline notes: one column, each note a card on its own row just above the lines it explains. */
+.annotated-code.notes-inline,
+.annotated-code.notes-hidden {
+  display: block;
+}
+
+.code-scroll {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+tr.note-row td {
+  padding: 0;
+  white-space: normal;
+}
+
+tr.note-row td.gutter {
+  border-left: 4px solid var(--note-block);
+}
+
+tr.note-row.note-line td.gutter {
+  border-left-color: var(--note-line);
+}
+
+tr.note-row.note-why td.gutter {
+  border-left-color: var(--note-why);
+}
+
+tr.note-row.note-warning td.gutter {
+  border-left-color: var(--note-warning);
+}
+
+tr.note-row.note-test td.gutter,
+tr.note-row.note-tested td.gutter {
+  border-left-color: color-mix(in srgb, var(--kind-test) 70%, transparent);
+}
+
+.inline-note.note-test,
+.inline-note.note-tested {
+  border-left-color: var(--kind-test);
+}
+
+.inline-note {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  max-width: min(760px, 100cqw, 100%);
+  margin: 8px 12px 8px 4px;
+  padding: 8px 12px 9px;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--fg);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--note-block);
+  border-radius: var(--radius);
+}
+
+.inline-note.note-line {
+  border-left-color: var(--note-line);
+  background: color-mix(in srgb, var(--note-line) 8%, var(--bg-elevated));
+}
+
+.inline-note.note-why {
+  border-left-color: var(--note-why);
+  background: color-mix(in srgb, var(--note-why) 8%, var(--bg-elevated));
+}
+
+.inline-note.note-warning {
+  border-left-color: var(--note-warning);
+  background: color-mix(in srgb, var(--note-warning) 8%, var(--bg-elevated));
+}
+
+.inline-note.note-block {
+  background: color-mix(in srgb, var(--note-block) 9%, var(--bg-elevated));
+}
+
+.inline-note-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 2px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.inline-note-lines {
+  font-weight: 600;
+}
+
+.inline-note .note-text p {
+  margin: 2px 0;
+}
+
+/* The selected lines' Ask bar, when there's no note card to hold it, stays in view above the code. */
+.code-selection-sticky {
+  position: sticky;
+  top: calc(var(--changes-header-height, 0px) - 4px);
+  z-index: 2;
+  margin-bottom: 8px;
+}
+
+/* Plan: the HLD or the LLD, with the switch between them pinned at the top. */
+.plan-tab {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.plan-switch {
+  flex: none;
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.plan-switch .segmented {
+  margin-left: 0;
+}
+
+.plan-view {
+  flex: 1;
+  min-height: 0;
 }

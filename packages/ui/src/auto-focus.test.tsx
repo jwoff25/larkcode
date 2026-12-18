@@ -41,7 +41,7 @@ async function send(chat: ReturnType<typeof vi.fn>, calls: number) {
 }
 
 describe("bringing the ready panel to the front", () => {
-  it("opens the Spec tab when the spec is ready, and the Changes tab when a chunk is ready", async () => {
+  it("opens Plan on the HLD when the spec is ready, and This chunk when a chunk is ready", async () => {
     const chat = await openApp(sessionView(harnessView(atSpec)), [
       sessionView(harnessView({ ...atSpec, phase: "SPEC_REVIEW" })),
       sessionView(harnessView({ ...atSpec, phase: "SPEC_REVIEW", spec: "# Spec\n\nRevised." })),
@@ -51,22 +51,23 @@ describe("bringing the ready panel to the front", () => {
     await waitFor(() => expect(activeTab()).toBe("Code"));
 
     await send(chat, 1);
-    await waitFor(() => expect(activeTab()).toBe("HLD"));
+    await waitFor(() => expect(activeTab()).toBe("Plan"));
+    expect(screen.getByRole("region", { name: "HLD" })).toBeTruthy();
 
     // A revised spec is new too, so it comes back to the front.
     openTab("Code");
     await waitFor(() => expect(activeTab()).toBe("Code"));
     await send(chat, 2);
-    await waitFor(() => expect(activeTab()).toBe("HLD"));
+    await waitFor(() => expect(activeTab()).toBe("Plan"));
 
     await send(chat, 3);
-    await waitFor(() => expect(activeTab()).toBe("Changes"));
+    await waitFor(() => expect(activeTab()).toBe("This chunk"));
   });
 
   it("leaves the user's tab alone when nothing new is ready", async () => {
     const view = sessionView(harnessView(minimal));
     const chat = await openApp(view, [view]);
-    await waitFor(() => expect(activeTab()).toBe("Changes"));
+    await waitFor(() => expect(activeTab()).toBe("This chunk"));
     openTab("Code");
     await waitFor(() => expect(activeTab()).toBe("Code"));
 
@@ -79,7 +80,7 @@ describe("focusMomentFor", () => {
   const at = (overrides: Partial<HarnessView>) => focusMomentFor(harnessView(overrides));
 
   it("names the panel for each kind of thing that becomes ready", () => {
-    expect(at({ phase: "SPEC_REVIEW" })?.panel).toBe("spec");
+    expect(at({ phase: "SPEC_REVIEW" })?.panel).toBe("plan");
     expect(at({ phase: "PLAN_REVIEW" })?.panel).toBe("plan");
     expect(at({ phase: "REPLAN_REVIEW" })?.panel).toBe("plan");
     expect(at({ phase: "AWAIT_DECISION" })?.panel).toBe("changes");

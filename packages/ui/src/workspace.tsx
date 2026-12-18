@@ -1,15 +1,17 @@
 import type { HarnessView, SessionView } from "@larkcode/rpc";
-import { type PointerEvent as ReactPointerEvent, useMemo, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useState } from "react";
 import { BirdLogo } from "./bird-logo.js";
 import { ChatPanel } from "./chat/chat-panel.js";
-import { DockLayout, focusMomentFor, useDockController } from "./dock-layout.js";
+import { DockLayout, focusMomentFor, planViewFor, useDockController } from "./dock-layout.js";
 import type { ColorScheme } from "./highlight.js";
 import { Gear, Key, TerminalIcon } from "./icons.js";
 import { LayoutMenu } from "./layout-menu.js";
+import { showPanel } from "./layout-presets.js";
 import { useSessionContext } from "./session-context.js";
-import { SideBar, useSideBar } from "./side-bar.js";
+import { StageBar } from "./stage-bar.js";
 import type { TerminalClient } from "./terminal/terminal-connection.js";
 import { TerminalPanel } from "./terminal/terminal-panel.js";
+import { type PlanView, useNotesMode, type WorkspaceNav, WorkspaceNavContext } from "./workspace-nav.js";
 
 type Props = {
   view: SessionView;
@@ -52,17 +54,33 @@ function readChatWidth(): number {
 }
 
 /**
- * A set-up project: a slim header, the chat on the left, the dockable code panels in the middle and the sliding
- * sidebar (plan, description, quiz, manual tests) on the right.
+ * A set-up project: a header with the session's steps, the chat on the left, and on the right one row of tabs in
+ * working order (This chunk, Quiz, Manual tests, Plan, Code, History, Review), dockable if the user wants a split.
  */
 export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings, terminal, ...decision }: Props) {
   const { controls } = useSessionContext();
   const dock = useDockController(harness.layout, view.projectRoot, harness.phase, controls.showNotice);
   const focus = useMemo(() => focusMomentFor(harness), [harness]);
-  const sidebar = useSideBar(harness.phase, focus);
   const [chatWidth, setChatWidth] = useState(readChatWidth);
-  const index = harness.plan.chunks.findIndex((chunk) => chunk.id === harness.chunkId);
-  const approved = harness.plan.chunks.filter((chunk) => chunk.status === "approved").length;
+  const [notesMode, setNotesMode] = useNotesMode();
+  const [planView, setPlanView] = useState<PlanView>(() => planViewFor(harness.phase));
+  // When the HLD or the LLD is ready for review, Plan shows that one, whichever the user looked at last.
+  const focusPanel = focus?.panel;
+  const focusKey = focus?.key;
+  const phase = harness.phase;
+  useEffect(() => {
+    if (focusPanel === "plan" && focusKey !== undefined) setPlanView(planViewFor(phase));
+  }, [focusPanel, focusKey, phase]);
+  const nav: WorkspaceNav = {
+    notesMode,
+    setNotesMode,
+    planView,
+    setPlanView,
+    show: (panel, view) => {
+      if (view) setPlanView(view);
+      if (dock.api) showPanel(dock.api, panel);
+    },
+  };
 
   const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -99,84 +117,73 @@ export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings
   };
 
   return (
-    <main className="workspace">
-      <header className="header">
-        <div className="header-project">
-          <BirdLogo size={22} className="header-logo" />
-          <h1>{view.projectName}</h1>
-          <span className="header-path" title={view.projectRoot}>
-            {view.projectRoot}
-          </span>
-        </div>
-        <div className="header-status">
-          {harness.plan.chunks.length > 0 ? (
-            <span className="progress-pill" title={`${approved} of ${harness.plan.chunks.length} chunks approved`}>
-              <span className="progress-track" aria-hidden="true">
-                <span
-                  className="progress-fill"
-                  style={{ width: `${Math.round((approved / harness.plan.chunks.length) * 100)}%` }}
-                />
-              </span>
-              {index >= 0
-                ? `Chunk ${index + 1} of ${harness.plan.chunks.length}`
-                : `${approved} of ${harness.plan.chunks.length} approved`}
+    <WorkspaceNavContext.Provider value={nav}>
+      <main className="workspace">
+        <header className="header">
+          <div className="header-project">
+            <BirdLogo size={22} className="header-logo" />
+            <h1>{view.projectName}</h1>
+            <span className="header-path" title={view.projectRoot}>
+              {view.projectRoot}
             </span>
-          ) : null}
-          <span className="badge">{harness.mode}</span>
+          </div>
+          <div className="header-status">
+            {harness.request || harness.plan.chunks.length > 0 ? <StageBar harness={harness} /> : null}
+            <span className="badge">{harness.mode}</span>
+          </div>
+          <div className="header-actions">
+            <LayoutMenu view={view} harness={harness} dock={dock} />
+            <button
+              type="button"
+              className="ghost"
+              aria-pressed={terminal.isOpen === true}
+              onClick={terminal.onToggle}
+              title="Show or hide the terminal (Ctrl+`)"
+            >
+              <TerminalIcon size={14} />
+              Terminal
+            </button>
+            <button type="button" className="ghost" onClick={onOpenSettings}>
+              <Gear size={14} />
+              Settings…
+            </button>
+            <button type="button" className="ghost" onClick={onOpenApiKeys}>
+              <Key size={14} />
+              API keys…
+            </button>
+          </div>
+        </header>
+        <div className="workspace-body" style={{ gridTemplateColumns: `${chatWidth}px 0 minmax(0, 1fr)` }}>
+          <ChatPanel projectName={view.projectName} harness={harness} {...decision} />
+          {/* biome-ignore lint/a11y/useSemanticElements: a draggable splitter has no native element; it is a focusable separator. */}
+          <div
+            className="splitter"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize the chat"
+            aria-valuenow={chatWidth}
+            aria-valuemin={CHAT_MIN_WIDTH}
+            aria-valuemax={CHAT_MAX_WIDTH}
+            tabIndex={0}
+            onPointerDown={startResize}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowLeft") nudge(-24);
+              if (event.key === "ArrowRight") nudge(24);
+            }}
+          />
+          <DockLayout scheme={scheme} focus={focus} dock={dock} />
         </div>
-        <div className="header-actions">
-          <LayoutMenu view={view} harness={harness} dock={dock} />
-          <button
-            type="button"
-            className="ghost"
-            aria-pressed={terminal.isOpen === true}
-            onClick={terminal.onToggle}
-            title="Show or hide the terminal (Ctrl+`)"
-          >
-            <TerminalIcon size={14} />
-            Terminal
-          </button>
-          <button type="button" className="ghost" onClick={onOpenSettings}>
-            <Gear size={14} />
-            Settings…
-          </button>
-          <button type="button" className="ghost" onClick={onOpenApiKeys}>
-            <Key size={14} />
-            API keys…
-          </button>
-        </div>
-      </header>
-      <div className="workspace-body" style={{ gridTemplateColumns: `${chatWidth}px 0 minmax(0, 1fr) auto` }}>
-        <ChatPanel projectName={view.projectName} harness={harness} {...decision} />
-        {/* biome-ignore lint/a11y/useSemanticElements: a draggable splitter has no native element; it is a focusable separator. */}
-        <div
-          className="splitter"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize the chat"
-          aria-valuenow={chatWidth}
-          aria-valuemin={CHAT_MIN_WIDTH}
-          aria-valuemax={CHAT_MAX_WIDTH}
-          tabIndex={0}
-          onPointerDown={startResize}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowLeft") nudge(-24);
-            if (event.key === "ArrowRight") nudge(24);
-          }}
-        />
-        <DockLayout scheme={scheme} focus={focus} dock={dock} />
-        <SideBar sidebar={sidebar} />
-      </div>
-      {terminal.isOpen === undefined ? null : (
-        <TerminalPanel
-          key={view.projectRoot}
-          client={terminal.client}
-          isOpen={terminal.isOpen}
-          onClose={terminal.onToggle}
-          scheme={scheme}
-          newTabRequests={terminal.newTabRequests}
-        />
-      )}
-    </main>
+        {terminal.isOpen === undefined ? null : (
+          <TerminalPanel
+            key={view.projectRoot}
+            client={terminal.client}
+            isOpen={terminal.isOpen}
+            onClose={terminal.onToggle}
+            scheme={scheme}
+            newTabRequests={terminal.newTabRequests}
+          />
+        )}
+      </main>
+    </WorkspaceNavContext.Provider>
   );
 }

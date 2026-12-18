@@ -1,4 +1,4 @@
-/** One row of a unified diff as the Changes panel shows it. Line numbers are 1-based; absent on the side a row isn't on. */
+/** One row of a unified diff as the This chunk tab shows it. Line numbers are 1-based; absent on the side a row isn't on. */
 export type DiffRow =
   | { kind: "hunk"; text: string }
   | { kind: "context"; text: string; oldLine: number; newLine: number }

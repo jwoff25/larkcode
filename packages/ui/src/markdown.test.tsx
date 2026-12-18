@@ -156,15 +156,35 @@ describe("margin notes", () => {
           { index: 0, annotation: { file: ".npmrc", range: { startLine: 1, endLine: 1 }, kind: "line", text } },
         ]}
         tokens={undefined}
+        notesMode="beside"
       />,
     );
-    const row = screen.getByText("shamefully-hoist=true", { selector: "td *, td" }).closest("tr");
+    const row = screen.getByText("shamefully-hoist=true", { selector: "td.code-text *, td.code-text" }).closest("tr");
     if (!row) throw new Error("no row for line 1");
     fireEvent.mouseEnter(row);
     const note = container.querySelector(".note-card .note") as HTMLElement;
     expect(note.querySelector("code")?.textContent).toBe("shamefully-hoist=true");
     expect(note.querySelector("em")?.textContent).toBe("declared");
     expect(within(note).getAllByRole("listitem")).toHaveLength(2);
+    expect(note.textContent).not.toMatch(/[`*]/);
+  });
+
+  it("render the same Markdown in a note shown in the code", () => {
+    const { container } = render(
+      <AnnotatedCode
+        file=".npmrc"
+        rows={[{ key: "l1", kind: "line", text: "x=1", newLine: 1 }]}
+        annotations={[
+          {
+            index: 0,
+            annotation: { file: ".npmrc", range: { startLine: 1, endLine: 1 }, kind: "line", text: "Sets *x*." },
+          },
+        ]}
+        tokens={undefined}
+      />,
+    );
+    const note = container.querySelector(".inline-note") as HTMLElement;
+    expect(note.querySelector("em")?.textContent).toBe("x");
     expect(note.textContent).not.toMatch(/[`*]/);
   });
 });

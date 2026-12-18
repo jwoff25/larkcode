@@ -3,6 +3,8 @@ import { chunkName, type PlanDiffEntry } from "@larkcode/schema";
 import { InlineMarkdown, Markdown } from "../chat/markdown.js";
 import { HelpTip, LLD_HELP } from "../help-tip.js";
 import { useHarness, useSessionContext } from "../session-context.js";
+import { useWorkspaceNav } from "../workspace-nav.js";
+import { SpecPanel } from "./spec-panel.js";
 
 const DIFF_LABELS: Readonly<Record<PlanDiffEntry["kind"], string>> = {
   added: "Added",
@@ -12,10 +14,37 @@ const DIFF_LABELS: Readonly<Record<PlanDiffEntry["kind"], string>> = {
 };
 
 /**
+ * The plan in one place: the High Level Design and the Low Level Design, one at a time, with a switch between them.
+ * The panel follows the session (the HLD while it's written and reviewed, then the LLD) until the user switches.
+ */
+export function PlanPanel() {
+  const { planView, setPlanView } = useWorkspaceNav();
+  return (
+    <div className="plan-tab">
+      <div className="toolbar plan-switch">
+        <fieldset className="segmented">
+          <legend className="visually-hidden">Show</legend>
+          <button type="button" aria-pressed={planView === "hld"} onClick={() => setPlanView("hld")}>
+            HLD
+          </button>
+          <button type="button" aria-pressed={planView === "lld"} onClick={() => setPlanView("lld")}>
+            LLD
+          </button>
+        </fieldset>
+        <span className="muted">{planView === "hld" ? "High Level Design" : "Low Level Design and its chunks"}</span>
+      </div>
+      <section className="plan-view" aria-label={planView === "hld" ? "HLD" : "LLD"}>
+        {planView === "hld" ? <SpecPanel /> : <LldView />}
+      </section>
+    </div>
+  );
+}
+
+/**
  * The Low Level Design, every chunk with its status, and the proposed plan diff after a change of direction. Feedback
  * goes in the chat.
  */
-export function PlanPanel() {
+function LldView() {
   const { harness, isBusy } = useHarness();
   const { controls } = useSessionContext();
   const { plan, phase, chunkId, replan, lld } = harness;

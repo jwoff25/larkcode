@@ -3,32 +3,31 @@ import type { LayoutSetting, Phase } from "@larkcode/schema";
 import { type DockviewApi, DockviewReact, type DockviewReadyEvent, themeDark, themeLight } from "dockview-react";
 import { type FunctionComponent, useCallback, useEffect, useRef, useState } from "react";
 import type { ColorScheme } from "./highlight.js";
-import {
-  applyDock,
-  applyLayout,
-  currentDock,
-  type DockPanelId,
-  isDockPanel,
-  layoutKey,
-  type PanelId,
-  showPanel,
-} from "./layout-presets.js";
+import { applyDock, applyLayout, currentDock, type DockPanelId, layoutKey, showPanel } from "./layout-presets.js";
 import { ChangesPanel } from "./panels/changes-panel.js";
 import { CodePanel } from "./panels/code-panel.js";
+import { HistoryPanel } from "./panels/history-panel.js";
+import { ManualTestsPanel } from "./panels/manual-tests-panel.js";
+import { PlanPanel } from "./panels/plan-panel.js";
+import { QuizPanel } from "./panels/quiz-panel.js";
 import { ReviewPanel } from "./panels/review-panel.js";
-import { SpecPanel } from "./panels/spec-panel.js";
+import type { PlanView } from "./workspace-nav.js";
 
-/** The dock's panels, by dockview component name. Each reads the session from context. */
+/** The panels, by dockview component name. Each reads the session from context. */
 const PANELS: Readonly<Record<DockPanelId, FunctionComponent>> = {
   changes: ChangesPanel,
+  quiz: QuizPanel,
+  tests: ManualTestsPanel,
+  plan: PlanPanel,
   code: CodePanel,
+  history: HistoryPanel,
   review: ReviewPanel,
-  spec: SpecPanel,
 };
 
 /** Where this window remembers how the user last arranged a project's panels (dragging isn't saved to the project). */
 export function layoutStorageKey(projectRoot: string): string {
-  return `larkcode.layout.v2:${projectRoot}`;
+  // v3: the panels became one row of tabs (the sidebar's panels joined the dock), so older arrangements start afresh.
+  return `larkcode.layout.v3:${projectRoot}`;
 }
 
 /** The arrangement remembered for a project, and the project layout it started from. */
@@ -62,12 +61,12 @@ function remember(projectRoot: string, remembered: Remembered): void {
 }
 
 /** The panel that needs the user in `phase`, brought to the front when the session gets there. */
-export function focusPanelFor(phase: Phase): PanelId {
+export function focusPanelFor(phase: Phase): DockPanelId {
   switch (phase) {
     case "INIT":
     case "SPEC":
     case "SPEC_REVIEW":
-      return "spec";
+      return "plan";
     case "RECONCILE":
       return "review";
     case "QUIZ":
@@ -85,14 +84,14 @@ export function focusPanelFor(phase: Phase): PanelId {
   }
 }
 
-/** The dock panel to keep in front while `panel` needs the user: itself, or Changes while the sidebar shows it. */
-export function dockPanelFor(panel: PanelId): DockPanelId {
-  return isDockPanel(panel) ? panel : "changes";
+/** The design the Plan panel shows in `phase`: the HLD until it's approved, then the LLD. */
+export function planViewFor(phase: Phase): PlanView {
+  return phase === "INIT" || phase === "SPEC" || phase === "SPEC_REVIEW" ? "hld" : "lld";
 }
 
 /** Something that has just become ready for the user, and the panel that shows it. */
 export interface FocusMoment {
-  panel: PanelId;
+  panel: DockPanelId;
   /** Changes whenever something new is ready, even when it's for the same panel (a revised spec, the next chunk). */
   key: string;
 }
@@ -120,7 +119,7 @@ export function focusMomentFor(harness: FocusInputs): FocusMoment | undefined {
     case "REWIND":
       return undefined;
     case "SPEC_REVIEW":
-      return { panel: "spec", key: `${phase}|${harness.spec ?? ""}` };
+      return { panel: "plan", key: `${phase}|${harness.spec ?? ""}` };
     case "PLAN_REVIEW":
       return { panel: "plan", key: `${phase}|${JSON.stringify(harness.plan)}` };
     case "REPLAN_REVIEW":
@@ -163,8 +162,8 @@ export function useDockController(
   const applied = useRef<string | undefined>(undefined);
   const problem = useRef(onProblem);
   problem.current = onProblem;
-  const focus = useRef(dockPanelFor(focusPanelFor(phase)));
-  focus.current = dockPanelFor(focusPanelFor(phase));
+  const focus = useRef(focusPanelFor(phase));
+  focus.current = focusPanelFor(phase);
 
   const lay = useCallback((target: DockviewApi, setting: LayoutSetting): boolean => {
     applied.current = layoutKey(setting);
@@ -208,8 +207,8 @@ export function useDockController(
 }
 
 /**
- * Dockable, tabbable panels in the middle of the window (drag tabs to split or regroup). Whenever something new is
- * ready for one of them (the spec, a chunk, a review of the user's edits), it comes to the front, even if the user had
+ * Dockable, tabbable panels beside the chat (drag tabs to split or regroup). Whenever something new is ready for one
+ * of them (the spec, a chunk, a quiz, a review of the user's edits), it comes to the front, even if the user had
  * another tab open in its group.
  */
 export function DockLayout({
@@ -222,8 +221,7 @@ export function DockLayout({
   dock: DockController;
 }) {
   const { api } = dock;
-  // Panels in the sidebar come to the front there; the dock leaves the user's tab alone for them.
-  const panel = focus && isDockPanel(focus.panel) ? focus.panel : undefined;
+  const panel = focus?.panel;
   const key = focus?.key;
 
   useEffect(() => {

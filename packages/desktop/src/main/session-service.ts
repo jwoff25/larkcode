@@ -469,7 +469,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     if (result.isNew) {
       ctx.notices.push(
         `**${result.planChunk.title}** (${result.position} of ${result.total}) is in your files. ` +
-          "Review it in the Changes panel, then approve it, reject it or go back.",
+          "Review it in the This chunk tab, then approve it, reject it or go back.",
       );
     }
     if (isJustInTime(await new HarnessStore(root).readAnswerKey())) startPrefetch();
@@ -485,7 +485,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       checkCache: ctx.journal?.checks,
     });
     if (result.outcome === "proposed") {
-      ctx.notices.push("LarkCode proposes changes to the rest of the LLD. Look them over in the LLD panel.");
+      ctx.notices.push("LarkCode proposes changes to the rest of the LLD. Look them over in the Plan tab.");
       return;
     }
     ctx.notices.push("No later chunk depends on the change, so the plan stays as it is.");
@@ -543,7 +543,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       { providerFor: await providers(), ask: ask(ctx.signal), signal: ctx.signal, images: attachments.images },
     );
     ctx.notices.push(
-      `Wrote the HLD: **${result.draft.title}**. Read it in the HLD panel, then approve it, or tell me what to change.`,
+      `Wrote the HLD: **${result.draft.title}**. Read it in the Plan tab, then approve it, or tell me what to change.`,
     );
   };
 
@@ -577,7 +577,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     });
     const count = result.plan.chunks.length;
     ctx.notices.push(
-      `${feedback === undefined ? "Wrote the LLD" : fresh ? "Wrote a new LLD" : "Revised the LLD"}: ${count} chunk${count === 1 ? "" : "s"}. Look it over in the LLD panel, then approve it.`,
+      `${feedback === undefined ? "Wrote the LLD" : fresh ? "Wrote a new LLD" : "Revised the LLD"}: ${count} chunk${count === 1 ? "" : "s"}. Look it over in the Plan tab, then approve it.`,
     );
   };
 
@@ -843,7 +843,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         return goBack(ctx, false);
       case "go-to-chunk":
         if (!move.chunkId)
-          throw new LarkCodeError("Which chunk should I go back to? Name it, or pick it in the LLD panel.");
+          throw new LarkCodeError("Which chunk should I go back to? Name it, or pick it in the Plan tab.");
         return reopenChunk(ctx, move.chunkId);
       case "restart-plan":
         return restart(ctx, "plan", note, attachments);
