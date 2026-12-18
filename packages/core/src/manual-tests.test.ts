@@ -188,6 +188,8 @@ describe("test data for manual tests", () => {
     expect(system).toContain("Never ask the user to run the unit or integration tests");
     expect(system).toContain("LarkCode writes them to .harness/test-data/ before the user starts");
     expect(system).toContain("don't force tests");
+    expect(system).toContain("let its timer run out");
+    expect(system).toContain("No hacks");
     // Gone (a restored checkpoint, say): asking for the tests again puts the files back.
     await rm(dataDir(root), { recursive: true });
     await startManualTests(root, { providerFor });
@@ -318,6 +320,32 @@ describe("the manual tests schema", () => {
       "Run: pnpm dev",
     ]) {
       expect(schema.safeParse(draft(step)).success, step).toBe(true);
+    }
+  });
+
+  it("refuses steps that go around the program through the browser console, dev tools or storage", () => {
+    const draft = (step: string) => ({
+      note: null,
+      tests: [{ title: "Result screen", steps: [step], expected: "The winner is shown" }],
+      testData: [],
+    });
+    const message = (step: string) => manualTestsDraftSchema.safeParse(draft(step)).error?.issues[0]?.message ?? "";
+    for (const step of [
+      "Open the browser console and run endDebate()",
+      "Open DevTools and go to the Application tab",
+      "Run localStorage.setItem('timer', '1')",
+      "Type window.store.finish() and press Enter",
+      "In the JS console, call console.log(state)",
+    ]) {
+      expect(message(step), step).toContain("goes around the program");
+    }
+    for (const step of [
+      "Click Start debate",
+      "Wait for the 60-second timer to run out",
+      "Check the result screen names a winner",
+      "Open a terminal and run npm start",
+    ]) {
+      expect(manualTestsDraftSchema.safeParse(draft(step)).success, step).toBe(true);
     }
   });
 
