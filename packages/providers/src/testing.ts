@@ -160,7 +160,7 @@ function openAiEvents(reply: Record<string, unknown>): SseEvent[] {
 }
 
 function anthropicEvents(reply: Record<string, unknown>): SseEvent[] {
-  const usage = reply.usage as { input_tokens: number; output_tokens: number };
+  const { output_tokens, ...input } = reply.usage as { output_tokens: number; [field: string]: number };
   const content = reply.content as Array<Record<string, unknown>>;
   const event = (type: string, data: Record<string, unknown>): SseEvent => ({
     event: type,
@@ -184,13 +184,13 @@ function anthropicEvents(reply: Record<string, unknown>): SseEvent[] {
         ...reply,
         content: [],
         stop_reason: null,
-        usage: { input_tokens: usage.input_tokens, output_tokens: 0 },
+        usage: { ...input, output_tokens: 0 },
       },
     }),
     ...blocks,
     event("message_delta", {
       delta: { stop_reason: reply.stop_reason },
-      usage: { output_tokens: usage.output_tokens },
+      usage: { output_tokens },
     }),
     event("message_stop", {}),
   ];

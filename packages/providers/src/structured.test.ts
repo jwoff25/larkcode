@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ProviderRequestError, StructuredOutputError } from "./errors.js";
-import { addUsage, extractJson, generateObject, withSchemaInstructions } from "./structured.js";
+import { addUsage, extractJson, generateObject, schemaInstructions, withPerCallText } from "./structured.js";
 import { scriptedProvider } from "./testing.js";
 import type { Message } from "./types.js";
 
@@ -29,8 +29,14 @@ describe("generateObject", () => {
     });
     expect(requests).toHaveLength(1);
     expect(requests[0]?.json).toEqual({ name: "steps", schema: StepsSchema });
-    expect(requests[0]?.system).toBe(withSchemaInstructions("You plan code.", StepsSchema));
-    expect(requests[0]?.messages).toEqual(messages);
+    expect(requests[0]?.system).toBe("You plan code.");
+    expect(requests[0]?.messages).toEqual([
+      {
+        role: "user",
+        content: `Plan a CLI.\n\n${schemaInstructions(StepsSchema)}`,
+        stablePrefixLength: "Plan a CLI.".length,
+      },
+    ]);
   });
 
   it("sends invalid JSON back to the model and accepts the corrected reply", async () => {
@@ -40,7 +46,7 @@ describe("generateObject", () => {
 
     expect(result.attempts).toBe(2);
     expect(requests[1]?.messages).toEqual([
-      ...messages,
+      ...withPerCallText(messages, schemaInstructions(StepsSchema)),
       { role: "assistant", content: "Sure! Here is the plan: steps = [...]" },
       { role: "user", content: expect.stringContaining("not valid JSON") },
     ]);
@@ -125,11 +131,32 @@ describe("generateObject", () => {
   });
 });
 
-describe("withSchemaInstructions", () => {
-  it("appends the JSON Schema to the role's prompt", () => {
-    const system = withSchemaInstructions("You plan code.", StepsSchema);
-    expect(system.startsWith("You plan code.\n\n")).toBe(true);
-    expect(system).toContain('"estLines"');
+describe("schemaInstructions", () => {
+  it("asks for JSON matching the JSON Schema", () => {
+    const text = schemaInstructions(StepsSchema);
+    expect(text).toContain("single JSON value");
+    expect(text).toContain('"estLines"');
+  });
+});
+
+describe("withPerCallText", () => {
+  it("adds the text to the last user message and keeps where the request ends", () => {
+    const once = withPerCallText(
+      [
+        { role: "user", content: "first" },
+        { role: "assistant", content: "reply" },
+        { role: "user", content: "request" },
+      ],
+      "note",
+    );
+    const twice = withPerCallText(once, "contract");
+
+    expect(twice[0]).toEqual({ role: "user", content: "first" });
+    expect(twice[2]).toEqual({ role: "user", content: "request\n\nnote\n\ncontract", stablePrefixLength: 7 });
+  });
+
+  it("starts a user message when there is none", () => {
+    expect(withPerCallText([], "contract")).toEqual([{ role: "user", content: "contract", stablePrefixLength: 0 }]);
   });
 });
 

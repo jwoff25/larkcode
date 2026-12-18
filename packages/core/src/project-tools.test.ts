@@ -134,15 +134,19 @@ describe("runRole with an explorer", () => {
 
     expect(value).toEqual({ plan: "Reuse createUser." });
     expect(requests).toHaveLength(4);
-    expect(requests[0]?.system).toContain("only looking at the project");
+    // The explore calls and the answer share the system prompt and the request, so the prompt cache covers both.
+    expect(requests[0]?.system).toBe(requests[3]?.system);
     expect(requests[0]?.messages[0]?.content).toMatch(/^Task: add users\n\nBefore you answer, you can look/);
+    expect(requests[0]?.messages[0]?.content).toContain("only looking at the project");
+    expect(requests[0]?.messages[0]?.stablePrefixLength).toBe("Task: add users".length);
+    expect(requests[3]?.messages[0]?.stablePrefixLength).toBe("Task: add users".length);
     expect(requests[1]?.messages[0]?.content).toContain("src/users/service.ts:1: export function createUser() {}");
     const final = requests[3]?.messages[0]?.content ?? "";
     expect(final).toMatch(/^Task: add users\n\nWhat you found when you looked at the project:/);
     expect(final).toContain('--- look 1: search "createUser" in the project ---');
     expect(final).toContain("--- look 2: read src/users/service.ts ---\nsrc/users/service.ts, lines 1-1 of 1:");
     expect(final).not.toContain("Before you answer");
-    expect(requests[3]?.system).not.toContain("only looking at the project");
+    expect(final).not.toContain("only looking at the project");
   });
 
   it("explores once per role: later calls reuse the findings without asking again", async () => {
@@ -186,7 +190,7 @@ describe("runRole with an explorer", () => {
     await runRole(provider, planPrompt, { task: "a" }, { explorer });
 
     expect(requests).toHaveLength(1);
-    expect(requests[0]?.messages[0]?.content).toBe("Task: a");
+    expect(requests[0]?.messages[0]?.content).toMatch(/^Task: a\n\nRespond with a single JSON value/);
   });
 
   it("answers without findings when the model can't produce a valid tools list", async () => {
@@ -197,7 +201,7 @@ describe("runRole with an explorer", () => {
     const { value } = await runRole(provider, planPrompt, { task: "a" }, { explorer });
 
     expect(value).toEqual({ plan: "Anyway." });
-    expect(requests[2]?.messages[0]?.content).toBe("Task: a");
+    expect(requests[2]?.messages[0]?.content).toMatch(/^Task: a\n\nRespond with a single JSON value/);
   });
 });
 

@@ -12,6 +12,7 @@ import {
   withModePreset,
 } from "./settings-form.js";
 import { ModelsSection } from "./settings-models.js";
+import { TokenUsageSection } from "./settings-usage.js";
 
 const DEPTH_LABELS: Readonly<Record<SettingsForm["depth"], string>> = {
   teach: "Teach: explain each chunk in depth",
@@ -201,6 +202,8 @@ export function SettingsDialog({ settings, onClose }: Props) {
             hasUnsavedModels={!haveSameModels(form.models, savedForm.models)}
             onChange={(models) => update({ models })}
           />
+
+          <TokenUsageSection />
 
           <fieldset>
             <legend>Check commands</legend>

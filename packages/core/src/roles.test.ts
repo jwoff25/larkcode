@@ -5,7 +5,14 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { TRUST_ALL_ENDPOINTS } from "./endpoint-trust.js";
 import { LarkCodeError } from "./errors.js";
-import { DECISIVE_THINKING_RULE, providerForRole, type RolePrompt, runRole, withImages } from "./roles.js";
+import {
+  DECISIVE_THINKING_RULE,
+  providerForRole,
+  type RolePrompt,
+  runRole,
+  withImages,
+  withRoleThinking,
+} from "./roles.js";
 
 const echoPrompt: RolePrompt<{ topic: string }, { summary: string }> = {
   role: "explainer",
@@ -22,7 +29,13 @@ describe("runRole", () => {
     const result = await runRole(provider, echoPrompt, { topic: "parsers" });
 
     expect(result.value).toEqual({ summary: "Short." });
-    expect(requests[0]?.messages).toEqual([{ role: "user", content: "Topic: parsers" }]);
+    expect(requests[0]?.messages).toEqual([
+      {
+        role: "user",
+        content: expect.stringMatching(/^Topic: parsers\n\nRespond with a single JSON value/),
+        stablePrefixLength: 14,
+      },
+    ]);
     expect(requests[0]?.system).toContain("Summarise the topic.");
   });
 
@@ -61,7 +74,9 @@ describe("runRole", () => {
 
     await runRole(provider, echoPrompt, { topic: "this" }, { images: [image] });
 
-    expect(requests[0]?.messages).toEqual([{ role: "user", content: "Topic: this", images: [image] }]);
+    expect(requests[0]?.messages).toEqual([
+      { role: "user", content: expect.stringMatching(/^Topic: this\n\n/), stablePrefixLength: 11, images: [image] },
+    ]);
     provider.generateText = async () => {
       throw new ProviderRequestError(provider.id, "request failed: image input is not supported");
     };
@@ -121,5 +136,25 @@ describe("providerForRole", () => {
     expect(() => providerForRole(config, "planner", { env: {}, trust: TRUST_ALL_ENDPOINTS })).toThrow(
       "OPENAI_API_KEY is not set",
     );
+  });
+});
+
+describe("withRoleThinking", () => {
+  const qwen = { provider: "qwen", model: "qwen3.8-max" } as const;
+  const deepseek = { provider: "deepseek", model: "deepseek-v4-pro" } as const;
+
+  it("switches thinking off for the explainer and quizmaster where it can be", () => {
+    expect(withRoleThinking(qwen, "explainer")).toEqual({ ...qwen, thinking: false });
+    expect(withRoleThinking(deepseek, "quizmaster")).toEqual({ ...deepseek, thinking: false });
+  });
+
+  it("leaves the other roles, other providers and an explicit choice alone", () => {
+    expect(withRoleThinking(qwen, "chunker")).toEqual(qwen);
+    expect(withRoleThinking({ provider: "anthropic", model: "m" }, "explainer")).toEqual({
+      provider: "anthropic",
+      model: "m",
+    });
+    expect(withRoleThinking({ ...qwen, thinking: true }, "explainer")).toEqual({ ...qwen, thinking: true });
+    expect(withRoleThinking({ ...qwen, thinkingBudget: 2048 }, "explainer")).toEqual({ ...qwen, thinkingBudget: 2048 });
   });
 });

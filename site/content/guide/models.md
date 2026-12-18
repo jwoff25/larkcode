@@ -104,6 +104,22 @@ prompt and check its reply.
 | `maxContext`      | The model's context window, in tokens                                                          |
 | `maxOutputTokens` | The reply limit; set it for Claude models newer than LarkCode knows, which otherwise get 4,096 |
 | `thinkingBudget`  | Qwen and Token Plan only: the most tokens the model may think per reply (default 8,192)        |
+| `thinking`        | DeepSeek, Qwen and Token Plan: `false` switches thinking off, `true` keeps it on (see below)   |
+
+The explainer and quizmaster roles think only if their entry says `thinking: true` (or, on Qwen, sets a
+`thinkingBudget`): they write prose and questions about code that is already written, and their thinking was most of
+their output tokens.
+
+## Tokens and prompt caching
+
+Every model call is logged with its tokens in `.harness/log.jsonl`. **Settings…** shows them under **Token use**, and
+`larkcode usage` prints them: the calls, input, cached input and output of each role.
+
+A step sends the same request several times (looking at files first, then answering; a chunk that failed its checks
+goes back with the problems), so LarkCode keeps the start of each request the same and puts what changes per call at
+the end. Providers that cache repeated prompts on their own (OpenAI, DeepSeek, Qwen) then charge the repeated part at
+their cached rate. For Claude models LarkCode marks the cache points itself; cached reads cost a tenth of the input
+price.
 
 API keys come from environment variables or, in the desktop app, from keys saved under **API keys…**. They are never
 written to `.harness/`, which you may commit.

@@ -49,8 +49,10 @@ export async function generateObject<T>(
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
     throw new RangeError(`maxAttempts must be a positive integer, got ${maxAttempts}`);
   }
-  const system = withSchemaInstructions(request.system, request.schema);
-  const messages: Message[] = [...request.messages];
+  const { system } = request;
+  // The contract goes after the request rather than in the system prompt, so a role's system prompt and request read
+  // the same whatever it is asked to return, and the provider's prompt cache covers both (see `stablePrefixLength`).
+  const messages: Message[] = withPerCallText(request.messages, schemaInstructions(request.schema));
   const rejected: RejectedAttempt[] = [];
   let usage: TokenUsage = {};
   const warnings = new Set<string>();
@@ -77,10 +79,24 @@ export async function generateObject<T>(
   throw new StructuredOutputError(provider.id, rejected);
 }
 
-/** Appends the output contract to a role's system prompt: JSON only, matching this schema. */
-export function withSchemaInstructions(system: string, schema: z.ZodType): string {
+/** The output contract sent after the request: JSON only, matching this schema. */
+export function schemaInstructions(schema: z.ZodType): string {
   const jsonSchema = JSON.stringify(z.toJSONSchema(schema, { io: "input" }));
-  return `${system}\n\nRespond with a single JSON value that matches this JSON Schema, and nothing else: no prose, no Markdown code fences.\n${jsonSchema}`;
+  return `Respond with a single JSON value that matches this JSON Schema, and nothing else: no prose, no Markdown code fences.\n${jsonSchema}`;
+}
+
+/**
+ * `messages` with `text` added to the end of the last user message, as text that changes from call to call: the
+ * message's `stablePrefixLength` keeps marking where the request itself ends, so prompt caching still covers it.
+ */
+export function withPerCallText(messages: readonly Message[], text: string): Message[] {
+  const last = messages.findLastIndex((m) => m.role === "user");
+  if (last === -1) return [...messages, { role: "user", content: text, stablePrefixLength: 0 }];
+  return messages.map((m, i) =>
+    i === last
+      ? { ...m, content: `${m.content}\n\n${text}`, stablePrefixLength: m.stablePrefixLength ?? m.content.length }
+      : m,
+  );
 }
 
 /** Validates one reply against `schema`, explaining any problem in words the model can act on. */
@@ -141,6 +157,8 @@ export function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
   return {
     inputTokens: addCounts(a.inputTokens, b.inputTokens),
     outputTokens: addCounts(a.outputTokens, b.outputTokens),
+    cacheReadTokens: addCounts(a.cacheReadTokens, b.cacheReadTokens),
+    cacheWriteTokens: addCounts(a.cacheWriteTokens, b.cacheWriteTokens),
   };
 }
 

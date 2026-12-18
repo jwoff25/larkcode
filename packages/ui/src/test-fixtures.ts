@@ -158,6 +158,10 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.listFiles": vi.fn(async () => []),
     "session.readFile": vi.fn(async ({ path }) => ({ path, content: "", notes: [] })),
     "session.chunkCommits": vi.fn(async () => []),
+    "session.tokenUsage": vi.fn(async () => ({
+      total: { calls: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 },
+      byRole: [],
+    })),
     "session.revertCommit": vi.fn(done),
     "session.readAttachment": vi.fn(async () => ({ mediaType: "image/png" as const, data: "iVBORw0KGgo=" })),
     "session.takeOffer": vi.fn(done),

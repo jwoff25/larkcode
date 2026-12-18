@@ -9,6 +9,7 @@ import {
   ProviderConfigError,
   ProviderRequestError,
   StructuredOutputError,
+  withPerCallText,
 } from "@larkcode/providers";
 import type { Config, ModelRef, Role } from "@larkcode/schema";
 import type { z } from "zod";
@@ -36,8 +37,11 @@ export const DECISIVE_THINKING_RULE =
   "output you can't see. Decide each question once, from the facts given, and move on; don't reopen a decision " +
   "you have made unless a fact here contradicts it. Once you know what to answer, stop thinking and answer.";
 
-/** Added to a role's instructions while it looks at the project, so it doesn't try to answer early. */
-const EXPLORE_SYSTEM_NOTE =
+/**
+ * Added after a role's request while it looks at the project, so it doesn't try to answer early. It goes in the
+ * request rather than the system prompt, which stays the same as the answer's so the prompt cache covers both.
+ */
+const EXPLORE_NOTE =
   "Right now you are only looking at the project before you answer: reply with the tools you want, and you answer " +
   "in the next request.";
 
@@ -79,9 +83,9 @@ export async function runRole<TInput, TOutput>(
             const explorePrompt: RolePrompt<null, ExploreOutput> = {
               role: prompt.role,
               name: "explore",
-              system: `${prompt.system}\n\n${EXPLORE_SYSTEM_NOTE}`,
+              system: prompt.system,
               schema: ExploreOutputSchema,
-              render: () => exploreMessages,
+              render: () => withPerCallText(exploreMessages, EXPLORE_NOTE),
             };
             return (
               await runRole(provider, explorePrompt, null, { signal: options.signal, maxAttempts: EXPLORE_ATTEMPTS })
@@ -145,7 +149,28 @@ export function providerForRole(config: Config, role: Role, options: RoleProvide
         `.harness/config.json.`,
     );
   }
-  return createProviderOrExplain(ref, options);
+  return createProviderOrExplain(withRoleThinking(ref, role), options);
+}
+
+/** Roles whose output is prose or questions about code already written, so thinking first buys little. */
+const ROLES_WITHOUT_THINKING: ReadonlySet<Role> = new Set(["explainer", "quizmaster"]);
+
+/**
+ * `ref` with thinking off for the explainer and quizmaster, on models where it can be switched off and the config
+ * doesn't ask for it (`thinking`, or a Qwen `thinkingBudget`). Their thinking was most of their output tokens, and output costs several times what input does.
+ */
+export function withRoleThinking(ref: ModelRef, role: Role): ModelRef {
+  if (!ROLES_WITHOUT_THINKING.has(role)) return ref;
+  switch (ref.provider) {
+    case "deepseek":
+      return ref.thinking === undefined ? { ...ref, thinking: false } : ref;
+    case "qwen":
+    case "alibaba-token-plan":
+      // A thinking budget set for the role asks for thinking.
+      return ref.thinking === undefined && ref.thinkingBudget === undefined ? { ...ref, thinking: false } : ref;
+    default:
+      return ref;
+  }
 }
 
 /**

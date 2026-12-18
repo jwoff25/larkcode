@@ -34,6 +34,7 @@ import { rejectCommand, replanCommand } from "./replan-commands.js";
 import { reviewCommand } from "./review-commands.js";
 import { approveCommand, planCommand, specCommand, statusCommand } from "./session-commands.js";
 import { trustCommand } from "./trust-commands.js";
+import { usageCommand } from "./usage-commands.js";
 import { verifyCommand } from "./verify-commands.js";
 
 export type { Io } from "./io.js";
@@ -138,6 +139,8 @@ Working on a project:
                  left out and why
   history [path] List the approved chunks' commits on your branch (each approved
                  chunk is its own commit), with the files each changed
+  usage [path]   Show the tokens the project's model calls have used, for each
+                 role: input (and how much the prompt cache served) and output
   revert <commit> [file...]
                  Undo a chunk's commit, or only some of its files, with a new
                  commit; later changes to those files are kept
@@ -228,6 +231,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await restartCommand(rest, io);
       case "history":
         return await historyCommand(rest, io);
+      case "usage":
+        return await usageCommand(rest, io);
       case "skills":
         return await skillsCommand(rest, io);
       case "revert":

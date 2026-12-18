@@ -8,6 +8,15 @@ import { writingGuide } from "./writing-guide.js";
 /** The longest hunk shown to the reconciler; the rest is cut. */
 export const MAX_HUNK_CHARS = 4_000;
 
+/**
+ * The most hunk text one review request shows. Later hunks are named with their line counts instead: a review of a
+ * big edit (a vendored file, a mass rename) otherwise sends hundreds of thousands of tokens for one classification.
+ */
+export const MAX_HUNKS_TOTAL_CHARS = 60_000;
+
+/** The most edited-file text one review request shows; files past it are named, and their hunks still show the edit. */
+export const MAX_EDITED_FILES_TOTAL_CHARS = 80_000;
+
 const modelItemBase = {
   hunks: z.array(HunkIdSchema).min(1),
   summary: z.string().min(1),
@@ -167,15 +176,45 @@ function renderReconcileInput(input: ReconcilePromptInput): string {
     `Conventions:\n${conventions}`,
     `The chunk the user reviewed (${chunk.id}): ${chunk.title}\nIntent: ${chunk.intent}\nAs presented:\n${presented.join("")}`,
     `Later chunks not done yet:\n${later}`,
-    `The user's edits, as hunks (presented → now):\n${hunks.map((h) => `[${h.id}]\n${cut(h.patch)}`).join("\n")}`,
-    ...editedFiles.map((file) =>
-      file.content === undefined ? `The user deleted ${file.path}.` : `Now:\n${renderFile(file.path, file.content)}`,
-    ),
+    `The user's edits, as hunks (presented → now):\n${renderHunks(hunks)}`,
+    ...renderEditedFiles(editedFiles),
   ];
   if (answer !== undefined) {
     parts.push(`The user says these edits are: ${answer}. Return one ${answer} item covering every hunk.`);
   }
   return parts.join("\n\n");
+}
+
+/** Each hunk, cut to `MAX_HUNK_CHARS`; once `MAX_HUNKS_TOTAL_CHARS` is spent, the rest only by their line counts. */
+function renderHunks(hunks: readonly Hunk[]): string {
+  let spent = 0;
+  return hunks
+    .map((hunk) => {
+      const patch = cut(hunk.patch);
+      spent += patch.length;
+      return `[${hunk.id}]\n${spent <= MAX_HUNKS_TOTAL_CHARS ? patch : hunkSummary(hunk)}`;
+    })
+    .join("\n");
+}
+
+function hunkSummary(hunk: Hunk): string {
+  const lines = hunk.patch.split("\n");
+  const added = lines.filter((line) => line.startsWith("+") && !line.startsWith("+++")).length;
+  const removed = lines.filter((line) => line.startsWith("-") && !line.startsWith("---")).length;
+  return `[a hunk in ${hunk.file}: ${added} lines added, ${removed} removed; not shown, the edits are too long to show in full]\n`;
+}
+
+/** The edited files in full until `MAX_EDITED_FILES_TOTAL_CHARS` is spent; after that, only their names. */
+function renderEditedFiles(files: readonly EditedFile[]): string[] {
+  let spent = 0;
+  return files.map((file) => {
+    if (file.content === undefined) return `The user deleted ${file.path}.`;
+    spent += file.content.length;
+    if (spent > MAX_EDITED_FILES_TOTAL_CHARS) {
+      return `${file.path} is too long to show in full with the other edited files; its hunks above show the edits.`;
+    }
+    return `Now:\n${renderFile(file.path, file.content)}`;
+  });
 }
 
 function cut(patch: string): string {

@@ -96,8 +96,15 @@ export const ModelCallEventSchema = z.strictObject({
   name: z.string().min(1),
   ms: z.int().nonnegative(),
   outcome: z.enum(["ok", "failed"]),
+  /** The model, as `<provider>:<model>`. Absent in logs written before it was recorded. */
+  model: z.string().min(1).optional(),
+  /** Every input token, cached or not. */
   inputTokens: z.int().nonnegative().optional(),
   outputTokens: z.int().nonnegative().optional(),
+  /** The input tokens read from the provider's prompt cache. */
+  cacheReadTokens: z.int().nonnegative().optional(),
+  /** The input tokens written to the provider's prompt cache. */
+  cacheWriteTokens: z.int().nonnegative().optional(),
 });
 
 /** One check command run in the temporary worktree, with how long it took and how it ended. */

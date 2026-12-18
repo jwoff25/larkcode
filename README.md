@@ -55,6 +55,7 @@ larkcode reject --reason "too clever"                    # or ask for a differen
 larkcode replan                                          # after a change of direction: see the plan diff, then approve or reject
 larkcode back                                            # or take the current chunk out and reopen the last one
 larkcode history                                         # every approved chunk is a commit on your branch
+larkcode usage                                           # tokens each role has used, and how much was cached
 larkcode skills                                          # the AGENTS.md / CLAUDE.md files and skills the models follow
 larkcode revert 1a2b3c4 src/parser.ts                    # undo a chunk's commit, or only some of its files
 larkcode next                                            # show the waiting chunk again
@@ -130,7 +131,9 @@ Then run `larkcode check-models`, or check one model without editing the config:
 Each entry can also set `apiKeyEnv`, `baseUrl` (no credentials in it), `maxContext` and `maxOutputTokens`. Set
 `maxOutputTokens` for Claude models newer than the bundled SDK knows about: without it their replies are capped at
 4,096 tokens, and `check-models` prints a warning saying so. Qwen and Token Plan entries also take `thinkingBudget`
-(default 8,192 tokens of thinking per reply).
+(default 8,192 tokens of thinking per reply). DeepSeek, Qwen and Token Plan entries take `thinking: false|true`;
+the explainer and quizmaster think only when their entry says `thinking: true`. `larkcode usage` (or **Token use** in
+Settings) shows the tokens each role has used, including how much the provider's prompt cache served.
 
 ## Development
 

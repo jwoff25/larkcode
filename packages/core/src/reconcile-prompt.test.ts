@@ -1,6 +1,12 @@
 import type { Hunk } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
-import { reconcilerOutputSchema } from "./reconcile-prompt.js";
+import {
+  MAX_EDITED_FILES_TOTAL_CHARS,
+  MAX_HUNKS_TOTAL_CHARS,
+  type ReconcilePromptInput,
+  reconcilePrompt,
+  reconcilerOutputSchema,
+} from "./reconcile-prompt.js";
 
 const hunks: Hunk[] = [
   { id: "h1", file: "src/a.ts", patch: "+a\n" },
@@ -60,5 +66,65 @@ describe("reconcilerOutputSchema", () => {
     expect(issues({ items: [style(["h1", "h2"])] }, { answer: "bug" })).toEqual([
       "the user says this is bug: return one bug item",
     ]);
+  });
+});
+
+describe("reconcilePrompt", () => {
+  const input = (overrides: Partial<ReconcilePromptInput>): ReconcilePromptInput => ({
+    spec: "spec",
+    conventions: "conventions",
+    chunk: {
+      id: "002",
+      title: "t",
+      intent: "i",
+      files: ["src/a.ts"],
+      estLines: 10,
+      dependsOn: [],
+      verify: "v",
+      status: "presented",
+      attempts: [],
+      boilerplate: false,
+    },
+    presented: [],
+    laterChunks: [],
+    hunks: [],
+    editedFiles: [],
+    ...overrides,
+  });
+  const render = (value: ReconcilePromptInput) =>
+    reconcilePrompt({ hunks: value.hunks, laterChunkIds: [] })
+      .render(value)
+      .map((m) => m.content)
+      .join("\n");
+
+  it("names hunks past the total limit by their line counts instead of showing them", () => {
+    const line = `+${"x".repeat(99)}\n`;
+    const big = (id: string, file: string): Hunk => ({ id, file, patch: line.repeat(39) });
+    const count = Math.ceil(MAX_HUNKS_TOTAL_CHARS / (line.length * 39)) + 2;
+    const many = Array.from({ length: count }, (_, i) => big(`h${i + 1}`, `src/f${i}.ts`));
+
+    const text = render(input({ hunks: many }));
+
+    expect(text).toContain("[h1]\n+xxx");
+    expect(text).toContain(`[h${count}]\n[a hunk in src/f${count - 1}.ts: 39 lines added, 0 removed; not shown`);
+    expect(text.length).toBeLessThan(MAX_HUNKS_TOTAL_CHARS + 20_000);
+  });
+
+  it("names edited files past the total limit instead of quoting them", () => {
+    const content = "y".repeat(MAX_EDITED_FILES_TOTAL_CHARS - 10);
+
+    const text = render(
+      input({
+        editedFiles: [
+          { path: "src/a.ts", content },
+          { path: "src/b.ts", content: "z".repeat(20) },
+          { path: "src/c.ts", content: undefined },
+        ],
+      }),
+    );
+
+    expect(text).toContain(content);
+    expect(text).toContain("src/b.ts is too long to show in full with the other edited files");
+    expect(text).toContain("The user deleted src/c.ts.");
   });
 });

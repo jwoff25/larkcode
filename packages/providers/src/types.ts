@@ -17,6 +17,12 @@ export interface Message {
    * set them when the user attached some.
    */
   images?: readonly MessageImage[];
+  /**
+   * How many leading characters of `content` stay the same across the calls of one step: the request itself, before
+   * what changes per call (an explore note, findings, the output contract). Providers that cache only where the
+   * request marks it (Anthropic) mark the cache there; the others cache any repeated prefix on their own.
+   */
+  stablePrefixLength?: number;
 }
 
 /**
@@ -60,10 +66,15 @@ export interface TextRequest {
   onText?: (delta: string) => void;
 }
 
-/** Token counts for one or more calls. Some providers don't report them, so both are optional. */
+/** Token counts for one or more calls. Some providers don't report them, so all are optional. */
 export interface TokenUsage {
+  /** Every input token, cached or not. */
   inputTokens?: number;
   outputTokens?: number;
+  /** The input tokens read from the provider's prompt cache, which cost a fraction of the rest. */
+  cacheReadTokens?: number;
+  /** The input tokens written to the prompt cache (Anthropic charges a little extra for them). */
+  cacheWriteTokens?: number;
 }
 
 /** Why the model stopped: `length` means the reply was cut off at `maxOutputTokens`. */

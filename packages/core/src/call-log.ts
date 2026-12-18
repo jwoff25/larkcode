@@ -1,4 +1,4 @@
-import type { ModelProvider, TextRequest, TextResponse } from "@larkcode/providers";
+import type { ModelProvider, TextRequest, TextResponse, TokenUsage } from "@larkcode/providers";
 import type { Role } from "@larkcode/schema";
 import type { CheckRun } from "./checks.js";
 import type { HarnessStore } from "./store.js";
@@ -24,8 +24,8 @@ export function loggingCalls(provider: ModelProvider, role: Role, log: LogSink):
           name: request.json?.name ?? "text",
           ms: Date.now() - startedAt,
           outcome,
-          ...(response?.usage.inputTokens === undefined ? {} : { inputTokens: response.usage.inputTokens }),
-          ...(response?.usage.outputTokens === undefined ? {} : { outputTokens: response.usage.outputTokens }),
+          model: provider.id,
+          ...definedCounts(response?.usage ?? {}),
         });
       let response: TextResponse;
       try {
@@ -38,6 +38,11 @@ export function loggingCalls(provider: ModelProvider, role: Role, log: LogSink):
       return response;
     },
   };
+}
+
+/** The token counts a provider reported, leaving out the ones it didn't. */
+function definedCounts(usage: TokenUsage): TokenUsage {
+  return Object.fromEntries(Object.entries(usage).filter(([, count]) => count !== undefined));
 }
 
 /** A `CheckWorktree` `onRun` that records each check command in `log.jsonl` as a `check` event. */

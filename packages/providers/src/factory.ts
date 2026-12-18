@@ -83,6 +83,8 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         ...common,
         model: anthropic(ref.model),
         capabilities: { maxContext, structuredOutput: "native" },
+        // Anthropic caches a prompt only up to a marked breakpoint; reads then cost a tenth of the input price.
+        cacheMarker: { anthropic: { cacheControl: { type: "ephemeral" } } },
       });
     }
     case "openai": {
@@ -115,6 +117,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         ...common,
         model: deepseek(ref.model),
         capabilities: { maxContext, structuredOutput: "json-mode" },
+        ...(ref.thinking === false ? { providerOptions: { deepseek: { thinking: { type: "disabled" } } } } : {}),
       });
     }
     case "qwen":
@@ -130,7 +133,12 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         defaultMaxOutputTokens: ref.maxOutputTokens ?? QWEN_DEFAULT_MAX_OUTPUT_TOKENS,
         model: alibaba.chatModel(ref.model),
         capabilities: { maxContext, structuredOutput: "json-mode" },
-        providerOptions: { alibaba: { thinkingBudget: ref.thinkingBudget ?? QWEN_THINKING_BUDGET } },
+        providerOptions: {
+          alibaba:
+            ref.thinking === false
+              ? { enableThinking: false }
+              : { thinkingBudget: ref.thinkingBudget ?? QWEN_THINKING_BUDGET },
+        },
       });
     }
     case "kimi": {

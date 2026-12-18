@@ -162,8 +162,18 @@ const modelRefFields = {
   maxOutputTokens: z.int().positive().optional(),
 };
 
+/** For models whose thinking can be switched off (DeepSeek, Qwen). */
+const thinkingFields = {
+  /**
+   * Whether the model thinks before it answers. Unset: it does, except in the explainer and quizmaster roles, which
+   * write prose and questions and spend most of their thinking tokens rereading what they already have.
+   */
+  thinking: z.boolean().optional(),
+};
+
 /** Settings only Qwen's thinking models have. */
 const qwenFields = {
+  ...thinkingFields,
   /**
    * The most tokens the model may think before it answers. Unset uses LarkCode's default (`QWEN_THINKING_BUDGET` in
    * `@larkcode/providers`); raise it for a role that needs deeper reasoning, lower it for speed.
@@ -180,7 +190,12 @@ export const ModelRefSchema = z.discriminatedUnion("provider", [
   z.strictObject({ provider: z.literal("anthropic"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("openai"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("google"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
-  z.strictObject({ provider: z.literal("deepseek"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
+  z.strictObject({
+    provider: z.literal("deepseek"),
+    baseUrl: BaseUrlSchema.optional(),
+    ...modelRefFields,
+    ...thinkingFields,
+  }),
   z.strictObject({ provider: z.literal("qwen"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields, ...qwenFields }),
   z.strictObject({
     provider: z.literal("alibaba-token-plan"),

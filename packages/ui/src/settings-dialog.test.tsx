@@ -44,6 +44,33 @@ describe("the Settings dialog", () => {
     expect(within(modelRow(dialog, "chunker")).getByLabelText("Model name")).toHaveProperty("disabled", true);
   });
 
+  it("shows the tokens each role has used, with the share the prompt cache served", async () => {
+    await openApp(sessionView(), {
+      "session.tokenUsage": vi.fn(async () => ({
+        total: { calls: 3, inputTokens: 40_000, cacheReadTokens: 30_000, outputTokens: 6000 },
+        byRole: [
+          { role: "chunker" as const, calls: 2, inputTokens: 39_000, cacheReadTokens: 30_000, outputTokens: 5000 },
+          { role: "explainer" as const, calls: 1, inputTokens: 1000, cacheReadTokens: 0, outputTokens: 1000 },
+        ],
+        since: "2026-12-18T09:00:00.000Z",
+      })),
+    });
+    const dialog = await openSettings();
+
+    const table = await within(dialog).findByRole("table");
+    const rows = within(table)
+      .getAllByRole("row")
+      .map((row) => row.textContent);
+    expect(rows).toEqual(["RoleCallsInputCachedOutput", "chunker239k77%5k", "explainer11k0%1k", "Total340k75%6k"]);
+  });
+
+  it("says when no model calls are logged yet", async () => {
+    await openApp(sessionView());
+    const dialog = await openSettings();
+
+    expect(await within(dialog).findByText("No model calls yet in this project.")).toBeTruthy();
+  });
+
   it("opens on the settings as they are on disk now", async () => {
     const edited = sessionView(harnessView({ settings: { ...SETTINGS, depth: "brief" } }));
     await openApp(sessionView(), { "session.getView": vi.fn(async () => edited) });

@@ -52,6 +52,7 @@ import {
   readBrowsableFile,
   readChatImage,
   readOnlyMessage,
+  readTokenUsage,
   recordChatTurn,
   recoverHarness,
   reexplainChunk,
@@ -998,6 +999,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     "session.listFiles": () => listBrowsableFiles(root),
     "session.readFile": ({ path }) => readBrowsableFile(root, path),
     "session.chunkCommits": async () => (await listChunkCommits(root)).map(toChunkCommitView),
+    "session.tokenUsage": () => readTokenUsage(root),
     "session.revertCommit": async ({ sha, files }) => {
       const commit = (await listChunkCommits(root)).find((c) => c.sha === sha);
       const title = commit?.title ?? sha.slice(0, 7);
@@ -1165,6 +1167,7 @@ export const EXPLAIN_MODE_ACCESS: Readonly<Record<SessionMethod, "read" | "write
   "session.listFiles": "read",
   "session.readFile": "read",
   "session.chunkCommits": "read",
+  "session.tokenUsage": "read",
   "session.revertCommit": "write",
   "session.readAttachment": "read",
   "session.takeOffer": "write",

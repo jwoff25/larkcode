@@ -76,7 +76,7 @@ describe("checkModels", () => {
       ok: true,
       attempts: 1,
       stepCount: 2,
-      usage: { inputTokens: 11, outputTokens: 7 },
+      usage: { inputTokens: 11, outputTokens: 7, cacheReadTokens: 0, cacheWriteTokens: 0 },
       warnings: [],
     });
   });

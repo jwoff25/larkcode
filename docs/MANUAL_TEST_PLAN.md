@@ -3954,3 +3954,42 @@ moving the page.
 **Expected:** 1. The note card sticks just under the file tabs and switches; its heading is never hidden behind them.
 2. The same with the taller header. A note taller than the space left scrolls inside its card instead of running off
 the bottom of the panel.
+
+## Token savings
+
+### TS-1 Token use in Settings and the CLI
+
+1. In a project where you have run at least one chunk, open **Settings…** and scroll to **Token use**.
+2. In a terminal, run `larkcode usage` in the same project.
+3. Open Settings in a brand-new project.
+
+**Expected:** 1. A table with a row for each role that made calls (calls, input, cached %, output) and a Total row,
+and the date of the first call. 2. The same numbers, one line per role and a total line. 3. "No model calls yet in
+this project."
+
+### TS-2 Prompt caching shows up
+
+1. With a Claude model (or DeepSeek / Qwen) for the chunker, start a task and let a chunk be written, ideally one that
+   explores files or fails its checks once.
+2. Open `.harness/log.jsonl` and look at the `model-call` events of that chunk, then Settings → Token use.
+
+**Expected:** 1. The chunk is written as before. 2. Events now carry `model`, and the second and later calls of the
+step have `cacheReadTokens` (on Claude, the first has `cacheWriteTokens`). The chunker's Cached column is above 0%.
+
+### TS-3 Explanations without thinking
+
+1. On Qwen, the Token Plan or DeepSeek, leave the explainer's and quizmaster's `thinking` unset and get a chunk
+   explained, then take its quiz.
+2. Set `"thinking": true` on the explainer's entry in `.harness/config.json` and explain a chunk again.
+
+**Expected:** 1. The explanation and quiz arrive noticeably faster than before, with no reasoning shown in the live
+progress, and read as well as before. `outputTokens` of `chunk_explanation` calls in `log.jsonl` is much lower.
+2. Reasoning streams again before the explanation.
+
+### TS-4 A very large edit still reviews
+
+1. After a chunk is shown, paste a large hand-written file (over 100 KB, not a lockfile) into the project and change
+   several other files, then continue.
+
+**Expected:** The review of your edits finishes in normal time. Its later hunks are summarised by their line counts in
+the request, and files past the limit are named only; every hunk is still classified.

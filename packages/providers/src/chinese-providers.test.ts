@@ -135,6 +135,27 @@ describe("createProvider: Chinese model makers", () => {
     expect(requests[0]?.body).toMatchObject({ thinking_budget: 2048 });
   });
 
+  it.each(["qwen", "alibaba-token-plan"] as const)("switches %s's thinking off when the ref says so", async (name) => {
+    const { fetch, requests } = scriptedFetch([{ body: openAiTextReply("ok") }]);
+    await createProvider({ provider: name, model: "qwen3.8-max", thinking: false }, { env: KEYS, fetch }).generateText({
+      system: "S",
+      messages: [{ role: "user", content: "Hi" }],
+    });
+
+    expect(requests[0]?.body).toMatchObject({ enable_thinking: false });
+    expect(requests[0]?.body).not.toHaveProperty("thinking_budget");
+  });
+
+  it("switches DeepSeek's thinking off when the ref says so", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: openAiTextReply("ok") }]);
+    await createProvider(
+      { provider: "deepseek", model: "deepseek-v4-pro", thinking: false },
+      { env: KEYS, fetch },
+    ).generateText({ system: "S", messages: [{ role: "user", content: "Hi" }] });
+
+    expect(requests[0]?.body).toMatchObject({ thinking: { type: "disabled" } });
+  });
+
   it("keeps Qwen's default thinking budget at 8k tokens, half the 16k that let replies second-guess for minutes", () => {
     expect(QWEN_THINKING_BUDGET).toBe(8_192);
   });
