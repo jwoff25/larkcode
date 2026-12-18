@@ -9,8 +9,8 @@ license: Apache-2.0 (see LICENSE). Adapted for LarkCode from anthropics/skills.
 
 ## In LarkCode
 
-Put the design plan below (palette, type, layout, principles) in the High Level Design, where the user reviews and
-approves it before any code is planned. Where the request leaves the subject, audience or visual direction open,
+Put the design plan below (palette, type, layout, principles) in the High Level Design's design direction, where
+the user reviews and approves it before any code is planned; do the plan-and-review pass there, before writing it. Where the request leaves the subject, audience or visual direction open,
 propose them there and record them as assumptions or decisions for the user to correct. Then deliver the UI in
 chunks that each leave the page working, the plan's tokens (colors, type scale) first.
 
