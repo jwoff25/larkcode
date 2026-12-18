@@ -385,11 +385,24 @@ code {
   background: var(--bg);
 }
 
+/*
+ * The logo and name never shrink and the path is capped (with an ellipsis), so a crowded header narrows the stage
+ * bar, which scrolls, rather than running over the name.
+ */
 .header-project {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 0;
+  flex: none;
+}
+
+.header-project > :not(.header-path) {
+  flex: none;
+}
+
+.header-actions > * {
+  flex: none;
+  white-space: nowrap;
 }
 
 .header h1 {
@@ -400,6 +413,7 @@ code {
 }
 
 .header-path {
+  max-width: clamp(0px, 18vw, 320px);
   color: var(--fg-faint);
   font-size: 12px;
   white-space: nowrap;
@@ -413,6 +427,13 @@ code {
   align-items: center;
   gap: 8px;
   margin-left: auto;
+  /* Shrinks before the project name does: the stage bar scrolls instead. */
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.header-status > .badge {
+  flex: none;
 }
 
 .header-actions {
@@ -3510,10 +3531,29 @@ tr.has-note.note-tested .gutter {
 }
 
 /* The session's steps across the header: Request, HLD, LLD, each chunk, Done. */
+/* Capped, and scrolled sideways (the wheel works too) when a long plan has more steps than fit. */
 .stage-bar {
   min-width: 0;
+  max-width: min(640px, 48vw);
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+.stage-bar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Fades at an edge with more steps beyond it. */
+.stage-bar[data-more-before="true"] {
+  mask-image: linear-gradient(to right, transparent, #000 28px);
+}
+
+.stage-bar[data-more-after="true"] {
+  mask-image: linear-gradient(to left, transparent, #000 28px);
+}
+
+.stage-bar[data-more-before="true"][data-more-after="true"] {
+  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
 }
 
 .stage-bar ol {

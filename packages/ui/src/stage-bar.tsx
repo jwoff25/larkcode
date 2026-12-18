@@ -1,6 +1,6 @@
 import type { HarnessView } from "@larkcode/rpc";
 import type { Phase } from "@larkcode/schema";
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { DockPanelId } from "./layout-presets.js";
 import { type PlanView, useWorkspaceNav } from "./workspace-nav.js";
 
@@ -91,17 +91,57 @@ export function stagesFor(harness: Pick<HarnessView, "phase" | "request" | "plan
 export function StageBar({ harness }: { harness: HarnessView }) {
   const nav = useWorkspaceNav();
   const stages = stagesFor(harness);
+  const bar = useRef<HTMLElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const current = stages.find((stage) => stage.state === "current")?.key;
+  const [more, setMore] = useState({ before: false, after: false });
+
+  /** Whether steps are hidden past either edge, so the bar fades there. */
+  const measure = useCallback(() => {
+    const el = bar.current;
+    if (!el) return;
+    const before = el.scrollLeft > 1;
+    const after = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setMore((was) => (was.before === before && was.after === after ? was : { before, after }));
+  }, []);
 
   useEffect(() => {
-    if (current === undefined) return;
-    // With many chunks the bar scrolls; keep the current step in view. jsdom has no scrollIntoView.
-    list.current?.querySelector(`[data-stage="${current}"]`)?.scrollIntoView?.({ block: "nearest", inline: "center" });
-  }, [current]);
+    if (current !== undefined) {
+      // With many chunks the bar scrolls; keep the current step in view. jsdom has no scrollIntoView.
+      list.current
+        ?.querySelector(`[data-stage="${current}"]`)
+        ?.scrollIntoView?.({ block: "nearest", inline: "center" });
+    }
+    measure();
+  }, [current, measure]);
+
+  useEffect(() => {
+    window.addEventListener("resize", measure);
+    // A mouse wheel scrolls up and down; turn that into scrolling along the bar, and keep the page still. React's
+    // wheel handler is passive and can't stop the page, so this listens directly.
+    const el = bar.current;
+    const onWheel = (event: WheelEvent) => {
+      if (!el || event.deltaY === 0 || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      if (el.scrollWidth <= el.clientWidth) return;
+      event.preventDefault();
+      el.scrollLeft += event.deltaY;
+    };
+    el?.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      window.removeEventListener("resize", measure);
+      el?.removeEventListener("wheel", onWheel);
+    };
+  }, [measure]);
 
   return (
-    <nav className="stage-bar" aria-label="Progress">
+    <nav
+      ref={bar}
+      className="stage-bar"
+      aria-label="Progress"
+      data-more-before={more.before}
+      data-more-after={more.after}
+      onScroll={measure}
+    >
       <ol ref={list}>
         {stages.map((stage, i) => {
           const previous = stages[i - 1];

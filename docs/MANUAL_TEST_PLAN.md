@@ -3935,3 +3935,13 @@ to the front showing the LLD. The HLD / LLD switch at the top of Plan works at a
 **Expected:** 1. It loads with no warning; HLD is gone (it's in Plan) and Quiz, Manual tests, Plan and History are tabs
 beside This chunk. 2. Learner and Minimal show every panel as one row of tabs; Pro splits Review beside This chunk.
 Light and dark mode both look right.
+
+### LR-6 A long plan in a narrow window stays off the project's name
+
+1. Open a project with a long name and a plan of 14 or more chunks, at a chunk in the middle.
+2. Make the window narrower and wider (down to about 1000 pixels), then scroll the mouse wheel over the stage bar.
+
+**Expected:** 1. The stage bar takes at most about half the window and the current chunk is in view; the steps cut off
+at an edge fade out there. 2. The project's name and logo are never covered: the path shortens to an ellipsis first,
+then the stage bar narrows. The header buttons stay on one line. The wheel scrolls the stage bar sideways without
+moving the page.
