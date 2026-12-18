@@ -73,3 +73,19 @@ describe("the stage bar", () => {
     await waitFor(() => expect(activeTab()).toBe("History"));
   });
 });
+
+describe("the stage bar's room in the header", () => {
+  // jsdom does no layout, so this reads the stylesheet: the rules that keep a long plan off the project's name.
+  it("is capped and scrolls, and gives way before the project's name does", async () => {
+    const { default: css } = await import("./styles.css?raw");
+    const rule = (selector: string) => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return new RegExp(`(?:^|\\n)${escaped} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+    };
+    expect(rule(".header-project")).toContain("flex: none");
+    expect(rule(".header-path")).toMatch(/max-width: clamp\(/);
+    expect(rule(".header-status")).toContain("min-width: 0");
+    expect(rule(".stage-bar")).toMatch(/max-width: min\(/);
+    expect(rule(".stage-bar")).toContain("overflow-x: auto");
+  });
+});
