@@ -3994,3 +3994,36 @@ progress, and read as well as before. `outputTokens` of `chunk_explanation` call
 
 **Expected:** The review of your edits finishes in normal time. Its later hunks are summarised by their line counts in
 the request, and files past the limit are named only; every hunk is still classified.
+
+## Manual tests a user would do (MU)
+
+Manual tests drive the program the way a user does. LarkCode prepares any test data and deletes it afterwards, never
+asks the user to run the automated tests or write code, and gives no tests when a chunk has nothing to try by hand.
+
+### MU-1 Tests drive the program, not the test suite
+
+1. With `"manualTests": { "mode": "optional" }`, present a chunk that adds a visible feature (a button, a CLI
+   command, an API route) and click Get manual tests (or run `larkcode verify`).
+
+**Expected:** every step is something a user does with the program: open a page and click, run the program's own
+command, send a request. No step runs `npm test`, `pnpm test`, `vitest`, `pytest`, the build or the type checker, and
+none asks you to open a REPL, run `node -e`, or write a script or stub.
+
+### MU-2 Test data is prepared and cleaned up
+
+1. Present a chunk that reads input from a file (a CSV import, a JSON config loaded with a flag) and get its manual
+   tests.
+2. Look in `.harness/test-data/`, then follow the steps.
+3. Approve the chunk (or Skip manual tests, or Reject it).
+
+**Expected:** 1. The Manual tests panel (and `larkcode verify`) lists "LarkCode made these files for the tests…"
+with their `.harness/test-data/…` paths, and the steps use those paths. 2. The files are there with sensible content;
+you didn't have to make any. 3. `.harness/test-data/` is gone.
+
+### MU-3 No forced tests
+
+1. Present a chunk that only adds a type, a helper nothing calls yet, or a refactor with no visible change, and get
+   its manual tests.
+
+**Expected:** no tests and a note saying why there is nothing to try by hand yet and which chunk makes it something
+to try; the chunk can be approved straight away even when manual tests are gated.

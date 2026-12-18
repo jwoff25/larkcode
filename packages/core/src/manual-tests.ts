@@ -60,7 +60,11 @@ export async function startManualTests(projectRoot: string, options: ManualTests
   const { planChunk, index } = currentChunk(plan, cursor);
   const chunk = await store.readChunk(planChunk.id);
   const existing = await readCurrentManualTests(store, chunk);
-  if (existing) return { manualTests: existing, isNew: false };
+  if (existing) {
+    // Put the test data back in case it went (a restored checkpoint, say) while the tests were still being tried.
+    await store.writeManualTestData(existing.testData ?? []);
+    return { manualTests: existing, isNew: false };
+  }
 
   options.onProgress?.({ type: "manual-tests-writing" });
   const git = new GitHelper(root, { signal: options.signal });
@@ -79,6 +83,7 @@ export async function startManualTests(projectRoot: string, options: ManualTests
     manualTestsPromptFor(
       runnable.notRunnableYet.map((n) => n.entry),
       runnable.paths,
+      config.checks,
     ),
     {
       spec,
@@ -98,7 +103,9 @@ export async function startManualTests(projectRoot: string, options: ManualTests
     appliedSha: chunk.appliedSha,
     note: draft.note,
     tests: draft.tests.map((test) => ({ ...test, checked: false })),
+    testData: draft.testData,
   };
+  await store.writeManualTestData(draft.testData);
   await store.writeManualTests(manualTests);
   return { manualTests, isNew: true };
 }

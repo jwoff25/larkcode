@@ -97,6 +97,8 @@ export const ManualTestsViewSchema = z.strictObject({
   tests: z.array(ManualTestSchema),
   /** True once they are written. */
   isWritten: z.boolean(),
+  /** Project-relative paths of the test data LarkCode prepared for the tests (deleted when they are done with). */
+  testData: z.array(z.string()),
 });
 export type ManualTestsView = z.infer<typeof ManualTestsViewSchema>;
 

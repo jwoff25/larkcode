@@ -71,6 +71,20 @@ function Checklist({ manualTests, canCheck }: { manualTests: ManualTestsView; ca
           <Markdown text={manualTests.note} reflowCode />
         </div>
       ) : null}
+      {manualTests.testData.length > 0 ? (
+        <div className="manual-test-data">
+          <p className="manual-test-data-intro">
+            LarkCode made these files for the tests and deletes them when you're done with the tests:
+          </p>
+          <ul className="manual-test-data-list">
+            {manualTests.testData.map((path) => (
+              <li key={path}>
+                <code>{path}</code>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {total === 0 ? (
         <p className="muted">Nothing to test by hand in this chunk.</p>
       ) : (

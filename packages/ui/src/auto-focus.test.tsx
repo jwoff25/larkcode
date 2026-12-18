@@ -101,8 +101,12 @@ describe("focusMomentFor", () => {
     );
     expect(at({ phase: "SPEC_REVIEW", spec: "a" })?.key).not.toBe(at({ phase: "SPEC_REVIEW", spec: "b" })?.key);
     expect(
-      at({ phase: "VERIFY", manualTests: { mode: "gated", note: null, tests: [], isWritten: false } })?.key,
-    ).not.toBe(at({ phase: "VERIFY", manualTests: { mode: "gated", note: null, tests: [], isWritten: true } })?.key);
+      at({ phase: "VERIFY", manualTests: { mode: "gated", note: null, tests: [], isWritten: false, testData: [] } })
+        ?.key,
+    ).not.toBe(
+      at({ phase: "VERIFY", manualTests: { mode: "gated", note: null, tests: [], isWritten: true, testData: [] } })
+        ?.key,
+    );
     expect(at({ phase: "AWAIT_DECISION" })?.key).toBe(at({ phase: "AWAIT_DECISION" })?.key);
   });
 });

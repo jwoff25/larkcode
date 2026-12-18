@@ -6,7 +6,7 @@ import {
   skipManualTests,
   startManualTests,
 } from "@larkcode/core";
-import { chunkName, type ManualTests } from "@larkcode/schema";
+import { chunkName, type ManualTests, manualTestDataPath } from "@larkcode/schema";
 import { openStore, providersFor } from "./command-utils.js";
 import type { Io } from "./io.js";
 
@@ -91,6 +91,11 @@ function printManualTests(manualTests: ManualTests, name: string, io: Io): void 
   io.out("");
   io.out(`Manual tests for "${name}":`);
   if (manualTests.note) io.out(manualTests.note);
+  const testData = manualTests.testData ?? [];
+  if (testData.length > 0) {
+    io.out("LarkCode made these files for the tests and deletes them when you're done with the tests:");
+    for (const file of testData) io.out(`  ${manualTestDataPath(file.path)}`);
+  }
   manualTests.tests.forEach((test, i) => {
     io.out("");
     io.out(`${test.checked ? "[x]" : "[ ]"} ${i + 1}. ${test.title}`);

@@ -659,10 +659,11 @@ describe("the desktop session service", () => {
       tests: [
         {
           title: "a is 1",
-          steps: ["Run node -e 'import(\"./src/a.mjs\").then(m => console.log(m.a))'"],
+          steps: ["Run: node show-a.mjs .harness/test-data/input.txt"],
           expected: "1",
         },
       ],
+      testData: [{ path: "input.txt", content: "a\n" }],
     };
     const { handlers, sent } = start(root, {
       planner: [NO_QUESTIONS, SPEC_DRAFT, ANSWER_KEY],
@@ -679,7 +680,7 @@ describe("the desktop session service", () => {
     const presented = await handlers["session.approve"]({});
     expect(presented.view.harness).toMatchObject({
       phase: "VERIFY",
-      manualTests: { mode: "gated", note: null, tests: [], isWritten: false },
+      manualTests: { mode: "gated", note: null, tests: [], isWritten: false, testData: [] },
     });
     await expect(handlers["session.approve"]({})).rejects.toThrow(/manual tests to check off/);
 
@@ -688,6 +689,7 @@ describe("the desktop session service", () => {
     expect(started.view.harness?.manualTests).toMatchObject({
       isWritten: true,
       tests: [{ title: "a is 1", checked: false }],
+      testData: [".harness/test-data/input.txt"],
     });
     expect(sent.map((s) => s.params)).toContainEqual({ message: "Writing manual tests..." });
 

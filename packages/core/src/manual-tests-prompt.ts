@@ -2,8 +2,11 @@ import {
   type Checks,
   type Chunk,
   type Config,
+  MAX_MANUAL_TEST_DATA_FILES,
   MAX_MANUAL_TESTS,
+  ManualTestDataSchema,
   ManualTestSchema,
+  manualTestDataPath,
   type PlanChunk,
 } from "@larkcode/schema";
 import { z } from "zod";
@@ -15,6 +18,7 @@ import { writingGuide } from "./writing-guide.js";
 const ManualTestsDraftShapeSchema = z.strictObject({
   note: z.string().min(1).nullable(),
   tests: z.array(ManualTestSchema.omit({ checked: true })).max(MAX_MANUAL_TESTS),
+  testData: z.array(ManualTestDataSchema).max(MAX_MANUAL_TEST_DATA_FILES),
 });
 /** Manual tests as the explainer suggests them, before any is checked off. */
 export type ManualTestsDraft = z.infer<typeof ManualTestsDraftShapeSchema>;
@@ -26,14 +30,61 @@ export interface NotRunnableYet {
 }
 
 /**
- * The draft's schema: no tests needs a note saying why, no two tests may check the same thing, and no step may run an
- * entry point that isn't in the project yet (`missing`; `presentPaths` are the files that are).
+ * Why `step` isn't something a user does by hand to try the program, or undefined when it is: it runs the project's
+ * automated tests (the `test` command in `checks`, or a test runner), or makes the user write or run code of their
+ * own (a REPL, `node -e`, a script to create).
+ */
+export function automatedStepProblem(step: string, checks: Checks | undefined): string | undefined {
+  const text = step.toLowerCase();
+  const testCommand = checks?.test?.join(" ").toLowerCase();
+  if ((testCommand !== undefined && testCommand !== "" && text.includes(testCommand)) || TEST_RUNNER.test(text)) {
+    return (
+      "this step runs automated tests; LarkCode runs those itself. Manual tests are what a user does with the " +
+      "program: click through the UI, run its command, send a request. If the chunk has nothing like that to try, " +
+      "give no tests and say why in note."
+    );
+  }
+  if (WRITE_CODE.test(text)) {
+    return (
+      "this step has the user write or run code of their own. Don't: drive the program the way a user would, and " +
+      "put any input files it needs in testData so LarkCode prepares them. If the chunk can't be tried that way, " +
+      "give no tests and say why in note."
+    );
+  }
+  return undefined;
+}
+
+/** Commands that run a test suite. */
+const TEST_RUNNER =
+  /\b(npm|pnpm|yarn|bun)( run)? test\b|\b(vitest|jest|mocha|pytest|phpunit|rspec|playwright test)\b|\b(go|cargo|dotnet|mvn|gradle|deno|swift|mix) test\b|\bunittest\b|\bctest\b/;
+
+/** Steps that have the user write or run code: a REPL, an inline script, or a script file to create. */
+const WRITE_CODE =
+  /\brepl\b|\bnode (-e|-p|--eval|--print)\b|\bpython3? -c\b|\bruby -e\b|\b(create|write|save|make) (a |an |the |this )?(new |small |short |quick |test )?(script|test file|stub)\b|\bpaste (this|the following) (code|snippet)\b/;
+
+/**
+ * The draft's schema: no tests needs a note saying why, no two tests may check the same thing, no step may run an
+ * entry point that isn't in the project yet (`missing`; `presentPaths` are the files that are), no step may run the
+ * automated tests or have the user write code (`checks` names the project's test command), and test data files need
+ * paths of their own.
  */
 export function manualTestsDraftSchemaFor(
   missing: readonly EntryPoint[],
   presentPaths: readonly string[],
+  checks?: Checks,
 ): z.ZodType<ManualTestsDraft> {
   return ManualTestsDraftShapeSchema.superRefine((draft, ctx) => {
+    const dataPaths = draft.testData.map((file) => file.path);
+    dataPaths.forEach((path, i) => {
+      const clash = dataPaths.find((other, j) => j !== i && (other === path || other.startsWith(`${path}/`)));
+      if (clash !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["testData", i, "path"],
+          message: `${path} clashes with ${clash}: give each file its own path`,
+        });
+      }
+    });
     if (draft.tests.length === 0 && draft.note === null) {
       ctx.addIssue({
         code: "custom",
@@ -49,6 +100,10 @@ export function manualTestsDraftSchemaFor(
       }
       seen.add(title);
       test.steps.forEach((step, j) => {
+        const automated = automatedStepProblem(step, checks);
+        if (automated !== undefined) {
+          ctx.addIssue({ code: "custom", path: ["tests", i, "steps", j], message: automated });
+        }
         const entry = mentionsMissingEntryPoint(step, missing, presentPaths);
         if (entry === undefined) return;
         ctx.addIssue({
@@ -85,13 +140,15 @@ export interface ManualTestsInput {
 
 /**
  * The explainer's prompt for the checks a user does by hand to see that a chunk works. `missing` and `presentPaths`
- * feed the schema's check that no step runs an entry point that isn't there yet.
+ * feed the schema's check that no step runs an entry point that isn't there yet, and `checks` its check that no step
+ * runs the project's tests.
  */
 export function manualTestsPromptFor(
   missing: readonly EntryPoint[],
   presentPaths: readonly string[],
+  checks?: Checks,
 ): RolePrompt<ManualTestsInput, ManualTestsDraft> {
-  return { ...manualTestsPrompt, schema: manualTestsDraftSchemaFor(missing, presentPaths) };
+  return { ...manualTestsPrompt, schema: manualTestsDraftSchemaFor(missing, presentPaths, checks) };
 }
 
 /** The explainer's prompt for the checks a user does by hand to see that a chunk works. */
@@ -101,21 +158,32 @@ export const manualTestsPrompt: RolePrompt<ManualTestsInput, ManualTestsDraft> =
   system:
     "You are the explainer in LarkCode, a coding harness that delivers code to a human in small chunks. The chunk " +
     "below is now in their files. Before they approve it, they check by hand that it works.\n\n" +
-    "Suggest manual tests for this chunk: things the user does themselves (run a command, open a page, call a " +
-    "function in a REPL, send a request) and what they should see. Each test has a short title, concrete steps " +
-    "(exact commands and inputs, one action per step) and the expected result. Test what this chunk adds or " +
-    "changes, including an edge case or failure path where it has one, using only what the project can do now: " +
-    "no features from later chunks. Prefer a few sharp tests over many.\n" +
+    "Suggest manual tests for this chunk: what a user does with the program itself to see the change working, " +
+    "such as opening a page and clicking a button, filling in a form, running the program's own CLI command, or " +
+    "sending a request to its server, and what they should see. Each test has a short title, concrete steps " +
+    "(exact commands, inputs and things to click, one action per step) and the expected result. Test what this " +
+    "chunk adds or changes, including an edge case or failure path where it has one, using only what the project " +
+    "can do now: no features from later chunks. Prefer a few sharp tests over many.\n" +
+    "Manual tests are not automated tests. Never ask the user to run the unit or integration tests, the test " +
+    "suite, the build or the type checker: LarkCode runs those itself. Never ask them to write code, a script or " +
+    "a stub, to open a REPL, or to run code with node -e or python -c.\n" +
+    `Test data: when a test needs input files (a CSV to import, a JSON config to load, a sample document), put ` +
+    `each one in testData with its full content. LarkCode writes them to ${manualTestDataPath("")} before the ` +
+    `user starts and deletes them afterwards, so the user never makes or cleans up test data. In steps, name each ` +
+    `file by that path (a testData file at sample.csv is ${manualTestDataPath("sample.csv")}) and pass it to the ` +
+    "program the way a user would: as an argument, in a file picker, or by pasting its text. Keep the files " +
+    "small. testData is [] when the tests need none.\n" +
+    "Not every chunk has something to try by hand. When it has nothing a user can see or do (a type, a helper, a " +
+    "refactor, code nothing uses yet, or a program whose entry point isn't there yet), don't force tests: give " +
+    "no tests and say in note why, and which chunk makes it something to try.\n" +
     "Never ask the user to run a file or command that doesn't exist yet. When the input lists entry points that " +
-    "aren't in the project yet, don't start the program: test through the chunk's tests, a REPL or a short script " +
-    "that imports the code, or give no tests and say in note which chunk makes it runnable.\n" +
+    "aren't in the project yet, don't start the program.\n" +
     "Test only what the running program really reaches. Go by the files, not by the plan: when the input lists " +
     "new files nothing uses yet, the user can't see them by running the program (a component no page renders, a " +
-    "route no router mounts), so never ask them to look for that behaviour in the app. Test that code through a " +
-    "REPL, a short script or its unit tests, or give no tests for it and say in note that nothing uses it yet.\n" +
-    "note: anything needed before the tests (such as starting the dev server), or null. When the chunk can't be " +
-    "tried by hand yet (a type or helper nothing uses, say), give no tests and use note to say why and when it " +
-    "can be.\n\n" +
+    "route no router mounts), so never ask them to look for that behaviour in the app; test what the program does " +
+    "reach, or give no tests and say in note that nothing uses the new code yet.\n" +
+    "note: anything the user needs before the tests (such as starting the dev server), or null; with no tests, " +
+    "why there is nothing to try by hand yet and when there will be.\n\n" +
     writingGuide("manual-tests"),
   schema: manualTestsDraftSchema,
   render: (input) => [{ role: "user", content: renderManualTestsInput(input) }],

@@ -2726,6 +2726,22 @@ label.quiz-choice:has(input:disabled) {
   margin-bottom: 12px;
 }
 
+.manual-test-data {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--lark-soft);
+}
+
+.manual-test-data-intro {
+  margin: 0 0 4px;
+}
+
+.manual-test-data-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
 .manual-test-progress {
   margin-bottom: 14px;
 }
