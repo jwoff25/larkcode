@@ -133,7 +133,12 @@ describe("writeSpec", () => {
     const result = await writeSpec(root, { kind: "request", request: "count words" }, { providerFor: only(provider) });
 
     expect(requests).toHaveLength(2);
-    expect(requests[1]?.messages[1]).toEqual({ role: "assistant", content: JSON.stringify({ ...bare, skills: [] }) });
+    expect(requests[1]?.messages[1]?.role).toBe("assistant");
+    expect(JSON.parse(requests[1]?.messages[1]?.content as string)).toEqual({
+      ...bare,
+      designDirection: "",
+      skills: [],
+    });
     expect(requests[1]?.messages[2]?.content).toMatch(/HLD needs an architecture diagram/);
     expect(result.draft.diagrams).toHaveLength(1);
     expect(await store.readText(HARNESS_FILES.spec)).toContain("### Figure 1: Word counter parts\n\n```mermaid\n");
@@ -284,6 +289,15 @@ describe("SpecDraftSchema", () => {
 });
 
 describe("renderSpec", () => {
+  it("renders the design direction after the requirements, and leaves it out when empty", () => {
+    const draft = SpecDraftSchema.parse({ ...specDraftFixture(), designDirection: "  Ink on paper.  " });
+    const text = renderSpec(draft, "r");
+    expect(text).toContain(
+      "### Functional requirements\n\n- Words are runs of characters between whitespace.\n- A missing file is an error.\n\n## Design direction\n\nInk on paper.\n\n## Architecture",
+    );
+    expect(renderSpec({ ...draft, designDirection: "" }, "r")).not.toContain("## Design direction");
+  });
+
   it("renders every section, quoting the request and showing unset checks", () => {
     const value: SpecDraft = {
       title: "T",
@@ -292,6 +306,7 @@ describe("renderSpec", () => {
       techStack: [{ area: "Runtime", choice: "Node.js", reason: "It is there." }],
       userRequirements: ["U"],
       functionalRequirements: ["F1", "F2"],
+      designDirection: "",
       diagrams: [
         { kind: "architecture", title: "Parts", caption: "How they connect.", mermaid: "flowchart LR\n  a --> b" },
       ],
