@@ -16,6 +16,7 @@ import { assertNotReadOnly } from "./read-only.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
+import { DESIGN_DIRECTION_HEADING, uiKindOfText, uiSkillsFor } from "./ui-skills.js";
 import { writingGuide } from "./writing-guide.js";
 
 /** At most this many clarifying questions are asked before the spec is written. */
@@ -125,6 +126,11 @@ export const SpecDraftSchema = z.strictObject({
   userRequirements: z.array(z.string().min(1)),
   /** What the system must do to meet them: behaviour, data, limits, quality. */
   functionalRequirements: z.array(z.string().min(1)),
+  /**
+   * For work with a user interface, the look and feel every chunk follows (Markdown): the feel, type, palette,
+   * spacing, layouts and states. Empty for work without one.
+   */
+  designDirection: z.string().default(""),
   /** The architecture: the components and how they connect, numbered as figures in this order. */
   diagrams: z
     .array(
@@ -234,6 +240,15 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     "system must do to meet them (behaviour, data it keeps, limits, errors, performance, security), each one " +
     "specific and checkable, the must-haves first.\n" +
     "- risks: what could go wrong (technical, security, scope, outside services) and how the design limits it.\n" +
+    "- designDirection: for work with a user interface (a website, a web, desktop or mobile app, a game's screens), " +
+    "the look and feel every chunk will follow, in Markdown, so the UI is designed once rather than improvised " +
+    "chunk by chunk: the feel in a sentence or two, drawn from the subject and the audience; the typefaces, a type " +
+    "scale and the body size; a palette of 4 to 6 named hex colours with their roles, with text on each background " +
+    "meeting WCAG AA contrast; the spacing and corner-radius scales; the layout of each main screen (a small ASCII " +
+    "wireframe in a ``` block helps); and the states each screen needs (empty, loading, error). Turn any style the " +
+    "request names into specific, high-quality choices rather than the obvious default, and avoid the generic look " +
+    "of generated pages. Where the project already has a look, describe it and keep to it. Follow the design skills " +
+    "under Skills when they are in use. Leave it empty for work without a user interface.\n" +
     "Keep the scope to what was asked; list sensible extras under outOfScope rather than building them. Record " +
     "each assumption you made and each real design choice (with the reason) in decisions.\n\n" +
     `${HLD_DIAGRAM_RULES}\n\n` +
@@ -390,6 +405,14 @@ export async function writeSpec(
   }
 
   const input: SpecPromptInput = { request, project, answers, revision, quick: options.quick };
+  // A task with a user interface gets the design skills while the planner designs it, not only afterwards.
+  const designSkills = uiSkillsFor(
+    uiKindOfText([request, ...answers.map((a) => a.answer), revision?.spec ?? "", revision?.feedback ?? ""].join("\n")),
+  );
+  if (designSkills.length > 0) {
+    const chosen = await store.readActiveSkills();
+    await store.writeActiveSkills({ active: withSkills(chosen.active, designSkills) });
+  }
   let { value: draft } = await runRole(planner, specDraftPrompt, input, roleOptions);
   const problem = options.quick ? undefined : missingDiagrams(draft);
   if (problem) {
@@ -401,13 +424,22 @@ export async function writeSpec(
       if (!(err instanceof LarkCodeError) || options.signal?.aborted) throw err;
     }
   }
+  // The planner may leave the design skills out; a task with a user interface follows them anyway.
+  const uiSkills =
+    draft.designDirection.trim() === ""
+      ? designSkills
+      : uiSkillsFor(
+          uiKindOfText([request, draft.designDirection, ...draft.techStack.map((t) => t.choice)].join("\n")) ??
+            "native",
+        );
+  draft = { ...draft, skills: withSkills(draft.skills, uiSkills) };
   await Promise.all([
     store.writeText(HARNESS_FILES.request, `${request}\n`),
     store.writeText(HARNESS_FILES.spec, renderSpec(draft, request)),
     // Keep a timeout the user set; the commands come from the new spec.
     store.writeConfig({ ...config, checks: { ...draft.checks, timeoutMs: config.checks?.timeoutMs } }),
     // The models that write the task get these skills in full (see `loadProjectGuidance`).
-    store.writeActiveSkills({ active: [...new Set(draft.skills)] }),
+    store.writeActiveSkills({ active: draft.skills }),
   ]);
   if (cursor.phase === "SPEC") await moveTo(store, cursor, "SPEC_REVIEW", { now });
   return { draft, answers, specPath: store.path(HARNESS_FILES.spec) };
@@ -432,6 +464,11 @@ async function askQuestions(
     answers.push({ question, answer: answer || "(no answer: use your judgement and record it as an assumption)" });
   }
   return answers;
+}
+
+/** `chosen` with `added` after it, without repeats, cut to the most skills a task can use. */
+function withSkills(chosen: readonly string[], added: readonly string[]): string[] {
+  return [...new Set([...chosen, ...added])].slice(0, MAX_ACTIVE_SKILLS);
 }
 
 /**
@@ -461,6 +498,7 @@ export function renderSpec(draft: SpecDraft, request: string): string {
     `## Suggested tech stack\n\n${renderTechStack(draft.techStack)}`,
     `## Requirements\n\n### User requirements\n\n${bullets(draft.userRequirements)}\n\n` +
       `### Functional requirements\n\n${bullets(draft.functionalRequirements)}`,
+    ...(draft.designDirection.trim() === "" ? [] : [`${DESIGN_DIRECTION_HEADING}\n\n${draft.designDirection.trim()}`]),
     renderArchitecture(draft.diagrams),
     `## Risks\n\n${bullets(draft.risks.map((r) => `**${r.risk}** ${r.mitigation}`))}`,
     `## Assumptions\n\n${bullets(draft.assumptions)}`,

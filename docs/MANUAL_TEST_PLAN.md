@@ -3664,6 +3664,41 @@ consequences, next to the change.
 components, a `<button>` with a label for close, moves focus into the dialog and back on close, and the explanation
 lists what to check by hand (keyboard, screen reader).
 
+### BS-11 A website gets a design direction and the design skills
+
+1. In a new, empty project, ask for "a small website where people vote on the best sandwich, in a hand-drawn style".
+   Use a planner model that tends to leave out skills (any of the cheaper ones).
+
+**Expected:** the HLD has a **Design direction** section after the requirements, with named typefaces (not Comic
+Sans or a bare system font), a type scale, 4 to 6 named hex colours with their roles and contrast, spacing and radius
+scales, a layout for each main screen and its empty, loading and error states. "Hand-drawn" is turned into specific
+choices. Its **Skills** section lists `ui-design-fundamentals`, `frontend-design` and `web-interface-guidelines`, and
+`larkcode skills` marks all three "(in use)".
+
+### BS-12 The chunks follow the design direction
+
+1. Approve the HLD from BS-11 and the plan, and step through the first few chunks.
+
+**Expected:** the first chunk with UI sets up the colours, type and spacing as tokens (CSS custom properties or a
+theme file) taken from the design direction; later chunks use those tokens rather than new one-off colours and sizes.
+Buttons and links show a visible focus ring, and the explanation names what to check by hand (keyboard, a narrow
+window, zoom).
+
+### BS-13 A task in progress picks up the design skills
+
+1. Open a project whose plan was made before this change and whose next chunks touch `.jsx`, `.tsx`, `.vue`, `.css`
+   or `.html` files (debate-dot-net, for example).
+2. Run `larkcode skills`.
+
+**Expected:** `ui-design-fundamentals`, `frontend-design` and `web-interface-guidelines` show as "(in use)" though
+the HLD has no Skills section; the remaining chunks are written with them.
+
+### BS-14 Work without a user interface gets no design skills
+
+1. In a command-line or library project, ask for "add a --json flag to the count command".
+
+**Expected:** the HLD has no Design direction section, and none of the design skills is in use.
+
 ## This chunk panel header (CH)
 
 The header of This chunk (the file count, the file tabs, the `+/−` line counts and the Diff / Full file toggle)

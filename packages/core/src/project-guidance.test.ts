@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
-import type { Role } from "@larkcode/schema";
+import type { PlanChunk, Role } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { initHarness } from "./init.js";
 import { guidedProviders, loadProjectGuidance, renderProjectGuidance } from "./project-guidance.js";
@@ -11,6 +11,21 @@ import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { makeRepoWithCommit, specDraftFixture, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
+
+function planChunk(id: string, files: string[]): PlanChunk {
+  return {
+    id,
+    title: "A chunk",
+    intent: "Adds it.",
+    files,
+    estLines: 10,
+    dependsOn: [],
+    verify: "It works.",
+    status: "pending",
+    attempts: [],
+    boilerplate: false,
+  };
+}
 
 async function put(root: string, path: string, text: string): Promise<void> {
   await mkdir(dirname(join(root, path)), { recursive: true });
@@ -161,5 +176,79 @@ describe("writeSpec with skills", () => {
 
     expect(await store.readActiveSkills()).toEqual({ active: [] });
     expect(await store.readText(HARNESS_FILES.spec)).not.toContain("## Skills");
+  });
+
+  it("gives the planner the design skills while it designs a task with a user interface, even unchosen", async () => {
+    const { root, options } = await guidedProject();
+    const store = new HarnessStore(root);
+    const { provider, requests } = scriptedProvider([
+      JSON.stringify({
+        ...specDraftFixture(),
+        designDirection: "Ink on paper.\n\n- Ink #1B1B1F on Paper #FBFAF7 (17:1).",
+        skills: ["api-routes"],
+      }),
+    ]);
+
+    await writeSpec(
+      root,
+      { kind: "request", request: "build a website where two people debate live" },
+      { providerFor: guidedProviders(root, () => provider, options) },
+    );
+
+    expect(requests[0]?.system).toContain('<skill name="ui-design-fundamentals">');
+    expect(requests[0]?.system).toContain('<skill name="frontend-design">');
+    expect(requests[0]?.system).toContain('<skill name="web-interface-guidelines">');
+    expect(await store.readActiveSkills()).toEqual({
+      active: ["api-routes", "ui-design-fundamentals", "frontend-design", "web-interface-guidelines"],
+    });
+    const spec = await store.readText(HARNESS_FILES.spec);
+    expect(spec).toContain("## Design direction\n\nInk on paper.\n\n- Ink #1B1B1F on Paper #FBFAF7 (17:1).");
+    expect(spec).toContain("- **ui-design-fundamentals**");
+  });
+
+  it("leaves the web rules out of a native app's design skills", async () => {
+    const { root, options } = await guidedProject();
+    const { provider } = scriptedProvider([
+      JSON.stringify({ ...specDraftFixture(), designDirection: "Calm, system type." }),
+    ]);
+
+    await writeSpec(
+      root,
+      { kind: "request", request: "an iPhone app for tracking habits" },
+      { providerFor: guidedProviders(root, () => provider, options) },
+    );
+
+    expect(await new HarnessStore(root).readActiveSkills()).toEqual({
+      active: ["ui-design-fundamentals", "frontend-design"],
+    });
+  });
+});
+
+describe("design skills for a task with a user interface", () => {
+  it("are in use when the plan touches UI files, though the planner chose none", async () => {
+    const { root, options } = await guidedProject();
+    const store = new HarnessStore(root);
+    await store.writeText(HARNESS_FILES.request, "Add a word count.\n");
+    await store.writePlan({ chunks: [planChunk("001", ["client/src/App.jsx"])] });
+
+    const guidance = await loadProjectGuidance(root, options);
+
+    expect(guidance.active.map((a) => a.skill.name)).toEqual([
+      "frontend-design",
+      "ui-design-fundamentals",
+      "web-interface-guidelines",
+    ]);
+  });
+
+  it("are not in use for a task without one, or with the built-in skills turned off", async () => {
+    const { root, options } = await guidedProject();
+    const store = new HarnessStore(root);
+    await store.writeText(HARNESS_FILES.request, "Add a word count command.\n");
+    await store.writePlan({ chunks: [planChunk("001", ["src/count.ts"])] });
+    expect((await loadProjectGuidance(root, options)).active).toEqual([]);
+
+    await store.writePlan({ chunks: [planChunk("001", ["src/App.tsx"])] });
+    await store.writeConfig({ ...(await store.readConfig()), skills: { builtin: false } });
+    expect((await loadProjectGuidance(root, options)).active).toEqual([]);
   });
 });

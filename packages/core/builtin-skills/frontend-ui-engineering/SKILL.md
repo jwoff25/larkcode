@@ -22,8 +22,8 @@ Build production-quality user interfaces that are accessible, performant, and vi
 ## In LarkCode
 
 - **Design (HLD):** list the screens or components, the states each one has (loading, empty, error, success,
-  permission) and the breakpoints it must work at. For a new visual direction, the `frontend-design` skill covers the
-  aesthetic choices; this one covers building it well.
+  permission) and the breakpoints it must work at. The look goes in the design direction, following
+  `frontend-design` and `ui-design-fundamentals`; this skill covers building it well.
 - **Plan (LLD):** use the project's own components, tokens and test tools. Don't add a framework, test runner or
   design library just to check your work. Give components with behaviour (keyboard handling, state) tests in the same
   chunk.

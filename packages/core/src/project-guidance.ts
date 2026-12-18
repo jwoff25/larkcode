@@ -4,7 +4,15 @@ import { type ActiveSkills, builtinSkillsOn, type Role } from "@larkcode/schema"
 import { GitHelper } from "./git.js";
 import { type InstructionFile, type InstructionsOptions, loadInstructions } from "./instructions.js";
 import { discoverSkills, readSkillBody, type Skill } from "./skills.js";
-import { HarnessStore } from "./store.js";
+import { HARNESS_FILES, HarnessStore } from "./store.js";
+import {
+  combineUiKinds,
+  specHasDesignDirection,
+  type UiKind,
+  uiKindOfFiles,
+  uiKindOfText,
+  uiSkillsFor,
+} from "./ui-skills.js";
 
 /**
  * The roles that get the project's instructions and skills: the ones that design, write and review code. The
@@ -22,7 +30,10 @@ export interface ActiveSkill {
 export interface ProjectGuidance {
   instructions: InstructionFile[];
   skills: Skill[];
-  /** The skills the planner chose for the current task (`.harness/skills.json`) that still exist. */
+  /**
+   * The skills the current task uses that still exist: the ones the planner chose (`.harness/skills.json`), and the
+   * design skills when the task has a user interface (see `taskUiKind`).
+   */
   active: ActiveSkill[];
   /** Files that couldn't be read or were left out, one sentence each. */
   problems: string[];
@@ -36,15 +47,17 @@ export async function loadProjectGuidance(projectRoot: string, options: Instruct
   const store = new HarnessStore(root);
   const git = new GitHelper(root);
   const hasHarness = await store.exists();
-  const [files, config, chosen] = await Promise.all([
+  const [files, config, chosen, uiKind] = await Promise.all([
     git.listFiles(),
     hasHarness ? store.readConfig() : undefined,
     hasHarness ? store.readActiveSkills() : NO_ACTIVE_SKILLS,
+    hasHarness ? taskUiKind(store) : undefined,
   ]);
   const builtin = config === undefined || builtinSkillsOn(config);
   const discovered = await discoverSkills(root, { ...options, builtin });
   const instructions = await loadInstructions(root, files, options);
-  const activeSkills = discovered.skills.filter((skill) => chosen.active.includes(skill.name));
+  const inUse = new Set([...chosen.active, ...uiSkillsFor(uiKind)]);
+  const activeSkills = discovered.skills.filter((skill) => inUse.has(skill.name));
   const active = await Promise.all(activeSkills.map(async (skill) => ({ skill, body: await readSkillBody(skill) })));
   return {
     instructions: instructions.files,
@@ -52,6 +65,26 @@ export async function loadProjectGuidance(projectRoot: string, options: Instruct
     active,
     problems: [...instructions.problems, ...discovered.problems],
   };
+}
+
+/**
+ * The kind of user interface the current task has, from the files its plan touches, the design direction in
+ * `spec.md`, or the words of its request; undefined when it has none or there is no task yet.
+ */
+export async function taskUiKind(store: HarnessStore): Promise<UiKind> {
+  const [plan, spec, request] = await Promise.all([
+    store.readPlan().catch(() => undefined),
+    store.readText(HARNESS_FILES.spec).catch(() => ""),
+    store.readText(HARNESS_FILES.request).catch(() => ""),
+  ]);
+  const files = plan?.chunks.flatMap((chunk) => chunk.files) ?? [];
+  const textKind = uiKindOfText(request);
+  return combineUiKinds(
+    uiKindOfFiles(files),
+    textKind,
+    // A design direction without telling words or files (a native app described plainly) still means a UI.
+    specHasDesignDirection(spec) ? (textKind ?? uiKindOfText(spec) ?? "native") : undefined,
+  );
 }
 
 /** The guidance as text for the end of a role's system prompt, or undefined when the project has none. */

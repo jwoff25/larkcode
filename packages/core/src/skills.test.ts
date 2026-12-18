@@ -156,7 +156,7 @@ describe("built-in skills", () => {
     expect(BUILTIN_SKILL_FILES).toEqual(onDisk);
   });
 
-  it("are the eight adapted skills, each named after its folder, with a license", () => {
+  it("are the ten skills, each named after its folder, with a license", () => {
     expect(builtinSkills().map((s) => s.name)).toEqual([
       "api-and-interface-design",
       "code-simplification",
@@ -166,6 +166,8 @@ describe("built-in skills", () => {
       "security-and-hardening",
       "systematic-debugging",
       "test-driven-development",
+      "ui-design-fundamentals",
+      "web-interface-guidelines",
     ]);
     for (const file of BUILTIN_SKILL_FILES) {
       expect(parseSkillFile(file.skill, file.folder)).toMatchObject({ ok: true, frontMatter: { name: file.folder } });
@@ -192,6 +194,8 @@ describe("built-in skills", () => {
       ["frontend-ui-engineering", "builtin"],
       ["security-and-hardening", "builtin"],
       ["systematic-debugging", "builtin"],
+      ["ui-design-fundamentals", "builtin"],
+      ["web-interface-guidelines", "builtin"],
     ]);
     expect(result.problems).toEqual([]);
   });
