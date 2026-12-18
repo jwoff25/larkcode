@@ -562,8 +562,11 @@ its quiz (or straight after PRESENT when quizzes are off) instead of going to AW
 - **What a user would do.** Manual tests drive the program as a user does: click through the UI, run its CLI
   command, send a request to its server. They never have the user run the unit or integration tests, the build or
   the type checker (LarkCode runs those itself), and never have them write code, a script or a stub, open a REPL or
-  run `node -e`/`python -c`. The draft schema refuses such a step (a test runner, the project's own `test` command,
-  a REPL or inline script) with a reason, so the explainer retries. A chunk with nothing a user can see or do gets no
+  run `node -e`/`python -c`. Nor do they use hacks when the program has a way: the user starts a debate and lets the
+  timer run out rather than ending it from the browser console. No browser console, dev tools, local storage, edits
+  to the program's data or code, or functions the user can't reach; a state the program can't reach in a few minutes
+  is left out and noted. The draft schema refuses such a step (a test runner, the project's own `test` command, a
+  REPL or inline script, the browser console, dev tools or storage) with a reason, so the explainer retries. A chunk with nothing a user can see or do gets no
   tests rather than forced ones.
 - **Test data.** A test that needs input files lists them in `testData` (at most 6, 20,000 characters each, paths
   inside the folder only). `startManualTests` writes them to `.harness/test-data/` before the user starts (and again

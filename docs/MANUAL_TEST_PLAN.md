@@ -4028,6 +4028,15 @@ you didn't have to make any. 3. `.harness/test-data/` is gone.
 **Expected:** no tests and a note saying why there is nothing to try by hand yet and which chunk makes it something
 to try; the chunk can be approved straight away even when manual tests are gated.
 
+### MU-4 No hacks when the program has a way
+
+1. In a browser app with a timed flow (debate-dot-net: start a debate and wait for the timer), get manual tests for
+   the chunk that adds the result screen.
+
+**Expected:** the steps start a debate in the app, wait for the timer to run out and check the result screen. None
+asks you to open the browser console or dev tools, edit local storage, call a function by hand, or change the code
+to shorten the timer.
+
 ## Going back keeps approved chunks
 
 ### KC-1 Back by accident, then on again at once

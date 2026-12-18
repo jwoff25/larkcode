@@ -51,8 +51,20 @@ export function automatedStepProblem(step: string, checks: Checks | undefined): 
       "give no tests and say why in note."
     );
   }
+  if (DEV_HACK.test(text)) {
+    return (
+      "this step goes around the program (the browser console or dev tools, its storage, its internals) instead of " +
+      "using it. Test through what the user has: the UI, the program's own commands. Wait for a timer to run out or " +
+      "play through to the screen you want to check. If a state can't be reached that way, leave that test out and " +
+      "say why in note."
+    );
+  }
   return undefined;
 }
+
+/** Steps that reach into the program from outside instead of using it: the browser console, dev tools, storage. */
+const DEV_HACK =
+  /\b(browser|devtools|dev tools|javascript|js|developer) console\b|\bdev ?tools\b|\bdeveloper tools\b|\b(local|session)storage\b|\bwindow\.[a-z_$]|\bdocument\.[a-z_$]|\bconsole\.(log|dir|table)\(/;
 
 /** Commands that run a test suite. */
 const TEST_RUNNER =
@@ -164,6 +176,12 @@ export const manualTestsPrompt: RolePrompt<ManualTestsInput, ManualTestsDraft> =
     "(exact commands, inputs and things to click, one action per step) and the expected result. Test what this " +
     "chunk adds or changes, including an edge case or failure path where it has one, using only what the project " +
     "can do now: no features from later chunks. Prefer a few sharp tests over many.\n" +
+    "Use the program the way its user would, even when that is slower: to check a debate's result screen, start " +
+    "a debate, let its timer run out and look at the result, rather than forcing the state some other way. No " +
+    "hacks: never ask the user to type into the browser console or dev tools, edit local storage or the files the " +
+    "program keeps its data in, change the code or its constants (to shorten a timer, say), or call functions or " +
+    "endpoints the user has no way to reach. When a state can't be reached through the program in a few minutes, " +
+    "leave that test out and say why in note.\n" +
     "Manual tests are not automated tests. Never ask the user to run the unit or integration tests, the test " +
     "suite, the build or the type checker: LarkCode runs those itself. Never ask them to write code, a script or " +
     "a stub, to open a REPL, or to run code with node -e or python -c.\n" +
