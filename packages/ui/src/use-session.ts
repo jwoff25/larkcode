@@ -24,6 +24,7 @@ export type ActionMethod = Exclude<
   | "session.listFiles"
   | "session.readFile"
   | "session.chunkCommits"
+  | "session.tokenUsage"
   | "session.readAttachment"
 >;
 
@@ -31,7 +32,12 @@ export type ActionMethod = Exclude<
  * Session methods that only read the project, for panels that fetch what they show (the code browser, the chat's
  * image thumbnails, the History tab).
  */
-export type ReadMethod = "session.listFiles" | "session.readFile" | "session.chunkCommits" | "session.readAttachment";
+export type ReadMethod =
+  | "session.listFiles"
+  | "session.readFile"
+  | "session.chunkCommits"
+  | "session.tokenUsage"
+  | "session.readAttachment";
 
 /** Host methods that answer at once and don't change the session: settings, keys, layout files. */
 export type AppRequestMethod =

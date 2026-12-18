@@ -1,5 +1,13 @@
 import { assertNever } from "@larkcode/schema";
-import { asSchema, type LanguageModel, type ModelMessage, type OutputInterface, streamText, type Warning } from "ai";
+import {
+  asSchema,
+  type LanguageModel,
+  type ModelMessage,
+  type OutputInterface,
+  streamText,
+  type TextPart,
+  type Warning,
+} from "ai";
 import { errorMessage, ProviderRequestError } from "./errors.js";
 import type {
   JsonResponseFormat,
@@ -37,6 +45,13 @@ export interface AiSdkProviderOptions {
   maxRequestMs?: number;
   /** Output limit for requests that don't set `maxOutputTokens`. Unset leaves the SDK's per-model default. */
   defaultMaxOutputTokens?: number;
+  /**
+   * For APIs that cache a prompt only where the request marks it (Anthropic): the provider options that mark a
+   * cache breakpoint. Set, the system prompt and the stable part of the first and last user messages are marked (see
+   * `Message.stablePrefixLength`). Unset, nothing is marked; APIs that cache repeated prefixes on their own (OpenAI,
+   * DeepSeek, Qwen) need no marks.
+   */
+  cacheMarker?: ProviderOptions;
 }
 
 /**
@@ -57,8 +72,10 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
       // Streamed rather than sent whole, so a long reply from a thinking model only times out when it stalls.
       const result = streamText({
         model,
-        system: request.system,
-        messages: request.messages.map(toModelMessage),
+        system: options.cacheMarker
+          ? { role: "system", content: request.system, providerOptions: options.cacheMarker }
+          : request.system,
+        messages: toModelMessages(request.messages, options.cacheMarker),
         maxOutputTokens: request.maxOutputTokens ?? options.defaultMaxOutputTokens,
         maxRetries: TRANSIENT_RETRIES,
         abortSignal: signal,
@@ -78,7 +95,12 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
       const [text, finishReason, usage] = await Promise.all([result.text, result.finishReason, result.totalUsage]);
       return {
         text,
-        usage: { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens },
+        usage: {
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+          cacheReadTokens: usage.inputTokenDetails?.cacheReadTokens,
+          cacheWriteTokens: usage.inputTokenDetails?.cacheWriteTokens,
+        },
         finishReason,
         warnings,
       };
@@ -107,18 +129,45 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
   return { id, capabilities, generateText: generate };
 }
 
-/** A message in the AI SDK's shape: a user message with images becomes its text followed by one part per image. */
-export function toModelMessage(message: Message): ModelMessage {
+/**
+ * The messages in the AI SDK's shape. With `cacheMarker`, the stable part of the first and the last user message
+ * each end in a cache breakpoint: the first covers what every call of a step shares, the last what a retry or the
+ * next round shares with the call before it.
+ */
+export function toModelMessages(messages: readonly Message[], cacheMarker?: ProviderOptions): ModelMessage[] {
+  const first = messages.findIndex((m) => m.role === "user");
+  const last = messages.findLastIndex((m) => m.role === "user");
+  return messages.map((message, i) =>
+    toModelMessage(message, cacheMarker !== undefined && (i === first || i === last) ? cacheMarker : undefined),
+  );
+}
+
+/**
+ * A message in the AI SDK's shape: a user message with images becomes its text followed by one part per image. With
+ * `cacheMarker`, the text is split where its stable part ends (all of it, when unset) and that part is marked.
+ */
+export function toModelMessage(message: Message, cacheMarker?: ProviderOptions): ModelMessage {
   if (message.role === "assistant") return { role: "assistant", content: message.content };
   const images = message.images ?? [];
-  if (images.length === 0) return { role: "user", content: message.content };
+  if (images.length === 0 && cacheMarker === undefined) return { role: "user", content: message.content };
   return {
     role: "user",
     content: [
-      { type: "text", text: message.content },
+      ...textParts(message, cacheMarker),
       ...images.map((image) => ({ type: "image" as const, image: image.data, mediaType: image.mediaType })),
     ],
   };
+}
+
+function textParts(message: Message, cacheMarker: ProviderOptions | undefined): TextPart[] {
+  if (cacheMarker === undefined) return [{ type: "text", text: message.content }];
+  const split = message.stablePrefixLength ?? message.content.length;
+  const stable = message.content.slice(0, split);
+  const perCall = message.content.slice(split);
+  return [
+    ...(stable === "" ? [] : [{ type: "text" as const, text: stable, providerOptions: cacheMarker }]),
+    ...(perCall === "" ? [] : [{ type: "text" as const, text: perCall }]),
+  ];
 }
 
 /**

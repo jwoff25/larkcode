@@ -37,7 +37,7 @@ describe("createProvider: anthropic", () => {
 
     expect(response).toEqual({
       text: "Hello!",
-      usage: { inputTokens: 11, outputTokens: 7 },
+      usage: { inputTokens: 11, outputTokens: 7, cacheReadTokens: 0, cacheWriteTokens: 0 },
       finishReason: "stop",
       warnings: [],
     });
@@ -48,6 +48,41 @@ describe("createProvider: anthropic", () => {
       system: [{ type: "text", text: "Be brief." }],
       messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
     });
+  });
+
+  it("marks the system prompt and the stable part of the first and last user messages for caching", async () => {
+    const reply = {
+      ...(anthropicTextReply("ok") as object),
+      usage: { input_tokens: 100, output_tokens: 7, cache_read_input_tokens: 900, cache_creation_input_tokens: 50 },
+    };
+    const { fetch, requests } = scriptedFetch([{ body: reply }]);
+    const provider = createProvider(anthropic, { env: KEYS, fetch });
+
+    const response = await provider.generateText({
+      system: "Be brief.",
+      messages: [
+        { role: "user", content: "The project.\n\nExplore note", stablePrefixLength: 12 },
+        { role: "assistant", content: "{}" },
+        { role: "user", content: "Fix these." },
+      ],
+    });
+
+    const ephemeral = { cache_control: { type: "ephemeral" } };
+    expect(requests[0]?.body).toMatchObject({
+      system: [{ type: "text", text: "Be brief.", ...ephemeral }],
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "The project.", ...ephemeral },
+            { type: "text", text: "\n\nExplore note" },
+          ],
+        },
+        { role: "assistant" },
+        { role: "user", content: [{ type: "text", text: "Fix these.", ...ephemeral }] },
+      ],
+    });
+    expect(response.usage).toMatchObject({ cacheReadTokens: 900, cacheWriteTokens: 50 });
   });
 
   it("passes the JSON Schema natively and returns the validated object", async () => {
@@ -158,6 +193,22 @@ describe("createProvider: openai", () => {
     expect(requests[0]?.body).toMatchObject({
       model: "gpt-4.1",
       response_format: { type: "json_schema", json_schema: { name: "answer", strict: false } },
+    });
+  });
+
+  it("sends a message's text whole, with the system prompt first, so OpenAI's own prefix cache applies", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: openAiTextReply("ok") }]);
+
+    await createProvider(openai, { env: KEYS, fetch }).generateText({
+      system: "Be brief.",
+      messages: [{ role: "user", content: "The project.\n\nExplore note", stablePrefixLength: 12 }],
+    });
+
+    expect(requests[0]?.body).toMatchObject({
+      messages: [
+        { role: "system", content: "Be brief." },
+        { role: "user", content: "The project.\n\nExplore note" },
+      ],
     });
   });
 

@@ -36,6 +36,10 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
     "session.listFiles": async () => [{ path: "src/a.ts", noteCount: 1 }],
     "session.readFile": async ({ path }) => ({ path, content: "export const a = 1;\n", notes: [] }),
     "session.chunkCommits": async () => [],
+    "session.tokenUsage": async () => ({
+      total: { calls: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 },
+      byRole: [],
+    }),
     "session.revertCommit": result,
     "session.readAttachment": async () => ({ mediaType: "image/png", data: "iVBORw0KGgo=" }),
     "session.takeOffer": result,

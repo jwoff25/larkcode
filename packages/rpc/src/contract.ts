@@ -193,6 +193,25 @@ export const ChunkCommitViewSchema = z.strictObject({
 });
 export type ChunkCommitView = z.infer<typeof ChunkCommitViewSchema>;
 
+/** Token counts summed over some model calls. */
+export const UsageTotalsSchema = z.strictObject({
+  calls: z.int().nonnegative(),
+  /** Every input token, cached or not. */
+  inputTokens: z.int().nonnegative(),
+  /** The input tokens the provider's prompt cache served. */
+  cacheReadTokens: z.int().nonnegative(),
+  outputTokens: z.int().nonnegative(),
+});
+
+/** The tokens the project's model calls have used, from `.harness/log.jsonl`: in all, and for each role. */
+export const TokenUsageViewSchema = z.strictObject({
+  total: UsageTotalsSchema,
+  byRole: z.array(UsageTotalsSchema.extend({ role: RoleSchema })),
+  /** When the first call was logged, ISO 8601. */
+  since: z.string().optional(),
+});
+export type TokenUsageView = z.infer<typeof TokenUsageViewSchema>;
+
 /** One file in the code browser, with the margin notes that still apply to it, at the lines they are on now. */
 export const BrowsedFileSchema = z.strictObject({
   path: ProjectPathSchema,
@@ -385,6 +404,8 @@ export const RPC_METHODS = {
   /** Takes up the open offer of a full plan in a chat turn: draft the plan, or do it as a quick change anyway. */
   /** The approved chunks' commits on the current branch, newest first. */
   "session.chunkCommits": { params: NoParamsSchema, result: z.array(ChunkCommitViewSchema) },
+  /** The tokens the project's model calls have used, for the Settings dialog. Changes nothing. */
+  "session.tokenUsage": { params: NoParamsSchema, result: TokenUsageViewSchema },
   /** Undoes a chunk commit, or only `files` of it, with a new commit on the current branch. */
   "session.revertCommit": {
     params: z.strictObject({ sha: GitShaSchema, files: z.array(ProjectPathSchema).min(1).optional() }),

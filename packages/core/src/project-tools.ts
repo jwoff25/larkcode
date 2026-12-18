@@ -1,4 +1,4 @@
-import type { Message } from "@larkcode/providers";
+import { type Message, withPerCallText } from "@larkcode/providers";
 import type { Role } from "@larkcode/schema";
 import { z } from "zod";
 import { errorMessage } from "./errors.js";
@@ -124,7 +124,7 @@ export class ProjectExplorer {
     for (let round = 1; round <= MAX_EXPLORE_ROUNDS; round++) {
       if (this.isSpent()) return;
       const roundsLeft = MAX_EXPLORE_ROUNDS - round;
-      const { tools } = await ask(withText(request.messages, this.exploreNote(roundsLeft)));
+      const { tools } = await ask(withPerCallText(request.messages, this.exploreNote(roundsLeft)));
       if (tools.length === 0) return;
       for (const call of tools) {
         if (this.isSpent()) break;
@@ -138,7 +138,7 @@ export class ProjectExplorer {
   /** `messages` with what the tools found added to the last user message; unchanged when nothing ran. */
   withFindings(messages: readonly Message[]): Message[] {
     const findings = renderFindings(this.results);
-    return findings === undefined ? [...messages] : withText(messages, findings);
+    return findings === undefined ? [...messages] : withPerCallText(messages, findings);
   }
 
   /** Runs one tool. Never throws for a bad path or pattern: the model is told what went wrong instead. */
@@ -294,12 +294,6 @@ function normalisePath(path: string): string {
     .split(/[\\/]+/)
     .filter((part) => part !== "" && part !== ".");
   return parts.join("/");
-}
-
-function withText(messages: readonly Message[], text: string): Message[] {
-  const last = messages.findLastIndex((m) => m.role === "user");
-  if (last === -1) return [...messages, { role: "user", content: text }];
-  return messages.map((m, i) => (i === last ? { ...m, content: `${m.content}\n\n${text}` } : m));
 }
 
 function cut(text: string, hint: string): string {

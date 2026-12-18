@@ -71,6 +71,7 @@ export * from "./spec.js";
 export * from "./store.js";
 export * from "./support-usage.js";
 export * from "./templates.js";
+export * from "./token-usage.js";
 export * from "./user-config.js";
 export * from "./user-keys.js";
 export * from "./write-guard.js";

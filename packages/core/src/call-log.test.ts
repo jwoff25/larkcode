@@ -26,6 +26,18 @@ describe("loggingCalls", () => {
     expect(event?.type === "model-call" && event.ms).toBeGreaterThanOrEqual(0);
   });
 
+  it("records the model and the token counts it reported, cache reads and writes included", async () => {
+    const store = new HarnessStore(await tempDir());
+    const usage = { inputTokens: 1000, outputTokens: 50, cacheReadTokens: 800, cacheWriteTokens: undefined };
+    const { provider } = scriptedProvider([{ text: "ok", usage }]);
+
+    await loggingCalls(provider, "explainer", store).generateText({ system: "S", messages: [] });
+
+    const [event] = await store.readLog();
+    expect(event).toMatchObject({ model: provider.id, inputTokens: 1000, outputTokens: 50, cacheReadTokens: 800 });
+    expect(event).not.toHaveProperty("cacheWriteTokens");
+  });
+
   it("records a failed request too, then rethrows it", async () => {
     const store = new HarnessStore(await tempDir());
     const failing = loggingCalls(
