@@ -27,6 +27,12 @@ The first public release.
   `api-and-interface-design`, `code-simplification`, `documentation-and-adrs` and `frontend-ui-engineering` (adapted
   from addyosmani/agent-skills, MIT). Your own skill of the same name replaces one, and Settings (or
   `larkcode config set skills.builtin off`) turns them off.
+- Better-looking interfaces. Any task with a user interface (a website, a web, desktop or mobile app) now always
+  follows the design skills, whether or not the planner picked them: the new `ui-design-fundamentals` (a summary of
+  WCAG 2.2, Nielsen Norman Group, Material Design, Apple's Human Interface Guidelines and Refactoring UI) and
+  `frontend-design`, plus, for the web, the new `web-interface-guidelines` (adapted from Vercel's, MIT). The HLD gets
+  a **Design direction** section (feel, type, palette with contrast, spacing, screen layouts, states) that every
+  chunk follows, so the look is designed once and approved by you rather than improvised chunk by chunk.
 - Each approved chunk is its own commit on your current branch, titled after the chunk (with a `LarkCode-Chunk:`
   trailer), holding the chunk's files and any edits you made to the project since the last approval, but never
   `.harness/` or anything else you have uncommitted or staged. The app's new History tab and `larkcode history` list
