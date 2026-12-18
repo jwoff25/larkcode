@@ -1,6 +1,6 @@
 import type { PresentedChunkView } from "@larkcode/rpc";
 import { fileKind } from "@larkcode/schema";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AnnotatedCode, type CodeRow } from "../annotated-code.js";
 import { annotationsForFile, unitTestNotes } from "../annotations.js";
 import { countChanges, parseDiffRows } from "../diff-rows.js";
@@ -37,6 +37,9 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
   const { chunk } = presented;
   const { askAboutCode } = useSessionContext();
   const { notesMode } = useWorkspaceNav();
+  const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+  const [header, setHeader] = useState<HTMLDivElement | null>(null);
+  useStickyMetrics(panel, header);
   const [selectedFile, setSelectedFile] = useState(chunk.changes[0]?.file ?? "");
   const [focusLine, setFocusLine] = useState<number | undefined>(undefined);
   const [mode, setMode] = useState<ViewMode>("diff");
@@ -73,10 +76,10 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
   const { added, removed } = countChanges(diffRows);
 
   return (
-    <div className="panel changes">
+    <div className="panel changes" ref={setPanel}>
       <ChunkIntro presented={presented} />
       {/* The header sticks to the top while the code scrolls beneath it, so the file tabs and toggles stay in reach. */}
-      <div className="toolbar changes-header">
+      <div className="toolbar changes-header" ref={setHeader}>
         {chunk.changes.length > 1 ? (
           <span className="badge" title="This chunk changes more than one file">
             {chunk.changes.length} files
@@ -135,4 +138,25 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
       <ChunkDetails presented={presented} />
     </div>
   );
+}
+
+/**
+ * Tells the stylesheet how tall the sticky header and the panel are (`--changes-header-height`, `--changes-view-height`),
+ * so the notes beside the code stick just under the header, never behind it, and fit in what's left of the panel.
+ * The header's height changes with the window (its tabs and toggles wrap), so it's measured, not assumed.
+ */
+function useStickyMetrics(panel: HTMLDivElement | null, header: HTMLDivElement | null): void {
+  useEffect(() => {
+    if (!panel || !header) return;
+    const measure = () => {
+      panel.style.setProperty("--changes-header-height", `${header.offsetHeight}px`);
+      panel.style.setProperty("--changes-view-height", `${panel.clientHeight}px`);
+    };
+    measure();
+    // jsdom (tests) has a do-nothing ResizeObserver; the measurement above still runs.
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [panel, header]);
 }
