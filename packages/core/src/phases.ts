@@ -142,7 +142,7 @@ export function uiNextStepHint(phase: Phase): string {
     case "VERIFY":
       return "Get the manual tests in the Manual tests panel and check each one off, or skip them where they are optional.";
     case "AWAIT_DECISION":
-      return "Review it in the This chunk tab, then approve it, reject it or go back.";
+      return "Review it in the Changes tab, then approve it, reject it or go back.";
     case "RECONCILE":
       return "Answer each item in the Review panel, then approve the chunk.";
     case "REPLAN":

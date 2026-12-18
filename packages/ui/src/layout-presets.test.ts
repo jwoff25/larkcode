@@ -24,7 +24,7 @@ function panelIds(api: DockviewApi): string[] {
 }
 
 describe("layout presets", () => {
-  it.each(["learner", "pro", "minimal"] as const)("%s has every panel, with This chunk in front", (preset) => {
+  it.each(["learner", "pro", "minimal"] as const)("%s has every panel, with Changes in front", (preset) => {
     const api = dock();
     applyPreset(api, preset);
     expect(panelIds(api)).toEqual([...DOCK_PANEL_IDS].sort());
@@ -71,7 +71,7 @@ describe("layout presets", () => {
     expect(applyDock(target, saved)).toBe(true);
     expect(panelIds(target)).toEqual([...DOCK_PANEL_IDS].sort());
     expect(target.groups).toHaveLength(1);
-    // The panels that were in the sidebar join This chunk's group.
+    // The panels that were in the sidebar join Changes's group.
     for (const id of ["quiz", "tests", "plan", "history"])
       expect(target.getPanel(id)?.group.id).toBe(target.getPanel("changes")?.group.id);
   });
@@ -93,13 +93,13 @@ describe("layout presets", () => {
     const source = dock();
     applyPreset(source, "learner");
     const saved = JSON.parse(
-      JSON.stringify(currentDock(source)).replaceAll('"title":"This chunk"', '"title":"Changes"'),
+      JSON.stringify(currentDock(source)).replaceAll('"title":"Changes"', '"title":"This chunk"'),
     );
-    expect(JSON.stringify(saved)).toContain('"title":"Changes"');
+    expect(JSON.stringify(saved)).toContain('"title":"This chunk"');
 
     const target = dock();
     expect(applyDock(target, saved)).toBe(true);
-    expect(target.getPanel("changes")?.title).toBe("This chunk");
+    expect(target.getPanel("changes")?.title).toBe("Changes");
   });
 
   it("falls back to Learner when a saved arrangement can't be used", () => {

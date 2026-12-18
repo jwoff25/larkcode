@@ -124,10 +124,16 @@ export function focusMomentFor(harness: FocusInputs): FocusMoment | undefined {
       return { panel: "plan", key: `${phase}|${JSON.stringify(harness.plan)}` };
     case "REPLAN_REVIEW":
       return { panel: "plan", key: `${phase}|${JSON.stringify(harness.replan)}` };
-    case "QUIZ":
-      return { panel: "quiz", key: `${phase}|${chunkId}|${harness.quiz?.rounds.length ?? 0}` };
-    case "VERIFY":
-      return { panel: "tests", key: `${phase}|${chunkId}|${harness.manualTests?.isWritten ?? false}` };
+    // A chunk that has just arrived shows its changes first: the quiz and the manual tests come to the front only once
+    // their questions or test cases are written, not while they're still a button to press.
+    case "QUIZ": {
+      const rounds = harness.quiz?.rounds.length ?? 0;
+      return { panel: rounds > 0 ? "quiz" : "changes", key: `${phase}|${chunkId}|${rounds}` };
+    }
+    case "VERIFY": {
+      const isWritten = harness.manualTests?.isWritten ?? false;
+      return { panel: isWritten ? "tests" : "changes", key: `${phase}|${chunkId}|${isWritten}` };
+    }
     case "RECONCILE":
       return { panel: "review", key: `${phase}|${chunkId}|${JSON.stringify(harness.review)}` };
     default:
@@ -155,15 +161,16 @@ export interface DockController {
 export function useDockController(
   layout: LayoutSetting,
   projectRoot: string,
-  phase: Phase,
+  /** The panel the session needs now, put in front whenever the panels are laid out afresh. */
+  needed: DockPanelId,
   onProblem: (message: string) => void,
 ): DockController {
   const [api, setApi] = useState<DockviewApi | undefined>(undefined);
   const applied = useRef<string | undefined>(undefined);
   const problem = useRef(onProblem);
   problem.current = onProblem;
-  const focus = useRef(focusPanelFor(phase));
-  focus.current = focusPanelFor(phase);
+  const focus = useRef(needed);
+  focus.current = needed;
 
   const lay = useCallback((target: DockviewApi, setting: LayoutSetting): boolean => {
     applied.current = layoutKey(setting);

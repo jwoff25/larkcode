@@ -41,7 +41,7 @@ async function send(chat: ReturnType<typeof vi.fn>, calls: number) {
 }
 
 describe("bringing the ready panel to the front", () => {
-  it("opens Plan on the HLD when the spec is ready, and This chunk when a chunk is ready", async () => {
+  it("opens Plan on the HLD when the spec is ready, and Changes when a chunk is ready", async () => {
     const chat = await openApp(sessionView(harnessView(atSpec)), [
       sessionView(harnessView({ ...atSpec, phase: "SPEC_REVIEW" })),
       sessionView(harnessView({ ...atSpec, phase: "SPEC_REVIEW", spec: "# Spec\n\nRevised." })),
@@ -61,13 +61,25 @@ describe("bringing the ready panel to the front", () => {
     await waitFor(() => expect(activeTab()).toBe("Plan"));
 
     await send(chat, 3);
-    await waitFor(() => expect(activeTab()).toBe("This chunk"));
+    await waitFor(() => expect(activeTab()).toBe("Changes"));
+  });
+
+  it("shows a new chunk's changes first, and Manual tests only once its test cases are written", async () => {
+    const tests = { mode: "gated" as const, note: null, tests: [], testData: [] };
+    const chat = await openApp(
+      sessionView(harnessView({ ...minimal, phase: "VERIFY", manualTests: { ...tests, isWritten: false } })),
+      [sessionView(harnessView({ ...minimal, phase: "VERIFY", manualTests: { ...tests, isWritten: true } }))],
+    );
+    await waitFor(() => expect(activeTab()).toBe("Changes"));
+
+    await send(chat, 1);
+    await waitFor(() => expect(activeTab()).toBe("Manual tests"));
   });
 
   it("leaves the user's tab alone when nothing new is ready", async () => {
     const view = sessionView(harnessView(minimal));
     const chat = await openApp(view, [view]);
-    await waitFor(() => expect(activeTab()).toBe("This chunk"));
+    await waitFor(() => expect(activeTab()).toBe("Changes"));
     openTab("Code");
     await waitFor(() => expect(activeTab()).toBe("Code"));
 
@@ -84,9 +96,18 @@ describe("focusMomentFor", () => {
     expect(at({ phase: "PLAN_REVIEW" })?.panel).toBe("plan");
     expect(at({ phase: "REPLAN_REVIEW" })?.panel).toBe("plan");
     expect(at({ phase: "AWAIT_DECISION" })?.panel).toBe("changes");
-    expect(at({ phase: "QUIZ" })?.panel).toBe("quiz");
-    expect(at({ phase: "VERIFY" })?.panel).toBe("tests");
+    const round = { graded: false as const, reexplanation: null, questions: [] };
+    expect(at({ phase: "QUIZ", quiz: { mode: "gated", passThreshold: 0.8, rounds: [round] } })?.panel).toBe("quiz");
+    const written = { mode: "gated" as const, note: null, tests: [], isWritten: true, testData: [] };
+    expect(at({ phase: "VERIFY", manualTests: written })?.panel).toBe("tests");
     expect(at({ phase: "RECONCILE" })?.panel).toBe("review");
+  });
+
+  it("keeps a new chunk's changes in front until its quiz questions or manual tests are written", () => {
+    // Just arrived: the quiz and the manual tests are still a button to press.
+    expect(at({ phase: "QUIZ", quiz: { mode: "gated", passThreshold: 0.8, rounds: [] } })?.panel).toBe("changes");
+    const unwritten = { mode: "gated" as const, note: null, tests: [], isWritten: false, testData: [] };
+    expect(at({ phase: "VERIFY", manualTests: unwritten })?.panel).toBe("changes");
   });
 
   it("switches nothing while LarkCode is still working", () => {

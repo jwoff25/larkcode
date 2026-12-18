@@ -478,7 +478,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     } else if (result.isNew) {
       ctx.notices.push(
         `**${result.planChunk.title}** (${result.position} of ${result.total}) is in your files. ` +
-          "Review it in the This chunk tab, then approve it, reject it or go back.",
+          "Review it in the Changes tab, then approve it, reject it or go back.",
       );
     }
     if (isJustInTime(await new HarnessStore(root).readAnswerKey())) startPrefetch();

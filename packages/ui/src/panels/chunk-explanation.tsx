@@ -11,7 +11,7 @@ const SOURCE_NOTES: Readonly<Record<ChunkSource, string | undefined>> = {
   alternative: "A different approach, since you rejected the last one.",
 };
 
-/** The top of This chunk: where the chunk sits in the plan, its title and what it does, before its code. */
+/** The top of the Changes tab: where the chunk sits in the plan, its title and what it does, before its code. */
 export function ChunkIntro({ presented }: { presented: PresentedChunkView }) {
   const { harness } = useHarness();
   const { chunk } = presented;
@@ -32,7 +32,7 @@ export function ChunkIntro({ presented }: { presented: PresentedChunkView }) {
   );
 }
 
-/** The bottom of This chunk, after its code: the why-notes, how to check it, and asking for another explanation. */
+/** The bottom of the Changes tab, after its code: the why-notes, how to check it, and asking for another explanation. */
 export function ChunkDetails({ presented }: { presented: PresentedChunkView }) {
   const { harness, isBusy } = useHarness();
   const { controls } = useSessionContext();

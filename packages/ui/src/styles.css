@@ -1853,7 +1853,7 @@ body.is-resizing .splitter::after {
 }
 
 /*
- * This chunk reads top to bottom and scrolls as one page: the title and summary, then the code, then why and how to
+ * Changes reads top to bottom and scrolls as one page: the title and summary, then the code, then why and how to
  * check it. The header with the file tabs and toggles sticks to the top while the page scrolls under it, and the notes
  * beside the code (when shown there) stick just below it.
  */

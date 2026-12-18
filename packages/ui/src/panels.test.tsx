@@ -28,7 +28,7 @@ describe("the Changes panel", () => {
   it("shows a note while a marked line is hovered or focused, and pins it on click", async () => {
     notesBeside();
     await openApp(sessionView());
-    const changes = await screen.findByRole("region", { name: "This chunk" });
+    const changes = await screen.findByRole("region", { name: "Changes" });
     expect(within(notes()).getByText(/Hover over a marked line/)).toBeTruthy();
 
     const firstLine = within(changes).getByText("export function sum(a, b) {").closest("tr");
@@ -57,7 +57,7 @@ describe("the Changes panel", () => {
 
   it("keeps the file tabs and the view toggle above the code, out of its scroll area", async () => {
     await openApp(sessionView());
-    const changes = await screen.findByRole("region", { name: "This chunk" });
+    const changes = await screen.findByRole("region", { name: "Changes" });
     const code = within(changes).getByTestId("changes-code");
     // Only the code scrolls, so the header stays in view however far down the file is scrolled.
     expect(within(code).getByText("export function sum(a, b) {")).toBeTruthy();
@@ -85,7 +85,7 @@ describe("the Changes panel", () => {
       }),
     );
     await openApp(view);
-    const changes = await screen.findByRole("region", { name: "This chunk" });
+    const changes = await screen.findByRole("region", { name: "Changes" });
 
     expect(within(changes).getByText("2 files")).toBeTruthy();
     fireEvent.click(within(changes).getByRole("tab", { name: "src/main.js" }));
@@ -131,7 +131,7 @@ describe("the Changes panel", () => {
       }),
     );
     await openApp(view);
-    const changes = await screen.findByRole("region", { name: "This chunk" });
+    const changes = await screen.findByRole("region", { name: "Changes" });
 
     expect(within(changes).getByRole("tab", { name: "src/sum.js" }).className).toContain("file-kind-code");
     expect(within(changes).getByRole("tab", { name: "package.json" }).className).toContain("file-kind-config");
@@ -158,7 +158,7 @@ describe("the Changes panel", () => {
         code.split("\n").map((line) => [{ content: line, color: line.includes("return") ? "#ff0000" : undefined }]),
     };
     await openApp(sessionView(), {}, highlighter);
-    const changes = await screen.findByRole("region", { name: "This chunk" });
+    const changes = await screen.findByRole("region", { name: "Changes" });
 
     await waitFor(() => {
       const token = within(changes).getByText("return a + b;");
@@ -168,10 +168,10 @@ describe("the Changes panel", () => {
   });
 });
 
-describe("This chunk", () => {
+describe("Changes", () => {
   it("reads top to bottom: the chunk's title and summary, its code with the notes in it, then why and how to check it", async () => {
     await openApp(sessionView());
-    const chunk = await screen.findByRole("region", { name: "This chunk" });
+    const chunk = await screen.findByRole("region", { name: "Changes" });
 
     expect(within(chunk).getByText(/^Chunk \d+ of \d+$/)).toBeTruthy();
     const summary = within(chunk).getByText("Adds a sum function.");
@@ -187,7 +187,7 @@ describe("This chunk", () => {
 
   it("shows each note in the code just above the first line it explains, widest first", async () => {
     await openApp(sessionView());
-    const chunk = await screen.findByRole("region", { name: "This chunk" });
+    const chunk = await screen.findByRole("region", { name: "Changes" });
     const code = within(chunk).getByTestId("changes-code");
 
     // No hovering needed, and no card beside the code.
@@ -209,7 +209,7 @@ describe("This chunk", () => {
 
   it("moves the notes beside the code or hides them, and the window remembers the choice", async () => {
     await openApp(sessionView());
-    const chunk = await screen.findByRole("region", { name: "This chunk" });
+    const chunk = await screen.findByRole("region", { name: "Changes" });
     const toggle = within(chunk).getByRole("group", { name: "Notes" });
     expect(within(toggle).getByRole("button", { name: "In the code" }).getAttribute("aria-pressed")).toBe("true");
 
@@ -388,7 +388,9 @@ describe("the Quiz panel", () => {
 
   it("starts a gated quiz from the actions bar, with no way to skip or approve", async () => {
     const { handlers } = await openApp(sessionView(harnessView({ phase: "QUIZ" })));
-    const quiz = await screen.findByRole("region", { name: "Quiz" });
+    // Until the questions are written the chunk's changes stay in front; the Quiz tab is a click away.
+    await waitFor(() => expect(document.querySelector(".dv-tab.dv-active-tab")?.textContent).toBe("Changes"));
+    const quiz = await showPanel("Quiz");
 
     expect(within(quiz).getByText(/you need 80% to go on/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Skip the quiz" })).toBeNull();
@@ -516,7 +518,7 @@ describe("the Quiz panel", () => {
 
   it("asks for the chunk to be explained again, aimed at what was unclear", async () => {
     const { handlers } = await openApp(sessionView());
-    const description = await screen.findByRole("region", { name: "This chunk" });
+    const description = await screen.findByRole("region", { name: "Changes" });
 
     fireEvent.change(within(description).getByRole("textbox"), { target: { value: "the return" } });
     fireEvent.click(within(description).getByRole("button", { name: "Explain it differently" }));
@@ -541,7 +543,9 @@ describe("the Manual tests panel", () => {
 
   it("gets the tests from the panel, with no way to skip gated ones or approve before they are written", async () => {
     const { handlers } = await openApp(verifying());
-    const panel = await screen.findByRole("region", { name: "Manual tests" });
+    // Until the tests are written the chunk's changes stay in front; the Manual tests tab is a click away.
+    await waitFor(() => expect(document.querySelector(".dv-tab.dv-active-tab")?.textContent).toBe("Changes"));
+    const panel = await showPanel("Manual tests");
 
     expect(within(panel).getByText(/check each one off before you approve it/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Skip manual tests" })).toBeNull();
@@ -751,7 +755,7 @@ describe("asking about selected lines", () => {
   it("selects a chunk's lines by their numbers and asks about them in the chat", async () => {
     notesBeside();
     const { handlers } = await openApp(sessionView());
-    const changes = await screen.findByRole("region", { name: "This chunk" });
+    const changes = await screen.findByRole("region", { name: "Changes" });
 
     fireEvent.click(lineNumber(changes, "export function sum(a, b) {"));
     fireEvent.click(lineNumber(changes, "return a + b;"), { shiftKey: true });
@@ -816,7 +820,7 @@ describe("asking about selected lines", () => {
   it("lets the selection be cleared, or taken out of the chat box", async () => {
     notesBeside();
     await openApp(sessionView());
-    const changes = await screen.findByRole("region", { name: "This chunk" });
+    const changes = await screen.findByRole("region", { name: "Changes" });
     fireEvent.click(lineNumber(changes, "return a + b;"));
     expect(within(notes()).getByText("Line 2 of src/sum.js selected")).toBeTruthy();
     fireEvent.click(within(notes()).getByRole("button", { name: "Clear the selection" }));
@@ -834,7 +838,7 @@ describe("notes beside the code while scrolling", () => {
   it("measures the sticky header, so the notes stick under it rather than behind it", async () => {
     notesBeside();
     await openApp(sessionView());
-    const chunk = await screen.findByRole("region", { name: "This chunk" });
+    const chunk = await screen.findByRole("region", { name: "Changes" });
     const panel = chunk.querySelector(".panel.changes") as HTMLElement;
     // jsdom has no layout, so the heights are 0px here; in the app they're the header's and the panel's.
     expect(panel.style.getPropertyValue("--changes-header-height")).toMatch(/^\d+px$/);
