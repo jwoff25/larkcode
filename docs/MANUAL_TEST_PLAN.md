@@ -2590,6 +2590,8 @@ under each one opens its Mermaid source.
 
 **Expected:** that figure says `This diagram couldn't be drawn, so its source is shown. Parse error on line N.` with
 the source below it; the other figures still draw and nothing else in the panel breaks.
+Scroll to the very bottom of the window, below the chat and the panels: there is no Mermaid error picture (a bomb
+with `Syntax error in text`), however many diagrams failed.
 
 ### WD-4 Quick changes don't need diagrams
 
