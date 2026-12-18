@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import type { Role } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
+import { type Activity, withActivity } from "./activity.js";
 import { type Triage, triageMessage } from "./chat.js";
 import {
   answerWithTools,
@@ -224,6 +225,26 @@ describe("answerWithTools", () => {
     ]);
   });
 
+  it("says in the chat what the model is checking and why, for each round that asks for tools", async () => {
+    const { root, store } = await setup();
+    await writeFile(join(root, "a.txt"), "hello\n");
+    const { options } = toolOptions(store);
+    const answers = [
+      { tools: [read("a.txt")], say: "First I'll read a.txt to see what it greets." },
+      { tools: [] as ChatToolCall[], say: "" },
+    ];
+    const activity: Activity[] = [];
+
+    await withActivity(
+      (a) => activity.push(a),
+      () => answerWithTools(root, options, async () => answers.shift() ?? { tools: [], say: "" }),
+    );
+
+    expect(activity.filter((a) => a.isNote).map((a) => a.message)).toEqual([
+      "First I'll read a.txt to see what it greets.",
+    ]);
+  });
+
   it("stops after the last round even if the model still wants tools", async () => {
     const { root, store } = await setup();
     const { options } = toolOptions(store);
@@ -254,6 +275,7 @@ describe("answerWithTools", () => {
 
 const triage = (overrides: Partial<Triage> = {}): Triage => ({
   assessment: "A question about another folder.",
+  say: "",
   route: "answer",
   estimatedChunks: 0,
   reply: "It holds notes.txt.",

@@ -8,8 +8,10 @@ import {
   type Cursor,
   justInTimeAnswerKey,
   type Plan,
+  type PlanChunk,
   type Role,
 } from "@larkcode/schema";
+import { narrate } from "./activity.js";
 import { type AnswerKeyEvent, writeAnswerKey } from "./answer-key.js";
 import { logCheckRun } from "./call-log.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
@@ -164,6 +166,7 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
     });
 
     const plan: Plan = { chunks: checked.chunks };
+    narrate(planNote(checked.chunks));
     answerKey = { ...answerKey, stages: checked.stages };
     await git.deleteRefs(ANSWER_KEY_STAGE_REF_PREFIX);
     for (const stage of checked.stages)
@@ -216,6 +219,7 @@ async function outlineSession(
     signal,
   });
   const plan: Plan = { chunks };
+  narrate(planNote(chunks));
   const answerKey = justInTimeAnswerKey(baseSha);
   await git.deleteRefs(ANSWER_KEY_STAGE_REF_PREFIX);
   await git.deleteRefs(ANSWER_KEY_REF);
@@ -249,4 +253,15 @@ export function entryPointsToBuild(snapshot: ProjectSnapshot, answerKey: readonl
   for (const file of answerKey) finished.set(file.path, file.content);
   const delivered = new Set(answerKey.map((f) => f.path));
   return missingEntryPoints(findEntryPoints(finished), snapshot.paths).filter((entry) => delivered.has(entry.path));
+}
+
+/** Most chunk titles the plan note lists. */
+const PLAN_NOTE_TITLES = 8;
+
+/** The note that says how the work was split: how many chunks, and their titles in order. */
+export function planNote(chunks: readonly Pick<PlanChunk, "title">[]): string {
+  const shown = chunks.slice(0, PLAN_NOTE_TITLES).map((chunk, i) => `${i + 1}. ${chunk.title}`);
+  const more = chunks.length > PLAN_NOTE_TITLES ? `\n…and ${chunks.length - PLAN_NOTE_TITLES} more.` : "";
+  const count = chunks.length === 1 ? "one chunk" : `${chunks.length} chunks`;
+  return `I've split the work into ${count}, each small enough to read and check on its own:\n${shown.join("\n")}${more}`;
 }

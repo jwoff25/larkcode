@@ -1,6 +1,7 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import { z } from "zod";
+import { narrate } from "./activity.js";
 import { runCommand, scrubEnv } from "./checks.js";
 import { errorMessage, hasErrorCode, LarkCodeError } from "./errors.js";
 import {
@@ -46,6 +47,12 @@ export type ChatToolCall = z.infer<typeof ChatToolCallSchema>;
 /** The `tools` field of a chat model's answer: what it wants to look at before it answers. */
 export const ChatToolCallsSchema = z.array(ChatToolCallSchema).max(8).default([]);
 
+/**
+ * The `say` field of an answer that asks for tools: a sentence or two for the user on what the model is checking and
+ * why, shown in the chat as it works. Empty when it answers.
+ */
+export const ToolNarrationSchema = z.string().max(600).default("");
+
 /** What came of one tool call, as the model is shown it. */
 export interface ChatToolResult {
   call: ChatToolCall;
@@ -83,6 +90,14 @@ export interface ChatToolsOptions {
   signal?: AbortSignal;
 }
 
+/** How a model that asks for tools fills `say` (see `ToolNarrationSchema`), shared by the chat and exploring roles. */
+export const SAY_GUIDE =
+  "Whenever you ask for tools, also set say: one or two plain sentences, in the first person, that the user reads " +
+  "in the chat while you work, on what you are checking and why, and on what the last results told you if they " +
+  "changed your mind. For example: \"First I'll check whether concurrently is installed, then read server/index.js " +
+  'to see which port the server listens on." or "express-session is in package.json but not in node_modules, so ' +
+  "I'll look at how the server starts.\" No filler, no tool syntax. Leave say empty when tools is empty.";
+
 /** System prompt text telling a chat model how to ask for tools. */
 export const CHAT_TOOLS_GUIDE =
   "Tools: when the answer needs something you weren't shown, such as a file or folder outside the project, set " +
@@ -94,14 +109,14 @@ export const CHAT_TOOLS_GUIDE =
   "extra folders the user allowed, and read-only commands there (ls, cat, head, tail, wc, grep, ...), go ahead; " +
   "anything else asks the user, who may say no. Only use tools to look, never to change files: changes to the " +
   "project go through LarkCode's reviewed chunks. Ask for several tools at once when you can. Leave tools empty " +
-  "when you can answer.";
+  `when you can answer. ${SAY_GUIDE}`;
 
 /**
  * Asks a chat model for an answer, running the tools it asks for and asking again with their results, until it
  * answers without tools or runs out of rounds (`MAX_TOOL_ROUNDS`). `ask` gets the results so far and how many more
  * rounds are left after this one; at 0 the model must answer.
  */
-export async function answerWithTools<T extends { tools: readonly ChatToolCall[] }>(
+export async function answerWithTools<T extends { tools: readonly ChatToolCall[]; say?: string }>(
   projectRoot: string,
   tools: ChatToolsOptions | undefined,
   ask: (results: readonly ChatToolResult[], roundsLeft: number) => Promise<T>,
@@ -111,6 +126,7 @@ export async function answerWithTools<T extends { tools: readonly ChatToolCall[]
     const roundsLeft = MAX_TOOL_ROUNDS - round;
     const answer = await ask(results, roundsLeft);
     if (answer.tools.length === 0 || roundsLeft === 0) return answer;
+    if (answer.say?.trim()) narrate(answer.say.trim());
     for (const call of answer.tools) {
       results.push(
         results.length >= MAX_TOOL_CALLS_PER_MESSAGE

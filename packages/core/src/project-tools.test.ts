@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { type Activity, withActivity } from "./activity.js";
 import { GitHelper } from "./git.js";
 import {
   commitExplorer,
@@ -147,6 +148,27 @@ describe("runRole with an explorer", () => {
     expect(final).toContain("--- look 2: read src/users/service.ts ---\nsrc/users/service.ts, lines 1-1 of 1:");
     expect(final).not.toContain("Before you answer");
     expect(final).not.toContain("only looking at the project");
+  });
+
+  it("says in the chat what the role is looking for, from each round's say", async () => {
+    const { helper, sha } = await project();
+    const explorer = await commitExplorer(helper, sha);
+    const { provider, requests } = scriptedProvider([
+      JSON.stringify({ tools: [search("", "createUser")], say: "I'll look for an existing createUser first." }),
+      JSON.stringify({ tools: [], say: "" }),
+      JSON.stringify({ plan: "Reuse createUser." }),
+    ]);
+    const activity: Activity[] = [];
+
+    await withActivity(
+      (a) => activity.push(a),
+      () => runRole(provider, planPrompt, { task: "add users" }, { explorer }),
+    );
+
+    expect(activity.filter((a) => a.isNote).map((a) => a.message)).toEqual([
+      "I'll look for an existing createUser first.",
+    ]);
+    expect(requests[0]?.messages[0]?.content).toContain("Whenever you ask for tools, also set say");
   });
 
   it("explores once per role: later calls reuse the findings without asking again", async () => {

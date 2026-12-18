@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import {
+  hldNote,
   missingDiagrams,
   renderSpec,
   resolveSuggestedAnswer,
@@ -251,6 +252,14 @@ describe("SpecDiagramSchema", () => {
       'A sequence diagram must start with "sequenceDiagram", not "flowchart".',
     );
     expect(SpecDiagramSchema.safeParse(diagram("architecture", "```mermaid\nflowchart TD\n```")).success).toBe(false);
+  });
+});
+
+describe("hldNote", () => {
+  it("says what the HLD decided: its title, its stack and its main decisions with why", () => {
+    expect(hldNote(specDraftFixture() as unknown as SpecDraft)).toBe(
+      "The HLD is ready: **Word counter**. It builds on Node.js.\n\nThe main decisions:\n- No dependencies: the task is small.",
+    );
   });
 });
 

@@ -154,7 +154,7 @@ export function stepRuns<T>(items: readonly T[], isNote: (item: T) => boolean): 
 /** A note: what LarkCode found or decided, as a line of text among the steps. */
 function NoteView({ text }: { text: string }) {
   return (
-    <div className="markdown chat-note">
+    <div className="chat-reply-text chat-note">
       <Markdown text={text} />
     </div>
   );

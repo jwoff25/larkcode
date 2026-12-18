@@ -8,6 +8,7 @@ import {
   SkillNameSchema,
 } from "@larkcode/schema";
 import { z } from "zod";
+import { narrate } from "./activity.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
@@ -404,6 +405,8 @@ export async function writeSpec(
     revision = { spec, checks, feedback: source.feedback };
   }
 
+  if (revision) narrate("I'm revising the HLD with your feedback.");
+  else if (answers.length > 0) narrate("Thanks, that settles my questions. I'm writing the HLD now.");
   const input: SpecPromptInput = { request, project, answers, revision, quick: options.quick };
   // A task with a user interface gets the design skills while the planner designs it, not only afterwards.
   const designSkills = uiSkillsFor(
@@ -416,6 +419,7 @@ export async function writeSpec(
   let { value: draft } = await runRole(planner, specDraftPrompt, input, roleOptions);
   const problem = options.quick ? undefined : missingDiagrams(draft);
   if (problem) {
+    narrate(`The first draft isn't quite right: ${lowerFirst(problem)} I'm asking the planner to fix that.`);
     // One more try for the diagrams; a spec without them is still worth reviewing, so keep the first one if it fails.
     try {
       const retry = await runRole(planner, specDraftPrompt, { ...input, missing: { draft, problem } }, roleOptions);
@@ -433,6 +437,7 @@ export async function writeSpec(
             "native",
         );
   draft = { ...draft, skills: withSkills(draft.skills, uiSkills) };
+  if (!options.quick) narrate(hldNote(draft));
   await Promise.all([
     store.writeText(HARNESS_FILES.request, `${request}\n`),
     store.writeText(HARNESS_FILES.spec, renderSpec(draft, request)),
@@ -560,4 +565,22 @@ function bullets(items: readonly string[]): string {
 
 function formatAnswer({ question, answer }: QuestionAndAnswer): string {
   return `Q: ${question}\nA: ${answer}`;
+}
+
+/** The note that says what the HLD decided: its title, the stack it builds on, and its main decisions with why. */
+export function hldNote(draft: SpecDraft): string {
+  const stack = draft.techStack.map((t) => t.choice).slice(0, 5);
+  const opening = `The HLD is ready: **${draft.title}**.${stack.length > 0 ? ` It builds on ${listText(stack)}.` : ""}`;
+  const decisions = draft.decisions.slice(0, 3).map((d) => `- ${d.decision}: ${lowerFirst(d.reason)}`);
+  return decisions.length === 0 ? opening : `${opening}\n\nThe main decisions:\n${decisions.join("\n")}`;
+}
+
+/** "a", "a and b", "a, b and c". */
+function listText(items: readonly string[]): string {
+  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
+/** `text` starting with a lower-case letter, unless it starts with an acronym or a name in capitals. */
+function lowerFirst(text: string): string {
+  return /^[A-Z][a-z]/.test(text) ? `${text[0]?.toLowerCase()}${text.slice(1)}` : text;
 }

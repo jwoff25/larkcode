@@ -12,6 +12,7 @@ import {
   type ChatToolResult,
   type ChatToolsOptions,
   renderToolResults,
+  ToolNarrationSchema,
 } from "./chat-tools.js";
 import { hasErrorCode } from "./errors.js";
 import { countLines, numberLines } from "./explain.js";
@@ -34,6 +35,8 @@ const ExplainAnswerShapeSchema = z.strictObject({
   notes: z.array(AnnotationSchema).max(MAX_EXPLAIN_NOTES),
   /** Files, folders or commands to look at before answering; LarkCode asks again with the results. */
   tools: ChatToolCallsSchema,
+  /** With `tools`: what the model is checking and why, shown in the chat as it works. */
+  say: ToolNarrationSchema,
 });
 export type ExplainAnswer = z.infer<typeof ExplainAnswerShapeSchema>;
 

@@ -3850,6 +3850,19 @@ was already written while you were on the last one. The steps between notes coll
 and the notes stay in the saved turn after the step finishes. In the terminal (4) notes print as plain lines, steps as
 indented `·` lines.
 
+### LP-10 LarkCode narrates its own reasoning while it chats and plans
+
+1. In the chat, ask a question that needs a look at the project or a command ("check whether the server's
+   dependencies are installed").
+2. Ask for a change big enough to need a plan, answer the planner's questions, then approve the HLD.
+
+**Expected:** before each round of reading files or running commands, the chat shows, as ordinary reply-sized text,
+what LarkCode is checking and why, in its own words ("First I'll check whether concurrently is installed, then read
+server/index.js ..."), not only "Run `ls ...`" steps (1). While planning: a line that it is writing the HLD now that
+your questions are answered; if the first draft misses a diagram, a line saying so; when the HLD is written, its title,
+the stack it builds on and its main decisions with why; when the plan is written, how many chunks it became and their
+titles (2). Planning a large project shows what the planner or chunker is looking for as it searches the files.
+
 ## Code and layout in notes, quizzes and manual tests (CF)
 
 ### CF-1 Code in the chunk's notes is laid out and highlighted
