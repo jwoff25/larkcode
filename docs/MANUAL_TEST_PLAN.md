@@ -3945,3 +3945,12 @@ Light and dark mode both look right.
 at an edge fade out there. 2. The project's name and logo are never covered: the path shortens to an ellipsis first,
 then the stage bar narrows. The header buttons stay on one line. The wheel scrolls the stage bar sideways without
 moving the page.
+
+### LR-7 Notes beside the code stay readable while scrolling
+
+1. In This chunk, choose Notes: `Beside`. Pin a note on a line far down a long file, then scroll the code up and down.
+2. Repeat in a chunk with several files (so the file tabs wrap onto two lines) and in a short window.
+
+**Expected:** 1. The note card sticks just under the file tabs and switches; its heading is never hidden behind them.
+2. The same with the taller header. A note taller than the space left scrolls inside its card instead of running off
+the bottom of the panel.

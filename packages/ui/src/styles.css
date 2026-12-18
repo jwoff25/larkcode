@@ -1838,8 +1838,10 @@ body.is-resizing .splitter::after {
  * check it. The header with the file tabs and toggles sticks to the top while the page scrolls under it, and the notes
  * beside the code (when shown there) stick just below it.
  */
+/* Measured by the panel (changes-panel.tsx); these are only the first guesses. */
 .panel.changes {
-  --changes-header-height: 46px;
+  --changes-header-height: 52px;
+  --changes-view-height: 100vh;
 }
 
 .changes-header {
@@ -1855,8 +1857,15 @@ body.is-resizing .splitter::after {
   overflow-y: auto;
 }
 
+/*
+ * The header sticks at the panel's top edge (its -14px cancels the panel's top padding), so the notes stick just under
+ * it: the header's height, less that padding, plus a gap. A note taller than the room left scrolls inside its card
+ * instead of running off the bottom.
+ */
 .changes .note-card {
-  top: calc(var(--changes-header-height) - 4px);
+  top: calc(var(--changes-header-height) - 14px + 8px);
+  max-height: calc(var(--changes-view-height) - var(--changes-header-height) - 16px);
+  overflow-y: auto;
 }
 
 .changes-code {
@@ -3746,7 +3755,7 @@ tr.note-row.note-tested td.gutter {
 /* The selected lines' Ask bar, when there's no note card to hold it, stays in view above the code. */
 .code-selection-sticky {
   position: sticky;
-  top: calc(var(--changes-header-height, 0px) - 4px);
+  top: calc(var(--changes-header-height, 14px) - 14px + 8px);
   z-index: 2;
   margin-bottom: 8px;
 }

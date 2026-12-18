@@ -822,3 +822,20 @@ describe("asking about selected lines", () => {
     expect(within(chat).queryByText("Line 2 of src/sum.js")).toBeNull();
   });
 });
+
+describe("notes beside the code while scrolling", () => {
+  it("measures the sticky header, so the notes stick under it rather than behind it", async () => {
+    notesBeside();
+    await openApp(sessionView());
+    const chunk = await screen.findByRole("region", { name: "This chunk" });
+    const panel = chunk.querySelector(".panel.changes") as HTMLElement;
+    // jsdom has no layout, so the heights are 0px here; in the app they're the header's and the panel's.
+    expect(panel.style.getPropertyValue("--changes-header-height")).toMatch(/^\d+px$/);
+    expect(panel.style.getPropertyValue("--changes-view-height")).toMatch(/^\d+px$/);
+    const { default: css } = await import("./styles.css?raw");
+    const card = /\n\.changes \.note-card \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(card).toContain("top: calc(var(--changes-header-height)");
+    expect(card).toContain("max-height: calc(var(--changes-view-height)");
+    expect(card).toContain("overflow-y: auto");
+  });
+});
