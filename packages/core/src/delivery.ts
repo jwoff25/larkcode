@@ -41,7 +41,8 @@ export type NextChunkResult = ({ done: false } & PresentedChunk) | { done: true;
  * written (marked `skipped` by a review, or one whose code the project already has) is skipped: it is checkpointed as
  * it is and the next one is prepared; after the last chunk the session is DONE. At PRESENT (an interrupted run) it
  * finishes writing the files. The session then waits at QUIZ when quizzes are on (`optional` or `gated`), else at
- * VERIFY when manual tests are on, otherwise at AWAIT_DECISION. At QUIZ, VERIFY or AWAIT_DECISION it only returns the
+ * VERIFY when manual tests are on, otherwise at AWAIT_DECISION. A chunk the user approved before going back past it,
+ * with nothing before it changed since, comes back at once, still approved, at AWAIT_DECISION (see `back`). At QUIZ, VERIFY or AWAIT_DECISION it only returns the
  * waiting chunk.
  * @throws LarkCodeError at the wrong phase, when a model or check fails, or when the user changed one of the
  * chunk's files while it was being written (the session then goes back to GENERATE_CHUNK, and any of the chunk's
@@ -79,6 +80,7 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
   }
 
   let chunk: Chunk | undefined;
+  let isApproved = false;
   while (cursor.phase === "GENERATE_CHUNK" || cursor.phase === "ALTERNATIVE") {
     const { planChunk, index } = currentChunk(plan, cursor);
     const how = cursor.phase === "ALTERNATIVE" ? "alternative" : "planned";
@@ -87,7 +89,7 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
         ? undefined
         : await writeChunk({ root, store, git, plan, index, options, now }, how);
     if (written) {
-      chunk = written.chunk;
+      ({ chunk, isApproved } = written);
       await store.writeChunk(chunk);
       // An alternative rewrites the plan entry (title, intent, files) for the new approach.
       plan = { chunks: plan.chunks.map((c, i) => (i === index ? written.planChunk : c)) };
@@ -112,9 +114,10 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
         'Run "larkcode next" to write the chunk again on top of your change.',
     );
   }
-  const presentedPlan = withStatus(plan, planChunk.id, "presented");
+  // A chunk the user approved before going back past it comes back approved: no quiz, tests or decision again.
+  const presentedPlan = withStatus(plan, planChunk.id, isApproved ? "approved" : "presented");
   await store.writePlan(presentedPlan);
-  const phase = phaseAfterPresent(await store.readConfig());
+  const phase = isApproved ? "AWAIT_DECISION" : phaseAfterPresent(await store.readConfig());
   await moveTo(store, cursor, phase, { now });
   return {
     done: false,

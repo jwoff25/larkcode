@@ -147,7 +147,7 @@ describe("nextChunk after a rejection: the alternative", () => {
     expect(models.chunker.requests).toHaveLength(1);
   });
 
-  it("writes an alternative again, rather than the planned code, when the user steps back over a rejected chunk", async () => {
+  it("brings back the alternative the user saw, rather than the planned code, when they step back over a rejected chunk", async () => {
     const { root } = await deliveringProject(await tempDir());
     const { providerFor } = deliveryModels(EXPLANATIONS);
     await presentChunk(root, { providerFor, env });
@@ -165,16 +165,16 @@ describe("nextChunk after a rejection: the alternative", () => {
     const first = deliveryModels([explanationReply("src/main.mjs", 6, true)], [alternative]);
     await presentChunk(root, { providerFor: first.providerFor, env });
 
-    // back undoes the alternative and reopens chunk 001; approving it again prepares 002 from the plan, which is the
-    // rejected approach, so a new alternative is written instead.
+    // back undoes the alternative, keeps it and reopens chunk 001; moving on from 001 brings the alternative back
+    // as it was, not the plan's code, which is the rejected approach.
     await back(root);
     await approve(root);
-    const second = deliveryModels([explanationReply("src/main.mjs", 6, true)], [alternative]);
+    const second = deliveryModels([], []);
     const again = await presentChunk(root, { providerFor: second.providerFor, env });
 
     expect(again.chunk.source).toBe("alternative");
-    expect(second.chunker.requests).toHaveLength(1);
-    expect(await readProjectFile(root, "src/main.mjs")).not.toBe(MAIN);
+    expect(second.chunker.requests).toHaveLength(0);
+    expect(await readProjectFile(root, "src/main.mjs")).toBe(loop);
   });
   it("still recognises the planned code as rejected after stepping back over an alternative that moved to another file", async () => {
     const { root, store } = await deliveringProject(await tempDir());
@@ -192,8 +192,10 @@ describe("nextChunk after a rejection: the alternative", () => {
     const first = deliveryModels([explanationReply("src/total.mjs", 2, true)], [ownModule]);
     await presentChunk(root, { providerFor: first.providerFor, env });
 
-    // The plan entry now names src/total.mjs, which the answer key's stage doesn't have.
+    // The plan entry now names src/total.mjs, which the answer key's stage doesn't have. Without the alternative kept
+    // by back (as when it no longer fits), the plan's code is written and recognised as the rejected approach.
     await back(root);
+    await store.removePrefetch("002");
     await approve(root);
     const second = deliveryModels([explanationReply("src/total.mjs", 2, true)], [ownModule]);
     const again = await presentChunk(root, { providerFor: second.providerFor, env });

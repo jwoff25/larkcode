@@ -113,6 +113,7 @@ export function harnessView(overrides: Partial<HarnessView> = {}): HarnessView {
     manualTests: { mode: "off", note: null, tests: [], isWritten: false, testData: [] },
     review: null,
     pendingReviewItems: [],
+    keptChunks: [],
     replan: null,
     layout: { preset: "learner" },
     settings: SETTINGS,
@@ -158,6 +159,7 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.listFiles": vi.fn(async () => []),
     "session.readFile": vi.fn(async ({ path }) => ({ path, content: "", notes: [] })),
     "session.chunkCommits": vi.fn(async () => []),
+    "session.changedSinceApproval": vi.fn(async () => false),
     "session.tokenUsage": vi.fn(async () => ({
       total: { calls: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 },
       byRole: [],

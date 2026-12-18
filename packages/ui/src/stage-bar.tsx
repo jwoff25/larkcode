@@ -2,6 +2,7 @@ import type { HarnessView } from "@larkcode/rpc";
 import type { Phase } from "@larkcode/schema";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { DockPanelId } from "./layout-presets.js";
+import { useSessionContext } from "./session-context.js";
 import { type PlanView, useWorkspaceNav } from "./workspace-nav.js";
 
 export type StageState = "done" | "current" | "todo";
@@ -17,14 +18,21 @@ export interface Stage {
   planView?: PlanView;
   /** Chunk steps are numbered dots; the others are words. */
   isChunk: boolean;
+  /**
+   * The chunk a click goes to, for an approved chunk before the one on show (to look at it again) or a chunk kept
+   * after it (to come forward again); otherwise a click only opens `panel`.
+   */
+  goTo?: string;
 }
 
 const BEFORE_LLD: ReadonlySet<Phase> = new Set(["INIT", "SPEC", "SPEC_REVIEW"]);
 const LLD_PHASES: ReadonlySet<Phase> = new Set(["ANSWER_KEY", "PLAN", "PLAN_REVIEW"]);
 
 /** Where the session is, as the steps of the header's stage bar: Request, HLD, LLD, each chunk, Done. */
-export function stagesFor(harness: Pick<HarnessView, "phase" | "request" | "plan" | "chunkId">): Stage[] {
-  const { phase, request, plan, chunkId } = harness;
+export function stagesFor(
+  harness: Pick<HarnessView, "phase" | "request" | "plan" | "chunkId" | "keptChunks">,
+): Stage[] {
+  const { phase, request, plan, chunkId, keptChunks } = harness;
   const hasRequest = Boolean(request?.trim());
   const isDone = phase === "DONE";
   const pastHld = !BEFORE_LLD.has(phase);
@@ -59,18 +67,31 @@ export function stagesFor(harness: Pick<HarnessView, "phase" | "request" | "plan
     },
   ];
   const chunks = plan.chunks.filter((chunk) => chunk.status !== "superseded");
+  const current = chunks.find((chunk) => chunk.id === chunkId);
+  // Coming forward to a kept chunk goes through the approved ones, so only from an approved chunk on show.
+  const canGoForward = phase === "AWAIT_DECISION" && current?.status === "approved";
+  let isAhead = false;
   chunks.forEach((chunk, i) => {
-    const isFinished = chunk.status === "approved" || chunk.status === "partial" || chunk.status === "skipped";
     const isCurrent = pastLld && !isDone && chunk.id === chunkId;
+    const kept = isAhead ? keptChunks.find((k) => k.chunkId === chunk.id) : undefined;
+    const isFinished =
+      chunk.status === "approved" || chunk.status === "partial" || chunk.status === "skipped" || kept?.isApproved;
+    const goTo =
+      (pastLld && !isCurrent && !isAhead && chunk.status === "approved") || (canGoForward && kept)
+        ? chunk.id
+        : undefined;
+    const note = chunk.status === "skipped" ? " (skipped)" : kept?.isApproved ? " (approved, kept for later)" : "";
     stages.push({
       key: `chunk-${chunk.id}`,
       label: String(i + 1),
-      title: `Chunk ${i + 1} of ${chunks.length}: ${chunk.title}${chunk.status === "skipped" ? " (skipped)" : ""}`,
+      title: `Chunk ${i + 1} of ${chunks.length}: ${chunk.title}${note}`,
       state: isCurrent ? "current" : isFinished ? "done" : "todo",
       panel: isCurrent ? "changes" : "plan",
       planView: isCurrent ? undefined : "lld",
       isChunk: true,
+      ...(goTo === undefined ? {} : { goTo }),
     });
+    if (chunk.id === chunkId) isAhead = true;
   });
   stages.push({
     key: "done",
@@ -86,10 +107,13 @@ export function stagesFor(harness: Pick<HarnessView, "phase" | "request" | "plan
 /**
  * The session's steps across the header, so where you are and what's left reads at a glance. Clicking a step opens
  * the panel that shows it: the HLD or LLD in Plan, the chunk you're on in This chunk, the rest of the chunks in the LLD,
- * and History at the end.
+ * and History at the end. Clicking an approved chunk before the one on show goes back to look at it again, and
+ * clicking a chunk kept after it comes forward again.
  */
 export function StageBar({ harness }: { harness: HarnessView }) {
   const nav = useWorkspaceNav();
+  const { state, controls } = useSessionContext();
+  const isBusy = state.busy !== undefined || harness.chatMode === "explain";
   const stages = stagesFor(harness);
   const bar = useRef<HTMLElement>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -156,7 +180,10 @@ export function StageBar({ harness }: { harness: HarnessView }) {
                   className={`stage stage-${stage.state}${stage.isChunk ? " stage-chunk" : ""}`}
                   title={stage.title}
                   aria-current={stage.state === "current" ? "step" : undefined}
-                  onClick={() => nav.show(stage.panel, stage.planView)}
+                  onClick={() => {
+                    if (stage.goTo === undefined || isBusy) nav.show(stage.panel, stage.planView);
+                    else void controls.run(`Go to chunk ${stage.label}`, "session.goToChunk", { chunkId: stage.goTo });
+                  }}
                 >
                   {currentChunk ? `Chunk ${stage.label} of ${stages.filter((s) => s.isChunk).length}` : stage.label}
                 </button>

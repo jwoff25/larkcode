@@ -10,7 +10,7 @@ import {
   type RestartTarget,
   restartSession,
 } from "@larkcode/core";
-import { assertNever, type Chunk, type ChunkSource, chunkName } from "@larkcode/schema";
+import { assertNever, type Chunk, type ChunkSource, chunkName, type PlanChunk } from "@larkcode/schema";
 import { openStore, providersFor, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 
@@ -51,10 +51,11 @@ export async function backCommand(args: string[], io: Io): Promise<number> {
       io.out(`"${result.reopened.title}" is already the chunk on show.`);
       return 0;
     }
-    io.out(`Took ${plural(result.undoneChunks, "later chunk")} out of your files.`);
+    io.out(
+      `Took ${plural(result.undoneChunks, "later chunk")} out of your files, and kept ${result.undoneChunks === 1 ? "it" : "them"} for when you come forward again.`,
+    );
     if (result.saved) io.out(`Everything as it was is saved in the checkpoint ${result.saved.ref}.`);
-    io.out(`"${result.reopened.title}" is waiting for your decision again.`);
-    io.out(`Next: ${nextStepHint("AWAIT_DECISION")}`);
+    printReopened(result.reopened, io);
     return 0;
   }
   const result = await back(root, { discardEdits: values["discard-edits"], signal: io.signal });
@@ -67,8 +68,7 @@ export async function backCommand(args: string[], io: Io): Promise<number> {
     );
   }
   if (result.reopened) {
-    io.out(`"${result.reopened.title}" is waiting for your decision again.`);
-    io.out(`Next: ${nextStepHint("AWAIT_DECISION")}`);
+    printReopened(result.reopened, io);
   } else {
     io.out("Back at the LLD, before the first chunk.");
     io.out(`Next: ${nextStepHint("PLAN_REVIEW")}`);
@@ -163,6 +163,20 @@ const PREPARING: Readonly<Record<ChunkSource, (what: string) => string>> = {
     `Preparing ${what}. The project has changed since the plan was made, so the chunk is being rewritten to fit...`,
   alternative: (what) => `Writing a different approach to ${what}...`,
 };
+
+/** What the user can do with the chunk they went back to: move on from an approved one, or decide on it again. */
+function printReopened(reopened: PlanChunk, io: Io): void {
+  if (reopened.status === "approved") {
+    io.out(`"${reopened.title}" is the chunk on show again. You approved it, so it stays approved.`);
+    io.out(
+      'Next: "larkcode approve" moves on, and the chunks after it come back as you left them. If you change this ' +
+        "chunk first, the approved chunks after it are written again and need approving again.",
+    );
+    return;
+  }
+  io.out(`"${reopened.title}" is waiting for your decision again.`);
+  io.out(`Next: ${nextStepHint("AWAIT_DECISION")}`);
+}
 
 function printChunk(presented: PresentedChunk, io: Io): void {
   const { chunk, planChunk, position, total } = presented;

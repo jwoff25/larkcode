@@ -7,7 +7,6 @@ import {
   isJustInTime,
   type Plan,
   type PlanChunk,
-  PREFETCH_REF_PREFIX,
   type Role,
 } from "@larkcode/schema";
 import { narrate } from "./activity.js";
@@ -20,6 +19,7 @@ import { chunkCheckpointLabel, nextDeliveredChunk, PROJECT_PATHSPEC } from "./ch
 import { LarkCodeError } from "./errors.js";
 import { type ExplainedFile, explainPrompt } from "./explain.js";
 import type { Checkpoint, GitHelper } from "./git.js";
+import { dropKeptAfter, takeKeptChunk } from "./kept-chunks.js";
 import type { SessionOptions } from "./phases.js";
 import { commitExplorer, commitSource, snapshotExplorer } from "./project-tools.js";
 import { runRole } from "./roles.js";
@@ -52,16 +52,25 @@ export interface WriteChunkContext {
   now: () => Date;
 }
 
+/** A chunk `writeChunk` wrote, with its plan entry as the chunk was written. */
+export interface WrittenChunk {
+  chunk: Chunk;
+  planChunk: PlanChunk;
+  /** True when the chunk is one the user approved before going back past it, unchanged since: it stays approved. */
+  isApproved: boolean;
+}
+
 /**
  * Writes and explains chunk `index`, with the plan entry as it now reads; undefined when the project already has all
- * of its code. `how` is "planned" for the chunk as planned (written just in time against the project, or reused from
- * a matching prefetch, in a just-in-time plan; from the answer key, or rewritten to fit the user's changes, otherwise;
+ * of its code. `how` is "planned" for the chunk as planned (the chunk the user saw before going back past it, or one
+ * prefetched, when nothing before it has changed; otherwise written just in time against the project, in a
+ * just-in-time plan; from the answer key, or rewritten to fit the user's changes, otherwise;
  * a different approach instead when that would repeat a rejected one), or "alternative" right after a rejection.
  */
 export async function writeChunk(
   context: WriteChunkContext,
   how: "planned" | "alternative",
-): Promise<{ chunk: Chunk; planChunk: PlanChunk } | undefined> {
+): Promise<WrittenChunk | undefined> {
   const { store, git, plan, index, options, now } = context;
   const onProgress = options.onProgress ?? (() => {});
   const plannedChunk = plan.chunks[index];
@@ -91,24 +100,35 @@ export async function writeChunk(
   let planChunk = plannedChunk;
   let appliedSha: string | undefined;
   let prefetched: Chunk | undefined;
+  let isApproved = false;
   if (how === "planned") {
     let sha: string;
-    if (stage === undefined) {
-      source = "generated";
+    const kept = await takeKeptChunk(store, git, { baseSha: base.sha, plan, chunkId: planChunk.id });
+    if (kept !== undefined) {
+      ({ chunk: prefetched, isApproved } = kept);
+      source = prefetched.source;
       preparing(source);
-      prefetched = await takePrefetch(store, git, { base, planChunk });
-      if (prefetched !== undefined)
-        narrate("I'd already written and checked this chunk while you were on the last one, so it's ready now.");
-      sha =
-        prefetched?.appliedSha ??
-        (await generateForPlan({ ...context, config, spec, baseSha: base.sha, planChunk, onProgress }));
+      narrate(
+        isApproved
+          ? "You approved this chunk before going back, and nothing before it has changed, so here it is as you left it."
+          : "I'd already written and checked this chunk, and nothing before it has changed, so it's ready now.",
+      );
+      sha = prefetched.appliedSha;
     } else {
-      const isOnPlan = !(await git.hasChanges(stage.expectedSha, base.sha, PROJECT_PATHSPEC));
-      source = isOnPlan ? "answer-key" : "regenerated";
-      preparing(source);
-      sha = isOnPlan
-        ? await commitStageFiles(git, { base, ...stage, chunk: planChunk })
-        : await rewriteForUserChanges({ ...context, config, spec, base, ...stage, planChunk, onProgress });
+      // Written afresh, so the chunks kept after it were written on other code, and their approvals no longer stand.
+      await dropKeptAfter(store, git, plan, index);
+      if (stage === undefined) {
+        source = "generated";
+        preparing(source);
+        sha = await generateForPlan({ ...context, config, spec, baseSha: base.sha, planChunk, onProgress });
+      } else {
+        const isOnPlan = !(await git.hasChanges(stage.expectedSha, base.sha, PROJECT_PATHSPEC));
+        source = isOnPlan ? "answer-key" : "regenerated";
+        preparing(source);
+        sha = isOnPlan
+          ? await commitStageFiles(git, { base, ...stage, chunk: planChunk })
+          : await rewriteForUserChanges({ ...context, config, spec, base, ...stage, planChunk, onProgress });
+      }
     }
     if (!(await git.hasChanges(base.sha, sha, PROJECT_PATHSPEC))) return undefined;
     // After a rejection and a step back, the planned code may be the very approach the user turned down.
@@ -117,10 +137,12 @@ export async function writeChunk(
       narrate("The planned code for this chunk is the approach you turned down, so I'm writing a different one.");
       source = "alternative";
       prefetched = undefined;
+      isApproved = false;
     }
   }
   if (appliedSha === undefined) {
     if (how === "alternative") preparing(source);
+    await dropKeptAfter(store, git, plan, index);
     ({ appliedSha, planChunk } = await alternativeForChunk({
       ...context,
       config,
@@ -135,7 +157,7 @@ export async function writeChunk(
   const files = await explainedFiles(git, base.sha, appliedSha);
   const changes = files.map((f) => ({ file: f.path, patch: f.patch }));
   if (prefetched !== undefined) {
-    return { chunk: { ...prefetched, baseSha: base.sha, appliedSha, source, changes }, planChunk };
+    return { chunk: { ...prefetched, baseSha: base.sha, appliedSha, source, changes }, planChunk, isApproved };
   }
   onProgress({ type: "chunk-explaining" });
   const explanation = await explainChunk({ ...context, spec, config, planChunk, files });
@@ -150,6 +172,7 @@ export async function writeChunk(
       verify: planChunk.verify,
     },
     planChunk,
+    isApproved: false,
   };
 }
 
@@ -190,30 +213,6 @@ export async function explainChunk(
         ? null
         : { title: nextPlanChunk.title, ...explanation.next },
   };
-}
-
-/**
- * The prefetched chunk for `planChunk`, moved onto `base`, when one was written on exactly this project (`base` has
- * the same files as the prefetch's base) from exactly this plan entry; undefined otherwise. The prefetch is used up
- * either way.
- */
-async function takePrefetch(
-  store: HarnessStore,
-  git: GitHelper,
-  target: { base: Checkpoint; planChunk: PlanChunk },
-): Promise<Chunk | undefined> {
-  const { base, planChunk } = target;
-  const prefetch = await store.tryReadPrefetch(planChunk.id);
-  if (prefetch === undefined) return undefined;
-  await store.removePrefetch(planChunk.id);
-  await git.deleteRefs(`${PREFETCH_REF_PREFIX}${planChunk.id}`);
-  const isSameEntry = JSON.stringify(prefetch.planChunk) === JSON.stringify(planChunk);
-  if (!isSameEntry || (await git.hasChanges(prefetch.baseSha, base.sha, PROJECT_PATHSPEC))) return undefined;
-  const { baseSha, appliedSha } = prefetch.chunk;
-  const paths = await git.changedFiles(baseSha, appliedSha, PROJECT_PATHSPEC);
-  const files = await Promise.all(paths.map(async (path) => ({ path, content: await git.showFile(appliedSha, path) })));
-  const moved = await git.commitFiles({ base: base.sha, files, message: `LarkCode: chunk ${planChunk.id}` });
-  return { ...prefetch.chunk, baseSha: base.sha, appliedSha: moved };
 }
 
 /** Writes a just-in-time chunk on `baseSha` from its plan entry, checked in a temporary worktree. */

@@ -1261,6 +1261,25 @@ body.is-resizing .splitter::after {
   gap: 6px;
 }
 
+.decision-text p.decision-warning {
+  color: var(--fg);
+}
+
+.decision-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.decision-confirm p {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  background: var(--error-bg);
+  color: var(--error-fg);
+}
+
 .decision-reject {
   display: flex;
   flex-direction: column;

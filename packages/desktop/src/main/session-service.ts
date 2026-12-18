@@ -11,6 +11,7 @@ import {
   ChatTurnBuilder,
   type ChunkCommit,
   canPrefetchNextChunk,
+  changedSinceApproval,
   checkManualTests,
   checkModels,
   decideReviewItem,
@@ -20,6 +21,8 @@ import {
   endpointTrust,
   explainMessage,
   foldRequests,
+  forwardToChunk,
+  GitHelper,
   gitignoreMessage,
   goToChunk,
   guidedProviders,
@@ -101,6 +104,7 @@ import {
   DEFAULT_SETUP_MODELS,
   isJustInTime,
   modelsForProvider,
+  type PlanChunk,
   providerRegions,
   type Role,
 } from "@larkcode/schema";
@@ -467,7 +471,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       ctx.notices.push("Every remaining chunk was already in your code: the whole plan is built.");
       return;
     }
-    if (result.isNew) {
+    if (result.isNew && result.planChunk.status === "approved") {
+      ctx.notices.push(
+        `**${result.planChunk.title}** (${result.position} of ${result.total}) is back in your files as you approved it.`,
+      );
+    } else if (result.isNew) {
       ctx.notices.push(
         `**${result.planChunk.title}** (${result.position} of ${result.total}) is in your files. ` +
           "Review it in the This chunk tab, then approve it, reject it or go back.",
@@ -510,7 +518,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         ctx.notices.push("LarkCode reviewed your edits and needs you: see the Review panel.");
         return;
       case "chunk":
-        ctx.notices.push(`Approved **${await chunkTitle(result.chunkId)}**.`);
+        if (!result.wasApproved) ctx.notices.push(`Approved **${await chunkTitle(result.chunkId)}**.`);
         if (result.notesWarning) ctx.notices.push(result.notesWarning);
         if (result.commitWarning) ctx.notices.push(result.commitWarning);
         if (result.hasEdits) ctx.notices.push("Your own changes are kept, and later chunks build on them.");
@@ -734,6 +742,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 
   /** Steps back one chunk (or out of a review or a re-plan) and says what changed. */
   const goBack = async (ctx: ActionContext, discardEdits: boolean): Promise<void> => {
+    stopPrefetch();
     const result = await back(root, { discardEdits, signal: ctx.signal });
     if (result.leftReview) ctx.notices.push("Left the review of your edits; your files are as they were.");
     if (result.undone) {
@@ -741,15 +750,29 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         `Took **${await chunkTitle(result.undone.chunkId)}** out of your files (${result.undone.files.join(", ")}).`,
       );
     }
-    ctx.notices.push(
-      result.reopened
-        ? `**${result.reopened.title}** is waiting for your decision again.`
-        : "Back at the LLD, before the first chunk.",
-    );
+    if (!result.reopened) ctx.notices.push("Back at the LLD, before the first chunk.");
+    else ctx.notices.push(reopenedNotice(result.reopened));
+  };
+
+  /** What the user can do with the chunk they went back to: move on from an approved one, or decide on it again. */
+  const reopenedNotice = (reopened: PlanChunk): string =>
+    reopened.status === "approved"
+      ? `Showing **${reopened.title}**, which you approved. Press Next chunk to move on; the chunks after it come back ` +
+        "as you left them. If you change this chunk, the approved ones after it are written again and need approving again."
+      : `**${reopened.title}** is waiting for your decision again.`;
+
+  /**
+   * Stops writing a chunk in the background before the session moves back: it was for a chunk the user is leaving,
+   * and moving on later shouldn't wait for it.
+   */
+  const stopPrefetch = (): void => {
+    prefetching?.controller.abort();
+    prefetching = undefined;
   };
 
   /** Rejects the chunk on show (or the proposed re-plan) and shows what comes next. */
   const rejectAction = async (ctx: ActionContext, reason: string | undefined, discardEdits: boolean): Promise<void> => {
+    stopPrefetch();
     const result = await reject(root, { reason, discardEdits, signal: ctx.signal });
     if (result.rejected === "replan") {
       ctx.notices.push("Kept the old LLD. Later chunks will be rewritten to fit your code as they come.");
@@ -805,8 +828,18 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     }
   };
 
-  /** Goes back to chunk `chunkId`, an earlier one, so the task continues from there. */
+  /**
+   * Goes back to chunk `chunkId`, an earlier one, so the task continues from there; or forward again to a later chunk
+   * kept from before, through the approved ones in between.
+   */
   const reopenChunk = async (ctx: ActionContext, chunkId: string): Promise<void> => {
+    const store = new HarnessStore(root);
+    const [cursor, plan] = await Promise.all([store.readCursor(), store.readPlan()]);
+    const currentIndex = plan.chunks.findIndex((c) => c.id === cursor.chunkId);
+    if (currentIndex !== -1 && plan.chunks.findIndex((c) => c.id === chunkId) > currentIndex) {
+      return forwardTo(ctx, chunkId);
+    }
+    stopPrefetch();
     progress(`Going back to ${await chunkTitle(chunkId)}...`);
     const result = await goToChunk(root, chunkId, { signal: ctx.signal });
     if (!result.moved) {
@@ -815,13 +848,31 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     }
     const count = result.undoneChunks;
     ctx.notices.push(
-      `Took ${count} later chunk${count === 1 ? "" : "s"} out of your files. **${result.reopened.title}** is waiting for your decision again.`,
+      `Took ${count} later chunk${count === 1 ? "" : "s"} out of your files and kept ${count === 1 ? "it" : "them"} for when you come forward again.`,
+      reopenedNotice(result.reopened),
     );
     if (result.saved) {
       ctx.notices.push(
         `Everything as it was is saved in the checkpoint \`${result.saved.ref}\`, in case you want it back.`,
       );
     }
+  };
+
+  /** Comes forward again to chunk `chunkId`, kept from before the user went back (see `forwardToChunk`). */
+  const forwardTo = async (ctx: ActionContext, chunkId: string): Promise<void> => {
+    progress(`Going forward to ${await chunkTitle(chunkId)}...`);
+    const result = await forwardToChunk(root, chunkId, {
+      providerFor: await providers(),
+      env: await env(),
+      onProgress,
+      signal: ctx.signal,
+      checkCache: ctx.journal?.checks,
+    });
+    ctx.notices.push(
+      result.reached.id === chunkId
+        ? `**${result.reached.title}** is back in your files${result.reached.status === "approved" ? ", still approved" : ""}.`
+        : `Stopped at **${result.reached.title}**, which waits for your decision.`,
+    );
   };
 
   /**
@@ -999,6 +1050,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     "session.listFiles": () => listBrowsableFiles(root),
     "session.readFile": ({ path }) => readBrowsableFile(root, path),
     "session.chunkCommits": async () => (await listChunkCommits(root)).map(toChunkCommitView),
+    "session.changedSinceApproval": async () => {
+      const cursor = await new HarnessStore(root).readCursor();
+      if (cursor.chunkId === null) return false;
+      return changedSinceApproval(new GitHelper(root), cursor.chunkId);
+    },
     "session.tokenUsage": () => readTokenUsage(root),
     "session.revertCommit": async ({ sha, files }) => {
       const commit = (await listChunkCommits(root)).find((c) => c.sha === sha);
@@ -1167,6 +1223,7 @@ export const EXPLAIN_MODE_ACCESS: Readonly<Record<SessionMethod, "read" | "write
   "session.listFiles": "read",
   "session.readFile": "read",
   "session.chunkCommits": "read",
+  "session.changedSinceApproval": "read",
   "session.tokenUsage": "read",
   "session.revertCommit": "write",
   "session.readAttachment": "read",

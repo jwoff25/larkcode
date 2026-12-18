@@ -222,13 +222,13 @@ describe("reconciling the user's edits to a presented chunk", () => {
     expect(events[0]).toMatchObject({ type: "chunk-skipped", chunk: { id: "002" } });
     expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["approved", "skipped", "presented"]);
 
-    // Going back passes over the skipped chunk to the one before it, and that chunk is open to review again.
+    // Going back passes over the skipped chunk to the one before it, which stays approved, and its review with it.
     const backResult = await back(root);
     expect(backResult.reopened?.id).toBe("001");
-    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["presented", "pending", "pending"]);
+    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["approved", "skipped", "pending"]);
   });
 
-  it("going back to a chunk whose review skipped a later chunk makes that chunk pending again", async () => {
+  it("going back to an approved chunk whose review skipped a later chunk keeps that chunk skipped", async () => {
     const { root, store } = await presentedProject();
     await writeFile(join(root, "test.mjs"), TEST);
     const early = item("early-work", { chunkId: "003", completeness: "full" });
@@ -240,7 +240,7 @@ describe("reconciling the user's edits to a presented chunk", () => {
     const backResult = await back(root);
 
     expect(backResult.reopened?.id).toBe("001");
-    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["presented", "pending", "pending"]);
+    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["approved", "pending", "skipped"]);
   });
 
   it("early work in part: marks that chunk partial so it is rewritten to build on the user's code", async () => {
@@ -424,6 +424,6 @@ describe("skipping chunks the user has already written", () => {
     });
     expect(await store.readCursor()).toMatchObject({ phase: "DONE", chunkId: null });
     expect((await back(root)).reopened?.id).toBe("001");
-    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["presented", "pending", "pending"]);
+    expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["approved", "skipped", "skipped"]);
   });
 });

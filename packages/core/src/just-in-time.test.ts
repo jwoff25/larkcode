@@ -10,6 +10,7 @@ import { LarkCodeError } from "./errors.js";
 import { lldIssues, outlineIssues, repairOutlineChunks } from "./outline-plan.js";
 import { type PlanningEvent, planSession } from "./planning.js";
 import { canPrefetchNextChunk, prefetchNextChunk } from "./prefetch.js";
+import { back } from "./rewind.js";
 import { approve } from "./session.js";
 import { HARNESS_FILES } from "./store.js";
 import {
@@ -438,6 +439,25 @@ describe("prefetchNextChunk", () => {
     expect(explainer.requests).toHaveLength(2);
     expect(await store.tryReadPrefetch("002")).toBeUndefined();
     expect(git(root, "for-each-ref", PREFETCH_REF_PREFIX)).toBe("");
+  });
+
+  it("isn't written again in the background for a chunk kept when the user went back", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { chunker, explainer, providerFor } = deliveryModels([EXPLAIN_1, EXPLAIN_2], [CHUNK_1, CHUNK_2]);
+    await presentChunk(root, { providerFor, env });
+    await prefetchNextChunk(root, { providerFor, env });
+    await approve(root);
+    await presentChunk(root, { providerFor, env });
+
+    await back(root);
+
+    expect(await canPrefetchNextChunk(root)).toBe(false);
+    await approve(root);
+    const second = await presentChunk(root, { providerFor, env });
+    expect(second).toMatchObject({ planChunk: { id: "002" }, isNew: true });
+    expect(await readProjectFile(root, "src/main.mjs")).toBe(MAIN);
+    expect(chunker.requests).toHaveLength(2);
+    expect(explainer.requests).toHaveLength(2);
   });
 
   it("is thrown away when the user changes the project before moving on", async () => {

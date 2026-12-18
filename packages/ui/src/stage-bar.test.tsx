@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
 import { stagesFor } from "./stage-bar.js";
-import { fakeSession, harnessView, planChunk, sessionView } from "./test-fixtures.js";
+import { fakeSession, harnessView, planChunk, result, sessionView } from "./test-fixtures.js";
 
 function states(overrides: Partial<HarnessView>): string[] {
   return stagesFor(harnessView(overrides)).map((stage) => `${stage.label}:${stage.state}`);
@@ -34,6 +34,38 @@ describe("stagesFor", () => {
     expect(
       states({ phase: "DONE", chunkId: "001", plan: { chunks: [planChunk("001", "approved")] } }).slice(-2),
     ).toEqual(["1:done", "Done:current"]);
+  });
+
+  it("shows approved chunks kept after the one on show as done, and goes to approved and kept chunks", () => {
+    const stages = stagesFor(
+      harnessView({
+        chunkId: "002",
+        plan: {
+          chunks: [planChunk("001", "approved"), planChunk("002", "approved"), planChunk("003"), planChunk("004")],
+        },
+        keptChunks: [
+          { chunkId: "003", isApproved: true },
+          { chunkId: "004", isApproved: false },
+        ],
+      }),
+    ).filter((stage) => stage.isChunk);
+    expect(stages.map((stage) => [stage.state, stage.goTo])).toEqual([
+      ["done", "001"],
+      ["current", undefined],
+      ["done", "003"],
+      ["todo", "004"],
+    ]);
+    expect(stages[2]?.title).toBe("Chunk 3 of 4: Chunk 003 title (approved, kept for later)");
+
+    // Coming forward goes through approved chunks only, so not from a chunk that waits for a decision.
+    const undecided = stagesFor(
+      harnessView({
+        chunkId: "002",
+        plan: { chunks: [planChunk("001", "approved"), planChunk("002", "presented"), planChunk("003")] },
+        keptChunks: [{ chunkId: "003", isApproved: false }],
+      }),
+    ).filter((stage) => stage.isChunk);
+    expect(undecided.map((stage) => stage.goTo)).toEqual(["001", undefined, undefined]);
   });
 
   it("leaves out chunks a re-plan replaced", () => {
@@ -71,6 +103,23 @@ describe("the stage bar", () => {
 
     fireEvent.click(within(bar).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(activeTab()).toBe("History"));
+  });
+});
+
+describe("the stage bar's chunk numbers", () => {
+  it("go back to an approved chunk", async () => {
+    const view = sessionView(
+      harnessView({ chunkId: "002", plan: { chunks: [planChunk("001", "approved"), planChunk("002", "presented")] } }),
+    );
+    const goToChunk = vi.fn(async () => result(view));
+    const session = fakeSession({ "app.chooseProject": vi.fn(async () => view), "session.goToChunk": goToChunk });
+    render(<App client={session.client} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open a project folder…" }));
+    const bar = await screen.findByRole("navigation", { name: "Progress" });
+
+    fireEvent.click(within(bar).getByRole("button", { name: "1" }));
+
+    await waitFor(() => expect(goToChunk).toHaveBeenCalledWith({ chunkId: "001" }));
   });
 });
 

@@ -1,4 +1,4 @@
-import { type Cursor, type Plan, type PlanChunk, REF_ROOT } from "@larkcode/schema";
+import { CHECKPOINT_REF_PREFIX, type Cursor, type Plan, type PlanChunk, REF_ROOT } from "@larkcode/schema";
 import { LarkCodeError } from "./errors.js";
 import { HARNESS_DIR } from "./store.js";
 
@@ -8,6 +8,11 @@ export const PROJECT_PATHSPEC: readonly string[] = [".", `:(exclude)${HARNESS_DI
 /** The label of the checkpoint taken when a chunk is approved, such as `chunk-003`. */
 export function chunkCheckpointLabel(chunkId: string): string {
   return `chunk-${chunkId}`;
+}
+
+/** The ref of the checkpoint taken when chunk `chunkId` was approved. */
+export function approvalRef(chunkId: string): string {
+  return `${CHECKPOINT_REF_PREFIX}${chunkCheckpointLabel(chunkId)}`;
 }
 
 /** The ref that keeps a rejected chunk's commit, so it can still be compared with new code and shown to the chunker. */

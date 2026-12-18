@@ -12,6 +12,17 @@ describe("guideFor", () => {
     ]);
   });
 
+  it("offers Next chunk instead of Approve for a chunk the user approved and went back to", () => {
+    expect(guideFor("AWAIT_DECISION", "approved").actions.map((a) => a.label)).toEqual([
+      "Next chunk",
+      "Reject…",
+      "Re-explain",
+      "Back",
+    ]);
+    expect(canRun("AWAIT_DECISION", "approve", "approved")).toBe(true);
+    expect(guideFor("QUIZ", "approved").title).toBe("Quiz");
+  });
+
   it("offers the quiz, skipping it, re-explaining, rejecting and going back at the quiz, but not approving", () => {
     expect(guideFor("QUIZ").actions.map((a) => a.id)).toEqual(["startQuiz", "skipQuiz", "reexplain", "reject", "back"]);
     expect(canRun("QUIZ", "approve")).toBe(false);

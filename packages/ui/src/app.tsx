@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { ApiKeysDialog } from "./api-keys-dialog.js";
 import { useColorScheme } from "./color-scheme.js";
 import type { Highlighter } from "./highlight.js";
-import { canRun, type SessionActionId } from "./phase-actions.js";
+import { approvedAhead, canRun, chunkDecision, type SessionActionId } from "./phase-actions.js";
 import { RecoveryScreen } from "./recovery-screen.js";
 import { SessionContext, type SessionContextValue } from "./session-context.js";
 import { SettingsDialog } from "./settings-dialog.js";
@@ -39,6 +39,7 @@ export function App({ client, highlighter }: Props) {
   const scheme = useColorScheme();
   const [isRejecting, setRejecting] = useState(false);
   const [discardEdits, setDiscardEdits] = useState(false);
+  const [isConfirmingChange, setConfirmingChange] = useState(false);
   const [isShowingKeys, setShowingKeys] = useState(false);
   /** Counts closes of the API keys dialog, so the setup screen reads the keys again. */
   const [keysVersion, setKeysVersion] = useState(0);
@@ -56,10 +57,18 @@ export function App({ client, highlighter }: Props) {
   const [state, controls] = useSession(client, (command) => menuCommand.current(command));
   const phase = state.view?.harness?.phase;
 
-  const runAction = async (id: SessionActionId, options: { reason?: string } = {}): Promise<boolean> => {
+  const runAction = async (
+    id: SessionActionId,
+    options: { reason?: string; confirmed?: boolean } = {},
+  ): Promise<boolean> => {
     const label = BUSY_LABELS[id];
     switch (id) {
       case "approve":
+        if (!options.confirmed && (await changesApprovedChunk())) {
+          setConfirmingChange(true);
+          return false;
+        }
+        setConfirmingChange(false);
         return controls.run(label, "session.approve", {});
       case "reject":
         return controls.run(label, "session.reject", { reason: options.reason, discardEdits });
@@ -82,6 +91,17 @@ export function App({ client, highlighter }: Props) {
       case "reexplain":
         return controls.run(label, "session.reexplain", {});
     }
+  };
+
+  /**
+   * Whether moving on from the chunk on show would undo approvals: it is one the user approved and went back to, they
+   * changed the project since, and approved chunks are kept after it. A failed check counts as changed, so the user
+   * is asked rather than surprised.
+   */
+  const changesApprovedChunk = async (): Promise<boolean> => {
+    const harness = state.view?.harness;
+    if (!harness || chunkDecision(harness) !== "approved" || approvedAhead(harness) === 0) return false;
+    return controls.read("session.changedSinceApproval", {}).catch(() => true);
   };
 
   /** Opens the Settings dialog on the settings as they are on disk now, if a set-up project is open. */
@@ -146,7 +166,8 @@ export function App({ client, highlighter }: Props) {
       newTerminal();
       return;
     }
-    if (!phase || state.busy || !canRun(phase, command)) return;
+    const decision = state.view?.harness ? chunkDecision(state.view.harness) : "undecided";
+    if (!phase || state.busy || !canRun(phase, command, decision)) return;
     if (command === "reject" && (phase === "AWAIT_DECISION" || phase === "QUIZ" || phase === "VERIFY"))
       setRejecting(true);
     else void runAction(command);
@@ -163,6 +184,8 @@ export function App({ client, highlighter }: Props) {
     state,
     controls,
     runAction,
+    isConfirmingChange,
+    setConfirmingChange,
     highlighter,
     scheme,
     codeQuestion,

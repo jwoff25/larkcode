@@ -1,15 +1,17 @@
 import { type Chunk, type Cursor, isJustInTime, type PlanChunk, type Review } from "@larkcode/schema";
 import { narrate, trackActivity } from "./activity.js";
 import { type ChunkCommitResult, commitApprovedChunk } from "./chunk-commits.js";
-import { chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC, withStatus } from "./chunk-state.js";
+import { approvalRef, chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC, withStatus } from "./chunk-state.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
 import { type Checkpoint, GitHelper } from "./git.js";
+import { dropKeptAfter, keptChunksAfter } from "./kept-chunks.js";
 import { saveChunkNotes } from "./margin-notes.js";
 import { moveTo } from "./phases.js";
 import { reviewEdits } from "./reconcile.js";
 import { requestReplan } from "./replan.js";
 import type { ReconcileOptions } from "./review-items.js";
 import { pendingItems, replanReasons, withConventions, withDecisions, withEarlyWork } from "./review-outcome.js";
+import { withoutReviewSkips } from "./rewind.js";
 import { HARNESS_FILES, type HarnessStore } from "./store.js";
 
 /** What approving a chunk did. */
@@ -18,6 +20,11 @@ export interface ChunkApproval {
   checkpoint: Checkpoint;
   /** True when the user changed the project after the chunk was presented; the checkpoint keeps their changes. */
   hasEdits: boolean;
+  /**
+   * True when the user had approved the chunk before going back to it and moved on without changing it: nothing was
+   * approved again, committed or noted.
+   */
+  wasApproved: boolean;
   /** The review of the user's edits, when there were any. */
   review: Review | undefined;
   /** The next chunk in the plan, or undefined when that was the last one and the session is DONE. */
@@ -42,7 +49,9 @@ export type ChunkApprovalOutcome =
 
 /**
  * Approves the chunk at AWAIT_DECISION. Without edits it takes the `chunk-NNN` checkpoint, marks the chunk approved
- * and moves to the next chunk's GENERATE_CHUNK, or to DONE after the last one. With edits (they always win) it moves
+ * and moves to the next chunk's GENERATE_CHUNK, or to DONE after the last one. A chunk the user approved before going
+ * back to it only moves on when they haven't changed it since (see `moveOnFromApproved`). Edits drop the chunks kept
+ * after it (see `back`), so they are written again and, if they were approved, approved again. With edits (they always win) it moves
  * to RECONCILE and reviews them first (see `reviewEdits`); when nothing in the review needs the user, it finishes the
  * approval straight away, otherwise the session waits at RECONCILE.
  * @throws LarkCodeError when a model fails while reviewing edits; the session is then back at AWAIT_DECISION.
@@ -53,19 +62,36 @@ export async function approveChunk(
   options: { git: GitHelper; now: () => Date; reconcile: ReconcileOptions | undefined },
 ): Promise<ChunkApprovalOutcome> {
   const { git, now } = options;
-  const plan = await store.readPlan();
+  let plan = await store.readPlan();
   const { planChunk, index } = currentChunk(plan, cursor);
   const chunk = await store.readChunk(planChunk.id);
+  // A chunk approved before (the user went back to look at it) is compared with the project as they approved it.
+  const approvedSha = planChunk.status === "approved" ? await git.resolveRef(approvalRef(planChunk.id)) : undefined;
   const checkpoint = await takeApprovalCheckpoint(store, git, planChunk.id, now);
   const hasEdits = await trackActivity("Looking for your edits to the chunk", () =>
-    git.hasChanges(chunk.appliedSha, checkpoint.sha, PROJECT_PATHSPEC),
+    git.hasChanges(approvedSha ?? chunk.appliedSha, checkpoint.sha, PROJECT_PATHSPEC),
   );
+  if (!hasEdits && approvedSha !== undefined) {
+    narrate("You'd already approved this chunk and haven't changed it, so I'm moving on.");
+    return { outcome: "approved", ...(await moveOnFromApproved(store, cursor, { checkpoint, now })) };
+  }
   if (!hasEdits) {
     narrate("You didn't change the chunk's code, so I'm approving it as it is.");
     return {
       outcome: "approved",
       ...(await finishApproval(store, cursor, { checkpoint, now, review: undefined, chunk })),
     };
+  }
+  // The project changed, so chunks kept from before (see `back`) were written on other code: they are written again,
+  // and any the user had approved need approving again.
+  const kept = await keptChunksAfter(store, plan, index);
+  await dropKeptAfter(store, git, plan, index);
+  const reapprove = kept.filter((k) => k.isApproved).length;
+  if (reapprove > 0) narrate(invalidatedNote(reapprove));
+  if (approvedSha !== undefined) {
+    // The approval no longer stands, so neither do the chunks its review found the user had already written.
+    plan = await withoutReviewSkips(store, plan, planChunk.id);
+    await store.writePlan(plan);
   }
 
   if (!options.reconcile) throw new Error("approveChunk: the chunk has edits, so reviewing them needs models");
@@ -188,12 +214,53 @@ async function finishApproval(
     chunkId: planChunk.id,
     checkpoint,
     hasEdits: review !== undefined,
+    wasApproved: false,
     review,
     nextChunk: next,
     replanning,
     ...(notesWarning === undefined ? {} : { notesWarning }),
     commit: commit.result,
     ...(commit.warning === undefined ? {} : { commitWarning: commit.warning }),
+  };
+}
+
+/** Tells the user that changing a chunk undid the approval of `count` later chunks. */
+function invalidatedNote(count: number): string {
+  const them = count === 1 ? "it" : "them";
+  return (
+    `You changed this chunk, so ${count === 1 ? "the approved chunk" : `the ${count} approved chunks`} after it ` +
+    `${count === 1 ? "no longer stands" : "no longer stand"}: I'll write ${them} again on top of your change, and ` +
+    `you'll approve ${them} again.`
+  );
+}
+
+/**
+ * Moves on from a chunk the user had approved before going back to it, and hasn't changed since: the approval, its
+ * commit and its notes stand, so only the session moves, to the next chunk or DONE.
+ */
+async function moveOnFromApproved(
+  store: HarnessStore,
+  cursor: Cursor,
+  options: { checkpoint: Checkpoint; now: () => Date },
+): Promise<ChunkApproval> {
+  const { checkpoint, now } = options;
+  const plan = await store.readPlan();
+  const { planChunk, index } = currentChunk(plan, cursor);
+  const next = plan.chunks[index + 1];
+  await moveTo(store, cursor, next ? "GENERATE_CHUNK" : "DONE", {
+    now,
+    chunkId: next?.id ?? null,
+    approvedSha: checkpoint.sha,
+  });
+  return {
+    chunkId: planChunk.id,
+    checkpoint,
+    hasEdits: false,
+    wasApproved: true,
+    review: undefined,
+    nextChunk: next,
+    replanning: false,
+    commit: { outcome: "unchanged" },
   };
 }
 

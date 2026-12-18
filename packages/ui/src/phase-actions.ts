@@ -1,3 +1,4 @@
+import type { HarnessView } from "@larkcode/rpc";
 import { assertNever, type Phase } from "@larkcode/schema";
 
 /** A button in the actions bar. `reject` asks for an optional reason first. */
@@ -26,8 +27,15 @@ export interface PhaseGuide {
 const BACK: SessionAction = { id: "back", label: "Back" };
 const REEXPLAIN: SessionAction = { id: "reexplain", label: "Re-explain" };
 
+/**
+ * Whether the chunk on show waits for the user's decision, or is one they approved and went back to look at (it
+ * moves on with Next chunk, without approving again).
+ */
+export type ChunkDecision = "undecided" | "approved";
+
 /** The actions bar for `phase`: a short title, a hint and the buttons, primary first. */
-export function guideFor(phase: Phase): PhaseGuide {
+export function guideFor(phase: Phase, decision: ChunkDecision = "undecided"): PhaseGuide {
+  if (phase === "AWAIT_DECISION" && decision === "approved") return APPROVED_CHUNK;
   switch (phase) {
     case "INIT":
     case "SPEC":
@@ -140,7 +148,30 @@ export function guideFor(phase: Phase): PhaseGuide {
   }
 }
 
+/** The actions bar for a chunk the user approved and went back to look at. */
+const APPROVED_CHUNK: PhaseGuide = {
+  title: "Approved",
+  hint: "You approved this chunk already. Look it over, then go on with Next chunk: the chunks after it come back as you left them.",
+  actions: [
+    { id: "approve", label: "Next chunk" },
+    { id: "reject", label: "Reject…", asksReason: true },
+    REEXPLAIN,
+    BACK,
+  ],
+};
+
 /** True when `phase` offers the action `id`, such as for a menu command. */
-export function canRun(phase: Phase, id: SessionActionId): boolean {
-  return guideFor(phase).actions.some((action) => action.id === id);
+export function canRun(phase: Phase, id: SessionActionId, decision: ChunkDecision = "undecided"): boolean {
+  return guideFor(phase, decision).actions.some((action) => action.id === id);
+}
+
+/** Whether the chunk on show is undecided or already approved, from the plan. */
+export function chunkDecision(harness: Pick<HarnessView, "plan" | "chunkId">): ChunkDecision {
+  const chunk = harness.plan.chunks.find((c) => c.id === harness.chunkId);
+  return chunk?.status === "approved" ? "approved" : "undecided";
+}
+
+/** How many approved chunks after the one on show are kept, and stop standing if the user changes it. */
+export function approvedAhead(harness: Pick<HarnessView, "keptChunks">): number {
+  return harness.keptChunks.filter((kept) => kept.isApproved).length;
 }

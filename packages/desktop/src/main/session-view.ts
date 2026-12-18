@@ -9,6 +9,7 @@ import {
   HarnessStore,
   hasErrorCode,
   isRepairable,
+  keptChunksAfter,
   pendingItems,
   readCurrentManualTests,
   readCurrentQuiz,
@@ -85,10 +86,12 @@ async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
     store.tryReadResumeJournal().catch(() => undefined),
   ]);
   const isPresented = PRESENTED_PHASES.includes(cursor.phase);
-  const [presented, review, replan] = await Promise.all([
+  const chunkIndex = plan.chunks.findIndex((c) => c.id === cursor.chunkId);
+  const [presented, review, replan, keptChunks] = await Promise.all([
     isPresented ? readPresented(store, plan, cursor) : null,
     cursor.phase === "RECONCILE" && cursor.chunkId ? store.readReview(cursor.chunkId) : null,
     REPLAN_PHASES.includes(cursor.phase) ? store.readReplan() : null,
+    chunkIndex === -1 ? [] : keptChunksAfter(store, plan, chunkIndex),
   ]);
   return {
     phase: cursor.phase,
@@ -103,6 +106,7 @@ async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
     manualTests: presented ? toManualTestsView(config, await readCurrentManualTests(store, presented.chunk)) : null,
     review,
     pendingReviewItems: review ? pendingItems(review).map((pending) => pending.number) : [],
+    keptChunks,
     replan,
     layout: config.layout ?? { preset: defaultLayoutPreset(config.mode) },
     settings: projectSettings(config),
