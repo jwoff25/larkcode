@@ -1120,6 +1120,71 @@ body.is-resizing .splitter::after {
   border-style: dashed;
 }
 
+.question-option.is-other.is-active {
+  color: var(--fg);
+  border-style: solid;
+  border-color: var(--lark);
+}
+
+.review-question-summary {
+  font-weight: 600;
+}
+
+.review-question-toggle {
+  margin-top: 6px;
+  padding: 2px 0;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.review-question-prompt {
+  margin-top: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+
+.review-question-guess {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--lark-ink);
+  background: var(--lark-soft);
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+
+.review-question-own {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.review-question-own label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.review-question-own textarea {
+  font: inherit;
+  resize: vertical;
+}
+
+.review-question-own-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.review-answer-chip-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--lark-ink);
+}
+
 .question-footer {
   display: flex;
   align-items: center;

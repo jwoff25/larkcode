@@ -115,7 +115,7 @@ export function guideFor(phase: Phase, decision: ChunkDecision = "undecided"): P
     case "RECONCILE":
       return {
         title: "Review of your edits",
-        hint: "LarkCode reviewed your edits and needs you in the Review panel. When nothing is left there, approve the chunk.",
+        hint: "LarkCode reviewed your edits and needs you: answer its questions here or in the Review panel, and decide on any fixes there. Then approve the chunk.",
         actions: [{ id: "approve", label: "Approve" }, BACK],
       };
     case "REPLAN":

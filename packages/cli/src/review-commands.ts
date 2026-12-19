@@ -8,27 +8,20 @@ import {
   nextStepHint,
   pendingItems,
   type ReconcileEvent,
+  type ReviewAnswer,
 } from "@larkcode/core";
-import {
-  assertNever,
-  chunkName,
-  type EditCategory,
-  EditCategorySchema,
-  type Plan,
-  type Review,
-  type ReviewItem,
-} from "@larkcode/schema";
+import { assertNever, chunkName, EditCategorySchema, type Plan, type Review, type ReviewItem } from "@larkcode/schema";
 import { openStore, providersFor } from "./command-utils.js";
 import type { Io } from "./io.js";
 
 const USAGE =
-  "review takes no arguments (show the review), accept <n>, reject <n>, or answer <n> <kind>, " +
+  "review takes no arguments (show the review), accept <n>, reject <n>, or answer <n> <kind or your own words>, " +
   `where kind is one of ${EDIT_CATEGORIES.join(", ")}`;
 
 /**
  * `larkcode review` shows the review of the user's edits; `review accept <n>` / `review reject <n>` decide on a
- * proposed fix or completion; `review answer <n> <kind>` answers a question about what an edit is. In the current
- * directory.
+ * proposed fix or completion; `review answer <n> <kind>` answers a question about what an edit is, and
+ * `review answer <n> <words...>` answers it in the user's own words. In the current directory.
  */
 export async function reviewCommand(args: string[], io: Io): Promise<number> {
   const [action, numberText, kind, ...extra] = args;
@@ -58,8 +51,7 @@ export async function reviewCommand(args: string[], io: Io): Promise<number> {
       );
       break;
     case "answer": {
-      if (extra.length > 0) throw new LarkCodeError(USAGE);
-      const answer = parseCategory(kind);
+      const answer = parseAnswer([kind, ...extra]);
       const providerFor = await providersFor(store, io);
       review = await answerReviewItem(root, itemNumber, answer, {
         providerFor,
@@ -67,7 +59,11 @@ export async function reviewCommand(args: string[], io: Io): Promise<number> {
         onProgress: (event) => printReconcileProgress(event, io),
         signal: io.signal,
       });
-      io.out(`Item ${itemNumber} is ${CATEGORY_NAMES[answer]}.`);
+      io.out(
+        typeof answer === "string"
+          ? `Item ${itemNumber} is ${CATEGORY_NAMES[answer]}.`
+          : `Recorded your answer for item ${itemNumber}.`,
+      );
       break;
     }
     default:
@@ -135,7 +131,7 @@ function printItem(number: number, item: ReviewItem, review: Review, plan: Pick<
     case "ambiguous":
       io.out(`   Question: ${item.question}`);
       for (const hunk of review.hunks.filter((h) => item.hunks.includes(h.id))) io.out(indent(hunk.patch.trimEnd()));
-      io.out(`   Answer with: larkcode review answer ${number} <${EDIT_CATEGORIES.join("|")}>`);
+      io.out(`   Answer with: larkcode review answer ${number} <${EDIT_CATEGORIES.join("|")}|your own words>`);
       return;
     default:
       assertNever(item);
@@ -213,8 +209,13 @@ function parseItemNumber(text: string | undefined): number {
   return number;
 }
 
-function parseCategory(text: string | undefined): EditCategory {
+/** A kind of edit when the words are exactly one, and otherwise the user's own words. */
+function parseAnswer(words: readonly (string | undefined)[]): ReviewAnswer {
+  const text = words
+    .filter((word) => word !== undefined)
+    .join(" ")
+    .trim();
+  if (text === "") throw new LarkCodeError(USAGE);
   const parsed = EditCategorySchema.safeParse(text);
-  if (!parsed.success) throw new LarkCodeError(USAGE);
-  return parsed.data;
+  return parsed.success ? parsed.data : { text };
 }

@@ -475,8 +475,12 @@ export const RPC_METHODS = {
     params: z.strictObject({ item: ItemNumberSchema, decision: z.enum(["accept", "reject"]) }),
     result: ActionResultSchema,
   },
+  /** Answers a question in the review of the user's edits: with a kind of edit, or in the user's own words. */
   "session.answerReviewItem": {
-    params: z.strictObject({ item: ItemNumberSchema, category: EditCategorySchema }),
+    params: z.union([
+      z.strictObject({ item: ItemNumberSchema, category: EditCategorySchema }),
+      z.strictObject({ item: ItemNumberSchema, text: z.string().trim().min(1) }),
+    ]),
     result: ActionResultSchema,
   },
   /** Saves the panel layout to the project's `config.json`. */

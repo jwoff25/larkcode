@@ -5,7 +5,7 @@ import { App } from "./app.js";
 import { composerPlaceholder } from "./chat/chat-panel.js";
 import { parseBlocks } from "./chat/markdown.js";
 import { formatElapsed } from "./chat/turn-view.js";
-import { chatTurn, fakeSession, harnessView, result, sessionView, userError } from "./test-fixtures.js";
+import { chatTurn, fakeSession, harnessView, planChunk, result, sessionView, userError } from "./test-fixtures.js";
 import { CHAT_MAX_WIDTH, CHAT_MIN_WIDTH, clampChatWidth } from "./workspace.js";
 
 afterEach(() => localStorage.clear());
@@ -598,5 +598,105 @@ describe("attachments", () => {
     const thumbnail = await within(turn).findByRole("img", { name: "bug.png" });
     expect(thumbnail.getAttribute("src")).toBe(`data:image/png;base64,${PNG}`);
     expect(handlers["session.readAttachment"]).toHaveBeenCalledWith({ attachment: image });
+  });
+});
+
+describe("questions about the user's edits", () => {
+  const ambiguous = (guess: "style" | null) => ({
+    category: "ambiguous" as const,
+    hunks: ["h1"],
+    summary: "Adds a comment to sum.",
+    confidence: 0.4,
+    question: "Is this a note for later chunks?",
+    guess:
+      guess === null
+        ? null
+        : { category: guess, hunks: ["h1"], summary: "Adds a comment.", confidence: 0.4, convention: "Comment." },
+  });
+  const reviewing = (guess: "style" | null = "style", overrides: Parameters<typeof harnessView>[0] = {}) =>
+    sessionView(
+      harnessView({
+        phase: "RECONCILE",
+        pendingReviewItems: [1],
+        review: {
+          chunkId: "001",
+          appliedSha: "b".repeat(40),
+          editsSha: "c".repeat(40),
+          hunks: [{ id: "h1", file: "src/sum.js", patch: "@@ -1 +1 @@\n-}\n+} // sum\n" }],
+          items: [ambiguous(guess)],
+        },
+        ...overrides,
+      }),
+    );
+  const chat = () => screen.getByRole("region", { name: "Chat" });
+  const card = () => within(chat()).getByRole("region", { name: "Question about your edits" });
+
+  it("asks in the chat with the kinds of edit as choices, LarkCode's guess first, and answers with one", async () => {
+    const { handlers } = await openApp(reviewing());
+
+    const question = within(chat()).getByRole("region", { name: "Question about your edits" });
+    expect(within(question).getByText("Is this a note for later chunks?")).toBeTruthy();
+    const options = within(question)
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+    expect(options.slice(1)).toEqual([
+      "1A style preferenceLarkCode's guess",
+      "2Unfinished work",
+      "3A bug",
+      "4Work from a later chunk",
+      "5A change of direction",
+      "Other (say it in your own words)",
+    ]);
+    fireEvent.click(within(question).getByRole("button", { name: "A bug" }));
+
+    await waitFor(() =>
+      expect(handlers["session.answerReviewItem"]).toHaveBeenCalledWith({ item: 1, category: "bug" }),
+    );
+  });
+
+  it("shows the edit on request", async () => {
+    await openApp(reviewing());
+
+    expect(within(card()).queryByText(/\/\/ sum/)).toBeNull();
+    fireEvent.click(within(card()).getByRole("button", { name: "Show the edit (src/sum.js)" }));
+    expect(within(card()).getByText(/\/\/ sum/)).toBeTruthy();
+  });
+
+  it("only offers work from a later chunk while one is still to do", async () => {
+    await openApp(reviewing(null, { plan: { chunks: [planChunk("001", "presented")] } }));
+
+    expect(within(card()).queryByRole("button", { name: "Work from a later chunk" })).toBeNull();
+    expect(within(card()).getByRole("button", { name: "A style preference" })).toBeTruthy();
+  });
+
+  it("takes the user's own answer in the chat box after Other, and sends it instead of a message", async () => {
+    const { handlers } = await openApp(reviewing());
+
+    fireEvent.click(within(card()).getByRole("button", { name: "Other (say it in your own words)" }));
+    const box = screen.getByRole("textbox", { name: "Your answer" });
+    expect(box.getAttribute("placeholder")).toBe("Say what this edit is, in your own words…");
+    expect(screen.getByRole("button", { name: "Send answer" })).toHaveProperty("disabled", true);
+    fireEvent.change(box, { target: { value: "  A reminder to finish the docs later.  " } });
+    fireEvent.keyDown(box, { key: "Enter" });
+
+    await waitFor(() =>
+      expect(handlers["session.answerReviewItem"]).toHaveBeenCalledWith({
+        item: 1,
+        text: "A reminder to finish the docs later.",
+      }),
+    );
+    expect(handlers["session.chat"]).not.toHaveBeenCalled();
+  });
+
+  it("goes back to an ordinary chat box on Escape or when the user takes the answer back", async () => {
+    await openApp(reviewing());
+
+    fireEvent.click(within(card()).getByRole("button", { name: "Other (say it in your own words)" }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Your answer" }), { key: "Escape" });
+    expect(messageBox()).toBeTruthy();
+
+    fireEvent.click(within(card()).getByRole("button", { name: "Other (say it in your own words)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Don't answer in the chat box" }));
+    expect(messageBox()).toBeTruthy();
   });
 });

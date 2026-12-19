@@ -4,6 +4,7 @@ import {
   MAX_EDITED_FILES_TOTAL_CHARS,
   MAX_HUNKS_TOTAL_CHARS,
   type ReconcilePromptInput,
+  type ReconcilerSchemaOptions,
   reconcilePrompt,
   reconcilerOutputSchema,
 } from "./reconcile-prompt.js";
@@ -13,9 +14,9 @@ const hunks: Hunk[] = [
   { id: "h2", file: "src/b.ts", patch: "+b\n" },
 ];
 const style = (ids: string[]) => ({ hunks: ids, category: "style", summary: "s", confidence: 0.9, convention: "c" });
-const schema = (extra: { answer?: "style" | "bug" } = {}) =>
-  reconcilerOutputSchema({ hunks, laterChunkIds: ["003"], ...extra });
-const issues = (value: unknown, extra: { answer?: "style" | "bug" } = {}) => {
+type Extra = Omit<ReconcilerSchemaOptions, "hunks" | "laterChunkIds">;
+const schema = (extra: Extra = {}) => reconcilerOutputSchema({ hunks, laterChunkIds: ["003"], ...extra });
+const issues = (value: unknown, extra: Extra = {}) => {
   const result = schema(extra).safeParse(value);
   return result.success ? [] : result.error.issues.map((i) => i.message);
 };
@@ -65,6 +66,15 @@ describe("reconcilerOutputSchema", () => {
     expect(issues({ items: [style(["h1", "h2"])] }, { answer: "style" })).toEqual([]);
     expect(issues({ items: [style(["h1", "h2"])] }, { answer: "bug" })).toEqual([
       "the user says this is bug: return one bug item",
+    ]);
+  });
+
+  it("requires one item, of any kind, when the user answered in their own words", () => {
+    const ownAnswer = { question: "What is it?", text: "A refactor." };
+    const bug = { hunks: ["h1", "h2"], category: "bug", summary: "s", confidence: 0.9, problem: "p", fix: null };
+    expect(issues({ items: [bug] }, { ownAnswer })).toEqual([]);
+    expect(issues({ items: [style(["h1"]), style(["h2"])] }, { ownAnswer })).toEqual([
+      "the user answered about these edits as one: return one item covering every hunk",
     ]);
   });
 });
