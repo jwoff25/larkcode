@@ -6,21 +6,24 @@ import {
   type Plan,
   type PlanChunk,
   PlanItemSchema,
+  ProjectPathSchema,
   SUPPORT_ITEM_KINDS,
 } from "@larkcode/schema";
 import { z } from "zod";
-import { refineUniquePaths, WritablePathSchema } from "./answer-key.js";
+import { refineUniquePaths } from "./answer-key.js";
 import {
   CHUNK_TITLE_RULE,
   chunkIdAt,
   MAX_PLAN_CHUNKS,
   type PlanIssue,
+  PROTECTED_FILES_RULE,
   QUICK_CHANGE_MAX_CHUNKS,
   RUNNABLE_FIRST_RULE,
 } from "./chunk-plan.js";
 import { type EntryPoint, renderEntryPoints } from "./entry-points.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import { type RolePrompt, runRole } from "./roles.js";
+import { isPrivatePath } from "./snapshot.js";
 import { DIAGRAM_RULES, FLOW_DIAGRAM_KINDS, renderFigures, SpecDiagramSchema } from "./spec.js";
 import { writingGuide } from "./writing-guide.js";
 
@@ -29,8 +32,9 @@ export const OutlinedChunkSchema = z.strictObject({
   id: ChunkIdSchema,
   title: z.string().min(1).max(100),
   intent: z.string().min(1),
+  /** Any project path: a protected one (see `isPrivatePath`) is dropped by `repairOutlineChunks`, not refused. */
   files: z
-    .array(WritablePathSchema)
+    .array(ProjectPathSchema)
     .min(1)
     .superRefine((files, ctx) =>
       refineUniquePaths(
@@ -190,6 +194,12 @@ export function outlineIssues(chunks: readonly OutlinedChunk[], existingPaths: r
       }
     }
     const names = chunk.items.map((item) => item.name);
+    for (const file of chunk.files.filter(isPrivatePath)) {
+      issues.push({
+        path: at("files"),
+        message: `chunk ${id} only changes ${file}, which LarkCode never writes (.harness/, .git, .env files); put setting names in .env.example instead`,
+      });
+    }
     for (const file of chunk.files) {
       if (!chunk.items.some((item) => item.file === file)) {
         issues.push({ path: at("items"), message: `chunk ${id} lists ${file} but no item says what it adds there` });
@@ -232,7 +242,8 @@ export function outlineIssues(chunks: readonly OutlinedChunk[], existingPaths: r
 /**
  * Fixes the outline mistakes that have one obvious fix, so they don't cost a whole new outline (minutes of thinking
  * for a slow model): ids out of sequence are renumbered (and `dependsOn` follows), dependencies on the chunk itself or
- * later ones are dropped, a file an item is in joins the chunk's files and a listed file with no item leaves them,
+ * later ones are dropped, items in a file LarkCode never writes (`.env`, `.harness/`, `.git`) are dropped unless that
+ * would empty the chunk, a file an item is in joins the chunk's files and a listed file with no item leaves them,
  * `boilerplate` is cleared on a chunk with program code, a second `add` of the same thing becomes `change` and a
  * `change` of something that doesn't exist yet becomes `add`, and a support item whose `usedBy` names nothing in its
  * chunk is pointed at the chunk's first other item that isn't support. What is left for `outlineIssues` needs the
@@ -252,7 +263,11 @@ export function repairOutlineChunks(
     const dependsOn = [
       ...new Set(chunk.dependsOn.map((dep) => renamed.get(dep) ?? dep).filter((dep) => earlier.has(dep))),
     ];
-    const items = chunk.items.map((item) => {
+    // A protected file (`.env`, `.harness/`, `.git`) can't be written, so its items leave the chunk rather than cost a
+    // new outline; `outlineIssues` still flags a chunk that is nothing but protected files.
+    const writable = chunk.items.filter((item) => !isPrivatePath(item.file));
+    const kept = writable.length > 0 ? writable : chunk.items;
+    const items = kept.map((item) => {
       const key = `${item.name} in ${item.file}`;
       const exists = added.has(key) || touched.has(item.file) || existing.has(item.file);
       const action =
@@ -268,7 +283,7 @@ export function repairOutlineChunks(
         (item.usedBy === undefined || item.usedBy === item.name || !names.includes(item.usedBy));
       return isUnlinked && user !== undefined ? { ...item, usedBy: user } : item;
     });
-    const itemFiles = linked.map((item) => item.file).filter((file) => WritablePathSchema.safeParse(file).success);
+    const itemFiles = linked.map((item) => item.file).filter((file) => !isPrivatePath(file));
     const files = [...new Set([...chunk.files.filter((file) => itemFiles.includes(file)), ...itemFiles])];
     for (const item of linked) {
       added.add(`${item.name} in ${item.file}`);
@@ -327,6 +342,7 @@ export function outlinePrompt(
       "values or behaviour. Together the items must cover everything the spec asks for; anything left out of them " +
       "will be missing from the project. Rules:\n" +
       `${JUST_IN_TIME_ORDER_RULE}\n` +
+      `${PROTECTED_FILES_RULE}\n` +
       "- One piece of behaviour per chunk. A chunk may touch several files when that behaviour needs them, such as " +
       "a function, its test and the line that wires it in.\n" +
       "- Size chunks to the line budget and give estLines, your estimate of the lines each chunk adds plus " +
