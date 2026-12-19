@@ -37,7 +37,10 @@ export const SETTING_KEYS = [
   ...MODEL_OPTIONS.map((field) => `models.<role>.${field}`),
   ...CHECK_COMMANDS.map((command) => `checks.${command}`),
   "checks.timeoutMs",
+  "checks.preview.command",
+  "checks.preview.url",
   "skills.builtin",
+  "design.review",
 ] as const;
 
 /** Every setting as `[key, value]` lines, in the order `larkcode config` shows them. Unset optional fields are left out. */
@@ -64,7 +67,11 @@ export function settingLines(settings: ProjectSettings): [string, string][] {
   }
   const timeoutMs = settings.checks?.timeoutMs;
   lines.push(["checks.timeoutMs", timeoutMs === undefined ? "default" : String(timeoutMs)]);
+  const preview = settings.checks?.preview;
+  lines.push(["checks.preview.command", preview?.command ? formatCommandLine(preview.command) : "not set"]);
+  lines.push(["checks.preview.url", preview?.url ?? "not set"]);
   lines.push(["skills.builtin", settings.skills?.builtin === false ? "off" : "on"]);
+  lines.push(["design.review", settings.design?.review === false ? "off" : "on"]);
   return lines;
 }
 
@@ -102,6 +109,13 @@ export function applySetting(settings: ProjectSettings, key: string, value: stri
     // Unsetting a role's model leaves `undefined` behind; drop it so the config has no such key.
     return { ...settings, models: Object.fromEntries(Object.entries(models).filter(([, ref]) => ref !== undefined)) };
   }
+  if (section === "checks" && name === "preview" && (field === "command" || field === "url")) {
+    return withPreview(
+      settings,
+      field,
+      value === undefined ? undefined : field === "url" ? value : command(key, value),
+    );
+  }
   if (section === "checks" && field === undefined && name !== undefined) {
     const checks = { ...settings.checks };
     if (isOneOf(CHECK_COMMANDS, name)) checks[name] = value === undefined ? undefined : command(key, value);
@@ -111,11 +125,32 @@ export function applySetting(settings: ProjectSettings, key: string, value: stri
     const { checks: _old, ...rest } = settings;
     return Object.keys(kept).length === 0 ? rest : { ...rest, checks: kept };
   }
+  if (section === "design" && name === "review" && field === undefined) {
+    return { ...settings, design: { review: value === undefined ? true : onOff(key, value) } };
+  }
   if (section === "skills" && name === "builtin" && field === undefined) {
     // Unsetting goes back to the default, on.
     return { ...settings, skills: { builtin: value === undefined ? true : onOff(key, value) } };
   }
   throw unknownKey(key);
+}
+
+/**
+ * `settings` with the preview's command or URL changed (or removed). Without a URL there is no preview; a command
+ * without one is caught by `saveSettings`.
+ */
+function withPreview(
+  settings: ProjectSettings,
+  field: "command" | "url",
+  value: string | string[] | undefined,
+): ProjectSettings {
+  const { preview, ...checks } = settings.checks ?? {};
+  const loose: Record<string, unknown> = { ...preview, [field]: value };
+  const changed = Object.fromEntries(Object.entries(loose).filter(([, setting]) => setting !== undefined));
+  const kept = Object.keys(changed).length === 0 ? checks : { ...checks, preview: changed };
+  const { checks: _old, ...rest } = settings;
+  // A loose object: `saveSettings` checks the preview's shape (a command needs a URL).
+  return Object.keys(kept).length === 0 ? rest : { ...rest, checks: kept as ProjectSettings["checks"] };
 }
 
 /** "on" or "off" (also "true" or "false") as a boolean. */

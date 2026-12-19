@@ -430,6 +430,16 @@ export class CheckWorktree {
     return JSON.stringify([...ids].filter(([path]) => isDependencyManifest(path)).sort());
   }
 
+  /**
+   * Checks out `sha` in the worktree with its dependencies installed (running the setup command when they changed),
+   * and returns the project's folder there, such as for opening its UI. A failed setup still returns the folder.
+   */
+  async prepare(sha: string): Promise<string> {
+    await this.runUncached(sha, ["setup"]);
+    if (this.projectDir === undefined) throw new Error("CheckWorktree.prepare: the worktree wasn't created");
+    return this.projectDir;
+  }
+
   /** Removes the worktree and its folder. Safe to call more than once, or when it was never created. */
   async dispose(): Promise<void> {
     const dir = this.dir;

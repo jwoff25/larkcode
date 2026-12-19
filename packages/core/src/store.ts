@@ -15,6 +15,9 @@ import {
   ConfigSchema,
   type Cursor,
   CursorSchema,
+  type DesignFile,
+  DesignFileSchema,
+  EMPTY_DESIGN_FILE,
   emptyChat,
   emptyMarginNotes,
   isLegacyQuiz,
@@ -68,7 +71,12 @@ export const HARNESS_FILES = {
   skills: "skills.json",
   /** The env-file values LarkCode wrote, which stay visible (see `ShownEnvValuesSchema` and env-files.ts). */
   envValues: "env-values.json",
+  /** The task's design system and design references (see `DesignFileSchema`); the reference images sit in `design/`. */
+  design: "design.json",
 } as const;
+
+/** The folder inside `.harness/` that keeps the design references' images. */
+export const DESIGN_DIR = "design";
 
 /**
  * Reads and writes the `.harness/` folder of one project. Every JSON read and write goes through the
@@ -240,6 +248,17 @@ export class HarnessStore {
   /** Validates and atomically writes `skills.json`. */
   writeActiveSkills(skills: ActiveSkills): Promise<void> {
     return this.writeJson(HARNESS_FILES.skills, ActiveSkillsSchema, skills);
+  }
+
+  /** Reads and validates `design.json`, or returns no design system and no references when there is none. */
+  async readDesign(): Promise<DesignFile> {
+    if (!(await this.has(HARNESS_FILES.design))) return EMPTY_DESIGN_FILE;
+    return this.readJson(HARNESS_FILES.design, DesignFileSchema);
+  }
+
+  /** Validates and atomically writes `design.json`. */
+  writeDesign(design: DesignFile): Promise<void> {
+    return this.writeJson(HARNESS_FILES.design, DesignFileSchema, design);
   }
 
   /** Reads and validates `chunks/<id>/chunk.json`. */

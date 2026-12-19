@@ -1,0 +1,201 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { ProviderRequestError } from "@larkcode/providers";
+import { scriptedProvider } from "@larkcode/providers/testing";
+import { DesignSystemSchema } from "@larkcode/schema";
+import { describe, expect, it } from "vitest";
+import { designDirectionOf, viewportsFor } from "./design-review.js";
+import { DESKTOP_VIEWPORT, MOBILE_VIEWPORT, type PageAudit, type PageRenderer } from "./page-audit.js";
+import { HARNESS_FILES } from "./store.js";
+import {
+  explanationReply,
+  filesReply,
+  item,
+  justInTimeProject,
+  LLD_DESIGN,
+  outlined,
+  presentChunk,
+  skippingExplore,
+} from "./test-fixtures.js";
+import { useTempDirs } from "./test-utils.js";
+
+const tempDir = useTempDirs();
+
+const SYSTEM = DesignSystemSchema.parse({
+  kit: "plain CSS: tokens as custom properties in one stylesheet",
+  colors: [
+    { name: "Paper", hex: "#ffffff", role: "background" },
+    { name: "Ink", hex: "#1f2937", role: "text" },
+    { name: "Lark", hex: "#b45309", role: "primary" },
+  ],
+  fonts: { heading: "Inter", body: "Inter", mono: null },
+  typeScale: [14, 16, 20, 28],
+  spacing: [4, 8, 16, 24],
+  radius: [6],
+});
+
+const AUDIT: PageAudit = {
+  width: 390,
+  scrollWidth: 390,
+  textLength: 40,
+  mediaCount: 0,
+  lowContrast: [],
+  smallTargets: [],
+  imagesWithoutAlt: 0,
+  colors: { "#ffffff": 3, "#1f2937": 2 },
+  fonts: { Inter: 3 },
+  fontSizes: { "16": 3 },
+  radii: {},
+  spacings: { "16": 2 },
+};
+
+const SPEC_DESIGN =
+  "## Design direction\n\nCalm and paper-like.\n\n### Design system\n\n**Kit:** plain CSS\n\n## Architecture\n";
+
+describe("designDirectionOf", () => {
+  it("takes the design direction section, up to the next section", () => {
+    expect(designDirectionOf(`# T\n\n${SPEC_DESIGN}`)).toBe(
+      "Calm and paper-like.\n\n### Design system\n\n**Kit:** plain CSS",
+    );
+    expect(designDirectionOf("# T\n\n## Architecture\n")).toBe("");
+  });
+});
+
+describe("viewportsFor", () => {
+  it("checks phones too, except for desktop apps", () => {
+    expect(viewportsFor("A web app for teachers")).toEqual([DESKTOP_VIEWPORT, MOBILE_VIEWPORT]);
+    expect(viewportsFor("Built with Electron")).toEqual([DESKTOP_VIEWPORT]);
+  });
+});
+
+/** A just-in-time project whose first chunk writes the page `index.html`, with a design in its HLD. */
+async function uiProject(): Promise<{ root: string; store: Awaited<ReturnType<typeof justInTimeProject>>["store"] }> {
+  const project = await justInTimeProject(await tempDir(), {
+    design: LLD_DESIGN,
+    chunks: [outlined("001", ["index.html"], [item("score page", "index.html")])],
+  });
+  const spec = await project.store.readText(HARNESS_FILES.spec);
+  await project.store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", SPEC_DESIGN));
+  await project.store.writeDesign({ system: SYSTEM, references: [] });
+  return project;
+}
+
+/** A renderer that serves each audit in turn, and records the URLs it opened. */
+function renderer(audits: Partial<PageAudit>[]): PageRenderer & { urls: string[] } {
+  const urls: string[] = [];
+  return {
+    urls,
+    capture: async (url, { viewports }) => {
+      urls.push(url);
+      const audit = { ...AUDIT, ...audits.shift() };
+      return viewports.map((viewport) => ({
+        viewport,
+        screenshot: { mediaType: "image/png", data: viewport.name },
+        audit: { ...audit, width: viewport.width },
+        consoleErrors: [],
+      }));
+    },
+  };
+}
+
+const PAGE_V1 = '<main style="color: #1f2937">Score <span style="color: #3b82f6">7</span></main>\n';
+const PAGE_V2 = '<main style="color: #1f2937">Score <strong style="color: #b45309">7</strong></main>\n';
+
+describe("the design review of a just-in-time UI chunk", () => {
+  it("screenshots the page, sends what the checks and the reviewer found back once, and keeps the fix", async () => {
+    const { root } = await uiProject();
+    const chunker = scriptedProvider([
+      JSON.stringify(filesReply({ "index.html": PAGE_V1 })),
+      JSON.stringify(filesReply({ "index.html": PAGE_V2 })),
+    ]);
+    const planner = scriptedProvider([
+      JSON.stringify({
+        summary: "A plain score page; the score doesn't stand out.",
+        problems: [
+          { where: "the score", problem: "It is body-sized.", fix: "Set it at 28px in Lark.", severity: "major" },
+          { where: "the margin", problem: "Slightly tight.", fix: "Use 24px.", severity: "minor" },
+        ],
+      }),
+    ]);
+    const explainer = scriptedProvider([explanationReply("index.html", 1, false)]);
+    const page = renderer([
+      {
+        lowContrast: [
+          { element: "span", text: "7", color: "#3b82f6", background: "#ffffff", ratio: 3.68, needed: 4.5 },
+        ],
+      },
+    ]);
+
+    await presentChunk(root, {
+      providerFor: (role) =>
+        role === "explainer"
+          ? explainer.provider
+          : skippingExplore(role === "planner" ? planner.provider : chunker.provider),
+      env: process.env,
+      renderPage: page,
+    });
+
+    expect(await readFile(join(root, "index.html"), "utf8")).toBe(PAGE_V2);
+    expect(page.urls).toHaveLength(1);
+    expect(page.urls[0]).toMatch(/^file:.*\/index\.html$/);
+    const review = planner.requests[0];
+    expect(review?.messages[0]?.images?.map((image) => image.data)).toEqual(["desktop", "mobile"]);
+    expect(review?.messages[0]?.content).toContain("Calm and paper-like.");
+    const fix = chunker.requests[1]?.messages.at(-1)?.content ?? "";
+    expect(fix).toContain("index.html uses colours that aren't in the design system's palette: #3b82f6.");
+    expect(fix).toContain("Text is too faint to read at the mobile width (390px)");
+    expect(fix).toContain("Design review, the score: It is body-sized. Fix: Set it at 28px in Lark.");
+    expect(fix).not.toContain("Slightly tight");
+  });
+
+  it("checks only the code without a page renderer, and stays out of the way when all is well", async () => {
+    const { root } = await uiProject();
+    const chunker = scriptedProvider([JSON.stringify(filesReply({ "index.html": PAGE_V2 }))]);
+    const explainer = scriptedProvider([explanationReply("index.html", 1, false)]);
+
+    await presentChunk(root, {
+      providerFor: (role) => (role === "explainer" ? explainer.provider : skippingExplore(chunker.provider)),
+      env: process.env,
+    });
+
+    expect(chunker.requests).toHaveLength(1);
+    expect(await readFile(join(root, "index.html"), "utf8")).toBe(PAGE_V2);
+  });
+
+  it("is skipped when the design review is turned off", async () => {
+    const { root, store } = await uiProject();
+    await store.writeConfig({ ...(await store.readConfig()), design: { review: false } });
+    const chunker = scriptedProvider([JSON.stringify(filesReply({ "index.html": PAGE_V1 }))]);
+    const explainer = scriptedProvider([explanationReply("index.html", 1, false)]);
+    const page = renderer([]);
+
+    await presentChunk(root, {
+      providerFor: (role) => (role === "explainer" ? explainer.provider : skippingExplore(chunker.provider)),
+      env: process.env,
+      renderPage: page,
+    });
+
+    expect(page.urls).toEqual([]);
+    expect(await readFile(join(root, "index.html"), "utf8")).toBe(PAGE_V1);
+  });
+
+  it("keeps the chunk as it was when the reviewer can't read images", async () => {
+    const { root } = await uiProject();
+    const chunker = scriptedProvider([JSON.stringify(filesReply({ "index.html": PAGE_V2 }))]);
+    const planner = {
+      ...scriptedProvider([]).provider,
+      generateText: () => Promise.reject(new ProviderRequestError("fake:model", "image input is not supported")),
+    };
+    const explainer = scriptedProvider([explanationReply("index.html", 1, false)]);
+
+    await presentChunk(root, {
+      providerFor: (role) =>
+        role === "explainer" ? explainer.provider : skippingExplore(role === "planner" ? planner : chunker.provider),
+      env: process.env,
+      renderPage: renderer([]),
+    });
+
+    expect(chunker.requests).toHaveLength(1);
+    expect(await readFile(join(root, "index.html"), "utf8")).toBe(PAGE_V2);
+  });
+});

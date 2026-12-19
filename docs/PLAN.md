@@ -117,6 +117,8 @@ docs/
   margin-notes.json  # saved explanations, each anchored to a hash of the lines it explains
   resume.json        # what an interrupted step had finished (model replies, check runs, answers), to resume it
   skills.json        # the user's skills the planner chose for the current task (written with the HLD)
+  design.json        # the task's design system (kit and tokens) and design references (written with the HLD)
+  design/            # the design references' images: attached pictures and screenshots of linked pages
   chunks/
     003/
       chunk.json     # code changes + annotations (see below)
@@ -866,11 +868,13 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   `systematic-debugging` (adapted from obra/superpowers, MIT), `frontend-design` (adapted from anthropics/skills,
   Apache-2.0), and `security-and-hardening`, `api-and-interface-design`, `code-simplification`,
   `documentation-and-adrs` and `frontend-ui-engineering` (adapted from addyosmani/agent-skills, MIT),
-  `web-interface-guidelines` (adapted from vercel-labs/web-interface-guidelines, MIT) and `ui-design-fundamentals`
-  (written for LarkCode from WCAG 2.2, NN/g, Material 3, Apple's HIG and Refactoring UI, Apache-2.0), each with its
+  `web-interface-guidelines` (adapted from vercel-labs/web-interface-guidelines, MIT), `ui-design-fundamentals`
+  (written for LarkCode from WCAG 2.2, NN/g, Material 3, Apple's HIG and Refactoring UI, Apache-2.0) and
+  `design-system-setup` (written for LarkCode: setting up shadcn/ui on Tailwind, plain CSS tokens or the platform's
+  theme, Apache-2.0), each with its
   license and an "In LarkCode" section. **Design skills** (`ui-skills.ts`): a task with a user interface (judged by
   the request's words, the HLD's design direction or the plan's file extensions) always uses `ui-design-fundamentals`
-  and `frontend-design`, plus `web-interface-guidelines` for the web; `writeSpec` puts them in `skills.json` before
+  and `frontend-design`, plus `web-interface-guidelines` and `design-system-setup` for the web; `writeSpec` puts them in `skills.json` before
   the planner writes the HLD and keeps them after, and `loadProjectGuidance` adds them on every call. The HLD's
   optional `designDirection` renders as "## Design direction" after the requirements. Plain Markdown, no scripts. Listed after every
   other skill, and replaced by a project or user skill of the same name. `skills.builtin` in `config.json` (absent
@@ -883,6 +887,41 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   saves them in `.harness/skills.json` (`ActiveSkillsSchema`) and lists them in `spec.md`. The chat can read any
   listed skill with its read tool: the user's skill folders are readable without asking, like the project.
   `larkcode skills` lists what the models get, and what was left out and why.
+
+### Design quality
+
+Four parts, all in core except the page renderer, so that UIs are designed once, built from real parts, and looked
+at before the user sees them:
+
+- **Design system** (`SpecDraftSchema.designSystem`, `DesignSystemSchema` in `@larkcode/schema`): with the design
+  direction, the planner picks a component kit (the project's own, else shadcn/ui on Tailwind for React, shadcn-vue
+  or shadcn-svelte, plain CSS custom properties without a framework, the platform's components for native apps) and
+  the tokens: a palette with roles (`background`, `text`, `primary`, `on-primary`...) and schemes, fonts, a type
+  scale, spacing and radius. `paletteProblems` checks every text role against its backgrounds for WCAG AA (4.5:1); a
+  palette that fails goes back to the planner once, with the diagrams check. `renderDesignSystem` adds it to the
+  design direction as "### Design system", and `writeSpec` saves it in `.harness/design.json` (`DesignFileSchema`).
+- **Design references** (`design-references.ts`): in a task with a user interface, pictures attached to the request
+  or HLD feedback are saved in `.harness/design/` as references, and each linked page (up to 3 a message) is opened
+  by the page renderer, screenshotted and measured (`measuredStyleText`: its most used colours, fonts, sizes, radii
+  and spacings). The planner gets the pictures and screenshots with a note, and is told to take the palette, type,
+  spacing and feel from them. A revision keeps the earlier references and shows up to 3 again. At most 6 are kept.
+- **Design review** (`design-review.ts`, called from `generateChunk` for just-in-time chunks): a chunk that passes
+  its checks, changes a web UI file and belongs to a task with a design direction or design system is reviewed once:
+  colours outside the palette in the files it wrote (`offPaletteIssues`, which lets the token file define shades);
+  then, with a page renderer, the preview is opened in the check worktree (`checks.preview`, or a plain `index.html`
+  found by `detectStaticPreview`; a dev server is started with `{port}` replaced by a free port and stopped after),
+  captured at 1280 and 390 px (desktop only for a desktop app), audited by `PAGE_AUDIT_SCRIPT`, and shown to the
+  planner model with up to 3 references (`design_review` prompt: summary and problems, major or minor). The audit and
+  the major problems go back to the chunker for up to `MAX_DESIGN_FIX_ROUNDS` (2); a fix that never builds is
+  dropped for the chunk as it was. A page that won't open or a model that can't read images only leaves a note.
+  `design.review` in `config.json` (absent means on; Settings or `larkcode config set design.review off`) turns it
+  off. Cost per UI chunk: a page load per viewport, one planner call with 2 to 5 images, and at most two chunker calls.
+- **Automatic checks** (`auditIssues`): a blank page, console errors, text below WCAG AA contrast (computed colours,
+  blended over the real background), a page wider than a phone, controls under 24 px, images without alt, and, with
+  a design system, fonts, font sizes and colours that aren't in it.
+- **Page renderer** (`PageRenderer` in core; `createElectronPageRenderer` in the desktop main process): a hidden,
+  sandboxed window in the in-memory `larkcode-preview` session with no preload, no popups, no permissions and no
+  navigation to another origin. The CLI has none, so there the review checks only the code and links stay text.
 
 ### Margin notes and explain mode
 

@@ -43,6 +43,7 @@ import {
   modelCheckTargets,
   NO_ATTACHMENTS,
   nextChunk,
+  type PageRenderer,
   type PermissionAnswer,
   type PermissionQuestion,
   PermissionStore,
@@ -145,6 +146,11 @@ export interface SessionServiceOptions {
   permissionsFile?: string;
   /** The user's home folder, for `~` in permission rules. Defaults to the OS's. */
   home?: string;
+  /**
+   * Opens and screenshots web pages for the design review and design references (an offscreen window in the app).
+   * Unset: the design review checks only the code, and linked pages aren't screenshotted.
+   */
+  renderPage?: PageRenderer;
 }
 
 /** The session behind one window: RPC handlers for its project, plus a way to stop work when the window closes. */
@@ -274,7 +280,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       const [config, environment] = await Promise.all([store.readConfig(), env()]);
       const guided = guidedRoleProviders(config, environment);
       const providerFor = options.providerFor ?? ((role: Role) => loggingCalls(guided(role), role, store));
-      await prefetchNextChunk(root, { providerFor, env: environment, signal: controller.signal });
+      await prefetchNextChunk(root, {
+        providerFor,
+        env: environment,
+        signal: controller.signal,
+        renderPage: options.renderPage,
+      });
     })()
       .catch((err: unknown) => {
         // Only a head start is lost: when the user moves on, the chunk is written then, and any error shows there.
@@ -463,6 +474,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const result = await nextChunk(root, {
       providerFor: await providers(),
       env: await env(),
+      renderPage: options.renderPage,
       onProgress,
       signal: ctx.signal,
       checkCache: ctx.journal?.checks,
@@ -552,7 +564,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const result = await writeSpec(
       root,
       { kind: "request", request: withAttachments(request, attachments) },
-      { providerFor: await providers(), ask: ask(ctx.signal), signal: ctx.signal, images: attachments.images },
+      {
+        providerFor: await providers(),
+        ask: ask(ctx.signal),
+        signal: ctx.signal,
+        images: attachments.images,
+        renderPage: options.renderPage,
+      },
     );
     ctx.notices.push(
       `Wrote the HLD: **${result.draft.title}**. Read it in the Plan tab, then approve it, or tell me what to change.`,
@@ -568,7 +586,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const result = await writeSpec(
       root,
       { kind: "feedback", feedback: withAttachments(feedback, attachments) },
-      { providerFor: await providers(), ask: ask(ctx.signal), signal: ctx.signal, images: attachments.images },
+      {
+        providerFor: await providers(),
+        ask: ask(ctx.signal),
+        signal: ctx.signal,
+        images: attachments.images,
+        renderPage: options.renderPage,
+      },
     );
     ctx.notices.push(`Revised the HLD: **${result.draft.title}**. Approve it when it looks right.`);
   };
@@ -606,6 +630,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       signal: ctx.signal,
       checkCache: ctx.journal?.checks,
       images: attachments.images,
+      renderPage: options.renderPage,
     });
     const count = result.chunkCount;
     ctx.notices.push(`Planned **${result.title}** in ${count} chunk${count === 1 ? "" : "s"}.`);

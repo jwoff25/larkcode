@@ -48,6 +48,7 @@ import { QUICK_CHANGE_MAX_CHUNKS } from "./chunk-plan.js";
 import { codeSelectionNote } from "./code-selection.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
+import type { PageRenderer } from "./page-audit.js";
 import { moveTo, phaseSummary, requirePhase, type SessionOptions } from "./phases.js";
 import { type PlanningEvent, planSession } from "./planning.js";
 import { ensureGitignore } from "./project-git.js";
@@ -514,6 +515,8 @@ export interface QuickChangeOptions extends SessionOptions {
   onProgress?: (event: PlanningEvent) => void;
   /** Images the user attached to the request, for the spec writer to see (see `WriteSpecOptions.images`). */
   images?: readonly MessageImage[];
+  /** Screenshots pages the request links as design references (see `WriteSpecOptions.renderPage`). */
+  renderPage?: PageRenderer;
 }
 
 /** What `startQuickChange` set up. */
@@ -543,7 +546,13 @@ export async function startQuickChange(
   const { draft } = await writeSpec(
     root,
     { kind: "request", request },
-    { ...common, providerFor: options.providerFor, quick: true, images: options.images },
+    {
+      ...common,
+      providerFor: options.providerFor,
+      quick: true,
+      images: options.images,
+      renderPage: options.renderPage,
+    },
   );
   await approve(root, common);
   const { plan } = await planSession(root, {

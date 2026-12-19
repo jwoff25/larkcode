@@ -1,0 +1,328 @@
+import type { MessageImage } from "@larkcode/providers";
+import { type DesignSystem, hexToRgb, MIN_LARGE_TEXT_CONTRAST, MIN_TEXT_CONTRAST } from "@larkcode/schema";
+import { z } from "zod";
+
+/** A window size a page is captured at. */
+export interface Viewport {
+  name: "desktop" | "mobile";
+  width: number;
+  height: number;
+}
+
+/** A laptop-sized window. */
+export const DESKTOP_VIEWPORT: Viewport = { name: "desktop", width: 1280, height: 800 };
+/** A phone-sized window (an iPhone's CSS width). */
+export const MOBILE_VIEWPORT: Viewport = { name: "mobile", width: 390, height: 844 };
+
+/** The smallest a tap target may be, in CSS px (WCAG 2.2 AA, 2.5.8 Target Size (Minimum)). */
+export const MIN_TARGET_PX = 24;
+
+/**
+ * Measures a rendered page: text whose contrast is too low, tap targets that are too small, images without alt
+ * text, how wide the page is, and which colours, fonts, sizes, radii and spacings it uses. Runs inside the page (as
+ * plain browser JavaScript, so any renderer can evaluate it) and returns JSON that `PageAuditSchema` parses.
+ */
+export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
+  const MAX_ELEMENTS = 4000;
+  const parse = (value) => {
+    const m = /rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)/.exec(value || "");
+    if (!m) return null;
+    let alpha = m[4] === undefined ? 1 : m[4].endsWith("%") ? Number(m[4].slice(0, -1)) / 100 : Number(m[4]);
+    return { r: Math.round(+m[1]), g: Math.round(+m[2]), b: Math.round(+m[3]), a: alpha };
+  };
+  const hex = (c) => "#" + [c.r, c.g, c.b].map((v) => v.toString(16).padStart(2, "0")).join("");
+  const blend = (top, bottom) => ({
+    r: Math.round(top.r * top.a + bottom.r * (1 - top.a)),
+    g: Math.round(top.g * top.a + bottom.g * (1 - top.a)),
+    b: Math.round(top.b * top.a + bottom.b * (1 - top.a)),
+    a: 1,
+  });
+  const lum = (c) => {
+    const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const describe = (el) => {
+    let name = el.tagName.toLowerCase();
+    if (el.id) name += "#" + el.id;
+    const cls = typeof el.className === "string" ? el.className.trim().split(/\s+/).filter(Boolean).slice(0, 2) : [];
+    if (cls.length) name += "." + cls.join(".");
+    return name;
+  };
+  const ownText = (el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" ").replace(/\s+/g, " ").trim();
+  /** The colour behind an element: its own and its ancestors' backgrounds blended, or null over an image. */
+  const backgroundOf = (el) => {
+    const layers = [];
+    for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.backgroundImage && style.backgroundImage !== "none") return null;
+      const c = parse(style.backgroundColor);
+      if (c && c.a > 0) { layers.push(c); if (c.a >= 1) break; }
+    }
+    let color = { r: 255, g: 255, b: 255, a: 1 };
+    for (const layer of layers.reverse()) color = blend(layer, color);
+    return color;
+  };
+  const visible = (el, style, rect) =>
+    style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity) > 0.1 && rect.width > 0 && rect.height > 0;
+  const tally = (map, key) => { map[key] = (map[key] || 0) + 1; };
+  const result = {
+    width: window.innerWidth,
+    scrollWidth: Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0),
+    textLength: document.body ? document.body.innerText.trim().length : 0,
+    mediaCount: document.querySelectorAll("img, svg, canvas, video").length,
+    lowContrast: [],
+    smallTargets: [],
+    imagesWithoutAlt: 0,
+    colors: {},
+    fonts: {},
+    fontSizes: {},
+    radii: {},
+    spacings: {},
+  };
+  const elements = [...document.querySelectorAll("body *")].slice(0, MAX_ELEMENTS);
+  for (const el of elements) {
+    if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "META", "LINK", "BR"].includes(el.tagName)) continue;
+    const style = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    if (!visible(el, style, rect)) continue;
+    const bg = parse(style.backgroundColor);
+    if (bg && bg.a >= 1) tally(result.colors, hex(bg));
+    for (const side of ["Top", "Right", "Bottom", "Left"]) {
+      for (const kind of ["margin", "padding"]) {
+        const px = Math.round(parseFloat(style[kind + side]) || 0);
+        if (px > 0) tally(result.spacings, String(px));
+      }
+    }
+    const gap = Math.round(parseFloat(style.rowGap) || 0);
+    if (gap > 0 && /flex|grid/.test(style.display)) tally(result.spacings, String(gap));
+    const radius = Math.round(parseFloat(style.borderTopLeftRadius) || 0);
+    if (radius > 0) tally(result.radii, String(radius));
+    if (el.tagName === "IMG" && !el.hasAttribute("alt")) result.imagesWithoutAlt += 1;
+    const interactive = el.matches("a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=link], [role=checkbox], [role=tab]");
+    if (interactive && (rect.width < ${MIN_TARGET_PX} || rect.height < ${MIN_TARGET_PX}) && style.display !== "inline") {
+      result.smallTargets.push({ element: describe(el), text: (el.innerText || el.getAttribute("aria-label") || "").trim().slice(0, 40), width: Math.round(rect.width), height: Math.round(rect.height) });
+    }
+    const text = ownText(el);
+    if (!text) continue;
+    const fg = parse(style.color);
+    if (!fg) continue;
+    const size = parseFloat(style.fontSize) || 16;
+    tally(result.fontSizes, String(Math.round(size)));
+    tally(result.fonts, style.fontFamily.split(",")[0].replace(/["']/g, "").trim());
+    const back = backgroundOf(el);
+    if (!back) continue;
+    const color = fg.a < 1 ? blend(fg, back) : fg;
+    tally(result.colors, hex(color));
+    const bold = Number(style.fontWeight) >= 700;
+    const large = size >= 24 || (bold && size >= 18.5);
+    const needed = large ? ${MIN_LARGE_TEXT_CONTRAST} : ${MIN_TEXT_CONTRAST};
+    const r = ratio(color, back);
+    if (r < needed) {
+      result.lowContrast.push({ element: describe(el), text: text.slice(0, 40), color: hex(color), background: hex(back), ratio: Math.round(r * 100) / 100, needed });
+    }
+  }
+  result.lowContrast = result.lowContrast.slice(0, 20);
+  result.smallTargets = result.smallTargets.slice(0, 20);
+  return JSON.stringify(result);
+})()`;
+
+const CountsSchema = z.record(z.string(), z.number());
+
+/** What `PAGE_AUDIT_SCRIPT` returns. */
+export const PageAuditSchema = z.object({
+  width: z.number(),
+  scrollWidth: z.number(),
+  textLength: z.number(),
+  mediaCount: z.number(),
+  lowContrast: z.array(
+    z.object({
+      element: z.string(),
+      text: z.string(),
+      color: z.string(),
+      background: z.string(),
+      ratio: z.number(),
+      needed: z.number(),
+    }),
+  ),
+  smallTargets: z.array(z.object({ element: z.string(), text: z.string(), width: z.number(), height: z.number() })),
+  imagesWithoutAlt: z.number(),
+  colors: CountsSchema,
+  fonts: CountsSchema,
+  fontSizes: CountsSchema,
+  radii: CountsSchema,
+  spacings: CountsSchema,
+});
+export type PageAudit = z.infer<typeof PageAuditSchema>;
+
+/** A page as a renderer captured it at one viewport. */
+export interface PageCapture {
+  viewport: Viewport;
+  screenshot: MessageImage;
+  /** The JSON `PAGE_AUDIT_SCRIPT` returned, not yet parsed. */
+  audit: unknown;
+  /** Errors the page logged or threw while it loaded. */
+  consoleErrors: readonly string[];
+}
+
+/**
+ * Opens web pages in a browser, screenshots them and runs `PAGE_AUDIT_SCRIPT` in them. Core stays headless: the
+ * desktop app passes one in (an offscreen Electron window); without one, the design review uses the source checks
+ * only.
+ */
+export interface PageRenderer {
+  /**
+   * Loads `url` at each viewport, waits for it to settle, runs `script` and screenshots the window.
+   * @throws Error when the page can't be loaded.
+   */
+  capture(
+    url: string,
+    options: { viewports: readonly Viewport[]; script: string; signal?: AbortSignal },
+  ): Promise<PageCapture[]>;
+}
+
+/** Most problems of one kind an audit reports, so a broken page doesn't flood the chunker. */
+const MAX_LISTED = 5;
+
+/**
+ * What the automatic checks found wrong with a captured page, as instructions the chunker can act on: a blank page,
+ * errors in the console, text below WCAG AA contrast, a page wider than a phone, tap targets under 24 px, images
+ * without alt text, and (with a design system) fonts, sizes and colours that aren't in it.
+ */
+export function auditIssues(capture: PageCapture, system: DesignSystem | null): string[] {
+  const parsed = PageAuditSchema.safeParse(capture.audit);
+  const at = `at the ${capture.viewport.name} width (${capture.viewport.width}px)`;
+  const issues: string[] = [];
+  if (capture.consoleErrors.length > 0) {
+    issues.push(
+      `The page logged errors while loading ${at}:\n${capture.consoleErrors
+        .slice(0, MAX_LISTED)
+        .map((e) => `  ${e.slice(0, 300)}`)
+        .join("\n")}`,
+    );
+  }
+  if (!parsed.success) return issues;
+  const audit = parsed.data;
+  if (audit.textLength === 0 && audit.mediaCount === 0) {
+    issues.push(`The page renders blank ${at}: nothing visible is on it. Check that the UI is mounted.`);
+    return issues;
+  }
+  if (audit.lowContrast.length > 0) {
+    const listed = uniqueBy(audit.lowContrast, (item) => `${item.color}/${item.background}`).slice(0, MAX_LISTED);
+    issues.push(
+      `Text is too faint to read ${at} (WCAG AA needs 4.5:1, or 3:1 for large text):\n${listed
+        .map(
+          (item) =>
+            `  ${item.element} "${item.text}": ${item.color} on ${item.background} is ${item.ratio}:1, needs ${item.needed}:1`,
+        )
+        .join("\n")}`,
+    );
+  }
+  if (capture.viewport.name === "mobile" && audit.scrollWidth > audit.width + 1) {
+    issues.push(
+      `The page is ${audit.scrollWidth}px wide on a ${audit.width}px phone screen, so it scrolls sideways. ` +
+        "Let the layout wrap or stack at narrow widths.",
+    );
+  }
+  if (capture.viewport.name === "mobile" && audit.smallTargets.length > 0) {
+    issues.push(
+      `Some controls are smaller than ${MIN_TARGET_PX}x${MIN_TARGET_PX}px, too small to tap ${at}:\n${audit.smallTargets
+        .slice(0, MAX_LISTED)
+        .map((t) => `  ${t.element}${t.text ? ` "${t.text}"` : ""}: ${t.width}x${t.height}px`)
+        .join("\n")}`,
+    );
+  }
+  if (audit.imagesWithoutAlt > 0) {
+    issues.push(
+      `${audit.imagesWithoutAlt} image${audit.imagesWithoutAlt === 1 ? " has" : "s have"} no alt text. ` +
+        'Describe each image in alt, or use alt="" for a decorative one.',
+    );
+  }
+  return [...issues, ...designSystemIssues(audit, system, at)];
+}
+
+/** Fonts, font sizes and colours the page uses that the design system doesn't have. */
+function designSystemIssues(audit: PageAudit, system: DesignSystem | null, at: string): string[] {
+  if (!system) return [];
+  const issues: string[] = [];
+  const families = [system.fonts.heading, system.fonts.body, system.fonts.mono ?? ""]
+    .map((fonts) => (fonts.split(",")[0] ?? "").replace(/["']/g, "").trim())
+    .filter((family) => family !== "");
+  const known = new Set(families.map((family) => family.toLowerCase()));
+  const strayFonts = topKeys(audit.fonts).filter((font) => !known.has(font.toLowerCase()));
+  if (strayFonts.length > 0) {
+    issues.push(
+      `Text ${at} is set in ${strayFonts.slice(0, 3).join(", ")}, which the design system doesn't use ` +
+        `(${[...new Set(families)].join(", ")}). Load and apply the design system's fonts.`,
+    );
+  }
+  const straySizes = topKeys(audit.fontSizes).filter(
+    (size) => !system.typeScale.some((step) => Math.abs(step - Number(size)) <= 1),
+  );
+  if (straySizes.length > 2) {
+    issues.push(
+      `Text ${at} uses font sizes outside the type scale (${system.typeScale.join(", ")} px): ` +
+        `${straySizes.slice(0, MAX_LISTED).join(", ")} px. Use the scale's sizes.`,
+    );
+  }
+  const palette = system.colors.map((c) => hexToRgb(c.hex));
+  const strayColors = topKeys(audit.colors).filter((color) => !isNearAny(color, palette));
+  if (strayColors.length > 0) {
+    issues.push(
+      `The page ${at} shows colours that aren't in the design system's palette: ` +
+        `${strayColors.slice(0, MAX_LISTED).join(", ")}. Use the palette's tokens.`,
+    );
+  }
+  return issues;
+}
+
+/**
+ * What a page's style measured as, for a planner taking a design from it: its most used colours, fonts, font sizes,
+ * corner radii and spacings.
+ */
+export function measuredStyleText(audit: unknown): string | undefined {
+  const parsed = PageAuditSchema.safeParse(audit);
+  if (!parsed.success) return undefined;
+  const { colors, fonts, fontSizes, radii, spacings } = parsed.data;
+  const numbers = (counts: Record<string, number>) =>
+    topKeys(counts, 8)
+      .map(Number)
+      .sort((a, b) => a - b)
+      .join(", ");
+  return [
+    `Colours, most used first: ${topKeys(colors, 8).join(", ") || "none"}`,
+    `Fonts: ${topKeys(fonts, 3).join(", ") || "none"}`,
+    `Font sizes: ${numbers(fontSizes) || "none"} px`,
+    `Corner radii: ${numbers(radii) || "none"} px`,
+    `Spacings: ${numbers(spacings) || "none"} px`,
+  ].join("\n");
+}
+
+/** The keys of `counts`, most counted first, at most `max`. */
+function topKeys(counts: Record<string, number>, max = 12): string[] {
+  return Object.entries(counts)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, max)
+    .map(([key]) => key);
+}
+
+/** How far apart two colours may be, per channel, and still count as the same token (rounding, blending). */
+const COLOR_TOLERANCE = 6;
+
+/** Whether `hex` is a palette colour, or black or white, within `COLOR_TOLERANCE`. */
+export function isNearAny(hex: string, palette: readonly (readonly [number, number, number])[]): boolean {
+  if (!/^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$/.test(hex)) return true;
+  const rgb = hexToRgb(hex);
+  const allowed = [...palette, [0, 0, 0] as const, [255, 255, 255] as const];
+  return allowed.some((other) => rgb.every((channel, i) => Math.abs(channel - (other[i] ?? 0)) <= COLOR_TOLERANCE));
+}
+
+function uniqueBy<T>(items: readonly T[], key: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const k = key(item);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}

@@ -20,8 +20,9 @@ a rule here and the project's own design system disagree, the project wins.
   has a look, the direction is to match it.
 - **Plan (LLD):** the first UI chunk sets up the tokens (CSS custom properties, a theme file, or the platform's
   equivalent) and the base styles; later chunks use only those tokens, never a new one-off colour or size.
-- **Chunks:** every chunk that adds UI follows the direction. You can't look at the rendered page, so check your
-  work against the checklist at the end, and name in the explanation what the user should look at by hand.
+- **Chunks:** every chunk that adds UI follows the direction. For a web UI, LarkCode screenshots the page after the
+  chunk, checks it automatically and has a design reviewer compare it with the direction, and sends back what they
+  find; still check your work against the checklist at the end.
 
 ## Hierarchy first
 

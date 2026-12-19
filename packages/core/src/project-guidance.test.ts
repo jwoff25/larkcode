@@ -199,7 +199,13 @@ describe("writeSpec with skills", () => {
     expect(requests[0]?.system).toContain('<skill name="frontend-design">');
     expect(requests[0]?.system).toContain('<skill name="web-interface-guidelines">');
     expect(await store.readActiveSkills()).toEqual({
-      active: ["api-routes", "ui-design-fundamentals", "frontend-design", "web-interface-guidelines"],
+      active: [
+        "api-routes",
+        "ui-design-fundamentals",
+        "frontend-design",
+        "web-interface-guidelines",
+        "design-system-setup",
+      ],
     });
     const spec = await store.readText(HARNESS_FILES.spec);
     expect(spec).toContain("## Design direction\n\nInk on paper.\n\n- Ink #1B1B1F on Paper #FBFAF7 (17:1).");
@@ -234,6 +240,7 @@ describe("design skills for a task with a user interface", () => {
     const guidance = await loadProjectGuidance(root, options);
 
     expect(guidance.active.map((a) => a.skill.name)).toEqual([
+      "design-system-setup",
       "frontend-design",
       "ui-design-fundamentals",
       "web-interface-guidelines",
