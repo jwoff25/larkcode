@@ -110,7 +110,7 @@ export function harnessView(overrides: Partial<HarnessView> = {}): HarnessView {
     plan: { chunks: [planChunk("001", "presented"), planChunk("002")] },
     presented: { chunk: CHUNK, position: 1, total: 2, files: [{ file: "src/sum.js", content: SUM }] },
     quiz: { mode: "gated", passThreshold: 0.8, rounds: [] },
-    manualTests: { mode: "off", note: null, tests: [], isWritten: false, testData: [] },
+    manualTests: { mode: "off", note: null, prerequisites: [], tests: [], isWritten: false, testData: [] },
     review: null,
     pendingReviewItems: [],
     keptChunks: [],

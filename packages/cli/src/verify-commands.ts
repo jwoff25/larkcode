@@ -91,10 +91,22 @@ function printManualTests(manualTests: ManualTests, name: string, io: Io): void 
   io.out("");
   io.out(`Manual tests for "${name}":`);
   if (manualTests.note) io.out(manualTests.note);
+  const prerequisites = manualTests.prerequisites ?? [];
   const testData = manualTests.testData ?? [];
-  if (testData.length > 0) {
-    io.out("LarkCode made these files for the tests and deletes them when you're done with the tests:");
-    for (const file of testData) io.out(`  ${manualTestDataPath(file.path)}`);
+  if (prerequisites.length > 0 || testData.length > 0) {
+    io.out("");
+    io.out("Prerequisites (do these once, before the tests):");
+    prerequisites.forEach((step, i) => {
+      io.out(`  ${i + 1}. ${step}`);
+    });
+    if (testData.length > 0) {
+      io.out("  LarkCode made these files for the tests and deletes them when you're done with the tests:");
+      for (const file of testData) io.out(`    ${manualTestDataPath(file.path)}`);
+    }
+  }
+  if (manualTests.tests.length > 0) {
+    io.out("");
+    io.out("Test cases:");
   }
   manualTests.tests.forEach((test, i) => {
     io.out("");
