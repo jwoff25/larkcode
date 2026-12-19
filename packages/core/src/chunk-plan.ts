@@ -45,6 +45,12 @@ export const CHUNK_TITLE_RULE =
   'Not a file, module or class name ("AI judge service", "utils.ts") and no chunk number: the user sees the title ' +
   "instead of the number, so every title in a plan must be different.";
 
+/** Which files a plan may not list, and where settings go instead. */
+export const PROTECTED_FILES_RULE =
+  "- Never list a file inside .harness/ or a .git folder, or a .env file such as .env or .env.local: they hold " +
+  "LarkCode's state and the user's secrets, and LarkCode never writes them. When code needs a setting or key, add " +
+  "its name with a placeholder value to .env.example and say in verify what the user puts in their own .env.";
+
 /**
  * How the chunker orders chunks so the user can run what they have after every chunk: the files they run (a server, a
  * CLI, a script a package.json names) come first, as a minimal version that starts, and features are wired into them
@@ -337,6 +343,7 @@ export function chunkPlanPrompt(answerKeyPaths: readonly string[]): RolePrompt<C
       "must build.\n" +
       `${CHUNK_TITLE_RULE}\n` +
       `${RUNNABLE_FIRST_RULE}\n` +
+      `${PROTECTED_FILES_RULE}\n` +
       "- intent says what the chunk adds and why, in one or two sentences; verify is a command or a plain check " +
       "the user can run after the chunk.\n\n" +
       writingGuide("plan"),

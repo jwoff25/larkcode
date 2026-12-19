@@ -7,7 +7,7 @@ import { MAX_CHUNK_GENERATE_ROUNDS } from "./chunk-generate.js";
 import type { DeliveryEvent } from "./chunk-writer.js";
 import { nextChunk } from "./delivery.js";
 import { LarkCodeError } from "./errors.js";
-import { lldIssues, outlineIssues, repairOutlineChunks } from "./outline-plan.js";
+import { lldIssues, outlineIssues, outlineOutputSchema, repairOutlineChunks } from "./outline-plan.js";
 import { type PlanningEvent, planSession } from "./planning.js";
 import { canPrefetchNextChunk, prefetchNextChunk } from "./prefetch.js";
 import { back } from "./rewind.js";
@@ -209,6 +209,38 @@ describe("repairOutlineChunks", () => {
 
     expect(repairOutlineChunks(chunks, [])).toEqual(chunks);
     expect(outlineIssues(chunks, [])).toHaveLength(1);
+  });
+
+  it("drops items in .env files and keeps .env.example, so a protected file doesn't cost another outline", () => {
+    const chunks = [
+      outlined(
+        "001",
+        ["src/server.ts", ".env", ".env.example"],
+        [
+          item("startServer", "src/server.ts"),
+          item("PORT", ".env", { kind: "config", usedBy: "startServer" }),
+          item("PORT", ".env.example", { kind: "config", usedBy: "startServer" }),
+        ],
+      ),
+    ];
+
+    const repaired = repairOutlineChunks(chunks, []);
+
+    expect(repaired[0]?.files).toEqual(["src/server.ts", ".env.example"]);
+    expect(repaired[0]?.items.map((i) => i.file)).toEqual(["src/server.ts", ".env.example"]);
+    expect(outlineIssues(repaired, [])).toEqual([]);
+    expect(outlineOutputSchema([]).safeParse({ design: LLD_DESIGN, chunks }).success).toBe(true);
+  });
+
+  it("asks the model again when a chunk is nothing but protected files", () => {
+    const chunks = [outlined("001", [".env.local"], [item("API_KEY", ".env.local", { kind: "config" })])];
+
+    const repaired = repairOutlineChunks(chunks, []);
+
+    expect(repaired[0]?.files).toEqual([".env.local"]);
+    expect(outlineIssues(repaired, []).map((i) => i.message)).toContainEqual(
+      expect.stringContaining("only changes .env.local, which LarkCode never writes"),
+    );
   });
 
   it("lets an outline with only fixable mistakes through on the first call", async () => {

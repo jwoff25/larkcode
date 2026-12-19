@@ -74,10 +74,26 @@ describe("readProjectSnapshot", () => {
 });
 
 describe("isPrivatePath", () => {
-  it.each([".harness/plan.json", ".HARNESS/x", ".git/config", ".env", "a/.env.production"])("%s is private", (p) => {
+  it.each([
+    ".harness/plan.json",
+    ".HARNESS/x",
+    ".git/config",
+    ".env",
+    "a/.env.production",
+    ".env.local",
+    ".env.example.local",
+  ])("%s is private", (p) => {
     expect(isPrivatePath(p)).toBe(true);
   });
-  it.each(["src/a.ts", "harness/x", ".github/workflows/ci.yml", "envfile", "a/.envrc"])("%s is not", (p) => {
+  it.each([
+    "src/a.ts",
+    "harness/x",
+    ".github/workflows/ci.yml",
+    "envfile",
+    "a/.envrc",
+    ".env.example",
+    "web/.ENV.example",
+  ])("%s is not", (p) => {
     expect(isPrivatePath(p)).toBe(false);
   });
 });
