@@ -1145,6 +1145,40 @@ describe("the desktop session service", () => {
       ]);
     });
 
+    it("fixes the chunk on show when the user reports a problem with it mid-chunk", async () => {
+      const root = await repo();
+      await presentFirstChunk(root, {});
+      const fixed = {
+        approach: "Same constant, fixed.",
+        title: "Add src/a.mjs",
+        intent: "Exports a.",
+        files: [{ path: "src/a.mjs", content: A_FUNCTION }],
+      };
+      // The planner sizes the fix as a quick change, which can't start mid-task: it becomes a fix of the chunk.
+      const chat = start(root, {
+        planner: [triage("quick", 1, "I'll fix it as its own chunk.")],
+        chunker: [fixed],
+        explainer: [explanation("src/a.mjs", 3, true)],
+      });
+
+      const result = await chat.handlers["session.chat"]({ message: "a is wrong when I run it", mode: "code" });
+
+      expect(result.notices).toEqual([
+        "Took **Add src/a.mjs** out of your files to fix it.",
+        "**Add src/a.mjs** (1 of 2) is in your files. Review it in the Changes tab, then approve it, reject it or go back.",
+      ]);
+      expect(result.view.harness).toMatchObject({
+        phase: "AWAIT_DECISION",
+        presented: { files: [{ file: "src/a.mjs", content: A_FUNCTION }] },
+      });
+      expect(result.view.harness?.plan.chunks[0]?.attempts).toEqual([
+        expect.objectContaining({ kind: "fix", reason: expect.stringContaining("a is wrong when I run it") }),
+      ]);
+      const reply = result.view.harness?.chat.at(-1)?.reply ?? [];
+      expect(reply[0]).toContain("I'm fixing it in the chunk on show");
+      expect(reply.join("\n")).not.toContain("as its own chunk");
+    });
+
     it("rewrites the plan from the user's note when starting over from it", async () => {
       const root = await repo();
       await presentFirstChunk(root, {});

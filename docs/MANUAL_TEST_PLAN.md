@@ -4258,3 +4258,34 @@ send is an ordinary chat message. 4. Same result as step 2. In Explain mode the 
 **Expected:** 1. The item shows `Answer with: larkcode review answer N <partial|bug|style|early-work|direction-change|your
 own words>`. 2. It prints `Recorded your answer for item N.` and the review with the item reclassified as your words
 describe (or a new question if they don't say).
+
+## Fixing the chunk on show from the chat
+
+### FX-1 Report a problem while trying a chunk's manual tests
+
+1. Open a project with a chunk in its manual tests (or waiting for your decision) whose app has a bug you can see,
+   such as a page that shows an error. Don't edit the chunk's files.
+2. In the chat, describe the problem as you would to a colleague, for example paste the error or write `says this room
+   has closed`.
+
+**Expected:** 2. The reply says what LarkCode thinks is wrong and `I'm fixing it in the chunk on show`, never that the
+chunk is on hold until a separate change lands. The chat shows `Took **<chunk>** out of your files to fix it.`, then
+`Fixing "<chunk>"...` while it works, and the chunk comes back in the Changes tab with the fix (in an earlier chunk's
+file too, if that is where the bug was), its notes rewritten and its quiz and manual tests to do again. Approving it
+adds a `Fixed "…"` entry to the HLD's decisions log.
+
+### FX-2 Ask for a change that is too big mid-task
+
+1. With a chunk on show, ask the chat for a whole new feature, such as `also add user accounts with sign-in`.
+2. With no chunk on show (for example while the LLD is being written), ask for a small change.
+
+**Expected:** 1 and 2. The reply says `I can't start a new change while a task is under way:` with where the task
+stands, and offers to finish the task or start over with the change. Nothing in the session moves, and the reply never
+promises that the change will be made later.
+
+### FX-3 A fix needs your edits out of the way
+
+1. With a chunk on show, change one of its files by hand, then report a problem with the chunk in the chat.
+
+**Expected:** The chat says you've changed that file and fixing means writing the chunk again from before your
+changes: undo them or approve the chunk to keep them. It never tells you to run a command. The chunk stays on show.

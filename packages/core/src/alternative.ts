@@ -52,9 +52,12 @@ export const alternativePrompt: RolePrompt<AlternativePromptInput, AlternativeOu
   system:
     "You are the chunker in LarkCode, a coding harness that delivers a planned implementation to a human in small " +
     "chunks, each reviewed before the next.\n\n" +
-    "The user rejected the way this chunk was written. Write it again with a genuinely different approach that " +
-    "answers their reason. Rules:\n" +
-    "- Never repeat a rejected approach.\n" +
+    "The user sent this chunk back. Usually they rejected the way it was written: write it again with a genuinely " +
+    "different approach that answers their reason. When the newest attempt is marked as a fix, they found a problem " +
+    "in it instead (an error, something that doesn't work when they try it): keep its approach and code, and fix " +
+    "the problem. A fix may change any file of the project the problem lies in, an earlier chunk's file too; read it " +
+    "first. Rules:\n" +
+    "- Never repeat a rejected approach, and never return a fixed chunk unchanged.\n" +
     "- Do what the chunk is for, so the project keeps moving towards the spec. You may change the chunk's title, " +
     "intent and files to fit the new approach, but keep what later chunks rely on working where you can.\n" +
     "- Return the full new contents of each file you change. Stay within the line budget, and leave the project " +
@@ -78,11 +81,7 @@ function renderAlternativeMessages(input: AlternativePromptInput): { role: "user
     `Conventions:\n${conventions}`,
     `This chunk (${chunk.id}): ${chunk.title}\nIntent: ${chunk.intent}\nFiles: ${chunk.files.join(", ")}\n` +
       `Line budget: at most ${limit} lines added plus removed.`,
-    ...rejected.map(
-      ({ attempt, patch }, i) =>
-        `Rejected approach ${i + 1}: ${attempt.summary}\nThe user's reason: ${attempt.reason ?? "(none given)"}` +
-        (patch === undefined ? "" : `\nIts code:\n${truncateDiff(patch)}`),
-    ),
+    ...rejected.map(({ attempt, patch }, i) => renderAttempt(attempt, patch, i + 1)),
     ...files.map((file) =>
       file.current === undefined ? `${file.path} doesn't exist yet.` : `Now:\n${renderFile(file.path, file.current)}`,
     ),
@@ -100,6 +99,20 @@ function renderAlternativeMessages(input: AlternativePromptInput): { role: "user
       content: `That alternative didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\nReturn a corrected one.`,
     },
   ];
+}
+
+/** One earlier attempt at the chunk, for the prompt: a rejected approach, or a version sent back to be fixed. */
+function renderAttempt(attempt: Attempt, patch: string | undefined, n: number): string {
+  const code = patch === undefined ? "" : `\nIts code:\n${truncateDiff(patch)}`;
+  if (attempt.kind === "fix") {
+    return `Attempt ${n}, marked as a fix: ${attempt.summary}\nWhat the user found wrong: ${attempt.reason}\nKeep this approach and fix it.${code}`;
+  }
+  return `Rejected approach ${n}: ${attempt.summary}\nThe user's reason: ${attempt.reason ?? "(none given)"}${code}`;
+}
+
+/** Whether the chunk's newest attempt was sent back to be fixed rather than rejected. */
+export function isFixing(chunk: PlanChunk): boolean {
+  return chunk.attempts.at(-1)?.kind === "fix";
 }
 
 /** A checked alternative: its commit on the base snapshot and how the plan entry should now read. */
@@ -151,7 +164,11 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
     );
     const issues = [...sizes.empty];
     if (issues.length === 0 && (await repeatsRejected(git, sha, input.chunk.attempts, files))) {
-      issues.push("That is the approach the user rejected. Write a different one.");
+      issues.push(
+        isFixing(input.chunk)
+          ? "That is the code the user asked you to fix, unchanged. Fix the problem they found."
+          : "That is the approach the user rejected. Write a different one.",
+      );
     }
     if (issues.length === 0) {
       onProgress({ type: "chunk-building" });

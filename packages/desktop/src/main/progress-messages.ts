@@ -1,10 +1,11 @@
-import type {
-  DeliveryEvent,
-  ManualTestsEvent,
-  PlanningEvent,
-  QuizEvent,
-  ReconcileEvent,
-  ReplanEvent,
+import {
+  type DeliveryEvent,
+  isFixing,
+  type ManualTestsEvent,
+  type PlanningEvent,
+  type QuizEvent,
+  type ReconcileEvent,
+  type ReplanEvent,
 } from "@larkcode/core";
 import { assertNever, type ChunkSource } from "@larkcode/schema";
 
@@ -44,6 +45,7 @@ export function describeProgress(event: ProgressEvent): string | undefined {
     case "chunk-oversize":
       return undefined;
     case "chunk-preparing":
+      if (event.source === "alternative" && isFixing(event.chunk)) return `Fixing "${event.chunk.title}"...`;
       return PREPARING[event.source](`"${event.chunk.title}"`);
     case "chunk-rewriting":
       return event.round > 1 ? `Fixing the chunk (attempt ${event.round})...` : undefined;
