@@ -47,9 +47,17 @@ function explanation(body: string): string {
   });
 }
 
-/** A bug with a fix when the user made sum subtract; a style preference otherwise. */
+/**
+ * A bug with a fix when the user made sum subtract; a question when they swapped its operands, until they answer it;
+ * a style preference otherwise.
+ */
 function reconciliation(body: string): string {
   const base = { hunks: ["h1"], confidence: 0.9 };
+  if (body.includes("b + a") && !body.includes("They answered in their own words")) {
+    return JSON.stringify({
+      items: [{ ...base, category: "ambiguous", summary: "Swaps the operands.", question: "Why swap them?" }],
+    });
+  }
   if (body.includes("a - b")) {
     return JSON.stringify({
       items: [
@@ -505,6 +513,20 @@ describe("next, approve and back: the approval loop", () => {
     expect(err).toEqual([]);
   });
 
+  it("answers a review question in the user's own words", async () => {
+    const { io, out, err } = await presentingProject();
+    await writeFile(join(io.cwd, "src", "sum.mjs"), "export const sum = (a, b) => b + a;\n");
+    expect(await run(["approve"], io)).toBe(0);
+    expect(out).toContain("1. Swaps the operands. (src/sum.mjs)");
+    out.length = 0;
+
+    expect(await run(["review", "answer", "1", "I", "like", "b", "first"], io)).toBe(0);
+
+    expect(out[0]).toBe("Recorded your answer for item 1.");
+    expect(out).toContain("   Style preference. Added to .harness/conventions.md on approval: Comment each module.");
+    expect(err).toEqual([]);
+  });
+
   it("records a style edit in the conventions and approves without asking", async () => {
     const { io, out, err } = await presentingProject();
     await writeFile(join(io.cwd, "src", "sum.mjs"), `// Adds.\n${SUM}`);
@@ -524,7 +546,7 @@ describe("next, approve and back: the approval loop", () => {
   it.each([
     [["review"], /There is no review open: the session is at SPEC\./],
     [["review", "accept"], /review takes no arguments/],
-    [["review", "answer", "1", "nit"], /review takes no arguments/],
+    [["review", "answer", "1"], /review takes no arguments/],
     [["review", "accept", "1"], /Can't decide on a review item now: the session is at SPEC\./],
   ])("rejects %j with one clean message", async (argv, message) => {
     const { io, err } = await project();

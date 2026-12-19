@@ -621,7 +621,8 @@ M5-4).
 **Expected:** the review shows `Question: ...` with the edit's diff and `Answer with: larkcode review answer N
 <partial|bug|style|early-work|direction-change>`. Answering with the guessed kind is instant; a different kind
 contacts the reconciler again. Either way the item then shows as that kind, and `larkcode approve` goes on once
-nothing else is pending. `larkcode review answer 1 nit` prints the usage with the valid kinds.
+nothing else is pending. `larkcode review answer 1` prints the usage with the valid kinds; any other words, such as
+`larkcode review answer 1 a reminder for later`, are taken as your own answer (see RQ-3).
 
 ### M4-10 Leaving a review
 
@@ -900,7 +901,7 @@ files.` followed by a different approach to the same chunk.
 ### M6-9 Your own edits and the Review panel
 
 1. With a chunk shown, edit one of its files in an editor (introduce a bug, and add a stylistic comment). Click Approve.
-2. In the Review panel, click `Accept fix` on the bug, and answer the ambiguous item with `This edit is` → `style`.
+2. In the Review panel, click `Accept fix` on the bug, and answer the ambiguous item with `A style preference`.
 3. Approve again.
 
 **Expected:** step 1 shows `LarkCode reviewed your edits and needs you: see the Review panel.`, the Review panel comes to
@@ -4218,3 +4219,42 @@ themes. Full file still shows the new file, coloured.
 **Expected:** each diff in the Review tab shows its `@@` lines in grey, added lines on a green background and removed
 lines on a red one, each coloured in the file's language; a long line scrolls sideways with its background running
 to the end.
+
+### RQ-1 Answer a question about your edit in the chat
+
+1. With a chunk presented, make an edit LarkCode can't be sure about (swap the order of two arguments, or change a
+   constant), then click Approve. If the model is confident, try a subtler edit.
+2. Look at the end of the chat panel. Click `Show the edit`.
+3. Click one of the choices, such as `A style preference`.
+
+**Expected:** 2. A card titled `Question about your edits` shows a one-line summary of the edit, LarkCode's question,
+then `This edit is…` with numbered choices: LarkCode's guess first, tagged `LarkCode's guess` (when it has one), then
+the other kinds, and `Other (say it in your own words)` last. `Work from a later chunk` is missing when no later chunk
+is left to do. `Show the edit` opens the diff in the card. The same card is in the Review tab. 3. The card goes away
+(or the next question takes its place), the Review tab shows the item as that kind, and Approve works once nothing
+else is pending.
+
+### RQ-2 Answer in your own words
+
+1. Get a question about an edit as in RQ-1.
+2. In the chat card, click `Other (say it in your own words)`. Type a sentence such as `I renamed it on purpose,
+   keep the new name everywhere` and press Enter.
+3. On another run, click Other, then press Escape; click Other again and click the cross on the
+   `Answering LarkCode's question about your edit` chip.
+4. In the Review tab, click Other on a question, type an answer in its own box and click Answer.
+
+**Expected:** 2. After clicking Other the chat box is labelled for your answer, says `Say what this edit is, in your
+own words…`, shows the chip above it, and its send button stays disabled while it is empty. Sending records your
+answer without starting a chat turn: the item becomes the kind your words describe (here a change of direction or a
+style preference) with your wording reflected in its convention or decision. If your words still don't say what the
+edit is, the card asks a new question. 3. Each time the chat box goes back to `Message LarkCode` and a message you then
+send is an ordinary chat message. 4. Same result as step 2. In Explain mode the choices are disabled.
+
+### RQ-3 Answer in your own words from the CLI
+
+1. Get a question about an edit, then run `larkcode review`.
+2. Run `larkcode review answer <n> it is a reminder for a later chunk`.
+
+**Expected:** 1. The item shows `Answer with: larkcode review answer N <partial|bug|style|early-work|direction-change|your
+own words>`. 2. It prints `Recorded your answer for item N.` and the review with the item reclassified as your words
+describe (or a new question if they don't say).
