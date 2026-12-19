@@ -202,6 +202,11 @@ async function outlineSession(
   const revision =
     revising && !fresh ? { lld: await store.readLld(), plan: await store.readPlan(), feedback } : undefined;
   const guidance = revising && fresh ? feedback : undefined;
+  narrate(
+    revising
+      ? "Revising the LLD and the chunks with your feedback."
+      : "Writing the LLD now: how the code will be laid out, then the chunks it will arrive in.",
+  );
   const { design, chunks } = await writeOutline({
     chunker: context.providerFor("chunker"),
     input: {
