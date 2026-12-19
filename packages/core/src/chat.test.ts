@@ -376,7 +376,8 @@ describe("startNewTask", () => {
     const { approvedSha } = await store.readCursor();
     const files = git(root, "ls-tree", "-r", "--name-only", approvedSha ?? "").split("\n");
     expect(files).toContain(".gitignore");
-    expect(files).not.toContain(".env");
+    // The checkpoint keeps .env with its value hidden, never the secret itself.
+    expect(git(root, "show", `${approvedSha}:.env`)).toBe("SECRET=<hidden>");
   });
 
   it("does nothing at SPEC and refuses mid-task", async () => {

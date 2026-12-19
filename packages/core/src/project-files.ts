@@ -7,7 +7,7 @@ import { atomicWrite, HarnessStore } from "./store.js";
 
 /**
  * The absolute path of a project file core is about to write or remove. Refuses paths outside the project, inside
- * `.harness/` or `.git/`, `.env` files, and any path that goes through a symbolic link, which could point anywhere.
+ * `.harness/` or `.git/`, and any path that goes through a symbolic link, which could point anywhere.
  * Refuses everything while the chat is in explain mode.
  * @throws LarkCodeError when the path isn't safe to write; ReadOnlyModeError in explain mode.
  */

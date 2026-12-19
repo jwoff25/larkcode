@@ -74,7 +74,7 @@ describe("explainMessage", () => {
 });
 
 describe("code browser", () => {
-  it("lists project files with note counts, without LarkCode's state or secrets", async () => {
+  it("lists project files with note counts, without LarkCode's state, and env files with their values hidden", async () => {
     const root = await project();
     await writeFile(join(root, ".env"), "SECRET=1\n");
     const { providerFor } = explainerOnly([
@@ -88,17 +88,19 @@ describe("code browser", () => {
     await explainMessage(root, "Explain greet", { providerFor });
 
     expect(await listBrowsableFiles(root)).toEqual([
+      { path: ".env", noteCount: 0 },
       { path: ".gitignore", noteCount: 0 },
       { path: "README.md", noteCount: 0 },
       { path: "src/main.mjs", noteCount: 1 },
     ]);
+    expect(await readBrowsableFile(root, ".env")).toMatchObject({ content: "SECRET=<hidden>\n" });
     const file = await readBrowsableFile(root, "src/main.mjs");
     expect(file).toMatchObject({
       path: "src/main.mjs",
       content: MAIN,
       notes: [{ range: { startLine: 2, endLine: 2 } }],
     });
-    for (const path of [".env", ".harness/config.json", "../outside.txt"]) {
+    for (const path of [".harness/config.json", "../outside.txt"]) {
       await expect(readBrowsableFile(root, path), path).rejects.toBeInstanceOf(LarkCodeError);
     }
   });

@@ -1,3 +1,4 @@
+import { fillEnvValues, isEnvFile, readUserFile, rememberEnvValues } from "./env-files.js";
 import { LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import { assertWritable, removeProjectFile, writeProjectFile } from "./project-files.js";
@@ -101,12 +102,24 @@ export async function takeBackWrittenFiles(root: string, git: GitHelper, chunk: 
   }
 }
 
-/** Makes the working-tree file read as it does in commit `sha`, or removes it when it doesn't exist there. */
+/**
+ * Makes the working-tree file read as it does in commit `sha`, or removes it when it doesn't exist there. An env file
+ * is stored with its values hidden, so the user's values go back in as it is written (`fillEnvValues`).
+ */
 async function restoreFile(
   root: string,
   git: GitHelper,
   target: { file: string; sha: string; exists: boolean },
 ): Promise<void> {
-  if (!target.exists) await removeProjectFile(root, target.file);
-  else await writeProjectFile(root, target.file, await git.showFile(target.sha, target.file));
+  if (!target.exists) {
+    await removeProjectFile(root, target.file);
+    return;
+  }
+  const content = await git.showFile(target.sha, target.file);
+  if (!isEnvFile(target.file)) {
+    await writeProjectFile(root, target.file, content);
+    return;
+  }
+  await writeProjectFile(root, target.file, fillEnvValues(content, await readUserFile(root, target.file)));
+  await rememberEnvValues(root, target.file, content);
 }

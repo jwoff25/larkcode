@@ -2,6 +2,7 @@ import type { Stats } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { MarginNote } from "@larkcode/schema";
+import { hideIfEnvFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { liveNotes } from "./margin-notes.js";
@@ -46,7 +47,7 @@ export async function listBrowsableFiles(
 
 /**
  * One file for the code browser, with its margin notes. Only files `listBrowsableFiles` lists can be read, so a
- * client can't read `.harness/`, `.env` files or anything outside the project.
+ * client can't read `.harness/` or anything outside the project, and env files show with their values hidden.
  * @throws LarkCodeError when the code browser doesn't list `path`.
  */
 export async function readBrowsableFile(
@@ -62,7 +63,8 @@ export async function readBrowsableFile(
   const info = listed ? await lstatOrUndefined(absolute) : undefined;
   if (!info?.isFile()) throw new LarkCodeError(`${path} isn't a project file LarkCode can show.`);
   if (info.size > MAX_BROWSE_FILE_BYTES) return { path, content: null, notes: [] };
-  const content = await readFile(absolute, "utf8");
+  // Hidden here too: what the user selects in the Code panel can go to a model.
+  const content = await hideIfEnvFile(root, path, await readFile(absolute, "utf8"));
   if (content.includes("\0")) return { path, content: null, notes: [] };
   const { notes } = await new HarnessStore(root).readMarginNotes();
   const live = await liveNotes(

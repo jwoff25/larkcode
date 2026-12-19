@@ -211,13 +211,14 @@ describe("repairOutlineChunks", () => {
     expect(outlineIssues(chunks, [])).toHaveLength(1);
   });
 
-  it("drops items in .env files and keeps .env.example, so a protected file doesn't cost another outline", () => {
+  it("keeps env files and drops items in .harness/, so a private file doesn't cost another outline", () => {
     const chunks = [
       outlined(
         "001",
-        ["src/server.ts", ".env", ".env.example"],
+        ["src/server.ts", ".harness/notes.md", ".env", ".env.example"],
         [
           item("startServer", "src/server.ts"),
+          item("notes", ".harness/notes.md", { kind: "config", usedBy: "startServer" }),
           item("PORT", ".env", { kind: "config", usedBy: "startServer" }),
           item("PORT", ".env.example", { kind: "config", usedBy: "startServer" }),
         ],
@@ -226,20 +227,20 @@ describe("repairOutlineChunks", () => {
 
     const repaired = repairOutlineChunks(chunks, []);
 
-    expect(repaired[0]?.files).toEqual(["src/server.ts", ".env.example"]);
-    expect(repaired[0]?.items.map((i) => i.file)).toEqual(["src/server.ts", ".env.example"]);
+    expect(repaired[0]?.files).toEqual(["src/server.ts", ".env", ".env.example"]);
+    expect(repaired[0]?.items.map((i) => i.file)).toEqual(["src/server.ts", ".env", ".env.example"]);
     expect(outlineIssues(repaired, [])).toEqual([]);
     expect(outlineOutputSchema([]).safeParse({ design: LLD_DESIGN, chunks }).success).toBe(true);
   });
 
-  it("asks the model again when a chunk is nothing but protected files", () => {
-    const chunks = [outlined("001", [".env.local"], [item("API_KEY", ".env.local", { kind: "config" })])];
+  it("asks the model again when a chunk is nothing but private files", () => {
+    const chunks = [outlined("001", [".git/hooks/pre-commit"], [item("hook", ".git/hooks/pre-commit")])];
 
     const repaired = repairOutlineChunks(chunks, []);
 
-    expect(repaired[0]?.files).toEqual([".env.local"]);
+    expect(repaired[0]?.files).toEqual([".git/hooks/pre-commit"]);
     expect(outlineIssues(repaired, []).map((i) => i.message)).toContainEqual(
-      expect.stringContaining("only changes .env.local, which LarkCode never writes"),
+      expect.stringContaining("only changes .git/hooks/pre-commit, which LarkCode never writes"),
     );
   });
 

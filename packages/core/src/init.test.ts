@@ -91,7 +91,7 @@ describe("initHarness", () => {
     expect(git(root, "status", "--porcelain", "--untracked-files=all")).toBe("?? .gitignore");
     const files = git(root, "ls-tree", "-r", "--name-only", result.checkpoint.sha).split("\n");
     expect(files).toEqual(expect.arrayContaining([".gitignore", ".harness/config.json", ".harness/spec.md"]));
-    expect(files).not.toContain(".env.local");
+    expect(git(root, "show", `${result.checkpoint.sha}:.env.local`)).toBe("SECRET=<hidden>");
 
     // A forced re-init finds the rules already there.
     expect((await initHarness(root, { force: true })).gitignore.status).toBe("unchanged");
@@ -104,14 +104,16 @@ describe("initHarness", () => {
     expect(await new HarnessStore(root).readConfig()).toMatchObject({ mode: "learn" });
   });
 
-  it("leaves ignored files out of the checkpoint", async () => {
+  it("leaves ignored files out of the checkpoint, except env files with their values hidden", async () => {
     const root = await repoWithCommit();
-    await writeFile(join(root, ".gitignore"), ".env\n");
+    await writeFile(join(root, ".gitignore"), ".env\nlocal.txt\n");
     await writeFile(join(root, ".env"), "SECRET=1\n");
+    await writeFile(join(root, "local.txt"), "mine\n");
     const { checkpoint } = await initHarness(root);
     const files = git(root, "ls-tree", "-r", "--name-only", checkpoint.sha).split("\n");
     expect(files).toContain(".gitignore");
-    expect(files).not.toContain(".env");
+    expect(files).not.toContain("local.txt");
+    expect(git(root, "show", `${checkpoint.sha}:.env`)).toBe("SECRET=<hidden>");
   });
 
   it("refuses to overwrite an existing .harness/ unless forced", async () => {
