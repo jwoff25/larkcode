@@ -335,3 +335,24 @@ describe("the terminal methods", () => {
     });
   });
 });
+
+describe("answering a review question", () => {
+  const answer = RPC_METHODS["session.answerReviewItem"].params;
+
+  it("takes a kind of edit or the user's own words, trimmed", () => {
+    expect(answer.parse({ item: 2, category: "style" })).toEqual({ item: 2, category: "style" });
+    expect(answer.parse({ item: 2, text: "  A refactor I haven't finished. " })).toEqual({
+      item: 2,
+      text: "A refactor I haven't finished.",
+    });
+  });
+
+  it.each([
+    ["a blank answer", { item: 1, text: "  " }],
+    ["no answer", { item: 1 }],
+    ["an unknown kind", { item: 1, category: "refactor" }],
+    ["both a kind and words", { item: 1, category: "style", text: "x" }],
+  ])("refuses %s", (_label, params) => {
+    expect(answer.safeParse(params).success).toBe(false);
+  });
+});

@@ -1129,9 +1129,10 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
           decision === "accept" ? `Applied item ${item} to your files.` : `Kept your code for item ${item}.`,
         );
       }),
-    "session.answerReviewItem": ({ item, category }) =>
-      act(`Answer item ${item}`, async (ctx) => {
-        await answerReviewItem(root, item, category, {
+    "session.answerReviewItem": (params) =>
+      act(`Answer item ${params.item}`, async (ctx) => {
+        const { item } = params;
+        await answerReviewItem(root, item, "category" in params ? params.category : { text: params.text }, {
           providerFor: await providers(),
           env: await env(),
           onProgress,

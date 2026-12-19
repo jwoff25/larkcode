@@ -1,8 +1,8 @@
-import type { EditCategory, Proposal, Review, ReviewItem } from "@larkcode/schema";
-import { assertNever, chunkName, EditCategorySchema } from "@larkcode/schema";
-import { useId, useState } from "react";
+import type { Proposal, Review, ReviewItem } from "@larkcode/schema";
+import { assertNever, chunkName } from "@larkcode/schema";
 import { InlineMarkdown, Markdown } from "../chat/markdown.js";
 import { PatchView } from "../patch-view.js";
+import { ReviewQuestionCard } from "../review-question.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 
 const CATEGORY_LABELS: Readonly<Record<ReviewItem["category"], string>> = {
@@ -113,7 +113,13 @@ function ItemDetails({ number, item, review }: { number: number; item: ReviewIte
         </>
       );
     case "ambiguous":
-      return <AmbiguousItem number={number} question={item.question} review={review} hunks={item.hunks} />;
+      return (
+        <ReviewQuestionCard
+          question={{ number, item }}
+          count={review.items.filter((it) => it.category === "ambiguous").length}
+          showsEdit
+        />
+      );
     default:
       return assertNever(item);
   }
@@ -160,68 +166,6 @@ function ProposalView({ number, what, proposal, problem, decision }: ProposalPro
       )}
       <button type="button" disabled={isBusy} onClick={() => decide("reject")}>
         Keep my code
-      </button>
-    </div>
-  );
-}
-
-const ANSWER_LABELS: Readonly<Record<EditCategory, string>> = {
-  partial: "Unfinished work",
-  bug: "A bug",
-  style: "A style preference",
-  "early-work": "Work from a later chunk",
-  "direction-change": "A change of direction",
-};
-
-function AmbiguousItem({
-  number,
-  question,
-  review,
-  hunks,
-}: {
-  number: number;
-  question: string;
-  review: Review;
-  hunks: readonly string[];
-}) {
-  const { controls } = useSessionContext();
-  const { isBusy } = useHarness();
-  const [answer, setAnswer] = useState<EditCategory>("partial");
-  const id = useId();
-  return (
-    <div className="question">
-      <div className="markdown">
-        <Markdown text={question} />
-      </div>
-      {review.hunks
-        .filter((h) => hunks.includes(h.id))
-        .map((hunk) => (
-          <PatchView key={hunk.id} file={hunk.file} patch={hunk.patch} />
-        ))}
-      <label htmlFor={id}>This edit is</label>
-      <select
-        id={id}
-        value={answer}
-        disabled={isBusy}
-        onChange={(event) => {
-          const parsed = EditCategorySchema.safeParse(event.target.value);
-          if (parsed.success) setAnswer(parsed.data);
-        }}
-      >
-        {EditCategorySchema.options.map((category) => (
-          <option key={category} value={category}>
-            {ANSWER_LABELS[category]}
-          </option>
-        ))}
-      </select>
-      <button
-        type="button"
-        disabled={isBusy}
-        onClick={() =>
-          void controls.run("Recording your answer", "session.answerReviewItem", { item: number, category: answer })
-        }
-      >
-        Answer
       </button>
     </div>
   );

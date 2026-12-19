@@ -271,10 +271,27 @@ describe("the Review panel", () => {
       expect(handlers["session.decideReviewItem"]).toHaveBeenCalledWith({ item: 1, decision: "accept" }),
     );
 
-    fireEvent.change(within(review).getByRole("combobox", { name: "This edit is" }), { target: { value: "style" } });
-    fireEvent.click(within(review).getByRole("button", { name: "Answer" }));
+    fireEvent.click(within(review).getByRole("button", { name: "A style preference" }));
     await waitFor(() =>
       expect(handlers["session.answerReviewItem"]).toHaveBeenCalledWith({ item: 2, category: "style" }),
+    );
+  });
+
+  it("answers a question in the user's own words in its own box", async () => {
+    const view = sessionView(harnessView({ phase: "RECONCILE", review: REVIEW, pendingReviewItems: [2] }));
+    const { handlers } = await openApp(view);
+    const review = await screen.findByRole("region", { name: "Review" });
+
+    fireEvent.click(within(review).getByRole("button", { name: "Other (say it in your own words)" }));
+    const answer = within(review).getByRole("button", { name: "Answer" });
+    expect(answer).toHaveProperty("disabled", true);
+    fireEvent.change(within(review).getByRole("textbox", { name: "What is this edit?" }), {
+      target: { value: "  A note for myself.  " },
+    });
+    fireEvent.click(answer);
+
+    await waitFor(() =>
+      expect(handlers["session.answerReviewItem"]).toHaveBeenCalledWith({ item: 2, text: "A note for myself." }),
     );
   });
 });

@@ -374,7 +374,10 @@ edits before approving: AWAIT_DECISION → RECONCILE → CHECKPOINT.
   `larkcode review accept <n>`, and then only where the file still reads as it did in `editsSha`.
 - **`chunks/NNN/review.json`** holds the hunks and items. `larkcode review` shows it; `review accept|reject <n>`
   decides a proposal; `review answer <n> <kind>` answers a question (with a kind other than the guess, the reconciler
-  redoes that item as the user said). When nothing needs the user, the approval finishes straight away.
+  redoes that item as the user said), and `review answer <n> <words...>` answers it in the user's own words (the
+  reconciler redoes the item as they describe it, and asks again only if the words don't say what the edit is). The
+  desktop app asks the same questions in the chat panel and the Review panel: the kinds as choices, the guess first,
+  and "Other" to type an answer. When nothing needs the user, the approval finishes straight away.
 - **Finishing.** `larkcode approve` at RECONCILE refuses while anything is pending, then: style items add a line to
   `conventions.md` (which every rewritten chunk follows); direction changes add an entry to the spec's decisions log;
   early work marks that later chunk `skipped` (done in full) or `partial`; and the chunk is checkpointed again with

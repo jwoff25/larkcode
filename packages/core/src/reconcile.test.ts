@@ -304,6 +304,56 @@ describe("reconciling the user's edits to a presented chunk", () => {
     expect(await store.readText(HARNESS_FILES.conventions)).toContain("- Put the second operand first.");
   });
 
+  it("ambiguous: redoes the item from the user's own words, even when it had a guess", async () => {
+    const { root, store } = await presentedProject();
+    await writeFile(join(root, "src", "sum.mjs"), "export const sum = (a, b) => b + a;\n");
+    const unsure = item("style", { convention: "Put the second operand first." }, ["h1"], 0.4);
+    const asChange = item("direction-change", { specChange: "sum adds its operands in reverse order." });
+    const { reconciler, reconcile } = reconcileModels([{ items: [unsure] }, { items: [asChange] }]);
+    await approve(root, { reconcile });
+
+    const answered = await answerReviewItem(
+      root,
+      1,
+      { text: "  I want it reversed on purpose for the spec.  " },
+      reconcile,
+    );
+
+    expect(answered.items[0]).toMatchObject({ category: "direction-change" });
+    const prompt = reconciler.requests[1]?.messages[0]?.content ?? "";
+    expect(prompt).toContain("You asked the user: LarkCode thinks this is a style preference, but isn't sure.");
+    expect(prompt).toContain("They answered in their own words:\nI want it reversed on purpose for the spec.\n");
+    expect(prompt).not.toContain("The user says these edits are");
+    expect(await store.readReview("001")).toMatchObject({ items: [{ category: "direction-change" }] });
+  });
+
+  it("ambiguous: keeps the item a question when the user's own words still don't say what it is", async () => {
+    const { root, store } = await presentedProject();
+    await writeFile(join(root, "src", "sum.mjs"), "export const sum = (a, b) => b + a;\n");
+    const first = item("ambiguous", { question: "Did you mean to swap the operands?" });
+    const again = item("ambiguous", { question: "Should later chunks keep that order too?" });
+    const { reconcile } = reconcileModels([{ items: [first] }, { items: [again] }]);
+    await approve(root, { reconcile });
+
+    await answerReviewItem(root, 1, { text: "Not sure yet." }, reconcile);
+
+    expect((await store.readReview("001")).items[0]).toMatchObject({
+      category: "ambiguous",
+      question: "Should later chunks keep that order too?",
+    });
+  });
+
+  it("refuses a blank answer of the user's own without calling the reconciler", async () => {
+    const { root } = await presentedProject();
+    await writeFile(join(root, "src", "sum.mjs"), "export const sum = (a, b) => b + a;\n");
+    const question = item("ambiguous", { question: "Did you mean to swap the operands?" });
+    const { reconciler, reconcile } = reconcileModels([{ items: [question] }]);
+    await approve(root, { reconcile });
+
+    await expect(answerReviewItem(root, 1, { text: "   " }, reconcile)).rejects.toThrow("the answer is blank");
+    expect(reconciler.requests).toHaveLength(1);
+  });
+
   it("asks again when the reconciler leaves a hunk out, and splits several hunks into items", async () => {
     const { root, store } = await presentedProject();
     await writeFile(join(root, "src", "sum.mjs"), `// Adds two numbers.\n${SUM_V1}`);

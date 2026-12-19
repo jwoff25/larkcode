@@ -9,7 +9,13 @@ import { GitHelper } from "./git.js";
 import { splitHunks } from "./hunks.js";
 import { requirePhase, type SessionOptions } from "./phases.js";
 import { assertNotReadOnly } from "./read-only.js";
-import { CATEGORY_NAMES, EDIT_CATEGORIES, type ReconcilerItem, reconcilePrompt } from "./reconcile-prompt.js";
+import {
+  CATEGORY_NAMES,
+  EDIT_CATEGORIES,
+  type OwnAnswer,
+  type ReconcilerItem,
+  reconcilePrompt,
+} from "./reconcile-prompt.js";
 import { processItems, type ReconcileOptions, type ReviewContext } from "./review-items.js";
 import { runRole } from "./roles.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
@@ -55,24 +61,33 @@ export async function reviewEdits(options: {
   });
   if (hunks.length === 0) throw new Error("reviewEdits: the edits have no hunks");
   context.options.onProgress?.({ type: "edits-classifying", hunkCount: hunks.length });
-  const modelItems = await classify(context, hunks, undefined);
+  const modelItems = await classify(context, hunks, {});
   const items = await processItems(context, modelItems, { trustCategory: false });
   const review: Review = { chunkId: chunk.id, appliedSha: chunk.appliedSha, editsSha, hunks, items };
   await store.writeReview(review);
   return review;
 }
 
+/** An answer to a question in the review: one of the kinds of edit, or the user's own words. */
+export type ReviewAnswer = EditCategory | { text: string };
+
 /**
- * Answers an open question in the review: item `itemNumber` (1-based) is the given kind of edit. Uses the
- * reconciler's guess when it matches, and otherwise asks the reconciler to redo that item as the user said.
- * @throws LarkCodeError at the wrong phase, for an item that isn't a question, or when a model fails.
+ * Answers an open question in the review about item `itemNumber` (1-based): either the kind of edit it is, or the
+ * user's own words. For a kind, uses the reconciler's guess when it matches, and otherwise asks the reconciler to
+ * redo that item as that kind. For the user's own words, asks the reconciler to redo the item as they describe it;
+ * when their words still don't say what the edit is, the item stays a question.
+ * @throws LarkCodeError at the wrong phase, for an item that isn't a question, for a blank answer, or when a model
+ * fails.
  */
 export async function answerReviewItem(
   projectRoot: string,
   itemNumber: number,
-  answer: EditCategory,
+  answer: ReviewAnswer,
   options: ReconcileOptions,
 ): Promise<Review> {
+  if (typeof answer !== "string" && answer.text.trim() === "") {
+    throw new LarkCodeError(`Say what item ${itemNumber} is: the answer is blank.`);
+  }
   await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "record a review answer");
   const { context, review, item } = await openItem(projectRoot, itemNumber, options);
   if (item.category !== "ambiguous") {
@@ -88,20 +103,32 @@ export async function answerReviewItem(
         `Answer with another kind: ${EDIT_CATEGORIES.filter((c) => c !== "early-work").join(", ")}.`,
     );
   }
-  let resolved: ReviewItem;
-  if (item.guess?.category === answer) {
-    resolved = item.guess;
-  } else {
-    const hunks = review.hunks.filter((h) => item.hunks.includes(h.id));
-    const [modelItem] = await classify(context, hunks, answer);
-    if (!modelItem) throw new Error("answerReviewItem: the reconciler returned no item");
-    const [processed] = await processItems(context, [modelItem], { trustCategory: true });
-    if (!processed) throw new Error("answerReviewItem: no item was processed");
-    resolved = processed;
-  }
+  const resolved =
+    item.guess !== null && item.guess.category === answer
+      ? item.guess
+      : await redoItem(
+          context,
+          review.hunks.filter((h) => item.hunks.includes(h.id)),
+          typeof answer === "string"
+            ? { answer }
+            : { ownAnswer: { question: item.question, text: answer.text.trim() } },
+        );
   const updated = { ...review, items: review.items.map((it, i) => (i === itemNumber - 1 ? resolved : it)) };
   await context.store.writeReview(updated);
   return updated;
+}
+
+/** Has the reconciler classify one item's hunks again, as the user answered, trusting the category it returns. */
+async function redoItem(
+  context: ReviewContext,
+  hunks: Review["hunks"],
+  answered: { answer?: EditCategory; ownAnswer?: OwnAnswer },
+): Promise<ReviewItem> {
+  const [modelItem] = await classify(context, hunks, answered);
+  if (!modelItem) throw new Error("answerReviewItem: the reconciler returned no item");
+  const [processed] = await processItems(context, [modelItem], { trustCategory: true });
+  if (!processed) throw new Error("answerReviewItem: no item was processed");
+  return processed;
 }
 
 /**
@@ -199,8 +226,9 @@ function laterChunks(plan: Plan, index: number): PlanChunk[] {
 async function classify(
   context: ReviewContext,
   hunks: Review["hunks"],
-  answer: EditCategory | undefined,
+  answered: { answer?: EditCategory; ownAnswer?: OwnAnswer },
 ): Promise<ReconcilerItem[]> {
+  const { answer, ownAnswer } = answered;
   const { git, plan, planChunk, index, chunk, editsSha, spec, conventions, options } = context;
   const later = laterChunks(plan, index);
   const files = [...new Set(hunks.map((h) => h.file))];
@@ -211,11 +239,11 @@ async function classify(
   // reviewer minutes and say nothing about what the user meant.
   const generated = new Set(contents.filter((f) => isGeneratedFile(f.path, f.content)).map((f) => f.path));
   const editedFiles = contents.filter((f) => !generated.has(f.path));
-  if (generated.size > 0 && answer === undefined) narrate(generatedNote([...generated]));
+  if (generated.size > 0 && answer === undefined && ownAnswer === undefined) narrate(generatedNote([...generated]));
   const shownHunks = hunks.map((h) =>
     generated.has(h.file) ? { ...h, patch: generatedDiffSummary(h.file, h.patch) } : h,
   );
-  const prompt = reconcilePrompt({ hunks: shownHunks, laterChunkIds: later.map((c) => c.id), answer });
+  const prompt = reconcilePrompt({ hunks: shownHunks, laterChunkIds: later.map((c) => c.id), answer, ownAnswer });
   const { value } = await runRole(
     options.providerFor("reconciler"),
     prompt,
@@ -228,6 +256,7 @@ async function classify(
       hunks: shownHunks,
       editedFiles,
       answer,
+      ownAnswer,
     },
     { signal: options.signal },
   );
