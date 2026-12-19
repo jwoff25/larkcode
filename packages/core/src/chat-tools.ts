@@ -4,6 +4,7 @@ import { z } from "zod";
 import { narrate } from "./activity.js";
 import { runCommand, scrubEnv } from "./checks.js";
 import { errorMessage, hasErrorCode, LarkCodeError } from "./errors.js";
+import { GitHelper } from "./git.js";
 import {
   alwaysAllowFor,
   decidePermission,
@@ -12,9 +13,11 @@ import {
   type PermissionContext,
   type PermissionRule,
   type PermissionStore,
+  READ_ONLY_COMMANDS,
   type ToolRequest,
 } from "./permissions.js";
 import { skillRoots } from "./skills.js";
+import { HarnessStore } from "./store.js";
 
 /** Most tool calls the chat may make while answering one message, over all its rounds. */
 export const MAX_TOOL_CALLS_PER_MESSAGE = 16;
@@ -85,6 +88,12 @@ export interface ChatToolsOptions {
   secretEnvNames?: readonly string[];
   /** Asks the user. Unset: requests that need asking are refused. */
   ask?: (question: PermissionQuestion) => Promise<PermissionAnswer>;
+  /**
+   * Saves the project as it is and returns where (a checkpoint ref, or undefined when it can't be saved), before a
+   * command that may change it runs: one that isn't read-only, run in or naming the project. Called before each such
+   * command; see `chatCheckpointer` for one that saves once per message. Unset: nothing is saved first.
+   */
+  checkpoint?: () => Promise<string | undefined>;
   /** Told about each tool call, in a line for the chat's steps. */
   onStep?: (text: string) => void;
   signal?: AbortSignal;
@@ -98,18 +107,36 @@ export const SAY_GUIDE =
   'to see which port the server listens on." or "express-session is in package.json but not in node_modules, so ' +
   "I'll look at how the server starts.\" No filler, no tool syntax. Leave say empty when tools is empty.";
 
-/** System prompt text telling a chat model how to ask for tools. */
-export const CHAT_TOOLS_GUIDE =
-  "Tools: when the answer needs something you weren't shown, such as a file or folder outside the project, set " +
-  "tools to what you want to look at, and LarkCode asks you again with the results (reply and route are ignored " +
-  'until then). Each tool is {tool, path, command}. {"tool": "read", "path": P, "command": []} returns the text of ' +
-  'file P, or the entries of folder P. {"tool": "run", "path": P, "command": ["ls", "-la"]} runs a command in ' +
-  "folder P: the program, then each argument as its own string. There is no shell, so no pipes, redirects, globs, " +
-  "variables or &&. Paths are absolute, start with ~, or are relative to the project. Reading in the project and the " +
+/** How a chat model asks for tools, shared by `CHAT_TOOLS_GUIDE` and `CHAT_LOOK_ONLY_TOOLS_GUIDE`. */
+const TOOLS_HOW =
+  "Tools: set tools to what you want to look at or run, and LarkCode asks you again with the results (reply and " +
+  'route are ignored until then). Each tool is {tool, path, command}. {"tool": "read", "path": P, "command": []} ' +
+  'returns the text of file P, or the entries of folder P. {"tool": "run", "path": P, "command": ["ls", "-la"]} ' +
+  "runs a command in folder P: the program, then each argument as its own string. There is no shell, so no pipes, " +
+  "redirects, globs, variables or &&: list a folder first and name each file, and ask for several tools in the order " +
+  "they must run. Paths are absolute, start with ~, or are relative to the project. Reading in the project and the " +
   "extra folders the user allowed, and read-only commands there (ls, cat, head, tail, wc, grep, ...), go ahead; " +
-  "anything else asks the user, who may say no. Only use tools to look, never to change files: changes to the " +
-  "project go through LarkCode's reviewed chunks. Ask for several tools at once when you can. Leave tools empty " +
-  `when you can answer. ${SAY_GUIDE}`;
+  "anything else asks the user first, and a command that deletes files asks every time. ";
+
+/** System prompt text telling the chat how to use tools, to look and to do what the user asks. */
+export const CHAT_TOOLS_GUIDE =
+  `${TOOLS_HOW}Use tools to look before you answer, and to do what the user asks of their machine: delete or move ` +
+  "files, wipe the project to start over, install packages, run git, scripts or builds. The user approves each " +
+  "command that changes anything in a card before it runs, so never refuse such a request, never say you can't " +
+  "change files, and never tell the user to do it themselves outside the app: ask for the commands. Before a " +
+  "command changes the project, LarkCode saves it in a checkpoint. The one thing you can't touch is .harness/, " +
+  "LarkCode's own state: to wipe the project, delete everything else (keep .git unless the user asks to remove " +
+  "it too), and to clear the task use a session action. New code or code changes the user wants built still go " +
+  "through the quick or plan routes, so they are reviewed in chunks; tools are for housekeeping and for what the " +
+  "user explicitly tells you to run. Once the tools have run, say plainly what they did, from their results, " +
+  "including anything that failed or that the user didn't allow. Leave tools empty when you can answer. " +
+  SAY_GUIDE;
+
+/** System prompt text for a chat that only looks (explain mode): tools to read and inspect, never to change. */
+export const CHAT_LOOK_ONLY_TOOLS_GUIDE =
+  `${TOOLS_HOW}Only use tools to look, never to change files: in explain mode LarkCode changes nothing, so if the ` +
+  "user asks for a change, say they can switch back to code mode and ask there. Leave tools empty when you can " +
+  `answer. ${SAY_GUIDE}`;
 
 /**
  * Asks a chat model for an answer, running the tools it asks for and asking again with their results, until it
@@ -214,15 +241,53 @@ export async function runChatTool(
       );
     }
   }
+  const ref = options.checkpoint && changesProject(request, context) ? await options.checkpoint() : undefined;
+  const saved = ref ? `The project was saved in the checkpoint ${ref} before this ran.\n` : "";
   step(`${capitalise(label)}`);
   try {
     return request.tool === "read"
       ? { call, status: "done", output: await readForChat(request.path) }
-      : { call, status: "done", output: await runForChat(request, options) };
+      : { call, status: "done", output: `${saved}${await runForChat(request, options)}` };
   } catch (err) {
     if (options.signal?.aborted) throw err;
     return { call, status: "failed", output: errorMessage(err) };
   }
+}
+
+/** The label of the checkpoint saved before the chat first changes the project in a message. */
+export const BEFORE_CHAT_COMMAND_CHECKPOINT_LABEL = "before-chat-command";
+
+/**
+ * A `ChatToolsOptions.checkpoint` for one message: the first call checkpoints the project and `.harness/` (and logs
+ * it), later calls return the same ref. Undefined in a folder that isn't a git repository, where there is nowhere to
+ * save it.
+ */
+export function chatCheckpointer(
+  projectRoot: string,
+  options: { signal?: AbortSignal; now?: () => Date } = {},
+): () => Promise<string | undefined> {
+  let saved: Promise<string | undefined> | undefined;
+  const save = async (): Promise<string | undefined> => {
+    const git = new GitHelper(projectRoot, { signal: options.signal });
+    if (!(await git.isRepo())) return undefined;
+    const store = new HarnessStore(projectRoot);
+    const checkpoint = await git.checkpoint(BEFORE_CHAT_COMMAND_CHECKPOINT_LABEL, "LarkCode: before a chat command");
+    const { chunkId } = await store.readCursor();
+    const now = options.now ?? (() => new Date());
+    await store.appendLog({ ts: now().toISOString(), type: "checkpoint", ...checkpoint, chunkId });
+    return checkpoint.ref;
+  };
+  return (): Promise<string | undefined> => {
+    saved ??= save();
+    return saved;
+  };
+}
+
+/** True when `request` is a command that may change the project: not read-only, and run in it or naming it. */
+function changesProject(request: ToolRequest, context: PermissionContext): boolean {
+  if (request.tool === "read" || READ_ONLY_COMMANDS.includes(request.command[0] ?? "")) return false;
+  const inProject = (path: string) => isInside(context.projectRoot, path) || isInside(path, context.projectRoot);
+  return inProject(request.cwd) || request.command.slice(1).some((arg) => inProject(resolve(request.cwd, arg)));
 }
 
 /** A request in words, with paths under the home folder shortened to `~`: "run `ls -la` in `~/notes`". */

@@ -98,7 +98,7 @@ describe("triageMessage", () => {
 
     expect(result).toMatchObject({ route: "session", triage: { session: move } });
     expect(planner.requests[0]?.system).toContain("restart-plan");
-    expect(planner.requests[0]?.system).toContain("Never say you did something the route doesn't do");
+    expect(planner.requests[0]?.system).toContain("Never say you did something you didn't");
   });
 
   it("gives the planner the session's facts and the moves it can make, and refuses any other", async () => {

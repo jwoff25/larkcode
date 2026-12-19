@@ -7,6 +7,7 @@ import {
   decidePermission,
   defaultPermissionsFile,
   emptyPermissions,
+  isDestructiveCommand,
   PermissionStore,
   type Permissions,
   PermissionsSchema,
@@ -46,6 +47,42 @@ describe("decidePermission", () => {
     expect(decidePermission(run("/work/app", "grep", "--file=/etc/x", "a"), rules(), context).decision).toBe("ask");
     expect(decidePermission(run("/work/app", "rm", "-rf", "dist"), rules(), context).decision).toBe("ask");
     expect(decidePermission(run("/work/app", "git", "status"), rules(), context).decision).toBe("ask");
+  });
+
+  it("keeps every command but a read-only one out of .harness/, whatever the rules allow", () => {
+    const permissions = rules({ allow: ["Bash"] });
+    const decide = (...command: string[]) => decidePermission(run("/work/app", ...command), permissions, context);
+    expect(decide("rm", "-rf", ".harness").decision).toBe("deny");
+    expect(decide("rm", "-rf", ".harness/chat.json").decision).toBe("deny");
+    expect(decide("rm", "-rf", ".").decision).toBe("deny");
+    expect(decide("rm", "-rf", "/work").decision).toBe("deny");
+    expect(decide("bash", "-c", "rm -rf .harness").decision).toBe("deny");
+    expect(decide("git", "clean", "-fdx").decision).toBe("deny");
+    expect(decidePermission(run("/work/app/.harness", "touch", "x"), permissions, context).decision).toBe("deny");
+    expect(decide("rm", "-rf", "client", "server", "package.json").decision).toBe("allow");
+    expect(decide("git", "clean", "-fd").decision).toBe("allow");
+    expect(decide("ls", ".harness").decision).toBe("allow");
+    expect(decide("rm", "-rf", ".harness").reason).toContain("LarkCode's own state");
+  });
+
+  it("asks every time before a command that can delete files, and never remembers it", () => {
+    expect(decidePermission(run("/work/app", "rm", "-rf", "dist"), rules(), context)).toMatchObject({
+      decision: "ask",
+      reason: "It can delete files, so LarkCode asks every time",
+    });
+    expect(alwaysAllowFor(run("/work/app", "rm", "-rf", "dist"), rules(), context)).toEqual({
+      rules: [],
+      directories: [],
+    });
+    expect(alwaysAllowFor(run("/elsewhere", "bash", "-c", "ls"), rules(), context)).toEqual({
+      rules: [],
+      directories: [],
+    });
+    expect(isDestructiveCommand(["git", "reset", "--hard"])).toBe(true);
+    expect(isDestructiveCommand(["git", "checkout", "."])).toBe(true);
+    expect(isDestructiveCommand(["git", "clean", "-fd"])).toBe(true);
+    expect(isDestructiveCommand(["git", "status"])).toBe(false);
+    expect(isDestructiveCommand(["npm", "install"])).toBe(false);
   });
 
   it("matches Bash rules exactly or by prefix", () => {
