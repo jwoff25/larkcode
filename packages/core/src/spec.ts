@@ -152,6 +152,9 @@ export const SpecDraftSchema = z.strictObject({
 export type SpecDraft = z.infer<typeof SpecDraftSchema>;
 
 /** A clarifying question and the user's answer. */
+/** The answer recorded for a question the user left to the planner. */
+const NO_ANSWER = "(no answer: use your judgement and record it as an assumption)";
+
 export interface QuestionAndAnswer {
   question: string;
   answer: string;
@@ -405,8 +408,8 @@ export async function writeSpec(
     revision = { spec, checks, feedback: source.feedback };
   }
 
-  if (revision) narrate("I'm revising the HLD with your feedback.");
-  else if (answers.length > 0) narrate("Thanks, that settles my questions. I'm writing the HLD now.");
+  if (revision) narrate(`Revising the HLD with your feedback: “${clip(revision.feedback, 200)}”.`);
+  else if (answers.length > 0) narrate(answersNote(answers));
   const input: SpecPromptInput = { request, project, answers, revision, quick: options.quick };
   // A task with a user interface gets the design skills while the planner designs it, not only afterwards.
   const designSkills = uiSkillsFor(
@@ -466,7 +469,7 @@ async function askQuestions(
   // One at a time: each question waits for the user.
   for (const { question, suggestions } of value.questions) {
     const answer = resolveSuggestedAnswer(await ask(question, suggestions), suggestions);
-    answers.push({ question, answer: answer || "(no answer: use your judgement and record it as an assumption)" });
+    answers.push({ question, answer: answer || NO_ANSWER });
   }
   return answers;
 }
@@ -583,4 +586,30 @@ function listText(items: readonly string[]): string {
 /** `text` starting with a lower-case letter, unless it starts with an acronym or a name in capitals. */
 function lowerFirst(text: string): string {
   return /^[A-Z][a-z]/.test(text) ? `${text[0]?.toLowerCase()}${text.slice(1)}` : text;
+}
+
+/**
+ * The note that confirms the user's answers before the HLD is written: each answer in their words (cut short when
+ * long), the questions they left to the planner, and that the HLD is being written now.
+ */
+export function answersNote(answers: readonly QuestionAndAnswer[]): string {
+  const given = answers.filter((a) => a.answer !== NO_ANSWER).map((a) => `- ${clip(a.answer, 160)}`);
+  const left = answers.filter((a) => a.answer === NO_ANSWER).map((a) => `- ${clip(a.question, 160)}`);
+  const parts: string[] = [];
+  if (given.length > 0) parts.push(`Got it, going with:\n${given.join("\n")}`);
+  if (left.length > 0)
+    parts.push(
+      `You left ${left.length === 1 ? "this" : "these"} to me, so I'll decide and note it as an assumption:\n${left.join("\n")}`,
+    );
+  parts.push("Writing the HLD now: the design, the tech stack, the risks and the checks it will run.");
+  return parts.join("\n\n");
+}
+
+/** `text` on one line, cut to about `max` characters at a word. */
+function clip(text: string, max: number): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  if (line.length <= max) return line;
+  const cut = line.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return `${space > max / 2 ? cut.slice(0, space) : cut}…`;
 }

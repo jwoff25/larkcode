@@ -3881,8 +3881,9 @@ indented `·` lines.
 
 **Expected:** before each round of reading files or running commands, the chat shows, as ordinary reply-sized text,
 what LarkCode is checking and why, in its own words ("First I'll check whether concurrently is installed, then read
-server/index.js ..."), not only "Run `ls ...`" steps (1). While planning: a line that it is writing the HLD now that
-your questions are answered; if the first draft misses a diagram, a line saying so; when the HLD is written, its title,
+server/index.js ..."), not only "Run `ls ...`" steps (1). While planning: "Got it, going with:" and your answers
+(and any question you left to it), then that it is writing the HLD now; after approving the HLD, that it is writing the
+LLD now; if the first draft misses a diagram, a line saying so; when the HLD is written, its title,
 the stack it builds on and its main decisions with why; when the plan is written, how many chunks it became and their
 titles (2). Planning a large project shows what the planner or chunker is looking for as it searches the files.
 

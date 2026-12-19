@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import {
+  answersNote,
   hldNote,
   missingDiagrams,
   renderSpec,
@@ -252,6 +253,21 @@ describe("SpecDiagramSchema", () => {
       'A sequence diagram must start with "sequenceDiagram", not "flowchart".',
     );
     expect(SpecDiagramSchema.safeParse(diagram("architecture", "```mermaid\nflowchart TD\n```")).success).toBe(false);
+  });
+});
+
+describe("answersNote", () => {
+  it("confirms each answer, names the questions left to the planner, and says the HLD is being written", () => {
+    const note = answersNote([
+      { question: "Which stack?", answer: "Next.js with Socket.IO on one Node server" },
+      { question: "Which font?", answer: "(no answer: use your judgement and record it as an assumption)" },
+      { question: "Moderation?", answer: `Length limits only. ${"More detail. ".repeat(30)}` },
+    ]);
+    expect(note).toMatch(
+      /^Got it, going with:\n- Next\.js with Socket\.IO on one Node server\n- Length limits only\. More/,
+    );
+    expect(note).toMatch(/…\n\nYou left this to me, so I'll decide and note it as an assumption:\n- Which font\?\n\n/);
+    expect(note).toMatch(/Writing the HLD now: the design, the tech stack, the risks and the checks it will run\.$/);
   });
 });
 

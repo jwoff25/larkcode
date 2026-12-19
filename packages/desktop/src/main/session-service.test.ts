@@ -553,6 +553,12 @@ describe("the desktop session service", () => {
       params: { questionId: "q1", question: "Which language?", suggestions: ["JavaScript", "TypeScript"] },
     });
     expect(await readFile(join(root, ".harness", "spec.md"), "utf8")).toContain("Two constants");
+    const turn = (await new HarnessStore(root).readChat()).turns.at(-1);
+    // What the planner is doing comes as notes in the turn: the answers confirmed, then what the HLD decided.
+    expect(turn?.steps.filter((step) => step.kind === "note").map((step) => step.text)).toEqual([
+      expect.stringMatching(/^Got it, going with:\n- JavaScript\n\nWriting the HLD now/),
+      expect.stringMatching(/^The HLD is ready: \*\*Two constants\*\*/),
+    ]);
   });
 
   it("rejects a chunk and presents a different approach", async () => {
