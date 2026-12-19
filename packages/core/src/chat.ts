@@ -48,7 +48,7 @@ import { QUICK_CHANGE_MAX_CHUNKS } from "./chunk-plan.js";
 import { codeSelectionNote } from "./code-selection.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
-import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
+import { moveTo, phaseSummary, requirePhase, type SessionOptions } from "./phases.js";
 import { type PlanningEvent, planSession } from "./planning.js";
 import { ensureGitignore } from "./project-git.js";
 import { assertNotReadOnly } from "./read-only.js";
@@ -171,6 +171,9 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "many lines. estimatedChunks is your estimate of the chunks it takes (0 for a question or a session move). " +
     "While a task is under way, a new code change can't start until it is finished or scrapped: answer, and say " +
     "the user can finish the task, or start over with the change (restart-plan, restart-spec or start-fresh). " +
+    "The exception is the chunk on show: when the user reports a problem with it (an error, a screen that doesn't " +
+    "work while they try it or its manual tests) or asks for a small fix to it, choose session fix-chunk, with the " +
+    "problem and your fix in note, even when the fix belongs in an earlier chunk's file. Never choose quick then. " +
     "When no task is under way, a message that describes code to build or change is quick or plan, never " +
     "answer, whatever the conversation says was approved before. " +
     "Never say you did something you didn't: answer moves nothing in the session, so don't claim you approved, " +
@@ -221,6 +224,11 @@ export interface TriageResult {
    * then `answer`, and this replaces the planner's reply (which may claim the move was made).
    */
   refusal?: string;
+  /**
+   * Set when LarkCode turned a change the planner meant to start mid-task into fixing the chunk on show: what to say
+   * instead of the planner's reply, which promises work as a new change.
+   */
+  reply?: string;
   /** Requests waiting for a plan (see `pendingRequests`), which new work started from this message folds in. */
   pending: readonly string[];
   /** The session's facts the planner was given. */
@@ -284,6 +292,7 @@ export async function triageMessage(
   });
   const route = routeFor(triage, cursor.phase);
   const base = { triage, canStartWork, pending, facts };
+  if (route === "answer" && isChangeMidTask(triage, cursor.phase)) return changeMidTask(base, message);
   if (triage.route !== "session" || triage.session === null || route === "quick" || route === "plan") {
     return { ...base, route };
   }
@@ -291,6 +300,40 @@ export async function triageMessage(
   if ("refusal" in resolved) return { ...base, route: "answer", refusal: resolved.refusal };
   if ("feedback" in resolved) return { ...base, route: "feedback" };
   return { ...base, route: "session", move: resolved.move };
+}
+
+/**
+ * Whether the planner meant to start a code change (quick or plan) while a task is under way and nothing is under
+ * review, which LarkCode never does: its reply would then promise work that never starts.
+ */
+function isChangeMidTask(triage: Triage, phase: Phase): boolean {
+  if (CHAT_IDLE_PHASES.includes(phase) || CHAT_REVIEW_PHASES.includes(phase)) return false;
+  return triage.route === "quick" || triage.route === "plan";
+}
+
+/**
+ * What a change asked for mid-task becomes. A small one while a chunk is on show is a problem in that chunk (the
+ * user is usually trying it), so the chunk is sent back to be fixed. Anything else can't start until the task is
+ * finished or scrapped, which code says, since the planner's reply promises the change.
+ */
+function changeMidTask(base: Omit<TriageResult, "route">, message: string): TriageResult {
+  const { triage, facts } = base;
+  if (triage.route === "quick" && checkSessionAction("fix-chunk", facts) === null) {
+    const note = `${message.trim()}\n\n${triage.assessment.trim()}`;
+    return {
+      ...base,
+      route: "session",
+      move: { action: "fix-chunk", chunkId: null, note },
+      reply: `${triage.assessment.trim()}\n\nI'm fixing it in the chunk on show: I'll write the chunk again with the fix and show it to you.`,
+    };
+  }
+  return {
+    ...base,
+    route: "answer",
+    refusal:
+      `I can't start a new change while a task is under way: ${phaseSummary(facts.phase)} Finish the task first, ` +
+      "or ask me to start over with this change, from the LLD, from the HLD or from scratch.",
+  };
 }
 
 /**

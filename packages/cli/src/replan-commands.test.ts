@@ -80,7 +80,7 @@ function reply(request: RecordedRequest): string {
     });
   }
   if (body.includes("You are the explainer")) return explanation(body);
-  if (body.includes("The user rejected the way this chunk was written")) {
+  if (body.includes("The user sent this chunk back")) {
     return JSON.stringify({
       approach: "A function declaration.",
       title: "Add sum as a function",

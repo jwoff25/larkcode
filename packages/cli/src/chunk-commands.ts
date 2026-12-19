@@ -3,6 +3,7 @@ import {
   back,
   type DeliveryEvent,
   goToChunk,
+  isFixing,
   LarkCodeError,
   nextChunk,
   nextStepHint,
@@ -125,7 +126,9 @@ function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
   switch (event.type) {
     case "chunk-preparing": {
       const what = `"${event.chunk.title}"`;
-      io.out(PREPARING[event.source](what));
+      io.out(
+        event.source === "alternative" && isFixing(event.chunk) ? `Fixing ${what}...` : PREPARING[event.source](what),
+      );
       return;
     }
     case "chunk-rewriting":
@@ -183,7 +186,9 @@ function printChunk(presented: PresentedChunk, io: Io): void {
   io.out("");
   io.out(`${planChunk.title} (${position} of ${total})`);
   if (chunk.source === "regenerated") io.out("(Rewritten to fit your changes to the project.)");
-  if (chunk.source === "alternative") io.out("(A different approach, since you rejected the last one.)");
+  if (chunk.source === "alternative") {
+    io.out(isFixing(planChunk) ? "(Fixed as you asked.)" : "(A different approach, since you rejected the last one.)");
+  }
   io.out("");
   io.out(chunk.summary);
   for (const change of chunk.changes) {

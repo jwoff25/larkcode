@@ -71,11 +71,17 @@ export async function unapplyChunk(
   git: GitHelper,
   chunk: ChangeSet & { id: string },
   onEdits: "refuse" | "discard",
-  action: "back" | "reject" = "back",
+  action: "back" | "reject" | "fix" = "back",
 ): Promise<string[]> {
   const targets = await chunkFileStates(git, chunk);
   // A file still at its base contents was never written (an interrupted run), so it is safe too.
   const edited = targets.filter((t) => t.current !== t.after && t.current !== t.before).map((t) => t.file);
+  if (edited.length > 0 && onEdits === "refuse" && action === "fix") {
+    throw new LarkCodeError(
+      `You've changed ${edited.join(", ")} since this chunk was presented, and fixing it means writing the chunk ` +
+        "again from before your changes. Undo your changes to those files first, or approve the chunk to keep them.",
+    );
+  }
   if (edited.length > 0 && onEdits === "refuse") {
     throw new LarkCodeError(
       `You've changed ${edited.join(", ")} since this chunk was presented, and ${action === "back" ? "going back" : "rejecting it"} would undo those changes. ` +
