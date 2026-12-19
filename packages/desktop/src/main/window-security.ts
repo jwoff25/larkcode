@@ -4,14 +4,18 @@
  * tested on its own.
  */
 
-/** The `webPreferences` every LarkCode window is created with. */
+/**
+ * The `webPreferences` every LarkCode window is created with. Chromium's spellchecker is on, so prose fields (the chat
+ * box above all) underline misspelt words; fields that take code, paths, names or keys turn it off with
+ * `spellCheck={false}`.
+ */
 export function secureWebPreferences(preloadPath: string): {
   preload: string;
   contextIsolation: true;
   nodeIntegration: false;
   sandbox: true;
   webSecurity: true;
-  spellcheck: false;
+  spellcheck: true;
 } {
   return {
     preload: preloadPath,
@@ -19,7 +23,7 @@ export function secureWebPreferences(preloadPath: string): {
     nodeIntegration: false,
     sandbox: true,
     webSecurity: true,
-    spellcheck: false,
+    spellcheck: true,
   };
 }
 

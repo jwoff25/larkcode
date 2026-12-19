@@ -21,11 +21,13 @@ import {
   safeStorage,
   shell,
 } from "electron";
+import contextMenu from "electron-context-menu";
 import electronUpdater from "electron-updater";
 import { RPC_CHANNEL } from "../shared/ipc.js";
 import { ApiKeyStore, safeStorageCipher } from "./api-key-store.js";
 import { sourceRunIconPath } from "./app-icon.js";
 import { addLineOnce, appLocationProblem, cliBinDir, installCliLauncher, pathSetup } from "./cli-install.js";
+import { contextMenuChoices } from "./context-menu.js";
 import { OpenProjects } from "./open-projects.js";
 import { OpenWindowsStore } from "./open-windows-store.js";
 import { lazyNodePtySpawn } from "./pty-loader.js";
@@ -114,6 +116,8 @@ function createWindow(projectRoot?: string, onOpenFailed = showOpenFailure): Bro
     webPreferences: secureWebPreferences(PRELOAD_PATH),
   });
   const contents = window.webContents;
+  // Spelling suggestions, Add to Dictionary, Cut/Copy/Paste on right-click (see context-menu.ts).
+  contextMenu({ window, ...contextMenuChoices(app.isPackaged) });
   const webContentsId = contents.id;
 
   const listeners = new Set<(message: unknown) => void>();

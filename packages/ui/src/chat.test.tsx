@@ -44,6 +44,12 @@ describe("the chat", () => {
     expect(within(turn).getByText("Planning the chunks...")).toBeTruthy();
   });
 
+  it("spellchecks what the user types in the message box", async () => {
+    await openApp(idle());
+
+    expect(messageBox().getAttribute("spellcheck")).toBe("true");
+  });
+
   it("shows the lines a message asked about, opening to the code", async () => {
     const code = { file: "src/sum.js", range: { startLine: 1, endLine: 2 }, view: "diff" as const, text: "+a\n+b" };
     await openApp(idle({ chat: [chatTurn({ trigger: { type: "message", text: "Why?", mode: "code", code } })] }));
