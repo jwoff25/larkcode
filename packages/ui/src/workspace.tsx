@@ -58,7 +58,7 @@ function readChatWidth(): number {
  * working order (Changes, Quiz, Manual tests, Plan, Code, History, Review), dockable if the user wants a split.
  */
 export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings, terminal, ...decision }: Props) {
-  const { controls } = useSessionContext();
+  const { controls, askAboutCode } = useSessionContext();
   const focus = useMemo(() => focusMomentFor(harness), [harness]);
   const needed = focus?.panel ?? focusPanelFor(harness.phase);
   const dock = useDockController(harness.layout, view.projectRoot, needed, controls.showNotice);
@@ -182,6 +182,7 @@ export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings
             onClose={terminal.onToggle}
             scheme={scheme}
             newTabRequests={terminal.newTabRequests}
+            onAsk={askAboutCode}
           />
         )}
       </main>

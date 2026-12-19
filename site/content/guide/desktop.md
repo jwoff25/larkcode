@@ -75,6 +75,11 @@ its own shell, so a dev server can keep running in one while you use git in anot
 on the tabs, to switch; the restart and bin buttons act on the tab you're in. The × on a tab closes it and ends its
 shell; closing the last tab hides the panel. Reloading the window (View > Reload) keeps every tab's shell.
 
+To ask about something a command printed, such as an error or a failing test, select it with the mouse, right-click
+it and choose **Ask LarkCode about this** (or press **Ask LarkCode** in the terminal's toolbar while it is selected).
+The output goes to the chat box as a chip, as selected code does; type your question, or send it as it is to have the
+output explained. Output too long for one message keeps its last part.
+
 The terminal is yours, not LarkCode's: what you change there counts as your own edits (LarkCode reviews them like edits
 from your editor), and it works in explain mode too.
 
