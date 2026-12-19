@@ -23,10 +23,10 @@ export const MAX_ANSWER_KEY_ROUNDS = 3;
 /** The checks the answer key must pass, in order. */
 const ANSWER_KEY_STEPS: readonly CheckStep[] = ["setup", "build", "test"];
 
-/** A path a model may write: inside the project and outside LarkCode's state, git's folder and `.env` files. */
+/** A path a model may write: inside the project and outside LarkCode's state, git's folder and `.env` files (`.env.example` is fine). */
 export const WritablePathSchema = ProjectPathSchema.refine(
   (path) => !isPrivatePath(path),
-  "must not be inside .harness/ or a .git folder, or a .env file",
+  "must not be inside .harness/ or a .git folder, or a .env file (put setting names in .env.example instead)",
 );
 
 /** One whole file, as a model writes it. */
@@ -70,7 +70,7 @@ export const answerKeyPrompt: RolePrompt<AnswerKeyPromptInput, AnswerKeyOutput> 
     "key is checked by running the project's setup, build and test commands in a fresh copy of the project, and it " +
     "must pass them. It is hidden from the user and is later delivered in small chunks, so write code a person " +
     "will read and learn from, idiomatic for the project. Never write files inside .harness/ or a .git folder, or " +
-    ".env files.\n\n" +
+    ".env files; list the settings a user must fill in, without values, in .env.example.\n\n" +
     `${CODE_CRAFT_RULES}\n\n` +
     writingGuide("code"),
   schema: AnswerKeyOutputSchema,

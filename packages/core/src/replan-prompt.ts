@@ -1,6 +1,6 @@
 import type { Budget, ChunkId, PlanChunk } from "@larkcode/schema";
 import { truncateDiff } from "./chunk-code.js";
-import { CHUNK_TITLE_RULE, HUMAN_ORDER_RULE, RUNNABLE_FIRST_RULE } from "./chunk-plan.js";
+import { CHUNK_TITLE_RULE, HUMAN_ORDER_RULE, PROTECTED_FILES_RULE, RUNNABLE_FIRST_RULE } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
 import type { FileContent } from "./git.js";
 import { nextFreeChunkId, type ReplanOutput, type ReplanShape, replanOutputSchema } from "./replan-plan.js";
@@ -53,6 +53,8 @@ export function replanPrompt(shape: ReplanShape): RolePrompt<ReplanPromptInput, 
       CHUNK_TITLE_RULE +
       "\n" +
       RUNNABLE_FIRST_RULE +
+      "\n" +
+      PROTECTED_FILES_RULE +
       "\n" +
       HUMAN_ORDER_RULE +
       "\n\n" +

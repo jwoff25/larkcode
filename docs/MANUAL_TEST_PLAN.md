@@ -4162,3 +4162,13 @@ on from a chunk you had already approved, and chunks 2 and 3 come back at once, 
 **Expected:** 1. The Changes tab is in front (the tab is called Changes, not This chunk), not Manual tests. 2. Once the
 test cases are written, Manual tests comes to the front. 3. The same for the quiz: Changes first, Quiz once the
 questions are ready.
+
+### PF-1 A plan that needs settings uses .env.example
+
+1. In a project with a `.env` holding a real key and a `.env.example`, ask for a feature that needs a new setting or
+   API key (for example "call the OpenAI API to judge each round"), and plan it.
+
+**Expected:** Planning finishes without "must not be inside .harness/ or a .git folder, or a .env file". The LLD's
+chunks that need the setting list `.env.example` and add the setting's name with a placeholder value; none lists
+`.env` or `.env.local`, and your `.env` is untouched after each chunk. The chunk's verify text says what to put in
+your own `.env`.

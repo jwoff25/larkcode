@@ -26,14 +26,21 @@ export interface ProjectSnapshot {
 }
 
 /**
+ * The one env file that is not private: it lists a project's key names without values, is committed (the project's
+ * `.gitignore` keeps it visible, see `ensureGitignore`), and a plan that adds a setting usually documents it there.
+ */
+export const ENV_EXAMPLE_FILE = ".env.example";
+
+/**
  * Paths that never go into a prompt and that core never writes: LarkCode's own state, anything inside a `.git` folder
- * at any depth (a nested repository's hooks would run code), and files that commonly hold secrets. Compared
- * case-insensitively, since macOS and Windows file systems are.
+ * at any depth (a nested repository's hooks would run code), and files that commonly hold secrets (`.env` and
+ * `.env.*`, except `.env.example`). Compared case-insensitively, since macOS and Windows file systems are.
  */
 export function isPrivatePath(path: string): boolean {
   const parts = path.toLowerCase().split("/");
   const name = parts.at(-1) ?? "";
-  return parts[0] === HARNESS_DIR || parts.includes(".git") || name === ".env" || name.startsWith(".env.");
+  const isEnvFile = (name === ".env" || name.startsWith(".env.")) && name !== ENV_EXAMPLE_FILE;
+  return parts[0] === HARNESS_DIR || parts.includes(".git") || isEnvFile;
 }
 
 /** Reads one project file's text, or returns undefined when it no longer exists. */
