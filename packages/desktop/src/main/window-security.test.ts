@@ -8,14 +8,14 @@ import {
 } from "./window-security.js";
 
 describe("secureWebPreferences", () => {
-  it("isolates and sandboxes the renderer with no Node access", () => {
+  it("isolates and sandboxes the renderer with no Node access, with the spellchecker on", () => {
     expect(secureWebPreferences("/app/out/preload/index.cjs")).toEqual({
       preload: "/app/out/preload/index.cjs",
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
-      spellcheck: false,
+      spellcheck: true,
     });
   });
 });

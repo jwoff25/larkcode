@@ -386,6 +386,7 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
             ref={input}
             value={text}
             rows={1}
+            spellCheck
             placeholder={
               answering
                 ? "Say what this edit is, in your own words…"

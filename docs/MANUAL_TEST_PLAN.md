@@ -4329,3 +4329,27 @@ promises that the change will be made later.
 
 **Expected:** The chat says you've changed that file and fixing means writing the chunk again from before your
 changes: undo them or approve the chunk to keep them. It never tells you to run a command. The chunk stays on show.
+
+## Spellcheck in the chat
+
+### SP-1 Misspelt words are underlined and fixed from the right-click menu
+
+1. Open a project in the desktop app. In the chat box, type `pleese add a functon` without sending it.
+2. Right-click `functon`.
+3. Pick `function` from the menu.
+4. Right-click `pleese` and pick `Add to Dictionary`, then type `pleese` again.
+
+**Expected:** 1. `pleese` and `functon` get a red squiggly underline. 2. The menu lists suggestions such as
+`function` at the top, then `Add to Dictionary`, then Cut, Copy, Paste and Select All (and Look Up on macOS); it never
+offers a web search. 3. The word is replaced and its underline goes away. 4. `pleese` is no longer underlined, now or
+after restarting the app.
+
+### SP-2 Only prose is checked, and other right-click menus are unchanged
+
+1. Open Settings, the API keys dialog and the setup screen's fields, and type a model name or a path such as
+   `qwen3.8-max` or `~/Projects/stepwis`.
+2. In the chat box, right-click a correctly spelt word, and right-click with nothing selected.
+3. In the terminal panel, select some output and right-click it.
+
+**Expected:** 1. Nothing in those fields is underlined. 2. The menu shows Cut, Copy, Paste and Select All, with no
+spelling items. 3. The terminal's own menu (`Ask LarkCode about this`, Copy) opens, not the spelling menu.
