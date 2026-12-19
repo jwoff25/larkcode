@@ -21,34 +21,151 @@ export interface Highlighter {
 
 const THEMES = { light: "github-light", dark: "github-dark" } as const;
 
-/** Extensions whose Shiki language id differs from the extension itself. */
+/**
+ * Extensions and fence names whose Shiki language differs from the name itself. Every other name Shiki knows, its
+ * language ids and their aliases (`cs`, `js`, `yml`, `zsh`...), is looked up as is, so any of its 200+ languages
+ * colours without being listed here. Unknown names show as plain text.
+ */
 const LANGUAGE_BY_EXTENSION: Readonly<Record<string, BundledLanguage>> = {
   cjs: "javascript",
   mjs: "javascript",
   cts: "typescript",
   mts: "typescript",
   h: "c",
+  cc: "cpp",
+  cxx: "cpp",
+  hh: "cpp",
+  hxx: "cpp",
   hpp: "cpp",
+  ino: "cpp",
   htm: "html",
+  xhtml: "html",
   kt: "kotlin",
   md: "markdown",
   py: "python",
+  pyi: "python",
+  pyw: "python",
   rb: "ruby",
   rs: "rust",
   sh: "shellscript",
   yml: "yaml",
+  golang: "go",
+  ex: "elixir",
+  exs: "elixir",
+  sol: "solidity",
+  pl: "perl",
+  pm: "perl",
+  m: "objective-c",
+  mm: "objective-cpp",
+  gradle: "groovy",
+  cfg: "ini",
+  conf: "ini",
+  env: "dotenv",
+  fsx: "fsharp",
+  fsi: "fsharp",
+  ml: "ocaml",
+  mli: "ocaml",
+  hrl: "erlang",
+  cr: "crystal",
+  sv: "system-verilog",
+  svh: "system-verilog",
+  bib: "bibtex",
+  svg: "xml",
+  plist: "xml",
+  xsd: "xml",
+  xsl: "xml",
+  csproj: "xml",
+  props: "xml",
+  patch: "diff",
+  cshtml: "razor",
+  tfvars: "terraform",
+  babelrc: "json",
+  eslintrc: "json",
+  prettierrc: "json",
 };
 
-/** The Shiki language for a project path, or undefined when there is none (the file is shown as plain text). */
-export function languageForFile(file: string): BundledLanguage | undefined {
-  const name = file.split("/").at(-1) ?? file;
-  if (name === "Dockerfile") return "docker";
+/** Files known by their whole name, with no extension or one that says nothing about their language. */
+const LANGUAGE_BY_NAME: Readonly<Record<string, BundledLanguage>> = {
+  dockerfile: "docker",
+  containerfile: "docker",
+  makefile: "make",
+  gnumakefile: "make",
+  "cmakelists.txt": "cmake",
+  gemfile: "ruby",
+  rakefile: "ruby",
+  podfile: "ruby",
+  vagrantfile: "ruby",
+  brewfile: "ruby",
+  jenkinsfile: "groovy",
+  justfile: "just",
+  codeowners: "codeowners",
+  ".bashrc": "shellscript",
+  ".bash_profile": "shellscript",
+  ".zshrc": "shellscript",
+  ".zprofile": "shellscript",
+  ".profile": "shellscript",
+  ".env": "dotenv",
+  "tsconfig.json": "jsonc",
+  "jsconfig.json": "jsonc",
+  ".vscode/settings.json": "jsonc",
+  "nginx.conf": "nginx",
+  "go.mod": "go",
+  "go.work": "go",
+  commit_editmsg: "git-commit",
+  "git-rebase-todo": "git-rebase",
+};
+
+/** The programs a `#!` line names, for scripts with no extension (`bin/deploy`). */
+const LANGUAGE_BY_INTERPRETER: Readonly<Record<string, BundledLanguage>> = {
+  sh: "shellscript",
+  bash: "shellscript",
+  zsh: "shellscript",
+  dash: "shellscript",
+  ksh: "shellscript",
+  fish: "fish",
+  node: "javascript",
+  deno: "typescript",
+  bun: "typescript",
+  "ts-node": "typescript",
+  tsx: "typescript",
+  python: "python",
+  ruby: "ruby",
+  perl: "perl",
+  php: "php",
+  lua: "lua",
+  pwsh: "powershell",
+  rscript: "r",
+  julia: "julia",
+  elixir: "elixir",
+  awk: "awk",
+  make: "make",
+};
+
+/**
+ * The Shiki language for a project path, or a fence name passed as `snippet.<name>`; undefined when there is none
+ * (the file is shown as plain text, unless `code` starts with a `#!` line naming a known program).
+ */
+export function languageForFile(file: string, code?: string): BundledLanguage | undefined {
+  const name = (file.split("/").at(-1) ?? file).toLowerCase();
+  const byName = LANGUAGE_BY_NAME[name] ?? LANGUAGE_BY_NAME[file.toLowerCase().split("/").slice(-2).join("/")];
+  if (byName) return byName;
+  if (/^(?:docker|container)file\./.test(name) || name.endsWith(".dockerfile")) return "docker";
+  if (name.startsWith(".env.")) return "dotenv";
   const dot = name.lastIndexOf(".");
-  if (dot <= 0) return undefined;
-  const extension = name.slice(dot + 1).toLowerCase();
-  const mapped = LANGUAGE_BY_EXTENSION[extension];
-  if (mapped) return mapped;
-  return isBundledLanguage(extension) ? extension : undefined;
+  const extension = dot >= 0 ? name.slice(dot + 1) : "";
+  const byExtension = LANGUAGE_BY_EXTENSION[extension] ?? (isBundledLanguage(extension) ? extension : undefined);
+  // A dotfile's "extension" is its whole name (`.gitignore`), so it counts only when it names a language (`.npmrc` no).
+  if (byExtension && (dot > 0 || LANGUAGE_BY_EXTENSION[extension])) return byExtension;
+  return code === undefined ? undefined : languageFromShebang(code);
+}
+
+/** The language of a script from its `#!` line (`#!/usr/bin/env python3`, `#!/bin/bash -e`), if it names one. */
+export function languageFromShebang(code: string): BundledLanguage | undefined {
+  const shebang = /^#!\s*(\S+)(?:\s+(?:-\S+\s+)*(\S+))?/.exec(code);
+  if (!shebang?.[1]) return undefined;
+  const program = shebang[1].endsWith("/env") ? shebang[2] : shebang[1];
+  const base = (program?.split("/").at(-1) ?? "").toLowerCase().replace(/[\d.]+$/, "");
+  return LANGUAGE_BY_INTERPRETER[base];
 }
 
 function isBundledLanguage(id: string): id is BundledLanguage {
@@ -71,7 +188,7 @@ export function createShikiHighlighter(): Highlighter {
   };
   return {
     async tokenize(code, file, scheme) {
-      const lang = languageForFile(file);
+      const lang = languageForFile(file, code);
       if (!lang) return code.split("\n").map((content) => [{ content }]);
       const highlighter = await load();
       await highlighter.loadLanguage(bundledLanguages[lang]);

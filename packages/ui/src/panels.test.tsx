@@ -279,6 +279,26 @@ describe("the Review panel", () => {
   });
 });
 
+describe("the Review panel's diffs", () => {
+  it("colour removed and added lines in the file's language, tinted by side", async () => {
+    const highlighter: Highlighter = {
+      tokenize: async (code) =>
+        code.split("\n").map((line) => [{ content: line, color: line.includes("return") ? "#ff0000" : undefined }]),
+    };
+    const view = sessionView(harnessView({ phase: "RECONCILE", review: REVIEW, pendingReviewItems: [1, 2] }));
+    await openApp(view, {}, highlighter);
+    const review = await screen.findByRole("region", { name: "Review" });
+
+    // The proposed fix removes `return a - b;` and adds `return a + b;`; both sides are coloured.
+    const coloured = (text: string, side: string) =>
+      within(review)
+        .getAllByText(text)
+        .some((token) => token.style.color === "rgb(255, 0, 0)" && token.closest(`.patch-${side}`) !== null);
+    await waitFor(() => expect(coloured("return a - b;", "removed")).toBe(true));
+    expect(coloured("return a + b;", "added")).toBe(true);
+  });
+});
+
 describe("the HLD panel", () => {
   it("has a ? that explains the High Level Design", async () => {
     const view = sessionView(harnessView({ phase: "SPEC_REVIEW", chunkId: null, presented: null }));

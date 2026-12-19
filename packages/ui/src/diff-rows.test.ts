@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countChanges, newLineOf, parseDiffRows } from "./diff-rows.js";
+import { countChanges, newLineOf, oldSideOf, parseDiffRows } from "./diff-rows.js";
 
 const PATCH = `diff --git a/src/a.ts b/src/a.ts
 index 1111111..2222222 100644
@@ -55,5 +55,17 @@ describe("newLineOf and countChanges", () => {
 
     expect(rows.map(newLineOf)).toEqual([undefined, 1, undefined, 2, 3, 4, undefined, undefined, 11, 12]);
     expect(countChanges(rows)).toEqual({ added: 3, removed: 2 });
+  });
+});
+
+describe("oldSideOf", () => {
+  it("joins the context and removed rows, with their old line numbers", () => {
+    const rows = parseDiffRows("@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n@@ -9,1 +9,0 @@\n-z\n");
+
+    expect(oldSideOf(rows)).toEqual({ text: "a\nb\nc\nz", lines: [1, 2, 3, 9] });
+  });
+
+  it("is empty when nothing is removed", () => {
+    expect(oldSideOf(parseDiffRows("@@ -1 +1,2 @@\n a\n+b\n"))).toEqual({ text: "", lines: [] });
   });
 });

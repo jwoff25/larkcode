@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import { type CodeFormatOptions, formatCode, guessLanguage, mayReformat, tidyCode } from "./code-format.js";
-import type { CodeToken } from "./highlight.js";
+import { type CodeToken, languageFromShebang } from "./highlight.js";
 import { SessionContext } from "./session-context.js";
 
 interface Props extends CodeFormatOptions {
@@ -21,7 +21,7 @@ interface Props extends CodeFormatOptions {
 export function CodeBlock({ code, lang, numbered = false, reflow = false, keepLines, className = "md-code" }: Props) {
   const tidy = useMemo(() => tidyCode(code, lang, { keepLines }), [code, lang, keepLines]);
   const formatted = useFormatted(code, tidy, lang, reflow, keepLines);
-  const language = lang ?? guessLanguage(formatted);
+  const language = lang ?? guessLanguage(formatted) ?? languageFromShebang(formatted);
   const tokens = useCodeTokens(formatted, language);
   const lines = formatted.split("\n");
 

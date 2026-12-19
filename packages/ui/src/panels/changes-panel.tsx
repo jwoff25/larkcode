@@ -7,7 +7,7 @@ import { countChanges, parseDiffRows } from "../diff-rows.js";
 import { FILE_KIND_LABELS, fileKindClass } from "../file-kinds.js";
 import { guideFor } from "../phase-actions.js";
 import { useHarness, useSessionContext } from "../session-context.js";
-import { useTokens } from "../use-tokens.js";
+import { useRemovedTokens, useTokens } from "../use-tokens.js";
 import { useWorkspaceNav } from "../workspace-nav.js";
 import { ChunkDetails, ChunkIntro } from "./chunk-explanation.js";
 import { NotesToggle } from "./notes-toggle.js";
@@ -50,6 +50,7 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
   const content = presented.files.find((f) => f.file === change?.file)?.content ?? null;
   const tokens = useTokens(content, change?.file ?? "");
   const diffRows = useMemo(() => parseDiffRows(change?.patch ?? ""), [change?.patch]);
+  const removedTokens = useRemovedTokens(diffRows, change?.file ?? "");
   // Memoised: the code view keeps a selection of lines for as long as its rows stay the same.
   const rows: CodeRow[] = useMemo(
     () =>
@@ -129,6 +130,7 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
           rows={rows}
           annotations={annotationsForFile(notes, change.file)}
           tokens={tokens}
+          removedTokens={mode === "diff" ? removedTokens : undefined}
           actionFor={actionFor}
           focusLine={focusLine}
           onAsk={askAboutCode}
