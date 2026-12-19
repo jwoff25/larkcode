@@ -1,6 +1,13 @@
 import { realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { HarnessStore, hasErrorCode, type KeyedEndpoint, LarkCodeError, type UserKeyStore } from "@larkcode/core";
+import {
+  HarnessStore,
+  hasErrorCode,
+  type KeyedEndpoint,
+  LarkCodeError,
+  type PageRenderer,
+  type UserKeyStore,
+} from "@larkcode/core";
 import type { ModelProvider } from "@larkcode/providers";
 import type { MethodHandlers, RpcServer, SessionView } from "@larkcode/rpc";
 import type { Role } from "@larkcode/schema";
@@ -50,6 +57,8 @@ export interface WindowSessionOptions {
   spawnPty: SpawnPty;
   /** The OS, which picks the terminal's shell. */
   platform: NodeJS.Platform;
+  /** Screenshots web pages for the design review (see `SessionServiceOptions.renderPage`). */
+  renderPage?: PageRenderer;
 }
 
 /** The handlers behind one window, and a way to stop its work when the window closes. */
@@ -143,6 +152,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
       trustFile: options.trustFile,
       permissionsFile: options.permissionsFile,
       confirmEndpoint: options.confirmEndpoint,
+      renderPage: options.renderPage,
     });
     await options.recents.add(root, now());
     const view = await service.handlers["session.getView"]({});

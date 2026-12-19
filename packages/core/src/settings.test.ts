@@ -77,6 +77,24 @@ describe("saveSettings", () => {
     expect(await store.readConfig()).toEqual(before);
   });
 
+  it("turns the design review off and sets a preview, naming both changes", async () => {
+    const { root, store } = await setUpProject();
+    const before = await store.readConfig();
+    const preview = { command: ["npx", "vite", "--port", "{port}"], url: "http://localhost:{port}/" };
+
+    const result = await saveSettings(root, {
+      ...projectSettings(before),
+      checks: { ...before.checks, preview },
+      design: { review: false },
+    });
+
+    expect(result.changes).toEqual([
+      "Preview: not set → npx vite --port {port}, then http://localhost:{port}/",
+      "Design review: on → off",
+    ]);
+    expect((await store.readConfig()).design).toEqual({ review: false });
+  });
+
   it("reports no changes, and leaves the file alone, when the settings are the same", async () => {
     const { root, store } = await setUpProject();
     const before = await store.readText("config.json");

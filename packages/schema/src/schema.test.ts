@@ -11,6 +11,7 @@ import {
   chunkName,
   DEFAULT_SETUP_MODELS,
   defaultConfig,
+  designReviewOn,
   emptyPlan,
   formatCommandLine,
   harnessFileSchemas,
@@ -467,7 +468,20 @@ describe("project settings", () => {
       budget: { targetMin: 50, targetMax: 70, boilerplateMax: 150 },
       models: {},
       skills: { builtin: true },
+      design: { review: true },
     });
+  });
+
+  it("keep the design review setting, and write it down only when it is off", () => {
+    const config = defaultConfig("learn");
+    const off = withProjectSettings(config, { ...projectSettings(config), design: { review: false } });
+
+    expect(off.design).toEqual({ review: false });
+    expect(designReviewOn(off)).toBe(false);
+    const { design: _kept, ...withoutDesign } = projectSettings(off);
+    expect(withProjectSettings(off, withoutDesign).design).toEqual({ review: false });
+    expect(withProjectSettings(off, { ...projectSettings(off), design: { review: true } })).toEqual(config);
+    expect(designReviewOn(config)).toBe(true);
   });
 
   it("keep the built-in skills setting, and write it down only when it is off", () => {
@@ -528,6 +542,7 @@ describe("applyModePreset", () => {
       models,
       checks,
       skills: { builtin: true },
+      design: { review: true },
     });
   });
 

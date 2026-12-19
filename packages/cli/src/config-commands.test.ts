@@ -179,6 +179,29 @@ describe("applySetting", () => {
     expect(() => applySetting(settings, "skills.builtin", "maybe")).toThrow(/takes on or off, not "maybe"/);
   });
 
+  it("turns the design review off and on, and shows the setting", () => {
+    const off = applySetting(settings, "design.review", "off");
+
+    expect(off.design).toEqual({ review: false });
+    expect(settingLines(off)).toContainEqual(["design.review", "off"]);
+    expect(applySetting(off, "design.review", undefined).design).toEqual({ review: true });
+  });
+
+  it("sets and unsets the preview's command and page", () => {
+    const withCommand = applySetting(settings, "checks.preview.command", "npx vite --port {port}");
+    const withPreview = applySetting(withCommand, "checks.preview.url", "http://localhost:{port}/");
+
+    expect(withPreview.checks?.preview).toEqual({
+      command: ["npx", "vite", "--port", "{port}"],
+      url: "http://localhost:{port}/",
+    });
+    expect(settingLines(withPreview)).toContainEqual(["checks.preview.command", "npx vite --port {port}"]);
+    expect(settingLines(withPreview)).toContainEqual(["checks.preview.url", "http://localhost:{port}/"]);
+    const urlOnly = applySetting(withPreview, "checks.preview.command", undefined);
+    expect(urlOnly.checks?.preview).toEqual({ url: "http://localhost:{port}/" });
+    expect(applySetting(urlOnly, "checks.preview.url", undefined).checks?.preview).toBeUndefined();
+  });
+
   it("round-trips commands through the listing", () => {
     const changed = applySetting(settings, "checks.setup", 'node -e "console.log(1 + 1)"');
     expect(changed.checks).toEqual({ setup: ["node", "-e", "console.log(1 + 1)"] });

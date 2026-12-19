@@ -78,6 +78,7 @@ export const SETTINGS: ProjectSettings = {
   budget: { targetMin: 30, targetMax: 50, boilerplateMax: 150 },
   models: { planner: { provider: "anthropic", model: "claude-sonnet-4-5" } },
   skills: { builtin: true },
+  design: { review: true },
 };
 
 /** A finished chat turn started by a message; override any field. */

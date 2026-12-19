@@ -31,6 +31,8 @@ values before writing.
 | `models`             | The model for each role (see [Models and providers](./models))                                                                                                            |
 | `checks`             | The project's `setup`, `build` and `test` commands, as argument lists; written with the spec                                                                              |
 | `checks.timeoutMs`   | Time limit for each check command                                                                                                                                         |
+| `checks.preview`     | How the design review opens a web UI: `{ "url": "index.html" }`, or `{ "command": [...], "url": "http://localhost:{port}/" }` for a dev server (`{port}` is a free port)  |
+| `design.review`      | `false` turns off the design review of UI chunks (see below); absent means on                                                                                             |
 | `skills.builtin`     | `false` turns off LarkCode's built-in skills (see below); absent means on                                                                                                 |
 | `layout`             | The desktop app's panels: `{ "preset": "learner" \| "pro" \| "minimal" }`, or `{ "preset": "custom", "dock": { ... } }` saved from the app                                |
 
@@ -51,14 +53,35 @@ LarkCode also finds [Agent Skills](https://agentskills.io): folders with a `SKIL
 picks the skills that fit the task and lists them under **Skills**, and the models that write the task then follow
 those skills in full. Run `larkcode skills` to see what the models are given, and why a file was left out.
 
-LarkCode also ships ten built-in skills, adapted for its way of working: `test-driven-development` and
+LarkCode also ships eleven built-in skills, adapted for its way of working: `test-driven-development` and
 `systematic-debugging` (from [obra/superpowers](https://github.com/obra/superpowers), MIT), `frontend-design`
 (from [anthropics/skills](https://github.com/anthropics/skills), Apache-2.0), and `security-and-hardening`,
 `api-and-interface-design`, `code-simplification`, `documentation-and-adrs` and `frontend-ui-engineering` (from
 [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills), MIT), `web-interface-guidelines` (from
 [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines), MIT) and
 `ui-design-fundamentals` (LarkCode's own summary of WCAG 2.2, Nielsen Norman Group, Material Design, Apple's Human
-Interface Guidelines and Refactoring UI). They are plain Markdown, with no scripts. A task with a user interface
-always follows `ui-design-fundamentals` and `frontend-design` (and, on the web, `web-interface-guidelines`), even if
+Interface Guidelines and Refactoring UI) and `design-system-setup` (LarkCode's own guide to setting up a component kit
+and design tokens). They are plain Markdown, with no scripts. A task with a user interface
+always follows `ui-design-fundamentals` and `frontend-design` (and, on the web, `web-interface-guidelines` and
+`design-system-setup`), even if
 the planner didn't choose them, and its HLD has a **Design direction** section that every chunk follows. A skill of yours with the same name replaces one, and **Use LarkCode's built-in skills** in Settings (or
 `larkcode config set skills.builtin off`) turns them off.
+
+## Design review
+
+For a task with a user interface, the HLD's **Design direction** ends with a **Design system**: the component kit
+(shadcn/ui on Tailwind for a React app unless the project already has one, plain CSS custom properties for a page
+without a framework, the platform's own components for a native app) and the tokens every chunk uses: a palette with
+roles, fonts, a type scale, spacing and corner radius. LarkCode checks that the palette's text colours reach WCAG AA
+contrast and asks the planner to fix them if not.
+
+To show the planner a look you like, attach pictures to your request or to your feedback on the HLD, or paste links
+to pages: in the desktop app LarkCode opens each link, screenshots it and measures its colours, fonts and sizes.
+
+In the desktop app, each chunk that changes a web UI is then opened (from `checks.preview`, or a plain `index.html`),
+screenshotted at desktop and phone widths and checked: contrast, tap targets, sideways scrolling on a phone, images
+without alt text, errors in the console, and fonts, sizes and colours outside the design system. The planner model
+looks at the screenshots against the design direction, and what it and the checks find goes back to the chunker once
+before you see the chunk. The planner model must read images for the screenshot review; without one, or in the CLI,
+only the checks run. **Screenshot and review UI chunks** in Settings (or `larkcode config set design.review off`)
+turns it off.

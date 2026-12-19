@@ -246,6 +246,22 @@ export type Budget = z.infer<typeof BudgetSchema>;
 export const CommandSchema = z.array(z.string().min(1)).min(1);
 export type Command = z.infer<typeof CommandSchema>;
 
+/** The placeholder in a preview command and URL that LarkCode replaces with a free port. */
+export const PREVIEW_PORT_PLACEHOLDER = "{port}";
+
+/**
+ * How to open a web UI so LarkCode can screenshot and check it: a page in the project (`url` is a path such as
+ * `index.html`), or a dev server (`command` starts it, and `url` is where it serves, such as
+ * `http://localhost:{port}/`). `{port}` in either is replaced with a free port.
+ */
+export const PreviewSchema = z.strictObject({
+  /** Starts a dev server, such as `["npx", "vite", "--port", "{port}", "--strictPort"]`. Absent for a static page. */
+  command: CommandSchema.optional(),
+  /** The page to open: an http(s) URL when `command` is set, otherwise a file path in the project. */
+  url: z.string().trim().min(1).max(500),
+});
+export type Preview = z.infer<typeof PreviewSchema>;
+
 /** The project's own commands, as the planner proposed them in the spec. Each is optional. */
 export const CheckCommandsSchema = z.strictObject({
   /** Installs dependencies in a fresh copy of the project, such as `["npm", "install"]`. */
@@ -254,6 +270,8 @@ export const CheckCommandsSchema = z.strictObject({
   build: CommandSchema.optional(),
   /** Runs the tests. The answer key must pass them. */
   test: CommandSchema.optional(),
+  /** Opens the web UI for the design review (see `PreviewSchema`). Absent for work without a web UI. */
+  preview: PreviewSchema.optional(),
 });
 export type CheckCommands = z.infer<typeof CheckCommandsSchema>;
 
@@ -271,6 +289,15 @@ export type SkillSettings = z.infer<typeof SkillSettingsSchema>;
 /** Whether LarkCode's built-in skills are on for `config`: they are unless turned off. */
 export function builtinSkillsOn(config: Pick<Config, "skills">): boolean {
   return config.skills?.builtin ?? true;
+}
+
+/** The `design` settings: whether each chunk that changes a web UI is screenshotted, checked and reviewed. */
+export const DesignSettingsSchema = z.strictObject({ review: z.boolean() });
+export type DesignSettings = z.infer<typeof DesignSettingsSchema>;
+
+/** Whether the design review is on for `config`: it is unless turned off. */
+export function designReviewOn(config: Pick<Config, "design">): boolean {
+  return config.design?.review ?? true;
 }
 
 /** `.harness/config.json`: mode, depth, quiz and manual test settings, budget and per-role models. */
@@ -300,6 +327,8 @@ export const ConfigSchema = z.strictObject({
   chunking: ChunkingSchema.optional(),
   /** Skills: `builtin` turns LarkCode's built-in skills on or off. Absent means on. */
   skills: SkillSettingsSchema.optional(),
+  /** Design review: `review` turns the screenshot, checks and review of UI chunks on or off. Absent means on. */
+  design: DesignSettingsSchema.optional(),
 });
 export type Config = z.infer<typeof ConfigSchema>;
 
@@ -319,6 +348,8 @@ export const ProjectSettingsSchema = z.strictObject({
   checks: ChecksSchema.optional(),
   /** Absent keeps the config's own (built-in skills on unless turned off). */
   skills: SkillSettingsSchema.optional(),
+  /** Absent keeps the config's own (design review on unless turned off). */
+  design: DesignSettingsSchema.optional(),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
 
@@ -333,17 +364,24 @@ export function projectSettings(config: Config): ProjectSettings {
     models: config.models,
     ...(config.checks === undefined ? {} : { checks: config.checks }),
     skills: { builtin: builtinSkillsOn(config) },
+    design: { review: designReviewOn(config) },
   };
 }
 
 /**
  * `config` with `settings` in place of its own; the layout is kept. Settings without checks remove them; settings
- * without `skills` keep the config's. Built-in skills are only written down when turned off, since on is the default.
+ * without `skills` or `design` keep the config's. Built-in skills and the design review are only written down when
+ * turned off, since on is the default.
  */
 export function withProjectSettings(config: Config, settings: ProjectSettings): Config {
-  const { checks: _oldChecks, skills: oldSkills, ...rest } = config;
-  const { skills = oldSkills, ...others } = settings;
-  return { ...rest, ...others, ...(skills?.builtin === false ? { skills: { builtin: false } } : {}) };
+  const { checks: _oldChecks, skills: oldSkills, design: oldDesign, ...rest } = config;
+  const { skills = oldSkills, design = oldDesign, ...others } = settings;
+  return {
+    ...rest,
+    ...others,
+    ...(skills?.builtin === false ? { skills: { builtin: false } } : {}),
+    ...(design?.review === false ? { design: { review: false } } : {}),
+  };
 }
 
 /**

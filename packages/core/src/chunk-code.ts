@@ -250,8 +250,16 @@ export interface CheckedChunkContext<TInput extends { problems?: ChunkProblems }
   failure: (failures: readonly string[]) => string;
   /** Lets the chunker look at project files the request leaves out. */
   explorer?: ProjectExplorer;
+  /** Set to fix an earlier attempt: the first round already sends it back with these problems. */
+  problems?: ChunkProblems;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
+}
+
+/** A chunk that passed its checks: its commit and the chunker's files. */
+export interface CheckedChunk {
+  sha: string;
+  output: ChunkCodeOutput;
 }
 
 /**
@@ -264,9 +272,16 @@ export interface CheckedChunkContext<TInput extends { problems?: ChunkProblems }
 export async function writeCheckedChunk<TInput extends { problems?: ChunkProblems }>(
   context: CheckedChunkContext<TInput>,
 ): Promise<string> {
+  return (await writeCheckedChunkFiles(context)).sha;
+}
+
+/** `writeCheckedChunk`, returning the chunker's files with the commit. */
+export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkProblems }>(
+  context: CheckedChunkContext<TInput>,
+): Promise<CheckedChunk> {
   const { chunker, git, worktree, baseSha, chunk, budget, prompt, input, rounds, explorer, onProgress, signal } =
     context;
-  let problems: ChunkProblems | undefined;
+  let problems: ChunkProblems | undefined = context.problems;
   let failures: string[] = [];
   /** Whether the chunker has already been asked to fix a setup (install) command the project failed before it. */
   let hasAskedForSetupFix = false;
@@ -274,7 +289,7 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
   let hasSetupPassed = false;
   /** The last attempt that built but left support code unused or new code unwired, kept if no later one does better. */
   let builtWithUnused:
-    | { sha: string; unused: UnusedSupport[]; unwired: string[]; preExisting?: FailedCheck }
+    | { sha: string; output: ChunkCodeOutput; unused: UnusedSupport[]; unwired: string[]; preExisting?: FailedCheck }
     | undefined;
   for (let round = 1; round <= rounds; round++) {
     onProgress({ type: "chunk-rewriting", round });
@@ -282,7 +297,7 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
     const sha = await git.commitFiles({ base: baseSha, files: value.files, message: `LarkCode: chunk ${chunk.id}` });
     const lines = await git.chunkLines(baseSha, sha);
     // No change means the project already has the chunk's code: the caller skips the chunk.
-    if (lines.total === 0) return sha;
+    if (lines.total === 0) return { sha, output: value };
     const sizes = checkBudget([chunk], [lines], budget);
     const changed = await Promise.all(
       value.files.map(async (file) => ({
@@ -330,7 +345,7 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
     if (passes && unused.length === 0 && unwired.length === 0) {
       reportOversize(sizes.oversize, onProgress);
       reportPreExisting(preExisting, onProgress);
-      return sha;
+      return { sha, output: value };
     }
     const issues = [
       ...undeclared,
@@ -346,7 +361,7 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
                 describeFailure(outcome, comparison?.kind === "added" ? comparison.lines : undefined),
           ]),
     ];
-    if (passes) builtWithUnused = { sha, unused, unwired, preExisting };
+    if (passes) builtWithUnused = { sha, output: value, unused, unwired, preExisting };
     if (round < rounds)
       narrate(retryNote(round, { undeclared: undeclaredNames(undeclared), unused, unwired, outcome, preExisting }));
     // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
@@ -366,7 +381,7 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
       onProgress({ type: "chunk-unwired", message: unwiredWarning(builtWithUnused.unwired) });
     }
     reportPreExisting(builtWithUnused.preExisting, onProgress);
-    return builtWithUnused.sha;
+    return { sha: builtWithUnused.sha, output: builtWithUnused.output };
   }
   throw new LarkCodeError(context.failure(failures));
 }

@@ -6,8 +6,8 @@ import { extname } from "node:path";
  * out (as weaker models do) would otherwise design and build the UI with no design guidance at all.
  */
 export const UI_SKILLS = ["ui-design-fundamentals", "frontend-design"] as const;
-/** The design skill that only applies to web interfaces. */
-export const WEB_UI_SKILLS = ["web-interface-guidelines"] as const;
+/** The design skills that only apply to web interfaces: the interface rules, and setting up a kit and tokens. */
+export const WEB_UI_SKILLS = ["web-interface-guidelines", "design-system-setup"] as const;
 
 /** The heading of the High Level Design's design direction in `spec.md` (see `renderSpec`). */
 export const DESIGN_DIRECTION_HEADING = "## Design direction";
@@ -24,7 +24,8 @@ const NATIVE_WORDS =
 const UI_WORDS =
   /\b(?:ui|ux|gui|user interfaces?|visual design|redesign|look and feel|screens?|dashboards?|styling|dark mode|buttons?|modals?|games?)\b/i;
 
-const WEB_EXTENSIONS = new Set([
+/** Extensions of files that hold a web UI's markup or styles. */
+export const WEB_EXTENSIONS: ReadonlySet<string> = new Set([
   ".html",
   ".htm",
   ".css",

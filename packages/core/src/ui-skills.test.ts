@@ -28,7 +28,12 @@ describe("combineUiKinds and uiSkillsFor", () => {
   it("prefers web, and gives the web rules only to web work", () => {
     expect(combineUiKinds(undefined, "native", "web")).toBe("web");
     expect(combineUiKinds(undefined, "native")).toBe("native");
-    expect(uiSkillsFor("web")).toEqual(["ui-design-fundamentals", "frontend-design", "web-interface-guidelines"]);
+    expect(uiSkillsFor("web")).toEqual([
+      "ui-design-fundamentals",
+      "frontend-design",
+      "web-interface-guidelines",
+      "design-system-setup",
+    ]);
     expect(uiSkillsFor("native")).toEqual(["ui-design-fundamentals", "frontend-design"]);
     expect(uiSkillsFor(undefined)).toEqual([]);
   });
