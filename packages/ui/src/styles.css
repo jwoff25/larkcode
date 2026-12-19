@@ -2834,6 +2834,14 @@ label.quiz-choice:has(input:disabled) {
   margin-bottom: 12px;
 }
 
+.manual-test-section-intro {
+  margin: -6px 0 8px;
+}
+
+.manual-test-prerequisite-steps {
+  margin-top: 0;
+}
+
 .manual-test-data {
   margin-bottom: 12px;
   padding: 8px 12px;

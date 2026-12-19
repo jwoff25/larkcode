@@ -37,8 +37,11 @@ import { CHUNK_EDIT_PHASES } from "./write-guard.js";
 const tempDir = useTempDirs();
 const env = { ...process.env };
 
+const PREREQUISITES = ["Open a terminal in the project folder"];
+
 const twoTests = {
-  note: "Open a terminal in the project folder first.",
+  note: "Both use the sum command this chunk adds.",
+  prerequisites: PREREQUISITES,
   tests: [
     { title: "Adds two numbers", steps: ["Run: node sum.mjs 2 3"], expected: "5" },
     { title: "Adds negatives", steps: ["Run: node sum.mjs -1 -2"], expected: "-3" },
@@ -48,6 +51,7 @@ const twoTests = {
 
 const withData = {
   note: null,
+  prerequisites: PREREQUISITES,
   tests: [
     {
       title: "Sums a file",
@@ -91,6 +95,7 @@ describe("gated manual tests", () => {
     expect(started.manualTests).toMatchObject({
       chunkId: "001",
       note: twoTests.note,
+      prerequisites: PREREQUISITES,
       tests: [
         { title: "Adds two numbers", checked: false },
         { title: "Adds negatives", checked: false },
@@ -105,6 +110,9 @@ describe("gated manual tests", () => {
     expect(input).toContain("How the plan says to verify it:");
     expect(input).toContain("src/sum.mjs with the chunk applied:\n1 | export const sum");
     expect(input).toContain("Depth: teach.");
+    expect(input).toContain("Files in the project with the chunk applied:\n");
+    expect(input).toContain("- src/sum.mjs");
+    expect(explainer.requests[1]?.system).toContain("Prerequisites come first");
     // Asking again returns the same tests without another model call.
     expect(await startManualTests(root, { providerFor })).toMatchObject({ isNew: false });
     expect(explainer.requests).toHaveLength(2);
@@ -134,7 +142,12 @@ describe("gated manual tests", () => {
   });
 
   it("lets a chunk with nothing to try by hand be approved straight away", async () => {
-    const nothing = { note: "This chunk only adds a helper nothing calls yet.", tests: [], testData: [] };
+    const nothing = {
+      note: "This chunk only adds a helper nothing calls yet.",
+      prerequisites: [],
+      tests: [],
+      testData: [],
+    };
     const { root, store, providerFor } = await manualTestsProject("gated", [nothing]);
 
     const { manualTests } = await startManualTests(root, { providerFor });
@@ -216,6 +229,7 @@ describe("test data for manual tests", () => {
   it("retries a draft that has the user run the test suite, telling the explainer why", async () => {
     const runsTests = {
       note: null,
+      prerequisites: PREREQUISITES,
       tests: [{ title: "Tests pass", steps: ["Run: npm test"], expected: "All green" }],
       testData: [],
     };
@@ -274,21 +288,28 @@ describe("the gate order", () => {
 
 describe("the manual tests schema", () => {
   it("needs a note when there are no tests, and refuses two tests with the same title", () => {
-    expect(manualTestsDraftSchema.safeParse({ note: null, tests: [], testData: [] }).success).toBe(false);
+    expect(manualTestsDraftSchema.safeParse({ note: null, prerequisites: [], tests: [], testData: [] }).success).toBe(
+      false,
+    );
     const test = { title: "Adds", steps: ["Run it"], expected: "5" };
     const repeated = manualTestsDraftSchema.safeParse({
       note: null,
+      prerequisites: PREREQUISITES,
       tests: [test, { ...test, title: " adds " }],
       testData: [],
     });
     expect(repeated.error?.issues[0]?.message).toBe("each test checks something different");
-    expect(manualTestsDraftSchema.safeParse({ note: null, tests: [test], testData: [] }).success).toBe(true);
+    expect(
+      manualTestsDraftSchema.safeParse({ note: null, prerequisites: PREREQUISITES, tests: [test], testData: [] })
+        .success,
+    ).toBe(true);
   });
 
   it("refuses steps that run the automated tests or have the user write code, and keeps the user's own actions", () => {
     const schema = manualTestsDraftSchemaFor([], [], { test: ["make", "check"] });
     const draft = (step: string) => ({
       note: null,
+      prerequisites: PREREQUISITES,
       tests: [{ title: "It works", steps: [step], expected: "ok" }],
       testData: [],
     });
@@ -326,6 +347,7 @@ describe("the manual tests schema", () => {
   it("refuses steps that go around the program through the browser console, dev tools or storage", () => {
     const draft = (step: string) => ({
       note: null,
+      prerequisites: PREREQUISITES,
       tests: [{ title: "Result screen", steps: [step], expected: "The winner is shown" }],
       testData: [],
     });
@@ -351,7 +373,7 @@ describe("the manual tests schema", () => {
 
   it("keeps test data inside the test data folder, one file per path", () => {
     const test = { title: "Imports", steps: ["Import the file"], expected: "3 rows" };
-    const draft = (testData: unknown) => ({ note: null, tests: [test], testData });
+    const draft = (testData: unknown) => ({ note: null, prerequisites: PREREQUISITES, tests: [test], testData });
     for (const path of ["../escape.txt", "/etc/passwd", ".env", "a/../b", "a\\b", "dir/.hidden", ""]) {
       expect(manualTestsDraftSchema.safeParse(draft([{ path, content: "x" }])).success, path).toBe(false);
     }
@@ -366,6 +388,97 @@ describe("the manual tests schema", () => {
   });
 });
 
+describe("prerequisites", () => {
+  const test = { title: "Adds", steps: ["Run: node sum.mjs 2 3"], expected: "5" };
+  const draft = (prerequisites: string[], steps = test.steps) => ({
+    note: null,
+    prerequisites,
+    tests: [{ ...test, steps }],
+    testData: [],
+  });
+  const issues = (value: unknown, schema = manualTestsDraftSchema) =>
+    schema.safeParse(value).error?.issues.map((issue) => ({ path: issue.path, message: issue.message })) ?? [];
+
+  it("needs them when there are tests, and none when there are not", () => {
+    expect(issues(draft([]))).toEqual([
+      { path: ["prerequisites"], message: expect.stringContaining("get the program running") },
+    ]);
+    expect(
+      issues({ note: "Nothing to try yet.", prerequisites: ["Run: npm run dev"], tests: [], testData: [] }),
+    ).toEqual([{ path: ["prerequisites"], message: expect.stringContaining("prerequisites is []") }]);
+    expect(issues(draft(["Open a terminal in the project folder"]))).toEqual([]);
+  });
+
+  it("lets them install, build, compile and start the program, but not run the tests or hacks", () => {
+    for (const step of [
+      "Run: pnpm install",
+      "Run: npm run build",
+      "Run: gcc main.c -o main",
+      "Run: cargo build",
+      "Run: dotnet build",
+      "Run: pnpm dev and wait for Local: http://localhost:5173",
+      "In a second terminal, run: node server.mjs",
+      "Open http://localhost:5173 in your browser",
+    ]) {
+      expect(issues(draft(["Open a terminal in the project folder", step])), step).toEqual([]);
+    }
+    expect(issues(draft(["Run: pnpm test"]))[0]).toMatchObject({
+      path: ["prerequisites", 0],
+      message: expect.stringContaining("runs automated tests"),
+    });
+    expect(issues(draft(["Open DevTools"]))[0]?.message).toContain("goes around the program");
+  });
+
+  it("refuses a prerequisite that runs a missing entry point", () => {
+    const server = { path: "src/server.ts", packageJson: "package.json", script: "dev", command: "tsx src/server.ts" };
+    const schema = manualTestsDraftSchemaFor([server], ["package.json"]);
+    expect(issues(draft(["Run: pnpm dev"]), schema)[0]).toMatchObject({
+      path: ["prerequisites", 0],
+      message: expect.stringContaining("src/server.ts isn't in the project yet"),
+    });
+  });
+
+  it("refuses a test step that repeats a prerequisite", () => {
+    const repeated = issues(draft(["Run: pnpm dev."], ["run:  pnpm dev", "Open http://localhost:5173"]));
+    expect(repeated).toEqual([
+      { path: ["tests", 0, "steps", 0], message: expect.stringContaining("already a prerequisite") },
+    ]);
+  });
+
+  it("shows the explainer the project's run files", async () => {
+    const packageJson = `${JSON.stringify({
+      name: "sums",
+      type: "module",
+      dependencies: { "only-in-dependencies": "1" },
+      scripts: { start: "node src/sum.mjs" },
+    })}\n`;
+    const { root, store } = await deliveringProject(await tempDir(), {
+      answerKey: { ...ANSWER_KEY_FILES, "package.json": packageJson },
+      plan: {
+        chunks: [
+          planned("001", ["src/sum.mjs", "package.json"], { intermediate: [{ path: "src/sum.mjs", content: SUM_V1 }] }),
+          planned("002", ["src/main.mjs"], { dependsOn: ["001"] }),
+          planned("003", ["src/sum.mjs", "test.mjs"], { dependsOn: ["002"] }),
+        ],
+      },
+    });
+    await store.writeConfig({ ...(await store.readConfig()), manualTests: { mode: "optional" } });
+    const models = deliveryModels([EXPLANATIONS[0] ?? "", JSON.stringify(twoTests)]);
+    await presentChunk(root, { providerFor: models.providerFor, env });
+
+    const { manualTests } = await startManualTests(root, { providerFor: models.providerFor });
+
+    expect(manualTests.prerequisites).toEqual(PREREQUISITES);
+    const input = models.explainer.requests[1]?.messages[0]?.content ?? "";
+    expect(input).toContain("How the project is built and run, from its own files:\npackage.json:\n{");
+    expect(input).toContain('"start": "node src/sum.mjs"');
+    // Only what says how to run it: not the dependencies.
+    const runFiles = input.slice(input.indexOf("How the project is built"), input.indexOf("Files in the project"));
+    expect(runFiles).toContain('"name": "sums"');
+    expect(runFiles).not.toContain("only-in-dependencies");
+  });
+});
+
 describe("manual tests before the entry point exists", () => {
   const server = { path: "src/server.ts", packageJson: "package.json", script: "dev", command: "tsx src/server.ts" };
 
@@ -373,6 +486,7 @@ describe("manual tests before the entry point exists", () => {
     const schema = manualTestsDraftSchemaFor([server], ["package.json"]);
     const draft = (step: string) => ({
       note: null,
+      prerequisites: PREREQUISITES,
       tests: [{ title: "Login", steps: [step], expected: "200" }],
       testData: [],
     });
@@ -400,6 +514,7 @@ describe("manual tests before the entry point exists", () => {
     await store.writeConfig({ ...(await store.readConfig()), manualTests: { mode: "optional" } });
     const runsMissing = {
       note: null,
+      prerequisites: PREREQUISITES,
       tests: [{ title: "Starts", steps: ["Run: npm start"], expected: "No error" }],
       testData: [],
     };

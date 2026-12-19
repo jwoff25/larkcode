@@ -563,8 +563,21 @@ its quiz (or straight after PRESENT when quizzes are off) instead of going to AW
   the chunk's summary and its files as they read with it applied. Each test has a title, steps (one action each, at
   most 8) and the expected result; teach depth asks for 2 to 4, brief 1 to 3, at most 6. The schema refuses two tests
   with the same title. A chunk that can't be tried by hand yet (a type nothing uses) gets no tests and a `note` saying
-  why; `note` can also say what to do first, such as starting the dev server. Asking again returns the saved tests,
-  with what is checked off, without a model call.
+  why. Asking again returns the saved tests, with what is checked off, without a model call.
+- **Prerequisites first, then test cases.** `prerequisites` (at most 8 steps) is everything the user does once, in
+  order, before any test so that every test starts from a running program: open a terminal in the right folder,
+  install dependencies (always when the chunk adds one), build or compile the program when it must be built to run
+  (`gcc`, `cargo build`, `npm run build`), start each server or process the tests use and say what shows it is ready,
+  then open it (the URL, the app). LarkCode checks the code in a copy of the project, so nothing is running in the
+  user's own. The explainer sees the project's run files (`run-info.ts`: package.json `scripts`/`bin`/`main`,
+  Makefile, README, Cargo.toml, go.mod, pyproject.toml, *.csproj, compose files and the like, two folders deep, 2,000
+  characters each) and up to 150 project paths, so it takes commands from the project rather than guessing. The
+  draft schema needs prerequisites when there are tests and none when there are not, refuses a test step that
+  repeats a prerequisite, and runs the same automated-step, hack and missing-entry-point checks on prerequisites as
+  on steps (a build is fine as a prerequisite; running the test suite is not). The panel shows a Prerequisites
+  section (with the prepared test data) above the Test cases section, and `larkcode verify` prints them in that
+  order. `note` is now only for anything else about the tests, or why there are none. Files written before there
+  were prerequisites have none.
 - **What a user would do.** Manual tests drive the program as a user does: click through the UI, run its CLI
   command, send a request to its server. They never have the user run the unit or integration tests, the build or
   the type checker (LarkCode runs those itself), and never have them write code, a script or a stub, open a REPL or
@@ -591,7 +604,7 @@ its quiz (or straight after PRESENT when quizzes are off) instead of going to AW
   A failing test is fixed by editing the chunk (reviewed on approve) or by rejecting it with what failed.
 - **`manual-tests.json`** keeps the tests for one presentation of a chunk, keyed by its `appliedSha`: a chunk
   presented again (after a rejection, say) gets new tests.
-- **In the app.** The view carries `manualTests` (mode, note, tests, whether they are written, the test data paths)
+- **In the app.** The view carries `manualTests` (mode, note, prerequisites, tests, whether they are written, the test data paths)
   whenever a chunk is presented; the panel and `larkcode verify` list the prepared files above the tests. The Manual tests panel sits with the Quiz panel and comes to the front at VERIFY; a layout saved before
   it existed gets it beside the Quiz panel. The actions bar at VERIFY offers Get manual tests (until they are
   written), Approve (disabled while gated tests are left), Skip manual tests (only when optional), Re-explain,

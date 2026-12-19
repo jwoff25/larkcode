@@ -4110,6 +4110,28 @@ to try; the chunk can be approved straight away even when manual tests are gated
 asks you to open the browser console or dev tools, edit local storage, call a function by hand, or change the code
 to shorten the timer.
 
+### MU-5 Prerequisites first, then test cases
+
+1. In a web app with a dev server (debate-dot-net, or any Vite or Express project), present a chunk that changes
+   something you can see and get its manual tests in the Manual tests panel.
+2. Run `larkcode verify` in a terminal for the same chunk.
+
+**Expected:** 1. The panel shows a Prerequisites section ("Do these once, in order, before the tests.") above a Test
+cases section. The prerequisites cover everything needed to try the tests from a fresh terminal, with the project's
+own commands: open a terminal in the project folder, install dependencies when needed, start the dev server (saying
+what shows it is ready, such as its URL) and open the page. Any prepared test data files are listed under
+Prerequisites. The test cases start from the running app and don't repeat those steps. 2. The CLI prints
+"Prerequisites (do these once, before the tests):" and then "Test cases:" in the same order.
+
+### MU-6 Prerequisites build or compile the program
+
+1. In a compiled project (a C program with a Makefile, a Rust crate, a .NET console app), present a chunk that adds
+   something to run and get its manual tests.
+
+**Expected:** the prerequisites build or compile the program with the project's own command (`make`, `cargo build`,
+`dotnet build`, `gcc …`) before any test runs it, and no prerequisite runs the automated test suite. A chunk with no
+tests (MU-3) shows no Prerequisites section.
+
 ## Going back keeps approved chunks
 
 ### KC-1 Back by accident, then on again at once

@@ -574,7 +574,15 @@ describe("the Manual tests panel", () => {
     sessionView(
       harnessView({
         phase: "VERIFY",
-        manualTests: { mode: "gated", note: null, tests: [], isWritten: false, testData: [], ...manualTests },
+        manualTests: {
+          mode: "gated",
+          note: null,
+          prerequisites: [],
+          tests: [],
+          isWritten: false,
+          testData: [],
+          ...manualTests,
+        },
       }),
     );
 
@@ -617,6 +625,33 @@ describe("the Manual tests panel", () => {
     await waitFor(() =>
       expect(handlers["session.checkManualTests"]).toHaveBeenCalledWith({ numbers: [1], checked: false }),
     );
+  });
+
+  it("puts the prerequisites first, then the test cases", async () => {
+    const view = verifying({
+      isWritten: true,
+      prerequisites: ["Run: pnpm install", "Run: pnpm dev and wait for http://localhost:5173"],
+      tests,
+      testData: [".harness/test-data/numbers.txt"],
+    });
+    await openApp(view);
+    const panel = await screen.findByRole("region", { name: "Manual tests" });
+
+    const prerequisites = within(panel).getByRole("region", { name: "Prerequisites" });
+    const cases = within(panel).getByRole("region", { name: "Test cases" });
+    expect(prerequisites.compareDocumentPosition(cases) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(prerequisites).getByText("Do these once, in order, before the tests.")).toBeTruthy();
+    expect(within(prerequisites).getByText("Run: pnpm install")).toBeTruthy();
+    expect(within(prerequisites).getByText(".harness/test-data/numbers.txt")).toBeTruthy();
+    expect(within(cases).getByText("1 of 2 checked off")).toBeTruthy();
+    expect(within(cases).getByText("Run node sum.mjs 2 3")).toBeTruthy();
+  });
+
+  it("shows no Prerequisites heading when there is nothing to prepare", async () => {
+    await openApp(verifying({ isWritten: true, tests }));
+    const panel = await screen.findByRole("region", { name: "Manual tests" });
+    expect(within(panel).queryByRole("region", { name: "Prerequisites" })).toBeNull();
+    expect(within(panel).getByRole("region", { name: "Test cases" })).toBeTruthy();
   });
 
   it("shows code in a step as a laid-out block, and the expected result apart", async () => {
