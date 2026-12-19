@@ -12,6 +12,7 @@ import {
   type ChunkCommit,
   canPrefetchNextChunk,
   changedSinceApproval,
+  chatCheckpointer,
   checkManualTests,
   checkModels,
   decideReviewItem,
@@ -345,6 +346,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         const { text, suggestions } = permissionQuestion(question, { projectRoot: root, home });
         return permissionAnswer(await ask(ctx.signal)(text, suggestions), suggestions);
       },
+      checkpoint: chatCheckpointer(root, { signal: ctx.signal }),
       onStep: progress,
       signal: ctx.signal,
     };

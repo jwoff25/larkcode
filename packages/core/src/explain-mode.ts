@@ -7,7 +7,7 @@ import { type ChatHistoryEntry, chatHistory, describeTask, pendingRequests } fro
 import { readSessionFacts, renderSessionFacts } from "./chat-state.js";
 import {
   answerWithTools,
-  CHAT_TOOLS_GUIDE,
+  CHAT_LOOK_ONLY_TOOLS_GUIDE,
   ChatToolCallsSchema,
   type ChatToolResult,
   type ChatToolsOptions,
@@ -99,7 +99,7 @@ export function explainModePrompt(snapshot: ProjectSnapshot): RolePrompt<Explain
       "line), why (a design choice) or warning (a pitfall or limitation). Leave notes empty when the answer isn't " +
       "about specific code, such as a question about the spec or the plan. When the user selected lines to ask about, " +
       "answer about those lines and put at least one note on them.\n\n" +
-      `${CHAT_TOOLS_GUIDE}\n\n` +
+      `${CHAT_LOOK_ONLY_TOOLS_GUIDE}\n\n` +
       writingGuide("explanation"),
     schema: explainAnswerSchema(snapshot),
     render: (input) => [{ role: "user", content: renderExplainModeInput(input) }],

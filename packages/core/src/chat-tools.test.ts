@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { scriptedProvider } from "@larkcode/providers/testing";
@@ -7,14 +8,17 @@ import { type Activity, withActivity } from "./activity.js";
 import { type Triage, triageMessage } from "./chat.js";
 import {
   answerWithTools,
+  BEFORE_CHAT_COMMAND_CHECKPOINT_LABEL,
   type ChatToolCall,
   type ChatToolsOptions,
+  chatCheckpointer,
   MAX_TOOL_ROUNDS,
   type PermissionAnswer,
   type PermissionQuestion,
   runChatTool,
 } from "./chat-tools.js";
 import { explainMessage } from "./explain-mode.js";
+import { GitHelper } from "./git.js";
 import { initHarness } from "./init.js";
 import { PermissionStore } from "./permissions.js";
 import { makeRepoWithCommit, useTempDirs } from "./test-utils.js";
@@ -185,6 +189,56 @@ describe("runChatTool", () => {
     expect(results[3]?.output).toContain('Could not run "no-such-program-larkcode"');
   });
 
+  it("checkpoints the project once before the first command that may change it, and tells the model", async () => {
+    const { root, store } = await setup();
+    await store.add({ kind: "global" }, { rules: ["Bash"] });
+    await writeFile(join(root, "keep.txt"), "before\n");
+    const { options } = toolOptions(store);
+    const saves: string[] = [];
+    const checkpoint = chatCheckpointer(root);
+    options.checkpoint = async () => {
+      const ref = await checkpoint();
+      saves.push(ref ?? "none");
+      return ref;
+    };
+
+    const looked = await runChatTool(root, run(".", "ls"), options);
+    const first = await runChatTool(root, node(root, "require('fs').rmSync('keep.txt')"), options);
+    const second = await runChatTool(root, node(root, "process.exit(0)"), options);
+
+    expect(looked.output).not.toContain("checkpoint");
+    expect(saves).toHaveLength(2);
+    expect(new Set(saves).size).toBe(1);
+    const ref = `refs/larkcode/checkpoints/${BEFORE_CHAT_COMMAND_CHECKPOINT_LABEL}`;
+    expect(saves[0]).toBe(ref);
+    expect(first.output).toContain(`saved in the checkpoint ${ref}`);
+    expect(second.output).toContain(ref);
+    const git = new GitHelper(root);
+    expect(await git.resolveRef(ref)).toBeDefined();
+    expect(execFileSync("git", ["show", `${ref}:keep.txt`], { cwd: root, encoding: "utf8" })).toBe("before\n");
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "deletes files when the user allows it, asking every time and never touching .harness/",
+    async () => {
+      const { root, store } = await setup();
+      await mkdir(join(root, "client"));
+      await writeFile(join(root, "client", "app.js"), "x\n");
+      const { options, questions } = toolOptions(store, [{ kind: "once" }, { kind: "once" }]);
+
+      const wiped = await runChatTool(root, run(".", "rm", "-rf", "client"), options);
+      const harness = await runChatTool(root, run(".", "rm", "-rf", "."), options);
+
+      expect(wiped.status).toBe("done");
+      await expect(readFile(join(root, "client", "app.js"))).rejects.toThrow();
+      expect(questions).toHaveLength(1);
+      expect(questions[0]?.always).toEqual({ rules: [], directories: [] });
+      expect(harness).toMatchObject({ status: "denied" });
+      expect(harness.output).toContain(".harness/ is LarkCode's own state");
+      await expect(readFile(join(root, ".harness", "cursor.json"), "utf8")).resolves.toContain("phase");
+    },
+  );
+
   it("says a binary file is binary rather than showing it", async () => {
     const { root, store } = await setup();
     await writeFile(join(root, "image.bin"), Buffer.from([0x89, 0x50, 0x00, 0x01]));
@@ -299,7 +353,7 @@ describe("chat models with tools", () => {
 
     expect(result).toMatchObject({ route: "answer", triage: { reply: "It holds notes.txt." } });
     expect(questions).toHaveLength(1);
-    expect(planner.requests[0]?.system).toContain("Tools: when the answer needs something");
+    expect(planner.requests[0]?.system).toContain("Tools: set tools to what you want to look at or run");
     const second = planner.requests[1]?.messages[0]?.content ?? "";
     expect(second).toContain("Results of the tools you asked for:");
     expect(second).toContain("Remember the milk.");
@@ -323,5 +377,25 @@ describe("chat models with tools", () => {
     expect(answer.reply).toBe("It says hello.");
     expect(explainer.requests[1]?.messages[0]?.content).toContain("hello\n");
     expect(await readFile(join(root, "a.txt"), "utf8")).toBe("hello\n");
+  });
+  it("tells the chat to do what the user asks of their machine, and explain mode only to look", async () => {
+    const { root, store } = await setup();
+    const planner = scriptedProvider([JSON.stringify(triage())]);
+    const explainer = scriptedProvider([JSON.stringify({ reply: "Hi.", notes: [] })]);
+
+    await triageMessage(root, "wipe the repo", "code", {
+      providerFor: (_role: Role) => planner.provider,
+      tools: toolOptions(store).options,
+    });
+    await explainMessage(root, "wipe the repo", {
+      providerFor: (_role: Role) => explainer.provider,
+      tools: toolOptions(store).options,
+    });
+
+    const chatSystem = planner.requests[0]?.system ?? "";
+    expect(chatSystem).toContain("never refuse such a request");
+    expect(chatSystem).toContain("wipe the project to start over");
+    expect(chatSystem).not.toContain("Only use tools to look");
+    expect(explainer.requests[0]?.system).toContain("Only use tools to look, never to change files");
   });
 });

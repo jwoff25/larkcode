@@ -76,3 +76,10 @@ A rule is `Read`, `Read(<path or glob>)`, `Bash`, `Bash(<command>)` or `Bash(<pr
 then `allow`. With no rule, reading in the project and the extra folders, and read-only commands there (`ls`, `cat`,
 `head`, `tail`, `wc`, `grep`, `stat`, `du`, `pwd`), go ahead; anything else asks in the chat, where "always allow"
 saves a rule for that project. Allowing more (`allow`, `add-dir`, `remove`) only works in a terminal.
+
+In Code mode the chat also does what you ask of your machine once you allow it: delete or move files, wipe the project
+to start over, install packages, run git or scripts. Commands that can delete files (`rm`, `rmdir`, shells such as
+`bash -c`, `git clean`, `git reset --hard`, `git checkout .`) ask every time, with no "always" choice. Before the first
+command that may change the project in a message, LarkCode saves it in the checkpoint
+`refs/larkcode/checkpoints/before-chat-command`. Nothing can change `.harness/`, LarkCode's own state, so wiping the
+project keeps it (and `git clean -x`, which would delete it, is refused). Explain mode only looks.

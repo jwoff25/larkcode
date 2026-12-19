@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
-import { atomicWrite } from "./store.js";
+import { atomicWrite, HARNESS_DIR } from "./store.js";
 import { userConfigDir } from "./user-config.js";
 
 /**
@@ -82,7 +82,69 @@ export interface PermissionContext {
 export const READ_ONLY_COMMANDS: readonly string[] = ["ls", "cat", "head", "tail", "wc", "pwd", "stat", "grep", "du"];
 
 /**
- * Decides whether the chat may make `request`: a matching `deny` rule refuses it, then a matching `ask` rule asks,
+ * Programs that delete files, or (shells) can do anything. They always ask, unless a rule says otherwise, and "always
+ * allow" never remembers them: each one is the user's call, every time.
+ */
+export const DESTRUCTIVE_COMMANDS: readonly string[] = [
+  "rm",
+  "rmdir",
+  "unlink",
+  "shred",
+  "trash",
+  "del",
+  "erase",
+  "rd",
+  "Remove-Item",
+  "sh",
+  "bash",
+  "zsh",
+  "fish",
+  "dash",
+  "cmd",
+  "cmd.exe",
+  "powershell",
+  "powershell.exe",
+  "pwsh",
+];
+
+/** True when `command` is in `DESTRUCTIVE_COMMANDS` or is a `git` command that throws work away. */
+export function isDestructiveCommand(command: readonly string[]): boolean {
+  const [program, subcommand] = command;
+  if (program === undefined) return false;
+  if (DESTRUCTIVE_COMMANDS.includes(program)) return true;
+  if (program !== "git") return false;
+  if (subcommand === "clean") return true;
+  if (subcommand === "reset") return command.includes("--hard");
+  if (subcommand === "checkout" || subcommand === "restore") return command.includes(".");
+  return false;
+}
+
+/**
+ * Why `request` would break LarkCode itself, or undefined when it wouldn't: `.harness/` is the session's own state
+ * (start fresh with a session action instead), so a command other than a read-only one may not work in it, name anything in it, delete a folder
+ * that holds it, or `git clean` ignored files (which `.harness/` is). Rules can't allow these.
+ */
+export function harnessGuard(request: ToolRequest, context: PermissionContext): string | undefined {
+  if (request.tool === "read" || READ_ONLY_COMMANDS.includes(request.command[0] ?? "")) return undefined;
+  const harness = join(resolve(context.projectRoot), HARNESS_DIR);
+  const paths = [request.cwd, ...pathArguments(request)];
+  const reason = `${HARNESS_DIR}/ is LarkCode's own state, so the chat can't change it: delete the other files and keep ${HARNESS_DIR}/, and use a session action to start over`;
+  if (paths.some((path) => isInside(harness, path))) return reason;
+  const [program, subcommand] = request.command;
+  // Without a shell nothing expands, so a script is the only place the name can hide.
+  if (program !== undefined && DESTRUCTIVE_COMMANDS.includes(program)) {
+    if (request.command.slice(1).some((arg) => arg.includes(HARNESS_DIR))) return reason;
+    if (pathArguments(request).some((path) => isInside(path, harness))) return reason;
+  }
+  if (program === "git" && subcommand === "clean" && request.command.some((arg) => /^-[a-zA-Z]*[xX]/.test(arg))) {
+    return `git clean -x would delete ${HARNESS_DIR}/, LarkCode's own state: use git clean -fd, which keeps ignored files`;
+  }
+  return undefined;
+}
+
+/**
+ * Decides whether the chat may make `request`: `harnessGuard` refuses anything that would break LarkCode, then a
+ * matching `deny` rule refuses it, then a matching `ask` rule asks,
  * then a matching `allow` rule allows it. With no matching rule, reading inside the project or an extra folder is
  * allowed, and so is a read-only command (see `READ_ONLY_COMMANDS`) whose folder and paths are all inside them;
  * anything else asks.
@@ -92,6 +154,8 @@ export function decidePermission(
   permissions: Permissions,
   context: PermissionContext,
 ): PermissionDecision {
+  const guard = harnessGuard(request, context);
+  if (guard) return { decision: "deny", reason: guard };
   for (const list of ["deny", "ask", "allow"] as const) {
     const rule = permissions[list].find((r) => ruleMatches(r, request, context));
     if (rule)
@@ -115,6 +179,9 @@ export function decidePermission(
       : { decision: "ask", reason: "Outside the project and the extra folders" };
   }
   const program = request.command[0];
+  if (isDestructiveCommand(request.command)) {
+    return { decision: "ask", reason: "It can delete files, so LarkCode asks every time" };
+  }
   if (program === undefined || !READ_ONLY_COMMANDS.includes(program)) {
     return { decision: "ask", reason: "Not a read-only command" };
   }
@@ -202,7 +269,8 @@ function pathArguments(request: Extract<ToolRequest, { tool: "run" }>): string[]
 /**
  * What "always allow" remembers for `request`, so the same kind of request goes ahead next time: the folder it
  * reached outside the working folders, and for a command that isn't read-only, a rule for that command and its
- * subcommand (`Bash(git status:*)`, `Bash(ls:*)`).
+ * subcommand (`Bash(git status:*)`, `Bash(ls:*)`). Nothing for a command that can delete files
+ * (`isDestructiveCommand`), which asks every time.
  */
 export function alwaysAllowFor(
   request: ToolRequest,
@@ -214,6 +282,7 @@ export function alwaysAllowFor(
   if (request.tool === "read") {
     return { rules: [], directories: outside(request.path) ? [request.path] : [] };
   }
+  if (isDestructiveCommand(request.command)) return { rules: [], directories: [] };
   const directories = [request.cwd, ...pathArguments(request)]
     .filter(outside)
     .map((path) => (path === request.cwd ? path : dirname(path)));

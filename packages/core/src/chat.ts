@@ -141,7 +141,9 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "then each chunk, with its quiz and manual tests where they are on.\n\n" +
     "Read the user's message and choose a route:\n" +
     "- answer: a question, an explanation, or anything that needs no code change. Put the full answer in reply, " +
-    "grounded in the project's files. Name files and functions in `backticks`.\n" +
+    "grounded in the project's files. Name files and functions in `backticks`. Also answer, with tools that do it " +
+    "and estimatedChunks 0, when the user asks you to do something on their machine rather than write code: " +
+    "delete files, wipe the project to start over, install a package, run a command or a git operation.\n" +
     `- quick: a small, well-defined code change that fits in 1 to ${QUICK_CHANGE_MAX_CHUNKS} chunks of the line ` +
     "budget (a bug fix, a flag, a small function and its test). reply says in one or two sentences what you will " +
     "change; LarkCode then writes it and delivers it chunk by chunk for review.\n" +
@@ -169,10 +171,10 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "many lines. estimatedChunks is your estimate of the chunks it takes (0 for a question or a session move). " +
     "While a task is under way, a new code change can't start until it is finished or scrapped: answer, and say " +
     "the user can finish the task, or start over with the change (restart-plan, restart-spec or start-fresh). " +
-    "When no task is under way, a message that describes something to build or change is quick or plan, never " +
+    "When no task is under way, a message that describes code to build or change is quick or plan, never " +
     "answer, whatever the conversation says was approved before. " +
-    "Never say you did something the route doesn't do: answer changes nothing, so don't claim you approved, " +
-    "wrote, reset or started anything. Be direct and concise; write like a senior engineer pairing with the user.\n\n" +
+    "Never say you did something you didn't: answer moves nothing in the session, so don't claim you approved, " +
+    "wrote, reset or started anything, except what the tools you ran did, as their results show. Be direct and concise; write like a senior engineer pairing with the user.\n\n" +
     `${CHAT_TOOLS_GUIDE}\n\n` +
     writingGuide("chat"),
   schema: TriageSchema,
