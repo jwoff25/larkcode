@@ -3,6 +3,7 @@ import {
   type Chunk,
   type Config,
   MAX_MANUAL_TEST_DATA_FILES,
+  MAX_MANUAL_TEST_PREREQUISITES,
   MAX_MANUAL_TESTS,
   ManualTestDataSchema,
   ManualTestSchema,
@@ -13,10 +14,12 @@ import { z } from "zod";
 import { describeEntryPoint, type EntryPoint, mentionsMissingEntryPoint } from "./entry-points.js";
 import { type ExplainedFile, numberLines } from "./explain.js";
 import type { RolePrompt } from "./roles.js";
+import type { RunInfo } from "./run-info.js";
 import { writingGuide } from "./writing-guide.js";
 
 const ManualTestsDraftShapeSchema = z.strictObject({
   note: z.string().min(1).nullable(),
+  prerequisites: z.array(z.string().min(1)).max(MAX_MANUAL_TEST_PREREQUISITES),
   tests: z.array(ManualTestSchema.omit({ checked: true })).max(MAX_MANUAL_TESTS),
   testData: z.array(ManualTestDataSchema).max(MAX_MANUAL_TEST_DATA_FILES),
 });
@@ -74,11 +77,17 @@ const TEST_RUNNER =
 const WRITE_CODE =
   /\brepl\b|\bnode (-e|-p|--eval|--print)\b|\bpython3? -c\b|\bruby -e\b|\b(create|write|save|make) (a |an |the |this )?(new |small |short |quick |test )?(script|test file|stub)\b|\bpaste (this|the following) (code|snippet)\b/;
 
+/** A step as compared with the prerequisites: lower case, spaces collapsed, no trailing full stop. */
+function normalStep(step: string): string {
+  return step.trim().toLowerCase().replace(/\s+/g, " ").replace(/\.$/, "");
+}
+
 /**
- * The draft's schema: no tests needs a note saying why, no two tests may check the same thing, no step may run an
- * entry point that isn't in the project yet (`missing`; `presentPaths` are the files that are), no step may run the
- * automated tests or have the user write code (`checks` names the project's test command), and test data files need
- * paths of their own.
+ * The draft's schema: no tests needs a note saying why (and no prerequisites), tests need the prerequisites that get
+ * the program running and don't repeat them in their steps, no two tests may check the same thing, no step or
+ * prerequisite may run an entry point that isn't in the project yet (`missing`; `presentPaths` are the files that
+ * are), run the automated tests or have the user write code (`checks` names the project's test command), and test
+ * data files need paths of their own.
  */
 export function manualTestsDraftSchemaFor(
   missing: readonly EntryPoint[],
@@ -104,6 +113,39 @@ export function manualTestsDraftSchemaFor(
         message: "with no tests, say why there is nothing to try by hand yet",
       });
     }
+    if (draft.tests.length === 0 && draft.prerequisites.length > 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["prerequisites"],
+        message: "with no tests there is nothing to prepare: prerequisites is []",
+      });
+    }
+    if (draft.tests.length > 0 && draft.prerequisites.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["prerequisites"],
+        message:
+          "list everything the user does before the first test to get the program running: install what it needs, " +
+          "build or compile it, start its server, open it (the page's URL, the app, a terminal in the right folder)",
+      });
+    }
+    const checkStep = (step: string, path: (string | number)[]) => {
+      const automated = automatedStepProblem(step, checks);
+      if (automated !== undefined) ctx.addIssue({ code: "custom", path, message: automated });
+      const entry = mentionsMissingEntryPoint(step, missing, presentPaths);
+      if (entry === undefined) return;
+      ctx.addIssue({
+        code: "custom",
+        path,
+        message:
+          `${entry.path} isn't in the project yet, so this step can't run (${describeEntryPoint(entry)} needs it). ` +
+          "Test the chunk another way, or give no tests and say in note when it can be run.",
+      });
+    };
+    draft.prerequisites.forEach((step, i) => {
+      checkStep(step, ["prerequisites", i]);
+    });
+    const prerequisites = new Set(draft.prerequisites.map(normalStep));
     const seen = new Set<string>();
     draft.tests.forEach((test, i) => {
       const title = test.title.trim().toLowerCase();
@@ -112,19 +154,14 @@ export function manualTestsDraftSchemaFor(
       }
       seen.add(title);
       test.steps.forEach((step, j) => {
-        const automated = automatedStepProblem(step, checks);
-        if (automated !== undefined) {
-          ctx.addIssue({ code: "custom", path: ["tests", i, "steps", j], message: automated });
+        if (prerequisites.has(normalStep(step))) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["tests", i, "steps", j],
+            message: "this step is already a prerequisite, done once before the tests: leave it out of the test",
+          });
         }
-        const entry = mentionsMissingEntryPoint(step, missing, presentPaths);
-        if (entry === undefined) return;
-        ctx.addIssue({
-          code: "custom",
-          path: ["tests", i, "steps", j],
-          message:
-            `${entry.path} isn't in the project yet, so this step can't run (${describeEntryPoint(entry)} needs it). ` +
-            "Test the chunk another way, or give no tests and say in note when it can be run.",
-        });
+        checkStep(step, ["tests", i, "steps", j]);
       });
     });
   });
@@ -148,6 +185,8 @@ export interface ManualTestsInput {
   notRunnableYet?: readonly NotRunnableYet[];
   /** Files the chunk adds that nothing in the project uses yet (see `unwiredFiles`): the running program can't reach them. */
   unwired?: readonly string[];
+  /** How the project is built and run, for the prerequisites. */
+  runInfo?: RunInfo;
 }
 
 /**
@@ -183,8 +222,20 @@ export const manualTestsPrompt: RolePrompt<ManualTestsInput, ManualTestsDraft> =
     "endpoints the user has no way to reach. When a state can't be reached through the program in a few minutes, " +
     "leave that test out and say why in note.\n" +
     "Manual tests are not automated tests. Never ask the user to run the unit or integration tests, the test " +
-    "suite, the build or the type checker: LarkCode runs those itself. Never ask them to write code, a script or " +
-    "a stub, to open a REPL, or to run code with node -e or python -c.\n" +
+    "suite, the type checker or a build as a check: LarkCode runs those itself. Never ask them to write code, a " +
+    "script or a stub, to open a REPL, or to run code with node -e or python -c.\n" +
+    "Prerequisites come first: the steps the user does once, in order, before any test, so that every test can " +
+    "start from a running program. Include everything it takes, with exact commands, because LarkCode checked the " +
+    "code in a copy of the project and nothing is running in the user's own: open a terminal in the project folder " +
+    "(name the subfolder when the program lives in one); install dependencies with the project's setup command " +
+    "when the program needs them (always when this chunk adds a dependency); build or compile the program when it " +
+    "has to be built to run (gcc, cargo build, dotnet build, npm run build); start each server or process the tests " +
+    "use (the dev server, the API, a database) and say what shows it is ready, such as the URL it prints; then open " +
+    "it (the page's URL in a browser, the app, the command's --help). Take the commands from the project's own " +
+    "files below (package.json scripts, a Makefile, a README), never guess a script that isn't there. Say when a " +
+    "step keeps running in its terminal and the next one needs a second terminal. One action per step. Tests then " +
+    "start from that point and never repeat a prerequisite. A test that needs the program restarted or a different " +
+    "start says so in its own steps. With no tests, prerequisites is [].\n" +
     `Test data: when a test needs input files (a CSV to import, a JSON config to load, a sample document), put ` +
     `each one in testData with its full content. LarkCode writes them to ${manualTestDataPath("")} before the ` +
     `user starts and deletes them afterwards, so the user never makes or cleans up test data. In steps, name each ` +
@@ -200,15 +251,26 @@ export const manualTestsPrompt: RolePrompt<ManualTestsInput, ManualTestsDraft> =
     "new files nothing uses yet, the user can't see them by running the program (a component no page renders, a " +
     "route no router mounts), so never ask them to look for that behaviour in the app; test what the program does " +
     "reach, or give no tests and say in note that nothing uses the new code yet.\n" +
-    "note: anything the user needs before the tests (such as starting the dev server), or null; with no tests, " +
-    "why there is nothing to try by hand yet and when there will be.\n\n" +
+    "note: anything else the user should know about the tests (not the setup, which goes in prerequisites), or " +
+    "null; with no tests, why there is nothing to try by hand yet and when there will be.\n\n" +
     writingGuide("manual-tests"),
   schema: manualTestsDraftSchema,
   render: (input) => [{ role: "user", content: renderManualTestsInput(input) }],
 };
 
 function renderManualTestsInput(input: ManualTestsInput): string {
-  const { spec, depth, checks, planChunk, chunk, builtSoFar, files, notRunnableYet = [], unwired = [] } = input;
+  const {
+    spec,
+    depth,
+    checks,
+    planChunk,
+    chunk,
+    builtSoFar,
+    files,
+    notRunnableYet = [],
+    unwired = [],
+    runInfo,
+  } = input;
   const style =
     depth === "teach"
       ? "Depth: teach. The reader is learning: spell out every step and say what each result shows. 2 to 4 tests."
@@ -219,6 +281,7 @@ function renderManualTestsInput(input: ManualTestsInput): string {
     checks === undefined
       ? "The project's commands aren't known."
       : `The project's commands:\n${commandLines(checks).join("\n")}`,
+    ...(runInfo === undefined ? [] : renderRunInfo(runInfo)),
     builtSoFar.length === 0
       ? "This is the first chunk."
       : `Already in the project:\n${builtSoFar.map((c) => `- ${c.id}: ${c.title}`).join("\n")}`,
@@ -248,6 +311,19 @@ function renderManualTestsInput(input: ManualTestsInput): string {
         : `${file.path} with the chunk applied:\n${numberLines(file.content)}`,
     ),
   ].join("\n\n");
+}
+
+/** The project's run files and file list, for the prerequisites. */
+function renderRunInfo(runInfo: RunInfo): string[] {
+  const more = runInfo.morePaths > 0 ? `\n…and ${runInfo.morePaths} more` : "";
+  return [
+    runInfo.runFiles.length === 0
+      ? "The project has no files that say how to build or run it (no package.json, Makefile, README and so on)."
+      : `How the project is built and run, from its own files:\n${runInfo.runFiles
+          .map((file) => `${file.path}:\n${file.content}`)
+          .join("\n\n")}`,
+    `Files in the project with the chunk applied:\n${runInfo.paths.map((path) => `- ${path}`).join("\n")}${more}`,
+  ];
 }
 
 function commandLines(checks: Checks): string[] {

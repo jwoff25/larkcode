@@ -665,6 +665,7 @@ describe("the desktop session service", () => {
     const root = await repo();
     const tests = {
       note: null,
+      prerequisites: ["Open a terminal in the project folder"],
       tests: [
         {
           title: "a is 1",
@@ -689,7 +690,7 @@ describe("the desktop session service", () => {
     const presented = await handlers["session.approve"]({});
     expect(presented.view.harness).toMatchObject({
       phase: "VERIFY",
-      manualTests: { mode: "gated", note: null, tests: [], isWritten: false, testData: [] },
+      manualTests: { mode: "gated", note: null, prerequisites: [], tests: [], isWritten: false, testData: [] },
     });
     await expect(handlers["session.approve"]({})).rejects.toThrow(/manual tests to check off/);
 
@@ -697,6 +698,7 @@ describe("the desktop session service", () => {
     expect(started.notices).toEqual(["Try each test in the Manual tests panel and check it off when it works."]);
     expect(started.view.harness?.manualTests).toMatchObject({
       isWritten: true,
+      prerequisites: ["Open a terminal in the project folder"],
       tests: [{ title: "a is 1", checked: false }],
       testData: [".harness/test-data/input.txt"],
     });

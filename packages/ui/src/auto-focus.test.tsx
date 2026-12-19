@@ -65,7 +65,7 @@ describe("bringing the ready panel to the front", () => {
   });
 
   it("shows a new chunk's changes first, and Manual tests only once its test cases are written", async () => {
-    const tests = { mode: "gated" as const, note: null, tests: [], testData: [] };
+    const tests = { mode: "gated" as const, note: null, prerequisites: [], tests: [], testData: [] };
     const chat = await openApp(
       sessionView(harnessView({ ...minimal, phase: "VERIFY", manualTests: { ...tests, isWritten: false } })),
       [sessionView(harnessView({ ...minimal, phase: "VERIFY", manualTests: { ...tests, isWritten: true } }))],
@@ -98,7 +98,7 @@ describe("focusMomentFor", () => {
     expect(at({ phase: "AWAIT_DECISION" })?.panel).toBe("changes");
     const round = { graded: false as const, reexplanation: null, questions: [] };
     expect(at({ phase: "QUIZ", quiz: { mode: "gated", passThreshold: 0.8, rounds: [round] } })?.panel).toBe("quiz");
-    const written = { mode: "gated" as const, note: null, tests: [], isWritten: true, testData: [] };
+    const written = { mode: "gated" as const, note: null, prerequisites: [], tests: [], isWritten: true, testData: [] };
     expect(at({ phase: "VERIFY", manualTests: written })?.panel).toBe("tests");
     expect(at({ phase: "RECONCILE" })?.panel).toBe("review");
   });
@@ -106,7 +106,14 @@ describe("focusMomentFor", () => {
   it("keeps a new chunk's changes in front until its quiz questions or manual tests are written", () => {
     // Just arrived: the quiz and the manual tests are still a button to press.
     expect(at({ phase: "QUIZ", quiz: { mode: "gated", passThreshold: 0.8, rounds: [] } })?.panel).toBe("changes");
-    const unwritten = { mode: "gated" as const, note: null, tests: [], isWritten: false, testData: [] };
+    const unwritten = {
+      mode: "gated" as const,
+      note: null,
+      prerequisites: [],
+      tests: [],
+      isWritten: false,
+      testData: [],
+    };
     expect(at({ phase: "VERIFY", manualTests: unwritten })?.panel).toBe("changes");
   });
 
@@ -122,11 +129,15 @@ describe("focusMomentFor", () => {
     );
     expect(at({ phase: "SPEC_REVIEW", spec: "a" })?.key).not.toBe(at({ phase: "SPEC_REVIEW", spec: "b" })?.key);
     expect(
-      at({ phase: "VERIFY", manualTests: { mode: "gated", note: null, tests: [], isWritten: false, testData: [] } })
-        ?.key,
+      at({
+        phase: "VERIFY",
+        manualTests: { mode: "gated", note: null, prerequisites: [], tests: [], isWritten: false, testData: [] },
+      })?.key,
     ).not.toBe(
-      at({ phase: "VERIFY", manualTests: { mode: "gated", note: null, tests: [], isWritten: true, testData: [] } })
-        ?.key,
+      at({
+        phase: "VERIFY",
+        manualTests: { mode: "gated", note: null, prerequisites: [], tests: [], isWritten: true, testData: [] },
+      })?.key,
     );
     expect(at({ phase: "AWAIT_DECISION" })?.key).toBe(at({ phase: "AWAIT_DECISION" })?.key);
   });
