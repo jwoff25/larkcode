@@ -1,4 +1,5 @@
 import { TERMINAL_LIMIT } from "@larkcode/rpc";
+import type { TerminalSelection } from "@larkcode/schema";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -9,8 +10,9 @@ import {
   useState,
 } from "react";
 import type { ColorScheme } from "../highlight.js";
-import { Close, Plus, Restart, TerminalIcon, Trash } from "../icons.js";
+import { Close, Plus, Question, Restart, TerminalIcon, Trash } from "../icons.js";
 import type { TerminalClient, TerminalConnection, TerminalStatus } from "./terminal-connection.js";
+import { terminalSelection } from "./terminal-selection.js";
 import { TerminalTab } from "./terminal-tab.js";
 
 /** Where the window remembers how tall the user made the terminal. */
@@ -76,6 +78,8 @@ type Props = {
   scheme: ColorScheme;
   /** Counts New Terminal commands: each one after the panel mounted (and one before) opens a tab. */
   newTabRequests: number;
+  /** Asks LarkCode about output the user selected in a terminal. */
+  onAsk: (selection: TerminalSelection) => void;
 };
 
 /**
@@ -83,7 +87,7 @@ type Props = {
  * the first time it opens and stays mounted while hidden, so the shells and their scrollback survive closing the
  * panel. After a reload it reattaches to the shells still running; closing the last tab hides the panel.
  */
-export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests }: Props) {
+export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests, onAsk }: Props) {
   const idPrefix = useId();
   /** Undefined while the panel asks which shells are already running. */
   const [tabs, setTabs] = useState<Tab[] | undefined>(undefined);
@@ -92,6 +96,8 @@ export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests 
   const [height, setHeight] = useState(readTerminalHeight);
   const connections = useRef(new Map<number, TerminalConnection>());
   const [connectedKeys, setConnectedKeys] = useState<ReadonlySet<number>>(new Set());
+  /** The text selected in each tab that has a selection. */
+  const [selections, setSelections] = useState<ReadonlyMap<number, string>>(new Map());
   const nextKey = useRef(1);
   const handledRequests = useRef(0);
   const tabRefs = useRef(new Map<number, HTMLButtonElement>());
@@ -137,6 +143,11 @@ export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests 
     const remaining = tabs.filter((tab) => tab.key !== key);
     setTabs(remaining);
     setStatuses((current) => {
+      const next = new Map(current);
+      next.delete(key);
+      return next;
+    });
+    setSelections((current) => {
       const next = new Map(current);
       next.delete(key);
       return next;
@@ -205,6 +216,15 @@ export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests 
   };
   const activeConnection = activeKey !== undefined ? connections.current.get(activeKey) : undefined;
   const isActiveConnected = activeKey !== undefined && connectedKeys.has(activeKey);
+  /** Asks about `text`, selected in the tab `key`, naming the tab by its number and its shell. */
+  const askAbout = (key: number, text: string) => {
+    if (!tabs) return;
+    const number = tabs.findIndex((tab) => tab.key === key) + 1;
+    const status = statuses.get(key);
+    const selection = terminalSelection(text, number, status?.kind === "running" ? shellName(status.shell) : undefined);
+    if (selection) onAsk(selection);
+  };
+  const activeSelection = activeKey !== undefined ? (selections.get(activeKey) ?? "") : "";
   const tabId = (key: number) => `${idPrefix}-tab-${key}`;
   const screenId = (key: number) => `${idPrefix}-screen-${key}`;
   return (
@@ -267,6 +287,17 @@ export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests 
           })}
         </div>
         <div className="terminal-actions">
+          {activeKey !== undefined && activeSelection.trim() !== "" ? (
+            <button
+              type="button"
+              className="ghost terminal-ask"
+              onClick={() => askAbout(activeKey, activeSelection)}
+              title="Ask LarkCode about the selected output (or right-click it)"
+            >
+              <Question size={13} />
+              Ask LarkCode
+            </button>
+          ) : null}
           <button
             type="button"
             className="ghost icon-button"
@@ -334,6 +365,16 @@ export function TerminalPanel({ client, isOpen, onClose, scheme, newTabRequests 
               return next;
             })
           }
+          onSelection={(text) =>
+            setSelections((current) => {
+              if ((current.get(tab.key) ?? "") === text) return current;
+              const next = new Map(current);
+              if (text === "") next.delete(tab.key);
+              else next.set(tab.key, text);
+              return next;
+            })
+          }
+          onAsk={(text) => askAbout(tab.key, text)}
           onConnection={(connection) => {
             if (connection) connections.current.set(tab.key, connection);
             else connections.current.delete(tab.key);

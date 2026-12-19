@@ -28,19 +28,43 @@ export const MAX_CODE_SELECTION_CHARS = 20_000;
  * `-` or space marker). `range` numbers the lines in the file as it is now, except for a selection of removed lines
  * only, which numbers them in the file as it was.
  */
-export const CodeSelectionSchema = z.strictObject({
+export const FileSelectionSchema = z.strictObject({
   file: ProjectPathSchema,
   range: LineRangeSchema,
   view: z.enum(["file", "diff"]),
   text: z.string().min(1).max(MAX_CODE_SELECTION_CHARS),
 });
+export type FileSelection = z.infer<typeof FileSelectionSchema>;
+
+/**
+ * Output the user selected in a terminal tab to ask about: `terminal` is the tab's number as the panel shows it, and
+ * `shell` the shell's program name (`zsh`) when it was running.
+ */
+export const TerminalSelectionSchema = z.strictObject({
+  view: z.literal("terminal"),
+  terminal: z.number().int().positive(),
+  shell: z.string().min(1).max(200).optional(),
+  text: z.string().min(1).max(MAX_CODE_SELECTION_CHARS),
+});
+export type TerminalSelection = z.infer<typeof TerminalSelectionSchema>;
+
+/** What a message asks about: lines of code, or output from a terminal. */
+export const CodeSelectionSchema = z.union([FileSelectionSchema, TerminalSelectionSchema]);
 export type CodeSelection = z.infer<typeof CodeSelectionSchema>;
 
-/** "lines 12–18 of src/a.ts" (or "line 12 of …"), for the chat and the prompts. */
-export function describeCodeSelection(selection: Pick<CodeSelection, "file" | "range">): string {
+/**
+ * "lines 12–18 of src/a.ts" (or "line 12 of …"), or "output from terminal 2", for the chat and the prompts.
+ */
+export function describeCodeSelection(selection: CodeSelection | Pick<FileSelection, "file" | "range">): string {
+  if (isTerminalSelection(selection)) return `output from terminal ${selection.terminal}`;
   const { startLine, endLine } = selection.range;
   const lines = startLine === endLine ? `line ${startLine}` : `lines ${startLine}–${endLine}`;
   return `${lines} of ${selection.file}`;
+}
+
+/** True when the user selected terminal output rather than code. */
+export function isTerminalSelection(selection: object): selection is TerminalSelection {
+  return "view" in selection && selection.view === "terminal";
 }
 
 /** What started a turn: a message the user typed, or a button they pressed (Approve, Reject, ...). */

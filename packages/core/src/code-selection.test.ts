@@ -34,6 +34,17 @@ describe("code selections in prompts", () => {
     expect(fenced("a ``` b")).toBe("````\na ``` b\n````");
   });
 
+  it("quote terminal output as it is, naming the terminal and its shell", () => {
+    const output: CodeSelection = { view: "terminal", terminal: 2, shell: "zsh", text: "$ npm test\nFAIL sum.test.js" };
+    expect(withCodeSelection("Why does this fail?", output)).toBe(
+      "The user selected this output in terminal 2 of LarkCode's terminal panel (a zsh shell that started in the " +
+        "project's folder):\n```\n$ npm test\nFAIL sum.test.js\n```\n\nTheir message is about that output:\n" +
+        "Why does this fail?",
+    );
+    expect(withCodeSelection("Why?", { view: "terminal", terminal: 1, text: "x" })).toContain("(a shell that started");
+    expect(codeSelectionNote(output)).toBe(" [about output from terminal 2]");
+  });
+
   it("are named in the conversation history", () => {
     const turn: ChatTurn = {
       id: "t1",

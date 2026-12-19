@@ -52,6 +52,8 @@ export function composerPlaceholder(
 
 /** What a message about selected lines says when the user sends it without typing anything. */
 export const DEFAULT_CODE_QUESTION = "Explain these lines.";
+/** What a message about selected terminal output says when the user sends it without typing anything. */
+export const DEFAULT_OUTPUT_QUESTION = "Explain this output.";
 
 const EXAMPLES = [
   "Explain how this project is organised",
@@ -151,7 +153,8 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
     setAttachments([]);
     setAttachError(undefined);
     clearCodeQuestion();
-    const said = message === "" ? DEFAULT_CODE_QUESTION : message;
+    const said =
+      message !== "" ? message : codeQuestion?.view === "terminal" ? DEFAULT_OUTPUT_QUESTION : DEFAULT_CODE_QUESTION;
     if (isBusy) controls.queueMessage(said, mode, extras);
     else void controls.chat(said, mode, extras);
   };
@@ -387,7 +390,9 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
               answering
                 ? "Say what this edit is, in your own words…"
                 : codeQuestion && !question
-                  ? "Ask about the selected lines, or send to have them explained…"
+                  ? codeQuestion.view === "terminal"
+                    ? "Ask about the selected output, or send to have it explained…"
+                    : "Ask about the selected lines, or send to have them explained…"
                   : composerPlaceholder(harness.phase, mode, question !== undefined, isBusy, attachments.length > 0)
             }
             onChange={(event) => setText(event.target.value)}
