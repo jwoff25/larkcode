@@ -4298,6 +4298,7 @@ and the terminal has the focus again; the paste is the selected output. 3. The m
 
 **Expected:** The chip's output starts with `[earlier output left out]` followed by the last lines, ending at `20000`;
 the message sends without an error.
+
 ## Fixing the chunk on show from the chat
 
 ### FX-1 Report a problem while trying a chunk's manual tests
