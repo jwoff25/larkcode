@@ -98,7 +98,9 @@ export function explainModePrompt(snapshot: ProjectSnapshot): RolePrompt<Explain
       "so each must make sense on its own, without the chat. kind is block (what a block does), line (one tricky " +
       "line), why (a design choice) or warning (a pitfall or limitation). Leave notes empty when the answer isn't " +
       "about specific code, such as a question about the spec or the plan. When the user selected lines to ask about, " +
-      "answer about those lines and put at least one note on them.\n\n" +
+      "answer about those lines and put at least one note on them. Output the user selected in a terminal isn't code: " +
+      "explain it, and put notes only on code in the project that your answer explains (such as the line an error " +
+      "points to).\n\n" +
       `${CHAT_LOOK_ONLY_TOOLS_GUIDE}\n\n` +
       writingGuide("explanation"),
     schema: explainAnswerSchema(snapshot),

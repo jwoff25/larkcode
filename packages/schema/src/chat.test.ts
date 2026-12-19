@@ -89,3 +89,27 @@ describe("code selections", () => {
     expect(describeCodeSelection({ ...selection, range: { startLine: 7, endLine: 7 } })).toBe("line 7 of src/a.ts");
   });
 });
+
+describe("terminal selections", () => {
+  const output = { view: "terminal" as const, terminal: 2, shell: "zsh", text: "Error: no such file" };
+
+  it("ride on a message turn as the selection", () => {
+    const parsed = ChatTurnSchema.parse(
+      turn("t1", { trigger: { type: "message", text: "Why?", mode: "code", code: output } }),
+    );
+    expect(parsed.trigger).toMatchObject({ code: output });
+  });
+
+  it("refuse empty or oversized output and a tab number below 1", () => {
+    expect(CodeSelectionSchema.safeParse({ ...output, text: "" }).success).toBe(false);
+    expect(CodeSelectionSchema.safeParse({ ...output, terminal: 0 }).success).toBe(false);
+    expect(CodeSelectionSchema.safeParse({ ...output, text: "x".repeat(MAX_CODE_SELECTION_CHARS + 1) }).success).toBe(
+      false,
+    );
+    expect(CodeSelectionSchema.safeParse({ ...output, file: "src/a.ts" }).success).toBe(false);
+  });
+
+  it("are described by their terminal", () => {
+    expect(describeCodeSelection(output)).toBe("output from terminal 2");
+  });
+});

@@ -1,4 +1,4 @@
-import { type CodeSelection, describeCodeSelection } from "@larkcode/schema";
+import { type CodeSelection, describeCodeSelection, isTerminalSelection } from "@larkcode/schema";
 
 /** `text` in a Markdown code fence longer than any run of backticks inside it, so the fence can't close early. */
 export function fenced(text: string, language = ""): string {
@@ -9,10 +9,19 @@ export function fenced(text: string, language = ""): string {
 
 /**
  * `message` as the models read it when the user selected code to ask about: the selected lines first, quoted with
- * their line numbers, then the message, which is about them. Without a selection, `message` as it is.
+ * their line numbers, then the message, which is about them. Output selected in a terminal is quoted as it is.
+ * Without a selection, `message` as it is.
  */
 export function withCodeSelection(message: string, code: CodeSelection | undefined): string {
   if (!code) return message;
+  if (isTerminalSelection(code)) {
+    const shell = code.shell ? `a ${code.shell} shell` : "a shell";
+    return (
+      `The user selected this output in terminal ${code.terminal} of LarkCode's terminal panel (${shell} that ` +
+      `started in the project's folder):\n${fenced(code.text)}\n\n` +
+      `Their message is about that output:\n${message}`
+    );
+  }
   const where =
     code.view === "diff"
       ? `The user selected ${describeCodeSelection(code)} in the chunk's diff (lines marked + were added, - removed; ` +
