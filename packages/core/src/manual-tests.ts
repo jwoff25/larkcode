@@ -11,6 +11,7 @@ import { manualTestsPromptFor, type NotRunnableYet } from "./manual-tests-prompt
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { runRole } from "./roles.js";
+import { collectRunInfo } from "./run-info.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { unwiredFilesInCommit } from "./wiring.js";
 
@@ -74,7 +75,10 @@ export async function startManualTests(projectRoot: string, options: ManualTests
     explainedFiles(git, chunk.baseSha, chunk.appliedSha),
     runnableAt(git, chunk.appliedSha, plan, index),
   ]);
-  const unwired = await unwiredInChunk(git, chunk, files, runnable.paths);
+  const [unwired, runInfo] = await Promise.all([
+    unwiredInChunk(git, chunk, files, runnable.paths),
+    collectRunInfo(runnable.paths, (path) => git.tryShowFile(chunk.appliedSha, path)),
+  ]);
   const builtSoFar = plan.chunks
     .slice(0, index)
     .filter((c) => c.status === "approved" || c.status === "partial" || c.status === "skipped");
@@ -95,6 +99,7 @@ export async function startManualTests(projectRoot: string, options: ManualTests
       files,
       notRunnableYet: runnable.notRunnableYet,
       unwired,
+      runInfo,
     },
     { signal: options.signal },
   );
@@ -102,6 +107,7 @@ export async function startManualTests(projectRoot: string, options: ManualTests
     chunkId: chunk.id,
     appliedSha: chunk.appliedSha,
     note: draft.note,
+    prerequisites: draft.prerequisites,
     tests: draft.tests.map((test) => ({ ...test, checked: false })),
     testData: draft.testData,
   };

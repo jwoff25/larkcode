@@ -71,24 +71,40 @@ function Checklist({ manualTests, canCheck }: { manualTests: ManualTestsView; ca
           <Markdown text={manualTests.note} reflowCode />
         </div>
       ) : null}
-      {manualTests.testData.length > 0 ? (
-        <div className="manual-test-data">
-          <p className="manual-test-data-intro">
-            LarkCode made these files for the tests and deletes them when you're done with the tests:
-          </p>
-          <ul className="manual-test-data-list">
-            {manualTests.testData.map((path) => (
-              <li key={path}>
-                <code>{path}</code>
-              </li>
-            ))}
-          </ul>
-        </div>
+      {manualTests.prerequisites.length > 0 || manualTests.testData.length > 0 ? (
+        <section className="doc-section manual-test-prerequisites" aria-label="Prerequisites">
+          <h3>Prerequisites</h3>
+          <p className="muted manual-test-section-intro">Do these once, in order, before the tests.</p>
+          {manualTests.prerequisites.length > 0 ? (
+            <ol className="manual-test-steps manual-test-prerequisite-steps">
+              {keyedSteps(manualTests.prerequisites).map(({ key, step }) => (
+                <li key={key}>
+                  <RichText text={step} reflowCode />
+                </li>
+              ))}
+            </ol>
+          ) : null}
+          {manualTests.testData.length > 0 ? (
+            <div className="manual-test-data">
+              <p className="manual-test-data-intro">
+                LarkCode made these files for the tests and deletes them when you're done with the tests:
+              </p>
+              <ul className="manual-test-data-list">
+                {manualTests.testData.map((path) => (
+                  <li key={path}>
+                    <code>{path}</code>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </section>
       ) : null}
       {total === 0 ? (
         <p className="muted">Nothing to test by hand in this chunk.</p>
       ) : (
-        <>
+        <section className="doc-section" aria-label="Test cases">
+          <h3>Test cases</h3>
           <div className="manual-test-progress">
             <p>
               <strong>
@@ -138,7 +154,7 @@ function Checklist({ manualTests, canCheck }: { manualTests: ManualTestsView; ca
               the chunk with what failed.
             </p>
           ) : null}
-        </>
+        </section>
       )}
     </>
   );

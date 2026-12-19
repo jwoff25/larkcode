@@ -97,6 +97,8 @@ export const ManualTestsViewSchema = z.strictObject({
   mode: ManualTestModeSchema,
   /** Null until the tests are written. */
   note: z.string().nullable(),
+  /** What to do once before the tests to get the program running; empty until the tests are written or when none. */
+  prerequisites: z.array(z.string()),
   /** Empty until the tests are written (or when the chunk has nothing to try by hand). */
   tests: z.array(ManualTestSchema),
   /** True once they are written. */

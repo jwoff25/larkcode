@@ -64,8 +64,9 @@ function reply(request: RecordedRequest): string {
   if (body.includes("Suggest manual tests")) {
     return JSON.stringify({
       note: null,
+      prerequisites: ["Open a terminal in the project folder"],
       tests: [
-        { title: "Adds two numbers", steps: ["Open a terminal", "Run node sum.mjs 2 3"], expected: "5" },
+        { title: "Adds two numbers", steps: ["Run node sum.mjs 2 3"], expected: "5" },
         { title: "Adds negatives", steps: ["Run node sum.mjs -1 -2"], expected: "-3" },
       ],
       testData: [{ path: "numbers.txt", content: "1\n2\n" }],
@@ -121,12 +122,16 @@ async function verifyProject(): Promise<{ io: Io; out: string[]; err: string[] }
 const CHECKLIST = [
   "",
   'Manual tests for "Chunk 001":',
-  "LarkCode made these files for the tests and deletes them when you're done with the tests:",
-  "  .harness/test-data/numbers.txt",
+  "",
+  "Prerequisites (do these once, before the tests):",
+  "  1. Open a terminal in the project folder",
+  "  LarkCode made these files for the tests and deletes them when you're done with the tests:",
+  "    .harness/test-data/numbers.txt",
+  "",
+  "Test cases:",
   "",
   "[ ] 1. Adds two numbers",
-  "      1) Open a terminal",
-  "      2) Run node sum.mjs 2 3",
+  "      1) Run node sum.mjs 2 3",
   "      Expect: 5",
   "",
   "[ ] 2. Adds negatives",

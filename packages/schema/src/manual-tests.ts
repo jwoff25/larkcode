@@ -4,6 +4,9 @@ import { ChunkIdSchema, GitShaSchema } from "./common.js";
 /** The most manual tests suggested for one chunk. */
 export const MAX_MANUAL_TESTS = 6;
 
+/** The most prerequisite steps (getting the program running) before one chunk's manual tests. */
+export const MAX_MANUAL_TEST_PREREQUISITES = 8;
+
 /** The most test data files LarkCode prepares for one chunk's manual tests. */
 export const MAX_MANUAL_TEST_DATA_FILES = 6;
 
@@ -63,8 +66,14 @@ export const ManualTestsSchema = z
     chunkId: ChunkIdSchema,
     /** The chunk as it was presented (its `appliedSha`). A chunk presented again gets new tests. */
     appliedSha: GitShaSchema,
-    /** Anything the user needs before or between the tests, or why there are none; null when there's nothing. */
+    /** Anything else the user should know about the tests, or why there are none; null when there's nothing. */
     note: z.string().min(1).nullable(),
+    /**
+     * What the user does once, in order, before any test: everything it takes to get the program running, such as
+     * installing dependencies, compiling it, starting its server or opening it. Shown before the tests. Absent in
+     * files written before there were prerequisites (their note said what to do first).
+     */
+    prerequisites: z.array(z.string().min(1)).max(MAX_MANUAL_TEST_PREREQUISITES).optional(),
     tests: z.array(ManualTestSchema).max(MAX_MANUAL_TESTS),
     /**
      * The test data LarkCode prepared for these tests in `.harness/test-data/`, written before they are tried and

@@ -146,6 +146,7 @@ export function toManualTestsView(config: Config, manualTests: ManualTests | und
   return {
     mode: manualTestMode(config),
     note: manualTests?.note ?? null,
+    prerequisites: manualTests?.prerequisites ?? [],
     tests: manualTests?.tests ?? [],
     isWritten: manualTests !== undefined,
     testData: (manualTests?.testData ?? []).map((file) => manualTestDataPath(file.path)),
