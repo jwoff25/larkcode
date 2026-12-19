@@ -23,6 +23,10 @@ describe("describeProgress", () => {
     expect(describeProgress({ type: "chunk-preparing", chunk, position: 2, total: 5, source: "alternative" })).toBe(
       'Writing a different approach to "Parse flags"...',
     );
+    const fixing = { ...chunk, attempts: [{ summary: "Adds parseArgs.", reason: "crashes", kind: "fix" as const }] };
+    expect(
+      describeProgress({ type: "chunk-preparing", chunk: fixing, position: 2, total: 5, source: "alternative" }),
+    ).toBe('Fixing "Parse flags"...');
     expect(describeProgress({ type: "edits-classifying", hunkCount: 1 })).toBe(
       "You edited the chunk. Reviewing your edits (1 change)...",
     );

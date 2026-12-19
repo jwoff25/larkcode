@@ -1,9 +1,10 @@
 import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { isFixing } from "./alternative.js";
 import { rejectedChunkRef } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
-import { reject } from "./reject.js";
+import { fixChunk, reject } from "./reject.js";
 import { back } from "./rewind.js";
 import { approve } from "./session.js";
 import {
@@ -223,5 +224,71 @@ describe("back at ALTERNATIVE", () => {
     expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "001" });
     expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_V1);
     expect(await exists(root, "src/main.mjs")).toBe(false);
+  });
+});
+
+describe("fixChunk: sending the chunk on show back to be fixed", () => {
+  it("takes the chunk out, records the problem as a fix, and the chunker keeps the approach and fixes it", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    const { providerFor } = deliveryModels(EXPLANATIONS);
+    const presented = await presentChunk(root, { providerFor, env });
+
+    const result = await fixChunk(root, { problem: "  sum(1, 2) gives 12 in the app  " });
+
+    expect(result).toEqual({
+      chunkId: "001",
+      attempt: {
+        summary: "Adds code to src/sum.mjs.",
+        reason: "sum(1, 2) gives 12 in the app",
+        kind: "fix",
+        sha: presented.chunk.appliedSha,
+      },
+      files: ["src/sum.mjs"],
+    });
+    expect(await exists(root, "src/sum.mjs")).toBe(false);
+    expect(await store.readCursor()).toMatchObject({ phase: "ALTERNATIVE", chunkId: "001" });
+    expect(isFixing((await store.readPlan()).chunks[0] ?? expect.fail("no chunk"))).toBe(true);
+
+    const fixed = alternativeReply("export const sum = (a, b) => Number(a) + Number(b);\n");
+    const models = deliveryModels([explanationReply("src/sum.mjs", 1, true)], [fixed]);
+    const again = await presentChunk(root, { providerFor: models.providerFor, env });
+
+    expect(again.chunk.source).toBe("alternative");
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe("export const sum = (a, b) => Number(a) + Number(b);\n");
+    const prompt = models.chunker.requests[0]?.messages[0]?.content ?? "";
+    expect(prompt).toContain("Attempt 1, marked as a fix: Adds code to src/sum.mjs.");
+    expect(prompt).toContain(
+      "What the user found wrong: sum(1, 2) gives 12 in the app\nKeep this approach and fix it.",
+    );
+    expect(prompt).not.toContain("Rejected approach");
+  });
+
+  it("sends back a fix that returns the chunk unchanged", async () => {
+    const { root } = await deliveringProject(await tempDir());
+    await presentChunk(root, { providerFor: deliveryModels(EXPLANATIONS).providerFor, env });
+    await fixChunk(root, { problem: "it crashes" });
+    const models = deliveryModels(
+      [explanationReply("src/sum.mjs", 3, true)],
+      [alternativeReply(SUM_V1), alternativeReply()],
+    );
+
+    await presentChunk(root, { providerFor: models.providerFor, env });
+
+    expect(models.chunker.requests.at(-1)?.messages.at(-1)?.content).toContain(
+      "That is the code the user asked you to fix, unchanged. Fix the problem they found.",
+    );
+  });
+
+  it("refuses with no problem, at a phase with no chunk on show, and where the user changed the chunk's files", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    await expect(fixChunk(root, { problem: "broken" })).rejects.toThrow(/Can't fix the chunk now/);
+    await presentChunk(root, { providerFor: deliveryModels(EXPLANATIONS).providerFor, env });
+    await expect(fixChunk(root, { problem: "   " })).rejects.toThrow(/Say what's wrong/);
+
+    await writeFile(join(root, "src", "sum.mjs"), "export const sum = (a, b) => b + a;\n");
+    await expect(fixChunk(root, { problem: "broken" })).rejects.toThrow(
+      /You.ve changed src\/sum\.mjs.*Undo your changes to those files first, or approve the chunk/s,
+    );
+    expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION" });
   });
 });

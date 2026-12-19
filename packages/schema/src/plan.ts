@@ -12,6 +12,11 @@ export type ChunkStatus = z.infer<typeof ChunkStatusSchema>;
 export const AttemptSchema = z.strictObject({
   summary: z.string().min(1),
   reason: z.string().optional(),
+  /**
+   * `fix` when the user asked for a problem in the chunk to be fixed (`reason` says what), so the next version keeps
+   * the approach and fixes it. Absent for a rejection, which asks for a different approach.
+   */
+  kind: z.literal("fix").optional(),
   /** The rejected chunk as it was presented (its `appliedSha`), so the same code is never offered again. */
   sha: GitShaSchema.optional(),
 });
