@@ -21,6 +21,7 @@ import {
   EndpointTrustStore,
   endpointTrust,
   explainMessage,
+  fixChunk,
   foldRequests,
   forwardToChunk,
   GitHelper,
@@ -658,7 +659,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 
     progress("Reading the project and the conversation...");
     const providerFor = await providers();
-    const { triage, route, move, refusal, pending } = await triageMessage(root, message, mode, {
+    const { triage, route, move, refusal, reply, pending } = await triageMessage(root, message, mode, {
       providerFor,
       tools: await chatTools(ctx),
       signal: ctx.signal,
@@ -676,7 +677,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const isOverridden =
       (triage.route === "answer" || triage.route === "session") && (route === "quick" || route === "plan");
     ctx.turn?.addReply(
-      isOverridden ? "This is new work, so I'm starting it from scratch." : withoutCliGuidance(triage.reply),
+      isOverridden ? "This is new work, so I'm starting it from scratch." : (reply ?? withoutCliGuidance(triage.reply)),
     );
     if (route === "answer") return setRoute("answer");
     if (route === "session" && move) {
@@ -786,6 +787,14 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     return followUp(ctx, "Your rejection is saved.", () => presentNext(ctx));
   };
 
+  /** Sends the chunk on show back to be fixed (see `fixChunk`) and shows it again, fixed. */
+  const fixAction = async (ctx: ActionContext, problem: string): Promise<void> => {
+    stopPrefetch();
+    const result = await fixChunk(root, { problem, signal: ctx.signal });
+    ctx.notices.push(`Took **${await chunkTitle(result.chunkId)}** out of your files to fix it.`);
+    return followUp(ctx, "Your fix request is saved.", () => presentNext(ctx));
+  };
+
   /**
    * Starts the task over from `target` (see `restartSession`) and says where it stands. With `note`, carries on
    * straight away: rewrites the plan or the spec from it, or writes a spec for it as a new request.
@@ -893,6 +902,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         return approveAction(ctx);
       case "reject":
         return rejectAction(ctx, note, false);
+      case "fix-chunk":
+        return fixAction(ctx, note ?? "");
       case "back":
         return goBack(ctx, false);
       case "go-to-chunk":

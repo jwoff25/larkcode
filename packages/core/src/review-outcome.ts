@@ -93,6 +93,9 @@ export function replanReasons(
   const rejected = planChunk.attempts.at(-1);
   if (chunk.source !== "alternative" || !rejected) return directionChanges;
   const why = rejected.reason ? ` (${rejected.reason})` : "";
-  const reason = `Rejected "${rejected.summary.trim()}"${why}; went with: ${planChunk.title}. ${planChunk.intent}`;
+  const reason =
+    rejected.kind === "fix"
+      ? `Fixed "${rejected.summary.trim()}"${why}: ${planChunk.title}. ${planChunk.intent}`
+      : `Rejected "${rejected.summary.trim()}"${why}; went with: ${planChunk.title}. ${planChunk.intent}`;
   return [{ trigger: "alternative", reason }, ...directionChanges];
 }

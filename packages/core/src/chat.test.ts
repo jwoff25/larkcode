@@ -24,7 +24,17 @@ import {
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
-import { BUILD_SCRIPT, CHECKS, deliveringProject, item, LLD_DESIGN, outlined } from "./test-fixtures.js";
+import {
+  BUILD_SCRIPT,
+  CHECKS,
+  deliveringProject,
+  deliveryModels,
+  EXPLANATIONS,
+  item,
+  LLD_DESIGN,
+  outlined,
+  presentChunk,
+} from "./test-fixtures.js";
 import { git, makeRepoWithCommit, PNG_BASE64, specDraftFixture, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
@@ -83,10 +93,59 @@ describe("triageMessage", () => {
 
     const result = await triageMessage(root, "Also add a web UI", "code", { providerFor });
 
-    expect(result).toMatchObject({ route: "answer", canStartWork: false });
+    // The planner's reply promises the change, so code says why it can't start instead.
+    expect(result).toMatchObject({
+      route: "answer",
+      canStartWork: false,
+      refusal: expect.stringMatching(/^I can't start a new change while a task is under way: .*Finish the task first/),
+    });
     const prompt = planner.requests[0]?.messages[0]?.content ?? "";
     expect(prompt).toContain("A task is under way");
     expect(prompt).toContain("- 001 Chunk 001 (pending) <- current");
+  });
+
+  it("turns a quick change asked for while a chunk is on show into fixing that chunk", async () => {
+    const { root } = await deliveringProject(await tempDir());
+    await presentChunk(root, { providerFor: deliveryModels(EXPLANATIONS).providerFor, env: process.env });
+    const quick = triage({
+      assessment: "The store isn't shared with the socket server.",
+      reply: "I'll fix it as a chunk.",
+    });
+    const { planner, providerFor } = plannerOnly([quick]);
+
+    const result = await triageMessage(root, "says this room has closed", "code", { providerFor });
+
+    expect(result).toMatchObject({
+      route: "session",
+      move: {
+        action: "fix-chunk",
+        chunkId: null,
+        note: "says this room has closed\n\nThe store isn't shared with the socket server.",
+      },
+      reply: expect.stringContaining("I'm fixing it in the chunk on show"),
+    });
+    expect(planner.requests[0]?.system).toContain("choose session fix-chunk");
+    expect(planner.requests[0]?.messages[0]?.content).toContain("- fix-chunk: fix a problem the user found");
+  });
+
+  it("makes a fix-chunk move the planner asks for while a chunk is on show, and refuses it otherwise", async () => {
+    const { root } = await deliveringProject(await tempDir());
+    const fix = { action: "fix-chunk", chunkId: null, note: "sum is wrong" } as const;
+    const { providerFor } = plannerOnly([
+      triage({ route: "session", estimatedChunks: 0, session: fix }),
+      triage({ route: "session", estimatedChunks: 0, session: fix }),
+    ]);
+
+    const early = await triageMessage(root, "fix sum", "code", { providerFor });
+    expect(early).toMatchObject({
+      route: "answer",
+      refusal: expect.stringContaining("I can't fix the chunk right now"),
+    });
+
+    await presentChunk(root, { providerFor: deliveryModels(EXPLANATIONS).providerFor, env: process.env });
+    const result = await triageMessage(root, "fix sum", "code", { providerFor });
+    expect(result).toMatchObject({ route: "session", move: fix });
+    expect(result).not.toHaveProperty("reply");
   });
 
   it("moves the session mid-task when the user asks to start over, and lists the moves in the prompt", async () => {

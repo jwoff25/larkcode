@@ -21,6 +21,7 @@ import { HARNESS_FILES, type HarnessStore } from "./store.js";
 export const SessionActionSchema = z.enum([
   "approve",
   "reject",
+  "fix-chunk",
   "back",
   "go-to-chunk",
   "restart-plan",
@@ -43,6 +44,10 @@ export const SESSION_ACTION_HELP: Readonly<Record<SessionAction, string>> = {
   approve: "approve what is on show (the HLD, the LLD, an LLD update, or the chunk)",
   reject:
     "reject the chunk on show for a different approach, or keep the old LLD instead of a proposed update; note is the reason",
+  "fix-chunk":
+    "fix a problem the user found in the chunk on show (an error, something that doesn't work when they try it, a small " +
+    "fix they ask for), even when the fix is in an earlier chunk's file: the chunk is written again with the same " +
+    "approach plus the fix and shown again; note is the problem and the fix",
   back: "undo the chunk on show and reopen the one before (from an approved HLD it goes back to the HLD's review)",
   "go-to-chunk": "go back to an earlier chunk and continue from there; chunkId is its id from the LLD",
   "restart-plan":
@@ -67,6 +72,7 @@ export const SESSION_ACTION_HELP: Readonly<Record<SessionAction, string>> = {
 const ACTION_NAMES: Readonly<Record<SessionAction, string>> = {
   approve: "approve anything",
   reject: "reject anything",
+  "fix-chunk": "fix the chunk",
   back: "go back",
   "go-to-chunk": "go back to that chunk",
   "restart-plan": "start over from the LLD",
@@ -329,6 +335,7 @@ export function checkSessionAction(action: SessionAction, facts: SessionFacts): 
         return why("this project requires every manual test to be checked off; they are gated in Settings.");
       }
       return null;
+    case "fix-chunk":
     case "reexplain":
       if (phase === "QUIZ" || phase === "VERIFY" || phase === "AWAIT_DECISION") return null;
       return why(noChunkOnShow(facts));
