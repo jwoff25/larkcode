@@ -156,10 +156,11 @@ describe("built-in skills", () => {
     expect(BUILTIN_SKILL_FILES).toEqual(onDisk);
   });
 
-  it("are the ten skills, each named after its folder, with a license", () => {
+  it("are the eleven skills, each named after its folder, with a license", () => {
     expect(builtinSkills().map((s) => s.name)).toEqual([
       "api-and-interface-design",
       "code-simplification",
+      "design-system-setup",
       "documentation-and-adrs",
       "frontend-design",
       "frontend-ui-engineering",
@@ -189,6 +190,7 @@ describe("built-in skills", () => {
       ["test-driven-development", "project"],
       ["api-and-interface-design", "builtin"],
       ["code-simplification", "builtin"],
+      ["design-system-setup", "builtin"],
       ["documentation-and-adrs", "builtin"],
       ["frontend-design", "builtin"],
       ["frontend-ui-engineering", "builtin"],

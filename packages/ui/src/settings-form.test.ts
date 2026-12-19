@@ -121,14 +121,57 @@ describe("the settings form", () => {
       build: 'npm run "build all"',
       test: "",
       timeoutSeconds: "90",
+      previewCommand: "",
+      previewUrl: "",
     });
     expect(parseSettingsForm(fields)).toEqual({ ok: true, settings: { ...SETTINGS, checks } });
   });
 
+  it("shows the preview as a command line and a page, and reads them back", () => {
+    const preview = { command: ["npx", "vite", "--port", "{port}"], url: "http://localhost:{port}/" };
+    const fields = toSettingsForm({ ...SETTINGS, checks: { preview } });
+    expect(fields.checks).toMatchObject({
+      previewCommand: "npx vite --port {port}",
+      previewUrl: "http://localhost:{port}/",
+    });
+    expect(parseSettingsForm(fields)).toEqual({ ok: true, settings: { ...SETTINGS, checks: { preview } } });
+    const page = form({ checks: { ...fields.checks, previewCommand: "", previewUrl: "index.html" } });
+    expect(parseSettingsForm(page)).toEqual({
+      ok: true,
+      settings: { ...SETTINGS, checks: { preview: { url: "index.html" } } },
+    });
+  });
+
+  it("asks for the page when only a preview command is set", () => {
+    const fields = form({ checks: { ...form().checks, previewCommand: "npm run dev" } });
+    expect(parseSettingsForm(fields)).toEqual({
+      ok: false,
+      errors: { "checks.previewUrl": "Enter the address the dev server serves, such as http://localhost:{port}/." },
+    });
+  });
+
+  it("turns the design review off", () => {
+    expect(parseSettingsForm(form({ designReview: false }))).toEqual({
+      ok: true,
+      settings: { ...SETTINGS, design: { review: false } },
+    });
+  });
+
   it("leaves checks out when every field is empty, and marks bad ones", () => {
-    const empty = form({ checks: { setup: " ", build: "", test: "", timeoutSeconds: "" } });
+    const empty = form({
+      checks: { setup: " ", build: "", test: "", timeoutSeconds: "", previewCommand: "", previewUrl: " " },
+    });
     expect(parseSettingsForm(empty)).toEqual({ ok: true, settings: SETTINGS });
-    const bad = form({ checks: { setup: "", build: 'npm "run', test: "npm test", timeoutSeconds: "soon" } });
+    const bad = form({
+      checks: {
+        setup: "",
+        build: 'npm "run',
+        test: "npm test",
+        timeoutSeconds: "soon",
+        previewCommand: "",
+        previewUrl: "",
+      },
+    });
     expect(parseSettingsForm(bad)).toEqual({
       ok: false,
       errors: {

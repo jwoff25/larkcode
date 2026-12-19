@@ -3696,8 +3696,8 @@ lists what to check by hand (keyboard, screen reader).
 **Expected:** the HLD has a **Design direction** section after the requirements, with named typefaces (not Comic
 Sans or a bare system font), a type scale, 4 to 6 named hex colours with their roles and contrast, spacing and radius
 scales, a layout for each main screen and its empty, loading and error states. "Hand-drawn" is turned into specific
-choices. Its **Skills** section lists `ui-design-fundamentals`, `frontend-design` and `web-interface-guidelines`, and
-`larkcode skills` marks all three "(in use)".
+choices. Its **Skills** section lists `ui-design-fundamentals`, `frontend-design`, `web-interface-guidelines` and
+`design-system-setup`, and `larkcode skills` marks all four "(in use)".
 
 ### BS-12 The chunks follow the design direction
 
@@ -3714,7 +3714,8 @@ window, zoom).
    or `.html` files (debate-dot-net, for example).
 2. Run `larkcode skills`.
 
-**Expected:** `ui-design-fundamentals`, `frontend-design` and `web-interface-guidelines` show as "(in use)" though
+**Expected:** `ui-design-fundamentals`, `frontend-design`, `web-interface-guidelines` and `design-system-setup` show as
+"(in use)" though
 the HLD has no Skills section; the remaining chunks are written with them.
 
 ### BS-14 Work without a user interface gets no design skills
@@ -4375,3 +4376,84 @@ after restarting the app.
 
 **Expected:** 1. Nothing in those fields is underlined. 2. The menu shows Cut, Copy, Paste and Select All, with no
 spelling items. 3. The terminal's own menu (`Ask LarkCode about this`, Copy) opens, not the spelling menu.
+
+## Design quality (DQ)
+
+Use a planner model that reads images (Claude, GPT or Gemini) unless the case says otherwise. Run in the desktop app:
+the CLI has no page renderer.
+
+### DQ-1 The HLD picks a component kit and tokens
+
+1. In a new, empty folder, ask for "a React web app where a team votes on lunch spots".
+
+**Expected:** the HLD's Design direction ends with a **Design system** part: the kit is shadcn/ui on Tailwind CSS
+with where the tokens live, a palette table with roles (background, text, primary, on-primary...), fonts, a type
+scale, spacing and radius in px. `.harness/design.json` holds the same. `larkcode skills` shows `design-system-setup`
+in use.
+
+### DQ-2 A palette with faint text is sent back
+
+1. Ask for "a website in pale pastel grey on white, very low contrast" (any web request with a faint palette).
+
+**Expected:** the chat shows that the first draft isn't quite right because the palette fails contrast, and the HLD
+you get has text colours that pass 4.5:1 on their backgrounds (check one pair with any contrast checker).
+
+### DQ-3 Attached pictures and linked pages shape the design
+
+1. Ask for "a landing page for a coffee roaster", attach a screenshot of a site you like, and add "make it feel like
+   https://stripe.com" to the message.
+
+**Expected:** a note says LarkCode is looking at the linked page; the HLD's palette, type and feel clearly follow
+the picture and the page, and its decisions say what was taken from which. `.harness/design/` holds two images and
+`design.json` lists them (the link with what was measured). Revising the HLD ("warmer colours") keeps both
+references.
+
+### DQ-4 A linked page that can't be opened
+
+1. Ask for a web page "styled like https://does-not-exist.example".
+
+**Expected:** a note says the page couldn't be opened and the HLD doesn't use it; the HLD is still written.
+
+### DQ-5 Each UI chunk is screenshotted and reviewed
+
+1. Approve the HLD and plan from DQ-1 and step to the first chunk that adds a screen.
+
+**Expected:** while the chunk is written the progress shows "Opening the page and taking screenshots" and
+"Reviewing the design", then a "Design review: ..." note. If the review found problems, a note says they went back to
+the chunker, and the chunk you get has them fixed. The preview's dev server is stopped afterwards (nothing is left
+listening; check with `lsof -i` or Task Manager).
+
+### DQ-6 A static page needs no preview setting
+
+1. Ask for "a single-page HTML and CSS pomodoro timer, no build step".
+
+**Expected:** `index.html` is screenshotted without any preview setting; faint text, a page that scrolls sideways on
+a phone, or tiny buttons come back as fixes before you see the chunk.
+
+### DQ-7 No preview and no static page
+
+1. In Settings, clear the preview command and page of a Vite project, then step to a UI chunk.
+
+**Expected:** a note says the review checked the code only and how to set a preview; the chunk still arrives.
+
+### DQ-8 A planner model that can't read images
+
+1. Set the planner to a text-only model (DeepSeek, say) and step to a UI chunk of a web project.
+
+**Expected:** the automatic checks still run and send problems back; a note says the reviewer couldn't look at the
+screenshots and to choose a planner that reads images. The chunk still arrives.
+
+### DQ-9 Turning the review off
+
+1. In Settings, untick **Screenshot and review UI chunks** and save (or run `larkcode config set design.review off`).
+2. Step to the next UI chunk.
+
+**Expected:** Settings lists the change; no screenshot or review step runs, and `config.json` has
+`"design": { "review": false }`. Ticking it again removes that line.
+
+### DQ-10 Preview settings
+
+1. In Settings, set **Preview command** without a **Preview page** and save.
+
+**Expected:** the page field asks for the address. Setting both saves them under `checks.preview`, and `larkcode
+config` lists `checks.preview.command` and `checks.preview.url`.

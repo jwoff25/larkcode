@@ -1,0 +1,98 @@
+import { extname } from "node:path";
+import { type DesignSystem, hexToRgb } from "@larkcode/schema";
+import { isNearAny } from "./page-audit.js";
+import { WEB_EXTENSIONS } from "./ui-skills.js";
+
+/** The heading of the design system inside the HLD's design direction (see `renderDesignSystem`). */
+export const DESIGN_SYSTEM_HEADING = "### Design system";
+
+/**
+ * How the planner picks the design system: a real component kit and a set of tokens every chunk builds from, so the
+ * chunks assemble well-made parts instead of inventing styles one at a time.
+ */
+export const DESIGN_SYSTEM_RULE =
+  "- designSystem: for work with a user interface, the component kit and design tokens every chunk builds from, " +
+  "matching designDirection; null for work without one. kit: start from a real, well-made component kit rather " +
+  "than hand-made styles: the kit the project already uses if it has one; otherwise shadcn/ui on Tailwind CSS for " +
+  "React, shadcn-vue on Tailwind for Vue, shadcn-svelte on Tailwind for Svelte, plain CSS with the tokens as custom " +
+  "properties in one stylesheet (plus base classes for buttons, inputs and cards) for a page without a framework, " +
+  "and the platform's own components (SwiftUI, Material 3, Flutter's Material) for native apps. Say where the " +
+  "tokens live (the Tailwind theme, one stylesheet of custom properties, the platform theme). colors: the palette, " +
+  "each with a role (background, surface, text, muted-text, primary, on-primary, accent, border, success, " +
+  "warning, danger); every text role must reach 4.5:1 contrast on the backgrounds it sits on (LarkCode checks " +
+  "this and sends a palette that fails back); add the dark colours with scheme dark only when the design has a " +
+  "dark mode. fonts: the heading, body and (or null) monospace families. typeScale, spacing (on a 4 or 8 px grid) " +
+  "and radius: the steps in px, smallest first.";
+
+/** Tells the planner to take the look from the design references the user gave. */
+export const DESIGN_REFERENCE_RULE =
+  "When design references are attached (pictures of designs the user likes, or screenshots of pages they linked, " +
+  "with what LarkCode measured on them), base designDirection and designSystem on them: take their palette, type, " +
+  "spacing, corner radius and feel (adjusted where needed to meet contrast), and record in decisions what you took " +
+  "from which reference.";
+
+/** The design system as Markdown, for the HLD's design direction. */
+export function renderDesignSystem(system: DesignSystem): string {
+  const colors = [
+    "| Colour | Hex | Role | Scheme |",
+    "| --- | --- | --- | --- |",
+    ...system.colors.map((c) => `| ${c.name} | \`${c.hex}\` | ${c.role} | ${c.scheme} |`),
+  ].join("\n");
+  const fonts = [
+    `heading ${system.fonts.heading}`,
+    `body ${system.fonts.body}`,
+    ...(system.fonts.mono === null ? [] : [`monospace ${system.fonts.mono}`]),
+  ].join(", ");
+  return [
+    DESIGN_SYSTEM_HEADING,
+    `**Kit:** ${system.kit}`,
+    colors,
+    [
+      `- **Fonts:** ${fonts}`,
+      `- **Type scale:** ${system.typeScale.join(", ")} px`,
+      `- **Spacing:** ${system.spacing.join(", ")} px`,
+      `- **Corner radius:** ${system.radius.join(", ")} px`,
+    ].join("\n"),
+  ].join("\n\n");
+}
+
+/** How many palette colours a file must hold to count as the file that defines the tokens. */
+const TOKEN_FILE_MIN_COLORS = 3;
+
+/**
+ * Colour literals in source: `#rrggbb(aa)` anywhere, and the short `#rgb(a)` only after `:`, `[`, `(` or `,` (and maybe
+ * a quote), as in CSS, Tailwind classes and style objects, so `href="#add"` isn't read as a colour.
+ */
+const HEX_LITERAL = /#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\b|(?<=[:[(,]\s*["'`]?)#[0-9a-fA-F]{3,4}\b/g;
+
+/**
+ * The web UI files a chunk changed that use colours outside the design system's palette, as issues for the chunker.
+ * The file that defines the tokens (one holding several palette colours) may define shades of its own; every other
+ * file should use the tokens. Black and white are always allowed.
+ */
+export function offPaletteIssues(
+  files: readonly { path: string; content: string }[],
+  system: DesignSystem | null,
+): string[] {
+  if (!system) return [];
+  const palette = system.colors.map((c) => hexToRgb(c.hex));
+  return files.flatMap(({ path, content }) => {
+    if (!WEB_EXTENSIONS.has(extname(path).toLowerCase()) && !/\.(?:[jt]sx?|mjs)$/i.test(path)) return [];
+    const colors = [...new Set((content.match(HEX_LITERAL) ?? []).map((hex) => normaliseHex(hex)))];
+    const inPalette = colors.filter((hex) => isNearAny(hex, palette));
+    if (inPalette.length >= TOKEN_FILE_MIN_COLORS) return [];
+    const stray = colors.filter((hex) => !isNearAny(hex, palette));
+    if (stray.length === 0) return [];
+    return [
+      `${path} uses colours that aren't in the design system's palette: ${stray.slice(0, 8).join(", ")}. Use the ` +
+        "design tokens (the palette in the HLD's design system) instead of one-off colours.",
+    ];
+  });
+}
+
+/** `#abc`, `#abcd`, `#aabbcc` or `#aabbccdd` as lower-case `#aabbcc` (alpha dropped). */
+function normaliseHex(hex: string): string {
+  const digits = hex.slice(1).toLowerCase();
+  const full = digits.length <= 4 ? [...digits.slice(0, 3)].map((d) => d + d).join("") : digits.slice(0, 6);
+  return `#${full}`;
+}

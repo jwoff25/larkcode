@@ -56,6 +56,7 @@ describe("larkcode skills", () => {
       "  routes [in use]  (project) Adds routes.",
       expect.stringMatching(/^ {2}api-and-interface-design {2}\(built-in\) /),
       expect.stringMatching(/^ {2}code-simplification {2}\(built-in\) /),
+      expect.stringMatching(/^ {2}design-system-setup {2}\(built-in\) /),
       expect.stringMatching(/^ {2}documentation-and-adrs {2}\(built-in\) /),
       expect.stringMatching(/^ {2}frontend-design {2}\(built-in\) /),
       expect.stringMatching(/^ {2}frontend-ui-engineering {2}\(built-in\) /),

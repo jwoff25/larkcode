@@ -5,6 +5,7 @@ import { scriptedProvider } from "@larkcode/providers/testing";
 import { describe, expect, it } from "vitest";
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
+import type { PageRenderer } from "./page-audit.js";
 import {
   answersNote,
   hldNote,
@@ -18,7 +19,7 @@ import {
   writeSpec,
 } from "./spec.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
-import { specDraftFixture, useTempDirs } from "./test-utils.js";
+import { PNG_BASE64, specDraftFixture, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
 
@@ -90,6 +91,66 @@ describe("writeSpec", () => {
     expect(requests.map((r) => r.messages[0]?.images)).toEqual([[image], [image]]);
   });
 
+  it("keeps the design system and design references, and sends a palette that fails contrast back once", async () => {
+    const { root, store } = await project();
+    const system = {
+      kit: "plain CSS: tokens as custom properties",
+      colors: [
+        { name: "Paper", hex: "#ffffff", role: "background", scheme: "light" },
+        { name: "Fog", hex: "#c0c0c0", role: "text", scheme: "light" },
+        { name: "Lark", hex: "#b45309", role: "primary", scheme: "light" },
+      ],
+      fonts: { heading: "Inter", body: "Inter", mono: null },
+      typeScale: [14, 16, 20],
+      spacing: [4, 8, 16],
+      radius: [6],
+    };
+    const faint = { ...draft, designDirection: "Quiet.", designSystem: system };
+    const fixed = {
+      ...faint,
+      designSystem: {
+        ...system,
+        colors: system.colors.map((c) => (c.name === "Fog" ? { ...c, name: "Ink", hex: "#1f2937" } : c)),
+      },
+    };
+    const { provider, requests } = scriptedProvider([JSON.stringify(faint), JSON.stringify(fixed)]);
+    const renderPage: PageRenderer = {
+      capture: async (_url, { viewports }) =>
+        viewports.map((viewport) => ({
+          viewport,
+          screenshot: { mediaType: "image/png", data: PNG_BASE64 },
+          audit: {},
+          consoleErrors: [],
+        })),
+    };
+    const image = { mediaType: "image/png", data: "iVBORw0KGgo=" };
+
+    await writeSpec(
+      root,
+      { kind: "request", request: "a web app for scores, styled like https://example.com/scores" },
+      { providerFor: only(provider), images: [image], renderPage },
+    );
+
+    expect(requests[0]?.messages[0]?.images).toEqual([image, { mediaType: "image/png", data: PNG_BASE64 }]);
+    expect(requests[0]?.messages[0]?.content).toContain(
+      "Design references (the look the user wants):\n- a picture the user attached (attached to this message)\n" +
+        "- a screenshot of https://example.com/scores (attached to this message)",
+    );
+    expect(requests[1]?.messages.at(-1)?.content).toMatch(/The design system's palette fails contrast: Fog \(#c0c0c0/);
+    const design = await store.readDesign();
+    expect(design.system?.colors[1]?.hex).toBe("#1f2937");
+    expect(design.references.map((r) => r.source)).toEqual(["attachment", "https://example.com/scores"]);
+    const spec = await store.readText(HARNESS_FILES.spec);
+    expect(spec).toContain("## Design direction\n\nQuiet.\n\n### Design system\n\n**Kit:** plain CSS");
+  });
+
+  it("writes no design for work without a user interface", async () => {
+    const { root, store } = await project();
+    const { provider } = scriptedProvider([JSON.stringify(draft)]);
+    await writeSpec(root, { kind: "request", request: "count words" }, { providerFor: only(provider) });
+    expect(await store.readDesign()).toEqual({ system: null, references: [] });
+  });
+
   it("skips the questions when nobody can answer them", async () => {
     const { root } = await project();
     const { provider, requests } = scriptedProvider([JSON.stringify(draft)]);
@@ -139,6 +200,7 @@ describe("writeSpec", () => {
     expect(JSON.parse(requests[1]?.messages[1]?.content as string)).toEqual({
       ...bare,
       designDirection: "",
+      designSystem: null,
       skills: [],
     });
     expect(requests[1]?.messages[2]?.content).toMatch(/HLD needs an architecture diagram/);
@@ -323,6 +385,19 @@ describe("renderSpec", () => {
     expect(renderSpec({ ...draft, designDirection: "" }, "r")).not.toContain("## Design direction");
   });
 
+  it("lists the preview the design review opens under the checks", () => {
+    const draft = SpecDraftSchema.parse({
+      ...specDraftFixture({ build: ["npm", "run", "build"] }),
+      checks: {
+        build: ["npm", "run", "build"],
+        preview: { command: ["npx", "vite", "--port", "{port}"], url: "http://localhost:{port}/" },
+      },
+    });
+    expect(renderSpec(draft, "r")).toContain(
+      "- test: not set\n- preview (screenshotted for the design review): `npx vite --port {port}`, then `http://localhost:{port}/`",
+    );
+  });
+
   it("renders every section, quoting the request and showing unset checks", () => {
     const value: SpecDraft = {
       title: "T",
@@ -332,6 +407,7 @@ describe("renderSpec", () => {
       userRequirements: ["U"],
       functionalRequirements: ["F1", "F2"],
       designDirection: "",
+      designSystem: null,
       diagrams: [
         { kind: "architecture", title: "Parts", caption: "How they connect.", mermaid: "flowchart LR\n  a --> b" },
       ],

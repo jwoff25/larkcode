@@ -30,6 +30,7 @@ import { addLineOnce, appLocationProblem, cliBinDir, installCliLauncher, pathSet
 import { contextMenuChoices } from "./context-menu.js";
 import { OpenProjects } from "./open-projects.js";
 import { OpenWindowsStore } from "./open-windows-store.js";
+import { createElectronPageRenderer } from "./page-renderer.js";
 import { lazyNodePtySpawn } from "./pty-loader.js";
 import { RecentProjectsStore } from "./recent-projects.js";
 import { startUpdates, updatePolicy } from "./updates.js";
@@ -75,6 +76,8 @@ const apiKeys = new ApiKeyStore(
 );
 /** API keys saved from the command line with `larkcode keys set`, which the app uses too. */
 const cliKeys = new UserKeyStore(defaultKeysFile(process.env));
+/** Opens UI chunks and linked design references in hidden windows for the design review; shared by every window. */
+const pageRenderer = createElectronPageRenderer();
 /** Starts the terminal panel's shells; node-pty loads with the first one. */
 const spawnPty = lazyNodePtySpawn({
   platform: process.platform,
@@ -133,6 +136,7 @@ function createWindow(projectRoot?: string, onOpenFailed = showOpenFailure): Bro
 
   let notify: RpcServer["notify"] = () => {};
   const session = createWindowSession({
+    renderPage: pageRenderer,
     notify: (name, params) => notify(name, params),
     env: process.env,
     apiKeys,

@@ -3,7 +3,10 @@ import {
   contentSecurityPolicy,
   isAppUrl,
   isExternalLink,
+  isSameOrigin,
   isTrustedSender,
+  PREVIEW_PARTITION,
+  previewWebPreferences,
   secureWebPreferences,
 } from "./window-security.js";
 
@@ -84,5 +87,26 @@ describe("isExternalLink", () => {
     expect(isExternalLink("file:///etc/passwd")).toBe(false);
     expect(isExternalLink("javascript:alert(1)")).toBe(false);
     expect(isExternalLink("not a url")).toBe(false);
+  });
+});
+
+describe("design review previews", () => {
+  it("load sandboxed, without Node, in their own in-memory session", () => {
+    expect(previewWebPreferences()).toEqual({
+      partition: PREVIEW_PARTITION,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      spellcheck: false,
+      backgroundThrottling: false,
+    });
+    expect(PREVIEW_PARTITION.startsWith("persist:")).toBe(false);
+  });
+
+  it("may only navigate within the site they opened", () => {
+    expect(isSameOrigin("http://localhost:5173/scores", "http://localhost:5173")).toBe(true);
+    expect(isSameOrigin("https://evil.example/", "http://localhost:5173")).toBe(false);
+    expect(isSameOrigin("not a url", "http://localhost:5173")).toBe(false);
   });
 });

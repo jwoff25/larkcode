@@ -242,7 +242,39 @@ export function SettingsDialog({ settings, onClose }: Props) {
                 error={errors["checks.timeoutSeconds"]}
                 onChange={(timeoutSeconds) => updateChecks({ timeoutSeconds })}
               />
+              <TextField
+                label="Preview command"
+                value={form.checks.previewCommand}
+                placeholder="such as npx vite --port {port} --strictPort"
+                error={errors["checks.previewCommand"]}
+                onChange={(previewCommand) => updateChecks({ previewCommand })}
+              />
+              <TextField
+                label="Preview page"
+                value={form.checks.previewUrl}
+                placeholder="index.html, or http://localhost:{port}/"
+                error={errors["checks.previewUrl"]}
+                onChange={(previewUrl) => updateChecks({ previewUrl })}
+              />
             </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Design review</legend>
+            <p className="muted">
+              After each chunk that changes a web UI, LarkCode opens the preview page, screenshots it at desktop and
+              phone widths, checks contrast, tap targets and the design system, and has the planner model review the
+              screenshots. What they find goes back to the chunker once before you see the chunk. The planner model must
+              read images for the screenshot review.
+            </p>
+            <label className="radio">
+              <input
+                type="checkbox"
+                checked={form.designReview}
+                onChange={(event) => update({ designReview: event.target.checked })}
+              />
+              Screenshot and review UI chunks
+            </label>
           </fieldset>
 
           <fieldset>

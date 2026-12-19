@@ -63,7 +63,9 @@ export function describeSettingsChanges(before: ProjectSettings, after: ProjectS
     compare(`${capitalise(command)} command`, commandText(before.checks, command), commandText(after.checks, command));
   }
   compare("Check time limit", timeoutText(before.checks), timeoutText(after.checks));
+  compare("Preview", previewText(before.checks), previewText(after.checks));
   compare("Built-in skills", builtinSkillsText(before), builtinSkillsText(after));
+  compare("Design review", designReviewText(before), designReviewText(after));
   return changes;
 }
 
@@ -74,6 +76,17 @@ function commandText(checks: Checks | undefined, command: "setup" | "build" | "t
 
 function timeoutText(checks: Checks | undefined): string {
   return checks?.timeoutMs === undefined ? "default" : `${checks.timeoutMs / 1000}s`;
+}
+
+function previewText(checks: Checks | undefined): string {
+  const preview = checks?.preview;
+  if (!preview) return "not set";
+  return preview.command ? `${formatCommandLine(preview.command)}, then ${preview.url}` : preview.url;
+}
+
+/** Settings without a `design` field keep the config's; absent reads as on. */
+function designReviewText(settings: ProjectSettings): string {
+  return settings.design?.review === false ? "off" : "on";
 }
 
 /** Settings without a `skills` field keep the config's, which `projectSettings` always fills in; absent reads as on. */

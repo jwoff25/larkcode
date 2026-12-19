@@ -179,6 +179,24 @@ describe("the Settings dialog", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith({ settings: { ...SETTINGS, skills: { builtin: false } } }));
   });
 
+  it("turns the design review off, and sets the preview page", async () => {
+    const save = vi.fn(async () => result(sessionView()));
+    await openApp(sessionView(), { "session.saveSettings": save });
+    const dialog = await openSettings();
+    const checkbox = within(dialog).getByRole("checkbox", { name: /Screenshot and review UI chunks/ });
+
+    expect(checkbox).toHaveProperty("checked", true);
+    fireEvent.click(checkbox);
+    fireEvent.change(within(dialog).getByLabelText("Preview page"), { target: { value: "index.html" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        settings: { ...SETTINGS, checks: { preview: { url: "index.html" } }, design: { review: false } },
+      }),
+    );
+  });
+
   it("puts every role on a provider's default model, and fills in a default when a role's provider changes", async () => {
     const save = vi.fn(async () => result(sessionView()));
     await openApp(sessionView(), { "session.saveSettings": save });

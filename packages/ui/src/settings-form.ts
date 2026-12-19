@@ -36,6 +36,10 @@ export type CheckFields = {
   build: string;
   test: string;
   timeoutSeconds: string;
+  /** The command that starts the web UI's dev server for the design review; empty for a static page or none. */
+  previewCommand: string;
+  /** The page the design review opens: a path in the project, or the dev server's URL. Empty means not set. */
+  previewUrl: string;
 };
 
 /** The Settings dialog's fields, as typed. `parseSettingsForm` turns them into settings. */
@@ -53,6 +57,8 @@ export type SettingsForm = {
   checks: CheckFields;
   /** Whether the models get LarkCode's built-in skills. */
   builtinSkills: boolean;
+  /** Whether UI chunks are screenshotted, checked and reviewed. */
+  designReview: boolean;
 };
 
 /** A form field's key, such as `targetMin` or `models.planner.baseUrl`; `budget` is the budget as a whole. */
@@ -90,6 +96,7 @@ export function toSettingsForm(settings: ProjectSettings): SettingsForm {
     },
     checks: toCheckFields(settings.checks),
     builtinSkills: settings.skills?.builtin !== false,
+    designReview: settings.design?.review !== false,
   };
 }
 
@@ -100,6 +107,8 @@ function toCheckFields(checks: Checks | undefined): CheckFields {
     build: line(checks?.build),
     test: line(checks?.test),
     timeoutSeconds: checks?.timeoutMs === undefined ? "" : String(checks.timeoutMs / 1000),
+    previewCommand: line(checks?.preview?.command),
+    previewUrl: checks?.preview?.url ?? "",
   };
 }
 
@@ -240,6 +249,7 @@ export function parseSettingsForm(form: SettingsForm): ParsedSettingsForm {
     models,
     ...(checks === undefined ? {} : { checks }),
     skills: { builtin: form.builtinSkills },
+    design: { review: form.designReview },
   });
   if (parsed.success) return { ok: true, settings: parsed.data };
   for (const issue of parsed.error.issues) {
@@ -263,6 +273,15 @@ function parseCheckFields(fields: CheckFields, errors: Record<string, string>): 
     const timeoutMs = Math.round(Number(seconds) * 1000);
     if (Number.isFinite(timeoutMs) && timeoutMs > 0) checks.timeoutMs = timeoutMs;
     else errors["checks.timeoutSeconds"] = "Enter a number of seconds above 0.";
+  }
+  const previewUrl = fields.previewUrl.trim();
+  const previewCommand = fields.previewCommand.trim();
+  if (previewCommand !== "" && previewUrl === "") {
+    errors["checks.previewUrl"] = "Enter the address the dev server serves, such as http://localhost:{port}/.";
+  } else if (previewUrl !== "") {
+    const parsed = previewCommand === "" ? undefined : parseCommandLine(previewCommand);
+    if (parsed?.ok === false) errors["checks.previewCommand"] = parsed.error;
+    else checks.preview = { url: previewUrl, ...(parsed === undefined ? {} : { command: parsed.command }) };
   }
   return Object.keys(checks).length === 0 ? undefined : checks;
 }
