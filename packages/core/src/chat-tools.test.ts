@@ -67,6 +67,8 @@ describe("runChatTool", () => {
     const folder = await runChatTool(root, read("."), options);
 
     expect(file).toMatchObject({ status: "done", output: "hello\n" });
+    await writeFile(join(root, ".env"), "API_KEY=sk-1\n");
+    expect(await runChatTool(root, read(".env"), options)).toMatchObject({ output: "API_KEY=<hidden>\n" });
     expect(folder.status).toBe("done");
     expect(folder.output.split("\n")).toEqual(expect.arrayContaining([".harness/", "a.txt"]));
     expect(questions).toEqual([]);

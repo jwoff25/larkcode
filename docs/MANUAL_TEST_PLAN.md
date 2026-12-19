@@ -4163,12 +4163,29 @@ on from a chunk you had already approved, and chunks 2 and 3 come back at once, 
 test cases are written, Manual tests comes to the front. 3. The same for the quiz: Changes first, Quiz once the
 questions are ready.
 
-### PF-1 A plan that needs settings uses .env.example
+### PF-1 A plan that needs a new setting changes .env without losing your keys
 
-1. In a project with a `.env` holding a real key and a `.env.example`, ask for a feature that needs a new setting or
-   API key (for example "call the OpenAI API to judge each round"), and plan it.
+1. In a project whose `.env` holds a real key (for example `OPENAI_API_KEY=sk-...`), ask for a feature that needs a
+   new setting (for example "let me set the number of debate rounds in .env"), and plan it.
+2. Open the chunk that adds the setting and look at its Changes, then approve it.
+3. Open `.env` in your own editor.
 
-**Expected:** Planning finishes without "must not be inside .harness/ or a .git folder, or a .env file". The LLD's
-chunks that need the setting list `.env.example` and add the setting's name with a placeholder value; none lists
-`.env` or `.env.local`, and your `.env` is untouched after each chunk. The chunk's verify text says what to put in
-your own `.env`.
+**Expected:** 1. Planning finishes; no "must not be inside .harness/ or a .git folder" error. 2. The chunk's change to
+`.env` shows your existing keys as `KEY=<hidden>` and the new setting with its value; your real key appears nowhere
+in the app. 3. `.env` still has your real key, plus the new setting. No edit review comes up after approving, and
+`git log -1 --name-only` doesn't list `.env`.
+
+### PF-2 Your own .env changes don't need review
+
+1. With a chunk shown, change a value in `.env` (for example a different API key), then approve.
+2. Go back one chunk with `Back`, then forward again.
+
+**Expected:** 1. Approving doesn't ask you to review an edit to `.env`. 2. `.env` keeps the value you set both times.
+
+### PF-3 Models never see a value
+
+1. With a real key in `.env`, ask the chat "what's in my .env?" in plan mode, and select the `.env` line in the Code
+   panel.
+
+**Expected:** The Code panel and every answer show `KEY=<hidden>`, never the value. (A project that was already
+mid-delivery before this change may ask once to review `.env` as a new file on the next approval: accept it.)

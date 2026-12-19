@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { hideIfEnvFile, isEnvFile, readHiddenEnvFile } from "./env-files.js";
 import { hasErrorCode } from "./errors.js";
 import { isGeneratedFile } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
@@ -26,30 +27,27 @@ export interface ProjectSnapshot {
 }
 
 /**
- * The one env file that is not private: it lists a project's key names without values, is committed (the project's
- * `.gitignore` keeps it visible, see `ensureGitignore`), and a plan that adds a setting usually documents it there.
- */
-export const ENV_EXAMPLE_FILE = ".env.example";
-
-/**
- * Paths that never go into a prompt and that core never writes: LarkCode's own state, anything inside a `.git` folder
- * at any depth (a nested repository's hooks would run code), and files that commonly hold secrets (`.env` and
- * `.env.*`, except `.env.example`). Compared case-insensitively, since macOS and Windows file systems are.
+ * Paths that never go into a prompt and that core never writes: LarkCode's own state and anything inside a `.git`
+ * folder at any depth (a nested repository's hooks would run code). Env files are not private: models see and write
+ * them with their values hidden (see env-files.ts). Compared case-insensitively, since macOS and Windows file systems
+ * are.
  */
 export function isPrivatePath(path: string): boolean {
   const parts = path.toLowerCase().split("/");
-  const name = parts.at(-1) ?? "";
-  const isEnvFile = (name === ".env" || name.startsWith(".env.")) && name !== ENV_EXAMPLE_FILE;
-  return parts[0] === HARNESS_DIR || parts.includes(".git") || isEnvFile;
+  return parts[0] === HARNESS_DIR || parts.includes(".git");
 }
 
 /** Reads one project file's text, or returns undefined when it no longer exists. */
 export type FileReader = (path: string) => Promise<string | undefined>;
 
-/** A `FileReader` for the working tree under `root`. A folder, such as a nested repository or submodule, reads as missing. */
+/**
+ * A `FileReader` for the working tree under `root`. A folder, such as a nested repository or submodule, reads as
+ * missing. An env file reads with its values hidden (`hideEnvValues`), as everywhere outside the user's own files.
+ */
 export function workingTreeReader(root: string): FileReader {
   return async (path) => {
     try {
+      if (isEnvFile(path)) return await readHiddenEnvFile(root, path);
       return await readFile(join(root, ...path.split("/")), "utf8");
     } catch (err) {
       if (hasErrorCode(err, "ENOENT") || hasErrorCode(err, "EISDIR")) return undefined;
@@ -90,10 +88,12 @@ export async function readProjectSnapshot(paths: readonly string[], read: FileRe
 
 /** The project's text files as committed in `sha`, for a prompt (see `readProjectSnapshot`). */
 export async function snapshotAt(
-  git: Pick<GitHelper, "listFilesAt" | "showFile">,
+  git: Pick<GitHelper, "cwd" | "listFilesAt" | "showFile">,
   sha: string,
 ): Promise<ProjectSnapshot> {
-  return readProjectSnapshot(await git.listFilesAt(sha), (path) => git.showFile(sha, path));
+  return readProjectSnapshot(await git.listFilesAt(sha), async (path) =>
+    hideIfEnvFile(git.cwd, path, await git.showFile(sha, path)),
+  );
 }
 
 /** The snapshot as prompt text: a file list, then each file's contents between markers. */

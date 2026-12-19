@@ -1,14 +1,16 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFile, lstat, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import type { Dirent } from "node:fs";
+import { copyFile, lstat, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKPOINT_REF_PREFIX, isTestFile, LEGACY_REF_ROOT, REF_ROOT } from "@larkcode/schema";
 import { trackActivity } from "./activity.js";
 import { dependencyFolders, isInFolders } from "./dependency-folders.js";
+import { hideEnvValues, isEnvFile, readHiddenEnvFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { ProcessLimit } from "./process-limit.js";
-import { HARNESS_DIR, HARNESS_FILES } from "./store.js";
+import { HARNESS_DIR, HARNESS_FILES, HarnessStore } from "./store.js";
 
 /** Pathspecs for `.harness/resume.json` wherever the project sits in the repository. */
 const RESUME_JOURNAL_GLOB = `:(glob)**/${HARNESS_DIR}/${HARNESS_FILES.resume}`;
@@ -208,7 +210,11 @@ export class GitHelper {
   }
 
   private async writeCheckpoint(label: string, message: string): Promise<Checkpoint> {
-    const [{ top, gitDir }, parent, identity] = await Promise.all([this.paths(), this.headSha(), this.identityEnv()]);
+    const [{ top, gitDir, prefix }, parent, identity] = await Promise.all([
+      this.paths(),
+      this.headSha(),
+      this.identityEnv(),
+    ]);
     const tmpIndex = join(gitDir, `larkcode-index-${process.pid}-${Date.now()}`);
     try {
       await copyRealIndex(join(gitDir, "index"), tmpIndex);
@@ -229,6 +235,18 @@ export class GitHelper {
       }
       // Work saved by an interrupted step only applies to the session as it is now, never to one restored later.
       await g(["rm", "--cached", "--quiet", "--ignore-unmatch", "--", RESUME_JOURNAL_GLOB]);
+      // Env files go in with their values hidden, ignored or not, so chunks can change them and no secret is kept.
+      const envFiles = await envFilesIn(top, splitNul(await g(["ls-files", "-z", "--cached"])));
+      const shown = envFiles.length === 0 ? { files: {} } : await new HarnessStore(this.cwd).readShownEnvValues();
+      const envEntries: string[] = [];
+      for (const path of envFiles) {
+        const fromCwd = path.startsWith(prefix) ? path.slice(prefix.length) : undefined;
+        const values = fromCwd === undefined ? {} : (shown.files[fromCwd] ?? {});
+        const content = await readFile(join(top, ...path.split("/")), "utf8");
+        const blob = await this.writeBlob(hideEnvValues(content, values));
+        envEntries.push(`${REGULAR_FILE_MODE} ${blob}\t${path}`);
+      }
+      if (envEntries.length > 0) await g(["update-index", "--add", "--index-info"], `${envEntries.join("\n")}\n`);
       const tree = await g(["write-tree"]);
       // Checkpoints are private refs; signing them would only add a pinentry prompt.
       const commitArgs = ["commit-tree", "--no-gpg-sign", tree, "-m", message];
@@ -436,7 +454,8 @@ export class GitHelper {
     ]);
     const skipped = await this.dependencyFoldersAmong(untracked, this.cwd);
     const others = untracked.filter((path) => !isInFolders(path, skipped));
-    return [...new Set([...splitNul(tracked), ...others])].sort();
+    const listed = [...splitNul(tracked), ...others];
+    return [...new Set([...listed, ...(await envFilesIn(this.cwd, listed))])].sort();
   }
 
   /**
@@ -596,6 +615,11 @@ export class GitHelper {
     } catch (err) {
       if (hasErrorCode(err, "ENOENT") || hasErrorCode(err, "ENOTDIR")) return undefined;
       throw err;
+    }
+    // An env file is compared as LarkCode keeps it: with its values hidden, the way a checkpoint stores it.
+    if (isEnvFile(path)) {
+      const hidden = (await readHiddenEnvFile(this.cwd, path)) ?? "";
+      return this.git(["hash-object", "--no-filters", "--stdin"], { input: hidden });
     }
     return this.git(["hash-object", "--", path]);
   }
@@ -799,6 +823,35 @@ export class GitHelper {
     }
     await this.runGit(["update-ref", "--stdin"], { input: `${lines.join("\n")}\n` });
   }
+}
+
+/**
+ * The env files (see `isEnvFile`) on disk below `dir`, relative to it: in `dir` itself and in each folder that holds
+ * one of `listed`. Read from disk, since git usually ignores them; `.harness/` and `.git` folders are skipped, and so
+ * is a symbolic link, which could point anywhere.
+ */
+async function envFilesIn(dir: string, listed: readonly string[]): Promise<string[]> {
+  const folders = new Set([""]);
+  for (const path of listed) {
+    const slash = path.lastIndexOf("/");
+    if (slash > 0) folders.add(path.slice(0, slash));
+  }
+  const found: string[] = [];
+  for (const folder of folders) {
+    if (folder.split("/").some((part) => part === ".git") || folder.split("/")[0] === HARNESS_DIR) continue;
+    let entries: Dirent[];
+    try {
+      entries = await readdir(join(dir, ...folder.split("/").filter((part) => part !== "")), { withFileTypes: true });
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT") || hasErrorCode(err, "ENOTDIR")) continue;
+      throw err;
+    }
+    for (const entry of entries) {
+      const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
+      if (entry.isFile() && isEnvFile(path)) found.push(path);
+    }
+  }
+  return found.sort();
 }
 
 function splitNul(listing: string): string[] {

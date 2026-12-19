@@ -26,7 +26,6 @@ describe("writeProjectFile and removeProjectFile", () => {
     [".git/config"],
     ["vendor/lib/.git/hooks/pre-commit"],
     ["app/.GIT/config"],
-    ["app/.env"],
   ])("refuses %s", async (path) => {
     const root = await tempDir();
     await expect(writeProjectFile(root, path, "x")).rejects.toThrow(LarkCodeError);

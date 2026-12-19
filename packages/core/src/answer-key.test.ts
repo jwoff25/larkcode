@@ -6,6 +6,7 @@ const file = (path: string) => ({ path, content: "x" });
 describe("AnswerKeyOutputSchema", () => {
   it("accepts unique writable files", () => {
     expect(AnswerKeyOutputSchema.safeParse({ files: [file("src/a.ts"), file("test/a.test.ts")] }).success).toBe(true);
+    expect(AnswerKeyOutputSchema.safeParse({ files: [file(".env"), file(".env.example")] }).success).toBe(true);
   });
 
   it.each([
@@ -13,7 +14,6 @@ describe("AnswerKeyOutputSchema", () => {
     ["a duplicate path", [file("a.ts"), file("a.ts")]],
     ["a file in .harness/", [file(".harness/plan.json")]],
     ["a file in .git/", [file(".git/hooks/pre-commit")]],
-    ["a .env file", [file(".env")]],
     ["a path outside the project", [file("../x.ts")]],
   ])("rejects %s", (_name, files) => {
     expect(AnswerKeyOutputSchema.safeParse({ files }).success).toBe(false);

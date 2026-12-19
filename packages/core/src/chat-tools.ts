@@ -1,8 +1,9 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
-import { relative, resolve } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { narrate } from "./activity.js";
 import { runCommand, scrubEnv } from "./checks.js";
+import { hideEnvValues, isEnvFile } from "./env-files.js";
 import { errorMessage, hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import {
@@ -336,7 +337,9 @@ async function readForChat(path: string): Promise<string> {
   }
   const buffer = await readFile(path);
   if (buffer.subarray(0, 8000).includes(0)) return `(binary file, ${buffer.length} bytes)`;
-  return cut(buffer.toString("utf8"));
+  // An env file anywhere reads with its values hidden, as in the rest of LarkCode.
+  const text = buffer.toString("utf8");
+  return cut(isEnvFile(path.split(sep).join("/")) ? hideEnvValues(text) : text);
 }
 
 async function runForChat(request: Extract<ToolRequest, { tool: "run" }>, options: ChatToolsOptions): Promise<string> {

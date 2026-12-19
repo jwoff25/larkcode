@@ -2,6 +2,7 @@ import { type Budget, type ChunkId, ChunkIdSchema, type Plan, type PlanChunk } f
 import { z } from "zod";
 import { FileContentSchema, refineUniquePaths, WritablePathSchema } from "./answer-key.js";
 import { type EntryPoint, renderEntryPoints } from "./entry-points.js";
+import { ENV_FILES_RULE } from "./env-files.js";
 import type { ChunkLines, FileContent } from "./git.js";
 import type { RolePrompt } from "./roles.js";
 import { renderFile } from "./snapshot.js";
@@ -45,11 +46,12 @@ export const CHUNK_TITLE_RULE =
   'Not a file, module or class name ("AI judge service", "utils.ts") and no chunk number: the user sees the title ' +
   "instead of the number, so every title in a plan must be different.";
 
-/** Which files a plan may not list, and where settings go instead. */
+/** Which files a plan may not list, and how it adds settings. */
 export const PROTECTED_FILES_RULE =
-  "- Never list a file inside .harness/ or a .git folder, or a .env file such as .env or .env.local: they hold " +
-  "LarkCode's state and the user's secrets, and LarkCode never writes them. When code needs a setting or key, add " +
-  "its name with a placeholder value to .env.example and say in verify what the user puts in their own .env.";
+  "- Never list a file inside .harness/ or a .git folder: they hold LarkCode's state and git's. Any other file the " +
+  "work needs is fine, env files included. When code needs a setting or key, the chunk adds it to the env file " +
+  "the project loads (such as .env) and to .env.example, and verify says what real value, if any, the user puts in. " +
+  ENV_FILES_RULE;
 
 /**
  * How the chunker orders chunks so the user can run what they have after every chunk: the files they run (a server, a

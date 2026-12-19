@@ -3,6 +3,7 @@ import type { Role } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
 import { SAY_GUIDE, ToolNarrationSchema } from "./chat-tools.js";
+import { hideEnvLine, hideIfEnvFile, isEnvFile } from "./env-files.js";
 import { errorMessage } from "./errors.js";
 import type { GitHelper, GrepMatch } from "./git.js";
 import { type FileReader, isPrivatePath, type ProjectSnapshot, workingTreeReader } from "./snapshot.js";
@@ -87,8 +88,8 @@ export const EXPLORE_GUIDE =
 
 /**
  * Lets a model look at project files on demand: list folders, search, and read files or lines of them. Reads only the
- * source's paths, so private files (`.harness/`, `.git`, `.env`) and anything outside the project stay out of reach,
- * and nothing is written. Several roles in one step can share an explorer: each role explores once, and every later
+ * source's paths, so private files (`.harness/`, `.git`) and anything outside the project stay out of reach, env
+ * files show with their values hidden, and nothing is written. Several roles in one step can share an explorer: each role explores once, and every later
  * call sees everything found so far.
  */
 export class ProjectExplorer {
@@ -215,7 +216,14 @@ export class ProjectExplorer {
     if (path !== "" && !this.fileSet.has(path) && !this.source.paths.some((p) => p.startsWith(`${path}/`))) {
       return `No file or folder ${path} in the project.`;
     }
-    const matches = (await this.source.search(pattern, scope)).filter((match) => this.fileSet.has(match.path));
+    const stillMatches = hiddenLineTest(pattern);
+    const matches = (await this.source.search(pattern, scope)).flatMap((match) => {
+      if (!this.fileSet.has(match.path)) return [];
+      if (!isEnvFile(match.path)) return [match];
+      // A line counts only when it matches with its value hidden, or a search would tell what a secret contains.
+      const text = hideEnvLine(match.text);
+      return text !== undefined && stillMatches(text) ? [{ ...match, text }] : [];
+    });
     if (matches.length === 0) return "No matches.";
     const shown = matches.slice(0, MAX_SEARCH_MATCHES).map((m) => `${m.path}:${m.line}: ${m.text.trim()}`);
     const more = matches.length - shown.length;
@@ -226,11 +234,24 @@ export class ProjectExplorer {
   }
 }
 
+/**
+ * Whether an env-file line, with its value hidden, still matches the search `pattern` (git's extended regular
+ * expression, ignoring case, read as a JavaScript one). A pattern JavaScript can't read matches nothing.
+ */
+function hiddenLineTest(pattern: string): (line: string) => boolean {
+  try {
+    const regex = new RegExp(pattern, "i");
+    return (line) => regex.test(line);
+  } catch {
+    return () => false;
+  }
+}
+
 /** A source for the project as committed in `sha`. */
 export function commitSource(git: GitHelper, sha: string, paths: readonly string[]): ProjectSource {
   return {
     paths: paths.filter((path) => !isPrivatePath(path)),
-    read: (path) => git.tryShowFile(sha, path),
+    read: async (path) => hideIfEnvFile(git.cwd, path, await git.tryShowFile(sha, path)),
     search: (pattern, scope) => git.grep({ pattern, sha, paths: scope, maxPerFile: MAX_SEARCH_MATCHES_PER_FILE }),
   };
 }

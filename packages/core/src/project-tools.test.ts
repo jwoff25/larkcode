@@ -58,7 +58,7 @@ describe("ProjectExplorer tools", () => {
     const { helper, sha, paths } = await project();
     const explorer = new ProjectExplorer(commitSource(helper, sha, paths), { isComplete: false });
 
-    expect(await explorer.run(list(""))).toBe("README.md\nsrc/ (2 files)");
+    expect(await explorer.run(list(""))).toBe(".env\nREADME.md\nsrc/ (2 files)");
     expect(await explorer.run(list("./src/"))).toBe("app.ts\nusers/ (1 files)");
     expect(await explorer.run(list("nope"))).toBe("No folder nope in the project.");
   });
@@ -82,22 +82,22 @@ describe("ProjectExplorer tools", () => {
     const explorer = new ProjectExplorer(commitSource(helper, sha, paths), { isComplete: false });
 
     expect(await explorer.run(search("", "CREATEUSER"))).toBe(
-      "src/users/service.ts:1: export function createUser() {}",
+      ".env:1: createUser_SECRET=<hidden>\nsrc/users/service.ts:1: export function createUser() {}",
     );
     expect(await explorer.run(search("src/users", "line1"))).toBe("No matches.");
     expect(await explorer.run(search("lib", "x"))).toBe("No file or folder lib in the project.");
     expect(await explorer.run(search("", "("))).toMatch(/^Failed: /);
   });
 
-  it("never shows private files or anything outside the project", async () => {
+  it("never shows private files, anything outside the project, or a value in an env file", async () => {
     const { helper, sha, paths } = await project();
     const explorer = new ProjectExplorer(commitSource(helper, sha, paths), { isComplete: false });
 
-    expect(await explorer.run(read(".env"))).toMatch(/^No file \.env in the project/);
+    expect(await explorer.run(read(".env"))).toBe(".env, lines 1-1 of 1:\n1| createUser_SECRET=<hidden>");
     expect(await explorer.run(read("../etc/passwd"))).toMatch(/^No file/);
     expect(await explorer.run(read(".git/config"))).toMatch(/^No file/);
     expect(await explorer.run(search("", "hunter2"))).toBe("No matches.");
-    expect(await explorer.run(list(""))).not.toContain(".env");
+    expect(await explorer.run(list(""))).not.toContain(".git");
   });
 
   it("reads and searches the working tree, untracked files included", async () => {

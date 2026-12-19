@@ -7,6 +7,7 @@ export * from "./command-line.js";
 export * from "./common.js";
 export * from "./config.js";
 export * from "./cursor.js";
+export * from "./env-values.js";
 export * from "./file-kind.js";
 export * from "./health.js";
 export * from "./json-schema.js";
