@@ -12,7 +12,8 @@ import {
 } from "react";
 import { BirdLogo } from "../bird-logo.js";
 import { DecisionCard } from "../decision-card.js";
-import { Alert, ArrowUp, Lock, Paperclip, Stop } from "../icons.js";
+import { Alert, ArrowUp, Close, Lock, Paperclip, Question, Stop } from "../icons.js";
+import { openReviewQuestions, ReviewQuestionCard } from "../review-question.js";
 import { useSessionContext } from "../session-context.js";
 import { addAttachments, type PendingAttachment, PendingAttachments, readAttachmentFiles } from "./attachments.js";
 import { CodeSelectionView } from "./code-selection-view.js";
@@ -88,10 +89,19 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
   const inputId = useId();
   const isBusy = state.busy !== undefined;
   const question = state.question;
+  // A question in the review of the user's edits waits at the end of the chat, one at a time. Choosing "Other" on it
+  // turns the chat box into the answer box until the answer is sent (or the user takes it back).
+  const reviewQuestions = state.live ? [] : openReviewQuestions(harness);
+  const reviewQuestion = reviewQuestions[0];
+  const [answeringItem, setAnsweringItem] = useState<number | undefined>(undefined);
+  const answering =
+    reviewQuestion !== undefined && answeringItem === reviewQuestion.number && question === undefined && !isBusy
+      ? reviewQuestion
+      : undefined;
   // An answer may be blank (the planner then decides); a message may not, unless it asks about selected lines. A
   // message sent while busy is queued.
   const hasMessage = text.trim() !== "" || codeQuestion !== undefined;
-  const canSend = question !== undefined || hasMessage;
+  const canSend = question !== undefined || (answering ? text.trim() !== "" : hasMessage);
   const willQueue = isBusy && question === undefined;
   const turns = harness.chat;
   const lastTurn = turns.at(-1);
@@ -126,6 +136,15 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
     // An answer to the planner is text only: attached files wait in the box for the next message.
     if (question) {
       void controls.answerQuestion(message);
+      return;
+    }
+    // So is an answer to a review question; it is never blank.
+    if (answering) {
+      setAnsweringItem(undefined);
+      void controls.run("Recording your answer", "session.answerReviewItem", {
+        item: answering.number,
+        text: message,
+      });
       return;
     }
     const extras = { attachments: attachmentsRef.current, code: codeQuestion };
@@ -178,6 +197,9 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       send();
+    } else if (event.key === "Escape" && answering) {
+      event.preventDefault();
+      setAnsweringItem(undefined);
     } else if (event.key === "Tab" && event.shiftKey) {
       event.preventDefault();
       setMode(nextMode(mode));
@@ -192,7 +214,7 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
   };
 
   // Follow new content while the user is at the bottom; leave them where they are if they scrolled up to read.
-  const contentKey = `${turns.length}:${state.live?.steps.map((step) => step.text).join("\n").length ?? 0}:${state.live?.reasoning.length ?? 0}:${question?.questionId ?? ""}:${isBusy}`;
+  const contentKey = `${turns.length}:${state.live?.steps.map((step) => step.text).join("\n").length ?? 0}:${state.live?.reasoning.length ?? 0}:${question?.questionId ?? ""}:${reviewQuestion?.number ?? ""}:${isBusy}`;
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element && isNearBottom.current && contentKey) element.scrollTop = element.scrollHeight;
@@ -237,7 +259,7 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
           isNearBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
         }}
       >
-        {turns.length === 0 && !state.live ? (
+        {turns.length === 0 && !state.live && !reviewQuestion ? (
           <div className="chat-empty">
             <BirdLogo size={44} />
             <h2>What should we build in {projectName}?</h2>
@@ -271,6 +293,21 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
                 onTakeOffer={(turnId, choice) => void controls.takeOffer(turnId, choice)}
               />
             ))}
+            {reviewQuestion ? (
+              <ReviewQuestionCard
+                key={reviewQuestion.number}
+                question={reviewQuestion}
+                count={reviewQuestions.length}
+                showsEdit={false}
+                other={{
+                  isAnswering: answering !== undefined,
+                  onOther: () => {
+                    setAnsweringItem(answering ? undefined : reviewQuestion.number);
+                    input.current?.focus();
+                  },
+                }}
+              />
+            ) : null}
             {state.live ? (
               <LiveTurnView
                 live={state.live}
@@ -303,12 +340,27 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
           />
         ) : null}
         <form
-          className={`composer${question ? " is-answering" : ""}`}
+          className={`composer${question || answering ? " is-answering" : ""}`}
           onSubmit={(event) => {
             event.preventDefault();
             send();
           }}
         >
+          {answering ? (
+            <div className="code-selection review-answer-chip">
+              <span className="review-answer-chip-text">
+                <Question size={12} /> Answering LarkCode's question about your edit
+              </span>
+              <button
+                type="button"
+                className="ghost attachment-remove"
+                aria-label="Don't answer in the chat box"
+                onClick={() => setAnsweringItem(undefined)}
+              >
+                <Close size={12} />
+              </button>
+            </div>
+          ) : null}
           {codeQuestion ? <CodeSelectionView code={codeQuestion} onRemove={clearCodeQuestion} /> : null}
           <PendingAttachments
             attachments={attachments}
@@ -324,7 +376,7 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
             </p>
           ) : null}
           <label htmlFor={inputId} className="visually-hidden">
-            {question ? "Your answer" : "Message LarkCode"}
+            {question || answering ? "Your answer" : "Message LarkCode"}
           </label>
           <textarea
             id={inputId}
@@ -332,9 +384,11 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
             value={text}
             rows={1}
             placeholder={
-              codeQuestion && !question
-                ? "Ask about the selected lines, or send to have them explained…"
-                : composerPlaceholder(harness.phase, mode, question !== undefined, isBusy, attachments.length > 0)
+              answering
+                ? "Say what this edit is, in your own words…"
+                : codeQuestion && !question
+                  ? "Ask about the selected lines, or send to have them explained…"
+                  : composerPlaceholder(harness.phase, mode, question !== undefined, isBusy, attachments.length > 0)
             }
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onKeyDown}
@@ -393,7 +447,7 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
               <button
                 type="submit"
                 className="composer-send"
-                aria-label={question ? "Send answer" : "Send"}
+                aria-label={question || answering ? "Send answer" : "Send"}
                 disabled={!canSend}
               >
                 <ArrowUp size={15} />

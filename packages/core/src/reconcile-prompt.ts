@@ -57,6 +57,16 @@ export interface ReconcilerSchemaOptions {
   laterChunkIds: readonly string[];
   /** Set when the user has said what the edit is: there must be one item, of this category. */
   answer?: EditCategory;
+  /** Set when the user answered in their own words: there must be one item, of whatever category they describe. */
+  ownAnswer?: OwnAnswer;
+}
+
+/** The user's answer, in their own words, to the reconciler's question about an edit. */
+export interface OwnAnswer {
+  /** The question they were answering. */
+  question: string;
+  /** What they said. */
+  text: string;
 }
 
 /**
@@ -64,7 +74,7 @@ export interface ReconcilerSchemaOptions {
  * and a bug fix only rewrites files its hunks touch.
  */
 export function reconcilerOutputSchema(options: ReconcilerSchemaOptions): z.ZodType<ReconcilerOutput> {
-  const { hunks, laterChunkIds, answer } = options;
+  const { hunks, laterChunkIds, answer, ownAnswer } = options;
   const fileOf = new Map(hunks.map((h) => [h.id, h.file]));
   return z.strictObject({ items: z.array(ReconcilerItemSchema).min(1) }).superRefine(({ items }, ctx) => {
     const counts = new Map(hunks.map((h) => [h.id, 0]));
@@ -113,6 +123,13 @@ export function reconcilerOutputSchema(options: ReconcilerSchemaOptions): z.ZodT
         message: `the user says this is ${answer}: return one ${answer} item`,
       });
     }
+    if (ownAnswer !== undefined && items.length !== 1) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["items"],
+        message: "the user answered about these edits as one: return one item covering every hunk",
+      });
+    }
   });
 }
 
@@ -134,6 +151,8 @@ export interface ReconcilePromptInput {
   editedFiles: readonly EditedFile[];
   /** Set when the user has answered what the edit is. */
   answer?: EditCategory;
+  /** Set when the user answered the question about the edit in their own words. */
+  ownAnswer?: OwnAnswer;
 }
 
 /** The reconciler's prompt: classify the user's edits to a presented chunk. */
@@ -166,7 +185,7 @@ export function reconcilePrompt(options: ReconcilerSchemaOptions): RolePrompt<Re
 }
 
 function renderReconcileInput(input: ReconcilePromptInput): string {
-  const { spec, conventions, chunk, presented, laterChunks, hunks, editedFiles, answer } = input;
+  const { spec, conventions, chunk, presented, laterChunks, hunks, editedFiles, answer, ownAnswer } = input;
   const later =
     laterChunks.length === 0
       ? "None: this is the last chunk still to do."
@@ -181,6 +200,14 @@ function renderReconcileInput(input: ReconcilePromptInput): string {
   ];
   if (answer !== undefined) {
     parts.push(`The user says these edits are: ${answer}. Return one ${answer} item covering every hunk.`);
+  }
+  if (ownAnswer !== undefined) {
+    parts.push(
+      `You asked the user: ${ownAnswer.question}\nThey answered in their own words:\n${ownAnswer.text}\n` +
+        "Return one item covering every hunk, of the category their answer describes, and follow what they said " +
+        "(a convention, a spec change, what is missing). Ask again (ambiguous) only if their answer says nothing " +
+        "about what the edit is.",
+    );
   }
   return parts.join("\n\n");
 }
