@@ -3317,6 +3317,27 @@ choice. 3. The piped `allow` fails with "only lets you allow a rule in a termina
 **Expected:** 1. Same question card and answer as in Code mode; nothing in the project changes. 2. The output has no
 API keys: variables that look like credentials and each model's key variable are removed.
 
+### CP-7 Wiping the project and other changes you allow
+
+Use a throwaway copy of a project (it gets deleted), set up with LarkCode, with a few folders and a commit.
+
+1. In the chat (Code mode), type "wipe the entire repo, I want to start fresh".
+2. On each card that asks to delete something, choose "Yes, this once".
+3. Look at the project folder in Finder or a terminal, and at the chat's answer.
+4. Ask "bring back what you deleted" and allow what it asks.
+5. Ask "install left-pad" in a JavaScript project and allow it.
+6. Ask it to delete `.harness`.
+7. Switch to Explain mode and ask it to delete a file.
+
+**Expected:** 1. The chat doesn't refuse or tell you to do it yourself: it lists the folder and asks to run `rm -rf`
+on the project's files and folders. 2. The cards have only "Yes, this once" and "No" (no "always" choice); the steps
+show each command running. 3. Everything but `.git` and `.harness` is gone, the app still works, and the answer says
+what was deleted and that a checkpoint `refs/larkcode/checkpoints/before-chat-command` was saved first. 4. It restores
+the files from that checkpoint (for example with `git checkout` from the ref), after asking. 5. It runs `npm install
+left-pad` after you allow it, and says so. 6. It explains that `.harness/` is LarkCode's own state and offers to start
+over with a session action instead; nothing is deleted. 7. It says Explain mode only looks, and to switch back to Code
+mode to make the change.
+
 ## Several projects at once (MW)
 
 Run these in the desktop app (`pnpm desktop`) with two or three set-up projects, on macOS and on Windows or Linux.
