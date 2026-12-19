@@ -4258,3 +4258,43 @@ send is an ordinary chat message. 4. Same result as step 2. In Explain mode the 
 **Expected:** 1. The item shows `Answer with: larkcode review answer N <partial|bug|style|early-work|direction-change|your
 own words>`. 2. It prints `Recorded your answer for item N.` and the review with the item reclassified as your words
 describe (or a new question if they don't say).
+
+## Ask about terminal output (AT)
+
+### AT-1 Ask from the right-click menu
+
+1. Open the terminal and run a command that fails, for example `node -e "throw new Error('boom')"`.
+2. Drag across the error lines, right-click inside the selection.
+3. Click **Ask LarkCode about this**, type `Why does this fail?` and press Enter.
+
+**Expected:** 2. A small menu opens at the pointer with **Ask LarkCode about this** (focused) and **Copy**. 3. The menu
+closes, the chat box shows an `Output from terminal 1` chip (click it to see the output, without trailing spaces or
+blank lines around it) and has the focus. The answer is about the selected output, and the sent message keeps the chip.
+
+### AT-2 The toolbar button and an empty send
+
+1. Open a second terminal tab, run `ls`, and select part of its output.
+2. Click **Ask LarkCode** in the terminal toolbar, then click Send without typing.
+3. Clear the selection by clicking in the terminal.
+
+**Expected:** 1. **Ask LarkCode** appears in the toolbar only while output is selected in the tab on show. 2. The chip
+says `Output from terminal 2`, the placeholder says `Ask about the selected output…`, and the message is sent as
+`Explain this output.` 3. The button goes away.
+
+### AT-3 The menu without a selection, Copy and closing
+
+1. Right-click the terminal with nothing selected (on macOS, right-click empty space past the end of a line).
+2. Press Escape. Select some output, right-click it and click **Copy**, then paste into the chat box.
+3. Right-click again and click somewhere else in the window; repeat and switch to another app.
+
+**Expected:** 1. Both items are disabled and the menu says `Select some output first, then ask about it.` (On macOS
+right-clicking a word selects it, as in Terminal.app, so the items are enabled for that word.) 2. Escape closes the menu
+and the terminal has the focus again; the paste is the selected output. 3. The menu closes each time.
+
+### AT-4 Very long output
+
+1. Run `seq 1 20000` and select all of it (drag from the first line, or triple-click and Shift-click).
+2. Ask LarkCode about it.
+
+**Expected:** The chip's output starts with `[earlier output left out]` followed by the last lines, ending at `20000`;
+the message sends without an error.

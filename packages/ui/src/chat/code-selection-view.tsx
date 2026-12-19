@@ -1,8 +1,15 @@
 import { type CodeSelection, describeCodeSelection } from "@larkcode/schema";
-import { Close, Code } from "../icons.js";
+
+const WHERE_SELECTED: Readonly<Record<CodeSelection["view"], string>> = {
+  file: "Selected in the file",
+  diff: "Selected in the chunk's diff",
+  terminal: "Selected in the terminal",
+};
+
+import { Close, Code, TerminalIcon } from "../icons.js";
 
 /**
- * The lines of code a message asks about, as a chip that opens to show them: in the chat box (with `onRemove`), on a
+ * The lines of code or terminal output a message asks about, as a chip that opens to show them: in the chat box (with `onRemove`), on a
  * sent message, and on a message waiting to be resumed.
  */
 export function CodeSelectionView({ code, onRemove }: { code: CodeSelection; onRemove?: () => void }) {
@@ -10,8 +17,8 @@ export function CodeSelectionView({ code, onRemove }: { code: CodeSelection; onR
   return (
     <div className="code-selection">
       <details>
-        <summary title={code.view === "diff" ? "Selected in the chunk's diff" : "Selected in the file"}>
-          <Code size={12} />
+        <summary title={WHERE_SELECTED[code.view]}>
+          {code.view === "terminal" ? <TerminalIcon size={12} /> : <Code size={12} />}
           <span className="code-selection-name">
             {label.charAt(0).toUpperCase()}
             {label.slice(1)}

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ColorScheme } from "../highlight.js";
 import {
   connectTerminal,
@@ -6,6 +6,7 @@ import {
   type TerminalConnection,
   type TerminalStatus,
 } from "./terminal-connection.js";
+import { TerminalMenu, type TerminalMenuPlace } from "./terminal-menu.js";
 import { createXtermScreen, type XtermScreen } from "./xterm-screen.js";
 
 type Props = {
@@ -23,6 +24,10 @@ type Props = {
   onStatus: (status: TerminalStatus) => void;
   /** Hands the panel the tab's connection once its screen is ready, and undefined once it is gone. */
   onConnection: (connection: TerminalConnection | undefined) => void;
+  /** Tells the panel the text now selected in this tab, or "" once nothing is. */
+  onSelection: (text: string) => void;
+  /** Asks LarkCode about `text`, output the user selected in this tab. */
+  onAsk: (text: string) => void;
 };
 
 /**
@@ -30,7 +35,21 @@ type Props = {
  * on show, so its shell and scrollback are kept.
  */
 export function TerminalTab(props: Props) {
-  const { client, attachTo, isActive, isPanelOpen, scheme, labelledBy, id, onStatus, onConnection } = props;
+  const {
+    client,
+    attachTo,
+    isActive,
+    isPanelOpen,
+    scheme,
+    labelledBy,
+    id,
+    onStatus,
+    onConnection,
+    onSelection,
+    onAsk,
+  } = props;
+  /** Where the right-click menu is open, and the text selected when it opened; undefined while it is closed. */
+  const [menu, setMenu] = useState<(TerminalMenuPlace & { text: string }) | undefined>(undefined);
   // The tab on show in an open panel is sized to its element and takes the focus.
   const isShowing = isActive && isPanelOpen;
   const hostRef = useRef<HTMLDivElement>(null);
@@ -44,6 +63,8 @@ export function TerminalTab(props: Props) {
   onStatusRef.current = onStatus;
   const onConnectionRef = useRef(onConnection);
   onConnectionRef.current = onConnection;
+  const onSelectionRef = useRef(onSelection);
+  onSelectionRef.current = onSelection;
   // The shell to attach to is fixed when the tab mounts; a tab never moves to another shell.
   const attachToRef = useRef(attachTo);
 
@@ -52,6 +73,7 @@ export function TerminalTab(props: Props) {
     if (!element) return;
     let isCurrent = true;
     let stopInput: (() => void) | undefined;
+    let stopSelection: (() => void) | undefined;
     let observer: ResizeObserver | undefined;
     const reportStatus = (status: TerminalStatus) => onStatusRef.current(status);
     createXtermScreen(element, schemeRef.current).then(
@@ -66,6 +88,7 @@ export function TerminalTab(props: Props) {
         connectionRef.current = connection;
         onConnectionRef.current(connection);
         stopInput = screen.onInput((data) => connection.input(data));
+        stopSelection = screen.onSelectionChange(() => onSelectionRef.current(screen.getSelection()));
         observer = new ResizeObserver(() => {
           // A hidden panel or tab has no size; fitting it then would shrink the shell to nothing.
           if (element.offsetParent === null) return;
@@ -82,6 +105,7 @@ export function TerminalTab(props: Props) {
       isCurrent = false;
       observer?.disconnect();
       stopInput?.();
+      stopSelection?.();
       connectionRef.current?.dispose();
       connectionRef.current = undefined;
       onConnectionRef.current(undefined);
@@ -102,14 +126,56 @@ export function TerminalTab(props: Props) {
     screen.focus();
   }, [isShowing]);
 
+  // A hidden tab or panel closes its menu.
+  if (menu && !isShowing) setMenu(undefined);
+
+  const closeMenu = (refocus: boolean) => {
+    setMenu(undefined);
+    if (refocus) screenRef.current?.focus();
+  };
+
   return (
-    <div
-      className="terminal-screen"
-      role="tabpanel"
-      id={id}
-      aria-labelledby={labelledBy}
-      hidden={!isActive}
-      ref={hostRef}
-    />
+    <>
+      <div
+        className="terminal-screen"
+        role="tabpanel"
+        id={id}
+        aria-labelledby={labelledBy}
+        hidden={!isActive}
+        ref={hostRef}
+        onContextMenu={(event) => {
+          const screen = screenRef.current;
+          if (!screen) return;
+          // xterm.js has already handled the click (on macOS it selects the word under the pointer when the click
+          // is outside the selection), so the selection read here is the one the menu acts on.
+          event.preventDefault();
+          setMenu({ x: event.clientX, y: event.clientY, text: screen.getSelection() });
+        }}
+      />
+      {menu ? (
+        <TerminalMenu
+          place={menu}
+          hasSelection={menu.text.trim() !== ""}
+          onAsk={() => {
+            closeMenu(false);
+            onAsk(menu.text);
+          }}
+          onCopy={() => {
+            closeMenu(true);
+            void copyText(menu.text);
+          }}
+          onClose={() => closeMenu(true)}
+        />
+      ) : null}
+    </>
   );
+}
+
+/** Puts `text` on the clipboard, the way the Edit menu's Copy would. */
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (err) {
+    console.warn("LarkCode: couldn't copy the terminal selection", err);
+  }
 }

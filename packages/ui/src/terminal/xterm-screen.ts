@@ -10,6 +10,10 @@ export interface XtermScreen extends TerminalScreen {
   fit(): boolean;
   focus(): void;
   setScheme(scheme: ColorScheme): void;
+  /** The text the user selected with the mouse, or "" for none. */
+  getSelection(): string;
+  /** Listens for the selection changing (made, grown, cleared). Returns a function that stops listening. */
+  onSelectionChange(listener: () => void): () => void;
   dispose(): void;
 }
 
@@ -136,6 +140,11 @@ export async function createXtermScreen(element: HTMLElement, scheme: ColorSchem
     focus: () => terminal.focus(),
     setScheme(next) {
       terminal.options.theme = TERMINAL_THEMES[next];
+    },
+    getSelection: () => terminal.getSelection(),
+    onSelectionChange(listener) {
+      const subscription = terminal.onSelectionChange(listener);
+      return () => subscription.dispose();
     },
     dispose: () => terminal.dispose(),
   };

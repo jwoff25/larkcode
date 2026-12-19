@@ -3417,6 +3417,52 @@ body.is-resizing-rows .row-splitter::after {
   padding: 4px 6px;
 }
 
+/* Shown while output is selected in the terminal on show. */
+.terminal-ask {
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--fg);
+}
+
+/* The terminal's right-click menu, opened where the user clicked. */
+.terminal-menu {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  max-width: 280px;
+  padding: 4px;
+}
+
+.terminal-menu-item {
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-color: transparent;
+  box-shadow: none;
+  background: transparent;
+  color: var(--fg);
+  font-weight: 400;
+}
+
+.terminal-menu-item:focus-visible {
+  background: var(--bg-hover);
+}
+
+.terminal-menu-item:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.terminal-menu-hint {
+  margin: 4px 10px 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
 .terminal-error {
   margin: 0;
   padding: 6px 12px;
