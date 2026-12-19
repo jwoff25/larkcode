@@ -2206,6 +2206,30 @@ tr.is-selected {
   overflow: auto;
 }
 
+/* Each line spans the block's full scroll width, so a tint reaches past the end of short lines. */
+.patch code {
+  display: inline-block;
+  min-width: 100%;
+}
+
+.patch-line {
+  display: block;
+  margin: 0 -8px;
+  padding: 0 8px;
+}
+
+.patch-added {
+  background: var(--added-bg);
+}
+
+.patch-removed {
+  background: var(--removed-bg);
+}
+
+.patch-hunk {
+  color: var(--fg-muted);
+}
+
 .dialog-backdrop {
   position: fixed;
   inset: 0;

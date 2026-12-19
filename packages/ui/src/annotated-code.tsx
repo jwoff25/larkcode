@@ -5,6 +5,7 @@ import { Markdown } from "./chat/markdown.js";
 import { type RowSelection, type SelectionResult, selectionFromRows } from "./code-selection.js";
 import type { CodeToken } from "./highlight.js";
 import { Close, Question } from "./icons.js";
+import { TokenText } from "./token-text.js";
 import type { NotesMode } from "./workspace-nav.js";
 
 /** One displayed line: a diff row or a line of the full file. Rows on the new file's side carry `newLine`. */
@@ -22,6 +23,8 @@ type Props = {
   annotations: readonly IndexedAnnotation[];
   /** Highlighted tokens of the new file, by line (index 0 is line 1). Rows without tokens show plain text. */
   tokens: readonly CodeToken[][] | undefined;
+  /** Highlighted tokens of removed lines, by old line number. Removed rows without them show plain text. */
+  removedTokens?: ReadonlyMap<number, CodeToken[]> | undefined;
   /** A short line under a note's heading, such as where it came from. */
   captionFor?: (index: number) => string | undefined;
   /** A button under a note, such as a unit test's link to the code it checks. */
@@ -87,6 +90,7 @@ export function AnnotatedCode({
   rows,
   annotations,
   tokens,
+  removedTokens,
   captionFor,
   actionFor,
   focusLine,
@@ -242,7 +246,7 @@ export function AnnotatedCode({
                     </td>
                     <td className="code-text">
                       <span className="diff-marker">{MARKERS[row.kind]}</span>
-                      <LineText row={row} tokens={tokens} />
+                      <LineText row={row} tokens={tokens} removedTokens={removedTokens} />
                     </td>
                   </tr>
                 </Fragment>
@@ -330,25 +334,20 @@ const MARKERS: Readonly<Record<CodeRow["kind"], string>> = {
   line: "",
 };
 
-function LineText({ row, tokens }: { row: CodeRow; tokens: readonly CodeToken[][] | undefined }) {
-  const lineTokens = row.newLine === undefined ? undefined : tokens?.[row.newLine - 1];
-  if (!lineTokens || lineTokens.map((t) => t.content).join("") !== row.text) return <>{row.text}</>;
-  return (
-    <>
-      {lineTokens.map((token, i) => (
-        <span
-          // Tokens of one line never reorder, so their position is a stable key.
-          // biome-ignore lint/suspicious/noArrayIndexKey: see above
-          key={i}
-          style={{
-            color: token.color,
-            fontStyle: token.isItalic ? "italic" : undefined,
-            fontWeight: token.isBold ? "bold" : undefined,
-          }}
-        >
-          {token.content}
-        </span>
-      ))}
-    </>
-  );
+function LineText({
+  row,
+  tokens,
+  removedTokens,
+}: {
+  row: CodeRow;
+  tokens: readonly CodeToken[][] | undefined;
+  removedTokens: ReadonlyMap<number, CodeToken[]> | undefined;
+}) {
+  const lineTokens =
+    row.newLine !== undefined
+      ? tokens?.[row.newLine - 1]
+      : row.oldLine !== undefined
+        ? removedTokens?.get(row.oldLine)
+        : undefined;
+  return <TokenText text={row.text} tokens={lineTokens} />;
 }
