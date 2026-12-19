@@ -39,6 +39,8 @@ import {
   ResumeJournalSchema,
   type Review,
   ReviewSchema,
+  type ShownEnvValues,
+  ShownEnvValuesSchema,
 } from "@larkcode/schema";
 import type { z } from "zod";
 import { errorMessage, HarnessValidationError, hasErrorCode, LarkCodeError } from "./errors.js";
@@ -64,6 +66,8 @@ export const HARNESS_FILES = {
   resume: "resume.json",
   /** The skills the planner chose for the current task (see `ActiveSkillsSchema`). */
   skills: "skills.json",
+  /** The env-file values LarkCode wrote, which stay visible (see `ShownEnvValuesSchema` and env-files.ts). */
+  envValues: "env-values.json",
 } as const;
 
 /**
@@ -209,6 +213,22 @@ export class HarnessStore {
   /** Validates and atomically writes `margin-notes.json`. */
   writeMarginNotes(notes: MarginNotes): Promise<void> {
     return this.writeJson(HARNESS_FILES.marginNotes, MarginNotesSchema, notes);
+  }
+
+  /** Reads and validates `env-values.json`, or returns none when LarkCode hasn't written an env file yet. */
+  async readShownEnvValues(): Promise<ShownEnvValues> {
+    try {
+      await access(this.path(HARNESS_FILES.envValues));
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT")) return { files: {} };
+      throw err;
+    }
+    return this.readJson(HARNESS_FILES.envValues, ShownEnvValuesSchema);
+  }
+
+  /** Validates and atomically writes `env-values.json`. */
+  writeShownEnvValues(values: ShownEnvValues): Promise<void> {
+    return this.writeJson(HARNESS_FILES.envValues, ShownEnvValuesSchema, values);
   }
 
   /** Reads and validates `skills.json`, or returns no skills when the task has none. */

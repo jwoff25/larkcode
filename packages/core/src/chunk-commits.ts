@@ -2,6 +2,7 @@ import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { ChunkIdSchema } from "@larkcode/schema";
 import { PROJECT_PATHSPEC } from "./chunk-state.js";
+import { isEnvFile } from "./env-files.js";
 import { LarkCodeError } from "./errors.js";
 import { type FileChange, GitHelper, type PathChange, type TreeEntry } from "./git.js";
 import { assertNotReadOnly } from "./read-only.js";
@@ -73,7 +74,8 @@ export async function commitApprovedChunk(
   const { fromSha, toSha, chunkId, title } = options;
   const operation = await git.operationInProgress();
   if (operation) return { outcome: "skipped", reason: `git is in the middle of ${operation}` };
-  const files = await git.changedFiles(fromSha, toSha, PROJECT_PATHSPEC);
+  // Env files stay out: LarkCode only keeps them with their values hidden, and they hold the user's secrets.
+  const files = (await git.changedFiles(fromSha, toSha, PROJECT_PATHSPEC)).filter((file) => !isEnvFile(file));
   if (files.length === 0) return { outcome: "unchanged" };
   const paths = await git.fromTop(files);
   const entries = await git.treeEntries(toSha, paths);
