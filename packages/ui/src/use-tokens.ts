@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { type DiffRow, oldSideOf } from "./diff-rows.js";
 import type { CodeToken } from "./highlight.js";
 import { useSessionContext } from "./session-context.js";
 
@@ -29,4 +30,17 @@ export function useTokens(content: string | null, file: string): CodeToken[][] |
   }, [highlighter, content, file, scheme, key]);
 
   return result?.key === key ? result.tokens : undefined;
+}
+
+/**
+ * Highlighted tokens for a diff's removed lines, by old line number, so they are coloured like the rest. They come from
+ * the old side's rows alone (the whole old file isn't at hand), which colours all but code split across hunks.
+ */
+export function useRemovedTokens(rows: readonly DiffRow[], file: string): ReadonlyMap<number, CodeToken[]> | undefined {
+  const side = useMemo(() => oldSideOf(rows), [rows]);
+  const tokens = useTokens(side.lines.length > 0 ? side.text : null, file);
+  return useMemo(
+    () => (tokens ? new Map(side.lines.map((line, i): [number, CodeToken[]] => [line, tokens[i] ?? []])) : undefined),
+    [tokens, side],
+  );
 }

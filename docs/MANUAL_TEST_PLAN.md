@@ -4172,3 +4172,32 @@ questions are ready.
 chunks that need the setting list `.env.example` and add the setting's name with a placeholder value; none lists
 `.env` or `.env.local`, and your `.env` is untouched after each chunk. The chunk's verify text says what to put in
 your own `.env`.
+
+### SH-1 Code in any language is coloured
+
+1. Open a project holding files in a few less common languages, for example `main.zig`, `lib/app.ex`, `Program.cs`,
+   `Makefile`, `CMakeLists.txt`, `Dockerfile.dev`, `.env.local` and an extensionless script `bin/deploy` that starts
+   with `#!/usr/bin/env python3`.
+2. Open each one in the Code tab, in light mode and then in dark mode.
+3. In chat, ask LarkCode to show a short snippet in Go and one in Elixir.
+
+**Expected:** 2. Every file is syntax-coloured the way VS Code colours it, `bin/deploy` as Python. A file with no
+known language (`LICENSE`, `.gitignore`) shows as plain text, with no error. 3. Both snippets are coloured, including a
+fence written as ```golang.
+
+### SH-2 Removed lines in a diff are coloured too
+
+1. Approve chunks until one changes an existing file (not only adds lines), or edit a line in a presented chunk's file.
+2. Look at the Changes tab in the Diff view.
+
+**Expected:** removed lines (red background, `-`) are syntax-coloured like the added and unchanged lines, in both
+themes. Full file still shows the new file, coloured.
+
+### SH-3 Review diffs are coloured
+
+1. With a chunk presented, edit its file so that LarkCode's review asks you about the edit or proposes a fix, and run
+   the review.
+
+**Expected:** each diff in the Review tab shows its `@@` lines in grey, added lines on a green background and removed
+lines on a red one, each coloured in the file's language; a long line scrolls sideways with its background running
+to the end.

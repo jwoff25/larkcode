@@ -2,6 +2,7 @@ import type { EditCategory, Proposal, Review, ReviewItem } from "@larkcode/schem
 import { assertNever, chunkName, EditCategorySchema } from "@larkcode/schema";
 import { useId, useState } from "react";
 import { InlineMarkdown, Markdown } from "../chat/markdown.js";
+import { PatchView } from "../patch-view.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 
 const CATEGORY_LABELS: Readonly<Record<ReviewItem["category"], string>> = {
@@ -146,9 +147,7 @@ function ProposalView({ number, what, proposal, problem, decision }: ProposalPro
         <>
           <p>Proposed {what} (it builds; nothing changes unless you accept it):</p>
           {proposal.changes.map((change) => (
-            <pre key={change.file} className="patch">
-              {change.patch.trimEnd()}
-            </pre>
+            <PatchView key={change.file} file={change.file} patch={change.patch} />
           ))}
           <button type="button" disabled={isBusy} onClick={() => decide("accept")}>
             Accept {what}
@@ -197,9 +196,7 @@ function AmbiguousItem({
       {review.hunks
         .filter((h) => hunks.includes(h.id))
         .map((hunk) => (
-          <pre key={hunk.id} className="patch">
-            {hunk.patch.trimEnd()}
-          </pre>
+          <PatchView key={hunk.id} file={hunk.file} patch={hunk.patch} />
         ))}
       <label htmlFor={id}>This edit is</label>
       <select
