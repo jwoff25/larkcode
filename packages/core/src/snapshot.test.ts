@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -53,12 +53,18 @@ describe("readProjectSnapshot", () => {
     );
   });
 
-  it("never includes LarkCode state, git internals or .env files", async () => {
-    const files = { ".harness/spec.md": "s", ".env": "KEY=1", "config/.env.local": "KEY=2", "src/env.ts": "ok" };
+  it("never includes LarkCode state or git internals", async () => {
+    const files = { ".harness/spec.md": "s", ".git/config": "c", ".env": "KEY=<hidden>", "src/env.ts": "ok" };
 
     const snapshot = await readProjectSnapshot(Object.keys(files), reader(files));
 
-    expect(snapshot.paths).toEqual(["src/env.ts"]);
+    expect(snapshot.paths).toEqual([".env", "src/env.ts"]);
+  });
+
+  it("reads an env file in the working tree with its values hidden", async () => {
+    const root = await tempDir();
+    await writeFile(join(root, ".env"), "KEY=secret\n");
+    expect(await workingTreeReader(root)(".env")).toBe("KEY=<hidden>\n");
   });
 
   it("reads the working tree, treating a missing file as absent", async () => {
@@ -74,20 +80,17 @@ describe("readProjectSnapshot", () => {
 });
 
 describe("isPrivatePath", () => {
-  it.each([
-    ".harness/plan.json",
-    ".HARNESS/x",
-    ".git/config",
-    ".env",
-    "a/.env.production",
-    ".env.local",
-    ".env.example.local",
-  ])("%s is private", (p) => {
-    expect(isPrivatePath(p)).toBe(true);
-  });
+  it.each([".harness/plan.json", ".HARNESS/x", ".git/config", "vendor/lib/.git/hooks/pre-commit"])(
+    "%s is private",
+    (p) => {
+      expect(isPrivatePath(p)).toBe(true);
+    },
+  );
   it.each([
     "src/a.ts",
     "harness/x",
+    ".env",
+    "a/.env.production",
     ".github/workflows/ci.yml",
     "envfile",
     "a/.envrc",

@@ -11,6 +11,7 @@ import {
   runChecks,
 } from "./checks.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
+import { ENV_FILES_RULE } from "./env-files.js";
 import type { FileContent, GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import { type RolePrompt, runRole } from "./roles.js";
@@ -23,10 +24,13 @@ export const MAX_ANSWER_KEY_ROUNDS = 3;
 /** The checks the answer key must pass, in order. */
 const ANSWER_KEY_STEPS: readonly CheckStep[] = ["setup", "build", "test"];
 
-/** A path a model may write: inside the project and outside LarkCode's state, git's folder and `.env` files (`.env.example` is fine). */
+/**
+ * A path a model may write: inside the project and outside LarkCode's state and git's folders. Env files are fine: the
+ * model sees and writes their values hidden (see env-files.ts).
+ */
 export const WritablePathSchema = ProjectPathSchema.refine(
   (path) => !isPrivatePath(path),
-  "must not be inside .harness/ or a .git folder, or a .env file (put setting names in .env.example instead)",
+  "must not be inside .harness/ or a .git folder",
 );
 
 /** One whole file, as a model writes it. */
@@ -69,8 +73,8 @@ export const answerKeyPrompt: RolePrompt<AnswerKeyPromptInput, AnswerKeyOutput> 
     "change, each in full. Files you don't list stay as they are. Include the tests the spec calls for. The answer " +
     "key is checked by running the project's setup, build and test commands in a fresh copy of the project, and it " +
     "must pass them. It is hidden from the user and is later delivered in small chunks, so write code a person " +
-    "will read and learn from, idiomatic for the project. Never write files inside .harness/ or a .git folder, or " +
-    ".env files; list the settings a user must fill in, without values, in .env.example.\n\n" +
+    "will read and learn from, idiomatic for the project. Never write files inside .harness/ or a .git folder. " +
+    `${ENV_FILES_RULE}\n\n` +
     `${CODE_CRAFT_RULES}\n\n` +
     writingGuide("code"),
   schema: AnswerKeyOutputSchema,

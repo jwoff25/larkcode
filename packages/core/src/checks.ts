@@ -1,10 +1,11 @@
 import type { ChildProcess } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Checks, type Command, type Config, isTestFile } from "@larkcode/schema";
 import crossSpawn from "cross-spawn";
 import { formatDuration, reportActivity, uniqueActivityKey } from "./activity.js";
+import { fillEnvValues, isEnvFile, readUserFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 
@@ -447,14 +448,27 @@ export class CheckWorktree {
   private async checkout(sha: string): Promise<string> {
     if (this.dir !== undefined && this.projectDir !== undefined) {
       await new GitHelper(this.dir, { signal: this.options.signal }).checkoutClean(sha);
-      return this.projectDir;
+    } else {
+      const dir = await mkdtemp(join(tmpdir(), "larkcode-check-"));
+      this.dir = dir;
+      await this.git.addWorktree(dir, sha);
+      // Run commands from the project's folder, which may sit below the repository's top.
+      this.projectDir = join(dir, ...(await this.git.prefix()).split("/").filter((part) => part !== ""));
     }
-    const dir = await mkdtemp(join(tmpdir(), "larkcode-check-"));
-    this.dir = dir;
-    await this.git.addWorktree(dir, sha);
-    // Run commands from the project's folder, which may sit below the repository's top.
-    this.projectDir = join(dir, ...(await this.git.prefix()).split("/").filter((part) => part !== ""));
+    await this.fillEnvFiles(sha, this.projectDir);
     return this.projectDir;
+  }
+
+  /**
+   * Gives the env files checked out in `projectDir` the user's values, as writing a chunk would (see `restoreFile`),
+   * so the checks run against the settings the user's own project has. The worktree is temporary.
+   */
+  private async fillEnvFiles(sha: string, projectDir: string): Promise<void> {
+    for (const path of (await this.git.listFilesAt(sha)).filter(isEnvFile)) {
+      const target = join(projectDir, ...path.split("/"));
+      const hidden = await readFile(target, "utf8");
+      await writeFile(target, fillEnvValues(hidden, await readUserFile(this.git.cwd, path)));
+    }
   }
 }
 

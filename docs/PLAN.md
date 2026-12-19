@@ -217,7 +217,7 @@ with the HLD, and it is deleted with the plan on a restart from the spec or a ne
 `lld.md`. The app's Plan panel switches between the HLD and the LLD; the LLD shows `lld.md` above the chunks.
 
 - **SPEC.** The planner sees the request and a snapshot of the project (git's file list without ignored files,
-  `.harness/`, `.git/` or `.env` files; text contents up to a size budget). When the budget leaves files out, the
+  `.harness/` or `.git/`, plus the project's env files with their values hidden; text contents up to a size budget). When the budget leaves files out, the
   planner and chunker first explore the project on demand (`ProjectExplorer`: search with a regular expression, read a
   file or a range of its lines, list a folder; up to three rounds, read only, the same files the snapshot may show),
   as Claude Code and Codex do, so the plan builds on code the snapshot couldn't hold. Re-plans and alternatives, which
@@ -320,8 +320,11 @@ undoes one step.
   (checked against the real line counts), why-notes and how the next chunk connects (its title comes from the plan).
   Core saves `chunks/NNN/chunk.json` with per-file diffs, then writes the files into the working tree. A file is
   only overwritten if it still matches the base snapshot; if the user changed it while the chunk was being written,
-  nothing is written and the session returns to GENERATE_CHUNK. Paths must be project files (no `.harness/`, `.git/`,
-  `.env` or `..`), and no path may go through a symbolic link. The session then moves to QUIZ when quizzes are on
+  nothing is written and the session returns to GENERATE_CHUNK. Paths must be project files (no `.harness/`, `.git/`
+  or `..`), and no path may go through a symbolic link. Env files (`.env`, `.env.*` except `.env.example`) are
+  project files too, but LarkCode keeps them with the user's values hidden (`KEY=<hidden>`) in prompts, checkpoints
+  and chunk commits; writing one fills the user's values back in, values a model wrote stay visible
+  (`.harness/env-values.json`), and chunk commits on the user's branch leave env files out (core `env-files.ts`). The session then moves to QUIZ when quizzes are on
   (see "Quiz mode (M7)"), otherwise to AWAIT_DECISION.
 - **approve → CHECKPOINT.** Approval snapshots the working tree as it is, user edits included, as
   `refs/larkcode/checkpoints/chunk-NNN`, marks the chunk approved and moves to the next chunk's GENERATE_CHUNK, or to
@@ -361,7 +364,7 @@ edits before approving: AWAIT_DECISION → RECONCILE → CHECKPOINT.
   and splits the diff from the chunk as presented into hunks `h1`, `h2`, ... (each keeps its file header).
 - **Classification.** The reconciler groups the hunks into items, each with a category from section 5 and a
   confidence. Its output schema requires every hunk in exactly one item, early work to name a later chunk that isn't
-  done, and a bug fix to rewrite only files its hunks touch (never `.harness/`, `.git/` or `.env`); problems go back
+  done, and a bug fix to rewrite only files its hunks touch (never `.harness/` or `.git/`); problems go back
   to the model through the usual retry. An item below 0.7 confidence becomes a question for the user, with the
   reconciler's guess kept so confirming it costs no model call.
 - **Proposals, never silent fixes.** A bug comes with a fix (whole files from the reconciler) and an unfinished change
