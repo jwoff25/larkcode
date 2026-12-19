@@ -3,14 +3,20 @@ import type { Message, MessageImage, ModelProvider } from "@larkcode/providers";
 import {
   type CheckCommands,
   CheckCommandsSchema,
+  type DesignReference,
+  DesignSystemSchema,
   MAX_ACTIVE_SKILLS,
+  paletteProblems,
   type Role,
   SkillNameSchema,
 } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
+import { collectDesignReferences, loadReferenceImages } from "./design-references.js";
+import { DESIGN_REFERENCE_RULE, DESIGN_SYSTEM_RULE, renderDesignSystem } from "./design-system.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
+import type { PageRenderer } from "./page-audit.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { type ProjectExplorer, snapshotExplorer, workingTreeSource } from "./project-tools.js";
 import { assertNotReadOnly } from "./read-only.js";
@@ -132,6 +138,8 @@ export const SpecDraftSchema = z.strictObject({
    * spacing, layouts and states. Empty for work without one.
    */
   designDirection: z.string().default(""),
+  /** For work with a user interface, the component kit and design tokens every chunk builds from; null otherwise. */
+  designSystem: DesignSystemSchema.nullable().default(null),
   /** The architecture: the components and how they connect, numbered as figures in this order. */
   diagrams: z
     .array(
@@ -176,6 +184,8 @@ export interface SpecPromptInput {
   quick?: boolean;
   /** Set when the planner's draft left out required diagrams: that draft, and what is missing. */
   missing?: { draft: SpecDraft; problem: string };
+  /** What the planner is told about the design references (see `collectDesignReferences`); "" or unset for none. */
+  references?: string;
 }
 
 const PLANNER_INTRO =
@@ -253,19 +263,24 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     "request names into specific, high-quality choices rather than the obvious default, and avoid the generic look " +
     "of generated pages. Where the project already has a look, describe it and keep to it. Follow the design skills " +
     "under Skills when they are in use. Leave it empty for work without a user interface.\n" +
+    `${DESIGN_SYSTEM_RULE}\n` +
+    `${DESIGN_REFERENCE_RULE}\n` +
     "Keep the scope to what was asked; list sensible extras under outOfScope rather than building them. Record " +
     "each assumption you made and each real design choice (with the reason) in decisions.\n\n" +
     `${HLD_DIAGRAM_RULES}\n\n` +
     "checks are the project's own commands, each a program and its arguments with no shell (for example " +
     '["npm", "test"]): setup installs dependencies in a fresh copy of the project, build compiles or type-checks ' +
     "it, test runs the tests. Use the commands the project already has where they exist. Leave one out only when " +
-    "the project has no such step.\n\n" +
+    "the project has no such step. preview, only for work with a web interface, tells LarkCode how to open the UI " +
+    'to screenshot and check it: {"url": "index.html"} for a page that opens straight from its file, or a dev ' +
+    'server, such as {"command": ["npx", "vite", "--port", "{port}", "--strictPort"], "url": ' +
+    '"http://localhost:{port}/"}, where {port} is replaced with a free port.\n\n' +
     "skills names the user's skills, from the list under Skills if there is one, that the task should follow: " +
     "only those whose descriptions fit this work, and none when there is no list or none fits.\n\n" +
     writingGuide("spec"),
   schema: SpecDraftSchema,
-  render: ({ request, project, answers, revision, quick, missing }) => {
-    const parts = [`Request: ${request}`, project];
+  render: ({ request, project, answers, revision, quick, missing, references }) => {
+    const parts = [`Request: ${request}`, project, ...(references ? [references] : [])];
     if (quick) {
       parts.push(
         "This is a quick change the user asked for in chat, delivered in one to a few small chunks without a " +
@@ -329,6 +344,12 @@ export function missingDiagrams(draft: SpecDraft): string | undefined {
   return problems.length === 0 ? undefined : problems.join(" ");
 }
 
+/** What is wrong with a draft's design system: text colours below WCAG AA contrast on their backgrounds. */
+export function designSystemProblem(draft: SpecDraft): string | undefined {
+  const problems = draft.designSystem === null ? [] : paletteProblems(draft.designSystem);
+  return problems.length === 0 ? undefined : `The design system's palette fails contrast: ${problems.join(" ")}`;
+}
+
 /** What to write the spec from: a new request, or feedback on the current spec. */
 export type SpecSource = { kind: "request"; request: string } | { kind: "feedback"; feedback: string };
 
@@ -352,6 +373,11 @@ export interface WriteSpecOptions extends SessionOptions {
    * only read the spec.
    */
   images?: readonly MessageImage[];
+  /**
+   * Opens and screenshots the pages the user links as design references (the desktop app passes one in). Without one,
+   * links stay text and only attached pictures are references.
+   */
+  renderPage?: PageRenderer;
 }
 
 /** What `writeSpec` wrote. */
@@ -389,7 +415,6 @@ export async function writeSpec(
   ]);
   const planner = options.providerFor("planner");
   const explorer = snapshotExplorer((paths) => workingTreeSource(git, root, paths), snapshot);
-  const roleOptions = { signal: options.signal, images: options.images, explorer };
   const project = renderSnapshot(snapshot);
 
   let request: string;
@@ -410,20 +435,37 @@ export async function writeSpec(
 
   if (revision) narrate(`Revising the HLD with your feedback: “${clip(revision.feedback, 200)}”.`);
   else if (answers.length > 0) narrate(answersNote(answers));
-  const input: SpecPromptInput = { request, project, answers, revision, quick: options.quick };
   // A task with a user interface gets the design skills while the planner designs it, not only afterwards.
   const designSkills = uiSkillsFor(
     uiKindOfText([request, ...answers.map((a) => a.answer), revision?.spec ?? "", revision?.feedback ?? ""].join("\n")),
   );
+  const design = await designReferencesFor(store, {
+    isUi: designSkills.length > 0,
+    isRevision: revision !== undefined,
+    text: revision?.feedback ?? request,
+    images: options.images ?? [],
+    renderPage: options.renderPage,
+    signal: options.signal,
+  });
+  const roleOptions = { signal: options.signal, images: design.images, explorer };
+  const input: SpecPromptInput = {
+    request,
+    project,
+    answers,
+    revision,
+    quick: options.quick,
+    references: design.note,
+  };
   if (designSkills.length > 0) {
     const chosen = await store.readActiveSkills();
     await store.writeActiveSkills({ active: withSkills(chosen.active, designSkills) });
   }
   let { value: draft } = await runRole(planner, specDraftPrompt, input, roleOptions);
-  const problem = options.quick ? undefined : missingDiagrams(draft);
+  const problem = joinProblems(options.quick ? undefined : missingDiagrams(draft), designSystemProblem(draft));
   if (problem) {
     narrate(`The first draft isn't quite right: ${lowerFirst(problem)} I'm asking the planner to fix that.`);
-    // One more try for the diagrams; a spec without them is still worth reviewing, so keep the first one if it fails.
+    // One more try for the diagrams and the palette; a spec without them is still worth reviewing, so keep the first
+    // one if it fails.
     try {
       const retry = await runRole(planner, specDraftPrompt, { ...input, missing: { draft, problem } }, roleOptions);
       draft = retry.value;
@@ -448,9 +490,58 @@ export async function writeSpec(
     store.writeConfig({ ...config, checks: { ...draft.checks, timeoutMs: config.checks?.timeoutMs } }),
     // The models that write the task get these skills in full (see `loadProjectGuidance`).
     store.writeActiveSkills({ active: draft.skills }),
+    store.writeDesign({ system: draft.designSystem, references: design.references }),
   ]);
   if (cursor.phase === "SPEC") await moveTo(store, cursor, "SPEC_REVIEW", { now });
   return { draft, answers, specPath: store.path(HARNESS_FILES.spec) };
+}
+
+/** Joins the problems found with a draft, or undefined when there are none. */
+function joinProblems(...problems: (string | undefined)[]): string | undefined {
+  const found = problems.filter((problem) => problem !== undefined);
+  return found.length === 0 ? undefined : found.join(" ");
+}
+
+/** Most earlier design references shown to the planner again when it revises the HLD. */
+const MAX_REFERENCES_SHOWN_AGAIN = 3;
+
+/**
+ * The design references the planner sees for this message, and the ones the task keeps. A task with a user interface
+ * keeps the pictures attached to its request and feedback and the pages they link (see `collectDesignReferences`);
+ * a revision keeps the earlier ones too and shows them again. Other tasks keep what they had, and their pictures go
+ * to the planner as they are.
+ */
+async function designReferencesFor(
+  store: HarnessStore,
+  message: {
+    isUi: boolean;
+    isRevision: boolean;
+    text: string;
+    images: readonly MessageImage[];
+    renderPage: PageRenderer | undefined;
+    signal: AbortSignal | undefined;
+  },
+): Promise<{ references: DesignReference[]; images: MessageImage[]; note: string }> {
+  const existing = message.isRevision ? (await store.readDesign()).references : [];
+  if (!message.isUi) return { references: existing, images: [...message.images], note: "" };
+  const collected = await collectDesignReferences({
+    store,
+    existing,
+    images: message.images,
+    text: message.text,
+    renderPage: message.renderPage,
+    signal: message.signal,
+  });
+  const shownAgain = await loadReferenceImages(
+    store,
+    collected.references.filter((reference) => existing.includes(reference)),
+    MAX_REFERENCES_SHOWN_AGAIN,
+  );
+  return {
+    references: collected.references,
+    images: [...shownAgain, ...message.images, ...collected.screenshots],
+    note: collected.note,
+  };
 }
 
 async function askQuestions(
@@ -506,7 +597,7 @@ export function renderSpec(draft: SpecDraft, request: string): string {
     `## Suggested tech stack\n\n${renderTechStack(draft.techStack)}`,
     `## Requirements\n\n### User requirements\n\n${bullets(draft.userRequirements)}\n\n` +
       `### Functional requirements\n\n${bullets(draft.functionalRequirements)}`,
-    ...(draft.designDirection.trim() === "" ? [] : [`${DESIGN_DIRECTION_HEADING}\n\n${draft.designDirection.trim()}`]),
+    ...renderDesign(draft),
     renderArchitecture(draft.diagrams),
     `## Risks\n\n${bullets(draft.risks.map((r) => `**${r.risk}** ${r.mitigation}`))}`,
     `## Assumptions\n\n${bullets(draft.assumptions)}`,
@@ -520,6 +611,15 @@ export function renderSpec(draft: SpecDraft, request: string): string {
   ]
     .join("\n\n")
     .concat("\n");
+}
+
+/** The HLD's design direction with its design system, or nothing for work without a user interface. */
+function renderDesign(draft: SpecDraft): string[] {
+  const parts = [
+    draft.designDirection.trim(),
+    ...(draft.designSystem === null ? [] : [renderDesignSystem(draft.designSystem)]),
+  ].filter((part) => part !== "");
+  return parts.length === 0 ? [] : [[DESIGN_DIRECTION_HEADING, ...parts].join("\n\n")];
 }
 
 /** Diagrams as numbered figures in ```mermaid blocks, under a heading. */
@@ -554,12 +654,14 @@ const DIAGRAM_LABELS: Record<DiagramKind, string> = {
 };
 
 function renderChecks(checks: CheckCommands): string {
-  return (["setup", "build", "test"] as const)
-    .map((step) => {
-      const command = checks[step];
-      return `- ${step}: ${command ? `\`${command.join(" ")}\`` : "not set"}`;
-    })
-    .join("\n");
+  const commands = (["setup", "build", "test"] as const).map((step) => {
+    const command = checks[step];
+    return `- ${step}: ${command ? `\`${command.join(" ")}\`` : "not set"}`;
+  });
+  const { preview } = checks;
+  if (preview === undefined) return commands.join("\n");
+  const opened = preview.command ? `\`${preview.command.join(" ")}\`, then \`${preview.url}\`` : `\`${preview.url}\``;
+  return [...commands, `- preview (screenshotted for the design review): ${opened}`].join("\n");
 }
 
 function bullets(items: readonly string[]): string {

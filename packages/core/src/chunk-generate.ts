@@ -1,16 +1,20 @@
 import type { ModelProvider } from "@larkcode/providers";
 import { type Budget, type CheckCommands, fileKind, type PlanChunk, type PlanItem } from "@larkcode/schema";
+import { narrate } from "./activity.js";
 import type { CheckWorktree } from "./checks.js";
 import {
+  type CheckedChunkContext,
   type ChunkCodeEvent,
   type ChunkCodeOutput,
   type ChunkProblems,
   chunkCodeOutputSchema,
   DEPENDENCY_FILE_RULE,
-  writeCheckedChunk,
+  writeCheckedChunkFiles,
 } from "./chunk-code.js";
 import { chunkLineLimit } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
+import { type DesignReviewContext, reviewChunkDesign } from "./design-review.js";
+import { LarkCodeError } from "./errors.js";
 import { isGeneratedPath } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
@@ -24,6 +28,12 @@ import { writingGuide } from "./writing-guide.js";
  * don't cost one (see `compareWithBase`).
  */
 export const MAX_CHUNK_GENERATE_ROUNDS = 3;
+
+/**
+ * How many times the chunker may fix what the design review found: one fix, plus one more if that fix doesn't build.
+ * The review runs once, so it adds a model call, a page load and at most these rounds to a UI chunk.
+ */
+export const MAX_DESIGN_FIX_ROUNDS = 2;
 
 /** Input to the just-in-time chunk prompt. */
 export interface ChunkGeneratePromptInput {
@@ -164,6 +174,8 @@ export interface GenerateChunkContext {
   explorer?: ProjectExplorer;
   /** The project's files at `baseSha`; the chunker may change its program files to wire the chunk in. */
   existingPaths?: readonly string[];
+  /** Set for a chunk that changes a web UI: its design is reviewed, and what the review finds is fixed once. */
+  design?: DesignReviewContext;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }
@@ -172,13 +184,54 @@ export interface GenerateChunkContext {
  * Writes one just-in-time chunk on top of `baseSha` and checks it: the build (and tests, when it changes one) must
  * pass, every type, enum and SCREAMING_CASE constant it adds must be used by its own code, and every new code file must
  * be wired into the program (see `unwiredFiles`), changing an existing file for that if need be. Problems go back to the
- * chunker, up to `MAX_CHUNK_GENERATE_ROUNDS`. A chunk that never builds is never returned. Returns the commit (objects
+ * chunker, up to `MAX_CHUNK_GENERATE_ROUNDS`. A chunk that never builds is never returned. With `design`, a chunk that
+ * passes then has its design reviewed (see `reviewChunkDesign`), and the chunker fixes what the review found in up to
+ * `MAX_DESIGN_FIX_ROUNDS`; a fix that never builds is dropped for the chunk as it was. Returns the commit (objects
  * only), which is `baseSha`'s tree unchanged when the project already does what the chunk asks.
  * @throws LarkCodeError when the chunker fails or no attempt builds after the last round.
  */
-export function generateChunk(context: GenerateChunkContext): Promise<string> {
+export async function generateChunk(context: GenerateChunkContext): Promise<string> {
+  const checked = generateContext(context);
+  const written = await writeCheckedChunkFiles(checked);
+  const { design } = context;
+  if (!design || written.sha === context.baseSha) return written.sha;
+  const issues = await reviewChunkDesign(design, {
+    sha: written.sha,
+    files: written.output.files,
+    chunk: context.input.chunk,
+    laterChunks: context.input.laterChunks,
+  });
+  if (issues.length === 0) return written.sha;
+  narrate(
+    `The design review found ${issues.length === 1 ? "one thing" : `${issues.length} things`} to fix in this ` +
+      "chunk. I'm sending them back to the chunker.",
+  );
+  try {
+    const fixed = await writeCheckedChunkFiles({
+      ...checked,
+      rounds: MAX_DESIGN_FIX_ROUNDS,
+      problems: { previous: written.output, issues: designFixIssues(issues) },
+    });
+    return fixed.sha;
+  } catch (err) {
+    if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
+    narrate("The design fixes didn't pass the checks, so you get the chunk as it was before the design review.");
+    return written.sha;
+  }
+}
+
+/** The design review's issues as the chunker gets them: a fix to the chunk, keeping what already works. */
+function designFixIssues(issues: readonly string[]): string[] {
+  return [
+    ...issues,
+    "These come from LarkCode's design review of the chunk's screenshots and styles. Fix them within the chunk's " +
+      "files and the design system, and keep everything else the chunk does.",
+  ];
+}
+
+function generateContext(context: GenerateChunkContext): CheckedChunkContext<ChunkGeneratePromptInput> {
   const { input } = context;
-  return writeCheckedChunk({
+  return {
     ...context,
     chunk: input.chunk,
     budget: input.budget,
@@ -189,5 +242,5 @@ export function generateChunk(context: GenerateChunkContext): Promise<string> {
       `"${input.chunk.title}" didn't pass its checks after ${MAX_CHUNK_GENERATE_ROUNDS} attempts, so LarkCode ` +
       `didn't show it:\n${failures.map((i) => `  - ${i.split("\n")[0] ?? ""}`).join("\n")}\n` +
       `Run "larkcode next" to try again, or "larkcode back" to return to the previous chunk.`,
-  });
+  };
 }

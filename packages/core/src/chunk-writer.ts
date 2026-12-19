@@ -4,6 +4,7 @@ import {
   type Chunk,
   type ChunkSource,
   type Config,
+  designReviewOn,
   isJustInTime,
   type Plan,
   type PlanChunk,
@@ -16,15 +17,19 @@ import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, rewriteChunk } from "./chunk-code.js";
 import { generateChunk } from "./chunk-generate.js";
 import { chunkCheckpointLabel, nextDeliveredChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
+import { loadReferenceImages } from "./design-references.js";
+import { type DesignReviewContext, MAX_REVIEW_REFERENCES } from "./design-review.js";
 import { LarkCodeError } from "./errors.js";
 import { type ExplainedFile, explainPrompt } from "./explain.js";
 import type { Checkpoint, GitHelper } from "./git.js";
 import { dropKeptAfter, takeKeptChunk } from "./kept-chunks.js";
+import type { PageRenderer } from "./page-audit.js";
 import type { SessionOptions } from "./phases.js";
 import { commitExplorer, commitSource, snapshotExplorer } from "./project-tools.js";
 import { runRole } from "./roles.js";
 import { renderSnapshot, snapshotAt } from "./snapshot.js";
 import { HARNESS_FILES, type HarnessStore } from "./store.js";
+import { specHasDesignDirection, uiKindOfFiles } from "./ui-skills.js";
 
 /** Progress reported while a chunk is prepared, for a client to show. */
 export type DeliveryEvent =
@@ -39,6 +44,11 @@ export interface ChunkWriterOptions extends SessionOptions {
   /** The environment check commands run with. Anything that looks like a credential is removed first. */
   env: Readonly<Record<string, string | undefined>>;
   onProgress?: (event: DeliveryEvent) => void;
+  /**
+   * Opens and screenshots a chunk's web UI for the design review (the desktop app passes one in). Without one, the
+   * review of a UI chunk only checks its code.
+   */
+  renderPage?: PageRenderer;
 }
 
 /** Everything `writeChunk` needs about the session. */
@@ -233,15 +243,18 @@ export async function generateForPlan(
     Promise.all(planChunk.files.map(async (path) => ({ path, content: await git.tryShowFile(baseSha, path) }))),
   ]);
   const laterChunks = plan.chunks.slice(index + 1).filter((c) => c.status === "pending" || c.status === "partial");
+  const env = scrubEnv(options.env, apiKeyEnvNames(config));
   const worktree = new CheckWorktree(git, {
     checks: config.checks,
-    env: scrubEnv(options.env, apiKeyEnvNames(config)),
+    env,
     signal: options.signal,
     cache: options.checkCache,
     onRun: logCheckRun(store),
   });
   try {
+    const design = await designReviewFor({ store, config, spec, planChunk, options, worktree, env });
     return await generateChunk({
+      design,
       chunker: options.providerFor("chunker"),
       git,
       worktree,
@@ -266,6 +279,36 @@ export async function generateForPlan(
   } finally {
     await worktree.dispose();
   }
+}
+
+/**
+ * What the design review of a chunk needs, or undefined when the chunk isn't reviewed: the review is off, the chunk
+ * doesn't change a web UI, or the task has no design (no design direction or design system in its HLD).
+ */
+async function designReviewFor(context: {
+  store: HarnessStore;
+  config: Config;
+  spec: string;
+  planChunk: PlanChunk;
+  options: ChunkWriterOptions;
+  worktree: CheckWorktree;
+  env: Readonly<Record<string, string>>;
+}): Promise<DesignReviewContext | undefined> {
+  const { store, config, spec, planChunk, options, worktree, env } = context;
+  if (!designReviewOn(config) || uiKindOfFiles(planChunk.files) !== "web") return undefined;
+  const design = await store.readDesign();
+  if (design.system === null && !specHasDesignDirection(spec)) return undefined;
+  return {
+    reviewer: options.providerFor("planner"),
+    renderPage: options.renderPage,
+    worktree,
+    env,
+    spec,
+    design,
+    referenceImages: await loadReferenceImages(store, design.references, MAX_REVIEW_REFERENCES),
+    preview: config.checks?.preview,
+    signal: options.signal,
+  };
 }
 
 /** The answer-key commits before and after chunk `index`. */
