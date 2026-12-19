@@ -47,3 +47,13 @@ export function countChanges(rows: readonly DiffRow[]): { added: number; removed
     removed: rows.filter((row) => row.kind === "removed").length,
   };
 }
+
+/**
+ * The old file's side of a diff, the context and removed rows in order, as one text to highlight, with the old line
+ * number of each of its lines. Empty when nothing is removed, since then the new file's colours cover every row.
+ */
+export function oldSideOf(rows: readonly DiffRow[]): { text: string; lines: number[] } {
+  if (!rows.some((row) => row.kind === "removed")) return { text: "", lines: [] };
+  const side = rows.filter((row) => row.kind === "context" || row.kind === "removed");
+  return { text: side.map((row) => row.text).join("\n"), lines: side.map((row) => row.oldLine) };
+}
