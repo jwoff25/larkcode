@@ -35,6 +35,7 @@ export default defineConfig({
           { text: "The desktop app", link: "/guide/desktop" },
           { text: "The command line", link: "/guide/cli" },
           { text: "Claude Code", link: "/guide/claude-code" },
+          { text: "GitHub", link: "/guide/github" },
         ],
       },
       {

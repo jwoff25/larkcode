@@ -3,6 +3,7 @@ import type { CodeSelection } from "@larkcode/schema";
 import { useMemo, useRef, useState } from "react";
 import { ApiKeysDialog } from "./api-keys-dialog.js";
 import { useColorScheme } from "./color-scheme.js";
+import { GitHubDialog } from "./github-dialog.js";
 import type { Highlighter } from "./highlight.js";
 import { approvedAhead, canRun, chunkDecision, type SessionActionId } from "./phase-actions.js";
 import { RecoveryScreen } from "./recovery-screen.js";
@@ -41,6 +42,7 @@ export function App({ client, highlighter }: Props) {
   const [discardEdits, setDiscardEdits] = useState(false);
   const [isConfirmingChange, setConfirmingChange] = useState(false);
   const [isShowingKeys, setShowingKeys] = useState(false);
+  const [isShowingGitHub, setShowingGitHub] = useState(false);
   /** Counts closes of the API keys dialog, so the setup screen reads the keys again. */
   const [keysVersion, setKeysVersion] = useState(0);
   /** The project the Settings dialog was opened for; it closes if another project is opened in the window. */
@@ -150,6 +152,10 @@ export function App({ client, highlighter }: Props) {
       setShowingKeys(true);
       return;
     }
+    if (command === "github") {
+      setShowingGitHub(true);
+      return;
+    }
     if (command === "settings") {
       void openSettings();
       return;
@@ -242,6 +248,7 @@ export function App({ client, highlighter }: Props) {
             }}
           />
         ) : null}
+        {isShowingGitHub ? <GitHubDialog onClose={() => setShowingGitHub(false)} /> : null}
         {state.view?.harness && state.view.projectRoot === settingsProject ? (
           <SettingsDialog settings={state.view.harness.settings} onClose={() => setSettingsProject(undefined)} />
         ) : null}

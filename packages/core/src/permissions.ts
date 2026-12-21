@@ -1,31 +1,41 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { type GitHubWriteAccess, GitHubWriteAccessSchema } from "@larkcode/schema";
 import { z } from "zod";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { atomicWrite, HARNESS_DIR } from "./store.js";
 import { userConfigDir } from "./user-config.js";
 
+/** How to write a rule, for error messages. */
+export const PERMISSION_RULE_HELP =
+  "Write a rule as Read, Read(<path>), Bash, Bash(<command>), Bash(<prefix>:*), GitHub, GitHub(<owner>/<repo>), " +
+  "GitHubWrite or GitHubWrite(<owner>/<repo>)";
+
 /**
  * One permission rule, written as in Claude Code: `Read` (any file or folder), `Read(~/notes/**)` (a path or glob:
  * `*` within a folder name, `**` across folders; a path without either also covers everything inside it), `Bash`
  * (any command), `Bash(git status)` (exactly that command) or `Bash(npm run:*)` (that command with any arguments).
+ * GitHub repositories: `GitHub` (reading any repository), `GitHub(owner/repo)` or `GitHub(owner/*)`, and
+ * `GitHubWrite...` the same way for writing to them (files on a branch, pull requests, issues, comments).
  */
-export const PermissionRuleSchema = z
-  .string()
-  .regex(/^(Read|Bash)(\(.+\))?$/, "Write a rule as Read, Read(<path>), Bash, Bash(<command>) or Bash(<prefix>:*)");
+export const PermissionRuleSchema = z.string().regex(/^(Read|Bash|GitHub|GitHubWrite)(\(.+\))?$/, PERMISSION_RULE_HELP);
 export type PermissionRule = z.infer<typeof PermissionRuleSchema>;
 
 /**
  * What the chat may read and run without asking, modelled on Claude Code's permissions: `deny` rules win, then `ask`,
  * then `allow`. `additionalDirectories` are folders outside the project the chat may read and look around in as
- * freely as the project itself.
+ * freely as the project itself; `repositories` are GitHub repositories (`owner/repo`, or `owner/repo@branch`) it may
+ * read the same way. Both are what the user attached to the chat for context. `githubWrite` is the default for
+ * writing to GitHub (a project's own setting wins over every project's).
  */
 export const PermissionsSchema = z.strictObject({
   allow: z.array(PermissionRuleSchema).default([]),
   ask: z.array(PermissionRuleSchema).default([]),
   deny: z.array(PermissionRuleSchema).default([]),
   additionalDirectories: z.array(z.string().min(1)).default([]),
+  repositories: z.array(z.string().min(3)).default([]),
+  githubWrite: GitHubWriteAccessSchema.optional(),
 });
 export type Permissions = z.infer<typeof PermissionsSchema>;
 
@@ -34,7 +44,7 @@ export type PermissionList = "allow" | "ask" | "deny";
 
 /** No rules and no extra folders. */
 export function emptyPermissions(): Permissions {
-  return { allow: [], ask: [], deny: [], additionalDirectories: [] };
+  return { allow: [], ask: [], deny: [], additionalDirectories: [], repositories: [] };
 }
 
 /**
@@ -57,6 +67,14 @@ export type ToolRequest =
       cwd: string;
       /** The program and its arguments; no shell is involved. */
       command: readonly string[];
+    }
+  | {
+      tool: "github";
+      /** `owner/repo`. */
+      repository: string;
+      access: "read" | "write";
+      /** What it does, in words for the permission card: "read `src/index.ts`", "open a pull request from `fix`". */
+      summary: string;
     };
 
 /** Whether a request may go ahead, and the rule that decided it, if one did. */
@@ -125,7 +143,8 @@ export function isDestructiveCommand(command: readonly string[]): boolean {
  * that holds it, or `git clean` ignored files (which `.harness/` is). Rules can't allow these.
  */
 export function harnessGuard(request: ToolRequest, context: PermissionContext): string | undefined {
-  if (request.tool === "read" || READ_ONLY_COMMANDS.includes(request.command[0] ?? "")) return undefined;
+  if (request.tool === "read" || request.tool === "github" || READ_ONLY_COMMANDS.includes(request.command[0] ?? ""))
+    return undefined;
   const harness = join(resolve(context.projectRoot), HARNESS_DIR);
   const paths = [request.cwd, ...pathArguments(request)];
   const reason = `${HARNESS_DIR}/ is LarkCode's own state, so the chat can't change it: delete the other files and keep ${HARNESS_DIR}/, and use a session action to start over`;
@@ -165,6 +184,7 @@ export function decidePermission(
         reason: `${list === "deny" ? "Denied" : list === "ask" ? "Asks" : "Allowed"} by the rule ${rule}`,
       };
   }
+  if (request.tool === "github") return decideGitHub(request, permissions);
   // A read-only command is still a read: `cat` mustn't reach a file that Read rules keep the chat out of.
   if (request.tool === "run") {
     const denied = pathArguments(request).find((path) =>
@@ -191,6 +211,38 @@ export function decidePermission(
     : { decision: "ask", reason: "Reaches outside the project and the extra folders" };
 }
 
+/**
+ * The default for a GitHub request no rule matched: reading an attached repository goes ahead and any other asks;
+ * writing follows `githubWrite` (off unless the user turned it on).
+ */
+function decideGitHub(request: Extract<ToolRequest, { tool: "github" }>, permissions: Permissions): PermissionDecision {
+  if (request.access === "read") {
+    const attached = permissions.repositories.some(
+      (entry) => repositoryName(entry).toLowerCase() === request.repository.toLowerCase(),
+    );
+    return attached
+      ? { decision: "allow", reason: "A repository attached to the chat" }
+      : { decision: "ask", reason: "Not a repository attached to the chat" };
+  }
+  switch (permissions.githubWrite ?? "off") {
+    case "allow":
+      return { decision: "allow", reason: "Writing to GitHub is allowed" };
+    case "ask":
+      return { decision: "ask", reason: "Writing to GitHub asks first" };
+    default:
+      return {
+        decision: "deny",
+        reason: "writing to GitHub is off. The user can turn it on in the GitHub settings (GitHub… in the app's menu)",
+      };
+  }
+}
+
+/** `owner/repo` of an attached repository entry, without any `@branch`. */
+export function repositoryName(entry: string): string {
+  const at = entry.indexOf("@");
+  return at === -1 ? entry : entry.slice(0, at);
+}
+
 /** The project and its extra folders, as absolute paths. */
 export function workingDirectories(permissions: Permissions, context: PermissionContext): string[] {
   return [resolve(context.projectRoot), ...permissions.additionalDirectories.map((dir) => expandPath(dir, context))];
@@ -212,6 +264,10 @@ export function isInside(folder: string, path: string): boolean {
 /** Whether `rule` covers `request`. */
 export function ruleMatches(rule: PermissionRule, request: ToolRequest, context: PermissionContext): boolean {
   const parsed = parseRule(rule);
+  if (request.tool === "github") {
+    if (parsed.tool !== (request.access === "read" ? "github-read" : "github-write")) return false;
+    return parsed.spec === undefined || repositoryPatternMatches(parsed.spec, request.repository);
+  }
   if (parsed.tool !== request.tool) return false;
   if (parsed.spec === undefined) return true;
   if (request.tool === "read") return pathMatches(parsed.spec, request.path, context);
@@ -223,10 +279,25 @@ export function ruleMatches(rule: PermissionRule, request: ToolRequest, context:
   return command === parsed.spec.trim();
 }
 
-function parseRule(rule: PermissionRule): { tool: ToolRequest["tool"]; spec: string | undefined } {
+const RULE_TOOLS = { Read: "read", Bash: "run", GitHub: "github-read", GitHubWrite: "github-write" } as const;
+
+function parseRule(rule: PermissionRule): {
+  tool: (typeof RULE_TOOLS)[keyof typeof RULE_TOOLS];
+  spec: string | undefined;
+} {
   const open = rule.indexOf("(");
-  const name = open === -1 ? rule : rule.slice(0, open);
-  return { tool: name === "Read" ? "read" : "run", spec: open === -1 ? undefined : rule.slice(open + 1, -1) };
+  const name = (open === -1 ? rule : rule.slice(0, open)) as keyof typeof RULE_TOOLS;
+  return { tool: RULE_TOOLS[name], spec: open === -1 ? undefined : rule.slice(open + 1, -1) };
+}
+
+/** Whether `owner/repo` matches `spec`: the same name (any case), or a pattern with `*` such as `owner/*`. */
+function repositoryPatternMatches(spec: string, repository: string): boolean {
+  const pattern = repositoryName(spec.trim()).toLowerCase();
+  const source = pattern
+    .split("*")
+    .map((part) => part.replace(/[.+?^${}()|[\]\\/]/g, "\\$&"))
+    .join("[^/]*");
+  return new RegExp(`^${source}$`).test(repository.toLowerCase());
 }
 
 function pathMatches(spec: string, path: string, context: PermissionContext): boolean {
@@ -277,6 +348,12 @@ export function alwaysAllowFor(
   permissions: Permissions,
   context: PermissionContext,
 ): { rules: PermissionRule[]; directories: string[] } {
+  if (request.tool === "github") {
+    return {
+      rules: [`${request.access === "read" ? "GitHub" : "GitHubWrite"}(${request.repository})`],
+      directories: [],
+    };
+  }
   const folders = workingDirectories(permissions, context);
   const outside = (path: string) => !folders.some((folder) => isInside(folder, path));
   if (request.tool === "read") {
@@ -321,6 +398,8 @@ export class PermissionStore {
       ask: [...file.global.ask, ...own.ask],
       deny: [...file.global.deny, ...own.deny],
       additionalDirectories: [...file.global.additionalDirectories, ...own.additionalDirectories],
+      repositories: [...new Set([...file.global.repositories, ...own.repositories])],
+      ...withGitHubWrite(own.githubWrite ?? file.global.githubWrite),
     };
   }
 
@@ -330,10 +409,18 @@ export class PermissionStore {
     return scope.kind === "global" ? file.global : (file.projects[resolve(scope.projectRoot)] ?? emptyPermissions());
   }
 
-  /** Adds rules to a list and folders to the extra folders of `scope`, skipping any it has already. */
+  /**
+   * Adds rules to a list, folders to the extra folders and repositories to the attached ones of `scope`, skipping any
+   * it has already.
+   */
   async add(
     scope: PermissionScope,
-    additions: { list?: PermissionList; rules?: readonly PermissionRule[]; directories?: readonly string[] },
+    additions: {
+      list?: PermissionList;
+      rules?: readonly PermissionRule[];
+      directories?: readonly string[];
+      repositories?: readonly string[];
+    },
   ): Promise<void> {
     await this.update(scope, (current) => {
       const list = additions.list ?? "allow";
@@ -341,8 +428,14 @@ export class PermissionStore {
         ...current,
         [list]: [...new Set([...current[list], ...(additions.rules ?? []).map((r) => PermissionRuleSchema.parse(r))])],
         additionalDirectories: [...new Set([...current.additionalDirectories, ...(additions.directories ?? [])])],
+        repositories: [...new Set([...current.repositories, ...(additions.repositories ?? [])])],
       };
     });
+  }
+
+  /** Sets whether the chat may write to GitHub in `scope`; undefined takes a project's own setting away. */
+  async setGitHubWrite(scope: PermissionScope, access: GitHubWriteAccess | undefined): Promise<void> {
+    await this.update(scope, ({ githubWrite: _old, ...current }) => ({ ...current, ...withGitHubWrite(access) }));
   }
 
   /**
@@ -358,10 +451,12 @@ export class PermissionStore {
         return kept;
       };
       return {
+        ...current,
         allow: without(current.allow),
         ask: without(current.ask),
         deny: without(current.deny),
         additionalDirectories: without(current.additionalDirectories),
+        repositories: without(current.repositories),
       };
     });
     return isRemoved;
@@ -405,4 +500,8 @@ export class PermissionStore {
     }
     return parsed.data;
   }
+}
+
+function withGitHubWrite(access: GitHubWriteAccess | undefined): { githubWrite?: GitHubWriteAccess } {
+  return access === undefined ? {} : { githubWrite: access };
 }

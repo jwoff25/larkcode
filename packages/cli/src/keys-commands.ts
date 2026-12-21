@@ -1,10 +1,10 @@
 import { parseArgs } from "node:util";
-import { defaultKeysFile, keyNameFor, LarkCodeError, UserKeyStore } from "@larkcode/core";
+import { defaultKeysFile, GITHUB_TOKEN_ENV, keyNameFor, LarkCodeError, UserKeyStore } from "@larkcode/core";
 import { DEFAULT_API_KEY_ENV } from "@larkcode/providers";
 import type { Io } from "./io.js";
 
-/** The variables the built-in providers read, in the order `larkcode keys` lists them. */
-const PROVIDER_KEY_NAMES = [...new Set(Object.values(DEFAULT_API_KEY_ENV))].filter(
+/** The variables the built-in providers read, then the GitHub token, in the order `larkcode keys` lists them. */
+const PROVIDER_KEY_NAMES = [...new Set([...Object.values(DEFAULT_API_KEY_ENV), GITHUB_TOKEN_ENV])].filter(
   (name): name is string => name !== undefined,
 );
 
@@ -34,7 +34,7 @@ async function listKeys(args: string[], io: Io, store: UserKeyStore): Promise<nu
   const width = Math.max(...names.map((name) => name.length));
   for (const name of names) io.out(`${name.padEnd(width)}  ${keySource(name, saved, io.env)}`);
   io.out(
-    `Saved keys live in ${store.path}. Add one with "larkcode keys set anthropic" (or openai, google, or a variable name).`,
+    `Saved keys live in ${store.path}. Add one with "larkcode keys set anthropic" (or openai, google, github, or a variable name).`,
   );
   return 0;
 }

@@ -143,9 +143,9 @@ function createWindow(projectRoot?: string, onOpenFailed = showOpenFailure): Bro
     cliKeys,
     recents,
     openProjects,
-    chooseFolder: async () => {
+    chooseFolder: async (title) => {
       const result = await dialog.showOpenDialog(window, {
-        title: "Open a project",
+        title,
         properties: ["openDirectory", "createDirectory"],
       });
       return result.canceled ? undefined : result.filePaths[0];
@@ -347,6 +347,7 @@ function buildMenu(): Menu {
     click: () => void checkForUpdates(),
   };
   const apiKeysItem: MenuItemConstructorOptions = { label: "API Keys…", click: () => sendCommand("apiKeys") };
+  const githubItem: MenuItemConstructorOptions = { label: "GitHub…", click: () => sendCommand("github") };
   const cliItem: MenuItemConstructorOptions = {
     label: "Install Command Line Tool…",
     click: () => void installCommandLineTool(),
@@ -368,6 +369,7 @@ function buildMenu(): Menu {
               { type: "separator" as const },
               settingsItem,
               apiKeysItem,
+              githubItem,
               { type: "separator" as const },
               { role: "services" as const },
               { type: "separator" as const },
@@ -390,7 +392,7 @@ function buildMenu(): Menu {
           accelerator: "CmdOrCtrl+Shift+O",
           click: () => sendCommand("openProjectHere"),
         },
-        ...(isMac ? [] : [{ type: "separator" as const }, settingsItem, apiKeysItem]),
+        ...(isMac ? [] : [{ type: "separator" as const }, settingsItem, apiKeysItem, githubItem]),
         { type: "separator" },
         isMac ? { role: "close" } : { role: "quit" },
       ],

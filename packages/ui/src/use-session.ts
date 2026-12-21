@@ -47,7 +47,15 @@ export type AppRequestMethod =
   | "app.saveApiKey"
   | "app.removeApiKey"
   | "app.exportLayout"
-  | "app.importLayout";
+  | "app.importLayout"
+  | "app.githubStatus"
+  | "app.saveGitHubToken"
+  | "app.removeGitHubToken"
+  | "app.setGitHubWriteAccess"
+  | "app.chatContext"
+  | "app.attachFolder"
+  | "app.attachRepository"
+  | "app.detachContext";
 
 /** A clarifying question from the planner, waiting for the user. */
 export interface PendingQuestion {
@@ -183,6 +191,8 @@ export interface SessionControls {
   read<M extends ReadMethod>(method: M, params: MethodParams<M>): Promise<MethodResult<M>>;
   /** Calls a host method; resolves undefined (and shows the error) when it fails. */
   request<M extends AppRequestMethod>(method: M, params: MethodParams<M>): Promise<MethodResult<M> | undefined>;
+  /** Calls a host method; rejects on failure, for a dialog or a form to show the error in place. */
+  callHost<M extends AppRequestMethod>(method: M, params: MethodParams<M>): Promise<MethodResult<M>>;
   /** Reads the session again, for changes made outside the app (such as a hand-edited config.json). */
   refreshView(): Promise<SessionView | undefined>;
   /** Shows `message` where the last action's notices go. */
@@ -417,6 +427,7 @@ export function useSession(
       await client.call("session.cancel", {}).catch((err: unknown) => setError(messageOf(err)));
     },
     read: (method, params) => client.call(method, params),
+    callHost: (method, params) => client.call(method, params),
     request: async (method, params) => {
       setError(undefined);
       try {

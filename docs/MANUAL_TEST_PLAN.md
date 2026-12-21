@@ -4503,3 +4503,89 @@ scrollbar and the checkbox stays beside the title's first line.
 
 **Expected:** each wraps inside its panel. Code views (Changes, Code, fenced code blocks) still keep each line whole
 and scroll sideways.
+
+## GitHub and chat context (GH)
+
+Needs a GitHub account with a private test repository you can push to (here `you/lark-test`, with a README), and the
+desktop app.
+
+### GH-1 Connect a token in the app
+
+1. Choose **GitHub…** from the menu. With no token, **How to make a token** is open; its link opens GitHub's new
+   fine-grained token page in your browser.
+2. Make a fine-grained token for `you/lark-test` with Contents, Issues and Pull requests set to **Read-only**. Paste it
+   and choose **Save**.
+3. Paste `nonsense` and **Save** again.
+
+**Expected:** after step 2 the dialog says **Connected as** your login, from the keychain. After step 3 it shows that
+GitHub refused the token. The token never appears in the dialog, the chat or `~/.config/larkcode`. **Remove** takes it
+away.
+
+### GH-2 Connect a token on the command line
+
+1. Run `larkcode keys set github` and paste the token, then `larkcode github`.
+2. Run `GITHUB_TOKEN=bad larkcode github`.
+
+**Expected:** step 1 says `GitHub: connected as <login>` and `Writing to GitHub: off`. Step 2 says the token didn't
+work, without printing it. `larkcode keys` lists `GITHUB_TOKEN` as saved.
+
+### GH-3 Attach a GitHub repository to the chat
+
+1. In a project, open the chat's attach button (paperclip) and choose **GitHub repository…**. Type `you/typo` and
+   **Attach**, then `https://github.com/you/lark-test` and press Enter.
+2. Ask "What is in lark-test? Summarise its README."
+3. Close and reopen the project.
+
+**Expected:** `you/typo` shows a not-found error and isn't attached. `you/lark-test` shows as a chip. The reply knows
+the repository's files and README without a permission question (its steps may show reads on GitHub). The chip is
+still there after reopening; its × takes it off.
+
+### GH-4 Reading a repository that isn't attached
+
+1. With nothing attached, ask "Read the README of you/lark-test on GitHub."
+2. Answer **Yes, and always allow `GitHub(you/lark-test)`**, then ask again.
+
+**Expected:** the first time a card asks before reading; the second time it reads without asking.
+`larkcode permissions` lists `allow: GitHub(you/lark-test)` for the project.
+
+### GH-5 Writing is off by default
+
+1. With the token from GH-1, ask "Add a NOTES.md to you/lark-test on a new branch called lark-notes."
+
+**Expected:** nothing is written on GitHub. The reply says writing to GitHub is off and how to turn it on.
+
+### GH-6 Write after approval
+
+1. Make a token with Contents and Pull requests **Read and write**, and save it.
+2. In **GitHub…**, set **Writing to GitHub** to **Ask each time**.
+3. Ask "Add a NOTES.md saying hello to you/lark-test on a new branch lark-notes, then open a pull request for it."
+4. Approve each card.
+
+**Expected:** a card names each write (the file and branch, then the pull request) before it happens. On GitHub the
+branch `lark-notes` has one commit adding `NOTES.md`, and a pull request from it into the default branch is open. The
+reply links the commit and the pull request. Choosing **No** on a card leaves GitHub unchanged.
+
+### GH-7 Explain mode never writes
+
+1. Set writing to **Allow without asking**, switch the chat to **Explain** and ask it to comment on an issue.
+
+**Expected:** no comment appears on GitHub; the reply says explain mode changes nothing.
+
+### GH-8 Attach a folder
+
+1. From the attach button choose **Folder…** and pick a folder of notes outside the project.
+2. Ask "What notes do I have?" then "Read the newest one."
+
+**Expected:** the folder picker says **Attach a folder to the chat**. The folder shows as a chip named after it. The
+reply lists the notes without asking and reads the file without a permission question.
+`larkcode permissions` lists it under extra folders.
+
+### GH-9 Command line access settings
+
+1. Run `larkcode github access allow < /dev/null` from a script (no terminal), then `larkcode github access ask` in a
+   terminal, then `larkcode github`.
+2. Run `larkcode permissions add-repo you/lark-test`.
+
+**Expected:** step 1's first command refuses (writing only turns on in a terminal); the second saves it, and
+`larkcode github` says `Writing to GitHub: ask each time`. The app's **GitHub…** dialog shows **Ask each time** too.
+Step 2 attaches the repository, and the app's chat shows its chip after the project is reopened.
