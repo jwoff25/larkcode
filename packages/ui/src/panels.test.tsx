@@ -107,6 +107,8 @@ describe("the Changes panel", () => {
     const chunk = {
       ...CHUNK,
       changes: [...CHUNK.changes, test, config],
+      filePurposes: [{ file: "src/sum.js", purpose: "Adds two numbers." }],
+      folderPurposes: [{ folder: "src", purpose: "The program's code." }],
       unitTests: [
         {
           file: "src/sum.test.js",
@@ -140,6 +142,20 @@ describe("the Changes panel", () => {
     // Files are grouped by folder, with the folder written once and only the file names on the tabs.
     const groups = [...changes.querySelectorAll(".file-group")].map((g) => g.textContent);
     expect(groups).toEqual(["src/sum.jssum.test.jsunit tests", "top levelpackage.json"]);
+
+    // Resting on a tab or a folder name says what it's for; old chunks without descriptions show just the path.
+    fireEvent.focus(within(changes).getByRole("tab", { name: "src/sum.js" }));
+    const tip = screen.getByRole("tooltip");
+    expect(tip.textContent).toBe("Adds two numbers.src/sum.js · Code");
+    expect(within(changes).getByRole("tab", { name: "src/sum.js" }).getAttribute("aria-describedby")).toBe(tip.id);
+    fireEvent.blur(within(changes).getByRole("tab", { name: "src/sum.js" }));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.mouseEnter(within(changes).getByText("src/"));
+    expect((await screen.findByRole("tooltip")).textContent).toBe("The program's code.src/");
+    fireEvent.mouseLeave(within(changes).getByText("src/"));
+    fireEvent.focus(within(changes).getByRole("tab", { name: "package.json" }));
+    expect(screen.getByRole("tooltip").textContent).toBe("package.json · Config, build file or asset");
+    fireEvent.blur(within(changes).getByRole("tab", { name: "package.json" }));
 
     fireEvent.click(testTab);
     fireEvent.click(within(changes).getByRole("button", { name: "Note for line 1" }));

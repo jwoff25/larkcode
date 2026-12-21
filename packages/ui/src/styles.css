@@ -3592,6 +3592,40 @@ body.is-resizing-rows .row-splitter::after {
   white-space: nowrap;
 }
 
+/* What a file or folder is for, under the tab or folder name the pointer rests on. */
+.file-tip {
+  position: fixed;
+  z-index: 50;
+  max-width: 320px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+
+.file-tip p {
+  margin: 0;
+}
+
+.file-tip-purpose {
+  color: var(--fg);
+}
+
+.file-tip-detail {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+
+.file-tip-purpose + .file-tip-detail {
+  margin-top: 3px;
+}
+
 .file-group .file-tab {
   min-height: 24px;
   padding: 1px 9px;
