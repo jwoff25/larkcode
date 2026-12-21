@@ -15,6 +15,7 @@ import { narrate } from "./activity.js";
 import { type AnswerKeyEvent, writeAnswerKey } from "./answer-key.js";
 import { logCheckRun } from "./call-log.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
+import { registryLookup } from "./dependency-versions.js";
 import { type EntryPoint, findEntryPoints, missingEntryPoints } from "./entry-points.js";
 import { LarkCodeError } from "./errors.js";
 import { type FileContent, GitHelper } from "./git.js";
@@ -119,6 +120,11 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
         baseSha,
         input: { spec, project, checks: config.checks },
         explorer,
+        latestVersion: registryLookup({
+          cwd: () => git.cwd,
+          env: scrubEnv(options.env, apiKeyEnvNames(config)),
+          signal: options.signal,
+        }),
         onProgress,
         signal: options.signal,
       });

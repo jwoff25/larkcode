@@ -52,6 +52,7 @@ export function describeProgress(event: ProgressEvent): string | undefined {
     case "chunk-unused-support":
     case "chunk-unwired":
     case "chunk-preexisting-failure":
+    case "chunk-unchecked":
       return event.message;
     case "chunk-building":
       return "Building...";
@@ -80,6 +81,7 @@ const WARNING_EVENTS = new Set<ProgressEvent["type"]>([
   "plan-unchecked",
   "answer-key-unchecked",
   "chunk-preexisting-failure",
+  "chunk-unchecked",
 ]);
 
 /**
@@ -89,7 +91,7 @@ const WARNING_EVENTS = new Set<ProgressEvent["type"]>([
  */
 export type WarningEvent = Extract<
   ProgressEvent,
-  { type: "plan-unchecked" | "answer-key-unchecked" | "chunk-preexisting-failure" }
+  { type: "plan-unchecked" | "answer-key-unchecked" | "chunk-preexisting-failure" | "chunk-unchecked" }
 >;
 
 /** Whether `event` is a warning worth repeating in the step's reply, not just showing as a step. */

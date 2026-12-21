@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import { MAX_CHUNK_GENERATE_ROUNDS } from "./chunk-generate.js";
 import type { DeliveryEvent } from "./chunk-writer.js";
 import { nextChunk } from "./delivery.js";
-import { LarkCodeError } from "./errors.js";
 import { lldIssues, outlineIssues, outlineOutputSchema, repairOutlineChunks } from "./outline-plan.js";
 import { type PlanningEvent, planSession } from "./planning.js";
 import { canPrefetchNextChunk, prefetchNextChunk } from "./prefetch.js";
@@ -304,20 +303,19 @@ describe("just-in-time delivery", () => {
     expect(await store.readCursor()).toMatchObject({ phase: "DONE" });
   });
 
-  it("stops with an error, showing nothing, when no attempt builds", async () => {
+  it("shows the attempt that got furthest, marked as failing, when no attempt builds", async () => {
     const { root, store } = await justInTimeProject(await tempDir());
     const broken = filesReply({ "src/sum.mjs": 'import "./missing.mjs";\n' });
-    const { providerFor } = deliveryModels([], Array(MAX_CHUNK_GENERATE_ROUNDS).fill(broken));
+    const { providerFor } = deliveryModels([EXPLAIN_1], Array(MAX_CHUNK_GENERATE_ROUNDS).fill(broken));
+    const events: DeliveryEvent[] = [];
 
-    const result = nextChunk(root, { providerFor, env });
+    await nextChunk(root, { providerFor, env, onProgress: (e) => events.push(e) });
 
-    await expect(result).rejects.toThrow(LarkCodeError);
-    await expect(result).rejects.toThrow(
-      new RegExp(
-        `"Chunk 001" didn't pass its checks after ${MAX_CHUNK_GENERATE_ROUNDS} attempts, so LarkCode didn't show it`,
-      ),
-    );
-    expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "001" });
+    expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "001" });
+    expect(await readFile(join(root, "src", "sum.mjs"), "utf8")).toBe('import "./missing.mjs";\n');
+    expect(events.find((e) => e.type === "chunk-unchecked")).toMatchObject({
+      message: expect.stringContaining("LarkCode is showing the attempt that got furthest instead of stopping."),
+    });
   });
 
   it("keeps a chunk whose build fails only the way it already failed before it, without asking again", async () => {

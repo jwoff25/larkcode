@@ -137,6 +137,7 @@ function printDeliveryProgress(event: DeliveryEvent, io: Io): void {
     case "chunk-unused-support":
     case "chunk-unwired":
     case "chunk-preexisting-failure":
+    case "chunk-unchecked":
       io.out(`  ${event.message}`);
       return;
     case "chunk-building":

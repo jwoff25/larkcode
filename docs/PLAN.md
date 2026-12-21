@@ -284,8 +284,9 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   commands and a snapshot of the project as it is now. Core commits it on the base checkpoint and checks it: every
   type, interface, enum and SCREAMING_CASE constant the chunk newly exports (TypeScript and JavaScript) must be used
   by the chunk's own non-test code (`unusedSupport`), then setup, build and, when a test changes, the tests. Problems
-  go back for up to four rounds. A chunk that never builds is never shown: `larkcode next` fails with the last
-  errors. A chunk that builds but keeps adding unused support code is kept after the last round, with a
+  go back for up to four rounds. A chunk that never passes is still shown: the attempt that got furthest (past
+  setup, then the build, then the tests) is delivered with a `chunk-unchecked` warning naming the failing check and
+  its error, for the user to have fixed in the chat or by rejecting it (see "Fix rounds" below). A chunk that builds but keeps adding unused support code is kept after the last round, with a
   `chunk-unused-support` warning.
 - **Current dependency versions and fixes** (`dependency-versions.ts`). Models write the package versions they were
   trained on, sometimes a major release behind, and an old release's bugs (Next.js 15's Google Fonts loader crashed
@@ -293,19 +294,30 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   alternative whose manifest adds a package at an older major version than its registry's newest release is sent
   back once with the newest versions named. Manifests read: `package.json` (npm, asked through the project's own
   `npm view <name> version`, so its `.npmrc` applies), `requirements*.txt` and `pyproject.toml` (PyPI JSON API,
-  PEP 621 arrays and Poetry tables), `Cargo.toml` (crates.io) and `Gemfile` (RubyGems). Go modules are left out:
+  PEP 621 arrays and Poetry tables), `Cargo.toml` (crates.io), `Gemfile` (RubyGems), `composer.json` (Packagist) and `pom.xml` / `build.gradle(.kts)`
+  (Maven Central `maven-metadata.xml`, names `group:artifact`, `${property}` versions filled in). Go modules are left out:
   their major versions live in the import path. Packages the manifest already had are left alone, calendar versions
   (2025.1) aren't majors, a lookup that fails counts as unknown, and `LARKCODE_NO_REGISTRY=1` turns lookups off (the
-  test suites set it). Each fix round's answer is merged over the previous attempt (`withOmittedFiles`), so a fix
+  test suites set it). The answer key (answer-key chunking) gets the same check. Each fix round's answer is merged over the previous attempt (`withOmittedFiles`), so a fix
   that resends only the file it corrected no longer drops the rest of the chunk.
 - **Crashes inside a package** (`dependency-crash.ts`). A failed build or test whose trace lies entirely in installed
-  packages (node_modules, site-packages, the Cargo registry, the Go module cache, gems) or the language's runtime,
+  packages (node_modules, site-packages, the Cargo registry, the Go module cache, gems, Composer's vendor folder, the
+  Maven and Gradle caches, or jars named in Java frames) or the language's runtime,
   never in the project's own files, and that names an error is a crash in that package. The checks run once more
   (uncached, `CheckWorktree.runAgain`) to catch a flake, such as a download inside the package; a pass keeps the
   chunk with a note. Otherwise the chunker hears the package is at fault, with the registry's newest version when the
   manifest or trace is a major release behind, and is told to upgrade it or work around it. The same package crashing
   again ends the step with a plain explanation instead of spending the remaining rounds rewriting code that isn't at
-  fault (an attempt that already built is still kept).
+  fault; the attempt is still delivered, marked as failing. The answer key gets the same handling.
+- **Fix rounds** (`RETURN_FIXED_FILES`). A fix asks the chunker to find the cause before changing anything and say
+  it in `diagnosis` (shown to the user as a step): the chunk's code, a package or its version, a tool's
+  configuration, or the environment (a missing program, the network, a flaky download), then fix it where it lies.
+  Any chunk may change dependency manifests and tool config files (`isToolConfigFile`: tsconfig.json,
+  next.config.ts and the like; never env files, generated files or dot-folders). The failure it gets is the command,
+  exit code, failure lines, and the output's last 8,000 characters plus its first 3,000 when it was cut
+  (`CommandResult.head`). When no round passes, `writeCheckedChunkFiles` and `writeAlternative` deliver the attempt
+  that got furthest with a `chunk-unchecked` warning instead of failing the step; only the design review's fix,
+  which has a passing chunk to fall back to, still gives up (`keepFailing: false`).
 - **Prefetch.** While the user reviews chunk N, the desktop app writes and explains chunk N+1 in the background
   (`prefetchNextChunk`) on chunk N as presented, and saves it as `chunks/NNN/prefetch.json` with its commit under
   `refs/larkcode/prefetch/NNN`. `nextChunk` uses it only when the approved project has exactly the prefetch's base

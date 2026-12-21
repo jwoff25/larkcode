@@ -27,6 +27,8 @@ describe("lowerBoundMajor", () => {
       ["~=4.2", 4],
       ["~> 7.1", 7],
       [">= 1.1, < 2", 1],
+      ["32.1.3-jre", 32],
+      ["5.3.20.RELEASE", 5],
       ["1", 1],
       ["=1.0.3", 1],
     ];
@@ -59,6 +61,9 @@ describe("manifestRequirements", () => {
     expect(manifestRegistry("pyproject.toml")).toBe("pypi");
     expect(manifestRegistry("crates/app/Cargo.toml")).toBe("crates");
     expect(manifestRegistry("Gemfile")).toBe("rubygems");
+    expect(manifestRegistry("composer.json")).toBe("packagist");
+    expect(manifestRegistry("pom.xml")).toBe("maven");
+    expect(manifestRegistry("app/build.gradle.kts")).toBe("maven");
     expect(manifestRegistry("go.mod")).toBeUndefined();
   });
 
@@ -130,6 +135,62 @@ describe("manifestRequirements", () => {
     );
   });
 
+  it("reads composer.json, leaving out the PHP platform", () => {
+    const text = JSON.stringify({
+      require: { php: "^8.2", "ext-json": "*", "laravel/framework": "^10.0" },
+      "require-dev": { "phpunit/phpunit": "^10.5" },
+    });
+    expect(manifestRequirements("composer.json", text)).toEqual(
+      new Map([
+        ["laravel/framework", "^10.0"],
+        ["phpunit/phpunit", "^10.5"],
+      ]),
+    );
+  });
+
+  it("reads Maven poms, filling in property versions", () => {
+    const text = `<project>
+  <properties><jackson.version>2.15.2</jackson.version></properties>
+  <dependencies>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <version>\${jackson.version}</version>
+    </dependency>
+    <dependency><groupId>junit</groupId><artifactId>junit</artifactId><version>4.13.2</version></dependency>
+  </dependencies>
+</project>`;
+    expect(manifestRequirements("pom.xml", text)).toEqual(
+      new Map([
+        ["org.springframework.boot:spring-boot-starter-web", ""],
+        ["com.fasterxml.jackson.core:jackson-databind", "2.15.2"],
+        ["junit:junit", "4.13.2"],
+      ]),
+    );
+  });
+
+  it("reads Gradle builds in Groovy and Kotlin", () => {
+    const text = [
+      "dependencies {",
+      "  implementation 'com.google.guava:guava:32.1.3-jre'",
+      '  testImplementation("org.junit.jupiter:junit-jupiter:5.10.0")',
+      '  implementation(platform("org.springframework.boot:spring-boot-dependencies:3.1.0"))',
+      '  implementation("org.springframework.boot:spring-boot-starter-web")',
+      '  implementation("io.ktor:ktor-server-core:$ktorVersion")',
+      "}",
+    ].join("\n");
+    expect(manifestRequirements("build.gradle.kts", text)).toEqual(
+      new Map([
+        ["com.google.guava:guava", "32.1.3-jre"],
+        ["org.junit.jupiter:junit-jupiter", "5.10.0"],
+        ["org.springframework.boot:spring-boot-dependencies", "3.1.0"],
+        ["org.springframework.boot:spring-boot-starter-web", ""],
+        ["io.ktor:ktor-server-core", ""],
+      ]),
+    );
+  });
+
   it("lists only the packages a change adds", () => {
     const before = packageJson({ react: "^18.0.0" });
     const after = packageJson({ react: "^18.0.0", next: "^15.1.0" }, { vitest: "^2.1.8" });
@@ -150,6 +211,9 @@ describe("outdatedAddedDependencies", () => {
     "crates:axum": "0.8.4",
     "crates:clap": "4.5.0",
     "rubygems:rails": "8.1.0",
+    "packagist:laravel/framework": "12.3.0",
+    "maven:junit:junit": "4.13.2",
+    "maven:com.google.guava:guava": "33.4.0-jre",
   };
   const lookup: LatestVersionLookup = async (registry, name) => latest[`${registry}:${name}`];
 
@@ -159,12 +223,20 @@ describe("outdatedAddedDependencies", () => {
       { path: "requirements.txt", before: "", after: "Django>=4.2\ncertifi>=2023.7\n" },
       { path: "Cargo.toml", before: undefined, after: '[dependencies]\naxum = "0.6"\nclap = "3"\n' },
       { path: "Gemfile", before: undefined, after: 'gem "rails", "~> 7.1"\n' },
+      { path: "composer.json", before: undefined, after: '{ "require": { "laravel/framework": "^10.0" } }' },
+      {
+        path: "build.gradle",
+        before: undefined,
+        after: "implementation 'com.google.guava:guava:31.0-jre'\ntestImplementation 'junit:junit:4.13.2'\n",
+      },
     ];
     expect((await outdatedAddedDependencies(changed, lookup)).map((d) => `${d.name} ${d.spec} → ${d.latest}`)).toEqual([
       "next ^15.1.0 → 16.5.3",
       "django >=4.2 → 6.0.1",
       "clap 3 → 4.5.0",
       "rails ~> 7.1 → 8.1.0",
+      "laravel/framework ^10.0 → 12.3.0",
+      "com.google.guava:guava 31.0-jre → 33.4.0-jre",
     ]);
   });
 
