@@ -4457,3 +4457,22 @@ screenshots and to choose a planner that reads images. The chunk still arrives.
 
 **Expected:** the page field asks for the address. Setting both saves them under `checks.preview`, and `larkcode
 config` lists `checks.preview.command` and `checks.preview.url`.
+
+## Long text wraps (TW)
+
+### TW-1 A long unbroken string in a manual test
+
+1. Ask for a chunk whose manual test pastes a long unbroken string, for example a 280-character `aaaa…` message or a
+   long URL, so it shows in inline code in a step.
+2. Open the **Manual tests** tab, then narrow the sidebar as far as it goes.
+
+**Expected:** the string wraps at the panel edge, in the steps, the test title and **Expect**; there is no sideways
+scrollbar and the checkbox stays beside the title's first line.
+
+### TW-2 Long strings everywhere else
+
+1. Get a long unbroken path or string into a chat reply, a chat step ("Ran …"), a suggested answer, a quiz choice,
+   the HLD, the LLD and a margin note.
+
+**Expected:** each wraps inside its panel. Code views (Changes, Code, fenced code blocks) still keep each line whole
+and scroll sideways.

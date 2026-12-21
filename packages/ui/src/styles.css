@@ -240,6 +240,29 @@ code {
   padding: 0 4px;
 }
 
+/*
+ * Long unbroken text a model writes (a 280-character test string, a URL, a file path, inline code) wraps at the
+ * panel edge instead of running past it. Code views keep their lines whole: `white-space: pre` ignores this.
+ */
+.panel,
+.chat,
+.dialog,
+:not(pre) > code {
+  overflow-wrap: anywhere;
+}
+
+/* Text beside an icon, number or checkbox in a flex row may shrink below its longest word, so it can wrap. */
+.chat-step > span,
+.question-option > span,
+.manual-test-title > label {
+  min-width: 0;
+}
+
+/* The checkbox stays beside a long title's first line. */
+.manual-test-title > input {
+  margin-top: 3px;
+}
+
 .icon {
   flex: none;
 }
@@ -2885,7 +2908,7 @@ label.quiz-choice:has(input:disabled) {
 
 .manual-test-title {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   font-weight: 600;
   font-size: 14px;
