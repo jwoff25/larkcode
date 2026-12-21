@@ -15,6 +15,12 @@ import {
 } from "./checks.js";
 import { checkBudget, chunkLineLimit, type OversizeChunk, oversizeWarning } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
+import {
+  type LatestVersionLookup,
+  outdatedAddedDependencies,
+  outdatedDependencyIssue,
+  outdatedList,
+} from "./dependency-versions.js";
 import { LarkCodeError } from "./errors.js";
 import { isGeneratedPath } from "./generated-files.js";
 import type { FileContent, GitHelper } from "./git.js";
@@ -49,7 +55,7 @@ export function isDependencyFileForAnyChunk(path: string): boolean {
 export const DEPENDENCY_FILE_RULE =
   "If the chunk's code needs a package the project doesn't have yet, add it to the project's dependency manifest " +
   "(such as package.json, pyproject.toml, requirements.txt, go.mod or Cargo.toml) too: that file may change in any " +
-  "chunk. Never write a lockfile.";
+  "chunk. Give a new package its newest release's version, not an older one you remember. Never write a lockfile.";
 
 /**
  * The rewrite's output schema for one plan chunk: whole files, each one the chunk lists, a dependency manifest, or one
@@ -194,6 +200,8 @@ export interface RewriteChunkContext {
   /** The snapshot the chunk applies to. */
   baseSha: string;
   input: Omit<ChunkCodePromptInput, "problems">;
+  /** Looks up packages' current versions, so a chunk that adds one at an old major version is sent back once. */
+  latestVersion?: LatestVersionLookup;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }
@@ -252,6 +260,8 @@ export interface CheckedChunkContext<TInput extends { problems?: ChunkProblems }
   explorer?: ProjectExplorer;
   /** Set to fix an earlier attempt: the first round already sends it back with these problems. */
   problems?: ChunkProblems;
+  /** Looks up packages' current versions, so a chunk that adds one at an old major version is sent back once. */
+  latestVersion?: LatestVersionLookup;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }
@@ -281,6 +291,8 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
 ): Promise<CheckedChunk> {
   const { chunker, git, worktree, baseSha, chunk, budget, prompt, input, rounds, explorer, onProgress, signal } =
     context;
+  // A fix to an earlier attempt (the design review's) leaves the dependencies that attempt already settled alone.
+  let hasAskedForCurrentVersions = context.problems !== undefined;
   let problems: ChunkProblems | undefined = context.problems;
   let failures: string[] = [];
   /** Whether the chunker has already been asked to fix a setup (install) command the project failed before it. */
@@ -322,6 +334,19 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     const undeclared = undeclaredPackageIssues(
       await undeclaredPackages(changed, (path) => git.tryShowFile(sha, path), paths),
     );
+    // Before any check runs: a chunk built on an old release can fail in ways no change to its code fixes.
+    if (!hasAskedForCurrentVersions && round < rounds && context.latestVersion !== undefined) {
+      hasAskedForCurrentVersions = true;
+      const outdated = await outdatedAddedDependencies(changed, context.latestVersion);
+      if (outdated.length > 0) {
+        narrate(
+          `This chunk adds older releases than the current ones: ${outdatedList(outdated)}. ` +
+            "I'm asking the chunker to start on the current versions instead.",
+        );
+        problems = { previous: value, issues: [outdatedDependencyIssue(outdated), ...undeclared] };
+        continue;
+      }
+    }
     onProgress({ type: "chunk-building" });
     const outcome = await worktree.run(sha, ["setup", ...smokeSteps(value.files.map((f) => f.path))]);
     // A failure the project already had isn't this chunk's to fix: asking again only burns a round.
@@ -398,7 +423,7 @@ export const RETURN_FIXED_FILES =
  * A fix attempt with the previous attempt's files it left out added back, so resending only the corrected files
  * doesn't drop the rest of the chunk (such as its package.json, which would leave nothing to install).
  */
-export function withOmittedFiles(fix: ChunkCodeOutput, previous: ChunkCodeOutput): ChunkCodeOutput {
+export function withOmittedFiles<T extends ChunkCodeOutput>(fix: T, previous: ChunkCodeOutput): T {
   const sent = new Set(fix.files.map((file) => file.path));
   const kept = previous.files.filter((file) => !sent.has(file.path));
   return kept.length === 0 ? fix : { ...fix, files: [...fix.files, ...kept] };

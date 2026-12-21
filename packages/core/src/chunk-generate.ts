@@ -14,6 +14,7 @@ import {
 } from "./chunk-code.js";
 import { chunkLineLimit } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
+import type { LatestVersionLookup } from "./dependency-versions.js";
 import { type DesignReviewContext, reviewChunkDesign } from "./design-review.js";
 import { LarkCodeError } from "./errors.js";
 import { isGeneratedPath } from "./generated-files.js";
@@ -177,6 +178,8 @@ export interface GenerateChunkContext {
   existingPaths?: readonly string[];
   /** Set for a chunk that changes a web UI: its design is reviewed, and what the review finds is fixed once. */
   design?: DesignReviewContext;
+  /** Looks up packages' current versions, so a chunk that adds one at an old major version is sent back once. */
+  latestVersion?: LatestVersionLookup;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }

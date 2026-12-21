@@ -17,6 +17,7 @@ import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, rewriteChunk } from "./chunk-code.js";
 import { generateChunk } from "./chunk-generate.js";
 import { chunkCheckpointLabel, nextDeliveredChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
+import { registryLookup } from "./dependency-versions.js";
 import { loadReferenceImages } from "./design-references.js";
 import { type DesignReviewContext, MAX_REVIEW_REFERENCES } from "./design-review.js";
 import { LarkCodeError } from "./errors.js";
@@ -278,6 +279,11 @@ export async function generateForPlan(
       },
       explorer: snapshotExplorer((paths) => commitSource(git, baseSha, paths), snapshot),
       existingPaths: await git.listFilesAt(baseSha),
+      latestVersion: registryLookup({
+        cwd: () => git.cwd,
+        env: scrubEnv(options.env, apiKeyEnvNames(config)),
+        signal: options.signal,
+      }),
       onProgress,
       signal: options.signal,
     });
@@ -387,6 +393,11 @@ async function rewriteForUserChanges(
       worktree,
       baseSha: base.sha,
       input: { spec, conventions, chunk: planChunk, files, departures, budget: config.budget },
+      latestVersion: registryLookup({
+        cwd: () => git.cwd,
+        env: scrubEnv(options.env, apiKeyEnvNames(config)),
+        signal: options.signal,
+      }),
       onProgress,
       signal: options.signal,
     });
@@ -445,6 +456,11 @@ async function alternativeForChunk(
       baseSha: base.sha,
       input: { spec, conventions, chunk: planChunk, rejected, files, laterChunks, budget: config.budget },
       explorer: await commitExplorer(git, base.sha),
+      latestVersion: registryLookup({
+        cwd: () => git.cwd,
+        env: scrubEnv(options.env, apiKeyEnvNames(config)),
+        signal: options.signal,
+      }),
       onProgress,
       signal: options.signal,
     });

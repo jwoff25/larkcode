@@ -4653,3 +4653,40 @@ second try still has none, the HLD is shown anyway.
 
 **Expected:** the built screen follows its mock's layout, colours and type. If the design review runs, its notes
 compare the screen with the mock where they differ.
+
+## Dependency versions and chunk fixes (DV)
+
+Use a just-in-time plan for a new JavaScript project (such as a Next.js site) with npm on PATH and network access.
+
+### DV-1 A chunk that adds an old release is sent back for the current one
+
+1. In a new, empty folder, ask for "a Next.js landing page". Approve the HLD and the LLD.
+2. Watch the first chunk being written. If the chunker's `package.json` asks for an older major version of a package
+   than npm's newest (run `npm view next version` to compare), LarkCode says so.
+
+**Expected:** a step reads "This chunk adds older releases than the current ones: next ^15.1.0 (newest 16.5.3)…
+I'm asking the chunker to start on the current versions instead." No build ran for that attempt. The delivered
+`package.json` uses the newest major versions. It asks only once per chunk: if the chunker keeps an old version, the
+chunk is checked as it is.
+
+### DV-2 Packages you already chose are left alone
+
+1. In a project whose `package.json` already pins an old version (such as `"next": "^14.0.0"`), work through a chunk
+   that adds another package.
+
+**Expected:** LarkCode never asks to upgrade `next`; only packages the chunk adds are compared with the registry.
+
+### DV-3 Offline, nothing is asked
+
+1. Set `LARKCODE_NO_REGISTRY=1` (or go offline) and repeat DV-1.
+
+**Expected:** no version step appears and the chunk is checked straight away; nothing fails because the registry
+couldn't be reached.
+
+### DV-4 A fix that resends one file keeps the rest of the chunk
+
+1. Work through a chunk that adds `package.json` and whose build fails at first, or whose design review sends it back.
+2. Watch the fix attempt.
+
+**Expected:** the fix's checks run with the chunk's `package.json` still there: no "npm error enoent Could not read
+package.json", and no "It failed before this chunk too" for a setup that passed in the first attempt.
