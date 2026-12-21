@@ -68,8 +68,9 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
     "Judge the screenshots against the design direction and design system below, and the design skills you have: " +
     "visual hierarchy (one clear primary action, what matters most stands out), spacing rhythm and alignment, the " +
     "type scale and weights, use of the palette and the kit's components, consistency, empty and error states, " +
-    "and whether it looks distinctive and finished rather than like a generic generated page. When design " +
-    "references are attached, compare the look with them.\n" +
+    "and whether it looks distinctive and finished rather than like a generic generated page. When the " +
+    "direction has screen mocks (HTML pages in mock blocks), the finished screens should look like them. When " +
+    "design references are attached, compare the look with them.\n" +
     "- Judge only what this chunk built. Later chunks add the parts listed under them: never ask for those.\n" +
     "- Each problem names where it is, what is wrong, and the specific fix in the design system's terms (which " +
     "token, size, spacing or layout), so it can be fixed without seeing the screenshot.\n" +

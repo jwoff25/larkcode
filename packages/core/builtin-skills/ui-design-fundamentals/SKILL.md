@@ -15,7 +15,7 @@ a rule here and the project's own design system disagree, the project wins.
 - **Design (HLD):** write the design direction before anything is planned: the feel in a sentence or two, tied to
   the subject and the audience; the type (families, a scale, body size and line height); a palette of 4 to 6 named
   colours with their roles and the contrast of text on each background; spacing and radius scales; the layout of
-  each main screen; and the states every screen needs. Turn a style word in the request ("sketch", "minimal",
+  each main screen, drawn as a styled HTML mock; and the states every screen needs. Turn a style word in the request ("sketch", "minimal",
   "playful") into specific, high-quality choices, not the first thing that comes to mind. When the project already
   has a look, the direction is to match it.
 - **Plan (LLD):** the first UI chunk sets up the tokens (CSS custom properties, a theme file, or the platform's

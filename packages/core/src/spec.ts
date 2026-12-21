@@ -21,6 +21,7 @@ import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { type ProjectExplorer, snapshotExplorer, workingTreeSource } from "./project-tools.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { type RolePrompt, runRole } from "./roles.js";
+import { MAX_SCREEN_MOCKS, mockProblems, renderMocks, SCREEN_MOCK_RULES, ScreenMockSchema } from "./screen-mocks.js";
 import { readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { DESIGN_DIRECTION_HEADING, uiKindOfText, uiSkillsFor } from "./ui-skills.js";
@@ -140,6 +141,8 @@ export const SpecDraftSchema = z.strictObject({
   designDirection: z.string().default(""),
   /** For work with a user interface, the component kit and design tokens every chunk builds from; null otherwise. */
   designSystem: DesignSystemSchema.nullable().default(null),
+  /** For work with a user interface, a styled HTML mock of each main screen; empty otherwise. */
+  mocks: z.array(ScreenMockSchema).max(MAX_SCREEN_MOCKS).default([]),
   /** The architecture: the components and how they connect, numbered as figures in this order. */
   diagrams: z
     .array(
@@ -258,13 +261,14 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     "the look and feel every chunk will follow, in Markdown, so the UI is designed once rather than improvised " +
     "chunk by chunk: the feel in a sentence or two, drawn from the subject and the audience; the typefaces, a type " +
     "scale and the body size; a palette of 4 to 6 named hex colours with their roles, with text on each background " +
-    "meeting WCAG AA contrast; the spacing and corner-radius scales; the layout of each main screen (a small ASCII " +
-    "wireframe in a ``` block helps); and the states each screen needs (empty, loading, error). Turn any style the " +
+    "meeting WCAG AA contrast; the spacing and corner-radius scales; the layout of each main screen in a sentence or " +
+    "two (the mocks show it); and the states each screen needs (empty, loading, error). Turn any style the " +
     "request names into specific, high-quality choices rather than the obvious default, and avoid the generic look " +
     "of generated pages. Where the project already has a look, describe it and keep to it. Follow the design skills " +
     "under Skills when they are in use. Leave it empty for work without a user interface.\n" +
     `${DESIGN_SYSTEM_RULE}\n` +
     `${DESIGN_REFERENCE_RULE}\n` +
+    `- ${SCREEN_MOCK_RULES}\n` +
     "Keep the scope to what was asked; list sensible extras under outOfScope rather than building them. Record " +
     "each assumption you made and each real design choice (with the reason) in decisions.\n\n" +
     `${HLD_DIAGRAM_RULES}\n\n` +
@@ -285,7 +289,8 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
       parts.push(
         "This is a quick change the user asked for in chat, delivered in one to a few small chunks without a " +
           "spec review. Keep the HLD short (a few lines per section) and the change as small as the request allows. " +
-          "The architecture diagram is optional for a quick change: add one only if it makes the change clearer.",
+          "The architecture diagram is optional for a quick change: add one only if it makes the change clearer, " +
+          "and leave mocks empty.",
       );
     }
     if (answers.length > 0) {
@@ -461,10 +466,14 @@ export async function writeSpec(
     await store.writeActiveSkills({ active: withSkills(chosen.active, designSkills) });
   }
   let { value: draft } = await runRole(planner, specDraftPrompt, input, roleOptions);
-  const problem = joinProblems(options.quick ? undefined : missingDiagrams(draft), designSystemProblem(draft));
+  const problem = joinProblems(
+    options.quick ? undefined : missingDiagrams(draft),
+    designSystemProblem(draft),
+    options.quick ? undefined : mockProblems(draft),
+  );
   if (problem) {
     narrate(`The first draft isn't quite right: ${lowerFirst(problem)} I'm asking the planner to fix that.`);
-    // One more try for the diagrams and the palette; a spec without them is still worth reviewing, so keep the first
+    // One more try for the diagrams, the palette and the mocks; a spec without them is still worth reviewing, so keep the first
     // one if it fails.
     try {
       const retry = await runRole(planner, specDraftPrompt, { ...input, missing: { draft, problem } }, roleOptions);
@@ -613,11 +622,12 @@ export function renderSpec(draft: SpecDraft, request: string): string {
     .concat("\n");
 }
 
-/** The HLD's design direction with its design system, or nothing for work without a user interface. */
+/** The HLD's design direction with its design system and screen mocks, or nothing for work without a user interface. */
 function renderDesign(draft: SpecDraft): string[] {
   const parts = [
     draft.designDirection.trim(),
     ...(draft.designSystem === null ? [] : [renderDesignSystem(draft.designSystem)]),
+    renderMocks(draft.mocks),
   ].filter((part) => part !== "");
   return parts.length === 0 ? [] : [[DESIGN_DIRECTION_HEADING, ...parts].join("\n\n")];
 }

@@ -201,11 +201,47 @@ describe("writeSpec", () => {
       ...bare,
       designDirection: "",
       designSystem: null,
+      mocks: [],
       skills: [],
     });
     expect(requests[1]?.messages[2]?.content).toMatch(/HLD needs an architecture diagram/);
     expect(result.draft.diagrams).toHaveLength(1);
     expect(await store.readText(HARNESS_FILES.spec)).toContain("### Figure 1: Word counter parts\n\n```mermaid\n");
+  });
+
+  it("asks once more for screen mocks when a full HLD has a design direction without them", async () => {
+    const { root, store } = await project();
+    const styled = { ...draft, designDirection: "Sea glass and slate." };
+    const mock = {
+      screen: "Word count",
+      caption: "The count for one file.",
+      viewport: "desktop",
+      html: "<html><body><h1>1,204 words</h1></body></html>",
+    };
+    const { provider, requests } = scriptedProvider([
+      JSON.stringify(styled),
+      JSON.stringify({ ...styled, mocks: [mock] }),
+    ]);
+
+    await writeSpec(root, { kind: "request", request: "a page that counts words" }, { providerFor: only(provider) });
+
+    expect(requests[0]?.system).toContain("mocks: for work with a user interface, a mockup of each main screen");
+    expect(requests[1]?.messages[2]?.content).toMatch(/design direction but no mocks/);
+    expect(await store.readText(HARNESS_FILES.spec)).toContain("### Mock 1: Word count\n\n```mock desktop\n");
+  });
+
+  it("doesn't ask for screen mocks in a quick change", async () => {
+    const { root } = await project();
+    const styled = { ...draft, designDirection: "Sea glass and slate." };
+    const { provider, requests } = scriptedProvider([JSON.stringify(styled)]);
+
+    await writeSpec(
+      root,
+      { kind: "request", request: "tint the header" },
+      { providerFor: only(provider), quick: true },
+    );
+
+    expect(requests).toHaveLength(1);
   });
 
   it("keeps the first spec when the second try for diagrams fails", async () => {
@@ -408,6 +444,7 @@ describe("renderSpec", () => {
       functionalRequirements: ["F1", "F2"],
       designDirection: "",
       designSystem: null,
+      mocks: [],
       diagrams: [
         { kind: "architecture", title: "Parts", caption: "How they connect.", mermaid: "flowchart LR\n  a --> b" },
       ],
