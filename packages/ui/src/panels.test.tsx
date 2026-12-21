@@ -137,6 +137,9 @@ describe("the Changes panel", () => {
     expect(within(changes).getByRole("tab", { name: "package.json" }).className).toContain("file-kind-config");
     const testTab = within(changes).getByRole("tab", { name: "src/sum.test.js, unit tests" });
     expect(testTab.className).toContain("file-kind-test");
+    // Files are grouped by folder, with the folder written once and only the file names on the tabs.
+    const groups = [...changes.querySelectorAll(".file-group")].map((g) => g.textContent);
+    expect(groups).toEqual(["src/sum.jssum.test.jsunit tests", "top levelpackage.json"]);
 
     fireEvent.click(testTab);
     fireEvent.click(within(changes).getByRole("button", { name: "Note for line 1" }));
