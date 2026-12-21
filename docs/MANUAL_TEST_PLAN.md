@@ -3746,6 +3746,20 @@ beside the code stays in view just below the header.
 **Expected:** the header takes at most about 40% of the panel's height and scrolls on its own; the code keeps the rest
 and scrolls separately.
 
+### CH-3 File tabs are grouped by the folder they affect
+
+1. Present a chunk that changes files in several folders and adds a test in a separate test folder (for example
+   `src/components/ChatColumn.tsx`, `src/lib/realtime/server.ts`, `src/lib/rooms/store.ts` and
+   `src/test/realtime/chat.test.ts`).
+2. Look at the file tabs in the Changes header, and hover one.
+
+**Expected:** the tabs sit in small framed groups, one per folder, in the order the chunk touches them. Each group
+starts with its folder (`components/`, `lib/realtime/`, `lib/rooms/`), leaving off the folders every file shares (`src/`);
+files at the project's top level are under "top level". Tabs show only file names, so the row takes no more room than
+the full paths did. The test sits in the group of the code it checks (`lib/realtime/`), after that code, with its
+"unit tests" tag. Hovering a tab shows its full path and what kind of file it is; a test kept elsewhere also says where
+it is kept. A chunk whose files are all in one folder shows one group named by that folder.
+
 ## Many files at once (GL)
 
 ### GL-1 Approving a chunk after an unignored npm install
