@@ -152,7 +152,7 @@ function renderChunkCodeMessages(input: ChunkCodePromptInput): { role: "user" | 
     { role: "assistant", content: JSON.stringify(problems.previous) },
     {
       role: "user",
-      content: `That chunk didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\nReturn corrected files.`,
+      content: `That chunk didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\n${RETURN_FIXED_FILES}`,
     },
   ];
 }
@@ -293,7 +293,9 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     | undefined;
   for (let round = 1; round <= rounds; round++) {
     onProgress({ type: "chunk-rewriting", round });
-    const { value } = await runRole(chunker, prompt, { ...input, problems } as TInput, { signal, explorer });
+    const answer = (await runRole(chunker, prompt, { ...input, problems } as TInput, { signal, explorer })).value;
+    // A fix often resends only the files it changed: the rest of the previous attempt stays part of the chunk.
+    const value = problems === undefined ? answer : withOmittedFiles(answer, problems.previous);
     const sha = await git.commitFiles({ base: baseSha, files: value.files, message: `LarkCode: chunk ${chunk.id}` });
     const lines = await git.chunkLines(baseSha, sha);
     // No change means the project already has the chunk's code: the caller skips the chunk.
@@ -387,6 +389,20 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
 }
 
 type FailedCheck = Extract<CheckOutcome, { ok: false }>;
+
+/** What the chunker is told to return when fixing an attempt. */
+export const RETURN_FIXED_FILES =
+  "Return corrected files. A file you leave out stays as it was in your previous answer, so send the ones you change.";
+
+/**
+ * A fix attempt with the previous attempt's files it left out added back, so resending only the corrected files
+ * doesn't drop the rest of the chunk (such as its package.json, which would leave nothing to install).
+ */
+export function withOmittedFiles(fix: ChunkCodeOutput, previous: ChunkCodeOutput): ChunkCodeOutput {
+  const sent = new Set(fix.files.map((file) => file.path));
+  const kept = previous.files.filter((file) => !sent.has(file.path));
+  return kept.length === 0 ? fix : { ...fix, files: [...fix.files, ...kept] };
+}
 
 /** What the chunker is told when the project's setup command failed before its chunk as well. */
 function setupFixRequest(failed: FailedCheck): string {
