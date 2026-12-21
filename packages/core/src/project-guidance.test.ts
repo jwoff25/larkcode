@@ -185,6 +185,7 @@ describe("writeSpec with skills", () => {
       JSON.stringify({
         ...specDraftFixture(),
         designDirection: "Ink on paper.\n\n- Ink #1B1B1F on Paper #FBFAF7 (17:1).",
+        mocks: [{ screen: "Home", caption: "The first screen.", viewport: "desktop", html: "<h1>Home</h1>" }],
         skills: ["api-routes"],
       }),
     ]);
@@ -215,7 +216,11 @@ describe("writeSpec with skills", () => {
   it("leaves the web rules out of a native app's design skills", async () => {
     const { root, options } = await guidedProject();
     const { provider } = scriptedProvider([
-      JSON.stringify({ ...specDraftFixture(), designDirection: "Calm, system type." }),
+      JSON.stringify({
+        ...specDraftFixture(),
+        designDirection: "Calm, system type.",
+        mocks: [{ screen: "Home", caption: "The first screen.", viewport: "desktop", html: "<h1>Home</h1>" }],
+      }),
     ]);
 
     await writeSpec(

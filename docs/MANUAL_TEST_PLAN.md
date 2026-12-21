@@ -4589,3 +4589,67 @@ reply lists the notes without asking and reads the file without a permission que
 **Expected:** step 1's first command refuses (writing only turns on in a terminal); the second saves it, and
 `larkcode github` says `Writing to GitHub: ask each time`. The app's **GitHub…** dialog shows **Ask each time** too.
 Step 2 attaches the repository, and the app's chat shows its chip after the project is reopened.
+
+## Screen mocks in the HLD (HM)
+
+Use a capable planner model (Claude, GPT or Gemini). The mocks are drawn in the desktop app; the CLI shows their HTML
+in `.harness/spec.md`.
+
+### HM-1 A UI task's HLD shows styled mocks of its main screens
+
+1. In a new, empty folder, ask for "a web app that shows today's tides for a saved beach".
+2. When the HLD is ready, open it and scroll to **Design direction**.
+
+**Expected:** after the design system, one to three sections named **Mock 1: …**, **Mock 2: …** each show a picture
+of a screen styled like the finished product: the HLD's palette, typefaces, spacing and corner radii, realistic
+content (real beach names, times and heights, no lorem ipsum) and the real navigation and controls. There is no ASCII
+wireframe. Each has a caption ("_Desktop mock._ …" or "_Mobile mock._ …") and a closed **Mock HTML** toggle that
+shows its source.
+
+### HM-2 Look at a mock at full size
+
+1. Click a desktop mock, then click it again. Repeat with the keyboard (Tab to it, press Enter).
+
+**Expected:** the first click shows it at full size (1280 px wide) in a box that scrolls; the second fits it back
+into the panel. A mobile mock fits at about 300 px wide and shows at 390 px when clicked. The pointer is a zoom-in or
+zoom-out cursor, and the focused mock has a visible outline.
+
+### HM-3 Mocks can't run anything or load anything
+
+1. In `.harness/spec.md`, edit a mock's HTML: add `<script>document.title = "hacked"</script>`, an
+   `onclick="alert(1)"` on a heading and `<img src="https://example.com/x.png">`, and save.
+2. Look at the HLD in the app.
+
+**Expected:** the mock is still drawn, the window title doesn't change, no alert or network request happens, and
+the image doesn't load. The **Mock HTML** toggle still shows what you typed.
+
+### HM-4 Broken mock HTML is still shown
+
+1. In `.harness/spec.md`, cut a mock's HTML off halfway through a tag (for example end it at `<div class="ca`) and
+   save.
+
+**Expected:** the app either draws what it can of the mock or says "This mock couldn't be drawn, so its HTML is shown
+below." with the HTML open beneath. The rest of the HLD renders normally.
+
+### HM-5 No mocks for work without a UI or for quick changes
+
+1. Ask for "a command-line tool that counts words in a file".
+2. In a project with a UI, ask the chat for a quick change, such as "make the header darker".
+
+**Expected:** neither HLD has a Design direction with mocks, and the chat never says the first draft is missing
+mocks.
+
+### HM-6 The planner is sent back for missing mocks
+
+1. Use a small or weak planner model that tends to skip optional fields, and ask for a web app.
+
+**Expected:** if its first HLD has a design direction but no mocks (or a mock with a script or an outside font or
+image), the chat says the first draft isn't quite right and names the problem, and the HLD you get has mocks. If the
+second try still has none, the HLD is shown anyway.
+
+### HM-7 Chunks and the design review follow the mocks
+
+1. Approve an HLD with mocks and step through the UI chunks until the first screen is built.
+
+**Expected:** the built screen follows its mock's layout, colours and type. If the design review runs, its notes
+compare the screen with the mock where they differ.
