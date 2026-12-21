@@ -3,7 +3,7 @@ import type { PlanChunk } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { type Activity, withActivity } from "./activity.js";
 import { CheckWorktree } from "./checks.js";
-import { type ChunkCodeEvent, chunkCodeOutputSchema, rewriteChunk } from "./chunk-code.js";
+import { type ChunkCodeEvent, chunkCodeOutputSchema, RETURN_FIXED_FILES, rewriteChunk } from "./chunk-code.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
@@ -227,16 +227,18 @@ describe("rewriteChunk", () => {
   it("blames the chunk for an install failure once an earlier attempt's install passed", async () => {
     const root = await makeRepoWithCommit(await tempDir());
     const gitHelper = new GitHelper(root);
-    const install = "process.exit(require('fs').existsSync('package.json') ? 0 : 1)";
+    const fs = "const fs = require('fs');";
+    const install = `${fs} process.exit(fs.existsSync('package.json') && fs.readFileSync('package.json', 'utf8') === '{}\\n' ? 0 : 1)`;
     const worktree = new CheckWorktree(gitHelper, {
       checks: { setup: [process.execPath, "-e", install], build: [process.execPath, "-e", "process.exit(1)"] },
       env: { PATH: process.env.PATH ?? "" },
     });
     const code = { path: "src/a.mjs", content: "export const a = 1;\n" };
     const fixed = { path: "package.json", content: "{}\n" };
-    // 1: install fails as before; 2: fixes it, but the build fails; 3: drops the fix; 4: keeps it, still no build.
+    const broken = { path: "package.json", content: "{\n" };
+    // 1: install fails as before; 2: fixes it, but the build fails; 3: breaks the fix; 4: keeps it, still no build.
     const chunker = scriptedProvider(
-      [[code], [code, fixed], [code], [code, fixed]].map((files) => JSON.stringify({ files })),
+      [[code], [code, fixed], [code, broken], [code, fixed]].map((files) => JSON.stringify({ files })),
     );
     try {
       const result = await rewriteChunk({
@@ -259,6 +261,51 @@ describe("rewriteChunk", () => {
       expect(result).toBeInstanceOf(LarkCodeError);
       expect(chunker.requests[2]?.messages.at(-1)?.content).toContain("Return corrected files");
       expect(chunker.requests).toHaveLength(3);
+    } finally {
+      await worktree.dispose();
+    }
+  });
+
+  it("keeps the files a fix leaves out, so resending only the corrected file doesn't drop package.json", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const gitHelper = new GitHelper(root);
+    const install = "process.exit(require('fs').existsSync('package.json') ? 0 : 1)";
+    // The build passes once the code is fixed: only then is a.mjs's content "fixed".
+    const build = "process.exit(require('fs').readFileSync('src/a.mjs', 'utf8').includes('fixed') ? 0 : 1)";
+    const worktree = new CheckWorktree(gitHelper, {
+      checks: { setup: [process.execPath, "-e", install], build: [process.execPath, "-e", build] },
+      env: { PATH: process.env.PATH ?? "" },
+    });
+    const manifest = { path: "package.json", content: "{}\n" };
+    // 1: the whole chunk, whose build fails; 2: only the corrected code file.
+    const chunker = scriptedProvider(
+      [
+        [{ path: "src/a.mjs", content: "export const a = 1;\n" }, manifest],
+        [{ path: "src/a.mjs", content: "export const a = 'fixed';\n" }],
+      ].map((files) => JSON.stringify({ files })),
+    );
+    try {
+      const result = await rewriteChunk({
+        chunker: chunker.provider,
+        git: gitHelper,
+        worktree,
+        baseSha: git(root, "rev-parse", "HEAD"),
+        input: {
+          spec: "# Spec",
+          conventions: "# Conventions",
+          chunk,
+          files: [{ path: "src/a.mjs", current: undefined, planned: "a\n" }],
+          departures: "",
+          budget: { targetMin: 1, targetMax: 10, boilerplateMax: 15 },
+        },
+        onProgress: () => {},
+      }).catch((e: unknown) => e);
+
+      expect(typeof result).toBe("string");
+      expect(git(root, "show", `${String(result)}:package.json`)).toBe("{}");
+      expect(git(root, "show", `${String(result)}:src/a.mjs`)).toContain("fixed");
+      expect(chunker.requests).toHaveLength(2);
+      expect(chunker.requests[1]?.messages.at(-1)?.content).toContain(RETURN_FIXED_FILES);
     } finally {
       await worktree.dispose();
     }

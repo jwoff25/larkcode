@@ -9,6 +9,7 @@ import {
   type ChunkProblems,
   chunkCodeOutputSchema,
   DEPENDENCY_FILE_RULE,
+  RETURN_FIXED_FILES,
   writeCheckedChunkFiles,
 } from "./chunk-code.js";
 import { chunkLineLimit } from "./chunk-plan.js";
@@ -136,7 +137,7 @@ function renderChunkGenerateMessages(
     { role: "assistant", content: JSON.stringify(problems.previous) },
     {
       role: "user",
-      content: `That chunk didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\nReturn corrected files.`,
+      content: `That chunk didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\n${RETURN_FIXED_FILES}`,
     },
   ];
 }
