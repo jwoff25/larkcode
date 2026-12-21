@@ -49,6 +49,24 @@ export const UnitTestSchema = z.strictObject({
 });
 export type UnitTest = z.infer<typeof UnitTestSchema>;
 
+/** What one of the chunk's files is for in the project, in a short sentence, shown when its tab is hovered. */
+export const FilePurposeSchema = z.strictObject({
+  file: ProjectPathSchema,
+  purpose: z.string().min(1).max(300),
+});
+export type FilePurpose = z.infer<typeof FilePurposeSchema>;
+
+/** The folder that holds the project's top-level files, in `FolderPurpose.folder`. */
+export const TOP_FOLDER = ".";
+
+/** What a folder the chunk touches is for (the part of the project it holds), shown when its file group is hovered. */
+export const FolderPurposeSchema = z.strictObject({
+  /** The folder's path from the project root, or "." for the project's top folder. */
+  folder: z.union([z.literal(TOP_FOLDER), ProjectPathSchema]),
+  purpose: z.string().min(1).max(300),
+});
+export type FolderPurpose = z.infer<typeof FolderPurposeSchema>;
+
 /** A design decision, the alternative that was considered, and why it lost. */
 export const WhyNoteSchema = z.strictObject({
   decision: z.string().min(1),
@@ -85,6 +103,10 @@ export const ChunkSchema = z.strictObject({
   whyNotes: z.array(WhyNoteSchema),
   /** The unit tests the chunk adds and the code each checks. Absent in chunks presented before LarkCode linked them. */
   unitTests: z.array(UnitTestSchema).optional(),
+  /** What each changed file is for. Absent in chunks presented before LarkCode described files. */
+  filePurposes: z.array(FilePurposeSchema).optional(),
+  /** What each folder the chunk touches is for. Absent in chunks presented before LarkCode described folders. */
+  folderPurposes: z.array(FolderPurposeSchema).optional(),
   /** Null for the last chunk in the plan. */
   next: NextSchema.nullable(),
   verify: z.string().min(1),

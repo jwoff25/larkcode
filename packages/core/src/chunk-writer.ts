@@ -187,7 +187,10 @@ export async function writeChunk(
 }
 
 /** What the explainer says about a chunk: everything in `Chunk` that isn't its code or where it came from. */
-export type ChunkExplanation = Pick<Chunk, "summary" | "annotations" | "whyNotes" | "unitTests" | "next">;
+export type ChunkExplanation = Pick<
+  Chunk,
+  "summary" | "annotations" | "whyNotes" | "unitTests" | "filePurposes" | "folderPurposes" | "next"
+>;
 
 /** Has the explainer annotate a chunk's changed files. */
 export async function explainChunk(
@@ -218,6 +221,8 @@ export async function explainChunk(
     annotations: explanation.annotations,
     whyNotes: explanation.whyNotes,
     unitTests: explanation.unitTests,
+    filePurposes: explanation.filePurposes,
+    folderPurposes: explanation.folderPurposes,
     next:
       nextPlanChunk === undefined || explanation.next === null
         ? null
