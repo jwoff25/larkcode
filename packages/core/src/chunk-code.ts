@@ -5,6 +5,7 @@ import { narrate } from "./activity.js";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
 import {
   type CheckOutcome,
+  type CheckStep,
   type CheckWorktree,
   compareWithBase,
   describeFailure,
@@ -15,8 +16,10 @@ import {
 } from "./checks.js";
 import { checkBudget, chunkLineLimit, type OversizeChunk, oversizeWarning } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
+import { type DependencyCrash, DependencyCrashWatch, findDependencyCrash } from "./dependency-crash.js";
 import {
   type LatestVersionLookup,
+  manifestRequirements,
   outdatedAddedDependencies,
   outdatedDependencyIssue,
   outdatedList,
@@ -293,6 +296,7 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     context;
   // A fix to an earlier attempt (the design review's) leaves the dependencies that attempt already settled alone.
   let hasAskedForCurrentVersions = context.problems !== undefined;
+  const crashWatch = new DependencyCrashWatch(context.latestVersion);
   let problems: ChunkProblems | undefined = context.problems;
   let failures: string[] = [];
   /** Whether the chunker has already been asked to fix a setup (install) command the project failed before it. */
@@ -348,7 +352,21 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
       }
     }
     onProgress({ type: "chunk-building" });
-    const outcome = await worktree.run(sha, ["setup", ...smokeSteps(value.files.map((f) => f.path))]);
+    const steps: CheckStep[] = ["setup", ...smokeSteps(value.files.map((f) => f.path))];
+    let outcome = await worktree.run(sha, steps);
+    // A crash inside a package may be a flake (a font or schema it downloads, say): one more run tells.
+    const firstCrash = outcome.ok || outcome.step === "setup" ? undefined : findDependencyCrash(outcome.result.output);
+    if (firstCrash !== undefined) {
+      const again = await worktree.runAgain(sha, steps);
+      if (again.ok) {
+        narrate(
+          `The checks crashed inside ${firstCrash.name} the first time but passed when run again, so that was a ` +
+            "flaky failure in the package, not this chunk's code.",
+        );
+      }
+      outcome = again;
+    }
+    const crash = outcome.ok || outcome.step === "setup" ? undefined : findDependencyCrash(outcome.result.output);
     // A failure the project already had isn't this chunk's to fix: asking again only burns a round.
     const comparison = outcome.ok ? undefined : await compareWithBase(worktree, baseSha, outcome);
     // Once an attempt's install has passed, a later one that fails it broke it (by dropping a dependency fix, say):
@@ -374,8 +392,19 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
       reportPreExisting(preExisting, onProgress);
       return { sha, output: value };
     }
+    const verdict =
+      crash !== undefined && !outcome.ok && preExisting === undefined
+        ? await crashWatch.judge(outcome, crash, requirementFor(changed, crash))
+        : undefined;
+    if (verdict?.stop !== undefined) {
+      narrate(verdict.note);
+      if (builtWithUnused !== undefined) break;
+      throw new LarkCodeError(verdict.stop);
+    }
+    if (verdict !== undefined) narrate(verdict.note);
     const issues = [
       ...undeclared,
+      ...(verdict?.issue === undefined ? [] : [verdict.issue]),
       ...(outcome.ok || preExisting
         ? passes
           ? [...unusedSupportIssues(unused), ...unwiredFileIssues(unwired)]
@@ -414,6 +443,20 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
 }
 
 type FailedCheck = Extract<CheckOutcome, { ok: false }>;
+
+/** The version a changed manifest asks for the crashed package, if any does. */
+function requirementFor(
+  changed: readonly { path: string; after: string }[],
+  crash: DependencyCrash,
+): string | undefined {
+  const python = (name: string) => name.toLowerCase().replace(/[-_.]+/g, "-");
+  for (const file of changed) {
+    const requirements = manifestRequirements(file.path, file.after);
+    const spec = requirements?.get(crash.name) ?? requirements?.get(python(crash.name));
+    if (spec) return spec;
+  }
+  return undefined;
+}
 
 /** What the chunker is told to return when fixing an attempt. */
 export const RETURN_FIXED_FILES =

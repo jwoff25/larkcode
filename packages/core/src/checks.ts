@@ -382,6 +382,13 @@ export class CheckWorktree {
   }
 
   /**
+   * Runs `steps` again for real, ignoring any remembered outcome: a second run tells a flaky failure from a real one.
+   */
+  async runAgain(sha: string, steps: readonly CheckStep[]): Promise<CheckOutcome> {
+    return this.runUncached(sha, steps);
+  }
+
+  /**
    * Runs `steps` for real. Setup follows the dependencies rather than the caller: it runs before a build or test
    * whenever the worktree hasn't been set up for `sha`'s dependency manifests yet (a fresh worktree, a resumed step
    * whose earlier setup came from the cache, or a chunk that adds a package), and is skipped when it already has.

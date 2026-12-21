@@ -3,7 +3,14 @@ import type { Attempt, Budget, PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
-import { type CheckWorktree, describeFailure, isDependencyManifest, smokeProblem, smokeSteps } from "./checks.js";
+import {
+  type CheckStep,
+  type CheckWorktree,
+  describeFailure,
+  isDependencyManifest,
+  smokeProblem,
+  smokeSteps,
+} from "./checks.js";
 import {
   type ChunkCodeEvent,
   type ChunkFileState,
@@ -13,8 +20,10 @@ import {
 } from "./chunk-code.js";
 import { CHUNK_TITLE_RULE, checkBudget, chunkLineLimit, oversizeWarning, withOverBudget } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
+import { DependencyCrashWatch, findDependencyCrash } from "./dependency-crash.js";
 import {
   type LatestVersionLookup,
+  manifestRequirements,
   outdatedAddedDependencies,
   outdatedDependencyIssue,
   outdatedList,
@@ -161,6 +170,7 @@ export interface WriteAlternativeContext {
 export async function writeAlternative(context: WriteAlternativeContext): Promise<CheckedAlternative> {
   const { chunker, git, worktree, baseSha, input, explorer, latestVersion, onProgress, signal } = context;
   let hasAskedForCurrentVersions = false;
+  const crashWatch = new DependencyCrashWatch(latestVersion);
   let problems: AlternativePromptInput["problems"];
   let failures: string[] = [];
   for (let round = 1; round <= MAX_CHUNK_CODE_ROUNDS; round++) {
@@ -210,12 +220,29 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
     }
     if (issues.length === 0) {
       onProgress({ type: "chunk-building" });
-      const outcome = await worktree.run(sha, ["setup", ...smokeSteps(files)]);
+      const steps: CheckStep[] = ["setup", ...smokeSteps(files)];
+      let outcome = await worktree.run(sha, steps);
+      // A crash inside a package may be a flake: one more run tells.
+      if (!outcome.ok && outcome.step !== "setup" && findDependencyCrash(outcome.result.output) !== undefined) {
+        outcome = await worktree.runAgain(sha, steps);
+      }
       if (outcome.ok) {
         if (sizes.oversize.length > 0) {
           onProgress({ type: "chunk-oversize", chunks: sizes.oversize, message: oversizeWarning(sizes.oversize) });
         }
         return { appliedSha: sha, planChunk };
+      }
+      const crash = outcome.step === "setup" ? undefined : findDependencyCrash(outcome.result.output);
+      if (crash !== undefined) {
+        const manifest = value.files.find((file) => manifestRequirements(file.path, file.content)?.has(crash.name));
+        const verdict = await crashWatch.judge(
+          outcome,
+          crash,
+          manifest && manifestRequirements(manifest.path, manifest.content)?.get(crash.name),
+        );
+        narrate(verdict.note);
+        if (verdict.stop !== undefined) throw new LarkCodeError(verdict.stop);
+        if (verdict.issue !== undefined) issues.push(verdict.issue);
       }
       issues.push(`After this chunk ${smokeProblem(outcome)}. ${describeFailure(outcome)}`);
     }
