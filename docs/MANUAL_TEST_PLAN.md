@@ -4656,7 +4656,7 @@ compare the screen with the mock where they differ.
 
 ## Dependency versions and chunk fixes (DV)
 
-Use a just-in-time plan for a new JavaScript project (such as a Next.js site) with npm on PATH and network access.
+Use a just-in-time plan for a new project with network access: JavaScript (npm on PATH), Python, Rust or Ruby.
 
 ### DV-1 A chunk that adds an old release is sent back for the current one
 
@@ -4690,3 +4690,27 @@ couldn't be reached.
 
 **Expected:** the fix's checks run with the chunk's `package.json` still there: no "npm error enoent Could not read
 package.json", and no "It failed before this chunk too" for a setup that passed in the first attempt.
+
+### DV-5 Old versions in Python, Rust and Ruby too
+
+1. Repeat DV-1 with "a FastAPI service" (requirements.txt or pyproject.toml), "a Rust CLI with clap" (Cargo.toml)
+   and "a Sinatra app" (Gemfile). Compare with `pip index versions <name>`, `cargo search <name>` or
+   `gem list -r <name>`.
+
+**Expected:** when the chunk asks for an older major version than the newest (such as `clap = "3"` while 4 is out),
+the same "older releases than the current ones" step names it with the newest version, and the delivered manifest
+uses current majors. Go projects never get this step.
+
+### DV-6 A crash inside a package is named, retried once, and doesn't burn every attempt
+
+1. In a Next.js chunk, pin `"next": "15.5.31"` in `package.json` by hand (a version whose Google Fonts loader can
+   crash) and load a font with `next/font/google` in `src/app/layout.tsx`, then reject the chunk with a fix request so
+   LarkCode rebuilds it.
+2. Watch the build steps.
+
+**Expected:** a build that crashes with a trace only inside `node_modules/next` is run once more. If the second run
+passes, the chunk is kept with "crashed inside next the first time but passed when run again". If it crashes again,
+the note says "The build crashes inside the package next, not in this chunk's code" and the chunker is told to
+upgrade next (naming the newest version). If the same crash comes back after that, LarkCode stops at once with
+"Rewriting the chunk didn't change it, so LarkCode stopped." instead of using its last attempt. A build error in your
+own files (a type error, a trace through `src/`) never gets these notes.

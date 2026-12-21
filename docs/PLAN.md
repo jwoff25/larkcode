@@ -290,11 +290,22 @@ slicing finished code pushed the chunker towards delivering it design-first (all
 - **Current dependency versions and fixes** (`dependency-versions.ts`). Models write the package versions they were
   trained on, sometimes a major release behind, and an old release's bugs (Next.js 15's Google Fonts loader crashed
   every build of one real session) can't be fixed in the chunk's code. So before the first check, a chunk, rewrite or
-  alternative whose `package.json` adds a package at an older major version than npm's `latest` (`npm view <name>
-  version`, run in the project so its `.npmrc` applies) is sent back once with the newest versions named. Packages
-  the manifest already had are left alone; a lookup that fails counts as unknown; `LARKCODE_NO_REGISTRY=1` turns
-  lookups off (the test suites set it). Each fix round's answer is merged over the previous attempt
-  (`withOmittedFiles`), so a fix that resends only the file it corrected no longer drops the rest of the chunk.
+  alternative whose manifest adds a package at an older major version than its registry's newest release is sent
+  back once with the newest versions named. Manifests read: `package.json` (npm, asked through the project's own
+  `npm view <name> version`, so its `.npmrc` applies), `requirements*.txt` and `pyproject.toml` (PyPI JSON API,
+  PEP 621 arrays and Poetry tables), `Cargo.toml` (crates.io) and `Gemfile` (RubyGems). Go modules are left out:
+  their major versions live in the import path. Packages the manifest already had are left alone, calendar versions
+  (2025.1) aren't majors, a lookup that fails counts as unknown, and `LARKCODE_NO_REGISTRY=1` turns lookups off (the
+  test suites set it). Each fix round's answer is merged over the previous attempt (`withOmittedFiles`), so a fix
+  that resends only the file it corrected no longer drops the rest of the chunk.
+- **Crashes inside a package** (`dependency-crash.ts`). A failed build or test whose trace lies entirely in installed
+  packages (node_modules, site-packages, the Cargo registry, the Go module cache, gems) or the language's runtime,
+  never in the project's own files, and that names an error is a crash in that package. The checks run once more
+  (uncached, `CheckWorktree.runAgain`) to catch a flake, such as a download inside the package; a pass keeps the
+  chunk with a note. Otherwise the chunker hears the package is at fault, with the registry's newest version when the
+  manifest or trace is a major release behind, and is told to upgrade it or work around it. The same package crashing
+  again ends the step with a plain explanation instead of spending the remaining rounds rewriting code that isn't at
+  fault (an attempt that already built is still kept).
 - **Prefetch.** While the user reviews chunk N, the desktop app writes and explains chunk N+1 in the background
   (`prefetchNextChunk`) on chunk N as presented, and saves it as `chunks/NNN/prefetch.json` with its commit under
   `refs/larkcode/prefetch/NNN`. `nextChunk` uses it only when the approved project has exactly the prefetch's base

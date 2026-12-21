@@ -59,7 +59,7 @@ describe("writeAlternative", () => {
           laterChunks: [],
           budget: { targetMin: 1, targetMax: 10, boilerplateMax: 15 },
         },
-        latestVersion: async (name) => (name === "next" ? "16.5.3" : undefined),
+        latestVersion: async (_registry, name) => (name === "next" ? "16.5.3" : undefined),
         onProgress: () => {},
       });
 
