@@ -10,6 +10,7 @@ import {
   CodeSelectionSchema,
   EditCategorySchema,
   EnvVarNameSchema,
+  GitHubWriteAccessSchema,
   GitShaSchema,
   HarnessProblemSchema,
   LayoutFileSchema,
@@ -278,6 +279,35 @@ export const ApiKeyValueSchema = z
   .max(4096, "That is too long to be an API key.")
   .regex(/^\S+$/, "An API key has no spaces or line breaks.");
 
+/** The GitHub connection: where the token comes from, whose it is, and what the chat may do with it. */
+export const GitHubStatusViewSchema = z.strictObject({
+  /**
+   * Where the token comes from: saved in the app (keychain), saved with `larkcode keys set github`, the environment
+   * (`GITHUB_TOKEN` or `GH_TOKEN`), or none.
+   */
+  tokenSource: z.enum(["app", "keysFile", "environment", "none"]),
+  /** False when the OS offers no keychain encryption: the token can't be saved in the app then. */
+  canSave: z.boolean(),
+  /** The GitHub login the token belongs to, once checked. */
+  login: z.string().nullable(),
+  /** A classic token's scopes; null for fine-grained tokens, which GitHub doesn't report. */
+  scopes: z.array(z.string()).nullable(),
+  /** Why the token couldn't be checked (refused, network), or null. */
+  error: z.string().nullable(),
+  /** Whether the chat may write to GitHub, for every project. */
+  writeAccess: GitHubWriteAccessSchema,
+});
+export type GitHubStatusView = z.infer<typeof GitHubStatusViewSchema>;
+
+/** The folders and GitHub repositories attached to the open project's chat for context. */
+export const ChatContextViewSchema = z.strictObject({
+  /** Absolute, or starting with `~`. */
+  folders: z.array(z.string().min(1)),
+  /** `owner/repo`, or `owner/repo@branch`. */
+  repositories: z.array(z.string().min(1)),
+});
+export type ChatContextView = z.infer<typeof ChatContextViewSchema>;
+
 /** The outcome of testing one configured model with a sample planner prompt (`larkcode check-models`). */
 export const ModelCheckViewSchema = z.strictObject({
   /** Such as `anthropic:claude-sonnet-5-5`. */
@@ -357,6 +387,30 @@ export const RPC_METHODS = {
   },
   "app.removeApiKey": { params: z.strictObject({ name: EnvVarNameSchema }), result: ApiKeysViewSchema },
   /** Shows the host's save dialog and writes the layout to a file to share; the path, or null when cancelled. */
+  /** Checks the GitHub token with GitHub and says whose it is. */
+  "app.githubStatus": { params: NoParamsSchema, result: GitHubStatusViewSchema },
+  /** Saves a GitHub personal access token (as `GITHUB_TOKEN`, encrypted with the OS keychain) and checks it. */
+  "app.saveGitHubToken": { params: z.strictObject({ value: ApiKeyValueSchema }), result: GitHubStatusViewSchema },
+  "app.removeGitHubToken": { params: NoParamsSchema, result: GitHubStatusViewSchema },
+  /** Sets whether the chat may write to GitHub, for every project. */
+  "app.setGitHubWriteAccess": {
+    params: z.strictObject({ access: GitHubWriteAccessSchema }),
+    result: GitHubStatusViewSchema,
+  },
+  /** What is attached to the open project's chat. */
+  "app.chatContext": { params: NoParamsSchema, result: ChatContextViewSchema },
+  /**
+   * Shows the host's folder picker and attaches the chosen folder to the open project's chat: the chat may read it
+   * freely, and sees what is in it. The page can't name a folder itself.
+   */
+  "app.attachFolder": { params: NoParamsSchema, result: ChatContextViewSchema },
+  /** Attaches a GitHub repository (owner/repo, owner/repo@branch or its address) once GitHub says it exists. */
+  "app.attachRepository": {
+    params: z.strictObject({ repository: z.string().trim().min(3).max(300) }),
+    result: ChatContextViewSchema,
+  },
+  /** Takes a folder or a repository, as `app.chatContext` lists it, off the open project's chat. */
+  "app.detachContext": { params: z.strictObject({ entry: z.string().min(1) }), result: ChatContextViewSchema },
   "app.exportLayout": {
     params: LayoutFileSchema.pick({ name: true, dock: true }),
     result: z.strictObject({ path: z.string().min(1).nullable() }),
@@ -535,6 +589,7 @@ export const MenuCommandSchema = z.enum([
   "openProject",
   "openProjectHere",
   "apiKeys",
+  "github",
   "settings",
   "approve",
   "reject",

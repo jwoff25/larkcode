@@ -47,6 +47,7 @@ describe("larkcode permissions", () => {
       ask: [],
       deny: [],
       additionalDirectories: [resolve(cwd, "../shared"), "~/notes"],
+      repositories: [],
     });
     expect(out).toContain("  deny: Read(~/.ssh/**)");
     expect(out).toContain("  allow: Bash(git log:*)");
@@ -77,5 +78,20 @@ describe("larkcode permissions", () => {
     const { io, err } = await cli(true);
     expect(await run(["permissions", "allow", "Write(.)"], io)).toBe(1);
     expect(err[0]).toContain("isn't a rule");
+  });
+
+  it("attaches GitHub repositories on a terminal only, and lists them", async () => {
+    const terminal = await cli(true);
+    expect(await run(["permissions", "add-repo", "https://github.com/acme/app.git", "acme/lib@dev"], terminal.io)).toBe(
+      0,
+    );
+    expect((await terminal.file()).projects[resolve(terminal.cwd)].repositories).toEqual(["acme/app", "acme/lib@dev"]);
+    terminal.out.length = 0;
+    await run(["permissions"], terminal.io);
+    expect(terminal.out).toContain("  GitHub repositories: acme/app, acme/lib@dev");
+
+    const agent = await cli(false);
+    await expect(run(["permissions", "add-repo", "acme/app"], agent.io)).resolves.toBe(1);
+    expect(agent.err.join("\n")).toMatch(/only lets you attach a repository in a terminal/);
   });
 });

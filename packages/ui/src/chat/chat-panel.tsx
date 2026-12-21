@@ -16,6 +16,7 @@ import { Alert, ArrowUp, Close, Lock, Paperclip, Question, Stop } from "../icons
 import { openReviewQuestions, ReviewQuestionCard } from "../review-question.js";
 import { useSessionContext } from "../session-context.js";
 import { addAttachments, type PendingAttachment, PendingAttachments, readAttachmentFiles } from "./attachments.js";
+import { AttachMenu, ChatContextBar, useChatContext } from "./chat-context.js";
 import { CodeSelectionView } from "./code-selection-view.js";
 import { ModeMenu, nextMode } from "./mode-menu.js";
 import { QueuedMessages } from "./queued-messages.js";
@@ -63,6 +64,8 @@ const EXAMPLES = [
 
 type Props = {
   projectName: string;
+  /** The project's folder, for what is attached to its chat. */
+  projectRoot: string;
   harness: HarnessView;
   isRejecting: boolean;
   setRejecting: (isRejecting: boolean) => void;
@@ -74,7 +77,7 @@ type Props = {
  * The chat: the conversation with LarkCode (each turn's reasoning and steps collapsed, the reply shown), what it is
  * waiting for, and the chat box with the Code / Plan / Explain mode menu.
  */
-export function ChatPanel({ projectName, harness, ...decision }: Props) {
+export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Props) {
   const { state, controls, codeQuestion, askAboutCode, clearCodeQuestion } = useSessionContext();
   // The mode is the project's (`chat.json`), not the window's: core enforces explain mode's read-only rule.
   const mode = harness.chatMode;
@@ -84,6 +87,8 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
   const attachmentsRef = useRef<PendingAttachment[]>([]);
   const [attachError, setAttachError] = useState<string | undefined>(undefined);
   const [isDragging, setDragging] = useState(false);
+  const chatContext = useChatContext(projectRoot);
+  const [isAddingRepository, setAddingRepository] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const filePicker = useRef<HTMLInputElement>(null);
@@ -364,6 +369,14 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
               </button>
             </div>
           ) : null}
+          <ChatContextBar
+            chatContext={chatContext}
+            isAddingRepository={isAddingRepository}
+            onDoneAddingRepository={() => {
+              setAddingRepository(false);
+              input.current?.focus();
+            }}
+          />
           {codeQuestion ? <CodeSelectionView code={codeQuestion} onRemove={clearCodeQuestion} /> : null}
           <PendingAttachments
             attachments={attachments}
@@ -414,15 +427,11 @@ export function ChatPanel({ projectName, harness, ...decision }: Props) {
                 void attach(files);
               }}
             />
-            <button
-              type="button"
-              className="ghost composer-attach"
-              aria-label="Attach files"
-              title="Attach images or text files (or paste or drop them here)"
-              onClick={() => filePicker.current?.click()}
-            >
-              <Paperclip size={14} />
-            </button>
+            <AttachMenu
+              onFiles={() => filePicker.current?.click()}
+              onFolder={() => void chatContext.attachFolder()}
+              onRepository={() => setAddingRepository(true)}
+            />
             <ModeMenu mode={mode} onChange={setMode} disabled={isBusy} />
             {mode === "explain" ? (
               <span className="read-only-badge" title="Explain mode changes nothing in the project">

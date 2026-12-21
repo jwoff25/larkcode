@@ -15,6 +15,14 @@ class UserFacingError extends Error {}
 
 const VIEW: SessionView = { projectRoot: "/work/demo", projectName: "demo", harness: null };
 const done = { notices: [], view: VIEW };
+const GITHUB = {
+  tokenSource: "none",
+  canSave: true,
+  login: null,
+  scopes: null,
+  error: null,
+  writeAccess: "off",
+} as const;
 
 function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
   const result = async () => done;
@@ -28,6 +36,14 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
     "app.removeApiKey": async () => ({ canSave: true, keys: [] }),
     "app.exportLayout": async () => ({ path: null }),
     "app.importLayout": async () => null,
+    "app.githubStatus": async () => GITHUB,
+    "app.saveGitHubToken": async () => GITHUB,
+    "app.removeGitHubToken": async () => GITHUB,
+    "app.setGitHubWriteAccess": async () => GITHUB,
+    "app.chatContext": async () => ({ folders: [], repositories: [] }),
+    "app.attachFolder": async () => ({ folders: [], repositories: [] }),
+    "app.attachRepository": async () => ({ folders: [], repositories: [] }),
+    "app.detachContext": async () => ({ folders: [], repositories: [] }),
     "session.getView": async () => VIEW,
     "session.init": result,
     "session.writeSpec": result,

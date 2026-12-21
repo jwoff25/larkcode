@@ -4,6 +4,7 @@ import { AnnotationSchema, type Config, type Role } from "@larkcode/schema";
 import { z } from "zod";
 import { type LoadedAttachments, NO_ATTACHMENTS, withAttachments } from "./attachments.js";
 import { type ChatHistoryEntry, chatHistory, describeTask, pendingRequests } from "./chat.js";
+import { describeChatContext, withChatContext } from "./chat-context.js";
 import { readSessionFacts, renderSessionFacts } from "./chat-state.js";
 import {
   answerWithTools,
@@ -179,16 +180,18 @@ export async function explainMessage(
     git.listFiles().then((paths) => readProjectSnapshot(paths, workingTreeReader(root))),
   ]);
   const attachments = options.attachments ?? NO_ATTACHMENTS;
+  const context = options.tools ? await describeChatContext(root, options.tools) : undefined;
   const prompt = explainModePrompt(snapshot);
   const input: ExplainModePromptInput = {
-    message: withAttachments(message, attachments),
+    message: withChatContext(withAttachments(message, attachments), context),
     snapshot,
     spec: spec.trim() === "" || spec === SPEC_TEMPLATE ? undefined : spec,
     task: `${await describeTask(store, cursor)}\n\n${renderSessionFacts(await readSessionFacts(store, pendingRequests(chat.turns)))}`,
     history: chatHistory(chat.turns),
     depth: config.depth,
   };
-  const answer = await answerWithTools(root, options.tools, async (toolResults, toolRoundsLeft) => {
+  const tools = options.tools && { ...options.tools, isLookOnly: true };
+  const answer = await answerWithTools(root, tools, async (toolResults, toolRoundsLeft) => {
     const { value } = await runRole(
       options.providerFor("explainer"),
       prompt,
