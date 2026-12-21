@@ -60,6 +60,9 @@ export async function reexplainChunk(projectRoot: string, options: ReexplainOpti
     annotations: explanation.annotations,
     whyNotes: explanation.whyNotes,
     unitTests: explanation.unitTests,
+    // What the files are for doesn't change with the wording, so a reply without purposes keeps the earlier ones.
+    filePurposes: explanation.filePurposes.length > 0 ? explanation.filePurposes : chunk.filePurposes,
+    folderPurposes: explanation.folderPurposes.length > 0 ? explanation.folderPurposes : chunk.folderPurposes,
     next:
       nextPlanChunk === undefined || explanation.next === null
         ? null

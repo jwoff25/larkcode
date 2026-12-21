@@ -176,13 +176,18 @@ export async function justInTimeProject(
   return { root: dir, store };
 }
 
-/** An explainer reply with one annotation on `file` ending at `endLine`, and a `next` exactly when `hasNext`. */
+/**
+ * An explainer reply with one annotation on `file` ending at `endLine`, what `file` and its folder are for, and a
+ * `next` exactly when `hasNext`.
+ */
 export function explanationReply(file: string, endLine: number, hasNext: boolean): string {
   return JSON.stringify({
     summary: `Adds code to ${file}.`,
     annotations: [{ file, range: { startLine: 1, endLine }, kind: "block", text: "What this does." }],
     whyNotes: [{ decision: "Plain functions", alternative: "A class", reason: "Nothing to hold state for." }],
     unitTests: [],
+    filePurposes: [{ file, purpose: `What ${file} is for.` }],
+    folderPurposes: [{ folder: file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : ".", purpose: "The code." }],
     next: hasNext ? { summary: "More code.", connectsVia: "the exports" } : null,
   });
 }

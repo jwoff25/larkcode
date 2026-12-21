@@ -3760,6 +3760,19 @@ the full paths did. The test sits in the group of the code it checks (`lib/realt
 "unit tests" tag. Hovering a tab shows its full path and what kind of file it is; a test kept elsewhere also says where
 it is kept. A chunk whose files are all in one folder shows one group named by that folder.
 
+### CH-4 Hovering a file or folder says what it's for
+
+1. Present a new chunk that changes files in more than one folder (it must be written after this change, so the
+   explainer describes its files).
+2. Rest the pointer on a file tab, then on a folder name at the start of a group. Then Tab to a file tab with the
+   keyboard.
+
+**Expected:** after a moment a small card appears under it with one short sentence saying what the file (or that part
+of the project) is for in the project as a whole, not what this chunk changes, and the full path underneath (for a file,
+also what kind of file it is). It goes when the pointer leaves or the header scrolls, and isn't cut off by the header.
+Keyboard focus shows the card at once. **Explain it differently** keeps the descriptions. A chunk explained before this
+change shows only the path and kind.
+
 ## Many files at once (GL)
 
 ### GL-1 Approving a chunk after an unignored npm install
