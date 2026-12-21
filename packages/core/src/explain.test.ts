@@ -95,6 +95,34 @@ describe("explanationSchema", () => {
     expect(result.error?.issues.map((i) => i.message).join("\n")).toMatch(message);
   });
 
+  it("accepts file and folder purposes for what the chunk touches, and defaults them to none", () => {
+    const filePurposes = [{ file: "src/a.ts", purpose: "Adds numbers." }];
+    const folderPurposes = [
+      { folder: "src", purpose: "The program's code." },
+      { folder: ".", purpose: "Project files." },
+    ];
+    const withTop = [...files, { path: "package.json", content: "{}\n", patch: "+{}\n" }];
+    const parsed = explanationSchema(withTop, true).safeParse(explanation({ filePurposes, folderPurposes }));
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.folderPurposes).toEqual(folderPurposes);
+    const bare = explanationSchema(files, true).safeParse(explanation());
+    expect(bare.data).toMatchObject({ filePurposes: [], folderPurposes: [] });
+  });
+
+  it.each([
+    ["a file the chunk didn't change", { filePurposes: [{ file: "src/b.ts", purpose: "B." }] }, /describe only files/],
+    ["a deleted file", { filePurposes: [{ file: "old.ts", purpose: "Old." }] }, /describe only files/],
+    [
+      "a folder the chunk didn't touch",
+      { folderPurposes: [{ folder: "lib", purpose: "L." }] },
+      /only these folders: src$/,
+    ],
+  ])("rejects a purpose for %s", (_name, extra, message) => {
+    const result = explanationSchema(files, true).safeParse(explanation(extra));
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((i) => i.message).join("\n")).toMatch(message);
+  });
+
   it("requires at least one annotation", () => {
     expect(explanationSchema(files, true).safeParse(explanation({ annotations: [] })).success).toBe(false);
   });
@@ -116,6 +144,8 @@ describe("explainPrompt", () => {
     expect(message?.content).toContain("src/a.ts after the chunk:\n1 | one\n2 | two\n3 | three\n");
     expect(message?.content).toContain("The chunk deletes old.ts.");
     expect(message?.content).toContain("This is the last chunk.");
+    // Deleted files' folders aren't listed: nothing is left there for the chunk to describe.
+    expect(message?.content).toContain("Folders: src\n");
   });
 });
 

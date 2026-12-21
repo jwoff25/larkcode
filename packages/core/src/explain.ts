@@ -1,4 +1,13 @@
-import { AnnotationSchema, type Config, type PlanChunk, UnitTestSchema, WhyNoteSchema } from "@larkcode/schema";
+import {
+  AnnotationSchema,
+  type Config,
+  FilePurposeSchema,
+  FolderPurposeSchema,
+  type PlanChunk,
+  TOP_FOLDER,
+  UnitTestSchema,
+  WhyNoteSchema,
+} from "@larkcode/schema";
 import { z } from "zod";
 import type { RolePrompt } from "./roles.js";
 import { writingGuide } from "./writing-guide.js";
@@ -9,9 +18,13 @@ const ExplanationShapeSchema = z.strictObject({
   annotations: z.array(AnnotationSchema).min(1),
   whyNotes: z.array(WhyNoteSchema),
   unitTests: z.array(UnitTestSchema),
+  // Defaulted, so a reply that leaves them out still explains the chunk; the tabs then show only paths.
+  filePurposes: z.array(FilePurposeSchema).default([]),
+  folderPurposes: z.array(FolderPurposeSchema).default([]),
   next: z.strictObject({ summary: z.string().min(1), connectsVia: z.string().min(1) }).nullable(),
 });
-export type Explanation = z.infer<typeof ExplanationShapeSchema>;
+export type Explanation = z.output<typeof ExplanationShapeSchema>;
+type ExplanationInput = z.input<typeof ExplanationShapeSchema>;
 
 /** A file the chunk changed, as it reads afterwards, with its diff. */
 export interface ExplainedFile {
@@ -23,9 +36,13 @@ export interface ExplainedFile {
 
 /**
  * The explanation's schema for one chunk: annotations and unit tests must point at real lines of files the chunk
- * changed, and `next` is null exactly when this is the last chunk.
+ * changed, file and folder purposes may only describe what the chunk touches, and `next` is null exactly when this is
+ * the last chunk.
  */
-export function explanationSchema(files: readonly ExplainedFile[], hasNext: boolean): z.ZodType<Explanation> {
+export function explanationSchema(
+  files: readonly ExplainedFile[],
+  hasNext: boolean,
+): z.ZodType<Explanation, ExplanationInput> {
   const lineCounts = new Map(
     files.flatMap((f) => (f.content === undefined ? [] : [[f.path, countLines(f.content)] as const])),
   );
@@ -58,6 +75,17 @@ export function explanationSchema(files: readonly ExplainedFile[], hasNext: bool
         flag(["unitTests", i, "covers", "range"], `${covers.file} isn't in this chunk, so its range must be null`);
       } else {
         checkRange(["unitTests", i, "covers", "range"], covers.file, covers.range);
+      }
+    });
+    value.filePurposes.forEach((entry, i) => {
+      if (!lineCounts.has(entry.file)) {
+        flag(["filePurposes", i, "file"], `describe only files this chunk changed: ${changed.join(", ")}`);
+      }
+    });
+    const folders = touchedFolders(files);
+    value.folderPurposes.forEach((entry, i) => {
+      if (!folders.includes(entry.folder)) {
+        flag(["folderPurposes", i, "folder"], `describe only these folders: ${folders.join(", ")}`);
       }
     });
     if (hasNext !== (value.next !== null)) {
@@ -106,6 +134,11 @@ export function explainPrompt(
       "- unitTests: every unit test (or describe/test group) the chunk adds or changes, with its file and lines " +
       "and the function, method or class it checks (covers). Give covers.range when the tested code is in a file " +
       "this chunk changed, else null. Empty when the chunk has no tests.\n" +
+      "- filePurposes: for every file the chunk changed (not deleted), what the file is for in the project as a " +
+      'whole, in one short sentence of at most about 15 words (for example "Holds every chat room and who is in ' +
+      'it."). Say what the file is responsible for, not what this chunk changes in it.\n' +
+      "- folderPurposes: for every folder listed under Folders, what that part of the project does, in one short " +
+      'sentence of at most about 15 words. "." is the project\'s top folder.\n' +
       "- next: how the next chunk builds on this one, or null for the last chunk.\n" +
       "Explain only what the chunk's code shows; don't reveal code from later chunks.\n\n" +
       writingGuide("explanation"),
@@ -129,6 +162,7 @@ function renderExplainInput(input: ExplainPromptInput): string {
         ? `The chunk deletes ${file.path}.\nDiff:\n${file.patch}`
         : `${file.path} after the chunk:\n${numberLines(file.content)}\n\nDiff:\n${file.patch}`,
     ),
+    `Folders: ${touchedFolders(files).join(", ")}`,
     nextChunk === undefined
       ? "This is the last chunk."
       : `The next chunk (${nextChunk.id}): ${nextChunk.title}\nIntent: ${nextChunk.intent}`,
@@ -150,6 +184,14 @@ function renderPrevious(previous: NonNullable<ExplainPromptInput["previous"]>): 
     ...previous.annotations.map((a) => `- ${a.file} lines ${a.range.startLine}-${a.range.endLine}: ${a.text}`),
     ...previous.whyNotes.map((n) => `- Why ${n.decision}, not ${n.alternative}: ${n.reason}`),
   ].join("\n");
+}
+
+/** The folders holding the files a chunk changed and didn't delete, in order, with "." for the top folder. */
+export function touchedFolders(files: readonly ExplainedFile[]): string[] {
+  const folders = files
+    .filter((f) => f.content !== undefined)
+    .map((f) => (f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : TOP_FOLDER));
+  return [...new Set(folders)];
 }
 
 /** Lines in a file as an editor numbers them: a final newline doesn't start another line. */
