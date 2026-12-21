@@ -1,11 +1,24 @@
 import type { ModelProvider } from "@larkcode/providers";
 import type { Attempt, Budget, PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
+import { narrate } from "./activity.js";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
-import { type CheckWorktree, describeFailure, smokeProblem, smokeSteps } from "./checks.js";
-import { type ChunkCodeEvent, type ChunkFileState, MAX_CHUNK_CODE_ROUNDS, truncateDiff } from "./chunk-code.js";
+import { type CheckWorktree, describeFailure, isDependencyManifest, smokeProblem, smokeSteps } from "./checks.js";
+import {
+  type ChunkCodeEvent,
+  type ChunkFileState,
+  MAX_CHUNK_CODE_ROUNDS,
+  truncateDiff,
+  withOmittedFiles,
+} from "./chunk-code.js";
 import { CHUNK_TITLE_RULE, checkBudget, chunkLineLimit, oversizeWarning, withOverBudget } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
+import {
+  type LatestVersionLookup,
+  outdatedAddedDependencies,
+  outdatedDependencyIssue,
+  outdatedList,
+} from "./dependency-versions.js";
 import { LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
@@ -96,7 +109,7 @@ function renderAlternativeMessages(input: AlternativePromptInput): { role: "user
     { role: "assistant", content: JSON.stringify(problems.previous) },
     {
       role: "user",
-      content: `That alternative didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\nReturn a corrected one.`,
+      content: `That alternative didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\nReturn a corrected one. A file you leave out stays as it was in your previous answer.`,
     },
   ];
 }
@@ -132,6 +145,8 @@ export interface WriteAlternativeContext {
   input: Omit<AlternativePromptInput, "problems">;
   /** Lets the chunker look at project files the request leaves out. */
   explorer?: ProjectExplorer;
+  /** Looks up packages' current versions, so an alternative that adds one at an old major version is sent back once. */
+  latestVersion?: LatestVersionLookup;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }
@@ -144,12 +159,15 @@ export interface WriteAlternativeContext {
  * @throws LarkCodeError when the chunker fails or no alternative passes after the last round.
  */
 export async function writeAlternative(context: WriteAlternativeContext): Promise<CheckedAlternative> {
-  const { chunker, git, worktree, baseSha, input, explorer, onProgress, signal } = context;
+  const { chunker, git, worktree, baseSha, input, explorer, latestVersion, onProgress, signal } = context;
+  let hasAskedForCurrentVersions = false;
   let problems: AlternativePromptInput["problems"];
   let failures: string[] = [];
   for (let round = 1; round <= MAX_CHUNK_CODE_ROUNDS; round++) {
     onProgress({ type: "chunk-rewriting", round });
-    const { value } = await runRole(chunker, alternativePrompt, { ...input, problems }, { signal, explorer });
+    const answer = (await runRole(chunker, alternativePrompt, { ...input, problems }, { signal, explorer })).value;
+    // A fix often resends only the files it changed: the rest of the previous attempt stays part of the chunk.
+    const value = problems === undefined ? answer : withOmittedFiles(answer, problems.previous);
     const sha = await git.commitFiles({
       base: baseSha,
       files: value.files,
@@ -169,6 +187,26 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
           ? "That is the code the user asked you to fix, unchanged. Fix the problem they found."
           : "That is the approach the user rejected. Write a different one.",
       );
+    }
+    if (issues.length === 0 && !hasAskedForCurrentVersions && round < MAX_CHUNK_CODE_ROUNDS && latestVersion) {
+      hasAskedForCurrentVersions = true;
+      const manifests = await Promise.all(
+        value.files
+          .filter((file) => isDependencyManifest(file.path))
+          .map(async (file) => ({
+            path: file.path,
+            before: await git.tryShowFile(baseSha, file.path),
+            after: file.content,
+          })),
+      );
+      const outdated = await outdatedAddedDependencies(manifests, latestVersion);
+      if (outdated.length > 0) {
+        narrate(
+          `This alternative adds older releases than the current ones: ${outdatedList(outdated)}. ` +
+            "I'm asking the chunker to start on the current versions instead.",
+        );
+        issues.push(outdatedDependencyIssue(outdated));
+      }
     }
     if (issues.length === 0) {
       onProgress({ type: "chunk-building" });

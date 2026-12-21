@@ -287,6 +287,14 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   go back for up to four rounds. A chunk that never builds is never shown: `larkcode next` fails with the last
   errors. A chunk that builds but keeps adding unused support code is kept after the last round, with a
   `chunk-unused-support` warning.
+- **Current dependency versions and fixes** (`dependency-versions.ts`). Models write the package versions they were
+  trained on, sometimes a major release behind, and an old release's bugs (Next.js 15's Google Fonts loader crashed
+  every build of one real session) can't be fixed in the chunk's code. So before the first check, a chunk, rewrite or
+  alternative whose `package.json` adds a package at an older major version than npm's `latest` (`npm view <name>
+  version`, run in the project so its `.npmrc` applies) is sent back once with the newest versions named. Packages
+  the manifest already had are left alone; a lookup that fails counts as unknown; `LARKCODE_NO_REGISTRY=1` turns
+  lookups off (the test suites set it). Each fix round's answer is merged over the previous attempt
+  (`withOmittedFiles`), so a fix that resends only the file it corrected no longer drops the rest of the chunk.
 - **Prefetch.** While the user reviews chunk N, the desktop app writes and explains chunk N+1 in the background
   (`prefetchNextChunk`) on chunk N as presented, and saves it as `chunks/NNN/prefetch.json` with its commit under
   `refs/larkcode/prefetch/NNN`. `nextChunk` uses it only when the approved project has exactly the prefetch's base

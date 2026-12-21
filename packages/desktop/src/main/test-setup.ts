@@ -11,3 +11,6 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
 for (const name of ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"]) {
   delete process.env[name];
 }
+
+// Never ask the npm registry for package versions: tests stay offline and deterministic.
+process.env.LARKCODE_NO_REGISTRY = "1";
