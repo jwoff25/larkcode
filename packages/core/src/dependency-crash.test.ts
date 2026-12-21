@@ -85,6 +85,42 @@ github.com/acme/kit.(*Client).Do(...)
   });
 });
 
+describe("findDependencyCrash in PHP and Java", () => {
+  it("blames a Composer package when the PHP trace stays in vendor/", () => {
+    const output = `PHP Fatal error:  Uncaught TypeError: Illuminate\\Support\\Str::of(): Argument #1 must be of type string in /app/vendor/laravel/framework/src/Illuminate/Support/Str.php:12
+#0 /app/vendor/laravel/framework/src/Illuminate/Foundation/Application.php(98): Str::of(NULL)
+#1 {main}`;
+    expect(findDependencyCrash(output)).toMatchObject({ name: "laravel/framework", registry: "packagist" });
+  });
+
+  it("leaves a PHP trace through the app's own code to the chunk", () => {
+    const output = `PHP Fatal error:  Uncaught TypeError: bad in /app/vendor/laravel/framework/src/Str.php:12
+#0 /app/app/Http/Controllers/HomeController.php(20): Str::of(NULL)`;
+    expect(findDependencyCrash(output)).toBeUndefined();
+  });
+
+  it("blames a jar when every Java frame outside the JDK names one", () => {
+    const output = `java.lang.NullPointerException: Cannot invoke "Object.toString()"
+\tat org.springframework.core.io.Resource.read(Resource.java:44) ~[spring-core-6.1.2.jar:6.1.2]
+\tat java.base/java.lang.Thread.run(Thread.java:1583) ~[na:na]`;
+    expect(findDependencyCrash(output)).toMatchObject({ name: "spring-core", version: "6.1.2", registry: undefined });
+  });
+
+  it("never blames a jar when a Java frame is the project's", () => {
+    const output = `java.lang.NullPointerException: boom
+\tat org.springframework.core.io.Resource.read(Resource.java:44) ~[spring-core-6.1.2.jar:6.1.2]
+\tat com.acme.App.main(App.java:12) ~[classes/:na]`;
+    expect(findDependencyCrash(output)).toBeUndefined();
+  });
+
+  it("names a Maven artifact from the local repository", () => {
+    const output =
+      "error: cannot access Foo\n  bad class file: /home/u/.m2/repository/com/acme/kit/2.1.0/kit-2.1.0.jar(com/acme/Foo.class)\n" +
+      "  at com.acme.Foo.load(/home/u/.m2/repository/com/acme/kit/2.1.0/kit-2.1.0.jar:1:1)";
+    expect(findDependencyCrash(output)).toMatchObject({ name: "com.acme:kit", registry: "maven", version: "2.1.0" });
+  });
+});
+
 describe("DependencyCrashWatch", () => {
   const outcome: Extract<CheckOutcome, { ok: false }> = {
     ok: false,
@@ -105,7 +141,7 @@ describe("DependencyCrashWatch", () => {
 
     const second = await watch.judge(outcome, crash, "^15.1.0");
     expect(second.issue).toBeUndefined();
-    expect(second.stop).toContain("Rewriting the chunk didn't change it, so LarkCode stopped.");
+    expect(second.stop).toContain("Rewriting the code didn't change it, so LarkCode stopped.");
     expect(second.stop).toContain("next 16.5.3 is out, so upgrading it is the likeliest fix.");
   });
 

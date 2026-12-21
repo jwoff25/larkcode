@@ -214,6 +214,8 @@ export async function generateChunk(context: GenerateChunkContext): Promise<stri
     const fixed = await writeCheckedChunkFiles({
       ...checked,
       rounds: MAX_DESIGN_FIX_ROUNDS,
+      // A design fix that doesn't pass falls back to the chunk as it passed before the review.
+      keepFailing: false,
       problems: { previous: written.output, issues: designFixIssues(issues) },
     });
     return fixed.sha;

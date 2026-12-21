@@ -1,5 +1,5 @@
 import type { ModelProvider } from "@larkcode/providers";
-import type { Budget, PlanChunk } from "@larkcode/schema";
+import { type Budget, fileKind, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
@@ -24,6 +24,7 @@ import {
   outdatedDependencyIssue,
   outdatedList,
 } from "./dependency-versions.js";
+import { isEnvFile } from "./env-files.js";
 import { LarkCodeError } from "./errors.js";
 import { isGeneratedPath } from "./generated-files.js";
 import type { FileContent, GitHelper } from "./git.js";
@@ -43,6 +44,8 @@ export const MAX_DEPARTURE_DIFF_CHARS = 20_000;
 /** The chunker's rewrite of one chunk: the full new contents of each file it changes. */
 export interface ChunkCodeOutput {
   files: FileContent[];
+  /** On a fix: what the chunker found the failure's cause to be, before it changed anything. */
+  diagnosis?: string;
 }
 
 /**
@@ -54,11 +57,27 @@ export function isDependencyFileForAnyChunk(path: string): boolean {
   return isDependencyManifest(path) && !isGeneratedPath(path);
 }
 
+/**
+ * Whether `path` is a tool's settings file (tsconfig.json, next.config.ts, vite.config.ts, .eslintrc, setup.cfg, ...)
+ * that any chunk may change, so a fix can repair the build's configuration rather than only the chunk's code. Never an
+ * env file, a generated file or one inside a dot-folder such as .github or .harness.
+ */
+export function isToolConfigFile(path: string): boolean {
+  const folders = path.split("/").slice(0, -1);
+  return (
+    fileKind(path) === "config" &&
+    !folders.some((folder) => folder.startsWith(".")) &&
+    !isEnvFile(path) &&
+    !isGeneratedPath(path)
+  );
+}
+
 /** Tells the chunker which files beyond the chunk's own it may change. */
 export const DEPENDENCY_FILE_RULE =
   "If the chunk's code needs a package the project doesn't have yet, add it to the project's dependency manifest " +
   "(such as package.json, pyproject.toml, requirements.txt, go.mod or Cargo.toml) too: that file may change in any " +
-  "chunk. Give a new package its newest release's version, not an older one you remember. Never write a lockfile.";
+  "chunk. Give a new package its newest release's version, not an older one you remember. A tool's config file " +
+  "(such as tsconfig.json, next.config.ts or vite.config.ts) may change in any chunk too. Never write a lockfile.";
 
 /**
  * The rewrite's output schema for one plan chunk: whole files, each one the chunk lists, a dependency manifest, or one
@@ -70,20 +89,21 @@ export function chunkCodeOutputSchema(
 ): z.ZodType<ChunkCodeOutput> {
   const allowed = new Set([...allowedFiles, ...wiringFiles]);
   return z.strictObject({
+    diagnosis: z.string().optional(),
     files: z
       .array(FileContentSchema)
       .min(1)
       .superRefine(refineUniquePaths)
       .superRefine((files, ctx) => {
         files.forEach((file, i) => {
-          if (!allowed.has(file.path) && !isDependencyFileForAnyChunk(file.path)) {
+          if (!allowed.has(file.path) && !isDependencyFileForAnyChunk(file.path) && !isToolConfigFile(file.path)) {
             ctx.addIssue({
               code: "custom",
               path: [i, "path"],
               message:
                 `${file.path} isn't one of this chunk's files (${allowedFiles.join(", ")})` +
                 (wiringFiles.length > 0 ? ", an existing program file" : "") +
-                " or a dependency manifest",
+                ", a dependency manifest or a tool's config file",
             });
           }
         });
@@ -193,7 +213,12 @@ export type ChunkCodeEvent =
    * The kept attempt fails a check that the project already failed the same way before the chunk, so LarkCode didn't
    * count it against the chunk; `message` says which, for the user.
    */
-  | { type: "chunk-preexisting-failure"; message: string };
+  | { type: "chunk-preexisting-failure"; message: string }
+  /**
+   * No attempt passed its checks, so LarkCode delivered the one that got furthest rather than stop; `message` names
+   * the failing check and its error, for the user to fix (in the chat, or by rejecting the chunk).
+   */
+  | { type: "chunk-unchecked"; message: string };
 
 /** What `rewriteChunk` needs. */
 export interface RewriteChunkContext {
@@ -257,8 +282,14 @@ export interface CheckedChunkContext<TInput extends { problems?: ChunkProblems }
    * `chunk-unused-support` or `chunk-unwired` event. `off` checks only the build.
    */
   supportCheck: "retry" | "off";
-  /** The error to throw when no attempt builds, from the last round's problems. */
+  /** The error to throw when no attempt builds, from the last round's problems (see `keepFailing`). */
   failure: (failures: readonly string[]) => string;
+  /**
+   * When no attempt passes, return the one that got furthest (setup, then build, then tests) with a `chunk-unchecked`
+   * event rather than throw, so a chunk never just fails: the user sees the code and its error, and can have it fixed.
+   * Default true; off for a fix to a chunk that already passed (the design review's), which falls back to that chunk.
+   */
+  keepFailing?: boolean;
   /** Lets the chunker look at project files the request leaves out. */
   explorer?: ProjectExplorer;
   /** Set to fix an earlier attempt: the first round already sends it back with these problems. */
@@ -297,6 +328,10 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
   // A fix to an earlier attempt (the design review's) leaves the dependencies that attempt already settled alone.
   let hasAskedForCurrentVersions = context.problems !== undefined;
   const crashWatch = new DependencyCrashWatch(context.latestVersion);
+  /** The failed attempt that got furthest, delivered when none passes (see `keepFailing`). */
+  let furthest: FailedAttempt | undefined;
+  /** Why LarkCode stopped early, when a package rather than the chunk's code was at fault. */
+  let stopped: string | undefined;
   let problems: ChunkProblems | undefined = context.problems;
   let failures: string[] = [];
   /** Whether the chunker has already been asked to fix a setup (install) command the project failed before it. */
@@ -312,6 +347,7 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     const answer = (await runRole(chunker, prompt, { ...input, problems } as TInput, { signal, explorer })).value;
     // A fix often resends only the files it changed: the rest of the previous attempt stays part of the chunk.
     const value = problems === undefined ? answer : withOmittedFiles(answer, problems.previous);
+    if (problems !== undefined && value.diagnosis) narrate(`The chunker's diagnosis: ${value.diagnosis}`);
     const sha = await git.commitFiles({ base: baseSha, files: value.files, message: `LarkCode: chunk ${chunk.id}` });
     const lines = await git.chunkLines(baseSha, sha);
     // No change means the project already has the chunk's code: the caller skips the chunk.
@@ -398,8 +434,9 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
         : undefined;
     if (verdict?.stop !== undefined) {
       narrate(verdict.note);
-      if (builtWithUnused !== undefined) break;
-      throw new LarkCodeError(verdict.stop);
+      stopped = verdict.stop;
+      furthest = furthestOf(furthest, { sha, output: value, outcome });
+      break;
     }
     if (verdict !== undefined) narrate(verdict.note);
     const issues = [
@@ -418,6 +455,7 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
           ]),
     ];
     if (passes) builtWithUnused = { sha, output: value, unused, unwired, preExisting };
+    else furthest = furthestOf(furthest, { sha, output: value, outcome, issue: issues[0] });
     if (round < rounds)
       narrate(retryNote(round, { undeclared: undeclaredNames(undeclared), unused, unwired, outcome, preExisting }));
     // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
@@ -439,7 +477,40 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     reportPreExisting(builtWithUnused.preExisting, onProgress);
     return { sha: builtWithUnused.sha, output: builtWithUnused.output };
   }
-  throw new LarkCodeError(context.failure(failures));
+  if (furthest !== undefined && context.keepFailing !== false) {
+    const error = furthest.outcome.ok ? (furthest.issue ?? "").split("\n")[0] : failureSummary(furthest.outcome);
+    onProgress({
+      type: "chunk-unchecked",
+      message:
+        (stopped === undefined
+          ? `This chunk still fails its checks after ${rounds === 1 ? "one attempt" : `${rounds} attempts`}, so `
+          : `${stopped}\nSo `) +
+        "LarkCode is showing the attempt that got furthest instead of stopping. " +
+        (stopped === undefined ? `${error}. ` : "") +
+        "Ask in the chat to fix it (it can read the error and the project), or reject the chunk and say what's wrong.",
+    });
+    return { sha: furthest.sha, output: furthest.output };
+  }
+  throw new LarkCodeError(stopped ?? context.failure(failures));
+}
+
+/** An attempt that failed its checks, kept in case none passes. */
+interface FailedAttempt {
+  sha: string;
+  output: ChunkCodeOutput;
+  outcome: CheckOutcome;
+  /** The first problem, for an attempt whose checks passed but that was sent back for another reason. */
+  issue?: string;
+}
+
+/** How far an attempt's checks got: past setup, past the build, or all the way. */
+function progressOf(outcome: CheckOutcome): number {
+  return outcome.ok ? 3 : ["setup", "build", "test"].indexOf(outcome.step);
+}
+
+/** The attempt that got further, the later one on a tie (it has had more fixes). */
+function furthestOf(best: FailedAttempt | undefined, attempt: FailedAttempt): FailedAttempt {
+  return best === undefined || progressOf(attempt.outcome) >= progressOf(best.outcome) ? attempt : best;
 }
 
 type FailedCheck = Extract<CheckOutcome, { ok: false }>;
@@ -458,8 +529,19 @@ function requirementFor(
   return undefined;
 }
 
-/** What the chunker is told to return when fixing an attempt. */
+/**
+ * What the chunker is told when fixing an attempt: find the cause first, as a person reading the error would, then fix
+ * it where it lies. A fix round that only said "return corrected files" rewrote working code around a crash inside a
+ * package, three times over.
+ */
 export const RETURN_FIXED_FILES =
+  "Before you change anything, work out the cause from the error and write it in `diagnosis` (one or two " +
+  "sentences). Is it in this chunk's code, in a package or its version (an error raised inside a dependency, an API " +
+  "that changed between versions), in a tool's configuration, or in the environment (a missing program, the " +
+  "network, a download that fails now and then)? Read any project file you need first. Then fix it where it lies: " +
+  "the code; the version in the dependency manifest; the config file; or, for the environment, change the project " +
+  "so it no longer depends on it (for example, stop downloading something at build time). Don't rewrite working " +
+  "code to dodge an error that comes from somewhere else.\n" +
   "Return corrected files. A file you leave out stays as it was in your previous answer, so send the ones you change.";
 
 /**

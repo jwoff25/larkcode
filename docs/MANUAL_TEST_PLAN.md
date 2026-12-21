@@ -2939,15 +2939,16 @@ files, and `git for-each-ref refs/larkcode/answer-key` prints nothing.
 code of its own chunk, and the chunk's code uses everything it exports. A chunk marked `[boilerplate]` has only
 manifests, config or data, never source code.
 
-### JT-3 A chunk that doesn't build is never shown
+### JT-3 A chunk that doesn't build is fixed, or shown marked as failing
 
 1. During a chunk's preparation, watch the progress lines.
 
-**Expected:** `Writing "<title>"...`, `Building...`; when the build fails, a line with the error and `Fixing the
-chunk (attempt 2)...`, then the chunk is shown only after a build passes. Set `"build": ["node", "-e",
-"process.exit(1)"]` under `checks` and run `larkcode next`: after four attempts, a `larkcode:` error says the chunk
-didn't pass its checks and wasn't shown; `larkcode status` is still at GENERATE_CHUNK. Restore the build command and
-`larkcode next` works.
+**Expected:** `Writing "<title>"...`, `Building...`; when the build fails, a line with the error, `Fixing the
+chunk (attempt 2)...` and the chunker's diagnosis. A chunk whose build passes is shown as usual. Set `"build":
+["node", "-e", "process.exit(require('fs').existsSync('src') ? 1 : 0)"]` under `checks` and run `larkcode next`:
+after four attempts the chunk is shown anyway, with "This chunk still fails its checks after 4 attempts, so LarkCode
+is showing the attempt that got furthest instead of stopping." and the failing command. Restore the build command,
+then ask the chat to fix it or reject the chunk with the problem (DV-9).
 
 ### JT-4 The next chunk is ready when you approve (desktop app)
 
@@ -4712,5 +4713,34 @@ uses current majors. Go projects never get this step.
 passes, the chunk is kept with "crashed inside next the first time but passed when run again". If it crashes again,
 the note says "The build crashes inside the package next, not in this chunk's code" and the chunker is told to
 upgrade next (naming the newest version). If the same crash comes back after that, LarkCode stops at once with
-"Rewriting the chunk didn't change it, so LarkCode stopped." instead of using its last attempt. A build error in your
+"Rewriting the code didn't change it, so LarkCode stopped." instead of using its last attempt. A build error in your
 own files (a type error, a trace through `src/`) never gets these notes.
+
+### DV-7 Old versions in PHP and Java
+
+1. Repeat DV-1 with "a Laravel app" (composer.json) and "a Spring Boot API" with Maven (pom.xml) and with Gradle
+   (build.gradle.kts). Compare with `composer show -a <vendor/name>` or the artifact's page on Maven Central.
+
+**Expected:** a package the chunk adds at an older major version (such as `laravel/framework ^10.0` while 12 is
+out) is named with its newest version and sent back once. Dependencies without a version (managed by Spring Boot's
+plugin or a `$property`) are left alone.
+
+### DV-8 A fix says what it found
+
+1. Make a chunk fail its build (DV-6's pinned Next.js, or delete a file a chunk imports between attempts).
+2. Read the steps of the fix attempt.
+
+**Expected:** before its build, a step reads "The chunker's diagnosis: ..." naming the cause (the chunk's code, a
+package or version, a config file, or the environment). A fix may change a tool's config file such as
+`next.config.ts` or `tsconfig.json` even when the chunk doesn't list it, but never `.env` or files under `.github/`.
+
+### DV-9 A chunk that never passes is still shown
+
+1. Make every attempt of a chunk fail (for example, a build command in Settings that always exits 1 once
+   `src/` exists).
+2. Click **Next chunk** and wait for its attempts to run out.
+
+**Expected:** LarkCode doesn't stop with an error. The chunk appears in the Changes tab like any other, and the reply
+warns "This chunk still fails its checks after N attempts, so LarkCode is showing the attempt that got furthest
+instead of stopping." with the failing command and its error. Asking in the chat to fix it, or rejecting the chunk
+with the problem, starts a fix. The answer-key flow keeps its answer key the same way.

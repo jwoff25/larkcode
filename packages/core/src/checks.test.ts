@@ -160,9 +160,7 @@ describe("CheckWorktree", () => {
       expect(outcome.ok).toBe(false);
       if (outcome.ok) return;
       expect(outcome.step).toBe("build");
-      expect(describeFailure(outcome)).toMatch(
-        /^The build command `.*` exited with code 1\.\nOutput \(last part\):\n.*ENOENT/s,
-      );
+      expect(describeFailure(outcome)).toMatch(/^The build command `.*` exited with code 1\.\nOutput:\n.*ENOENT/s);
       // Back to `good`, with deps still installed from the first run.
       expect((await worktree.run(good, ["build"])).ok).toBe(true);
     } finally {
@@ -387,9 +385,11 @@ describe("failure lines", () => {
 
     expect(result.output).not.toContain("FAIL src/early.test.ts");
     expect(result.failureLines).toEqual(["FAIL src/early.test.ts > breaks"]);
+    // The start is kept too, since tools often print the cause first.
+    expect(result.head).toMatch(/^FAIL src\/early\.test\.ts > breaks\n/);
     const description = describeFailure({ ok: false, step: "test", command: ["npm", "test"], result });
     expect(description).toMatch(
-      /^The test command `npm test` exited with code 1\.\nFailures earlier in the output:\nFAIL src\/early\.test\.ts > breaks\nOutput \(last part\):\nx+$/,
+      /^The test command `npm test` exited with code 1\.\nFailures earlier in the output:\nFAIL src\/early\.test\.ts > breaks\nOutput \(start\):\nFAIL src\/early\.test\.ts > breaks\nx+\n\[\.\.\.\]\nOutput \(end\):\nx+$/,
     );
   });
 
@@ -458,7 +458,7 @@ describe("describeFailure", () => {
     expect(describeFailure(outcome, ["FAIL src/new.test.ts"])).toBe(
       "The test command `pnpm test` exited with code 1.\n" +
         "New failures (the others were already there before this chunk; leave them):\nFAIL src/new.test.ts\n" +
-        "Output (last part):\nFAIL src/old.test.ts\nFAIL src/new.test.ts",
+        "Output:\nFAIL src/old.test.ts\nFAIL src/new.test.ts",
     );
   });
 });

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { runCommand } from "./checks.js";
 
 /** A package registry LarkCode can ask for current versions. */
-export type Registry = "npm" | "pypi" | "crates" | "rubygems";
+export type Registry = "npm" | "pypi" | "crates" | "rubygems" | "packagist" | "maven";
 
 /** The newest published version of a package, or undefined when it can't be told (offline, no npm, unknown name). */
 export type LatestVersionLookup = (registry: Registry, name: string) => Promise<string | undefined>;
@@ -28,8 +28,9 @@ export interface RegistryLookupOptions {
 }
 
 /**
- * The lookup a session uses, remembering answers: npm through the project's own npm (`npm view <name> version`), and
- * PyPI, crates.io and RubyGems through their JSON APIs. Any failure means "unknown", never an error: the lookup only
+ * The lookup a session uses, remembering answers: npm through the project's own npm (`npm view <name> version`),
+ * PyPI, crates.io, RubyGems and Packagist through their JSON APIs, and Maven Central through `maven-metadata.xml`
+ * (names there are `group:artifact`). Any failure means "unknown", never an error: the lookup only
  * ever adds advice. None at all when `LARKCODE_NO_REGISTRY` is "1".
  */
 export function registryLookup(options: RegistryLookupOptions): LatestVersionLookup | undefined {
@@ -67,6 +68,31 @@ async function npmLatest(name: string, options: RegistryLookupOptions): Promise<
 const PypiSchema = z.object({ info: z.object({ version: z.string() }) });
 const CratesSchema = z.object({ crate: z.object({ max_stable_version: z.string().nullable().optional() }) });
 const RubyGemsSchema = z.object({ version: z.string() });
+const PackagistSchema = z.object({
+  packages: z.record(z.string(), z.array(z.object({ version: z.string() }))),
+});
+
+/** A release version: digits and dots, with the suffixes Java libraries put on releases (`.Final`, `-jre`). */
+const STABLE_VERSION = /^v?\d+(?:\.\d+)*(?:[.-](?:RELEASE|Final|GA|jre|android))?$/i;
+
+/** Compares two versions by their numbers: negative when `a` is older. */
+function compareVersions(a: string, b: string): number {
+  const numbers = (v: string) => (v.match(/\d+/g) ?? []).map(Number);
+  const [x, y] = [numbers(a), numbers(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+/** The newest release among `versions`, ignoring alphas, betas, release candidates and snapshots. */
+function newestStable(versions: readonly string[]): string | undefined {
+  return versions
+    .filter((v) => STABLE_VERSION.test(v))
+    .sort(compareVersions)
+    .at(-1);
+}
 
 async function httpLatest(
   registry: Exclude<Registry, "npm">,
@@ -74,10 +100,15 @@ async function httpLatest(
   signal: AbortSignal | undefined,
 ): Promise<string | undefined> {
   const encoded = encodeURIComponent(name);
+  const [group = "", artifact = ""] = name.split(":");
+  if (registry === "maven" && (!/^[\w.-]+$/.test(group) || !/^[\w.-]+$/.test(artifact))) return undefined;
+  if (registry === "packagist" && !/^[\w.-]+\/[\w.-]+$/.test(name)) return undefined;
   const url = {
     pypi: `https://pypi.org/pypi/${encoded}/json`,
     crates: `https://crates.io/api/v1/crates/${encoded}`,
     rubygems: `https://rubygems.org/api/v1/versions/${encoded}/latest.json`,
+    packagist: `https://repo.packagist.org/p2/${name.toLowerCase()}.json`,
+    maven: `https://repo1.maven.org/maven2/${group.replaceAll(".", "/")}/${artifact}/maven-metadata.xml`,
   }[registry];
   const timeout = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
   const response = await fetch(url, {
@@ -85,7 +116,16 @@ async function httpLatest(
     signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
   });
   if (!response.ok) return undefined;
+  if (registry === "maven") {
+    const xml = await response.text();
+    const versions = [...xml.matchAll(/<version>([^<]+)<\/version>/g)].map((m) => m[1] ?? "");
+    return asVersion(newestStable(versions));
+  }
   const json: unknown = await response.json();
+  if (registry === "packagist") {
+    const releases = PackagistSchema.safeParse(json).data?.packages[name.toLowerCase()] ?? [];
+    return asVersion(newestStable(releases.map((release) => release.version)));
+  }
   if (registry === "pypi") return asVersion(PypiSchema.safeParse(json).data?.info.version);
   if (registry === "crates") return asVersion(CratesSchema.safeParse(json).data?.crate.max_stable_version ?? undefined);
   return asVersion(RubyGemsSchema.safeParse(json).data?.version);
@@ -120,6 +160,8 @@ export function manifestRegistry(path: string): Registry | undefined {
   if (name === "pyproject.toml" || /requirements[\w.-]*\.txt$/i.test(name)) return "pypi";
   if (name === "Cargo.toml") return "crates";
   if (name === "Gemfile") return "rubygems";
+  if (name === "composer.json") return "packagist";
+  if (name === "pom.xml" || name === "build.gradle" || name === "build.gradle.kts") return "maven";
   return undefined;
 }
 
@@ -137,6 +179,10 @@ export function manifestRequirements(path: string, text: string): Map<string, st
       return cargoRequirements(text);
     case "rubygems":
       return gemfileRequirements(text);
+    case "packagist":
+      return composerRequirements(text);
+    case "maven":
+      return path.endsWith("pom.xml") ? pomRequirements(text) : gradleRequirements(text);
     default:
       return undefined;
   }
@@ -261,6 +307,60 @@ function gemfileRequirements(text: string): Map<string, string> {
   return all;
 }
 
+const ComposerSchema = z.looseObject({
+  require: z.record(z.string(), z.unknown()).optional(),
+  "require-dev": z.record(z.string(), z.unknown()).optional(),
+});
+
+function composerRequirements(text: string): Map<string, string> | undefined {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const manifest = ComposerSchema.safeParse(json);
+  if (!manifest.success) return undefined;
+  const all = new Map<string, string>();
+  for (const section of [manifest.data.require, manifest.data["require-dev"]]) {
+    for (const [name, constraint] of Object.entries(section ?? {})) {
+      // php, ext-* and lib-* are the platform, not packages.
+      if (typeof constraint === "string" && name.includes("/") && !all.has(name))
+        all.set(name.toLowerCase(), constraint);
+    }
+  }
+  return all;
+}
+
+/** Maven dependencies as `group:artifact`, with `${property}` versions filled in from the pom's own properties. */
+function pomRequirements(text: string): Map<string, string> {
+  const properties = new Map<string, string>();
+  const block = /<properties>([\s\S]*?)<\/properties>/.exec(text)?.[1] ?? "";
+  for (const m of block.matchAll(/<([\w.-]+)>([^<]*)<\/\1>/g)) properties.set(m[1] ?? "", (m[2] ?? "").trim());
+  const all = new Map<string, string>();
+  for (const dependency of text.matchAll(/<dependency>([\s\S]*?)<\/dependency>/g)) {
+    const field = (tag: string) => new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(dependency[1] ?? "")?.[1]?.trim();
+    const group = field("groupId");
+    const artifact = field("artifactId");
+    if (group === undefined || artifact === undefined) continue;
+    const version = (field("version") ?? "").replace(/^\$\{([^}]+)\}$/, (_, key: string) => properties.get(key) ?? "");
+    all.set(`${group}:${artifact}`, version.includes("${") ? "" : version);
+  }
+  return all;
+}
+
+/** Gradle `implementation("group:artifact:version")` lines (Groovy or Kotlin), as `group:artifact`. */
+function gradleRequirements(text: string): Map<string, string> {
+  const all = new Map<string, string>();
+  const configuration =
+    /\b(?:implementation|api|compileOnly|runtimeOnly|testImplementation|testRuntimeOnly|testCompileOnly|annotationProcessor|kapt|ksp|developmentOnly)\s*\(?\s*(?:platform\s*\(\s*)?["']([\w.-]+):([\w.-]+)(?::([^"'@:]+))?/g;
+  for (const m of text.matchAll(configuration)) {
+    const version = m[3] ?? "";
+    all.set(`${m[1]}:${m[2]}`, version.startsWith("$") ? "" : version);
+  }
+  return all;
+}
+
 /**
  * The packages a change to a dependency manifest adds, with the version each asks for. Packages the manifest already
  * had are the user's or an earlier chunk's choice and never count. A manifest that can't be read adds nothing.
@@ -280,7 +380,7 @@ export function addedRequirements(path: string, before: string | undefined, afte
  * `*`, a URL, a path, `workspace:`, a union, or only an upper bound.
  */
 export function lowerBoundMajor(spec: string): number | undefined {
-  if (spec.includes("||") || spec.includes(" - ")) return undefined;
+  if (spec.includes("|") || spec.includes(" - ")) return undefined;
   const tokens = spec
     .replace(/(~>|~=|===|==|>=|<=|!=|\^|>|<|=|~)\s+/g, "$1")
     .split(/[,\s]+/)
@@ -288,7 +388,9 @@ export function lowerBoundMajor(spec: string): number | undefined {
   let major: number | undefined;
   for (const token of tokens) {
     if (token.startsWith("<") || token.startsWith("!=")) continue;
-    const match = /^(?:\^|~>|~=|~|>=|>|===|==|=)?v?(\d+)(?:\.(?:\d+|x|X|\*))*(?:[-+][\w.]+)?$/.exec(token);
+    const match = /^(?:\^|~>|~=|~|>=|>|===|==|=)?v?(\d+)(?:\.(?:\d+|x|X|\*))*(?:[-+][\w.]+|\.[A-Za-z][\w.]*)?$/.exec(
+      token,
+    );
     if (match?.[1] === undefined) return undefined;
     major ??= Number(match[1]);
   }
@@ -300,7 +402,7 @@ const CALENDAR_VERSION_MAJOR = 1000;
 
 /**
  * The packages a chunk adds at an older major version than their registry's current release (npm, PyPI, crates.io,
- * RubyGems). Models write the versions they were trained on, which can be a major release or more behind, and an old
+ * RubyGems, Packagist, Maven Central). Models write the versions they were trained on, which can be a major release or more behind, and an old
  * release's bugs (a build that crashes inside the framework, say) can't be fixed in the chunk's code at all.
  */
 export async function outdatedAddedDependencies(
