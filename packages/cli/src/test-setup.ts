@@ -18,3 +18,6 @@ process.env.USERPROFILE = process.env.HOME;
 process.env.APPDATA = join(process.env.HOME, "AppData");
 delete process.env.XDG_CONFIG_HOME;
 delete process.env.LARKCODE_CONFIG_DIR;
+
+// Never ask the npm registry for package versions: tests stay offline and deterministic.
+process.env.LARKCODE_NO_REGISTRY = "1";

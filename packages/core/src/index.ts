@@ -20,6 +20,7 @@ export * from "./chunk-writer.js";
 export * from "./code-browser.js";
 export * from "./code-selection.js";
 export * from "./delivery.js";
+export * from "./dependency-versions.js";
 export * from "./design-references.js";
 export * from "./design-review.js";
 export * from "./design-system.js";

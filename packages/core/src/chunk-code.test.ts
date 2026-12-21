@@ -311,6 +311,60 @@ describe("rewriteChunk", () => {
     }
   });
 
+  it("sends a chunk that adds a package at an old major version back once, before running any check", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const gitHelper = new GitHelper(root);
+    const runs: string[] = [];
+    const worktree = new CheckWorktree(gitHelper, {
+      checks: { build: [process.execPath, "-e", "process.exit(0)"] },
+      env: { PATH: process.env.PATH ?? "" },
+      onRun: async (run) => {
+        runs.push(run.step);
+      },
+    });
+    const code = { path: "src/a.mjs", content: "export const a = 1;\n" };
+    const old = { path: "package.json", content: '{ "dependencies": { "next": "^15.1.0" } }\n' };
+    const current = { path: "package.json", content: '{ "dependencies": { "next": "^16.5.3" } }\n' };
+    const chunker = scriptedProvider(
+      [
+        [code, old],
+        [code, current],
+      ].map((files) => JSON.stringify({ files })),
+    );
+    const lookedUp: string[] = [];
+    try {
+      const result = await rewriteChunk({
+        chunker: chunker.provider,
+        git: gitHelper,
+        worktree,
+        baseSha: git(root, "rev-parse", "HEAD"),
+        input: {
+          spec: "# Spec",
+          conventions: "# Conventions",
+          chunk,
+          files: [{ path: "src/a.mjs", current: undefined, planned: "a\n" }],
+          departures: "",
+          budget: { targetMin: 1, targetMax: 10, boilerplateMax: 15 },
+        },
+        latestVersion: async (name) => {
+          lookedUp.push(name);
+          return name === "next" ? "16.5.3" : undefined;
+        },
+        onProgress: () => {},
+      }).catch((e: unknown) => e);
+
+      expect(typeof result).toBe("string");
+      expect(git(root, "show", `${String(result)}:package.json`)).toContain("^16.5.3");
+      expect(chunker.requests).toHaveLength(2);
+      expect(chunker.requests[1]?.messages.at(-1)?.content).toContain("next ^15.1.0 (newest 16.5.3)");
+      // Asked once: the second answer is checked without another lookup, and the old one was never built.
+      expect(lookedUp).toEqual(["next"]);
+      expect(runs).toEqual(["build"]);
+    } finally {
+      await worktree.dispose();
+    }
+  });
+
   it("asks for an install fix only once, then keeps the chunk with the failure reported", async () => {
     const { result, events, chunker } = await rewrite([5, 5, 5], {
       setup: [process.execPath, "-e", "process.exit(1)"],
