@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import type { PlanChunk } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
@@ -346,8 +347,8 @@ describe("rewriteChunk", () => {
           departures: "",
           budget: { targetMin: 1, targetMax: 10, boilerplateMax: 15 },
         },
-        latestVersion: async (name) => {
-          lookedUp.push(name);
+        latestVersion: async (registry, name) => {
+          lookedUp.push(`${registry}:${name}`);
           return name === "next" ? "16.5.3" : undefined;
         },
         onProgress: () => {},
@@ -358,11 +359,88 @@ describe("rewriteChunk", () => {
       expect(chunker.requests).toHaveLength(2);
       expect(chunker.requests[1]?.messages.at(-1)?.content).toContain("next ^15.1.0 (newest 16.5.3)");
       // Asked once: the second answer is checked without another lookup, and the old one was never built.
-      expect(lookedUp).toEqual(["next"]);
+      expect(lookedUp).toEqual(["npm:next"]);
       expect(runs).toEqual(["build"]);
     } finally {
       await worktree.dispose();
     }
+  });
+
+  describe("a crash inside a package", () => {
+    const crashScript = (counter: string, passOnRun: number) =>
+      "const fs = require('fs'); if (!fs.existsSync('src/a.mjs')) process.exit(0); " +
+      `const f = ${JSON.stringify(counter)}; const n = fs.existsSync(f) ? Number(fs.readFileSync(f, 'utf8')) + 1 : 1; ` +
+      "fs.writeFileSync(f, String(n)); " +
+      `if (n === ${passOnRun}) process.exit(0); ` +
+      "console.error(\"TypeError: Cannot read properties of null (reading '1')\\n" +
+      "    at /w/node_modules/next/dist/compiled/@next/font/dist/google/loader.js:122:78\\n" +
+      '    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"); process.exit(1);';
+
+    async function rewriteWithBuild(build: string, answers: number) {
+      const root = await makeRepoWithCommit(await tempDir());
+      const gitHelper = new GitHelper(root);
+      const worktree = new CheckWorktree(gitHelper, {
+        checks: { build: [process.execPath, "-e", build] },
+        env: { PATH: process.env.PATH ?? "" },
+      });
+      const chunker = scriptedProvider(
+        Array.from({ length: answers }, (_, i) =>
+          JSON.stringify({ files: [{ path: "src/a.mjs", content: `export const a = ${i};\n` }] }),
+        ),
+      );
+      const notes: string[] = [];
+      try {
+        const result = await withActivity(
+          (activity: Activity) => {
+            if (activity.message !== undefined) notes.push(activity.message);
+          },
+          () =>
+            rewriteChunk({
+              chunker: chunker.provider,
+              git: gitHelper,
+              worktree,
+              baseSha: git(root, "rev-parse", "HEAD"),
+              input: {
+                spec: "# Spec",
+                conventions: "# Conventions",
+                chunk,
+                files: [{ path: "src/a.mjs", current: undefined, planned: "a\n" }],
+                departures: "",
+                budget: { targetMin: 1, targetMax: 10, boilerplateMax: 15 },
+              },
+              latestVersion: async (_registry, name) => (name === "next" ? "16.5.3" : undefined),
+              onProgress: () => {},
+            }),
+        ).catch((e: unknown) => e);
+        return { result, chunker, notes };
+      } finally {
+        await worktree.dispose();
+      }
+    }
+
+    it("runs the checks once more, and keeps the chunk when the crash was a flake", async () => {
+      const counter = join(await tempDir(), "runs");
+      // Run 1 crashes; run 2, the second try, passes.
+      const { result, chunker, notes } = await rewriteWithBuild(crashScript(counter, 2), 1);
+
+      expect(typeof result).toBe("string");
+      expect(chunker.requests).toHaveLength(1);
+      expect(notes.join("\n")).toContain("crashed inside next the first time but passed when run again");
+    });
+
+    it("tells the chunker the package is at fault, then stops when the same crash comes back", async () => {
+      const counter = join(await tempDir(), "runs");
+      const { result, chunker } = await rewriteWithBuild(crashScript(counter, 0), 3);
+
+      expect(result).toBeInstanceOf(LarkCodeError);
+      expect(String(result)).toContain("The build crashes inside the package next, not in this chunk's code");
+      expect(String(result)).toContain("Rewriting the chunk didn't change it, so LarkCode stopped.");
+      // Two answers, not three: the third round would only have rewritten code that isn't at fault.
+      expect(chunker.requests).toHaveLength(2);
+      expect(chunker.requests[1]?.messages.at(-1)?.content).toContain(
+        "If the chunk's code uses next the documented way, the fault is in the package",
+      );
+    });
   });
 
   it("asks for an install fix only once, then keeps the chunk with the failure reported", async () => {
