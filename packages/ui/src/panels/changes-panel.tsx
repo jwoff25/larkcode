@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AnnotatedCode, type CodeRow } from "../annotated-code.js";
 import { annotationsForFile, unitTestNotes } from "../annotations.js";
 import { countChanges, parseDiffRows } from "../diff-rows.js";
+import { groupChangedFiles } from "../file-groups.js";
 import { FILE_KIND_LABELS, fileKindClass } from "../file-kinds.js";
 import { guideFor } from "../phase-actions.js";
 import { useHarness, useSessionContext } from "../session-context.js";
@@ -17,7 +18,7 @@ type ViewMode = "diff" | "file";
 /**
  * The chunk you're on, read top to bottom: its title and summary, its code (one file at a time, as a diff or the whole
  * file) with the notes in it, then why it was done this way and how to check it. File tabs are tinted by what the file
- * is for, and unit tests link to the code they check.
+ * is for and grouped by the folder they affect, and unit tests link to the code they check.
  */
 export function ChangesPanel() {
   const { harness } = useHarness();
@@ -46,6 +47,14 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
   const testLinks = useMemo(() => unitTestNotes(chunk.unitTests ?? []), [chunk.unitTests]);
   const notes = useMemo(() => [...chunk.annotations, ...testLinks.map((t) => t.note)], [chunk.annotations, testLinks]);
   const filesWithTests = new Set((chunk.unitTests ?? []).map((t) => t.file));
+  const groups = useMemo(
+    () =>
+      groupChangedFiles(
+        chunk.changes.map((c) => c.file),
+        chunk.unitTests,
+      ),
+    [chunk.changes, chunk.unitTests],
+  );
   const change = chunk.changes.find((c) => c.file === selectedFile) ?? chunk.changes[0];
   const content = presented.files.find((f) => f.file === change?.file)?.content ?? null;
   const tokens = useTokens(content, change?.file ?? "");
@@ -86,21 +95,34 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
             {chunk.changes.length} files
           </span>
         ) : null}
-        <div role="tablist" aria-label="Files in this chunk">
-          {chunk.changes.map(({ file }) => (
-            <button
-              key={file}
-              type="button"
-              role="tab"
-              className={`file-tab ${fileKindClass(file)}`}
-              title={FILE_KIND_LABELS[fileKind(file)]}
-              aria-label={filesWithTests.has(file) ? `${file}, unit tests` : undefined}
-              aria-selected={file === change.file}
-              onClick={() => select(file)}
-            >
-              {file}
-              {filesWithTests.has(file) ? <span className="unit-test-tag">unit tests</span> : null}
-            </button>
+        {/* Files are grouped by the folder they affect, named once per group; tests sit with the code they check. */}
+        <div role="tablist" aria-label="Files in this chunk" className="file-groups">
+          {groups.map((group) => (
+            <div key={group.folder} className="file-group">
+              {groups.length > 1 || group.folder ? (
+                <span
+                  className="file-group-label"
+                  title={group.folder ? `${group.folder}/` : "The project's top folder"}
+                >
+                  {group.label ? `${group.label}/` : "top level"}
+                </span>
+              ) : null}
+              {group.files.map(({ path, name, from }) => (
+                <button
+                  key={path}
+                  type="button"
+                  role="tab"
+                  className={`file-tab ${fileKindClass(path)}`}
+                  title={`${path}\n${FILE_KIND_LABELS[fileKind(path)]}${from ? `, kept in ${from}/` : ""}`}
+                  aria-label={filesWithTests.has(path) ? `${path}, unit tests` : path}
+                  aria-selected={path === change.file}
+                  onClick={() => select(path)}
+                >
+                  {name}
+                  {filesWithTests.has(path) ? <span className="unit-test-tag">unit tests</span> : null}
+                </button>
+              ))}
+            </div>
           ))}
         </div>
         <span className="muted">
