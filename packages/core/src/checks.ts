@@ -16,6 +16,12 @@ export const DEFAULT_CHECK_TIMEOUT_MS = 10 * 60_000;
 export const MAX_CHECK_OUTPUT_CHARS = 8_000;
 
 /**
+ * How much of the start of a long output is kept besides its end: tools often print the cause first (the file that
+ * failed, the package that crashed) and then a long trace that the end alone shows.
+ */
+export const MAX_CHECK_OUTPUT_HEAD_CHARS = 3_000;
+
+/**
  * How many failure lines (see `FAILURE_LINE_PATTERN`) are kept from a command's whole output. A monorepo's test run
  * ends with a long summary, so the failing test's name is often far above the kept end.
  */
@@ -107,6 +113,11 @@ export interface CommandResult {
    * those cut from `output`. Absent from results saved before LarkCode collected them.
    */
   failureLines?: string[];
+  /**
+   * The first `MAX_CHECK_OUTPUT_HEAD_CHARS` characters, set only when the output was too long to keep whole, so the
+   * start that `output` cut is still seen.
+   */
+  head?: string;
 }
 
 /**
@@ -180,10 +191,14 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
   if (program === undefined) throw new Error("runCommand needs a program to run");
   return new Promise((resolve, reject) => {
     let output = "";
+    let head = "";
+    let total = 0;
     const failures = new FailureLineCollector();
     const append = (data: Buffer) => {
       const text = data.toString("utf8");
       failures.add(text);
+      if (head.length < MAX_CHECK_OUTPUT_HEAD_CHARS) head = (head + text).slice(0, MAX_CHECK_OUTPUT_HEAD_CHARS);
+      total += text.length;
       output = (output + text).slice(-MAX_CHECK_OUTPUT_CHARS);
     };
     let child: ChildProcess;
@@ -220,7 +235,14 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
     child.on("close", (code) => {
       clearTimeout(timer);
       if (options.signal?.aborted || hasFailedToStart) return;
-      resolve({ exitCode: code, timedOut: code === null, output, failureLines: failures.result() });
+      const wasCut = total > MAX_CHECK_OUTPUT_CHARS;
+      resolve({
+        exitCode: code,
+        timedOut: code === null,
+        output,
+        failureLines: failures.result(),
+        ...(wasCut ? { head } : {}),
+      });
     });
   });
 }
@@ -503,7 +525,9 @@ export function describeFailure(outcome: Extract<CheckOutcome, { ok: false }>, o
       ? "Failures earlier in the output"
       : "New failures (the others were already there before this chunk; leave them)";
   const failures = lines.length === 0 ? "" : `\n${heading}:\n${lines.join("\n")}`;
-  return `The ${outcome.step} command \`${outcome.command.join(" ")}\` ${how}.${failures}\nOutput (last part):\n${output}`;
+  const head = outcome.result.head === undefined ? "" : `\nOutput (start):\n${outcome.result.head.trim()}\n[...]`;
+  const tail = head === "" ? "Output" : "Output (end)";
+  return `The ${outcome.step} command \`${outcome.command.join(" ")}\` ${how}.${failures}${head}\n${tail}:\n${output}`;
 }
 
 /** How a failed check compares with the same checks on the commit before the chunk. */

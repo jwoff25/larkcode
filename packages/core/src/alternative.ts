@@ -4,9 +4,11 @@ import { z } from "zod";
 import { narrate } from "./activity.js";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
 import {
+  type CheckOutcome,
   type CheckStep,
   type CheckWorktree,
   describeFailure,
+  failureSummary,
   isDependencyManifest,
   smokeProblem,
   smokeSteps,
@@ -173,6 +175,10 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
   const crashWatch = new DependencyCrashWatch(latestVersion);
   let problems: AlternativePromptInput["problems"];
   let failures: string[] = [];
+  /** The checked attempt that got furthest, delivered when none passes, so a fix never just fails. */
+  let furthest: { appliedSha: string; planChunk: PlanChunk; outcome: Extract<CheckOutcome, { ok: false }> } | undefined;
+  /** Why LarkCode stopped early, when a package rather than the chunk's code was at fault. */
+  let stopped: string | undefined;
   for (let round = 1; round <= MAX_CHUNK_CODE_ROUNDS; round++) {
     onProgress({ type: "chunk-rewriting", round });
     const answer = (await runRole(chunker, alternativePrompt, { ...input, problems }, { signal, explorer })).value;
@@ -241,15 +247,36 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
           manifest && manifestRequirements(manifest.path, manifest.content)?.get(crash.name),
         );
         narrate(verdict.note);
-        if (verdict.stop !== undefined) throw new LarkCodeError(verdict.stop);
+        if (verdict.stop !== undefined) {
+          stopped = verdict.stop;
+          furthest = { appliedSha: sha, planChunk, outcome };
+          break;
+        }
         if (verdict.issue !== undefined) issues.push(verdict.issue);
       }
       issues.push(`After this chunk ${smokeProblem(outcome)}. ${describeFailure(outcome)}`);
+      const order = ["setup", "build", "test"];
+      if (furthest === undefined || order.indexOf(outcome.step) >= order.indexOf(furthest.outcome.step)) {
+        furthest = { appliedSha: sha, planChunk, outcome };
+      }
     }
     // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
     onProgress({ type: "chunk-rewrite-failed", round, issues });
     failures = issues;
     problems = { previous: value, issues: [...issues, ...sizes.oversize.map((o) => o.message)] };
+  }
+  if (furthest !== undefined) {
+    onProgress({
+      type: "chunk-unchecked",
+      message:
+        (stopped === undefined
+          ? `This version still fails its checks after ${MAX_CHUNK_CODE_ROUNDS} attempts, so `
+          : `${stopped}\nSo `) +
+        "LarkCode is showing the attempt that got furthest instead of stopping. " +
+        (stopped === undefined ? `${failureSummary(furthest.outcome)}. ` : "") +
+        "Ask in the chat to fix it (it can read the error and the project), or reject the chunk and say what's wrong.",
+    });
+    return { appliedSha: furthest.appliedSha, planChunk: furthest.planChunk };
   }
   throw new LarkCodeError(
     `No alternative to chunk ${input.chunk.id} passed LarkCode's checks after ${MAX_CHUNK_CODE_ROUNDS} attempts:\n` +

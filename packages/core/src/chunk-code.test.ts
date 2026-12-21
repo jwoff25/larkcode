@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import { type Activity, withActivity } from "./activity.js";
 import { CheckWorktree } from "./checks.js";
 import { type ChunkCodeEvent, chunkCodeOutputSchema, RETURN_FIXED_FILES, rewriteChunk } from "./chunk-code.js";
-import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
 
@@ -30,8 +29,27 @@ describe("chunkCodeOutputSchema", () => {
     expect(schema.safeParse({ files: [{ path: "src/a.mjs", content: "x\n" }] }).success).toBe(true);
     const result = schema.safeParse({ files: [{ path: "src/b.mjs", content: "x\n" }] });
     expect(result.error?.issues[0]?.message).toBe(
-      "src/b.mjs isn't one of this chunk's files (src/a.mjs) or a dependency manifest",
+      "src/b.mjs isn't one of this chunk's files (src/a.mjs), a dependency manifest or a tool's config file",
     );
+  });
+
+  it("lets any chunk fix a tool's config file, but never an env file or one in a dot-folder", () => {
+    const schema = chunkCodeOutputSchema(chunk.files);
+    const file = (path: string) => schema.safeParse({ files: [{ path, content: "x\n" }] }).success;
+    expect(file("next.config.ts")).toBe(true);
+    expect(file("tsconfig.json")).toBe(true);
+    expect(file("web/vite.config.ts")).toBe(true);
+    expect(file(".env")).toBe(false);
+    expect(file(".github/workflows/ci.yml")).toBe(false);
+  });
+
+  it("takes the chunker's diagnosis of a failure along with the files", () => {
+    const schema = chunkCodeOutputSchema(chunk.files);
+    const parsed = schema.parse({
+      diagnosis: "next 15 crashes loading Google Fonts.",
+      files: [{ path: "src/a.mjs", content: "x\n" }],
+    });
+    expect(parsed.diagnosis).toBe("next 15 crashes loading Google Fonts.");
   });
 
   it("lets any chunk add a dependency to a manifest, but never write a lockfile", () => {
@@ -41,7 +59,7 @@ describe("chunkCodeOutputSchema", () => {
     expect(schema.safeParse({ files: [{ path: "server/requirements.txt", content: "flask\n" }] }).success).toBe(true);
     const lockfile = schema.safeParse({ files: [{ path: "package-lock.json", content: "{}\n" }] });
     expect(lockfile.error?.issues[0]?.message).toBe(
-      "package-lock.json isn't one of this chunk's files (src/a.mjs) or a dependency manifest",
+      "package-lock.json isn't one of this chunk's files (src/a.mjs), a dependency manifest or a tool's config file",
     );
   });
 
@@ -51,7 +69,7 @@ describe("chunkCodeOutputSchema", () => {
 
     expect(schema.safeParse(file("src/main.mjs")).success).toBe(true);
     expect(JSON.stringify(schema.safeParse(file("src/b.mjs")).error?.issues)).toContain(
-      "src/b.mjs isn't one of this chunk's files (src/a.mjs), an existing program file or a dependency manifest",
+      "src/b.mjs isn't one of this chunk's files (src/a.mjs), an existing program file, a dependency manifest or a tool's config file",
     );
   });
 });
@@ -106,14 +124,21 @@ describe("rewriteChunk", () => {
     expect(events.some((e) => e.type === "chunk-oversize")).toBe(false);
   });
 
-  it("gives up when no rewrite builds, oversized or not", async () => {
+  it("keeps the last attempt, marked as failing, when no rewrite builds, rather than stop", async () => {
     // The build fails once the chunk's file exists, so only the chunk is to blame.
     const failsWithChunk = "process.exit(require('fs').existsSync('src/a.mjs') ? 1 : 0)";
-    const { result } = await rewrite([20, 5, 12], { build: [process.execPath, "-e", failsWithChunk] });
-    expect(result).toBeInstanceOf(LarkCodeError);
-    expect(String(result)).toMatch(
-      /Chunk 002 couldn't be rewritten to fit your changes after 3 attempts:\n {2}- After this chunk the project doesn't build/,
-    );
+    const { root, result, events, chunker } = await rewrite([20, 5, 12], {
+      build: [process.execPath, "-e", failsWithChunk],
+    });
+    expect(typeof result).toBe("string");
+    expect(git(root, "show", `${String(result)}:src/a.mjs`).split("\n")).toHaveLength(12);
+    expect(chunker.requests).toHaveLength(3);
+    const unchecked = events.find((e) => e.type === "chunk-unchecked");
+    expect(unchecked).toMatchObject({
+      message: expect.stringMatching(
+        /^This chunk still fails its checks after 3 attempts, so LarkCode is showing the attempt that got furthest instead of stopping\. The build command .* failed \(exit code 1\)/,
+      ),
+    });
   });
 
   it("asks the chunker once to fix an install that already failed, and keeps the fix in the chunk", async () => {
@@ -258,8 +283,10 @@ describe("rewriteChunk", () => {
         onProgress: () => {},
       }).catch((e: unknown) => e);
 
-      // Round 3's install failure isn't excused as the project's: it is sent back, and no attempt passes.
-      expect(result).toBeInstanceOf(LarkCodeError);
+      // Round 3's install failure isn't excused as the project's: it is sent back, and no attempt passes, so the
+      // one that got furthest (round 2's, past the install) is kept.
+      expect(typeof result).toBe("string");
+      expect(git(root, "show", `${String(result)}:package.json`)).toBe("{}");
       expect(chunker.requests[2]?.messages.at(-1)?.content).toContain("Return corrected files");
       expect(chunker.requests).toHaveLength(3);
     } finally {
@@ -385,10 +412,14 @@ describe("rewriteChunk", () => {
       });
       const chunker = scriptedProvider(
         Array.from({ length: answers }, (_, i) =>
-          JSON.stringify({ files: [{ path: "src/a.mjs", content: `export const a = ${i};\n` }] }),
+          JSON.stringify({
+            ...(i > 0 ? { diagnosis: "The crash is inside next's font loader, not in a.mjs." } : {}),
+            files: [{ path: "src/a.mjs", content: `export const a = ${i};\n` }],
+          }),
         ),
       );
       const notes: string[] = [];
+      const events: ChunkCodeEvent[] = [];
       try {
         const result = await withActivity(
           (activity: Activity) => {
@@ -409,10 +440,10 @@ describe("rewriteChunk", () => {
                 budget: { targetMin: 1, targetMax: 10, boilerplateMax: 15 },
               },
               latestVersion: async (_registry, name) => (name === "next" ? "16.5.3" : undefined),
-              onProgress: () => {},
+              onProgress: (e) => events.push(e),
             }),
         ).catch((e: unknown) => e);
-        return { result, chunker, notes };
+        return { result, chunker, notes, events };
       } finally {
         await worktree.dispose();
       }
@@ -428,13 +459,18 @@ describe("rewriteChunk", () => {
       expect(notes.join("\n")).toContain("crashed inside next the first time but passed when run again");
     });
 
-    it("tells the chunker the package is at fault, then stops when the same crash comes back", async () => {
+    it("tells the chunker the package is at fault, then stops asking when the same crash comes back", async () => {
       const counter = join(await tempDir(), "runs");
-      const { result, chunker } = await rewriteWithBuild(crashScript(counter, 0), 3);
+      const { result, chunker, events, notes } = await rewriteWithBuild(crashScript(counter, 0), 3);
 
-      expect(result).toBeInstanceOf(LarkCodeError);
-      expect(String(result)).toContain("The build crashes inside the package next, not in this chunk's code");
-      expect(String(result)).toContain("Rewriting the chunk didn't change it, so LarkCode stopped.");
+      // The attempt is kept, marked as failing, for the user to have fixed.
+      expect(typeof result).toBe("string");
+      const message = events.find((e) => e.type === "chunk-unchecked")?.message ?? "";
+      expect(message).toContain("The build crashes inside the package next, not in this chunk's code");
+      expect(message).toContain("Rewriting the code didn't change it, so LarkCode stopped.");
+      expect(message).toContain("Ask in the chat to fix it");
+      // The fix said what it found before changing anything, and the user sees it.
+      expect(notes).toContain("The chunker's diagnosis: The crash is inside next's font loader, not in a.mjs.");
       // Two answers, not three: the third round would only have rewritten code that isn't at fault.
       expect(chunker.requests).toHaveLength(2);
       expect(chunker.requests[1]?.messages.at(-1)?.content).toContain(

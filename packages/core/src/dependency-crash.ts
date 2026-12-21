@@ -50,6 +50,26 @@ const DEPENDENCY_PATHS: readonly ((path: string) => DependencyPath | undefined)[
       : { name: match[1].replace(/\\/g, "/"), registry: undefined, version: match[2] };
   },
   (path) => {
+    // Composer keeps packages in vendor/<vendor>/<package>; only PHP files, since Go vendors modules there too.
+    const match = /[\\/]vendor[\\/]([\w.-]+)[\\/]([\w.-]+)[\\/].*\.php$/.exec(path);
+    return match?.[1] === undefined
+      ? undefined
+      : { name: `${match[1]}/${match[2]}`.toLowerCase(), registry: "packagist", version: undefined };
+  },
+  (path) => {
+    // Maven's local repository: ~/.m2/repository/<group as folders>/<artifact>/<version>/<artifact>-<version>.jar.
+    const m2 = /\.m2[\\/]repository[\\/](.+)[\\/]([^\\/]+)[\\/](\d[^\\/]*)[\\/]\2-\3/.exec(path);
+    if (m2?.[1] !== undefined) {
+      return { name: `${m2[1].replace(/[\\/]/g, ".")}:${m2[2]}`, registry: "maven", version: m2[3] };
+    }
+    // Gradle's cache: files-2.1/<group>/<artifact>/<version>/<hash>/<file>.
+    const gradle = /files-2\.1[\\/]([^\\/]+)[\\/]([^\\/]+)[\\/](\d[^\\/]*)[\\/]/.exec(path);
+    if (gradle?.[1] !== undefined) return { name: `${gradle[1]}:${gradle[2]}`, registry: "maven", version: gradle[3] };
+    // A Java frame's jar (`~[spring-core-6.1.2.jar:6.1.2]`): the artifact and version, but no group to look up.
+    const jar = /^jar:(?:.*[\\/])?([\w.-]+?)-(\d[\w.-]*?)\.jar$/.exec(path);
+    return jar?.[1] === undefined ? undefined : { name: jar[1], registry: undefined, version: jar[2] };
+  },
+  (path) => {
     const match = /[\\/]gems[\\/]([A-Za-z0-9_.-]+?)-(\d+(?:\.\d+)+[^\\/]*)[\\/]/.exec(path);
     return match?.[1] === undefined ? undefined : { name: match[1], registry: "rubygems", version: match[2] };
   },
@@ -75,11 +95,27 @@ const FRAME_PATTERNS: readonly RegExp[] = [
   /^\s*(\S+\.go):\d+/,
   // Ruby: `/path/file.rb:12:in 'fn'` and `from /path/file.rb:12:in ...`.
   /^\s*(?:from\s+)?(\S+\.rb):\d+:in\b/,
+  // PHP: `#0 /path/File.php(12): fn()`, `in /path/File.php:12`, `in /path/File.php on line 12`, PHPUnit's `/path/File.php:12`.
+  /^#\d+\s+(\S+\.php)\(\d+\)/,
+  /\bin\s+(\S+\.php)(?::|\s+on line\s+)\d+/,
+  /^\s*(\S+\.php):\d+\s*$/,
 ];
+
+/**
+ * A Java (or Kotlin, Scala) frame, `at com.acme.App.run(App.java:12) ~[app-1.0.jar:1.0]`, read as a path: `jar:<jar>`
+ * when the frame names a jar, else `class:<class>`. Frames carry no file paths, so only a jar tells a package's
+ * code from the project's.
+ */
+function javaFramePath(line: string): string | undefined {
+  const match = /^\s*at\s+([\w$./]+)\([^)]*\)(?:\s*~?\[([^\]]*)\])?/.exec(line);
+  if (match?.[1] === undefined) return undefined;
+  const jar = /([\w.-]+\.jar)/.exec(match[2] ?? "")?.[1];
+  return jar === undefined ? `class:${match[1]}` : `jar:${jar}`;
+}
 
 /** Paths in a trace that are the language's own runtime, which say nothing about who is at fault. */
 const RUNTIME_PATH =
-  /^(?:node:|internal[\\/]|<anonymous>|<frozen |webpack[\\/]|native\b)|[\\/]lib[\\/]python\d[\d.]*[\\/](?!(?:site|dist)-packages)|[\\/]rustc[\\/]|[\\/]\.rustup[\\/]|[\\/]go[\\/]src[\\/]|[\\/]ruby[\\/]\d[\d.]*[\\/](?!gems)|^\/usr\/(?:lib|local\/lib)\/node/;
+  /^(?:node:|internal[\\/]|<anonymous>|<frozen |webpack[\\/]|native\b|class:(?:[\w.]+\/)?(?:java|javax|jdk|sun|com\.sun|kotlin|kotlinx|scala)\.)|[\\/]lib[\\/]python\d[\d.]*[\\/](?!(?:site|dist)-packages)|[\\/]rustc[\\/]|[\\/]\.rustup[\\/]|[\\/]go[\\/]src[\\/]|[\\/]ruby[\\/]\d[\d.]*[\\/](?!gems)|^\/usr\/(?:lib|local\/lib)\/node/;
 
 /** The line that names the error: an exception, a panic or a compiler error. */
 const ERROR_LINE =
@@ -88,7 +124,7 @@ const ERROR_LINE =
 /**
  * The third-party package a failing check crashed in, or undefined when the failure isn't clearly one: every source
  * location in the output's traces lies inside installed packages (node_modules, site-packages, the Cargo registry, the
- * Go module cache, gems) or the language's runtime, at least one is in a package, and the output names an error. A
+ * Go module cache, gems, Composer's vendor folder, jars named in Java traces) or the language's runtime, at least one is in a package, and the output names an error. A
  * trace that passes through the project's own code says the project called the package, so it is never blamed.
  */
 export function findDependencyCrash(output: string): DependencyCrash | undefined {
@@ -97,13 +133,15 @@ export function findDependencyCrash(output: string): DependencyCrash | undefined
   if (error === undefined) return undefined;
   const frames: { line: string; dependency: DependencyPath }[] = [];
   for (const line of lines) {
-    const path = FRAME_PATTERNS.map((pattern) => pattern.exec(line)?.[1]).find((p) => p !== undefined);
+    const path =
+      FRAME_PATTERNS.map((pattern) => pattern.exec(line)?.[1]).find((p) => p !== undefined) ?? javaFramePath(line);
     if (path === undefined) continue;
     const dependency = dependencyAt(path);
     if (dependency) frames.push({ line: line.trim(), dependency });
     else if (!RUNTIME_PATH.test(path)) return undefined;
   }
   // Python prints the innermost call last; the other languages print it first.
+  // PHP's `#0` frame is the innermost too, and Java's first `at` line.
   const isPython = lines.some((line) => /^Traceback \(most recent call last\)/.test(line.trim()));
   const innermost = isPython ? frames.at(-1) : frames[0];
   if (innermost === undefined) return undefined;
@@ -155,7 +193,7 @@ export class DependencyCrashWatch {
       return {
         note: `${where}. It crashed the same way after the chunker's fix, so I stopped rather than keep rewriting code that isn't at fault.`,
         stop:
-          `${where}.\nRewriting the chunk didn't change it, so LarkCode stopped. ` +
+          `${where}.\nRewriting the code didn't change it, so LarkCode stopped. ` +
           (isBehind
             ? `The project asks for ${current}; ${crash.name} ${latest} is out, so upgrading it is the likeliest fix.`
             : `It may be a bug in ${crash.name} or a problem reaching a service it uses (a network flake, say).`) +
