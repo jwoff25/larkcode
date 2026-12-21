@@ -189,6 +189,7 @@ export function printReconcileProgress(event: ReconcileEvent, io: Io): void {
     case "chunk-unused-support":
     case "chunk-unwired":
     case "chunk-preexisting-failure":
+    case "chunk-unchecked":
       io.out(`  ${event.message}`);
       return;
     default:

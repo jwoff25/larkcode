@@ -23,6 +23,8 @@ export const SavedCheckOutcomeSchema = z.discriminatedUnion("ok", [
       output: z.string(),
       /** The lines naming a failure, from the whole output (see `failureLines` in core). */
       failureLines: z.array(z.string()).optional(),
+      /** The start of an output too long to keep whole. */
+      head: z.string().optional(),
     }),
   }),
 ]);
