@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { CodeBlock } from "../code-block.js";
 import { MermaidDiagram } from "./mermaid-diagram.js";
+import { ScreenMock } from "./screen-mock.js";
 
 /** One item of a Markdown list: its first paragraph, then anything nested under it (more paragraphs, sub-lists). */
 export interface MarkdownListItem {
@@ -16,13 +17,16 @@ export type MarkdownBlock =
   | { kind: "paragraph"; text: string }
   | { kind: "heading"; level: 1 | 2 | 3 | 4 | 5 | 6; text: string }
   | { kind: "list"; ordered: boolean; start: number; items: MarkdownListItem[] }
-  | { kind: "code"; text: string; lang?: string }
+  | { kind: "code"; text: string; lang?: string; meta?: string }
   | { kind: "quote"; blocks: MarkdownBlock[] }
   | { kind: "table"; align: readonly TableAlign[]; header: string[]; rows: string[][] }
   | { kind: "rule" };
 
-/** A code fence; the first word of its info string (```ts, ```mermaid) is the language. */
-const FENCE = /^ {0,3}(```|~~~)[ \t]*([^\s`]*)/;
+/**
+ * A code fence; the first word of its info string (```ts, ```mermaid) is the language, and the rest (```mock mobile)
+ * is extra detail for it.
+ */
+const FENCE = /^ {0,3}(```|~~~)[ \t]*([^\s`]*)[ \t]*([^`]*?)[ \t]*$/;
 const HEADING = /^ {0,3}(#{1,6})(?:\s+(.*?))?\s*$/;
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const QUOTE = /^ {0,3}> ?/;
@@ -107,7 +111,9 @@ export function parseBlocks(text: string): MarkdownBlock[] {
       const code: string[] = [];
       for (i++; i < lines.length && !(lines[i] ?? "").trimStart().startsWith(marker); i++) code.push(lines[i] ?? "");
       const lang = fence[2]?.toLowerCase();
-      blocks.push(lang ? { kind: "code", text: code.join("\n"), lang } : { kind: "code", text: code.join("\n") });
+      const meta = fence[3];
+      const text = code.join("\n");
+      blocks.push(lang ? { kind: "code", text, lang, ...(meta ? { meta } : {}) } : { kind: "code", text });
       i++;
       continue;
     }
@@ -353,6 +359,7 @@ function renderBlocks(blocks: readonly MarkdownBlock[], keyPrefix: string, optio
     switch (block.kind) {
       case "code":
         if (block.lang === "mermaid") return <MermaidDiagram key={key} source={block.text} />;
+        if (block.lang === "mock") return <ScreenMock key={key} source={block.text} meta={block.meta} />;
         return <CodeBlock key={key} code={block.text} lang={block.lang} reflow={options.reflowCode} />;
       case "heading": {
         const Tag = `h${block.level}` as const;

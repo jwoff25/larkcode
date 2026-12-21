@@ -75,6 +75,12 @@ without a framework, the platform's own components for a native app) and the tok
 roles, fonts, a type scale, spacing and corner radius. LarkCode checks that the palette's text colours reach WCAG AA
 contrast and asks the planner to fix them if not.
 
+The design direction also shows a **mock** of each main screen (up to three): a picture of the screen as the finished
+product should look, in the design system's colours and type with realistic content, so you approve a look rather
+than a description. Click a mock to see it at full size, and open **Mock HTML** under it for its source. The mocks
+are part of the HLD, so the plan, every chunk and the design review follow them; edit or remove one in
+`.harness/spec.md` like any other part of the HLD.
+
 To show the planner a look you like, attach pictures to your request or to your feedback on the HLD, or paste links
 to pages: in the desktop app LarkCode opens each link, screenshots it and measures its colours, fonts and sizes.
 

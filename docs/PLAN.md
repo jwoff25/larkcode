@@ -913,6 +913,18 @@ at before the user sees them:
   scale, spacing and radius. `paletteProblems` checks every text role against its backgrounds for WCAG AA (4.5:1); a
   palette that fails goes back to the planner once, with the diagrams check. `renderDesignSystem` adds it to the
   design direction as "### Design system", and `writeSpec` saves it in `.harness/design.json` (`DesignFileSchema`).
+- **Screen mocks** (`screen-mocks.ts`): in place of ASCII wireframes, a UI task's HLD carries up to 3 `mocks`
+  (`ScreenMockSchema`: screen, caption, `desktop` or `mobile` viewport from `MOCK_VIEWPORTS` (1280x800, 390x844), and
+  a whole self-contained HTML page of at most 12,000 characters), styled with the design system and the design
+  skills' guidance on a distinctive look. `mockProblems` sends a full HLD back once (with the diagrams and palette
+  checks) when it has a design direction but no mocks, or a mock with scripts, event handlers or outside files;
+  quick changes skip it. `renderMocks` writes each as "### Mock N: screen", a ` ```mock desktop ` fence
+  (backticks escaped as `&#96;`) and a caption, at the end of the design direction, so the LLD, every chunk and the
+  design review read them with the spec. The UI's Markdown passes the fence's text after the language as `meta`;
+  `ScreenMock` (`chat/screen-mock.tsx`) draws the page as an SVG `foreignObject` picture in an `<img>`
+  (`mockPicture`: DOMParser, scripts, frames, links, metas and `on*` attributes removed, a frame style that sizes
+  the page to its viewport, XMLSerializer to XHTML), so nothing in it runs or loads and the app's CSP is unchanged.
+  It fits the panel and toggles to full size on click; its HTML is under **Mock HTML**.
 - **Design references** (`design-references.ts`): in a task with a user interface, pictures attached to the request
   or HLD feedback are saved in `.harness/design/` as references, and each linked page (up to 3 a message) is opened
   by the page renderer, screenshotted and measured (`measuredStyleText`: its most used colours, fonts, sizes, radii
