@@ -11,8 +11,10 @@ license: Apache-2.0 (see LICENSE). Adapted for LarkCode from anthropics/skills.
 
 Put the design plan below (palette, type, layout, principles) in the High Level Design's design direction, where
 the user reviews and approves it before any code is planned; do the plan-and-review pass there, before writing it. Where the request leaves the subject, audience or visual direction open,
-propose them there and record them as assumptions or decisions for the user to correct. Then deliver the UI in
-chunks that each leave the page working, the plan's tokens (colors, type scale) first.
+propose them there and record them as assumptions or decisions for the user to correct. Show the plan as styled
+HTML mocks of the main screens in the HLD's mocks, built to the quality of the finished product with real content,
+so the user approves a look rather than a description; ASCII wireframes are only for your own thinking. Then deliver
+the UI in chunks that each leave the page working and match the mocks, the plan's tokens (colors, type scale) first.
 
 Approach this as the design lead at a design studio known for giving every client a distinct visual identity that is not mistaken for anyone else's. This client has already rejected proposals that felt cliché or templated, and is paying for a distinctive point of view: make deliberate, opinionated choices about palette, typography, and layout that are specific to this brief, and take aesthetic risk if justified.
 

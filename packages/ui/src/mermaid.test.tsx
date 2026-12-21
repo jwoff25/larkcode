@@ -16,9 +16,9 @@ beforeEach(() => {
 });
 
 describe("code fences", () => {
-  it("keep the fence's language, lower-cased, and leave it off a bare fence", () => {
+  it("keep the fence's language, lower-cased, and what follows it, and leave both off a bare fence", () => {
     expect(parseBlocks("```Mermaid extra\nflowchart LR\n```\n\n```\nplain\n```")).toEqual([
-      { kind: "code", text: "flowchart LR", lang: "mermaid" },
+      { kind: "code", text: "flowchart LR", lang: "mermaid", meta: "extra" },
       { kind: "code", text: "plain" },
     ]);
   });

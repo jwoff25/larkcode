@@ -56,6 +56,16 @@ export const DesignSystemSchema = z.strictObject({
 });
 export type DesignSystem = z.infer<typeof DesignSystemSchema>;
 
+/**
+ * The window sizes, in CSS pixels, that the High Level Design's screen mocks are drawn at: the planner lays each mock
+ * out for one of them, and the app draws it as a picture of that size.
+ */
+export const MOCK_VIEWPORTS = {
+  desktop: { width: 1280, height: 800 },
+  mobile: { width: 390, height: 844 },
+} as const;
+export type MockViewport = keyof typeof MOCK_VIEWPORTS;
+
 /** Most design references (pictures or pages the user likes) one task keeps. */
 export const MAX_DESIGN_REFERENCES = 6;
 
