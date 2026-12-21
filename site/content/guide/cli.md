@@ -2,33 +2,34 @@
 
 `larkcode --help` lists every command. The ones you use most:
 
-| Command                          | Does                                                                    |
-| -------------------------------- | ----------------------------------------------------------------------- |
-| `larkcode init`                  | Sets LarkCode up in the current project and picks its models            |
-| `larkcode keys set <provider>`   | Saves an API key once, for every project and the app                    |
-| `larkcode models [<provider>]`   | Shows each role's model, or puts every role on one provider's model     |
-| `larkcode config`                | Shows every project setting; `config set <key> <value>` changes one     |
-| `larkcode doctor`                | Checks the whole setup and says how to fix what's missing               |
-| `larkcode hld "<request>"`       | Writes the High Level Design (`--feedback "..."` revises it; or `spec`) |
-| `larkcode lld`                   | Writes the Low Level Design and its chunks (or `plan`)                  |
-| `larkcode approve`               | Approves whatever is waiting: the HLD, the LLD, a chunk or a re-plan    |
-| `larkcode reject --reason "..."` | Asks for a different approach to the current chunk                      |
-| `larkcode back`                  | Takes the current chunk out and reopens the previous one                |
-| `larkcode skills`                | Lists the AGENTS.md / CLAUDE.md files and skills the models are given   |
-| `larkcode history`               | Lists each approved chunk's commit on your branch, with its files       |
-| `larkcode usage`                 | Shows the tokens each role has used: input, cached input and output     |
-| `larkcode revert <commit>`       | Undoes a chunk's commit (or only the files you name) with a new commit  |
-| `larkcode review`                | Shows the review of your edits; `accept`, `reject` or `answer` an item  |
-| `larkcode replan`                | Shows or revises a proposed re-plan                                     |
-| `larkcode quiz`                  | Takes the quiz on the current chunk                                     |
-| `larkcode verify`                | Manual tests for the current chunk; `verify check <n>` checks one off   |
-| `larkcode reexplain`             | Explains the current chunk again, another way                           |
-| `larkcode next`                  | Shows the current chunk again                                           |
-| `larkcode status [--json]`       | Where the session is and what to do next                                |
-| `larkcode chat-mode [<mode>]`    | Shows or switches the chat mode; `explain` makes the session read-only  |
-| `larkcode check-models`          | Checks that each configured model returns valid output                  |
-| `larkcode recover [<how>]`       | Shows what is broken in `.harness/`; `repair`, `restore` or `reset` it  |
-| `larkcode permissions`           | Shows or changes what the chat may read and run without asking          |
+| Command                          | Does                                                                                              |
+| -------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `larkcode init`                  | Sets LarkCode up in the current project and picks its models                                      |
+| `larkcode keys set <provider>`   | Saves an API key once, for every project and the app                                              |
+| `larkcode models [<provider>]`   | Shows each role's model, or puts every role on one provider's model                               |
+| `larkcode config`                | Shows every project setting; `config set <key> <value>` changes one                               |
+| `larkcode doctor`                | Checks the whole setup and says how to fix what's missing                                         |
+| `larkcode hld "<request>"`       | Writes the High Level Design (`--feedback "..."` revises it; or `spec`)                           |
+| `larkcode lld`                   | Writes the Low Level Design and its chunks (or `plan`)                                            |
+| `larkcode approve`               | Approves whatever is waiting: the HLD, the LLD, a chunk or a re-plan                              |
+| `larkcode reject --reason "..."` | Asks for a different approach to the current chunk                                                |
+| `larkcode back`                  | Takes the current chunk out and reopens the previous one                                          |
+| `larkcode skills`                | Lists the AGENTS.md / CLAUDE.md files and skills the models are given                             |
+| `larkcode history`               | Lists each approved chunk's commit on your branch, with its files                                 |
+| `larkcode usage`                 | Shows the tokens each role has used: input, cached input and output                               |
+| `larkcode revert <commit>`       | Undoes a chunk's commit (or only the files you name) with a new commit                            |
+| `larkcode review`                | Shows the review of your edits; `accept`, `reject` or `answer` an item                            |
+| `larkcode replan`                | Shows or revises a proposed re-plan                                                               |
+| `larkcode quiz`                  | Takes the quiz on the current chunk                                                               |
+| `larkcode verify`                | Manual tests for the current chunk; `verify check <n>` checks one off                             |
+| `larkcode reexplain`             | Explains the current chunk again, another way                                                     |
+| `larkcode next`                  | Shows the current chunk again                                                                     |
+| `larkcode status [--json]`       | Where the session is and what to do next                                                          |
+| `larkcode chat-mode [<mode>]`    | Shows or switches the chat mode; `explain` makes the session read-only                            |
+| `larkcode check-models`          | Checks that each configured model returns valid output                                            |
+| `larkcode recover [<how>]`       | Shows what is broken in `.harness/`; `repair`, `restore` or `reset` it                            |
+| `larkcode permissions`           | Shows or changes what the chat may read and run without asking                                    |
+| `larkcode github`                | Shows the GitHub connection; `github access` sets whether the chat may write ([GitHub](./github)) |
 
 The CLI and the desktop app read and write the same `.harness/` folder, so you can switch between them at any point.
 
@@ -66,6 +67,7 @@ in the project, so a cloned project can't give itself access:
 ```bash
 larkcode permissions                              # show the rules for this project and every project
 larkcode permissions add-dir ~/notes              # the chat may read and look around in ~/notes
+larkcode permissions add-repo acme/api            # attach a GitHub repository for the chat to read
 larkcode permissions allow "Bash(git log:*)"      # run git log with any arguments without asking
 larkcode permissions deny "Read(~/.ssh/**)" --global
 larkcode permissions ask "Bash(npm:*)"            # always ask first, whatever else allows it
@@ -75,7 +77,7 @@ larkcode permissions remove "Bash(git log:*)"
 A rule is `Read`, `Read(<path or glob>)`, `Bash`, `Bash(<command>)` or `Bash(<prefix>:*)`. `deny` wins, then `ask`,
 then `allow`. With no rule, reading in the project and the extra folders, and read-only commands there (`ls`, `cat`,
 `head`, `tail`, `wc`, `grep`, `stat`, `du`, `pwd`), go ahead; anything else asks in the chat, where "always allow"
-saves a rule for that project. Allowing more (`allow`, `add-dir`, `remove`) only works in a terminal.
+saves a rule for that project. Allowing more (`allow`, `add-dir`, `add-repo`, `remove`) only works in a terminal.
 
 In Code mode the chat also does what you ask of your machine once you allow it: delete or move files, wipe the project
 to start over, install packages, run git or scripts. Commands that can delete files (`rm`, `rmdir`, shells such as

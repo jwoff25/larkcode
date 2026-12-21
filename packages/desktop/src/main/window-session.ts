@@ -1,6 +1,7 @@
 import { realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
+  defaultPermissionsFile,
   HarnessStore,
   hasErrorCode,
   type KeyedEndpoint,
@@ -13,6 +14,7 @@ import type { MethodHandlers, RpcServer, SessionView } from "@larkcode/rpc";
 import type { Role } from "@larkcode/schema";
 import type { ApiKeyStore } from "./api-key-store.js";
 import { createApiKeyHandlers, createLayoutFileHandlers, type LayoutFileDialogs, modelEnv } from "./app-settings.js";
+import { createGitHubHandlers } from "./github-settings.js";
 import type { OpenProjects } from "./open-projects.js";
 import type { RecentProjectsStore } from "./recent-projects.js";
 import { createSessionService, type SessionHandlers, type SessionService } from "./session-service.js";
@@ -30,8 +32,8 @@ export interface WindowSessionOptions {
   recents: RecentProjectsStore;
   /** The projects open in any window; shared by all windows. */
   openProjects: OpenProjects;
-  /** Shows the folder picker; resolves with the chosen folder, or undefined when the user cancels. */
-  chooseFolder: () => Promise<string | undefined>;
+  /** Shows the folder picker titled `title`; resolves with the chosen folder, or undefined when the user cancels. */
+  chooseFolder: (title: string) => Promise<string | undefined>;
   /** The save and open dialogs for layout files. */
   layoutDialogs: LayoutFileDialogs;
   /** Called with the window's new title when a project is opened. */
@@ -57,6 +59,8 @@ export interface WindowSessionOptions {
   spawnPty: SpawnPty;
   /** The OS, which picks the terminal's shell. */
   platform: NodeJS.Platform;
+  /** Makes GitHub's API requests; tests pass a fake. Unset: the global `fetch`. */
+  fetch?: typeof fetch;
   /** Screenshots web pages for the design review (see `SessionServiceOptions.renderPage`). */
   renderPage?: PageRenderer;
 }
@@ -176,13 +180,22 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
   const handlers: MethodHandlers = {
     ...createApiKeyHandlers({ keys: options.apiKeys, cliKeys: options.cliKeys, baseEnv: options.env, projectConfig }),
     ...createLayoutFileHandlers(options.layoutDialogs),
+    ...createGitHubHandlers({
+      keys: options.apiKeys,
+      cliKeys: options.cliKeys,
+      baseEnv: options.env,
+      permissionsFile: options.permissionsFile ?? defaultPermissionsFile(options.env),
+      projectRoot: () => projectRoot,
+      chooseFolder: () => options.chooseFolder("Attach a folder to the chat"),
+      ...(options.fetch ? { fetch: options.fetch } : {}),
+    }),
     "app.listRecentProjects": () => options.recents.read(),
     "app.currentProject": async () => {
       await hostOpening;
       return service ? service.handlers["session.getView"]({}) : null;
     },
     "app.chooseProject": async ({ inThisWindow }) => {
-      const folder = await options.chooseFolder();
+      const folder = await options.chooseFolder("Open a project");
       if (folder === undefined) return null;
       return openProject(folder, inThisWindow ? "replace" : "newWindow");
     },

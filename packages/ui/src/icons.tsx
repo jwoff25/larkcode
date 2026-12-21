@@ -100,6 +100,16 @@ export const Paperclip = (props: IconProps) => (
   </Icon>
 );
 
+/** A repository: a branch forking off a line. */
+export const Repo = (props: IconProps) => (
+  <Icon {...props}>
+    <circle cx="5" cy="3.5" r="1.5" />
+    <circle cx="5" cy="12.5" r="1.5" />
+    <circle cx="11" cy="5.5" r="1.5" />
+    <path d="M5 5v6M11 7c0 2.5-6 2-6 4" />
+  </Icon>
+);
+
 export const Sparkle = (props: IconProps) => (
   <Icon {...props}>
     <path d="M8 2.5c.4 2.6 1.9 4.1 4.5 4.5v.5c-2.6.4-4.1 1.9-4.5 4.5h-.5c-.4-2.6-1.9-4.1-4.5-4.5V7c2.6-.4 4.1-1.9 4.5-4.5Z" />

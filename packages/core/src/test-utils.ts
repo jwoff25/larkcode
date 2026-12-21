@@ -61,3 +61,35 @@ export function specDraftFixture(checks: Record<string, string[]> = {}): Record<
 /** A 1×1 PNG, base64-encoded, for attachment tests. */
 export const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/** One request the fake GitHub saw. */
+export interface SeenRequest {
+  method: string;
+  path: string;
+  auth: string | null;
+  body: unknown;
+}
+
+/**
+ * A fake GitHub API: `routes` maps "METHOD /path" (with the query) to a JSON body, or to [status, body]. Unknown
+ * routes answer 404.
+ */
+export function fakeGitHub(routes: Record<string, unknown>) {
+  const seen: SeenRequest[] = [];
+  const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const path = `${url.pathname}${url.search}`;
+    const method = init?.method ?? "GET";
+    const headers = new Headers(init?.headers);
+    seen.push({
+      method,
+      path,
+      auth: headers.get("authorization"),
+      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+    });
+    const route = routes[`${method} ${path}`];
+    const [status, body] = Array.isArray(route) && typeof route[0] === "number" ? route : [route ? 200 : 404, route];
+    return new Response(JSON.stringify(body ?? { message: "Not Found" }), { status: status as number });
+  }) as typeof fetch;
+  return { fetch: fakeFetch, seen };
+}

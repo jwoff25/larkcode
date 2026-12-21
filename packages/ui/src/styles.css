@@ -683,6 +683,39 @@ body.is-resizing .splitter::after {
   margin: 4px 0 6px;
 }
 
+.chat-context-list {
+  margin-bottom: 6px;
+}
+
+.context-chip {
+  padding-left: 4px;
+}
+
+.repository-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+}
+
+.repository-form label {
+  white-space: nowrap;
+  color: var(--fg-muted);
+}
+
+.repository-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.attach-menu .mode-popover {
+  width: 320px;
+}
+
 .composer-attach {
   width: 28px;
   height: 28px;
@@ -2998,6 +3031,59 @@ label.quiz-choice:has(input:disabled) {
 
 .key-input {
   flex: 1;
+}
+
+.dialog.github-dialog {
+  width: min(620px, 94vw);
+}
+
+.github-connection p {
+  margin: 0 0 8px;
+}
+
+.github-howto {
+  margin: 12px 0;
+}
+
+.github-howto summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.github-howto ol {
+  margin: 8px 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.github-write {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+}
+
+.github-write legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+
+.radio-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.radio-row input {
+  margin-top: 3px;
+}
+
+.radio-row span {
+  min-width: 0;
 }
 
 .other-key h3 {

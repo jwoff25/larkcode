@@ -155,7 +155,7 @@ export function Workspace({ view, harness, scheme, onOpenApiKeys, onOpenSettings
           </div>
         </header>
         <div className="workspace-body" style={{ gridTemplateColumns: `${chatWidth}px 0 minmax(0, 1fr)` }}>
-          <ChatPanel projectName={view.projectName} harness={harness} {...decision} />
+          <ChatPanel projectName={view.projectName} projectRoot={view.projectRoot} harness={harness} {...decision} />
           {/* biome-ignore lint/a11y/useSemanticElements: a draggable splitter has no native element; it is a focusable separator. */}
           <div
             className="splitter"

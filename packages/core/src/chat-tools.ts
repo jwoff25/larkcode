@@ -6,6 +6,8 @@ import { runCommand, scrubEnv } from "./checks.js";
 import { hideEnvValues, isEnvFile } from "./env-files.js";
 import { errorMessage, hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
+import { GitHubClient, githubToken } from "./github.js";
+import { GITHUB_READ_GUIDE, GITHUB_WRITE_GUIDE, type GitHubAction, parseGitHubAction } from "./github-tools.js";
 import {
   alwaysAllowFor,
   decidePermission,
@@ -36,15 +38,16 @@ export const CHAT_COMMAND_TIMEOUT_MS = 30_000;
 const MAX_LISTED_ENTRIES = 300;
 
 /**
- * A tool call the chat model asks for: `read` a file or list a folder at `path`, or `run` `command` (the program and
- * its arguments, with no shell) in the folder `path`. Paths are absolute, start with `~`, or are relative to the
- * project.
+ * A tool call the chat model asks for: `read` a file or list a folder at `path`, `run` `command` (the program and
+ * its arguments, with no shell) in the folder `path`, or `github`: `command` (an action and its arguments, see
+ * `GITHUB_READ_GUIDE`) on the repository `path` (`owner/repo`). Paths are absolute, start with `~`, or are relative
+ * to the project.
  */
 export const ChatToolCallSchema = z.strictObject({
-  tool: z.enum(["read", "run"]),
+  tool: z.enum(["read", "run", "github"]),
   path: z.string().min(1),
-  /** For `run`: the program and its arguments, such as ["ls", "-la"]. Empty for `read`. */
-  command: z.array(z.string().min(1)).max(64),
+  /** For `run`: the program and its arguments, such as ["ls", "-la"]. For `github`: the action and its arguments. Empty for `read`. */
+  command: z.array(z.string()).max(64),
 });
 export type ChatToolCall = z.infer<typeof ChatToolCallSchema>;
 
@@ -98,6 +101,10 @@ export interface ChatToolsOptions {
   /** Told about each tool call, in a line for the chat's steps. */
   onStep?: (text: string) => void;
   signal?: AbortSignal;
+  /** True in explain mode, which changes nothing: GitHub writes are refused. */
+  isLookOnly?: boolean;
+  /** Makes GitHub's API requests; tests pass a fake. Unset: the global `fetch`. */
+  fetch?: typeof fetch;
 }
 
 /** How a model that asks for tools fills `say` (see `ToolNarrationSchema`), shared by the chat and exploring roles. */
@@ -117,11 +124,12 @@ const TOOLS_HOW =
   "redirects, globs, variables or &&: list a folder first and name each file, and ask for several tools in the order " +
   "they must run. Paths are absolute, start with ~, or are relative to the project. Reading in the project and the " +
   "extra folders the user allowed, and read-only commands there (ls, cat, head, tail, wc, grep, ...), go ahead; " +
-  "anything else asks the user first, and a command that deletes files asks every time. ";
+  "anything else asks the user first, and a command that deletes files asks every time. " +
+  GITHUB_READ_GUIDE;
 
 /** System prompt text telling the chat how to use tools, to look and to do what the user asks. */
 export const CHAT_TOOLS_GUIDE =
-  `${TOOLS_HOW}Use tools to look before you answer, and to do what the user asks of their machine: delete or move ` +
+  `${TOOLS_HOW}${GITHUB_WRITE_GUIDE} Use tools to look before you answer, and to do what the user asks of their machine: delete or move ` +
   "files, wipe the project to start over, install packages, run git, scripts or builds. The user approves each " +
   "command that changes anything in a card before it runs, so never refuse such a request, never say you can't " +
   "change files, and never tell the user to do it themselves outside the app: ask for the commands. Before a " +
@@ -172,7 +180,12 @@ export function renderToolResults(results: readonly ChatToolResult[], roundsLeft
   if (results.length === 0) return undefined;
   const blocks = results.map((result, i) => {
     const { call } = result;
-    const what = call.tool === "read" ? `read ${call.path}` : `run ${JSON.stringify(call.command)} in ${call.path}`;
+    const what =
+      call.tool === "read"
+        ? `read ${call.path}`
+        : call.tool === "github"
+          ? `github ${JSON.stringify(call.command.slice(0, 3))} on ${call.path}`
+          : `run ${JSON.stringify(call.command)} in ${call.path}`;
     return `--- tool ${i + 1}: ${what} (${result.status}) ---\n${result.output}\n--- end of tool ${i + 1} ---`;
   });
   const next =
@@ -200,13 +213,36 @@ export async function runChatTool(
       .map((root) => root.dir),
   };
   const step = (text: string) => options.onStep?.(text);
-  if (call.tool === "run" && call.command.length === 0) {
-    return { call, status: "failed", output: "command is empty: give the program and its arguments." };
+  if (call.tool !== "read" && call.command.length === 0) {
+    return {
+      call,
+      status: "failed",
+      output: "command is empty: give the program (or GitHub action) and its arguments.",
+    };
   }
-  // Rules are judged on the real path, so a symlink in the project can't reach outside it unasked.
-  const target = await realPath(expandPath(call.path, context));
-  const request: ToolRequest =
-    call.tool === "read" ? { tool: "read", path: target } : { tool: "run", cwd: target, command: call.command };
+  let github: GitHubAction | undefined;
+  if (call.tool === "github") {
+    try {
+      github = parseGitHubAction(call.path, call.command);
+    } catch (err) {
+      return { call, status: "failed", output: errorMessage(err) };
+    }
+  }
+  if (github?.access === "write" && options.isLookOnly) {
+    return {
+      call,
+      status: "denied",
+      output: "Not allowed: explain mode changes nothing, so it can't write to GitHub.",
+    };
+  }
+  const request: ToolRequest = github
+    ? {
+        tool: "github",
+        repository: `${github.repo.owner}/${github.repo.repo}`,
+        access: github.access,
+        summary: github.summary,
+      }
+    : await localRequest(call, context);
   const label = describeRequest(request, context);
   const permissions = await options.permissions.forProject(context.projectRoot);
   const decision = decidePermission(request, permissions, context);
@@ -246,13 +282,38 @@ export async function runChatTool(
   const saved = ref ? `The project was saved in the checkpoint ${ref} before this ran.\n` : "";
   step(`${capitalise(label)}`);
   try {
+    if (github) return { call, status: "done", output: cut(await runGitHub(github, options)) };
     return request.tool === "read"
       ? { call, status: "done", output: await readForChat(request.path) }
-      : { call, status: "done", output: `${saved}${await runForChat(request, options)}` };
+      : { call, status: "done", output: `${saved}${await runForChat(request as RunRequest, options)}` };
   } catch (err) {
     if (options.signal?.aborted) throw err;
     return { call, status: "failed", output: errorMessage(err) };
   }
+}
+
+type RunRequest = Extract<ToolRequest, { tool: "run" }>;
+
+/** A `read` or `run` call as a request on real paths, so a symlink in the project can't reach outside it unasked. */
+async function localRequest(call: ChatToolCall, context: PermissionContext): Promise<ToolRequest> {
+  const target = await realPath(expandPath(call.path, context));
+  return call.tool === "read" ? { tool: "read", path: target } : { tool: "run", cwd: target, command: call.command };
+}
+
+/** Runs a GitHub action with the token from the environment. Writing needs one. */
+async function runGitHub(action: GitHubAction, options: ChatToolsOptions): Promise<string> {
+  const token = githubToken(options.env);
+  if (action.access === "write" && token === undefined) {
+    throw new LarkCodeError(
+      "No GitHub token is connected, so LarkCode can't write to GitHub. Connect one in GitHub settings.",
+    );
+  }
+  const client = new GitHubClient({
+    ...(token ? { token } : {}),
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
+  return action.run(client);
 }
 
 /** The label of the checkpoint saved before the chat first changes the project in a message. */
@@ -286,7 +347,7 @@ export function chatCheckpointer(
 
 /** True when `request` is a command that may change the project: not read-only, and run in it or naming it. */
 function changesProject(request: ToolRequest, context: PermissionContext): boolean {
-  if (request.tool === "read" || READ_ONLY_COMMANDS.includes(request.command[0] ?? "")) return false;
+  if (request.tool !== "run" || READ_ONLY_COMMANDS.includes(request.command[0] ?? "")) return false;
   const inProject = (path: string) => isInside(context.projectRoot, path) || isInside(path, context.projectRoot);
   return inProject(request.cwd) || request.command.slice(1).some((arg) => inProject(resolve(request.cwd, arg)));
 }
@@ -294,6 +355,7 @@ function changesProject(request: ToolRequest, context: PermissionContext): boole
 /** A request in words, with paths under the home folder shortened to `~`: "run `ls -la` in `~/notes`". */
 export function describeRequest(request: ToolRequest, context: PermissionContext): string {
   if (request.tool === "read") return `read \`${displayPath(request.path, context)}\``;
+  if (request.tool === "github") return `${request.summary} in ${request.repository} on GitHub`;
   return `run \`${request.command.join(" ")}\` in \`${displayPath(request.cwd, context)}\``;
 }
 

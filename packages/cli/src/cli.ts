@@ -21,6 +21,7 @@ import { backCommand, nextCommand, restartCommand } from "./chunk-commands.js";
 import { cliEndpointTrust } from "./command-utils.js";
 import { configCommand } from "./config-commands.js";
 import { doctorCommand } from "./doctor-commands.js";
+import { githubCommand } from "./github-commands.js";
 import { skillsCommand } from "./guidance-commands.js";
 import { historyCommand, revertCommand } from "./history-commands.js";
 import { hookCommand } from "./hook-commands.js";
@@ -59,7 +60,8 @@ Getting started:
                                                agents (Cursor, Codex, ...) to AGENTS.md
   keys           List the API keys LarkCode can use, and where each comes from
     set <provider|VAR>         Save a key for every project (asked for, hidden;
-                               or piped on stdin), such as "keys set anthropic"
+                               or piped on stdin), such as "keys set anthropic",
+                               or "keys set github" for a GitHub token
     remove <provider|VAR>      Forget a saved key
   models [provider] [path]
                  Show each role's model, or put every role on a provider's model
@@ -172,9 +174,17 @@ Working on a project:
     allow|ask|deny <rule>...   Add rules such as "Read(~/notes/**)", "Bash(git log:*)"
                                or "Bash(npm test)"; deny wins, then ask, then allow
     add-dir <folder>...        Let the chat read and look around in another folder
-    remove <rule|folder>...    Take a rule or a folder out again
+    add-repo <owner/repo>...   Attach a GitHub repository the chat reads for context
+    remove <rule|folder|repo>...
+                               Take a rule, a folder or a repository out again
                    --global                    For every project, not just this one
                    --project <path>            For that project (default: this folder)
+  github         Show the GitHub connection (token from "keys set github") and
+                 whether the chat may write to GitHub
+    access <off|ask|allow>     Let the chat write files to branches, open pull
+                               requests and issues, and comment: never, after
+                               you approve each write, or without asking
+                   --project <path>            For that project only (default: every project)
 
 Options:
   -h, --help     Show this help
@@ -263,6 +273,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await recoverCommand(rest, io);
       case "permissions":
         return await permissionsCommand(rest, io);
+      case "github":
+        return await githubCommand(rest, io);
       default:
         io.err(`Unknown command: ${command}\n\n${HELP}`);
         return 1;
