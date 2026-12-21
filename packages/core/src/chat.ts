@@ -27,6 +27,7 @@ import {
   removeUnusedAttachments,
   withAttachments,
 } from "./attachments.js";
+import { describeChatContext, withChatContext } from "./chat-context.js";
 import {
   checkSessionAction,
   readSessionFacts,
@@ -272,8 +273,9 @@ export async function triageMessage(
   const pending = pendingRequests(chat.turns);
   const facts = await readSessionFacts(store, pending);
   const attachments = options.attachments ?? NO_ATTACHMENTS;
+  const context = options.tools ? await describeChatContext(root, options.tools) : undefined;
   const input = {
-    message: withAttachments(message, attachments),
+    message: withChatContext(withAttachments(message, attachments), context),
     mode,
     project: renderSnapshot(snapshot),
     history: chatHistory(chat.turns),

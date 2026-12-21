@@ -21,7 +21,9 @@ rejection with alternatives and the minimal re-plan: `reject`, `replan`, quiz mo
 `skipQuiz`, `reexplainChunk`, manual tests: `startManualTests`, `checkManualTests`, `skipManualTests`, recovery of a
 broken `.harness/`: `checkHarness`, `recoverHarness` (repair, restore from a checkpoint, or reset), and
 `ProjectExplorer`, which lets planning and chunking roles search, list and read project files the snapshot left out,
-and `checkWrite`, the guard that keeps an agent's edits to the current chunk and its line budget),
+`checkWrite`, the guard that keeps an agent's edits to the current chunk and its line budget, and `GitHubClient`,
+the chat's GitHub tool over the REST API with the user's personal access token: reads attached repositories, writes
+only when the user's permissions allow),
 `@larkcode/cli` (the `larkcode` command), `@larkcode/rpc` (the JSON-RPC 2.0 contract, server and client clients use to
 drive a session; no Node imports), `@larkcode/ui` (the React UI: project picker, dockview panels, hover annotations; no
 Electron imports) and `@larkcode/desktop` (the Electron shell: the session service and window wiring in the main

@@ -133,6 +133,16 @@ export function result(view: SessionView, notices: string[] = []): ActionResult 
   return { notices, view };
 }
 
+/** A GitHub connection with no token. */
+export const GITHUB_STATUS = {
+  tokenSource: "none",
+  canSave: true,
+  login: null,
+  scopes: null,
+  error: null,
+  writeAccess: "off",
+} as const;
+
 /** A client connected to fake handlers (spies), and the server, to send notifications. */
 export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
   client: RpcClient;
@@ -152,6 +162,14 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "app.removeApiKey": vi.fn(async () => API_KEYS),
     "app.exportLayout": vi.fn(async () => ({ path: null })),
     "app.importLayout": vi.fn(async () => null),
+    "app.githubStatus": vi.fn(async () => GITHUB_STATUS),
+    "app.saveGitHubToken": vi.fn(async () => ({ ...GITHUB_STATUS, tokenSource: "app" as const, login: "octo" })),
+    "app.removeGitHubToken": vi.fn(async () => GITHUB_STATUS),
+    "app.setGitHubWriteAccess": vi.fn(async ({ access }) => ({ ...GITHUB_STATUS, writeAccess: access })),
+    "app.chatContext": vi.fn(async () => ({ folders: [], repositories: [] })),
+    "app.attachFolder": vi.fn(async () => ({ folders: ["/Users/jw/notes"], repositories: [] })),
+    "app.attachRepository": vi.fn(async ({ repository }) => ({ folders: [], repositories: [repository] })),
+    "app.detachContext": vi.fn(async () => ({ folders: [], repositories: [] })),
     "session.getView": vi.fn(async () => view),
     "session.init": vi.fn(done),
     "session.writeSpec": vi.fn(done),

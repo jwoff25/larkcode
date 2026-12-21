@@ -5,6 +5,7 @@ import { EnvVarNameSchema, type SetupProvider, SetupProviderSchema } from "@lark
 import { z } from "zod";
 import { isSecretEnvName } from "./checks.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
+import { GITHUB_TOKEN_ENV } from "./github.js";
 import { atomicWrite } from "./store.js";
 import { userConfigDir } from "./user-config.js";
 
@@ -115,9 +116,10 @@ export function providersWithKeys(env: Env): SetupProvider[] {
 
 /**
  * The variable a user means by `nameOrProvider`: a provider (`anthropic`) stands for its default key variable
- * (`ANTHROPIC_API_KEY`); anything else is taken as the variable name itself.
+ * (`ANTHROPIC_API_KEY`), and `github` for the GitHub token (`GITHUB_TOKEN`); anything else is taken as the variable name itself.
  */
 export function keyNameFor(nameOrProvider: string): string {
+  if (nameOrProvider.toLowerCase() === "github") return GITHUB_TOKEN_ENV;
   const provider = SetupProviderSchema.safeParse(nameOrProvider.toLowerCase());
   return (provider.success && providerKeyName(provider.data)) || nameOrProvider;
 }

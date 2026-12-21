@@ -128,6 +128,71 @@ describe("decidePermission", () => {
   });
 });
 
+describe("GitHub permissions", () => {
+  const github = (repository: string, access: "read" | "write"): ToolRequest => ({
+    tool: "github",
+    repository,
+    access,
+    summary: "do it",
+  });
+
+  it("reads attached repositories without asking and asks for others", () => {
+    const permissions = rules({ repositories: ["acme/app@dev"] });
+    expect(decidePermission(github("acme/app", "read"), permissions, context).decision).toBe("allow");
+    expect(decidePermission(github("Acme/App", "read"), permissions, context).decision).toBe("allow");
+    expect(decidePermission(github("acme/other", "read"), permissions, context).decision).toBe("ask");
+  });
+
+  it("keeps writing off unless the user turns it on, and attaching a repository doesn't allow writes", () => {
+    const attached = rules({ repositories: ["acme/app"] });
+    expect(decidePermission(github("acme/app", "write"), attached, context)).toMatchObject({
+      decision: "deny",
+      reason: expect.stringMatching(/writing to GitHub is off/),
+    });
+    expect(decidePermission(github("acme/app", "write"), rules({ githubWrite: "ask" }), context).decision).toBe("ask");
+    expect(decidePermission(github("acme/app", "write"), rules({ githubWrite: "allow" }), context).decision).toBe(
+      "allow",
+    );
+  });
+
+  it("matches GitHub and GitHubWrite rules by name or owner pattern, each for its own access", () => {
+    const permissions = rules({ allow: ["GitHub(acme/*)", "GitHubWrite(acme/app)"], deny: ["GitHub(evil/x)"] });
+    expect(decidePermission(github("acme/lib", "read"), permissions, context).decision).toBe("allow");
+    expect(decidePermission(github("acme/app", "write"), permissions, context).decision).toBe("allow");
+    expect(decidePermission(github("acme/lib", "write"), permissions, context).decision).toBe("deny");
+    expect(decidePermission(github("evil/x", "read"), permissions, context).decision).toBe("deny");
+    expect(decidePermission(github("acmex/lib", "read"), permissions, context).decision).toBe("ask");
+    expect(decidePermission(github("x/y", "read"), rules({ allow: ["GitHub"] }), context).decision).toBe("allow");
+  });
+
+  it("lets a GitHubWrite allow rule skip the question when writes ask", () => {
+    const permissions = rules({ githubWrite: "ask", allow: ["GitHubWrite(acme/app)"] });
+    expect(decidePermission(github("acme/app", "write"), permissions, context).decision).toBe("allow");
+    expect(alwaysAllowFor(github("acme/app", "write"), permissions, context)).toEqual({
+      rules: ["GitHubWrite(acme/app)"],
+      directories: [],
+    });
+    expect(alwaysAllowFor(github("acme/app", "read"), permissions, context).rules).toEqual(["GitHub(acme/app)"]);
+  });
+
+  it("saves attached repositories and the write setting, a project's own setting winning", async () => {
+    const store = new PermissionStore(join(await tempDir(), "permissions.json"));
+    const project = { kind: "project", projectRoot: "/work/app" } as const;
+    await store.setGitHubWrite({ kind: "global" }, "ask");
+    await store.add(project, { repositories: ["acme/app", "acme/app"] });
+    expect(await store.forProject("/work/app")).toMatchObject({ repositories: ["acme/app"], githubWrite: "ask" });
+
+    await store.setGitHubWrite(project, "off");
+    expect((await store.forProject("/work/app")).githubWrite).toBe("off");
+    await store.setGitHubWrite(project, undefined);
+    expect((await store.forProject("/work/app")).githubWrite).toBe("ask");
+
+    expect(await store.remove(project, "acme/app")).toBe(true);
+    expect((await store.forProject("/work/app")).repositories).toEqual([]);
+    expect((await store.rulesFor({ kind: "global" })).githubWrite).toBe("ask");
+  });
+});
+
 describe("PermissionsSchema", () => {
   it("accepts Claude Code style rules and fills in missing lists", () => {
     expect(PermissionsSchema.parse({ allow: ["Read", "Bash(ls:*)", "Read(~/x/**)"] })).toEqual({
@@ -135,7 +200,9 @@ describe("PermissionsSchema", () => {
       ask: [],
       deny: [],
       additionalDirectories: [],
+      repositories: [],
     });
+    expect(PermissionsSchema.safeParse({ allow: ["GitHub", "GitHubWrite(acme/*)"] }).success).toBe(true);
   });
 
   it("rejects rules for tools LarkCode doesn't have", () => {
@@ -190,6 +257,7 @@ describe("PermissionStore", () => {
       ask: [],
       deny: ["Read(~/.ssh/**)"],
       additionalDirectories: ["~/x"],
+      repositories: [],
     });
     expect(await store.forProject("/work/other")).toEqual(rules({ deny: ["Read(~/.ssh/**)"] }));
   });

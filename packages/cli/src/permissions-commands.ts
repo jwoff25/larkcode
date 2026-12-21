@@ -2,17 +2,21 @@ import { isAbsolute, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   defaultPermissionsFile,
+  formatRepoRef,
   LarkCodeError,
+  PERMISSION_RULE_HELP,
   type PermissionList,
   PermissionRuleSchema,
   type PermissionScope,
   PermissionStore,
   type Permissions,
+  parseRepoRef,
 } from "@larkcode/core";
 import type { Io } from "./io.js";
 
 const USAGE =
-  "Usage: larkcode permissions [allow|ask|deny <rule>... | add-dir <folder>... | remove <rule|folder>...] " +
+  "Usage: larkcode permissions [allow|ask|deny <rule>... | add-dir <folder>... | add-repo <owner/repo>... | " +
+  "remove <rule|folder|repo>...] " +
   "[--global] [--project <path>]";
 
 /**
@@ -51,6 +55,13 @@ export async function permissionsCommand(args: string[], io: Io): Promise<number
       io.out(`The chat may now read in these folders for ${where}: ${directories.join(", ")}`);
       return 0;
     }
+    case "add-repo": {
+      requireTerminal(io, "attach a repository");
+      const repositories = entries.map((entry) => formatRepoRef(parseRepoRef(entry)));
+      await store.add(scope, { repositories });
+      io.out(`The chat may now read these GitHub repositories for ${where}: ${repositories.join(", ")}`);
+      return 0;
+    }
     case "remove": {
       requireTerminal(io, "remove a rule");
       let missing = 0;
@@ -83,7 +94,8 @@ async function show(store: PermissionStore, projectRoot: string, io: Io): Promis
   io.out("");
   io.out(
     "With no rule, the chat reads the project and the extra folders and runs read-only commands there (ls, cat, " +
-      "head, tail, wc, grep, ...) without asking. Anything else asks first.",
+      "head, tail, wc, grep, ...) without asking, and reads the attached GitHub repositories. Anything else asks " +
+      'first. Writing to GitHub is off unless you turn it on ("larkcode github access ask").',
   );
   return 0;
 }
@@ -94,6 +106,8 @@ function printRules(permissions: Permissions, io: Io): void {
     ["ask", permissions.ask],
     ["deny", permissions.deny],
     ["extra folders", permissions.additionalDirectories],
+    ["GitHub repositories", permissions.repositories],
+    ["writing to GitHub", permissions.githubWrite ? [permissions.githubWrite] : []],
   ] as const;
   const shown = lines.filter(([, values]) => values.length > 0);
   if (shown.length === 0) io.out("  (none)");
@@ -103,9 +117,7 @@ function printRules(permissions: Permissions, io: Io): void {
 function parseRule(rule: string): string {
   const parsed = PermissionRuleSchema.safeParse(rule);
   if (!parsed.success) {
-    throw new LarkCodeError(
-      `${JSON.stringify(rule)} isn't a rule. Write Read, Read(<path>), Bash, Bash(<command>) or Bash(<prefix>:*).`,
-    );
+    throw new LarkCodeError(`${JSON.stringify(rule)} isn't a rule. ${PERMISSION_RULE_HELP}.`);
   }
   return parsed.data;
 }

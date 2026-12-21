@@ -10,6 +10,7 @@ export * from "./cursor.js";
 export * from "./design.js";
 export * from "./env-values.js";
 export * from "./file-kind.js";
+export * from "./github.js";
 export * from "./health.js";
 export * from "./json-schema.js";
 export * from "./layout.js";

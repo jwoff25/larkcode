@@ -16,6 +16,14 @@ The first public release.
 
 ### Added
 
+- GitHub. Connect a personal access token (GitHub… in the app, or `larkcode keys set github`) and the chat reads
+  your repositories for context: files, code search, issues and pull requests. Writing (a file committed to a branch,
+  a pull request, an issue, a comment) is off until you allow it, and can ask before each write. `larkcode github`
+  shows the connection and `larkcode github access off|ask|allow` sets writing. Permission rules `GitHub(owner/repo)`
+  and `GitHubWrite(owner/repo)` give finer control.
+- Attach folders and GitHub repositories to the chat for context, from the chat box's attach button (or
+  `larkcode permissions add-dir` and `add-repo`). Each message tells the model what is attached, and the chat reads
+  them without asking.
 - The models follow your project's AGENTS.md and CLAUDE.md. LarkCode reads them (and `CLAUDE.local.md`,
   `.claude/CLAUDE.md`, `.claude/rules/`, nested ones in subfolders, `@path` imports, and your own
   `~/.claude/CLAUDE.md`) and gives them to the models that design, write and review code. It also finds Agent Skills
