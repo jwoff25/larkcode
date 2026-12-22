@@ -93,3 +93,19 @@ export function fakeGitHub(routes: Record<string, unknown>) {
   }) as typeof fetch;
   return { fetch: fakeFetch, seen };
 }
+
+/** A chunker's diagnosis of a failed check (see `fix-diagnosis.ts`), as a scripted reply. */
+export function diagnosisReply(
+  cause = "The build fails because of src/a.mjs.",
+  fix = "Change src/a.mjs so the build passes.",
+): string {
+  return JSON.stringify({ cause, fix });
+}
+
+/**
+ * A chunker's scripted replies for a chunk and its fix rounds: each fix round first diagnoses the failure, so a
+ * diagnosis goes before every reply after the first.
+ */
+export function withDiagnoses<T>(replies: readonly T[], diagnosis: string = diagnosisReply()): (T | string)[] {
+  return replies.flatMap((reply, i) => (i === 0 ? [reply] : [diagnosis, reply]));
+}

@@ -216,7 +216,7 @@ export function deliveryModels(
 } {
   const explainer = scriptedProvider(explainerReplies);
   const chunker = scriptedProvider(chunkerReplies.map((r) => JSON.stringify(r)));
-  const chunkerProvider = skippingExplore(chunker.provider);
+  const chunkerProvider = diagnosingFixes(skippingExplore(chunker.provider));
   return {
     explainer,
     chunker,
@@ -311,3 +311,23 @@ export const REPLAN_EXPLANATIONS = [
   explanationReply("src/d.mjs", 2, true),
   explanationReply("src/e.mjs", 2, false),
 ];
+
+/** The diagnosis `diagnosingFixes` answers with. */
+export const AUTO_DIAGNOSIS = {
+  cause: "The last attempt fails LarkCode's checks.",
+  fix: "Fix what the checks report.",
+};
+
+/**
+ * `provider`, answering every fix round's diagnosis request (see `fix-diagnosis.ts`) with `AUTO_DIAGNOSIS`, without
+ * using up or recording a scripted reply, so delivery tests script only the chunks they check.
+ */
+export function diagnosingFixes(provider: ModelProvider): ModelProvider {
+  return {
+    ...provider,
+    generateText: (request) =>
+      request.json?.name === "fix_diagnosis"
+        ? Promise.resolve({ text: JSON.stringify(AUTO_DIAGNOSIS), usage: {}, finishReason: "stop", warnings: [] })
+        : provider.generateText(request),
+  };
+}
