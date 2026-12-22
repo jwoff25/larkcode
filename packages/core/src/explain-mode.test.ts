@@ -122,6 +122,11 @@ describe("code browser", () => {
   it("shows no text for binary files", async () => {
     const root = await project();
     await writeFile(join(root, "logo.png"), Buffer.from([0x89, 0x50, 0x00, 0x01]));
-    expect(await readBrowsableFile(root, "logo.png")).toEqual({ path: "logo.png", content: null, notes: [], summary: null });
+    expect(await readBrowsableFile(root, "logo.png")).toEqual({
+      path: "logo.png",
+      content: null,
+      notes: [],
+      summary: null,
+    });
   });
 });
