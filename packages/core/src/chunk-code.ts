@@ -1,4 +1,4 @@
-import { type ModelProvider, StructuredOutputError } from "@larkcode/providers";
+import type { ModelProvider } from "@larkcode/providers";
 import { type Budget, fileKind, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
@@ -26,6 +26,7 @@ import {
 } from "./dependency-versions.js";
 import { isEnvFile } from "./env-files.js";
 import { LarkCodeError } from "./errors.js";
+import { diagnoseFailure, diagnosisIssue, diagnosisNote, type FixDiagnosis, fixRoundGaveUp } from "./fix-diagnosis.js";
 import { isGeneratedPath } from "./generated-files.js";
 import type { FileContent, GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
@@ -342,8 +343,19 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
   let builtWithUnused:
     | { sha: string; output: ChunkCodeOutput; unused: UnusedSupport[]; unwired: string[]; preExisting?: FailedCheck }
     | undefined;
+  /** Whether `problems` came from a failed check, so the next round diagnoses it before writing the fix. */
+  let needsDiagnosis = false;
   for (let round = 1; round <= rounds; round++) {
     onProgress({ type: "chunk-rewriting", round });
+    let diagnosis: FixDiagnosis | undefined;
+    if (problems !== undefined && needsDiagnosis) {
+      // As the chat does it: follow the error into the project, say what's wrong, then write the fix.
+      diagnosis = await diagnoseFailure(chunker, prompt, { ...input, problems } as TInput, { signal, explorer });
+      if (diagnosis !== undefined) {
+        narrate(diagnosisNote(diagnosis));
+        problems = { ...problems, issues: [diagnosisIssue(diagnosis), ...problems.issues] };
+      }
+    }
     let answer: ChunkCodeOutput;
     try {
       answer = (await runRole(chunker, prompt, { ...input, problems } as TInput, { signal, explorer })).value;
@@ -357,7 +369,9 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     }
     // A fix often resends only the files it changed: the rest of the previous attempt stays part of the chunk.
     const value = problems === undefined ? answer : withOmittedFiles(answer, problems.previous);
-    if (problems !== undefined && value.diagnosis) narrate(`The chunker's diagnosis: ${value.diagnosis}`);
+    if (problems !== undefined && diagnosis === undefined && value.diagnosis) {
+      narrate(`The chunker's diagnosis: ${value.diagnosis}`);
+    }
     const sha = await git.commitFiles({ base: baseSha, files: value.files, message: `LarkCode: chunk ${chunk.id}` });
     const lines = await git.chunkLines(baseSha, sha);
     // No change means the project already has the chunk's code: the caller skips the chunk.
@@ -394,6 +408,7 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
             "I'm asking the chunker to start on the current versions instead.",
         );
         problems = { previous: value, issues: [outdatedDependencyIssue(outdated), ...undeclared] };
+        needsDiagnosis = false;
         continue;
       }
     }
@@ -430,6 +445,7 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
           "I'm asking the chunker to fix the dependencies as part of this chunk.",
       );
       problems = { previous: value, issues: [setupFixRequest(preExisting), ...undeclared] };
+      needsDiagnosis = true;
       continue;
     }
     const passes = (outcome.ok || preExisting !== undefined) && undeclared.length === 0;
@@ -472,6 +488,8 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     onProgress({ type: "chunk-rewrite-failed", round, issues });
     failures = issues;
     problems = { previous: value, issues: [...issues, ...sizes.oversize.map((o) => o.message)] };
+    // A check failed, or the build left code unused or unwired: worth a look at the project before the fix.
+    needsDiagnosis = true;
   }
   if (builtWithUnused !== undefined) {
     if (builtWithUnused.unused.length > 0) {
@@ -502,15 +520,6 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     return { sha: furthest.sha, output: furthest.output };
   }
   throw new LarkCodeError(stopped ?? context.failure(failures));
-}
-
-/**
- * Why a fix round stopped, when the chunker model gave no usable reply to it (every try cut off at the output limit,
- * say), or undefined for any other error (a cancel, a network failure), which still stops the step.
- */
-export function fixRoundGaveUp(err: unknown): string | undefined {
-  if (!(err instanceof LarkCodeError && err.cause instanceof StructuredOutputError)) return undefined;
-  return `The chunker couldn't write a fix: ${err.cause.message}`;
 }
 
 /** An attempt that failed its checks, kept in case none passes. */

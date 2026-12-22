@@ -6,7 +6,7 @@ import { type Activity, withActivity } from "./activity.js";
 import { CheckWorktree } from "./checks.js";
 import { type ChunkCodeEvent, chunkCodeOutputSchema, RETURN_FIXED_FILES, rewriteChunk } from "./chunk-code.js";
 import { GitHelper } from "./git.js";
-import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
+import { diagnosisReply, git, makeRepoWithCommit, useTempDirs, withDiagnoses } from "./test-utils.js";
 
 const tempDir = useTempDirs();
 
@@ -80,7 +80,7 @@ describe("rewriteChunk", () => {
     const gitHelper = new GitHelper(root);
     const worktree = new CheckWorktree(gitHelper, { checks, env: { PATH: process.env.PATH ?? "" } });
     const chunker = scriptedProvider(
-      sizes.map((n) => JSON.stringify({ files: [{ path: "src/a.mjs", content: `${n}\n`.repeat(n) }] })),
+      withDiagnoses(sizes.map((n) => JSON.stringify({ files: [{ path: "src/a.mjs", content: `${n}\n`.repeat(n) }] }))),
     );
     const events: ChunkCodeEvent[] = [];
     try {
@@ -132,7 +132,14 @@ describe("rewriteChunk", () => {
     });
     expect(typeof result).toBe("string");
     expect(git(root, "show", `${String(result)}:src/a.mjs`).split("\n")).toHaveLength(12);
-    expect(chunker.requests).toHaveLength(3);
+    // Three attempts, the second and third each after a diagnosis.
+    expect(chunker.requests.map((r) => r.json?.name)).toEqual([
+      "chunk_code",
+      "fix_diagnosis",
+      "chunk_code",
+      "fix_diagnosis",
+      "chunk_code",
+    ]);
     const unchecked = events.find((e) => e.type === "chunk-unchecked");
     expect(unchecked).toMatchObject({
       message: expect.stringMatching(
@@ -152,6 +159,7 @@ describe("rewriteChunk", () => {
     const cutOff = { text: "", finishReason: "length" as const };
     const chunker = scriptedProvider([
       JSON.stringify({ files: [{ path: "src/a.mjs", content: "a\n" }] }),
+      diagnosisReply(),
       cutOff,
       cutOff,
       cutOff,
@@ -185,7 +193,7 @@ describe("rewriteChunk", () => {
       // The budget is a guide the chunker needn't recount: "at most" had thinking models recount to the output limit.
       expect(JSON.stringify(chunker.requests[0]?.messages)).toContain("Line budget: about 10 lines added plus removed");
       // The fix round's retries answered without thinking, after the first was cut off.
-      expect(chunker.requests.map((r) => r.thinking)).toEqual([undefined, undefined, false, false]);
+      expect(chunker.requests.map((r) => r.thinking)).toEqual([undefined, undefined, undefined, false, false]);
       expect(notes.at(-1)).toMatch(/^The chunker couldn't write a fix: .*cut off at the output limit/);
       expect(events.find((e) => e.type === "chunk-unchecked")).toMatchObject({
         message: expect.stringMatching(
@@ -209,7 +217,9 @@ describe("rewriteChunk", () => {
     });
     const code = { path: "src/a.mjs", content: "export const a = 1;\n" };
     const fixed = { path: "package.json", content: '{ "resolves": true }\n' };
-    const chunker = scriptedProvider([JSON.stringify({ files: [code] }), JSON.stringify({ files: [code, fixed] })]);
+    const chunker = scriptedProvider(
+      withDiagnoses([JSON.stringify({ files: [code] }), JSON.stringify({ files: [code, fixed] })]),
+    );
     const activity: Activity[] = [];
     try {
       const sha = await withActivity(
@@ -233,8 +243,8 @@ describe("rewriteChunk", () => {
       );
 
       expect(git(root, "show", `${sha}:package.json`)).toBe('{ "resolves": true }');
-      expect(chunker.requests).toHaveLength(2);
-      expect(chunker.requests[1]?.messages.at(-1)?.content).toContain(
+      expect(chunker.requests).toHaveLength(3);
+      expect(chunker.requests[2]?.messages.at(-1)?.content).toContain(
         "The project's setup command fails on the project as it is, before this chunk too",
       );
       const notes = activity.filter((a) => a.isNote).map((a) => a.message);
@@ -242,6 +252,7 @@ describe("rewriteChunk", () => {
         expect.stringMatching(
           /failed before this chunk too, so nothing could be built or tested\. I'm asking the chunker to fix the dependencies/,
         ),
+        expect.stringMatching(/^The chunker's diagnosis: /),
       ]);
     } finally {
       await worktree.dispose();
@@ -265,11 +276,13 @@ describe("rewriteChunk", () => {
       path: "package.json",
       content: '{ "dependencies": { "socket.io": "^4", "socket.io-client": "^4" } }\n',
     };
-    const chunker = scriptedProvider([
-      JSON.stringify({ files: [code] }),
-      JSON.stringify({ files: [code] }),
-      JSON.stringify({ files: [code, manifest] }),
-    ]);
+    const chunker = scriptedProvider(
+      withDiagnoses([
+        JSON.stringify({ files: [code] }),
+        JSON.stringify({ files: [code] }),
+        JSON.stringify({ files: [code, manifest] }),
+      ]),
+    );
     const activity: Activity[] = [];
     try {
       const sha = await withActivity(
@@ -296,8 +309,8 @@ describe("rewriteChunk", () => {
         "Attempt 2 at this chunk isn't right yet: it uses `socket.io-client` without adding it to the dependencies. " +
           "I'm sending it back to the chunker with the details.",
       );
-      expect(chunker.requests).toHaveLength(3);
-      expect(chunker.requests[2]?.messages.at(-1)?.content).toContain(
+      expect(chunker.requests).toHaveLength(5);
+      expect(chunker.requests[4]?.messages.at(-1)?.content).toContain(
         'src/a.mjs imports "socket.io-client", but package.json doesn\'t declare it',
       );
       expect(git(root, "show", `${sha}:package.json`)).toContain("socket.io-client");
@@ -320,7 +333,7 @@ describe("rewriteChunk", () => {
     const broken = { path: "package.json", content: "{\n" };
     // 1: install fails as before; 2: fixes it, but the build fails; 3: breaks the fix; 4: keeps it, still no build.
     const chunker = scriptedProvider(
-      [[code], [code, fixed], [code, broken], [code, fixed]].map((files) => JSON.stringify({ files })),
+      withDiagnoses([[code], [code, fixed], [code, broken], [code, fixed]].map((files) => JSON.stringify({ files }))),
     );
     try {
       const result = await rewriteChunk({
@@ -343,8 +356,8 @@ describe("rewriteChunk", () => {
       // one that got furthest (round 2's, past the install) is kept.
       expect(typeof result).toBe("string");
       expect(git(root, "show", `${String(result)}:package.json`)).toBe("{}");
-      expect(chunker.requests[2]?.messages.at(-1)?.content).toContain("Return corrected files");
-      expect(chunker.requests).toHaveLength(3);
+      expect(chunker.requests[4]?.messages.at(-1)?.content).toContain("Return corrected files");
+      expect(chunker.requests).toHaveLength(5);
     } finally {
       await worktree.dispose();
     }
@@ -363,10 +376,12 @@ describe("rewriteChunk", () => {
     const manifest = { path: "package.json", content: "{}\n" };
     // 1: the whole chunk, whose build fails; 2: only the corrected code file.
     const chunker = scriptedProvider(
-      [
-        [{ path: "src/a.mjs", content: "export const a = 1;\n" }, manifest],
-        [{ path: "src/a.mjs", content: "export const a = 'fixed';\n" }],
-      ].map((files) => JSON.stringify({ files })),
+      withDiagnoses(
+        [
+          [{ path: "src/a.mjs", content: "export const a = 1;\n" }, manifest],
+          [{ path: "src/a.mjs", content: "export const a = 'fixed';\n" }],
+        ].map((files) => JSON.stringify({ files })),
+      ),
     );
     try {
       const result = await rewriteChunk({
@@ -388,8 +403,8 @@ describe("rewriteChunk", () => {
       expect(typeof result).toBe("string");
       expect(git(root, "show", `${String(result)}:package.json`)).toBe("{}");
       expect(git(root, "show", `${String(result)}:src/a.mjs`)).toContain("fixed");
-      expect(chunker.requests).toHaveLength(2);
-      expect(chunker.requests[1]?.messages.at(-1)?.content).toContain(RETURN_FIXED_FILES);
+      expect(chunker.requests).toHaveLength(3);
+      expect(chunker.requests[2]?.messages.at(-1)?.content).toContain(RETURN_FIXED_FILES);
     } finally {
       await worktree.dispose();
     }
@@ -467,11 +482,11 @@ describe("rewriteChunk", () => {
         env: { PATH: process.env.PATH ?? "" },
       });
       const chunker = scriptedProvider(
-        Array.from({ length: answers }, (_, i) =>
-          JSON.stringify({
-            ...(i > 0 ? { diagnosis: "The crash is inside next's font loader, not in a.mjs." } : {}),
-            files: [{ path: "src/a.mjs", content: `export const a = ${i};\n` }],
-          }),
+        withDiagnoses(
+          Array.from({ length: answers }, (_, i) =>
+            JSON.stringify({ files: [{ path: "src/a.mjs", content: `export const a = ${i};\n` }] }),
+          ),
+          diagnosisReply("The crash is inside next's font loader, not in a.mjs.", "Upgrade next to 16."),
         ),
       );
       const notes: string[] = [];
@@ -526,10 +541,12 @@ describe("rewriteChunk", () => {
       expect(message).toContain("Rewriting the code didn't change it, so LarkCode stopped.");
       expect(message).toContain("Ask in the chat to fix it");
       // The fix said what it found before changing anything, and the user sees it.
-      expect(notes).toContain("The chunker's diagnosis: The crash is inside next's font loader, not in a.mjs.");
+      expect(notes).toContain(
+        "The chunker's diagnosis: The crash is inside next's font loader, not in a.mjs. The fix: Upgrade next to 16.",
+      );
       // Two answers, not three: the third round would only have rewritten code that isn't at fault.
-      expect(chunker.requests).toHaveLength(2);
-      expect(chunker.requests[1]?.messages.at(-1)?.content).toContain(
+      expect(chunker.requests.filter((r) => r.json?.name === "chunk_code")).toHaveLength(2);
+      expect(chunker.requests[2]?.messages.at(-1)?.content).toContain(
         "If the chunk's code uses next the documented way, the fault is in the package",
       );
     });
@@ -541,7 +558,7 @@ describe("rewriteChunk", () => {
     });
 
     expect(typeof result).toBe("string");
-    expect(chunker.requests).toHaveLength(2);
+    expect(chunker.requests).toHaveLength(3);
     expect(events.at(-1)).toMatchObject({ type: "chunk-preexisting-failure" });
   });
 

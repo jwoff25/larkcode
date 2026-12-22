@@ -241,3 +241,29 @@ describe("snapshotExplorer in a large project", () => {
     expect(await explorer.run(read("big.ts", 1, 2))).toBe("big.ts, lines 1-2 of 5001:\n1| // filler\n2| // filler");
   });
 });
+
+describe("ProjectExplorer.lookAgain", () => {
+  it("lets a role look once more, with a fresh allowance, after its tools ran out", async () => {
+    const { helper, sha, paths } = await project();
+    const explorer = new ProjectExplorer(commitSource(helper, sha, paths), { isComplete: false });
+    const eight = Array.from({ length: 8 }, () => list("src"));
+    // Three full rounds spend every tool call the step has.
+    await explorer.explore(async () => ({ tools: eight, say: "" }), { role: "chunker", messages: [] });
+    expect(explorer.results).toHaveLength(24);
+    expect(explorer.shouldExplore("chunker")).toBe(false);
+
+    explorer.lookAgain("chunker", "Follow the error.");
+    expect(explorer.shouldExplore("chunker")).toBe(true);
+    const notes: string[] = [];
+    await explorer.explore(
+      async (messages) => {
+        notes.push(String(messages.at(-1)?.content));
+        return notes.length === 1 ? { tools: [read("src/users/service.ts")], say: "" } : { tools: [], say: "" };
+      },
+      { role: "chunker", messages: [{ role: "user", content: "Fix it." }] },
+    );
+
+    expect(explorer.results.at(-1)?.output).toContain("export function createUser() {}");
+    expect(notes[0]).toContain("Follow the error.");
+  });
+});
