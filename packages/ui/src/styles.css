@@ -30,6 +30,7 @@
   --active-bg: #fff6cf;
   --error-bg: #fbeceb;
   --error-fg: #9f2a20;
+  --summary-changed: #c4281c;
   --success: #3b7d4f;
   --focus: #c79a00;
   --shadow-sm: 0 1px 2px rgb(29 28 26 / 0.06);
@@ -68,6 +69,7 @@
     --active-bg: #352f18;
     --error-bg: #3a1f1d;
     --error-fg: #ffb3aa;
+    --summary-changed: #ff7b6e;
     --success: #7cc48f;
     --focus: #ffd400;
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
@@ -2083,6 +2085,42 @@ body.is-resizing .splitter::after {
   overflow-y: auto;
   /* Scrolling to the end of a long note doesn't carry on into the code. */
   overscroll-behavior: contain;
+}
+
+/* What the open file is for, above its code; what the chunk changed about it is in red. */
+.file-summary {
+  max-width: 780px;
+  margin: 0 0 12px;
+  padding: 9px 12px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+}
+
+.file-summary-title {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.file-summary-title > span {
+  font-weight: 400;
+}
+
+.file-summary-text {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.file-summary-text mark,
+.file-summary-legend {
+  background: none;
+  color: var(--summary-changed);
 }
 
 .changes-code {

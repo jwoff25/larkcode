@@ -22,6 +22,7 @@ import { loadReferenceImages } from "./design-references.js";
 import { type DesignReviewContext, MAX_REVIEW_REFERENCES } from "./design-review.js";
 import { LarkCodeError } from "./errors.js";
 import { type ExplainedFile, explainPrompt } from "./explain.js";
+import { describeFiles, fileSummariesBefore } from "./file-summaries.js";
 import type { Checkpoint, GitHelper } from "./git.js";
 import { dropKeptAfter, takeKeptChunk } from "./kept-chunks.js";
 import type { PageRenderer } from "./page-audit.js";
@@ -190,22 +191,25 @@ export async function writeChunk(
 /** What the explainer says about a chunk: everything in `Chunk` that isn't its code or where it came from. */
 export type ChunkExplanation = Pick<
   Chunk,
-  "summary" | "annotations" | "whyNotes" | "unitTests" | "filePurposes" | "folderPurposes" | "next"
+  "summary" | "annotations" | "whyNotes" | "unitTests" | "filePurposes" | "folderPurposes" | "fileSummaries" | "next"
 >;
 
 /** Has the explainer annotate a chunk's changed files. */
 export async function explainChunk(
-  context: Pick<WriteChunkContext, "plan" | "index" | "options"> & {
+  context: Pick<WriteChunkContext, "store" | "plan" | "index" | "options"> & {
     spec: string;
     config: Config;
     planChunk: PlanChunk;
     files: ExplainedFile[];
   },
 ): Promise<ChunkExplanation> {
-  const { plan, index, options, spec, config, planChunk, files } = context;
+  const { store, plan, index, options, spec, config, planChunk, files } = context;
+  const explainer = options.providerFor("explainer");
+  const paths = files.map((f) => f.path);
+  const summariesBefore = await fileSummariesBefore(store, plan, index, paths);
   const nextPlanChunk = nextDeliveredChunk(plan, index);
   const { value: explanation } = await runRole(
-    options.providerFor("explainer"),
+    explainer,
     explainPrompt(files, nextPlanChunk !== undefined),
     {
       spec,
@@ -214,9 +218,16 @@ export async function explainChunk(
       position: { index: index + 1, total: plan.chunks.length },
       files,
       nextChunk: nextPlanChunk,
+      summariesBefore,
     },
     { signal: options.signal },
   );
+  const fileSummaries = await describeFiles(explainer, {
+    files,
+    before: summariesBefore,
+    replies: explanation.fileSummaries,
+    signal: options.signal,
+  });
   return {
     summary: explanation.summary,
     annotations: explanation.annotations,
@@ -224,6 +235,7 @@ export async function explainChunk(
     unitTests: explanation.unitTests,
     filePurposes: explanation.filePurposes,
     folderPurposes: explanation.folderPurposes,
+    fileSummaries,
     next:
       nextPlanChunk === undefined || explanation.next === null
         ? null

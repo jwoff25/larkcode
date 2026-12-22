@@ -97,6 +97,38 @@ describe("the Changes panel", () => {
     expect(within(changes).getByText("new")).toBeTruthy();
   });
 
+  it("describes the open file in plain language, with what the chunk changed marked", async () => {
+    const changedFile = {
+      file: "src/main.js",
+      patch: "--- a/src/main.js\n+++ b/src/main.js\n@@ -1 +1 @@\n-old\n+new\n",
+    };
+    const chunk = {
+      ...CHUNK,
+      changes: [...CHUNK.changes, changedFile],
+      fileSummaries: [
+        { file: "src/sum.js", summary: "Adds two numbers together.", before: null },
+        { file: "src/main.js", summary: "Starts the app. It also prints a total.", before: "Starts the app." },
+      ],
+    };
+    const files = [
+      { file: "src/sum.js", content: SUM },
+      { file: "src/main.js", content: "new\n" },
+    ];
+    await openApp(sessionView(harnessView({ presented: { chunk, position: 1, total: 2, files } })));
+    const changes = await screen.findByRole("region", { name: "Changes" });
+
+    // A new file is all new, so nothing in its summary is marked.
+    const added = within(changes).getByRole("region", { name: "About src/sum.js" });
+    expect(added.textContent).toBe("About this fileNew fileAdds two numbers together.");
+    expect(added.querySelector("mark")).toBeNull();
+
+    fireEvent.click(within(changes).getByRole("tab", { name: "src/main.js" }));
+    const updated = within(changes).getByRole("region", { name: "About src/main.js" });
+    expect(updated.querySelector(".file-summary-text")?.textContent).toBe("Starts the app. It also prints a total.");
+    expect([...updated.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["It also prints a total."]);
+    expect(within(updated).getByText("Red: changed by this chunk")).toBeTruthy();
+  });
+
   it("tints file tabs by kind, marks unit tests, and links each test to the code it checks", async () => {
     notesBeside();
     const test = {
@@ -735,6 +767,10 @@ describe("the Code panel", () => {
       path,
       content: path === "src/sum.js" ? SUM : "# demo\n",
       notes: path === "src/sum.js" ? [NOTE] : [],
+      summary:
+        path === "src/sum.js"
+          ? { text: "Adds two numbers together.", isCurrent: true }
+          : { text: "Old.", isCurrent: false },
     }));
     const { handlers } = await openApp(sessionView(), {
       "session.listFiles": vi.fn(async () => [
@@ -756,10 +792,16 @@ describe("the Code panel", () => {
     expect(within(code).getByText("Adds two numbers.")).toBeTruthy();
     expect(within(code).getByText("From “Chunk 001 title”")).toBeTruthy();
 
+    expect(within(code).getByRole("region", { name: "About src/sum.js" }).textContent).toContain(
+      "Adds two numbers together.",
+    );
+    expect(within(code).queryByText("The file has changed since this was written")).toBeNull();
+
     fireEvent.click(within(tree).getByRole("button", { name: "README.md" }));
     expect(within(tree).getByRole("button", { name: "README.md" }).getAttribute("aria-current")).toBe("true");
     await waitFor(() => expect(readFile).toHaveBeenCalledWith({ path: "README.md" }));
     expect(await within(code).findByText("No margin notes")).toBeTruthy();
+    expect(within(code).getByText("The file has changed since this was written")).toBeTruthy();
 
     fireEvent.click(within(code).getByRole("checkbox", { name: "Only files with notes" }));
     expect(within(tree).queryByRole("button", { name: "README.md" })).toBeNull();
@@ -770,7 +812,12 @@ describe("the Code panel", () => {
   it("says when a file can't be shown or read", async () => {
     await openApp(sessionView(), {
       "session.listFiles": vi.fn(async () => [{ path: "logo.png", noteCount: 0 }]),
-      "session.readFile": vi.fn(async ({ path }: { path: string }) => ({ path, content: null, notes: [] })),
+      "session.readFile": vi.fn(async ({ path }: { path: string }) => ({
+        path,
+        content: null,
+        notes: [],
+        summary: null,
+      })),
     });
     const code = await showPanel("Code");
     fireEvent.click(await within(code).findByRole("button", { name: "logo.png" }));
@@ -880,7 +927,12 @@ describe("asking about selected lines", () => {
   it("selects the lines dragged across in the Code panel, and sends them alone to be explained", async () => {
     const { handlers } = await openApp(sessionView(), {
       "session.listFiles": vi.fn(async () => [{ path: "src/sum.js", noteCount: 0 }]),
-      "session.readFile": vi.fn(async ({ path }: { path: string }) => ({ path, content: SUM, notes: [] })),
+      "session.readFile": vi.fn(async ({ path }: { path: string }) => ({
+        path,
+        content: SUM,
+        notes: [],
+        summary: null,
+      })),
     });
     const code = await showPanel("Code");
     fireEvent.click(await within(code).findByRole("button", { name: "sum.js" }));

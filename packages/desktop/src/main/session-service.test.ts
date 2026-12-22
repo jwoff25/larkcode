@@ -67,6 +67,7 @@ const explanation = (file: string, endLine: number, hasNext: boolean) => ({
   annotations: [{ file, range: { startLine: 1, endLine }, kind: "block", text: "What this does." }],
   whyNotes: [],
   unitTests: [],
+  fileSummaries: [{ file, summary: `Holds ${file}.`, before: null }],
   next: hasNext ? { summary: "More code.", connectsVia: "the exports" } : null,
 });
 
