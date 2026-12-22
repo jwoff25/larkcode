@@ -192,8 +192,11 @@ function printChunk(presented: PresentedChunk, io: Io): void {
   }
   io.out("");
   io.out(chunk.summary);
+  const summaries = new Map((chunk.fileSummaries ?? []).map((s) => [s.file, s.summary]));
   for (const change of chunk.changes) {
     io.out("");
+    const about = summaries.get(change.file);
+    if (about) io.out(`About ${change.file}: ${about}`);
     io.out(change.patch.trimEnd());
   }
   printNotes(chunk, io);

@@ -3,6 +3,7 @@ import { narrate, trackActivity } from "./activity.js";
 import { type ChunkCommitResult, commitApprovedChunk } from "./chunk-commits.js";
 import { approvalRef, chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC, withStatus } from "./chunk-state.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
+import { saveFileSummaries } from "./file-summaries.js";
 import { type Checkpoint, GitHelper } from "./git.js";
 import { dropKeptAfter, keptChunksAfter } from "./kept-chunks.js";
 import { saveChunkNotes } from "./margin-notes.js";
@@ -294,12 +295,14 @@ async function commitChunk(
 }
 
 /**
- * Saves the approved chunk's explanations as margin notes, so the code browser keeps showing them after the chunk is
- * done. They are a convenience: the approval is already saved, so a failure comes back as a warning to show.
+ * Saves the approved chunk's explanations as margin notes, and its file summaries, so the code browser keeps showing
+ * them after the chunk is done. They are a convenience: the approval is already saved, so a failure comes back as a warning to show.
  */
 async function keepChunkNotes(store: HarnessStore, chunk: Chunk, now: () => Date): Promise<string | undefined> {
   try {
-    await saveChunkNotes(store.projectRoot, new GitHelper(store.projectRoot), chunk, { now });
+    const git = new GitHelper(store.projectRoot);
+    await saveFileSummaries(store, git, chunk);
+    await saveChunkNotes(store.projectRoot, git, chunk, { now });
     return undefined;
   } catch (err) {
     return `Couldn't keep this chunk's explanations as margin notes: ${errorMessage(err)}`;

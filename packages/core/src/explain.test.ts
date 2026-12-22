@@ -137,6 +137,7 @@ describe("explainPrompt", () => {
       position: { index: 2, total: 2 },
       files,
       nextChunk: undefined,
+      summariesBefore: new Map([["src/a.ts", "Holds three words."]]),
     });
 
     expect(message?.content).toContain("Depth: brief.");
@@ -144,6 +145,9 @@ describe("explainPrompt", () => {
     expect(message?.content).toContain("src/a.ts after the chunk:\n1 | one\n2 | two\n3 | three\n");
     expect(message?.content).toContain("The chunk deletes old.ts.");
     expect(message?.content).toContain("This is the last chunk.");
+    // The one file with an earlier summary is updated from it; the deleted one isn't summarised.
+    expect(message?.content).toContain("File summaries before the chunk:\n- src/a.ts: Holds three words.\n");
+    expect(message?.content).not.toContain("- old.ts:");
     // Deleted files' folders aren't listed: nothing is left there for the chunk to describe.
     expect(message?.content).toContain("Folders: src\n");
   });

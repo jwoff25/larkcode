@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import type { MarginNote } from "@larkcode/schema";
 import { hideIfEnvFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
+import { fileContentHash } from "./file-summaries.js";
 import { GitHelper } from "./git.js";
 import { liveNotes } from "./margin-notes.js";
 import { isPrivatePath, workingTreeReader } from "./snapshot.js";
@@ -25,6 +26,14 @@ export interface BrowsedFile {
   content: string | null;
   /** The margin notes that still apply to it, each at the lines it is on now. */
   notes: MarginNote[];
+  /** What the file is and does, from the last approved chunk that changed it; null when no chunk has. */
+  summary: BrowsedFileSummary | null;
+}
+
+/** A saved file summary, and whether the file still reads as it did when it was written. */
+export interface BrowsedFileSummary {
+  text: string;
+  isCurrent: boolean;
 }
 
 /**
@@ -62,16 +71,23 @@ export async function readBrowsableFile(
   // lstat: a symbolic link could point outside the project, so links are never shown.
   const info = listed ? await lstatOrUndefined(absolute) : undefined;
   if (!info?.isFile()) throw new LarkCodeError(`${path} isn't a project file LarkCode can show.`);
-  if (info.size > MAX_BROWSE_FILE_BYTES) return { path, content: null, notes: [] };
+  if (info.size > MAX_BROWSE_FILE_BYTES) return { path, content: null, notes: [], summary: null };
   // Hidden here too: what the user selects in the Code panel can go to a model.
   const content = await hideIfEnvFile(root, path, await readFile(absolute, "utf8"));
-  if (content.includes("\0")) return { path, content: null, notes: [] };
-  const { notes } = await new HarnessStore(root).readMarginNotes();
+  if (content.includes("\0")) return { path, content: null, notes: [], summary: null };
+  const store = new HarnessStore(root);
+  const [{ notes }, summaries] = await Promise.all([store.readMarginNotes(), store.readFileSummaries()]);
+  const saved = summaries.files.find((s) => s.file === path);
   const live = await liveNotes(
     notes.filter((n) => n.file === path),
     async () => content,
   );
-  return { path, content, notes: live };
+  return {
+    path,
+    content,
+    notes: live,
+    summary: saved ? { text: saved.summary, isCurrent: saved.contentHash === fileContentHash(content) } : null,
+  };
 }
 
 async function browsablePaths(root: string, signal: AbortSignal | undefined): Promise<string[]> {

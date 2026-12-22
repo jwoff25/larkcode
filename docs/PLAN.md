@@ -115,6 +115,7 @@ docs/
   chat.json          # the desktop chat: its turns and its mode (code, plan or explain)
   attachments/       # files attached to chat messages, named <sha256>.<png|jpg|gif|webp|txt>
   margin-notes.json  # saved explanations, each anchored to a hash of the lines it explains
+  file-summaries.json # what each file is for in plain language, from the last approved chunk that changed it
   resume.json        # what an interrupted step had finished (model replies, check runs, answers), to resume it
   skills.json        # the user's skills the planner chose for the current task (written with the HLD)
   design.json        # the task's design system (kit and tokens) and design references (written with the HLD)
@@ -169,6 +170,7 @@ the old files up first, in a `before-repair-*`, `before-restore-*` or `before-st
       "text": "Defaults are applied before flags so…"
     }
   ],
+  "fileSummaries": [{ "file": "src/config.ts", "summary": "…what the file is and does…", "before": null }], // before: how it read before the chunk
   "whyNotes": [{ "decision": "Hand-rolled parser", "alternative": "yargs", "reason": "…" }],
   "next": { "title": "…", "summary": "…", "connectsVia": "parseArgs() return value" },
   "verify": "npm test -- config"
@@ -672,7 +674,7 @@ tabs in working order** (dockview, so a tab can still be dragged to split):
 | **Quiz**         | Questions, answers, results, and the "re-explain" flow                                                                                                                                                                        |
 | **Manual tests** | Things to try by hand, to check off                                                                                                                                                                                           |
 | **Plan**         | A switch between the HLD (request, `spec.md`) and the LLD (`lld.md`, every chunk with its status, the plan diff after a re-plan, go back). It follows the phase: HLD until the spec is approved, LLD after.                   |
-| **Code**         | Every project file with its margin notes                                                                                                                                                                                      |
+| **Code**         | Every project file, its summary and margin notes                                                                                                                                                                              |
 | **History**      | The chunk commits, with revert                                                                                                                                                                                                |
 | **Review**       | Diff classification results after edits: flagged bugs with accept/reject buttons, convention updates                                                                                                                          |
 
@@ -1003,6 +1005,14 @@ at before the user sees them:
   written, and replaces an identical note (or the same chunk's earlier note on the block). `approve` saves the approved
   chunk's annotations, read against its `appliedSha` (`saveChunkNotes`); a failure there comes back as
   `notesWarning` without undoing the approval.
+- **File summaries**: with each chunk the explainer writes a short plain-language summary of every file the chunk
+  changed (what the file is for, then what its code does; about 80 words, no technical terms). It is given the file's
+  earlier summary, from the nearest earlier chunk of the plan or else `.harness/file-summaries.json`
+  (`fileSummariesBefore`), and keeps the sentences that are still true. `chunk.json` stores both texts
+  (`fileSummaries`: `summary`, `before`), and the UI compares them word by word (`summaryParts`) to show what the chunk
+  changed in red; a new file has no `before`. Files a reply leaves out are asked for once more on their own, and a
+  chunk is never held up for want of one (`describeFiles`). `approve` saves them with a hash of the file, so the Code
+  panel can say when a file has changed since.
 - **Code browser**: RPC `session.listFiles` (git's tracked and untracked files, minus `isPrivatePath` and symbolic
   links, with note counts) and `session.readFile` (only listed paths; binary or over 1 MB shows no text), both
   read-only. The UI's **Code** panel shows a folder tree and the file through `AnnotatedCode` with Shiki highlighting,
