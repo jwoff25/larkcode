@@ -729,6 +729,13 @@ review of your edits and take or decline a re-plan.
   folder (`OpenWindowsStore`, written whenever a project opens or closes, frozen while quitting or when the last
   window closes on Windows and Linux) and each opens in its own window at the next launch; missing folders are skipped
   and an unreadable file means one empty window. The macOS Dock menu has New Window.
+- **A window never goes blank.** The page is drawn inside an `ErrorBoundary` (ui): an error thrown while drawing shows
+  "This window hit a bug" with the error, **Reload window**, **Copy details** and the stack, instead of React removing
+  the page. If the page process itself dies (`render-process-gone`: a crash, out of memory, killed by the OS) the host
+  reloads the window, at most once a minute (`watchRenderer`); the session runs in the main process, so a running
+  step carries on and the reloaded page finds the project with `app.currentProject`. Crashes, hangs and every error
+  the page logs go to `larkcode.log` in the app's logs folder (`~/Library/Logs/LarkCode` on macOS; `fileLog`, moved to
+  `.old` past 1 MB).
 - **UI.** A start screen with recent projects and "Open a project folder…"; a setup screen for a folder without
   `.harness/` (choose the mode); then the workspace: a header, the actions bar (the phase's actions, primary first:
   Approve · Reject… with an optional reason · Back, plus Cancel while something runs and a "discard my edits"
