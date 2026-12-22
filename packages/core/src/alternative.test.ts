@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { writeAlternative } from "./alternative.js";
 import { CheckWorktree } from "./checks.js";
 import { GitHelper } from "./git.js";
-import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
+import { diagnosisReply, git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
 
@@ -42,6 +42,7 @@ describe("writeAlternative", () => {
     const chunker = scriptedProvider([
       alternative([{ path: "src/a.mjs", content: "export const a = 1;\n" }, old]),
       alternative([{ path: "src/a.mjs", content: "export const a = 2;\n" }, current]),
+      diagnosisReply(),
       alternative([{ path: "src/a.mjs", content: "export const a = 'fixed';\n" }]),
     ]);
     try {
@@ -64,6 +65,13 @@ describe("writeAlternative", () => {
       });
 
       expect(chunker.requests[1]?.messages.at(-1)?.content).toContain("next ^15.1.0 (newest 16.5.3)");
+      // Only the failed build is diagnosed before its fix; the version ask needs no diagnosis.
+      expect(chunker.requests.map((r) => r.json?.name)).toEqual([
+        "chunk_alternative",
+        "chunk_alternative",
+        "fix_diagnosis",
+        "chunk_alternative",
+      ]);
       expect(git(root, "show", `${result.appliedSha}:package.json`)).toContain("^16.5.3");
       expect(git(root, "show", `${result.appliedSha}:src/a.mjs`)).toContain("fixed");
     } finally {

@@ -315,9 +315,15 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   manifest or trace is a major release behind, and is told to upgrade it or work around it. The same package crashing
   again ends the step with a plain explanation instead of spending the remaining rounds rewriting code that isn't at
   fault; the attempt is still delivered, marked as failing. The answer key gets the same handling.
-- **Fix rounds** (`RETURN_FIXED_FILES`). A fix asks the chunker to find the cause before changing anything and say
-  it in `diagnosis` (shown to the user as a step): the chunk's code, a package or its version, a tool's
-  configuration, or the environment (a missing program, the network, a flaky download), then fix it where it lies.
+- **Fix rounds** (`fix-diagnosis.ts`, `RETURN_FIXED_FILES`). A fix round after a failed check works as the chat
+  does: it looks first, then diagnoses, then writes. The chunker looks at the project again with the error in hand
+  (`ProjectExplorer.lookAgain`, a fresh allowance of 12 tool calls and 60k characters, focused by `FIX_LOOK_FOCUS` on
+  the files and settings the error names, such as tsconfig.json path aliases), because its first look came before
+  anything failed. Then a separate `fix_diagnosis` call returns `cause` and `fix` (shown to the user as "The
+  chunker's diagnosis: …"), and the write call gets that diagnosis as its first problem, so one reply no longer has
+  to diagnose, decide and rewrite whole files. A diagnosis the model can't give is skipped; the version ask before
+  any check isn't diagnosed. The write call still names the cause where it lies: the chunk's code, a package or its
+  version, a tool's configuration, or the environment (a missing program, the network, a flaky download).
   Any chunk may change dependency manifests and tool config files (`isToolConfigFile`: tsconfig.json,
   next.config.ts and the like; never env files, generated files or dot-folders). The failure it gets is the command,
   exit code, failure lines, and the output's last 8,000 characters plus its first 3,000 when it was cut

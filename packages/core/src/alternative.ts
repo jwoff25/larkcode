@@ -16,7 +16,6 @@ import {
 import {
   type ChunkCodeEvent,
   type ChunkFileState,
-  fixRoundGaveUp,
   MAX_CHUNK_CODE_ROUNDS,
   truncateDiff,
   withOmittedFiles,
@@ -39,6 +38,7 @@ import {
   outdatedList,
 } from "./dependency-versions.js";
 import { LarkCodeError } from "./errors.js";
+import { diagnoseFailure, diagnosisIssue, diagnosisNote, fixRoundGaveUp } from "./fix-diagnosis.js";
 import type { GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import { type RolePrompt, runRole } from "./roles.js";
@@ -187,8 +187,18 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
   let furthest: { appliedSha: string; planChunk: PlanChunk; outcome: Extract<CheckOutcome, { ok: false }> } | undefined;
   /** Why LarkCode stopped early, when a package rather than the chunk's code was at fault. */
   let stopped: string | undefined;
+  /** Whether `problems` came from a failed check, so the next round diagnoses it before writing the fix. */
+  let needsDiagnosis = false;
   for (let round = 1; round <= MAX_CHUNK_CODE_ROUNDS; round++) {
     onProgress({ type: "chunk-rewriting", round });
+    if (problems !== undefined && needsDiagnosis) {
+      // As the chat does it: follow the error into the project, say what's wrong, then write the fix.
+      const diagnosis = await diagnoseFailure(chunker, alternativePrompt, { ...input, problems }, { signal, explorer });
+      if (diagnosis !== undefined) {
+        narrate(diagnosisNote(diagnosis));
+        problems = { ...problems, issues: [diagnosisIssue(diagnosis), ...problems.issues] };
+      }
+    }
     let answer: AlternativeOutput;
     try {
       answer = (await runRole(chunker, alternativePrompt, { ...input, problems }, { signal, explorer })).value;
@@ -215,6 +225,7 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
       sizes.oversize[0]?.limit,
     );
     const issues = [...sizes.empty];
+    needsDiagnosis = false;
     if (issues.length === 0 && (await repeatsRejected(git, sha, input.chunk.attempts, files))) {
       issues.push(
         isFixing(input.chunk)
@@ -273,6 +284,7 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
         if (verdict.issue !== undefined) issues.push(verdict.issue);
       }
       issues.push(`After this chunk ${smokeProblem(outcome)}. ${describeFailure(outcome)}`);
+      needsDiagnosis = true;
       const order = ["setup", "build", "test"];
       if (furthest === undefined || order.indexOf(outcome.step) >= order.indexOf(furthest.outcome.step)) {
         furthest = { appliedSha: sha, planChunk, outcome };

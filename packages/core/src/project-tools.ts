@@ -23,6 +23,10 @@ export const MAX_EXPLORE_OUTPUT_CHARS = 16_000;
 /** Most characters of all tool output together; tools past it aren't run. */
 export const MAX_EXPLORE_TOTAL_CHARS = 120_000;
 
+/** Tool calls, and characters of their output, one more look (`ProjectExplorer.lookAgain`) may use. */
+export const MAX_FIX_LOOK_CALLS = 12;
+export const MAX_FIX_LOOK_CHARS = 60_000;
+
 /** Most lines one read returns when it names a start line but no end line. */
 const DEFAULT_READ_LINES = 200;
 
@@ -98,6 +102,11 @@ export class ProjectExplorer {
   private readonly explored = new Set<Role>();
   private readonly fileSet: ReadonlySet<string>;
   private outputChars = 0;
+  /** How many tool calls, and characters of their output, may run in all (raised by `lookAgain`). */
+  private callLimit = MAX_EXPLORE_CALLS;
+  private charLimit = MAX_EXPLORE_TOTAL_CHARS;
+  /** What the next look is for, added to the explore guide (see `lookAgain`). */
+  private focus: string | undefined;
 
   /**
    * @param source where files come from.
@@ -141,6 +150,18 @@ export class ProjectExplorer {
     }
   }
 
+  /**
+   * Lets `role` look at the project once more, with a fresh allowance of tools, for `focus` (one or two sentences on
+   * what to look for). A fix round uses it: the first look came before anything failed, so it couldn't follow the
+   * error to the file or setting it names. What was found before stays in every later request.
+   */
+  lookAgain(role: Role, focus: string): void {
+    this.explored.delete(role);
+    this.focus = focus;
+    this.callLimit = this.results.length + MAX_FIX_LOOK_CALLS;
+    this.charLimit = this.outputChars + MAX_FIX_LOOK_CHARS;
+  }
+
   /** `messages` with what the tools found added to the last user message; unchanged when nothing ran. */
   withFindings(messages: readonly Message[]): Message[] {
     const findings = renderFindings(this.results);
@@ -165,14 +186,15 @@ export class ProjectExplorer {
   }
 
   private isSpent(): boolean {
-    return this.results.length >= MAX_EXPLORE_CALLS || this.outputChars >= MAX_EXPLORE_TOTAL_CHARS;
+    return this.results.length >= this.callLimit || this.outputChars >= this.charLimit;
   }
 
   private exploreNote(roundsLeft: number): string {
     const findings = renderFindings(this.results);
     const last =
       roundsLeft === 0 ? "This is the last round of tools." : `${roundsLeft} more round(s) of tools after this one.`;
-    return `${findings === undefined ? "" : `${findings}\n\n`}${EXPLORE_GUIDE} ${last}`;
+    const focus = this.focus === undefined ? "" : ` ${this.focus}`;
+    return `${findings === undefined ? "" : `${findings}\n\n`}${EXPLORE_GUIDE}${focus} ${last}`;
   }
 
   private list(folder: string): string {
