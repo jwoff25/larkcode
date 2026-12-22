@@ -141,6 +141,62 @@ describe("rewriteChunk", () => {
     });
   });
 
+  it("shows the attempt it has when the chunker can't answer a fix round, rather than stop", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const gitHelper = new GitHelper(root);
+    const failsWithChunk = "process.exit(require('fs').existsSync('src/a.mjs') ? 1 : 0)";
+    const worktree = new CheckWorktree(gitHelper, {
+      checks: { build: [process.execPath, "-e", failsWithChunk] },
+      env: { PATH: process.env.PATH ?? "" },
+    });
+    const cutOff = { text: "", finishReason: "length" as const };
+    const chunker = scriptedProvider([
+      JSON.stringify({ files: [{ path: "src/a.mjs", content: "a\n" }] }),
+      cutOff,
+      cutOff,
+      cutOff,
+    ]);
+    const events: ChunkCodeEvent[] = [];
+    const notes: string[] = [];
+    try {
+      const result = await withActivity(
+        (activity: Activity) => {
+          if (activity.isNote) notes.push(activity.message);
+        },
+        () =>
+          rewriteChunk({
+            chunker: chunker.provider,
+            git: gitHelper,
+            worktree,
+            baseSha: git(root, "rev-parse", "HEAD"),
+            input: {
+              spec: "# Spec",
+              conventions: "# Conventions",
+              chunk,
+              files: [{ path: "src/a.mjs", current: undefined, planned: "a\n" }],
+              departures: "",
+              budget: { targetMin: 1, targetMax: 10, boilerplateMax: 15 },
+            },
+            onProgress: (e) => events.push(e),
+          }),
+      );
+
+      expect(git(root, "show", `${result}:src/a.mjs`)).toBe("a");
+      // The budget is a guide the chunker needn't recount: "at most" had thinking models recount to the output limit.
+      expect(JSON.stringify(chunker.requests[0]?.messages)).toContain("Line budget: about 10 lines added plus removed");
+      // The fix round's retries answered without thinking, after the first was cut off.
+      expect(chunker.requests.map((r) => r.thinking)).toEqual([undefined, undefined, false, false]);
+      expect(notes.at(-1)).toMatch(/^The chunker couldn't write a fix: .*cut off at the output limit/);
+      expect(events.find((e) => e.type === "chunk-unchecked")).toMatchObject({
+        message: expect.stringMatching(
+          /^The chunker couldn't write a fix: [\s\S]*\nSo LarkCode is showing the attempt/,
+        ),
+      });
+    } finally {
+      await worktree.dispose();
+    }
+  });
+
   it("asks the chunker once to fix an install that already failed, and keeps the fix in the chunk", async () => {
     const root = await makeRepoWithCommit(await tempDir());
     const gitHelper = new GitHelper(root);

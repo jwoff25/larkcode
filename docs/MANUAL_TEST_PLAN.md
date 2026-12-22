@@ -4745,6 +4745,19 @@ warns "This chunk still fails its checks after N attempts, so LarkCode is showin
 instead of stopping." with the failing command and its error. Asking in the chat to fix it, or rejecting the chunk
 with the problem, starts a fix. The answer-key flow keeps its answer key the same way.
 
+### DV-10 A fix the chunker can't finish doesn't fail the chunk
+
+1. Use a thinking model that ignores thinking budgets (DeepSeek V4.1 Flash on the Alibaba Token Plan) on a chunk of
+   60 lines or more whose first attempt fails its build.
+2. Watch the fix round.
+
+**Expected:** if a reply is cut off at the output limit, the next try answers without thinking first (it starts
+writing within seconds, with no "is thinking" line). If every try is cut off, LarkCode doesn't stop with "The chunker
+model failed": a note reads "The chunker couldn't write a fix: …" and the reply shows the earlier attempt with the
+"…LarkCode is showing the attempt that got furthest instead of stopping" warning. In the chunker's reasoning, the
+line budget reads as a guide ("Line budget: about N lines … It's a guide, not a hard limit"), so it doesn't recount
+its draft line by line.
+
 ## A window never goes blank (WB)
 
 Desktop app only. Run it from source (`pnpm desktop`) so the developer tools are at hand.

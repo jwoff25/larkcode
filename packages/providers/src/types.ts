@@ -64,6 +64,11 @@ export interface TextRequest {
    * is still returned in `TextResponse.text`.
    */
   onText?: (delta: string) => void;
+  /**
+   * `false` asks a thinking model to answer straight away, without reasoning first, where the provider can switch
+   * that off (DeepSeek, Qwen and the Token Plan). Others ignore it.
+   */
+  thinking?: false;
 }
 
 /** Token counts for one or more calls. Some providers don't report them, so all are optional. */

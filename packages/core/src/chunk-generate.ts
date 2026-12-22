@@ -12,7 +12,7 @@ import {
   RETURN_FIXED_FILES,
   writeCheckedChunkFiles,
 } from "./chunk-code.js";
-import { chunkLineLimit } from "./chunk-plan.js";
+import { chunkLineLimit, lineBudgetLine } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
 import type { LatestVersionLookup } from "./dependency-versions.js";
 import { type DesignReviewContext, reviewChunkDesign } from "./design-review.js";
@@ -95,7 +95,7 @@ export function chunkGeneratePrompt(
       "- Keep the code already in the project, follow its style and naming, and extend files rather than rewrite " +
       "them.\n" +
       "- Return the full new contents of each file you change. Only change the chunk's files, plus what the " +
-      "wiring rule below needs. Stay within the line budget; tests don't count against it.\n" +
+      "wiring rule below needs. Aim for the line budget; tests don't count against it.\n" +
       `- ${WIRING_RULE}\n` +
       `- ${DEPENDENCY_FILE_RULE}\n` +
       "- Follow the conventions the user's edits taught.\n" +
@@ -118,8 +118,8 @@ function renderChunkGenerateMessages(
     `The project as it is now:\n${project}`,
     `Check commands: ${JSON.stringify(checks ?? {})}`,
     `This chunk (${position.index} of ${position.total}): ${chunk.title}\nIntent: ${chunk.intent}\n` +
-      `Files: ${chunk.files.join(", ")}\nLine budget: at most ${chunkLineLimit(chunk, budget)} lines added plus ` +
-      `removed.\nItems:\n${renderItems(chunk.items ?? [])}`,
+      `Files: ${chunk.files.join(", ")}\n${lineBudgetLine(chunkLineLimit(chunk, budget))}\n` +
+      `Items:\n${renderItems(chunk.items ?? [])}`,
     ...chunk.attempts.map(
       (attempt) =>
         `The user rejected this approach for the chunk; don't repeat it: ${attempt.summary} (${attempt.reason ?? "no reason given"})`,

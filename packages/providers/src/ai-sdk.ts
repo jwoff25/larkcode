@@ -39,6 +39,8 @@ export interface AiSdkProviderOptions {
   capabilities: ModelCapabilities;
   /** Passed through to the AI SDK as `providerOptions`. */
   providerOptions?: ProviderOptions;
+  /** Used instead of `providerOptions` for a request with `thinking: false`; unset where thinking can't be turned off. */
+  noThinkingOptions?: ProviderOptions;
   /** Overrides `DEFAULT_TIMEOUT_MS`: how long the call may go without sending anything. */
   timeoutMs?: number;
   /** Overrides `MAX_REQUEST_MS`, for tests. */
@@ -79,7 +81,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         maxOutputTokens: request.maxOutputTokens ?? options.defaultMaxOutputTokens,
         maxRetries: TRANSIENT_RETRIES,
         abortSignal: signal,
-        providerOptions,
+        providerOptions: request.thinking === false ? (options.noThinkingOptions ?? providerOptions) : providerOptions,
         // Collected and returned rather than printed, so clients decide whether to show them.
         onWarning: (event) => warnings.push(...event.warnings.map(formatWarning)),
         // Errors are thrown from the stream below instead of logged.
