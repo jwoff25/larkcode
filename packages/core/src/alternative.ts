@@ -16,11 +16,19 @@ import {
 import {
   type ChunkCodeEvent,
   type ChunkFileState,
+  fixRoundGaveUp,
   MAX_CHUNK_CODE_ROUNDS,
   truncateDiff,
   withOmittedFiles,
 } from "./chunk-code.js";
-import { CHUNK_TITLE_RULE, checkBudget, chunkLineLimit, oversizeWarning, withOverBudget } from "./chunk-plan.js";
+import {
+  CHUNK_TITLE_RULE,
+  checkBudget,
+  chunkLineLimit,
+  lineBudgetLine,
+  oversizeWarning,
+  withOverBudget,
+} from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
 import { DependencyCrashWatch, findDependencyCrash } from "./dependency-crash.js";
 import {
@@ -84,7 +92,7 @@ export const alternativePrompt: RolePrompt<AlternativePromptInput, AlternativeOu
     "- Never repeat a rejected approach, and never return a fixed chunk unchanged.\n" +
     "- Do what the chunk is for, so the project keeps moving towards the spec. You may change the chunk's title, " +
     "intent and files to fit the new approach, but keep what later chunks rely on working where you can.\n" +
-    "- Return the full new contents of each file you change. Stay within the line budget, and leave the project " +
+    "- Return the full new contents of each file you change. Aim for the line budget, and leave the project " +
     "building.\n" +
     "- Follow the conventions the user's edits taught.\n" +
     "- Keep the project runnable: if the chunk adds to the program's entry point (the server, CLI or app file the " +
@@ -104,7 +112,7 @@ function renderAlternativeMessages(input: AlternativePromptInput): { role: "user
     `Approved spec:\n${spec}`,
     `Conventions:\n${conventions}`,
     `This chunk (${chunk.id}): ${chunk.title}\nIntent: ${chunk.intent}\nFiles: ${chunk.files.join(", ")}\n` +
-      `Line budget: at most ${limit} lines added plus removed.`,
+      lineBudgetLine(limit),
     ...rejected.map(({ attempt, patch }, i) => renderAttempt(attempt, patch, i + 1)),
     ...files.map((file) =>
       file.current === undefined ? `${file.path} doesn't exist yet.` : `Now:\n${renderFile(file.path, file.current)}`,
@@ -181,7 +189,17 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
   let stopped: string | undefined;
   for (let round = 1; round <= MAX_CHUNK_CODE_ROUNDS; round++) {
     onProgress({ type: "chunk-rewriting", round });
-    const answer = (await runRole(chunker, alternativePrompt, { ...input, problems }, { signal, explorer })).value;
+    let answer: AlternativeOutput;
+    try {
+      answer = (await runRole(chunker, alternativePrompt, { ...input, problems }, { signal, explorer })).value;
+    } catch (err) {
+      // A fix round the model can't answer leaves the attempts already written: show the best of them.
+      const reason = furthest === undefined ? undefined : fixRoundGaveUp(err);
+      if (reason === undefined) throw err;
+      narrate(reason);
+      stopped = reason;
+      break;
+    }
     // A fix often resends only the files it changed: the rest of the previous attempt stays part of the chunk.
     const value = problems === undefined ? answer : withOmittedFiles(answer, problems.previous);
     const sha = await git.commitFiles({

@@ -300,6 +300,12 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   (2025.1) aren't majors, a lookup that fails counts as unknown, and `LARKCODE_NO_REGISTRY=1` turns lookups off (the
   test suites set it). The answer key (answer-key chunking) gets the same check. Each fix round's answer is merged over the previous attempt (`withOmittedFiles`), so a fix
   that resends only the file it corrected no longer drops the rest of the chunk.
+- **Replies cut off at the output limit.** The chunk prompts state the line budget as a guide (`lineBudgetLine`:
+  "about N lines … don't count lines while you work"): "at most N lines" sent DeepSeek on the Token Plan, which ignores
+  the thinking budget, into recounting its draft until all 32k output tokens were reasoning. After a cut-off reply,
+  `generateObject` retries with `thinking: false` (DeepSeek, Qwen and the Token Plan switch reasoning off for that
+  request) and doesn't resend the partial reply. A fix round the chunker still can't answer (`fixRoundGaveUp`) ends
+  the rounds: the attempt that got furthest is shown with the `chunk-unchecked` warning instead of the step failing.
 - **Crashes inside a package** (`dependency-crash.ts`). A failed build or test whose trace lies entirely in installed
   packages (node_modules, site-packages, the Cargo registry, the Go module cache, gems, Composer's vendor folder, the
   Maven and Gradle caches, or jars named in Java frames) or the language's runtime,

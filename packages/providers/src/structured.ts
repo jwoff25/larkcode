@@ -57,6 +57,10 @@ export async function generateObject<T>(
   let usage: TokenUsage = {};
   const warnings = new Set<string>();
 
+  // Set once a reply is cut off at the output limit: a thinking model that reasons until the limit (seen with
+  // DeepSeek on the Token Plan, which ignores the thinking budget) does the same on a plain retry, so the retries
+  // answer without thinking first.
+  let isThinkingOff = false;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const response = await provider.generateText({
       system,
@@ -65,6 +69,7 @@ export async function generateObject<T>(
       maxOutputTokens: request.maxOutputTokens,
       signal: request.signal,
       onReasoning: request.onReasoning,
+      ...(isThinkingOff ? { thinking: false as const } : {}),
     });
     usage = addUsage(usage, response.usage);
     for (const warning of response.warnings) warnings.add(warning);
@@ -72,9 +77,13 @@ export async function generateObject<T>(
     if (parsed.ok) return { value: parsed.value, attempts: attempt, usage, warnings: [...warnings] };
 
     rejected.push({ text: response.text, problem: parsed.error });
-    // Anthropic rejects empty assistant turns, so an empty reply is shown as a placeholder.
-    messages.push({ role: "assistant", content: response.text.trim() || "(empty reply)" });
-    messages.push({ role: "user", content: retryFeedback(parsed.error) });
+    const isCutOff = response.finishReason === "length";
+    if (isCutOff) isThinkingOff = true;
+    // Anthropic rejects empty assistant turns, so an empty reply is shown as a placeholder. A cut-off reply isn't sent
+    // back: it is only the start of an answer, and resending it fills the context the retry needs.
+    const sentBack = isCutOff ? "" : response.text.trim();
+    messages.push({ role: "assistant", content: sentBack || (isCutOff ? "(reply cut off)" : "(empty reply)") });
+    messages.push({ role: "user", content: isCutOff ? CUT_OFF_FEEDBACK : retryFeedback(parsed.error) });
   }
   throw new StructuredOutputError(provider.id, rejected);
 }
@@ -147,6 +156,12 @@ function outermostObject(text: string): string | undefined {
   const end = text.lastIndexOf("}");
   return start !== -1 && end > start ? text.slice(start, end + 1) : undefined;
 }
+
+/** Sent after a reply that was cut off at the output limit; the retry answers without thinking first. */
+export const CUT_OFF_FEEDBACK =
+  "Your last reply was cut off at the output limit before the JSON was finished, most likely while you were still " +
+  "working it out. Answer now with the JSON value only: decide quickly, don't recount or second-guess, and keep " +
+  "every text field short.";
 
 function retryFeedback(problem: string): string {
   return `${problem}\n\nSend the corrected JSON value only.`;

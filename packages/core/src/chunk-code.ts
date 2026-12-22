@@ -1,4 +1,4 @@
-import type { ModelProvider } from "@larkcode/providers";
+import { type ModelProvider, StructuredOutputError } from "@larkcode/providers";
 import { type Budget, fileKind, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
@@ -14,7 +14,7 @@ import {
   smokeProblem,
   smokeSteps,
 } from "./checks.js";
-import { checkBudget, chunkLineLimit, type OversizeChunk, oversizeWarning } from "./chunk-plan.js";
+import { checkBudget, chunkLineLimit, lineBudgetLine, type OversizeChunk, oversizeWarning } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
 import { type DependencyCrash, DependencyCrashWatch, findDependencyCrash } from "./dependency-crash.js";
 import {
@@ -161,7 +161,7 @@ function renderChunkCodeMessages(input: ChunkCodePromptInput): { role: "user" | 
     `Approved spec:\n${spec}`,
     `Conventions:\n${conventions}`,
     `This chunk (${chunk.id}): ${chunk.title}\nIntent: ${chunk.intent}\nFiles: ${chunk.files.join(", ")}\n` +
-      `Line budget: at most ${limit} lines added plus removed.`,
+      lineBudgetLine(limit),
     `How the project differs from what the plan expected before this chunk (expected → actual):\n${truncateDiff(departures)}`,
     ...chunk.attempts.map(
       (attempt) =>
@@ -344,7 +344,17 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     | undefined;
   for (let round = 1; round <= rounds; round++) {
     onProgress({ type: "chunk-rewriting", round });
-    const answer = (await runRole(chunker, prompt, { ...input, problems } as TInput, { signal, explorer })).value;
+    let answer: ChunkCodeOutput;
+    try {
+      answer = (await runRole(chunker, prompt, { ...input, problems } as TInput, { signal, explorer })).value;
+    } catch (err) {
+      // A fix round the model can't answer leaves the attempts already written: show the best of them.
+      const reason = furthest !== undefined || builtWithUnused !== undefined ? fixRoundGaveUp(err) : undefined;
+      if (reason === undefined) throw err;
+      narrate(reason);
+      stopped = reason;
+      break;
+    }
     // A fix often resends only the files it changed: the rest of the previous attempt stays part of the chunk.
     const value = problems === undefined ? answer : withOmittedFiles(answer, problems.previous);
     if (problems !== undefined && value.diagnosis) narrate(`The chunker's diagnosis: ${value.diagnosis}`);
@@ -492,6 +502,15 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     return { sha: furthest.sha, output: furthest.output };
   }
   throw new LarkCodeError(stopped ?? context.failure(failures));
+}
+
+/**
+ * Why a fix round stopped, when the chunker model gave no usable reply to it (every try cut off at the output limit,
+ * say), or undefined for any other error (a cancel, a network failure), which still stops the step.
+ */
+export function fixRoundGaveUp(err: unknown): string | undefined {
+  if (!(err instanceof LarkCodeError && err.cause instanceof StructuredOutputError)) return undefined;
+  return `The chunker couldn't write a fix: ${err.cause.message}`;
 }
 
 /** An attempt that failed its checks, kept in case none passes. */
