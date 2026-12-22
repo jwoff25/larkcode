@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ProviderRequestError, StructuredOutputError } from "./errors.js";
-import { addUsage, extractJson, generateObject, schemaInstructions, withPerCallText } from "./structured.js";
+import {
+  addUsage,
+  CUT_OFF_FEEDBACK,
+  extractJson,
+  generateObject,
+  schemaInstructions,
+  withPerCallText,
+} from "./structured.js";
 import { scriptedProvider } from "./testing.js";
 import type { Message } from "./types.js";
 
@@ -82,6 +89,31 @@ describe("generateObject", () => {
     await generateObject(provider, request());
 
     expect(requests[1]?.messages.at(-1)?.content).toContain("cut off");
+  });
+
+  it("retries a cut-off reply without thinking, and doesn't send the cut-off text back", async () => {
+    const { provider, requests } = scriptedProvider([
+      { text: '{"steps": [', finishReason: "length" },
+      "not json",
+      valid,
+    ]);
+
+    const result = await generateObject(provider, request());
+
+    expect(result.attempts).toBe(3);
+    expect(requests[0]?.thinking).toBeUndefined();
+    expect(requests[1]?.thinking).toBe(false);
+    expect(requests[2]?.thinking).toBe(false);
+    expect(requests[1]?.messages.at(-2)).toEqual({ role: "assistant", content: "(reply cut off)" });
+    expect(requests[1]?.messages.at(-1)?.content).toBe(CUT_OFF_FEEDBACK);
+  });
+
+  it("keeps thinking on for retries after other problems", async () => {
+    const { provider, requests } = scriptedProvider(["not json", valid]);
+
+    await generateObject(provider, request());
+
+    expect(requests[1]?.thinking).toBeUndefined();
   });
 
   it("replaces an empty reply with a placeholder, since some APIs reject empty assistant turns", async () => {
