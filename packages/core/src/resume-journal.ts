@@ -186,5 +186,6 @@ function replyKey(providerId: string, request: TextRequest): string {
     messages: request.messages,
     json: request.json?.name ?? null,
     maxOutputTokens: request.maxOutputTokens ?? null,
+    ...(request.thinking === false ? { thinking: false } : {}),
   });
 }

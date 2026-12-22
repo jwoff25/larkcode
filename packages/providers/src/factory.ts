@@ -50,6 +50,9 @@ export const DEFAULT_MAX_CONTEXT: Readonly<Record<ProviderKind, number>> = {
 export const QWEN_THINKING_BUDGET = 8_192;
 export const QWEN_DEFAULT_MAX_OUTPUT_TOKENS = 32_768;
 
+/** DeepSeek's switch for answering without thinking first. */
+const DEEPSEEK_NO_THINKING = { deepseek: { thinking: { type: "disabled" } } } as const;
+
 /** Environment and test seams for `createProvider`. */
 export interface CreateProviderOptions {
   /** Where API keys are read from: pass `process.env` from the entry point. */
@@ -117,7 +120,8 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         ...common,
         model: deepseek(ref.model),
         capabilities: { maxContext, structuredOutput: "json-mode" },
-        ...(ref.thinking === false ? { providerOptions: { deepseek: { thinking: { type: "disabled" } } } } : {}),
+        ...(ref.thinking === false ? { providerOptions: DEEPSEEK_NO_THINKING } : {}),
+        noThinkingOptions: DEEPSEEK_NO_THINKING,
       });
     }
     case "qwen":
@@ -139,6 +143,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
               ? { enableThinking: false }
               : { thinkingBudget: ref.thinkingBudget ?? QWEN_THINKING_BUDGET },
         },
+        noThinkingOptions: { alibaba: { enableThinking: false } },
       });
     }
     case "kimi": {

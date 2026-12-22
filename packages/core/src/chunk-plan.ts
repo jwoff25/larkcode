@@ -222,6 +222,19 @@ export function chunkLineLimit(chunk: Pick<PlannedChunk, "boilerplate">, budget:
   return chunk.boilerplate ? budget.boilerplateMax : budget.targetMax;
 }
 
+/**
+ * The line budget as a chunker prompt states it. A soft target, said to be one: "at most N lines" sent thinking models
+ * into recounting their draft over and over, trimming a line here and there, until the reply hit the output limit
+ * and the chunk failed. LarkCode measures the size itself, and an oversized chunk that works is kept.
+ */
+export function lineBudgetLine(limit: number): string {
+  return (
+    `Line budget: about ${limit} lines added plus removed (tests don't count). It's a guide, not a hard limit: ` +
+    "LarkCode measures the chunk itself, so don't count lines while you work, and never cut what the chunk needs to " +
+    "save a few."
+  );
+}
+
 /** A chunk that changes more lines than its budget allows. */
 export interface OversizeChunk {
   id: ChunkId;
