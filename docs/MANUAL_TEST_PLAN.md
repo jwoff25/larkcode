@@ -4758,6 +4758,19 @@ model failed": a note reads "The chunker couldn't write a fix: …" and the repl
 line budget reads as a guide ("Line budget: about N lines … It's a guide, not a hard limit"), so it doesn't recount
 its draft line by line.
 
+### DV-11 A fix round looks at the project before it fixes
+
+1. Make a chunk's first attempt fail on something outside its own files: for example, in a TypeScript project with
+   `"paths": { "@/*": ["./src/*"] }` in tsconfig.json, plan a chunk that imports a module under `src/lib/` and wait
+   for an attempt that imports it as `@/rooms/...` (or edit Settings so the build fails until a config file changes).
+2. Watch the chat steps of the fix round.
+
+**Expected:** after "Attempt 1 at this chunk isn't right yet…", the chunker looks at the project again (steps such as
+"Checking the @ alias" and the files it reads, typically the file or setting the error names), then a note reads
+"The chunker's diagnosis: <cause> The fix: <change>", and only then is the fix written. The fixed attempt follows
+that diagnosis. A version ask before any check ("This chunk adds older releases…") goes straight to the rewrite with
+no diagnosis.
+
 ## A window never goes blank (WB)
 
 Desktop app only. Run it from source (`pnpm desktop`) so the developer tools are at hand.

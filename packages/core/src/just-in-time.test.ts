@@ -283,7 +283,7 @@ describe("just-in-time delivery", () => {
     expect(await readProjectFile(root, "src/main.mjs")).toBe(MAIN);
     // The failed build went back to the chunker with the project it failed on; only the fix was shown.
     expect(chunker.requests[2]?.messages.at(-1)?.content).toMatch(
-      /^That chunk didn't pass LarkCode's checks:\n- After this chunk the project doesn't build\./,
+      /^That chunk didn't pass LarkCode's checks:\n- Your diagnosis, from the error and the files you looked at: .*\n- After this chunk the project doesn't build\./,
     );
     expect(chunker.requests[2]?.messages[0]?.content).toContain(`<file path="src/sum.mjs">\n${SUM_V1}`);
     expect(events.map((e) => e.type)).toEqual([
