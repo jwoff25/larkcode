@@ -33,6 +33,7 @@ import { OpenWindowsStore } from "./open-windows-store.js";
 import { createElectronPageRenderer } from "./page-renderer.js";
 import { lazyNodePtySpawn } from "./pty-loader.js";
 import { RecentProjectsStore } from "./recent-projects.js";
+import { fileLog, watchRenderer } from "./renderer-watch.js";
 import { startUpdates, updatePolicy } from "./updates.js";
 import { isAppUrl, isExternalLink, isTrustedSender, secureWebPreferences } from "./window-security.js";
 import { APP_NAME, createWindowSession } from "./window-session.js";
@@ -84,6 +85,8 @@ const spawnPty = lazyNodePtySpawn({
   arch: process.arch,
   onProblem: (problem) => console.warn(`LarkCode: ${problem}`),
 });
+/** The app's log (on macOS ~/Library/Logs/LarkCode/larkcode.log): window crashes and errors from its page. */
+const appLog = fileLog(() => join(app.getPath("logs"), "larkcode.log"));
 let checkForUpdates: () => Promise<void> = async () => {};
 /** Set when the user quits, so a quit held up by a running step's question can carry on once they answer it. */
 let isQuitting = false;
@@ -276,6 +279,8 @@ function createWindow(projectRoot?: string, onOpenFailed = showOpenFailure): Bro
   });
   // The page never needs a <webview>; refuse one even if something manages to create it.
   contents.on("will-attach-webview", (event) => event.preventDefault());
+  // A crashed page reloads instead of leaving a blank window; crashes and page errors go to the app log.
+  watchRenderer(contents, appLog);
 
   void (DEV_SERVER_URL ? window.loadURL(DEV_SERVER_URL) : window.loadFile(RENDERER_FILE));
   return window;

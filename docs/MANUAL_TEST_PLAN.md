@@ -4744,3 +4744,34 @@ package or version, a config file, or the environment). A fix may change a tool'
 warns "This chunk still fails its checks after N attempts, so LarkCode is showing the attempt that got furthest
 instead of stopping." with the failing command and its error. Asking in the chat to fix it, or rejecting the chunk
 with the problem, starts a fix. The answer-key flow keeps its answer key the same way.
+
+## A window never goes blank (WB)
+
+Desktop app only. Run it from source (`pnpm desktop`) so the developer tools are at hand.
+
+### WB-1 A drawing error shows what failed
+
+1. Make a panel throw while drawing: temporarily add `throw new Error("test crash")` to the top of `ChatPanel` in
+   `packages/ui/src/chat/chat-panel.tsx`, then open a project.
+
+**Expected:** instead of a blank white window, the window reads "This window hit a bug" with the error ("test crash"),
+a **Reload window** button, **Copy details**, and a "Details for a bug report" section holding the stack. Remove the
+throw, click **Reload window**: the project opens where it was.
+
+### WB-2 A crashed window comes back by itself
+
+1. Open a project and start a step that takes a while (for example **Show next chunk**).
+2. While it runs, kill the window's page process: in Activity Monitor, quit the "LarkCode Helper (Renderer)" process
+   (or "Electron Helper (Renderer)" when run from source).
+
+**Expected:** the window reloads by itself within a second and shows the project. The step keeps running in the
+background and its result appears when it finishes (the chat refreshes on the next action). A second crash within a
+minute isn't reloaded again, so a page that crashes as it loads can't loop.
+
+### WB-3 Crashes and page errors are logged
+
+1. After WB-1 or WB-2, open `~/Library/Logs/LarkCode/larkcode.log` on macOS (`%APPDATA%\LarkCode\logs` on Windows,
+   `~/.config/LarkCode/logs` on Linux).
+
+**Expected:** timestamped lines such as "window page process ended: crashed (exit code …)", "reloading the window"
+and "page error: LarkCode: the window failed to draw …". The file is moved to `larkcode.log.old` once it passes 1 MB.
