@@ -8,6 +8,12 @@ export const FileChangeSchema = z.strictObject({
   patch: z.string(),
 });
 
+/** Whether a file's diff adds the file, rather than changing one that was there. */
+export function isNewFile(patch: string): boolean {
+  const header = patch.split("\n@@", 1)[0] ?? "";
+  return /^(?:new file mode |--- \/dev\/null$)/m.test(header);
+}
+
 /** An inclusive, 1-based line range. */
 export const LineRangeSchema = z
   .strictObject({
@@ -55,6 +61,22 @@ export const FilePurposeSchema = z.strictObject({
   purpose: z.string().min(1).max(300),
 });
 export type FilePurpose = z.infer<typeof FilePurposeSchema>;
+
+/** Longest summary of a file, in characters. The explainer is asked for about 80 words (5 or 6 lines on screen). */
+export const MAX_FILE_SUMMARY = 1500;
+
+/**
+ * What one of the chunk's files is for and what the code in it does, in plain language, with how it read before the
+ * chunk so the UI can highlight what changed.
+ */
+export const FileSummarySchema = z.strictObject({
+  file: ProjectPathSchema,
+  /** The file as it is after the chunk. Plain text. */
+  summary: z.string().min(1).max(MAX_FILE_SUMMARY),
+  /** The summary as it read before the chunk; null for a file the chunk adds, or when nothing described it. */
+  before: z.string().min(1).max(MAX_FILE_SUMMARY).nullable(),
+});
+export type FileSummary = z.infer<typeof FileSummarySchema>;
 
 /** The folder that holds the project's top-level files, in `FolderPurpose.folder`. */
 export const TOP_FOLDER = ".";
@@ -107,6 +129,8 @@ export const ChunkSchema = z.strictObject({
   filePurposes: z.array(FilePurposeSchema).optional(),
   /** What each folder the chunk touches is for. Absent in chunks presented before LarkCode described folders. */
   folderPurposes: z.array(FolderPurposeSchema).optional(),
+  /** What each changed file is and does, in plain language. Absent in chunks presented before LarkCode wrote them. */
+  fileSummaries: z.array(FileSummarySchema).optional(),
   /** Null for the last chunk in the plan. */
   next: NextSchema.nullable(),
   verify: z.string().min(1),

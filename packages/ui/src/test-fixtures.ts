@@ -176,7 +176,7 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "session.chat": vi.fn(done),
     "session.setChatMode": vi.fn(done),
     "session.listFiles": vi.fn(async () => []),
-    "session.readFile": vi.fn(async ({ path }) => ({ path, content: "", notes: [] })),
+    "session.readFile": vi.fn(async ({ path }) => ({ path, content: "", notes: [], summary: null })),
     "session.chunkCommits": vi.fn(async () => []),
     "session.changedSinceApproval": vi.fn(async () => false),
     "session.tokenUsage": vi.fn(async () => ({

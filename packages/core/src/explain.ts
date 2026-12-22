@@ -2,7 +2,9 @@ import {
   AnnotationSchema,
   type Config,
   FilePurposeSchema,
+  FileSummarySchema,
   FolderPurposeSchema,
+  isNewFile,
   type PlanChunk,
   TOP_FOLDER,
   UnitTestSchema,
@@ -11,6 +13,23 @@ import {
 import { z } from "zod";
 import type { RolePrompt } from "./roles.js";
 import { writingGuide } from "./writing-guide.js";
+
+/** What the explainer says about one file; `before` is only read for a file nothing has described yet. */
+export const FileSummaryReplySchema = FileSummarySchema.extend({
+  before: FileSummarySchema.shape.before.default(null),
+});
+export type FileSummaryReply = z.output<typeof FileSummaryReplySchema>;
+
+/** How to write a file's summary, for every prompt that asks for one. */
+export const FILE_SUMMARY_RULE =
+  "- fileSummaries: for every file the chunk changed (not deleted), a short summary of the whole file as it is after " +
+  "the chunk: what the file is for, then what the code inside it does. At most 5 short sentences, about 80 words; " +
+  "fewer for a small file. Write it for someone who doesn't program: everyday words, surface level, no names of " +
+  "functions, types, libraries or patterns, no file paths. Plain text only: no Markdown, lists or line breaks. " +
+  "The user sees what differs from the file's earlier summary highlighted, so when an earlier summary is given, start " +
+  "from it: keep every sentence that is still true word for word, and change, add or remove only what the chunk " +
+  "changed about the file. Set before to null, except for a file listed as having no earlier summary: there, before " +
+  "is the summary as it would have read before the chunk, and summary is that text updated the same way.";
 
 /** The explainer's notes on one chunk. Core adds the code changes, the ids and the next chunk's title. */
 const ExplanationShapeSchema = z.strictObject({
@@ -21,6 +40,8 @@ const ExplanationShapeSchema = z.strictObject({
   // Defaulted, so a reply that leaves them out still explains the chunk; the tabs then show only paths.
   filePurposes: z.array(FilePurposeSchema).default([]),
   folderPurposes: z.array(FolderPurposeSchema).default([]),
+  // Defaulted too: core asks again for the ones a reply leaves out (see `describeFiles`).
+  fileSummaries: z.array(FileSummaryReplySchema).default([]),
   next: z.strictObject({ summary: z.string().min(1), connectsVia: z.string().min(1) }).nullable(),
 });
 export type Explanation = z.output<typeof ExplanationShapeSchema>;
@@ -106,6 +127,8 @@ export interface ExplainPromptInput {
   position: { index: number; total: number };
   files: readonly ExplainedFile[];
   nextChunk: PlanChunk | undefined;
+  /** The changed files' summaries from before the chunk, by path, for those that have one. */
+  summariesBefore?: ReadonlyMap<string, string>;
   /** Set when the user asked for the chunk to be explained again: the explanation they already read. */
   previous?: Pick<Explanation, "summary" | "annotations" | "whyNotes">;
   /** What the user found unclear, when they said. */
@@ -139,6 +162,7 @@ export function explainPrompt(
       'it."). Say what the file is responsible for, not what this chunk changes in it.\n' +
       "- folderPurposes: for every folder listed under Folders, what that part of the project does, in one short " +
       'sentence of at most about 15 words. "." is the project\'s top folder.\n' +
+      `${FILE_SUMMARY_RULE}\n` +
       "- next: how the next chunk builds on this one, or null for the last chunk.\n" +
       "Explain only what the chunk's code shows; don't reveal code from later chunks.\n\n" +
       writingGuide("explanation"),
@@ -148,7 +172,7 @@ export function explainPrompt(
 }
 
 function renderExplainInput(input: ExplainPromptInput): string {
-  const { spec, depth, chunk, position, files, nextChunk, previous, focus } = input;
+  const { spec, depth, chunk, position, files, nextChunk, summariesBefore, previous, focus } = input;
   const style =
     depth === "teach"
       ? "Depth: teach. The reader is learning: explain concepts, name the language features used, and be thorough."
@@ -157,11 +181,8 @@ function renderExplainInput(input: ExplainPromptInput): string {
     `Approved spec:\n${spec}`,
     style,
     `Chunk ${position.index} of ${position.total} (${chunk.id}): ${chunk.title}\nIntent: ${chunk.intent}`,
-    ...files.map((file) =>
-      file.content === undefined
-        ? `The chunk deletes ${file.path}.\nDiff:\n${file.patch}`
-        : `${file.path} after the chunk:\n${numberLines(file.content)}\n\nDiff:\n${file.patch}`,
-    ),
+    ...files.map(renderChangedFile),
+    renderSummariesBefore(files, summariesBefore ?? new Map()),
     `Folders: ${touchedFolders(files).join(", ")}`,
     nextChunk === undefined
       ? "This is the last chunk."
@@ -176,6 +197,24 @@ function renderExplainInput(input: ExplainPromptInput): string {
   }
   if (focus) parts.push(`What the user found unclear: ${focus}`);
   return parts.join("\n\n");
+}
+
+/** A changed file as the explainer reads it: its numbered lines after the chunk, and its diff. */
+export function renderChangedFile(file: ExplainedFile): string {
+  return file.content === undefined
+    ? `The chunk deletes ${file.path}.\nDiff:\n${file.patch}`
+    : `${file.path} after the chunk:\n${numberLines(file.content)}\n\nDiff:\n${file.patch}`;
+}
+
+/** What each changed file's summary said before the chunk, or that it is new or has none. */
+export function renderSummariesBefore(files: readonly ExplainedFile[], before: ReadonlyMap<string, string>): string {
+  const lines = files
+    .filter((file) => file.content !== undefined)
+    .map((file) => {
+      if (isNewFile(file.patch)) return `- ${file.path}: new file`;
+      return `- ${file.path}: ${before.get(file.path) ?? "no earlier summary, so give before as well"}`;
+    });
+  return `File summaries before the chunk:\n${lines.join("\n") || "(none)"}`;
 }
 
 function renderPrevious(previous: NonNullable<ExplainPromptInput["previous"]>): string {

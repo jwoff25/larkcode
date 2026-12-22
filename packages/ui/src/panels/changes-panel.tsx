@@ -1,4 +1,5 @@
 import type { PresentedChunkView } from "@larkcode/rpc";
+import { isNewFile } from "@larkcode/schema";
 import { useEffect, useMemo, useState } from "react";
 import { AnnotatedCode, type CodeRow } from "../annotated-code.js";
 import { annotationsForFile, unitTestNotes } from "../annotations.js";
@@ -8,6 +9,7 @@ import { useHarness, useSessionContext } from "../session-context.js";
 import { useRemovedTokens, useTokens } from "../use-tokens.js";
 import { useWorkspaceNav } from "../workspace-nav.js";
 import { ChunkDetails, ChunkIntro } from "./chunk-explanation.js";
+import { FileSummaryCard } from "./file-summary.js";
 import { FileTabs } from "./file-tabs.js";
 import { NotesToggle } from "./notes-toggle.js";
 
@@ -15,7 +17,7 @@ type ViewMode = "diff" | "file";
 
 /**
  * The chunk you're on, read top to bottom: its title and summary, its code (one file at a time, as a diff or the whole
- * file) with the notes in it, then why it was done this way and how to check it. File tabs are tinted by what the file
+ * file, under a plain-language summary of the file with what the chunk changed in red) with the notes in it, then why it was done this way and how to check it. File tabs are tinted by what the file
  * is for and grouped by the folder they affect (hover one for what it's for), and unit tests link to the code they check.
  */
 export function ChangesPanel() {
@@ -38,8 +40,8 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
   const { notesMode } = useWorkspaceNav();
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
   const [header, setHeader] = useState<HTMLDivElement | null>(null);
-  useStickyMetrics(panel, header);
   const [selectedFile, setSelectedFile] = useState(chunk.changes[0]?.file ?? "");
+  useStickyMetrics(panel, header, selectedFile);
   const [focusLine, setFocusLine] = useState<number | undefined>(undefined);
   const [mode, setMode] = useState<ViewMode>("diff");
   const testLinks = useMemo(() => unitTestNotes(chunk.unitTests ?? []), [chunk.unitTests]);
@@ -72,6 +74,7 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
     return { label: link.label, onClick: () => select(link.file, link.line) };
   };
 
+  const about = chunk.fileSummaries?.find((s) => s.file === change.file);
   const { added, removed } = countChanges(diffRows);
 
   return (
@@ -104,6 +107,14 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
           </button>
         </fieldset>
       </div>
+      {about ? (
+        <FileSummaryCard
+          file={change.file}
+          summary={about.summary}
+          before={about.before}
+          note={isNewFile(change.patch) ? "New file" : undefined}
+        />
+      ) : null}
       <div className="changes-code" data-testid="changes-code">
         <AnnotatedCode
           // A new file or a followed link starts afresh, with the linked line pinned.
@@ -128,9 +139,11 @@ function ChunkChanges({ presented }: { presented: PresentedChunkView }) {
  * Tells the stylesheet where things are in the Changes tab, so the notes beside the code stick just under the sticky header
  * (never behind it) and always fit in the part of the panel that shows: the header's height, the panel's, where the code
  * starts and how far the panel is scrolled (`--changes-header-height`, `--changes-view-height`, `--changes-code-top`,
- * `--changes-scroll`). The header's height changes with the window (its tabs and toggles wrap), so it's measured.
+ * `--changes-scroll`). The header's height changes with the window (its tabs and toggles wrap), so it's measured,
+ * and measured again for each `file`, whose summary moves where the code starts.
  */
-function useStickyMetrics(panel: HTMLDivElement | null, header: HTMLDivElement | null): void {
+function useStickyMetrics(panel: HTMLDivElement | null, header: HTMLDivElement | null, file: string): void {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another file has a summary of another height.
   useEffect(() => {
     if (!panel || !header) return;
     const code = panel.querySelector<HTMLElement>(".changes-code");
@@ -153,5 +166,5 @@ function useStickyMetrics(panel: HTMLDivElement | null, header: HTMLDivElement |
       panel.removeEventListener("scroll", scrolled);
       observer.disconnect();
     };
-  }, [panel, header]);
+  }, [panel, header, file]);
 }

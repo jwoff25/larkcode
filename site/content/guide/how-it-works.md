@@ -34,6 +34,7 @@ Prefer a fully written, build-checked solution before the first chunk? Set `"chu
 
 Each chunk is written into your files when it is shown, with:
 
+- a plain-language **summary of each file** it changes, with what is different from last time in red,
 - **annotations** on its lines (hover over a marked line in the app),
 - a **description**: what it does, why it was done this way, and how to check it works,
 - **what's next**, and

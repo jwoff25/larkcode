@@ -188,6 +188,12 @@ export function explanationReply(file: string, endLine: number, hasNext: boolean
     unitTests: [],
     filePurposes: [{ file, purpose: `What ${file} is for.` }],
     folderPurposes: [{ folder: file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : ".", purpose: "The code." }],
+    // The fixtures' chunks change these files, and core drops summaries of files a chunk didn't change.
+    fileSummaries: [...new Set([file, "src/sum.mjs", "src/main.mjs", "test.mjs", "package.json"])].map((path) => ({
+      file: path,
+      summary: `This file holds ${path}. It has ${endLine} lines.`,
+      before: null,
+    })),
     next: hasNext ? { summary: "More code.", connectsVia: "the exports" } : null,
   });
 }

@@ -41,6 +41,12 @@ A chunk's notes are cards in the code, each just above the lines it explains, so
 or click (click again to unpin), and **Hidden** leaves only the coloured bars beside the marked lines. The window
 remembers your choice, and the Code panel uses it too.
 
+## What each file is for
+
+Above the code, **About this file** says in a few plain sentences what the open file is for and what its code does.
+Each chunk that changes a file updates its summary, and the words that changed are in red. Once you approve the chunk,
+the summary stays in the **Code** panel, which tells you if the file has changed since.
+
 ## Margin notes and explain mode
 
 When you approve a chunk, its explanations are kept as **margin notes** on the code they explain. The **Code** panel
