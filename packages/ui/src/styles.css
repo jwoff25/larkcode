@@ -327,6 +327,30 @@ code {
   margin-top: 16px;
 }
 
+/* Shown in place of the window when drawing it failed (see ErrorBoundary). */
+.crash-screen .crash-message {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.crash-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.crash-details {
+  width: 100%;
+  font-size: 12px;
+  color: var(--fg-faint);
+}
+
+.crash-details pre {
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .start h2 {
   font-size: 12px;
   font-weight: 600;
