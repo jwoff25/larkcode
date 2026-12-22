@@ -20,6 +20,8 @@ import {
   EMPTY_DESIGN_FILE,
   emptyChat,
   emptyMarginNotes,
+  type FileSummaries,
+  FileSummariesSchema,
   isLegacyQuiz,
   type LogEvent,
   LogEventSchema,
@@ -66,6 +68,8 @@ export const HARNESS_FILES = {
   replan: "replan.json",
   chat: "chat.json",
   marginNotes: "margin-notes.json",
+  /** What each file is for, kept from approved chunks (see `FileSummariesSchema`). */
+  fileSummaries: "file-summaries.json",
   resume: "resume.json",
   /** The skills the planner chose for the current task (see `ActiveSkillsSchema`). */
   skills: "skills.json",
@@ -221,6 +225,22 @@ export class HarnessStore {
   /** Validates and atomically writes `margin-notes.json`. */
   writeMarginNotes(notes: MarginNotes): Promise<void> {
     return this.writeJson(HARNESS_FILES.marginNotes, MarginNotesSchema, notes);
+  }
+
+  /** Reads and validates `file-summaries.json`, or returns none when no chunk has been approved with them yet. */
+  async readFileSummaries(): Promise<FileSummaries> {
+    try {
+      await access(this.path(HARNESS_FILES.fileSummaries));
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT")) return { files: [] };
+      throw err;
+    }
+    return this.readJson(HARNESS_FILES.fileSummaries, FileSummariesSchema);
+  }
+
+  /** Validates and atomically writes `file-summaries.json`. */
+  writeFileSummaries(summaries: FileSummaries): Promise<void> {
+    return this.writeJson(HARNESS_FILES.fileSummaries, FileSummariesSchema, summaries);
   }
 
   /** Reads and validates `env-values.json`, or returns none when LarkCode hasn't written an env file yet. */

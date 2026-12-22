@@ -4,6 +4,7 @@ import { ChatSchema } from "./chat.js";
 import { ChunkSchema } from "./chunk.js";
 import { ConfigSchema } from "./config.js";
 import { CursorSchema } from "./cursor.js";
+import { FileSummariesSchema } from "./file-summaries.js";
 import { LogEventSchema } from "./log.js";
 import { ManualTestsSchema } from "./manual-tests.js";
 import { MarginNotesSchema } from "./margin-notes.js";
@@ -28,6 +29,7 @@ export const harnessFileSchemas = {
   "replan.json": ReplanSchema,
   "chat.json": ChatSchema,
   "margin-notes.json": MarginNotesSchema,
+  "file-summaries.json": FileSummariesSchema,
   "resume.json": ResumeJournalSchema,
   "skills.json": ActiveSkillsSchema,
 } as const;

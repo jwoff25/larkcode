@@ -4,6 +4,7 @@ import type { Chunk, Role } from "@larkcode/schema";
 import { currentChunk, nextDeliveredChunk } from "./chunk-state.js";
 import { explainedFiles } from "./chunk-writer.js";
 import { explainPrompt } from "./explain.js";
+import { describeFiles } from "./file-summaries.js";
 import { GitHelper } from "./git.js";
 import { requirePhase, type SessionOptions } from "./phases.js";
 import { assertNotReadOnly } from "./read-only.js";
@@ -39,8 +40,13 @@ export async function reexplainChunk(projectRoot: string, options: ReexplainOpti
   const files = await explainedFiles(new GitHelper(root, { signal: options.signal }), chunk.baseSha, chunk.appliedSha);
   const nextPlanChunk = nextDeliveredChunk(plan, index);
   const focus = options.focus?.trim();
+  // The code is the same, so the summaries are still compared with how they read before the chunk.
+  const summariesBefore = new Map(
+    (chunk.fileSummaries ?? []).flatMap((s) => (s.before === null ? [] : [[s.file, s.before] as const])),
+  );
+  const explainer = options.providerFor("explainer");
   const { value: explanation } = await runRole(
-    options.providerFor("explainer"),
+    explainer,
     explainPrompt(files, nextPlanChunk !== undefined),
     {
       spec,
@@ -49,11 +55,19 @@ export async function reexplainChunk(projectRoot: string, options: ReexplainOpti
       position: { index: index + 1, total: plan.chunks.length },
       files,
       nextChunk: nextPlanChunk,
+      summariesBefore,
       previous: chunk,
       ...(focus ? { focus } : {}),
     },
     { signal: options.signal },
   );
+  const fileSummaries = await describeFiles(explainer, {
+    files,
+    before: summariesBefore,
+    // A reply without them keeps the summaries the user already read.
+    replies: explanation.fileSummaries.length > 0 ? explanation.fileSummaries : (chunk.fileSummaries ?? []),
+    signal: options.signal,
+  });
   const reexplained: Chunk = {
     ...chunk,
     summary: explanation.summary,
@@ -63,6 +77,7 @@ export async function reexplainChunk(projectRoot: string, options: ReexplainOpti
     // What the files are for doesn't change with the wording, so a reply without purposes keeps the earlier ones.
     filePurposes: explanation.filePurposes.length > 0 ? explanation.filePurposes : chunk.filePurposes,
     folderPurposes: explanation.folderPurposes.length > 0 ? explanation.folderPurposes : chunk.folderPurposes,
+    fileSummaries,
     next:
       nextPlanChunk === undefined || explanation.next === null
         ? null

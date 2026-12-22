@@ -3774,6 +3774,44 @@ also what kind of file it is). It goes when the pointer leaves or the header scr
 Keyboard focus shows the card at once. **Explain it differently** keeps the descriptions. A chunk explained before this
 change shows only the path and kind.
 
+## File summaries (FS)
+
+### FS-1 Every file in a chunk has a plain-language summary
+
+1. Start a task and present a chunk that adds at least two files. Click each file tab.
+2. Read the **About this file** box above the code.
+
+**Expected:** each file has at most 5 or 6 lines saying what it is for and what its code does, in everyday words with no
+function names or jargon. The box is marked "New file" and nothing in it is red.
+
+### FS-2 A later chunk updates the summary, with the changes in red
+
+1. Approve the chunk, then present one that adds code to one of the same files.
+
+**Expected:** the summary now covers the added code. Only the words that differ from the earlier summary are red, with
+"Red: changed by this chunk" beside the title; sentences that are still true read as they did. It works in light and
+dark mode, and for a chunk that was written ahead while you reviewed the one before.
+
+### FS-3 A file that was there before LarkCode
+
+1. In a project with existing code, present a chunk that changes a file LarkCode has never summarised.
+
+**Expected:** the summary describes the whole file, with what the chunk changed about it in red.
+
+### FS-4 Summaries in the Code panel
+
+1. After approving a chunk, open the Code panel and choose a file it changed. Then edit that file in an editor and
+   click **Refresh**.
+
+**Expected:** the summary sits above the code with nothing in red. After the edit it says "The file has changed since
+this was written". Files no approved chunk has changed show no summary.
+
+### FS-5 Summaries in the terminal
+
+1. Run `larkcode next` on a chunk.
+
+**Expected:** each file's diff starts with a line `About <file>: ...` with its summary.
+
 ## Many files at once (GL)
 
 ### GL-1 Approving a chunk after an unignored npm install

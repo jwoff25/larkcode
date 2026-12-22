@@ -232,6 +232,8 @@ export const BrowsedFileSchema = z.strictObject({
   /** The file's text, or null when it is binary or too large to show. */
   content: z.string().nullable(),
   notes: z.array(MarginNoteSchema),
+  /** What the file is and does, in plain language, and whether it has stayed the same since; null when unknown. */
+  summary: z.strictObject({ text: z.string(), isCurrent: z.boolean() }).nullable(),
 });
 export type BrowsedFileView = z.infer<typeof BrowsedFileSchema>;
 

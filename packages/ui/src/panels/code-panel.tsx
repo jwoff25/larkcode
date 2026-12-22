@@ -8,6 +8,7 @@ import { useHarness, useSessionContext } from "../session-context.js";
 import type { SessionControls } from "../use-session.js";
 import { useTokens } from "../use-tokens.js";
 import { useWorkspaceNav } from "../workspace-nav.js";
+import { FileSummaryCard } from "./file-summary.js";
 import { NotesToggle } from "./notes-toggle.js";
 
 /** Files longer than this are shown without syntax highlighting. */
@@ -265,6 +266,13 @@ function FileView({
         </span>
         {notes.length > 0 ? <NotesToggle /> : null}
       </div>
+      {file.summary ? (
+        <FileSummaryCard
+          file={path}
+          summary={file.summary.text}
+          note={file.summary.isCurrent ? undefined : "The file has changed since this was written"}
+        />
+      ) : null}
       {content === null ? (
         <p className="muted">This file is binary or too large to show.</p>
       ) : (
