@@ -13,9 +13,19 @@ export const MAX_TEXT_ATTACHMENTS_TOTAL_BYTES = 512 * 1024;
 export const ChatImageTypeSchema = z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 export type ChatImageType = z.infer<typeof ChatImageTypeSchema>;
 
+/** The project folder that files attached to chat messages are saved in, where the models and the code can use them. */
+export const CHAT_ASSETS_DIR = "assets";
+
+/** The project path of a file saved in `CHAT_ASSETS_DIR`: directly in the folder, and never a hidden file. */
+export const ChatAssetPathSchema = z
+  .string()
+  .max(300)
+  .regex(/^assets\/[^./\\][^/\\]*$/);
+
 /**
- * A file the user attached to a chat message, saved in `.harness/attachments/`. `id` is its file name there: the
- * SHA-256 of its bytes and an extension for its kind, so the same file attached twice is saved once.
+ * A file the user attached to a chat message. `id` is the SHA-256 of its bytes and an extension for its kind. `path`
+ * is where it was saved in the project. Without one it is in `.harness/attachments/`, named by its `id`: secrets,
+ * which must stay out of git, and files attached before LarkCode saved them in the project.
  */
 export const ChatAttachmentSchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -25,15 +35,26 @@ export const ChatAttachmentSchema = z.discriminatedUnion("kind", [
     name: z.string().min(1).max(255),
     mediaType: ChatImageTypeSchema,
     bytes: z.int().min(1).max(MAX_IMAGE_ATTACHMENT_BYTES),
+    path: ChatAssetPathSchema.optional(),
   }),
   z.strictObject({
     kind: z.literal("text"),
     id: z.string().regex(/^[0-9a-f]{64}\.txt$/),
     name: z.string().min(1).max(255),
     bytes: z.int().min(0).max(MAX_TEXT_ATTACHMENT_BYTES),
+    path: ChatAssetPathSchema.optional(),
   }),
 ]);
 export type ChatAttachment = z.infer<typeof ChatAttachmentSchema>;
+
+/**
+ * `.harness/chat-assets.json`: the files LarkCode saved in `CHAT_ASSETS_DIR` for the user, and the SHA-256 each had.
+ * While a file still has it, its being in the project is not an edit of the user's to review.
+ */
+export const ChatAssetsSchema = z.strictObject({
+  files: z.array(z.strictObject({ path: ChatAssetPathSchema, sha256: z.string().regex(/^[0-9a-f]{64}$/) })),
+});
+export type ChatAssets = z.infer<typeof ChatAssetsSchema>;
 
 /**
  * A file the user is attaching to a chat message, as a client sends it: its name and its bytes, base64-encoded.

@@ -13,6 +13,7 @@ import {
 import { narrate } from "./activity.js";
 import { type RejectedApproach, repeatsRejected, writeAlternative } from "./alternative.js";
 import { logCheckRun } from "./call-log.js";
+import { userEditsPathspec } from "./chat-assets.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, rewriteChunk } from "./chunk-code.js";
 import { generateChunk } from "./chunk-generate.js";
@@ -134,7 +135,7 @@ export async function writeChunk(
         preparing(source);
         sha = await generateForPlan({ ...context, config, spec, baseSha: base.sha, planChunk, onProgress });
       } else {
-        const isOnPlan = !(await git.hasChanges(stage.expectedSha, base.sha, PROJECT_PATHSPEC));
+        const isOnPlan = !(await git.hasChanges(stage.expectedSha, base.sha, await userEditsPathspec(git.cwd)));
         source = isOnPlan ? "answer-key" : "regenerated";
         preparing(source);
         sha = isOnPlan
@@ -386,7 +387,7 @@ async function rewriteForUserChanges(
   const { store, git, options, config, spec, base, expectedSha, stageSha, planChunk, onProgress } = context;
   const [conventions, departures, files] = await Promise.all([
     store.readText(HARNESS_FILES.conventions),
-    git.diff(expectedSha, base.sha, PROJECT_PATHSPEC),
+    git.diff(expectedSha, base.sha, await userEditsPathspec(git.cwd)),
     Promise.all(
       planChunk.files.map(
         async (path): Promise<ChunkFileState> => ({

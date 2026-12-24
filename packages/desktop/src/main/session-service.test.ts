@@ -1084,10 +1084,10 @@ describe("the desktop session service", () => {
       const image = { mediaType: "image/png", data: PNG };
       expect(requests.get("planner")?.map((r) => r.messages[0]?.images)).toEqual([[image], [image], [image]]);
       expect(result.view.harness?.request).toContain(
-        "build what the sketch shows\n\nThe user attached an image: `sketch.png`.",
+        "build what the sketch shows\n\nThe user attached an image: `sketch.png` (saved in the project as `assets/sketch.png`).",
       );
       expect(result.view.harness?.request).toContain(
-        "The user attached the file `notes.txt`:\n```\ntwo constants\n```",
+        "The user attached the file `notes.txt` (saved in the project as `assets/notes.txt`):\n```\ntwo constants\n```",
       );
       const trigger = result.view.harness?.chat[0]?.trigger;
       expect(trigger).toMatchObject({

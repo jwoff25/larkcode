@@ -13,6 +13,7 @@ import {
   type Role,
 } from "@larkcode/schema";
 import { logCheckRun } from "./call-log.js";
+import { userEditsPathspec } from "./chat-assets.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
@@ -101,7 +102,7 @@ export async function replan(projectRoot: string, options: ReplanOptions): Promi
     throw new LarkCodeError("answer-key.json and plan.json don't match (one stage per chunk is expected).");
   }
   const git = new GitHelper(root, { signal: options.signal });
-  const changedFiles = await git.changedFiles(oldStage.sha, request.baseSha, PROJECT_PATHSPEC);
+  const changedFiles = await git.changedFiles(oldStage.sha, request.baseSha, await userEditsPathspec(root));
   const done = plan.chunks.slice(0, index + 1);
   const remaining = plan.chunks.slice(index + 1);
   const stageOf = new Map(remaining.map((c, i) => [c.id, answerKey.stages[index + 1 + i]?.sha ?? oldStage.sha]));
@@ -168,7 +169,7 @@ export async function replan(projectRoot: string, options: ReplanOptions): Promi
         conventions,
         trigger,
         reasons: request.reasons,
-        departures: await git.diff(oldStage.sha, request.baseSha, PROJECT_PATHSPEC),
+        departures: await git.diff(oldStage.sha, request.baseSha, await userEditsPathspec(root)),
         shape,
         planned,
         current,

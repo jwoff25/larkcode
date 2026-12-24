@@ -218,9 +218,11 @@ describe("triageMessage", () => {
 
     const message = planner.requests[0]?.messages[0];
     expect(message?.content).toContain(
-      "The user's message:\nWhy does this fail?\n\nThe user attached an image: `screen.png`.",
+      "The user's message:\nWhy does this fail?\n\nThe user attached an image: `screen.png` (saved in the project as `assets/screen.png`).",
     );
-    expect(message?.content).toContain("The user attached the file `error.log`:\n```\nTypeError: x is undefined\n```");
+    expect(message?.content).toContain(
+      "The user attached the file `error.log` (saved in the project as `assets/error.log`):\n```\nTypeError: x is undefined\n```",
+    );
     expect(message?.images).toEqual([{ mediaType: "image/png", data: PNG_BASE64 }]);
   });
 
@@ -661,18 +663,19 @@ describe("chat turns", () => {
     expect(await takeChatOffer(root, id, "split")).toEqual({ request: "Build this page", attachments });
   });
 
-  it("deletes attached files once every turn that used them has left the chat", async () => {
+  it("deletes files kept in .harness/ once every turn that used them has left the chat, never those in assets/", async () => {
     const root = await idleProject();
-    const [shared, onlyOld] = await saveChatAttachments(root, [
-      { name: "shared.txt", data: Buffer.from("shared").toString("base64") },
-      { name: "old.txt", data: Buffer.from("old").toString("base64") },
+    const [shared, onlyOld, logo] = await saveChatAttachments(root, [
+      { name: "shared.key", data: Buffer.from("shared").toString("base64") },
+      { name: "old.key", data: Buffer.from("old").toString("base64") },
+      { name: "logo.png", data: PNG_BASE64 },
     ]);
-    if (!shared || !onlyOld) throw new Error("expected two attachments");
+    if (!shared || !onlyOld || !logo) throw new Error("expected three attachments");
     const message = (attachments: ChatAttachment[]) =>
       turn({ trigger: { type: "message", text: "see attached", mode: "code", attachments } });
     const dir = new HarnessStore(root).path(ATTACHMENTS_DIR);
 
-    await recordChatTurn(root, message([shared, onlyOld]));
+    await recordChatTurn(root, message([shared, onlyOld, logo]));
     await recordChatTurn(root, message([shared]));
     for (let i = 0; i < MAX_CHAT_TURNS - 2; i++) await recordChatTurn(root, turn());
     expect(await readdir(dir)).toHaveLength(2);
@@ -680,5 +683,6 @@ describe("chat turns", () => {
     await recordChatTurn(root, turn());
 
     expect(await readdir(dir)).toEqual([shared.id]);
+    expect(await readdir(join(root, "assets"))).toEqual(["logo.png"]);
   });
 });

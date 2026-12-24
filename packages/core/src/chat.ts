@@ -50,6 +50,7 @@ import {
   type ChatToolsOptions,
   renderToolResults,
   ToolNarrationSchema,
+  toolImages,
 } from "./chat-tools.js";
 import { SMALL_CHANGE_MAX_LINES } from "./chunk-plan.js";
 import { codeSelectionNote } from "./code-selection.js";
@@ -312,7 +313,7 @@ export async function triageMessage(
       options.providerFor("planner"),
       triagePrompt,
       { ...input, toolResults, toolRoundsLeft },
-      { signal: options.signal, images: attachments.images },
+      { signal: options.signal, images: [...attachments.images, ...toolImages(toolResults)] },
     );
     return value;
   });
