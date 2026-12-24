@@ -10,6 +10,7 @@ import {
 } from "ai";
 import { errorMessage, ProviderRequestError } from "./errors.js";
 import type {
+  FinishReason,
   JsonResponseFormat,
   Message,
   ModelCapabilities,
@@ -29,6 +30,9 @@ export const MAX_REQUEST_MS = 30 * 60_000;
 
 /** Retries the AI SDK makes, with backoff, for transient API errors such as 429, 5xx and dropped connections. */
 const TRANSIENT_RETRIES = 2;
+
+/** What a reply ends with when the stream stopped without the API saying it was done. */
+const INCOMPLETE_REASONS: ReadonlySet<FinishReason> = new Set(["interrupted", "other", "error"]);
 
 type ProviderOptions = Parameters<typeof streamText>[0]["providerOptions"];
 
@@ -54,6 +58,10 @@ export interface AiSdkProviderOptions {
    * DeepSeek, Qwen) need no marks.
    */
   cacheMarker?: ProviderOptions;
+  /** A plain-language message for an API error this provider knows, or undefined for the error's own message. */
+  explainError?: (err: unknown) => string | undefined;
+  /** Fails a reply whose stream ended before the API said it was complete, instead of returning what arrived. */
+  requiresCompletion?: boolean;
 }
 
 /**
@@ -95,6 +103,9 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         else if (part.type === "text-delta" && part.text !== "") request.onText?.(part.text);
       }
       const [text, finishReason, usage] = await Promise.all([result.text, result.finishReason, result.totalUsage]);
+      if (options.requiresCompletion && INCOMPLETE_REASONS.has(finishReason)) {
+        throw new Error("the reply was interrupted before it was complete. Try again");
+      }
       return {
         text,
         usage: {
@@ -122,7 +133,9 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         );
       }
       if (request.signal?.aborted) throw new ProviderRequestError(id, "request was aborted", { cause: err });
-      throw new ProviderRequestError(id, `request failed: ${errorMessage(err)}`, { cause: err });
+      throw new ProviderRequestError(id, `request failed: ${options.explainError?.(err) ?? errorMessage(err)}`, {
+        cause: err,
+      });
     } finally {
       idle.stop();
     }

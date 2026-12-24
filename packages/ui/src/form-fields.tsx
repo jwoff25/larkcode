@@ -8,10 +8,14 @@ type TextFieldProps = {
   disabled?: boolean;
   placeholder?: string;
   inputMode?: "numeric" | "decimal";
+  /** Values to offer as the user types; any other can still be typed. */
+  suggestions?: readonly { id: string; name: string }[] | undefined;
   onChange: (value: string) => void;
 };
 
-export function TextField({ label, value, error, disabled, placeholder, inputMode, onChange }: TextFieldProps) {
+export function TextField(props: TextFieldProps) {
+  const { label, value, error, disabled, placeholder, inputMode, suggestions = [], onChange } = props;
+  const listId = useId();
   const id = useId();
   const errorId = useId();
   return (
@@ -23,11 +27,21 @@ export function TextField({ label, value, error, disabled, placeholder, inputMod
         disabled={disabled}
         placeholder={placeholder}
         inputMode={inputMode}
+        list={suggestions.length > 0 ? listId : undefined}
         spellCheck={false}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
         onChange={(event) => onChange(event.target.value)}
       />
+      {suggestions.length > 0 ? (
+        <datalist id={listId}>
+          {suggestions.map((suggestion) => (
+            <option key={suggestion.id} value={suggestion.id}>
+              {suggestion.name}
+            </option>
+          ))}
+        </datalist>
+      ) : null}
       {error ? <FieldError id={errorId}>{error}</FieldError> : null}
     </div>
   );

@@ -282,6 +282,18 @@ export const ApiKeyValueSchema = z
   .max(4096, "That is too long to be an API key.")
   .regex(/^\S+$/, "An API key has no spaces or line breaks.");
 
+/** The ChatGPT account whose plan runs `chatgpt` models. Its tokens never leave the host. */
+export const ChatGptStatusViewSchema = z.strictObject({
+  isSignedIn: z.boolean(),
+  /** The account's email; when signed out, the account that would be used again. Null when there is none. */
+  email: z.string().nullable(),
+});
+export type ChatGptStatusView = z.infer<typeof ChatGptStatusViewSchema>;
+
+/** A model the ChatGPT plan can run: its id, as `config.json` names it, and its display name. */
+export const ChatGptModelViewSchema = z.strictObject({ id: z.string().min(1), name: z.string().min(1) });
+export type ChatGptModelView = z.infer<typeof ChatGptModelViewSchema>;
+
 /** The GitHub connection: where the token comes from, whose it is, and what the chat may do with it. */
 export const GitHubStatusViewSchema = z.strictObject({
   /**
@@ -389,6 +401,18 @@ export const RPC_METHODS = {
     result: ApiKeysViewSchema,
   },
   "app.removeApiKey": { params: z.strictObject({ name: EnvVarNameSchema }), result: ApiKeysViewSchema },
+  "app.chatGptStatus": { params: NoParamsSchema, result: ChatGptStatusViewSchema },
+  /** Signs in to ChatGPT in the user's browser; answers once they finish there, or fails if they don't. */
+  "app.signInToChatGpt": {
+    params: z.strictObject({ useNewAccount: z.boolean() }),
+    result: ChatGptStatusViewSchema,
+  },
+  /** Stops waiting for a sign-in the user gave up on. */
+  "app.cancelChatGptSignIn": { params: NoParamsSchema, result: z.null() },
+  /** Signs out. `isConfirmed` is false when ChatGPT couldn't be told, so the user can disconnect LarkCode there. */
+  "app.signOutOfChatGpt": { params: NoParamsSchema, result: z.strictObject({ isConfirmed: z.boolean() }) },
+  /** The models the signed-in account's plan can run. */
+  "app.chatGptModels": { params: NoParamsSchema, result: z.array(ChatGptModelViewSchema) },
   /** Shows the host's save dialog and writes the layout to a file to share; the path, or null when cancelled. */
   /** Checks the GitHub token with GitHub and says whose it is. */
   "app.githubStatus": { params: NoParamsSchema, result: GitHubStatusViewSchema },

@@ -1,0 +1,139 @@
+import type { LanguageModelMiddleware } from "ai";
+import { errorMessage } from "./errors.js";
+
+/** The only server a ChatGPT sign-in's token is sent to for models. */
+export const CHATGPT_API_URL = "https://api.openai.com/v1";
+
+/** Where the user sees and limits what apps use of their ChatGPT plan. */
+export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
+
+/**
+ * Resolves with an access token for the user's ChatGPT plan. `rejected` is a token the API just refused, so a saved
+ * copy of it must be replaced rather than returned again.
+ */
+export type GetChatGptToken = (options?: { rejected?: string }) => Promise<string>;
+
+/** A ChatGPT plan request that can't succeed by sending it again, with what the user can do about it. */
+export class ChatGptPlanError extends Error {
+  override name = "ChatGptPlanError";
+}
+
+/** Responses API fields OpenAI refuses on ChatGPT plan requests, which the AI SDK may set. */
+const UNSUPPORTED_FIELDS = [
+  "max_output_tokens",
+  "metadata",
+  "previous_response_id",
+  "prompt_cache_retention",
+  "safety_identifier",
+  "temperature",
+  "top_logprobs",
+  "top_p",
+  "truncation",
+  "user",
+] as const;
+
+/** OpenAI's error codes for ChatGPT plan requests, in plain language. */
+const PROBLEMS: Readonly<Record<string, string>> = {
+  subscription_sharing_usage_limit_exceeded:
+    "you have reached a usage limit of your ChatGPT plan, or the limit you set for LarkCode. See " +
+    `${CHATGPT_USAGE_URL}, or choose another model in Settings`,
+  subscription_sharing_user_not_eligible:
+    "your ChatGPT account can't use its plan in other apps. It needs a Plus or Pro plan, and a workspace may turn " +
+    "this off. Choose another provider in Settings",
+  subscription_sharing_unsupported_capability:
+    "your ChatGPT plan doesn't support this model or something the request uses. Choose another model in Settings " +
+    '("larkcode chatgpt models" lists yours)',
+  subscription_sharing_usage_unavailable: "ChatGPT couldn't check your plan's usage. Try again in a few minutes",
+  subscription_sharing_user_unavailable: "ChatGPT couldn't look up your account. Try again in a few minutes",
+  subscription_sharing_invalid_user:
+    "ChatGPT didn't accept this account. Try again, and sign in again if it keeps happening",
+  subscription_sharing_route_not_supported: "ChatGPT plans don't allow this kind of request",
+  chatpass_v2_scope_not_authorized:
+    "LarkCode isn't allowed to use your ChatGPT plan. Sign in again and allow plan usage",
+  chatpass_v2_invalid_authorization_context:
+    "LarkCode isn't allowed to use your ChatGPT plan. Sign in again and allow plan usage",
+};
+
+/** The message for the ChatGPT plan error code in `err` (an API error, its cause, or a stream's error event), if any. */
+export function chatGptProblem(err: unknown): string | undefined {
+  if (err instanceof ChatGptPlanError) return err.message;
+  const text = errorText(err);
+  const code = Object.keys(PROBLEMS).find((known) => text.includes(known));
+  if (code !== undefined) return PROBLEMS[code];
+  if (statusOf(err) === 401) {
+    return 'ChatGPT refused the sign-in. Sign in again under API keys… or with "larkcode chatgpt signin"';
+  }
+  // The API streams its errors as plain objects, whose own message String() would hide.
+  if (err instanceof Error) return undefined;
+  return streamedMessage(err) ?? errorMessage(err);
+}
+
+/** The HTTP status the AI SDK put on an API error, if any. */
+function statusOf(err: unknown): unknown {
+  return err instanceof Error && "statusCode" in err ? err.statusCode : undefined;
+}
+
+/** Everything `err` says, including the reply body the AI SDK attaches and the errors it wraps. */
+function errorText(err: unknown, depth = 0): string {
+  if (typeof err !== "object" || err === null || depth > 3) return String(err);
+  if (!(err instanceof Error)) return JSON.stringify(err);
+  const { responseBody, data, lastError } = err as { responseBody?: unknown; data?: unknown; lastError?: unknown };
+  const own = [err.message, typeof responseBody === "string" ? responseBody : "", data ? JSON.stringify(data) : ""];
+  const wrapped = [err.cause, lastError].filter((inner) => inner !== undefined);
+  return [...own, ...wrapped.map((inner) => errorText(inner, depth + 1))].join("\n");
+}
+
+/** The first `message` in an API error object, such as `{ response: { error: { message } } }`. */
+function streamedMessage(value: unknown): string | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  if ("message" in value && typeof value.message === "string") return value.message;
+  for (const inner of Object.values(value)) {
+    const found = streamedMessage(inner);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/**
+ * A `fetch` that sends the AI SDK's Responses API requests as the user's ChatGPT plan takes them: with the sign-in's
+ * token, `store: false`, and without the fields OpenAI refuses there. A refused token is replaced and the request
+ * sent once more.
+ */
+export function chatGptFetch(getToken: GetChatGptToken, fetch?: typeof globalThis.fetch): typeof globalThis.fetch {
+  return async (input, init) => {
+    const send = (token: string) => {
+      const headers = new Headers(init?.headers);
+      headers.set("authorization", `Bearer ${token}`);
+      // The token is for OpenAI alone, so a redirect is an error rather than somewhere to follow with it.
+      return (fetch ?? globalThis.fetch)(input, { ...init, headers, body: planBody(init?.body), redirect: "error" });
+    };
+    const token = await getToken();
+    const response = await send(token);
+    return response.status === 401 ? send(await getToken({ rejected: token })) : response;
+  };
+}
+
+/**
+ * Turns the plan errors that trying again can't fix (a usage limit, a refused sign-in) into `ChatGptPlanError`s, which
+ * the AI SDK doesn't retry. The API may answer with one, or start a stream with it.
+ */
+export const chatGptPlanErrors: LanguageModelMiddleware = {
+  specificationVersion: "v4",
+  wrapStream: async ({ doStream }) => {
+    try {
+      return await doStream();
+    } catch (err) {
+      const isPassing = /_unavailable/.test(errorText(err));
+      const problem = isPassing ? undefined : chatGptProblem(err);
+      throw problem === undefined ? err : new ChatGptPlanError(problem, { cause: err });
+    }
+  },
+};
+
+function planBody(body: RequestInit["body"]): RequestInit["body"] {
+  if (typeof body !== "string") return body;
+  const fields = Object.entries(JSON.parse(body) as Record<string, unknown>).filter(
+    ([name]) => !UNSUPPORTED_FIELDS.some((unsupported) => unsupported === name),
+  );
+  return JSON.stringify({ ...Object.fromEntries(fields), store: false, stream: true });
+}
