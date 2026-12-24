@@ -175,16 +175,17 @@ describe("spec, approve, plan and status", () => {
     expect(JSON.stringify(specRequest?.body)).toContain("Q: Integers only?\\nA: Decimals too");
     expect(out.splice(0)).toEqual([
       "Asking the planner about your request...",
-      "Wrote the High Level Design (.harness/spec.md): Sum numbers",
+      expect.stringMatching(/^Wrote the High Level Design \(~.*spec\.md\): Sum numbers$/),
       `Proposed checks: build \`${node} build.mjs\`, test \`${node} test.mjs\``,
-      expect.stringMatching(/^Next: Read the High Level Design in \.harness\/spec\.md/),
+      expect.stringMatching(/^Next: Read the High Level Design \(spec\.md in the folder/),
     ]);
     expect(await new HarnessStore(io.cwd).readText("request.md")).toBe("sum a list of numbers\n");
 
     expect(await run(["status"], io)).toBe(0);
     expect(out.splice(0)).toEqual([
       "Phase: SPEC_REVIEW",
-      expect.stringMatching(/^Next: Read the High Level Design in \.harness\/spec\.md/),
+      expect.stringMatching(/^Next: Read the High Level Design \(spec\.md in the folder/),
+      `LarkCode's files for this project: ${new HarnessStore(io.cwd).dir}`,
     ]);
 
     expect(await run(["approve"], io)).toBe(0);
@@ -283,12 +284,12 @@ describe("spec, approve, plan and status", () => {
     expect(err).toEqual([expect.stringMatching(/^larkcode: Can't write a plan now: the session is at INIT\./)]);
   });
 
-  it("explains a missing .harness/ and a missing model", async () => {
+  it("explains a project that is not set up and a missing model", async () => {
     const { io, err } = await project();
     const empty = await mkdtemp(join(tmpdir(), "larkcode-cli-"));
     dirs.push(empty);
     expect(await run(["status"], { ...io, cwd: empty })).toBe(1);
-    expect(err.pop()).toMatch(/^larkcode: No \.harness\/ in .*\. Run "larkcode init" first\.$/);
+    expect(err.pop()).toMatch(/^larkcode: LarkCode isn't set up in .*\. Run "larkcode init" there first\.$/);
 
     const store = new HarnessStore(io.cwd);
     await store.writeConfig({ ...(await store.readConfig()), models: {} });
@@ -438,7 +439,7 @@ describe("next, approve and back: the approval loop", () => {
     await expect(readProjectFile(io.cwd, "src/sum.mjs")).rejects.toThrow(/ENOENT/);
 
     expect(await run(["restart", "spec"], io)).toBe(0);
-    expect(out.at(-1)).toMatch(/^Next: Read the High Level Design in \.harness\/spec\.md/);
+    expect(out.at(-1)).toMatch(/^Next: Read the High Level Design \(spec\.md in the folder/);
     expect(await run(["restart", "nowhere"], io)).toBe(1);
     expect(err.pop()).toMatch(/Say where to start over from/);
   });
@@ -523,7 +524,9 @@ describe("next, approve and back: the approval loop", () => {
     expect(await run(["review", "answer", "1", "I", "like", "b", "first"], io)).toBe(0);
 
     expect(out[0]).toBe("Recorded your answer for item 1.");
-    expect(out).toContain("   Style preference. Added to .harness/conventions.md on approval: Comment each module.");
+    expect(out).toContain(
+      "   Style preference. Added to the project's conventions.md on approval: Comment each module.",
+    );
     expect(err).toEqual([]);
   });
 
@@ -534,7 +537,9 @@ describe("next, approve and back: the approval loop", () => {
     expect(await run(["approve"], io)).toBe(0);
 
     expect(out).toContain("(Rewritten to fit your changes to the project.)");
-    expect(out).toContain("   Style preference. Added to .harness/conventions.md on approval: Comment each module.");
+    expect(out).toContain(
+      "   Style preference. Added to the project's conventions.md on approval: Comment each module.",
+    );
     expect(out).toContain("Your own changes are kept in the checkpoint, and later chunks build on them.");
     // Already approved, so it doesn't tell the user to approve.
     expect(out).toContain("Nothing in the review needs you.");

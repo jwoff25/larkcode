@@ -135,7 +135,7 @@ describe("saveSettings", () => {
       budget: { targetMin: 30, targetMax: 70, boilerplateMax: 150 },
       models: {},
     };
-    await expect(saveSettings(root, settings)).rejects.toThrow(/No \.harness\//);
+    await expect(saveSettings(root, settings)).rejects.toThrow(/LarkCode isn't set up in/);
   });
 });
 

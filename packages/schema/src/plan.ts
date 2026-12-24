@@ -94,7 +94,7 @@ export const PlanChunkSchema = z.strictObject({
 });
 export type PlanChunk = z.infer<typeof PlanChunkSchema>;
 
-/** `.harness/plan.json`: ordered chunks with unique ids, each depending only on earlier chunks. */
+/** `plan.json`: ordered chunks with unique ids, each depending only on earlier chunks. */
 export const PlanSchema = z
   .strictObject({
     chunks: z.array(PlanChunkSchema),

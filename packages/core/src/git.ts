@@ -4,17 +4,15 @@ import type { Dirent } from "node:fs";
 import { copyFile, lstat, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHECKPOINT_REF_PREFIX, isTestFile, LEGACY_REF_ROOT, REF_ROOT } from "@larkcode/schema";
+import { CHECKPOINT_REF_PREFIX, chatFileNamed, isTestFile, LEGACY_REF_ROOT, REF_ROOT } from "@larkcode/schema";
 import { trackActivity } from "./activity.js";
+import { binaryBlobOf, binaryStandIn } from "./binary-content.js";
+import { readChatFile } from "./chat-files.js";
 import { dependencyFolders, isInFolders } from "./dependency-folders.js";
 import { hideEnvValues, isEnvFile, readHiddenEnvFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { ProcessLimit } from "./process-limit.js";
 import { HARNESS_DIR, HARNESS_FILES, HarnessStore } from "./store.js";
-
-/** Pathspecs for `.harness/resume.json` wherever the project sits in the repository. */
-const RESUME_JOURNAL_GLOB = `:(glob)**/${HARNESS_DIR}/${HARNESS_FILES.resume}`;
-const NOT_RESUME_JOURNAL = `:(exclude,glob)**/${HARNESS_DIR}/${HARNESS_FILES.resume}`;
 
 /** How long a single git command may run before it is killed. */
 export const DEFAULT_GIT_TIMEOUT_MS = 60_000;
@@ -54,7 +52,13 @@ export interface GrepMatch {
 }
 
 /** Extra settings for one git call. */
-type GitCallOptions = { cwd?: string; env?: Record<string, string>; input?: string };
+type GitCallOptions = {
+  cwd?: string;
+  env?: Record<string, string>;
+  input?: string | Uint8Array;
+  /** How stdout is decoded; UTF-8 unless set. */
+  encoding?: "latin1";
+};
 
 /** Lines a change adds plus removes: all of them, and the share in test files, which the line budget doesn't count. */
 export interface ChunkLines {
@@ -201,8 +205,9 @@ export class GitHelper {
   }
 
   /**
-   * Snapshot the whole working tree (respecting .gitignore, except that `.harness/` is always included) as a commit whose parent is HEAD, and point
-   * `refs/larkcode/checkpoints/<label>` at it. Throws if `label` isn't a plain ref component.
+   * Snapshot the whole working tree (respecting .gitignore), with LarkCode's own state added under `HARNESS_DIR`, as a
+   * commit whose parent is HEAD, and point `refs/larkcode/checkpoints/<label>` at it. The state is in the commit only,
+   * never in the project's folder. Throws if `label` isn't a plain ref component.
    */
   async checkpoint(label: string, message: string): Promise<Checkpoint> {
     if (!CHECKPOINT_LABEL_PATTERN.test(label)) throw new Error(`Invalid checkpoint label: ${JSON.stringify(label)}`);
@@ -223,18 +228,10 @@ export class GitHelper {
       // Untracked dependency, build and cache folders stay out even without a .gitignore (see dependency-folders.ts).
       // Pathspecs go through stdin, since a Python project can have hundreds of __pycache__ folders.
       const skipped = (await this.untrackedDependencyFolders(top)).map((folder) => `:(exclude,literal)${folder}`);
-      await g(
-        ["add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul"],
-        [".", NOT_RESUME_JOURNAL, ...skipped].join("\0"),
-      );
+      await g(["add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul"], [".", ...skipped].join("\0"));
       // Tracked files inside those folders still follow the working tree, as the user chose to commit them.
       await g(["add", "--update", "--", "."]);
-      // LarkCode's own state goes into every checkpoint even though the project's .gitignore keeps it out of commits.
-      if (await exists(join(this.cwd, HARNESS_DIR))) {
-        await this.git(["add", "--all", "--force", "--", HARNESS_DIR, NOT_RESUME_JOURNAL], { env });
-      }
-      // Work saved by an interrupted step only applies to the session as it is now, never to one restored later.
-      await g(["rm", "--cached", "--quiet", "--ignore-unmatch", "--", RESUME_JOURNAL_GLOB]);
+      await this.addState(prefix, g);
       // Env files go in with their values hidden, ignored or not, so chunks can change them and no secret is kept.
       const envFiles = await envFilesIn(top, splitNul(await g(["ls-files", "-z", "--cached"])));
       const shown = envFiles.length === 0 ? { files: {} } : await new HarnessStore(this.cwd).readShownEnvValues();
@@ -261,10 +258,27 @@ export class GitHelper {
   }
 
   /**
+   * Puts LarkCode's state for the project in the index `g` uses, under `HARNESS_DIR`, in place of anything there. Work
+   * saved by an interrupted step stays out: it only applies to the session as it is now, never to one restored later.
+   */
+  private async addState(prefix: string, g: (args: string[], input?: string) => Promise<string>): Promise<void> {
+    await g(["rm", "-r", "--cached", "--quiet", "--ignore-unmatch", "--", `:(literal)${prefix}${HARNESS_DIR}`]);
+    const { dir } = new HarnessStore(this.cwd);
+    const files = (await filesBelow(dir)).filter((file) => file !== HARNESS_FILES.resume && !file.endsWith(".tmp"));
+    if (files.length === 0) return;
+    const input = files.map((file) => `${join(dir, ...file.split("/"))}\n`).join("");
+    const blobs = (await g(["hash-object", "-w", "--no-filters", "--stdin-paths"], input)).split(/\r?\n/);
+    const entries = files.map((file, i) => `${REGULAR_FILE_MODE} ${blobs[i]}\t${prefix}${HARNESS_DIR}/${file}\n`);
+    await g(["update-index", "--add", "--index-info"], entries.join(""));
+  }
+
+  /**
    * Builds a commit whose tree is `base`'s tree with `files` written over it, and whose parent is `base`. Uses a
    * throwaway index and writes objects only, so the working tree, HEAD and staging area are untouched. Files that
-   * already exist keep their mode. Paths are relative to `cwd`, which may be below the repository's top. Returns
-   * the new commit's sha; point a ref at it to keep it.
+   * already exist keep their mode. Paths are relative to `cwd`, which may be below the repository's top. A
+   * file whose content stands for a file from the chat (`chatFileStandIn`) or for a binary file (`showFile`) gets that
+   * file's bytes. Returns the new commit's sha; point a ref at it to keep it.
+   * @throws LarkCodeError when a file stands for a chat file there is none of.
    */
   async commitFiles(options: { base: string; files: readonly FileContent[]; message: string }): Promise<string> {
     const { base, files, message } = options;
@@ -279,7 +293,7 @@ export class GitHelper {
       await this.git(["read-tree", base], { env });
       const entries: string[] = [];
       for (const file of files) {
-        const blob = await this.git(["hash-object", "-w", "--stdin"], { input: file.content });
+        const blob = await this.blobFor(file);
         const path = prefix + file.path;
         entries.push(`${modes.get(path) ?? REGULAR_FILE_MODE} ${blob}\t${path}`);
       }
@@ -289,6 +303,22 @@ export class GitHelper {
     } finally {
       await rm(tmpIndex, { force: true });
     }
+  }
+
+  /** Stores the contents `commitFiles` gives a file and returns their blob id. */
+  private async blobFor({ path, content }: FileContent): Promise<string> {
+    const chatFile = chatFileNamed(content);
+    if (chatFile !== undefined) {
+      const bytes = await readChatFile(this.cwd, chatFile);
+      if (bytes === undefined) {
+        throw new LarkCodeError(`${path} should be the file ${chatFile} from the chat, but there is no such file.`);
+      }
+      return this.git(["hash-object", "-w", "--stdin"], { input: bytes });
+    }
+    const binary = binaryBlobOf(content);
+    if (binary !== undefined && (await this.tryGit(["cat-file", "-e", `${binary}^{blob}`])).exitCode === 0)
+      return binary;
+    return this.git(["hash-object", "-w", "--stdin"], { input: content });
   }
 
   /**
@@ -577,13 +607,26 @@ export class GitHelper {
     });
   }
 
-  /** The text of `path` (relative to `cwd`, POSIX) as committed in `sha`. */
+  /**
+   * The text of `path` (relative to `cwd`, POSIX) as committed in `sha`. A binary file has none, so a short stand-in
+   * that names its blob comes back instead (see `isBinaryStandIn`), which `commitFiles` turns back into the file.
+   */
   async showFile(sha: string, path: string): Promise<string> {
     // "<rev>:./<path>" resolves the path relative to cwd rather than to the repository's top.
     const args = ["cat-file", "blob", `${sha}:./${path}`];
     const result = await this.tryGit(args);
     if (result.exitCode !== 0) throw gitFailure(args, result);
-    return result.stdout;
+    if (!result.stdout.includes("\0")) return result.stdout;
+    return binaryStandIn(await this.git(["rev-parse", "--verify", `${sha}:./${path}`]));
+  }
+
+  /** The bytes of `path` (relative to `cwd`, POSIX) as committed in `sha`. */
+  async readFileBytes(sha: string, path: string): Promise<Buffer> {
+    const args = ["cat-file", "blob", `${sha}:./${path}`];
+    // latin1 maps every byte to one character and back.
+    const result = await this.tryGit(args, { encoding: "latin1" });
+    if (result.exitCode !== 0) throw gitFailure(args, result);
+    return Buffer.from(result.stdout, "latin1");
   }
 
   /** The text of `path` in commit `sha`, or undefined when the commit has no such file. Paths are as for `showFile`. */
@@ -800,6 +843,7 @@ export class GitHelper {
       signal: this.options.signal,
       timeoutMs: this.options.timeoutMs ?? DEFAULT_GIT_TIMEOUT_MS,
       input: extra.input,
+      encoding: extra.encoding ?? "utf8",
     });
   }
 
@@ -825,10 +869,31 @@ export class GitHelper {
   }
 }
 
+/** Every regular file below `dir`, as POSIX paths relative to it, or none when there is no such folder. */
+async function filesBelow(dir: string): Promise<string[]> {
+  const files: string[] = [];
+  const visit = async (folder: string): Promise<void> => {
+    let entries: Dirent[];
+    try {
+      entries = await readdir(join(dir, ...folder.split("/").filter((part) => part !== "")), { withFileTypes: true });
+    } catch (err) {
+      if (hasErrorCode(err, "ENOENT")) return;
+      throw err;
+    }
+    for (const entry of entries) {
+      const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
+      if (entry.isDirectory()) await visit(path);
+      else if (entry.isFile()) files.push(path);
+    }
+  };
+  await visit("");
+  return files.sort();
+}
+
 /**
  * The env files (see `isEnvFile`) on disk below `dir`, relative to it: in `dir` itself and in each folder that holds
- * one of `listed`. Read from disk, since git usually ignores them; `.harness/` and `.git` folders are skipped, and so
- * is a symbolic link, which could point anywhere.
+ * one of `listed`. Read from disk, since git usually ignores them; LarkCode's state and `.git` folders are skipped, and
+ * so is a symbolic link, which could point anywhere.
  */
 async function envFilesIn(dir: string, listed: readonly string[]): Promise<string[]> {
   const folders = new Set([""]);
@@ -889,7 +954,8 @@ interface RunGitOptions {
   env: NodeJS.ProcessEnv;
   signal: AbortSignal | undefined;
   timeoutMs: number;
-  input: string | undefined;
+  input: string | Uint8Array | undefined;
+  encoding: BufferEncoding;
 }
 
 /**
@@ -901,12 +967,12 @@ function runGit(args: string[], options: RunGitOptions): Promise<GitResult> {
 }
 
 function spawnGit(args: string[], options: RunGitOptions): Promise<GitResult> {
-  const { cwd, env, signal, timeoutMs, input } = options;
+  const { cwd, env, signal, timeoutMs, input, encoding } = options;
   return new Promise((resolve, reject) => {
     const child = execFile(
       "git",
       args,
-      { cwd, env, signal, timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true },
+      { cwd, env, signal, encoding, timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true },
       (err, stdout, stderr) => {
         if (!err) return resolve({ exitCode: 0, stdout, stderr });
         if (typeof err.code === "number") return resolve({ exitCode: err.code, stdout, stderr });

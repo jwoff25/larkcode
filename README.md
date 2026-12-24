@@ -16,10 +16,10 @@ missing, flags mistakes, and adapts the plan as little as possible.
 
 The packages are published under `@larkcode/*`, and the command is `larkcode`.
 
-Open source, bring your own model, and usable either as a desktop app (macOS, Windows, Linux) or via
-a `.harness/` folder from your existing agent tools.
+Open source, bring your own model, and usable either as a desktop app (macOS, Windows, Linux) or from
+your existing agent tools.
 
-**Status:** v0.1.0, ready for its first public release (milestone M9). `larkcode init` creates a validated `.harness/` folder and an initial git checkpoint (under `refs/larkcode/`, leaving your branch and staging area alone). Models are configured per role in `.harness/config.json` (Anthropic, OpenAI, Google Gemini, DeepSeek, Qwen, Kimi, GLM, MiniMax, Ollama, or any OpenAI-compatible server), and `larkcode check-models` confirms each one returns schema-valid output. From a one-sentence request, LarkCode writes a spec for you to approve, a hidden reference implementation (the answer key) that must pass your build and tests, and a chunk plan in which the project builds after every chunk. Then it writes the code into your project one chunk at a time, each explained and annotated, and checkpoints every chunk you approve. When you edit a chunk, approving it first reviews your edits: style preferences become conventions later chunks follow, likely bugs are flagged with a fix you can accept or reject (never applied silently), unfinished changes get an offered completion, and chunks you have already written are skipped. Reject a chunk and LarkCode writes a different approach that never repeats one you turned down; when you change direction, it re-plans only the chunks that depend on the change and shows you the plan diff to approve. The desktop app (installers for macOS, Windows and Linux, with auto-update) drives the same loop: annotated diffs with hover notes, the explanation, what comes next, the plan, the review of your edits and the spec, in dockable panels with Learner, Pro and Minimal layouts you can save to the project and share, and API keys saved in your system keychain. Quizzes check your understanding of each chunk (gated in learn mode), and optional manual tests (`larkcode verify`, or the Manual tests panel) have you try each chunk by hand and check it off before approving it. A Claude Code plugin runs the same session from Claude Code, with a hook that keeps Claude's edits inside the current chunk and its line budget. The [documentation site](site/content/index.md) (`pnpm docs`) covers installing and using it; [the plan](docs/PLAN.md) covers the design.
+**Status:** v0.1.0, ready for its first public release (milestone M9). `larkcode init` creates a validated state folder outside your project and an initial git checkpoint (under `refs/larkcode/`, leaving your branch and staging area alone). Models are configured per role in `config.json` (Anthropic, OpenAI, Google Gemini, DeepSeek, Qwen, Kimi, GLM, MiniMax, Ollama, or any OpenAI-compatible server), and `larkcode check-models` confirms each one returns schema-valid output. From a one-sentence request, LarkCode writes a spec for you to approve, a hidden reference implementation (the answer key) that must pass your build and tests, and a chunk plan in which the project builds after every chunk. Then it writes the code into your project one chunk at a time, each explained and annotated, and checkpoints every chunk you approve. When you edit a chunk, approving it first reviews your edits: style preferences become conventions later chunks follow, likely bugs are flagged with a fix you can accept or reject (never applied silently), unfinished changes get an offered completion, and chunks you have already written are skipped. Reject a chunk and LarkCode writes a different approach that never repeats one you turned down; when you change direction, it re-plans only the chunks that depend on the change and shows you the plan diff to approve. The desktop app (installers for macOS, Windows and Linux, with auto-update) drives the same loop: annotated diffs with hover notes, the explanation, what comes next, the plan, the review of your edits and the spec, in dockable panels with Learner, Pro and Minimal layouts you can save to the project and share, and API keys saved in your system keychain. Quizzes check your understanding of each chunk (gated in learn mode), and optional manual tests (`larkcode verify`, or the Manual tests panel) have you try each chunk by hand and check it off before approving it. A Claude Code plugin runs the same session from Claude Code, with a hook that keeps Claude's edits inside the current chunk and its line budget. The [documentation site](site/content/index.md) (`pnpm docs`) covers installing and using it; [the plan](docs/PLAN.md) covers the design.
 
 ## Quick start
 
@@ -43,7 +43,7 @@ larkcode doctor                   # if anything is missing, it says how to fix i
 
 ```bash
 larkcode init
-larkcode spec "a CLI that counts the words in a file"   # answers a few questions, writes .harness/spec.md
+larkcode spec "a CLI that counts the words in a file"   # answers a few questions, writes the design to spec.md
 larkcode approve                                         # after reading (and editing) the spec
 larkcode plan                                            # hidden answer key + build-checked chunk plan
 larkcode approve                                         # or: larkcode plan --feedback "fewer, larger chunks"
@@ -71,7 +71,7 @@ as the plan. `larkcode revert <commit> [file...]` (or the History tab in the app
 files, with a new commit; history is never rewritten.
 
 `larkcode spec --feedback "..."` revises the spec. The spec proposes the project's `setup`, `build` and `test`
-commands, saved under `checks` in `.harness/config.json`; `larkcode plan` runs them in a temporary git worktree, never
+commands, saved under `checks` in `config.json`; `larkcode plan` runs them in a temporary git worktree, never
 in your working tree, and with credential-like environment variables (API keys, tokens) removed, since they run code a
 model wrote. The answer key is stored as git commits under `refs/larkcode/answer-key/`, not as files you might read by
 accident; `git show refs/larkcode/answer-key/final --stat` reveals it if you want to look.
@@ -89,8 +89,8 @@ pnpm dist           # or build an unsigned installer for your OS into packages/d
 Open a project folder (or a recent one), set LarkCode up in it if needed, and use the buttons, the Session menu or its
 shortcuts (Approve ⌘/Ctrl+Enter) in place of the commands above. Save your API keys under **API keys…**: they are
 encrypted with the system keychain and used instead of the environment's. The **Layout** menu switches between the
-Learner, Pro and Minimal layouts, saves your own arrangement to `.harness/config.json`, and exports or imports it as a
-file. The CLI and the app share `.harness/`, so you can switch between them at any point.
+Learner, Pro and Minimal layouts, saves your own arrangement to `config.json`, and exports or imports it as a
+file. The CLI and the app share the state folder, so you can switch between them at any point.
 
 ### In Claude Code
 
@@ -111,10 +111,10 @@ also be shown and changed with `larkcode config` (such as `larkcode config set m
 
 API keys are read from environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`,
 or a variable you name with `apiKeyEnv`), from keys saved with `larkcode keys set` (in your user config folder, readable
-only by you), or, in the desktop app, from keys saved under API keys…; they are never written to `.harness/`. To use
+only by you), or, in the desktop app, from keys saved under API keys…; they are never written to the state folder. To use
 your ChatGPT Plus or Pro plan instead of a key, run `larkcode chatgpt signin`, then `larkcode models chatgpt`. To mix
 models, set them per role with `larkcode config set models.<role> <provider>:<model>`, in Settings, or under `models`
-in `.harness/config.json`:
+in `config.json`:
 
 ```json
 "models": {
@@ -149,18 +149,18 @@ pnpm build && pnpm test
 `corepack pnpm build` on its own isn't enough: Turborepo looks pnpm up on your PATH and stops with `Unable to find
 package manager binary` if it isn't there. `node scripts/install.mjs` runs `corepack enable pnpm` for you.
 
-| Package                                             | Purpose                                                                 |
-| --------------------------------------------------- | ----------------------------------------------------------------------- |
-| [`@larkcode/schema`](packages/schema)               | Schemas for every `.harness/` file                                      |
-| [`@larkcode/providers`](packages/providers)         | `ModelProvider` interface, model adapters, structured output with retry |
-| [`@larkcode/core`](packages/core)                   | Headless engine: state machine, `.harness/` store, git, model roles     |
-| [`@larkcode/cli`](packages/cli)                     | The `larkcode` command                                                  |
-| [`@larkcode/rpc`](packages/rpc)                     | JSON-RPC 2.0 protocol between clients and the session                   |
-| [`@larkcode/ui`](packages/ui)                       | React UI: project picker, dockable panels, hover annotations            |
-| [`@larkcode/desktop`](packages/desktop)             | Electron shell: main process, preload bridge, menus, packaging, updates |
-| [`plugin-claude-code`](packages/plugin-claude-code) | Claude Code plugin: slash commands and the chunk budget hook            |
-| [`site`](site)                                      | The documentation site (VitePress)                                      |
-| [`scripts`](scripts)                                | The one-command installer (`node scripts/install.mjs`)                  |
+| Package                                             | Purpose                                                                    |
+| --------------------------------------------------- | -------------------------------------------------------------------------- |
+| [`@larkcode/schema`](packages/schema)               | Schemas for every state folder file                                        |
+| [`@larkcode/providers`](packages/providers)         | `ModelProvider` interface, model adapters, structured output with retry    |
+| [`@larkcode/core`](packages/core)                   | Headless engine: state machine, the state folder's store, git, model roles |
+| [`@larkcode/cli`](packages/cli)                     | The `larkcode` command                                                     |
+| [`@larkcode/rpc`](packages/rpc)                     | JSON-RPC 2.0 protocol between clients and the session                      |
+| [`@larkcode/ui`](packages/ui)                       | React UI: project picker, dockable panels, hover annotations               |
+| [`@larkcode/desktop`](packages/desktop)             | Electron shell: main process, preload bridge, menus, packaging, updates    |
+| [`plugin-claude-code`](packages/plugin-claude-code) | Claude Code plugin: slash commands and the chunk budget hook               |
+| [`site`](site)                                      | The documentation site (VitePress)                                         |
+| [`scripts`](scripts)                                | The one-command installer (`node scripts/install.mjs`)                     |
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to get involved, [SECURITY.md](SECURITY.md) to report a vulnerability, and
 [docs/RELEASING.md](docs/RELEASING.md) for how releases are made.

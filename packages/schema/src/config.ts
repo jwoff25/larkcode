@@ -199,8 +199,8 @@ const chatGptFields = {
 };
 
 /**
- * Which model a role runs on, and how to reach it. API keys never live here: `.harness/` may be committed, so only
- * the name of the variable that holds the key is stored. `openai-compatible` has no default endpoint, so it needs
+ * Which model a role runs on, and how to reach it. API keys never live here: the config is copied into checkpoints, so
+ * only the name of the variable that holds the key is stored. `openai-compatible` has no default endpoint, so it needs
  * `baseUrl`; the others have one and accept `baseUrl` to point at a proxy or another host.
  */
 export const ModelRefSchema = z.discriminatedUnion("provider", [
@@ -318,7 +318,7 @@ export function designReviewOn(config: Pick<Config, "design">): boolean {
   return config.design?.review ?? true;
 }
 
-/** `.harness/config.json`: mode, depth, quiz and manual test settings, budget and per-role models. */
+/** `config.json`: mode, depth, quiz and manual test settings, budget and per-role models. */
 export const ConfigSchema = z.strictObject({
   version: z.literal(HARNESS_FORMAT_VERSION),
   mode: ModeSchema,

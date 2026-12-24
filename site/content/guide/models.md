@@ -22,7 +22,7 @@ different model: a strong model for the planner and reconciler, a cheaper or loc
 
 Switch every role at once with `larkcode models <provider> [--model <id>]` (or **Use for every role** in the app's
 **Settings…**). To mix models, set each role with `larkcode config set models.<role> <provider>:<model>`, in
-**Settings…**, or under `models` in `.harness/config.json`. Every role needs one (the same model may appear several
+**Settings…**, or under `models` in `config.json`. Every role needs one (the same model may appear several
 times).
 
 ```json
@@ -141,7 +141,7 @@ their output tokens.
 
 ## Tokens and prompt caching
 
-Every model call is logged with its tokens in `.harness/log.jsonl`. **Settings…** shows them under **Token use**, and
+Every model call is logged with its tokens in `log.jsonl`. **Settings…** shows them under **Token use**, and
 `larkcode usage` prints them: the calls, input, cached input and output of each role.
 
 A step sends the same request several times (looking at files first, then answering; a chunk that failed its checks
@@ -151,7 +151,7 @@ their cached rate. For Claude models LarkCode marks the cache points itself; cac
 price.
 
 API keys come from environment variables or, in the desktop app, from keys saved under **API keys…**. They are never
-written to `.harness/`, which you may commit.
+written to the state folder.
 
 A `baseUrl` that would receive an API key is checked before the first request: LarkCode asks whether to allow that key
 and endpoint, and remembers a yes in `trusted-endpoints.json` in your config folder (`~/.config/larkcode` on macOS and

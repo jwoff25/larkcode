@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { loadProjectGuidance } from "@larkcode/core";
-import { singlePath } from "./command-utils.js";
+import { prepareState, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 
 /**
@@ -9,6 +9,7 @@ import type { Io } from "./io.js";
  */
 export async function skillsCommand(args: string[], io: Io): Promise<number> {
   const root = singlePath("skills", args, io);
+  await prepareState(root, io);
   const guidance = await loadProjectGuidance(root, { home: io.home ?? homedir(), env: io.env });
   if (guidance.instructions.length === 0) {
     io.out("Instructions: none. Add an AGENTS.md or CLAUDE.md to the project for the models to follow.");
@@ -23,7 +24,7 @@ export async function skillsCommand(args: string[], io: Io): Promise<number> {
     }
   }
   if (guidance.skills.length === 0) {
-    io.out("Skills: none. Add one as .claude/skills/<name>/SKILL.md or .agents/skills/<name>/SKILL.md.");
+    io.out("Skills: none. Add one as .larkcode/skills/<name>/SKILL.md, or ask LarkCode to write one.");
   } else {
     const active = new Set(guidance.active.map((a) => a.skill.name));
     io.out("Skills:");

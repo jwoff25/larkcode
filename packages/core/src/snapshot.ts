@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isBinaryContent } from "./binary-content.js";
 import { hideIfEnvFile, isEnvFile, readHiddenEnvFile } from "./env-files.js";
 import { hasErrorCode } from "./errors.js";
 import { isGeneratedFile } from "./generated-files.js";
@@ -76,7 +77,7 @@ export async function readProjectSnapshot(paths: readonly string[], read: FileRe
       continue;
     }
     const size = Buffer.byteLength(content);
-    if (size > MAX_SNAPSHOT_FILE_BYTES || total + size > MAX_SNAPSHOT_TOTAL_BYTES || content.includes("\0")) {
+    if (size > MAX_SNAPSHOT_FILE_BYTES || total + size > MAX_SNAPSHOT_TOTAL_BYTES || isBinaryContent(content)) {
       omitted.push(path);
       continue;
     }

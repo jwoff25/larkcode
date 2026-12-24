@@ -38,7 +38,7 @@ type Props = {
 };
 
 /**
- * Edits the project's settings in `.harness/config.json`, the same ones `larkcode config` changes: the mode, explanation
+ * Edits the project's settings in `config.json`, the same ones `larkcode config` changes: the mode, explanation
  * depth, quiz and manual test modes, chunk size, the model for each role and the check commands. The fields are
  * checked before saving, and the main process checks them again.
  */
@@ -93,8 +93,8 @@ export function SettingsDialog({ settings, onClose }: Props) {
       >
         <h2 id={titleId}>Settings</h2>
         <p className="muted">
-          Saved to this project's .harness/config.json. Changes apply from the next step: the chunk on screen keeps the
-          explanation it has.
+          Saved for this project only. Changes apply from the next step: the chunk on screen keeps the explanation it
+          has.
         </p>
         <form noValidate onSubmit={(event) => void submit(event)}>
           <fieldset>

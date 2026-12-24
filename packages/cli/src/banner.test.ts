@@ -83,7 +83,7 @@ describe("banner in commands", () => {
     const { io, out } = await terminalIo({ LARKCODE_NO_BANNER: "0" });
     expect(await run(["init", "--mode", "pro"], io)).toBe(0);
     expect(out[1]).toContain("LarkCode");
-    expect(out).toContain("Created .harness/ (mode: pro)");
+    expect(out).toContain(`Set LarkCode up in ${io.cwd} (mode: pro)`);
   });
 
   it("init that refuses prints no bird", async () => {

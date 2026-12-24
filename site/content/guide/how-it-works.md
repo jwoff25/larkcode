@@ -1,18 +1,19 @@
 # How a session works
 
-A LarkCode session moves through a few phases, and all of it is saved in a `.harness/` folder in your project.
+A LarkCode session moves through a few phases, and all of it is saved in a folder LarkCode keeps for the project,
+outside it.
 
 ## High Level Design (HLD)
 
 You describe what you want in a sentence or two. The planner asks a few clarifying questions, then writes the
-**High Level Design** in `.harness/spec.md`: a description and background, a suggested tech stack, user and
+**High Level Design** in `spec.md`: a description and background, a suggested tech stack, user and
 functional requirements, an architecture diagram, risks, and the project's `setup`, `build` and `test` commands. It
 names no code or files, so you can judge it without knowing how it will be built. You can edit it, ask for changes,
 and approve it.
 
 ## Low Level Design (LLD)
 
-LarkCode then writes the **Low Level Design** in `.harness/lld.md`: the file structure, the architecture again in
+LarkCode then writes the **Low Level Design** in `lld.md`: the file structure, the architecture again in
 more detail, a UML diagram for each user flow, the data schemas, and how each part works. It may show a few lines of
 an important function or some pseudocode, but never whole functions. With it comes the plan of chunks: usually 6 to 10 chunks of roughly 30 to 70 changed lines each, in the order a
 programmer would write them by hand. The plan has no code yet. For each chunk it lists everything the chunk adds or
@@ -27,7 +28,7 @@ runs in a temporary git worktree with API keys and other credentials removed fro
 code a model wrote.
 
 Prefer a fully written, build-checked solution before the first chunk? Set `"chunking": "answer-key"` in
-`.harness/config.json`: LarkCode then writes a hidden reference implementation (the answer key, kept under
+`config.json`: LarkCode then writes a hidden reference implementation (the answer key, kept under
 `refs/larkcode/answer-key/`) and cuts it into chunks. It takes much longer to plan.
 
 ## Chunks
@@ -39,7 +40,7 @@ Each chunk is written into your files when it is shown, with:
 - a **description**: what it does, why it was done this way, and how to check it works,
 - **what's next**, and
 - in learn mode, a **quiz** to pass before you go on, and
-- when you turn them on (`"manualTests": { "mode": "optional" }` or `"gated"` in `.harness/config.json`), **manual
+- when you turn them on (`"manualTests": { "mode": "optional" }` or `"gated"` in `config.json`), **manual
   tests**: things to try by hand to see the chunk working, which you check off before you approve it.
 
 Approving a chunk takes a checkpoint of the project (`refs/larkcode/checkpoints/`). **Back** takes the chunk out
@@ -66,4 +67,4 @@ You can change anything. When you approve a chunk you have edited, LarkCode revi
 | pro    | brief        | off      | 50 to 70 lines |
 | custom | full         | optional | 30 to 70 lines |
 
-Change any of these in `.harness/config.json` (see [Configuration](./configuration)).
+Change any of these in `config.json` (see [Configuration](./configuration)).

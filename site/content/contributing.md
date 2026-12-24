@@ -11,4 +11,4 @@ pnpm --filter @larkcode/site dev      # this site
 ```
 
 The repository's `CONTRIBUTING.md` covers the workflow, and `docs/BEST_PRACTICES.md` the coding rules every change
-follows. `docs/PLAN.md` explains the architecture and the `.harness/` format.
+follows. `docs/PLAN.md` explains the architecture and the state folder format.

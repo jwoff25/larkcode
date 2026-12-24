@@ -1,9 +1,9 @@
-/** An error a user can act on, such as `.harness/` already existing. Clients print the message without a stack. */
+/** An error a user can act on, such as LarkCode's state already existing. Clients print the message without a stack. */
 export class LarkCodeError extends Error {
   override name = "LarkCodeError";
 }
 
-/** A `.harness/` file failed to parse or validate. */
+/** A state file failed to parse or validate. */
 export class HarnessValidationError extends LarkCodeError {
   override name = "HarnessValidationError";
   constructor(

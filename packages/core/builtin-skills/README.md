@@ -1,7 +1,7 @@
 # LarkCode's built-in skills
 
 Agent Skills that LarkCode ships with. The models see them like the user's own skills, with the lowest priority: a
-project or user skill with the same name replaces one, and `skills.builtin` in `.harness/config.json` (Settings, or
+project or user skill with the same name replaces one, and `skills.builtin` in the project's `config.json` (Settings, or
 `larkcode config set skills.builtin off`) turns them all off.
 
 They are plain Markdown: no scripts, and nothing that needs network access. Each is adapted from a public library,

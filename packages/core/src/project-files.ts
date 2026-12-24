@@ -7,7 +7,7 @@ import { atomicWrite, HarnessStore } from "./store.js";
 
 /**
  * The absolute path of a project file core is about to write or remove. Refuses paths outside the project, inside
- * `.harness/` or `.git/`, and any path that goes through a symbolic link, which could point anywhere.
+ * `.git/` or `HARNESS_DIR`, and any path that goes through a symbolic link, which could point anywhere.
  * Refuses everything while the chat is in explain mode.
  * @throws LarkCodeError when the path isn't safe to write; ReadOnlyModeError in explain mode.
  */
@@ -50,7 +50,7 @@ export async function assertWritable(root: string, path: string): Promise<void> 
 }
 
 /** Writes one project file (creating its folders), atomically, after checking the path is safe. */
-export async function writeProjectFile(root: string, path: string, content: string): Promise<void> {
+export async function writeProjectFile(root: string, path: string, content: string | Uint8Array): Promise<void> {
   await atomicWrite(await writableTarget(root, path), content);
 }
 

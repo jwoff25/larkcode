@@ -5,7 +5,7 @@ import { useSessionContext } from "./session-context.js";
 type Totals = TokenUsageView["total"];
 
 /**
- * The tokens this project's model calls have used, read from `.harness/log.jsonl` when the Settings dialog opens: for
+ * The tokens this project's model calls have used, read from `log.jsonl` when the Settings dialog opens: for
  * each role and in all, with the share of input the provider's prompt cache served (it costs a fraction of the rest).
  */
 export function TokenUsageSection() {

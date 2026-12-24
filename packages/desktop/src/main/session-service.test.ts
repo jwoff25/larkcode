@@ -10,6 +10,7 @@ import {
   initHarness,
   nextChunk,
   planSession,
+  projectStateDir,
   writeSpec,
 } from "@larkcode/core";
 import type { ModelProvider, TextRequest } from "@larkcode/providers";
@@ -186,8 +187,8 @@ describe("the desktop session service", () => {
     const saved = await handlers["session.saveLayout"]({ layout: { preset: "custom", dock: { grid: {} } } });
 
     expect(saved.view.harness?.layout).toEqual({ preset: "custom", dock: { grid: {} } });
-    expect(saved.notices).toEqual(["Saved this layout to the project's .harness/config.json."]);
-    const config = JSON.parse(await readFile(join(root, ".harness", "config.json"), "utf8"));
+    expect(saved.notices).toEqual(["Saved this layout for this project."]);
+    const config = JSON.parse(await readFile(join(projectStateDir(root), "config.json"), "utf8"));
     expect(config.layout).toEqual({ preset: "custom", dock: { grid: {} } });
   });
 
@@ -209,7 +210,7 @@ describe("the desktop session service", () => {
     });
     expect(setUp.view.harness?.settings.models.quizmaster?.provider).toBe("openai");
     expect(setUp.notices).toEqual([
-      "Created .gitignore ignoring .harness/, .env, .env.*, .envrc, node_modules/, .DS_Store, !.env.example",
+      "Created .gitignore ignoring .env, .env.*, .envrc, node_modules/, .DS_Store, !.env.example",
       "Set up LarkCode in this project (mode: learn).",
       `Every role uses openai:${DEFAULT_SETUP_MODELS.openai}; change models in Settings….`,
       "Add your OPENAI_API_KEY under API keys… before you ask for an HLD.",
@@ -237,7 +238,7 @@ describe("the desktop session service", () => {
       baseUrl: "https://open.bigmodel.cn/api/paas/v4",
     });
     expect(setUp.notices).toEqual([
-      "Created .gitignore ignoring .harness/, .env, .env.*, .envrc, node_modules/, .DS_Store, !.env.example",
+      "Created .gitignore ignoring .env, .env.*, .envrc, node_modules/, .DS_Store, !.env.example",
       "Set up LarkCode in this project (mode: pro).",
       `Every role uses glm:${DEFAULT_SETUP_MODELS.glm}; change models in Settings….`,
     ]);
@@ -256,8 +257,8 @@ describe("the desktop session service", () => {
     const saved = await handlers["session.saveSettings"]({ settings: changed });
 
     expect(saved.view.harness?.settings).toEqual(changed);
-    expect(saved.notices).toEqual(["Saved the settings to the project's .harness/config.json. Quiz: off → gated."]);
-    const config = JSON.parse(await readFile(join(root, ".harness", "config.json"), "utf8"));
+    expect(saved.notices).toEqual(["Saved the project's settings. Quiz: off → gated."]);
+    const config = JSON.parse(await readFile(join(projectStateDir(root), "config.json"), "utf8"));
     expect(config).toMatchObject({ mode: "pro", quiz: { mode: "gated" } });
 
     const again = await handlers["session.saveSettings"]({ settings: changed });
@@ -287,7 +288,7 @@ describe("the desktop session service", () => {
     services.push(service);
     const { handlers } = service;
 
-    await expect(handlers["session.checkModels"]({})).rejects.toThrow(/No \.harness\//);
+    await expect(handlers["session.checkModels"]({})).rejects.toThrow(/LarkCode isn't set up in/);
     const setUp = await handlers["session.init"]({ mode: "pro" });
     await expect(handlers["session.checkModels"]({})).rejects.toThrow(/No models are set yet/);
 
@@ -328,7 +329,7 @@ describe("the desktop session service", () => {
     });
     services.push(service);
     await service.handlers["session.init"]({ mode: "pro" });
-    const configPath = join(root, ".harness", "config.json");
+    const configPath = join(projectStateDir(root), "config.json");
     const config = JSON.parse(await readFile(configPath, "utf8"));
     const model = { provider: "openai-compatible", model: "m", baseUrl: "http://127.0.0.1:9/v1", apiKeyEnv: "MY_KEY" };
     await writeFile(configPath, JSON.stringify({ ...config, models: { planner: model } }));
@@ -356,7 +357,7 @@ describe("the desktop session service", () => {
     expect(env.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("shows a folder without .harness/ as not set up", async () => {
+  it("shows a folder LarkCode has no state for as not set up", async () => {
     const root = await repo();
     const { handlers } = start(root, {});
 
@@ -521,7 +522,7 @@ describe("the desktop session service", () => {
     const approved = await handlers["session.approve"]({});
     expect(approved.notices[0]).toBe("Approved **Add src/a.mjs**.");
     expect(await readFile(join(root, "src", "a.mjs"), "utf8")).toBe(edited);
-    expect(await readFile(join(root, ".harness", "conventions.md"), "utf8")).toContain("Comment each constant.");
+    expect(await readFile(join(projectStateDir(root), "conventions.md"), "utf8")).toContain("Comment each constant.");
     expect(approved.view.harness?.presented?.chunk.id).toBe("002");
   });
 
@@ -553,7 +554,7 @@ describe("the desktop session service", () => {
       name: "session.question",
       params: { questionId: "q1", question: "Which language?", suggestions: ["JavaScript", "TypeScript"] },
     });
-    expect(await readFile(join(root, ".harness", "spec.md"), "utf8")).toContain("Two constants");
+    expect(await readFile(join(projectStateDir(root), "spec.md"), "utf8")).toContain("Two constants");
     const turn = (await new HarnessStore(root).readChat()).turns.at(-1);
     // What the planner is doing comes as notes in the turn: the answers confirmed, then what the HLD decided.
     expect(turn?.steps.filter((step) => step.kind === "note").map((step) => step.text)).toEqual([
@@ -670,7 +671,7 @@ describe("the desktop session service", () => {
       tests: [
         {
           title: "a is 1",
-          steps: ["Run: node show-a.mjs .harness/test-data/input.txt"],
+          steps: ["Run: node show-a.mjs larkcode-test-data/input.txt"],
           expected: "1",
         },
       ],
@@ -682,7 +683,7 @@ describe("the desktop session service", () => {
       explainer: [explanation("src/a.mjs", 1, true), tests, explanation("src/b.mjs", 2, false)],
     });
     await handlers["session.init"]({ mode: "pro" });
-    const configPath = join(root, ".harness", "config.json");
+    const configPath = join(projectStateDir(root), "config.json");
     const config = JSON.parse(await readFile(configPath, "utf8"));
     await writeFile(configPath, JSON.stringify({ ...config, manualTests: { mode: "gated" } }));
     await handlers["session.writeSpec"]({ request: "export two constants" });
@@ -701,7 +702,7 @@ describe("the desktop session service", () => {
       isWritten: true,
       prerequisites: ["Open a terminal in the project folder"],
       tests: [{ title: "a is 1", checked: false }],
-      testData: [".harness/test-data/input.txt"],
+      testData: [join(projectStateDir(root), "test-data", "input.txt")],
     });
     expect(sent.map((s) => s.params)).toContainEqual({ message: "Writing manual tests..." });
 
@@ -834,7 +835,7 @@ describe("the desktop session service", () => {
     const root = await repo();
     const { handlers } = start(root, {});
     await handlers["session.init"]({ mode: "learn" });
-    await writeFile(join(root, ".harness", "chat.json"), '{"turns": [');
+    await writeFile(join(projectStateDir(root), "chat.json"), '{"turns": [');
 
     const broken = await handlers["session.getView"]({});
 
@@ -853,7 +854,7 @@ describe("the desktop session service", () => {
     const root = await repo();
     const { handlers } = start(root, {});
     await handlers["session.init"]({ mode: "learn" });
-    await writeFile(join(root, ".harness", "cursor.json"), "");
+    await writeFile(join(projectStateDir(root), "cursor.json"), "");
 
     const broken = await handlers["session.getView"]({});
 
@@ -870,7 +871,7 @@ describe("the desktop session service", () => {
     const root = await repo();
     const { handlers } = start(root, {});
     await handlers["session.init"]({ mode: "learn" });
-    await writeFile(join(root, ".harness", "config.json"), "{");
+    await writeFile(join(projectStateDir(root), "config.json"), "{");
 
     const reset = await handlers["session.recover"]({ method: "reset" });
 
@@ -1084,10 +1085,10 @@ describe("the desktop session service", () => {
       const image = { mediaType: "image/png", data: PNG };
       expect(requests.get("planner")?.map((r) => r.messages[0]?.images)).toEqual([[image], [image], [image]]);
       expect(result.view.harness?.request).toContain(
-        "build what the sketch shows\n\nThe user attached an image: `sketch.png` (saved in the project as `assets/sketch.png`).",
+        "build what the sketch shows\n\nThe user attached an image: `sketch.png` (stand-in `larkcode-file:sketch.png`).",
       );
       expect(result.view.harness?.request).toContain(
-        "The user attached the file `notes.txt` (saved in the project as `assets/notes.txt`):\n```\ntwo constants\n```",
+        "The user attached the file `notes.txt` (stand-in `larkcode-file:notes.txt`):\n```\ntwo constants\n```",
       );
       const trigger = result.view.harness?.chat[0]?.trigger;
       expect(trigger).toMatchObject({

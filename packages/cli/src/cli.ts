@@ -19,7 +19,7 @@ import { printBanner } from "./banner.js";
 import { chatModeCommand } from "./chat-mode-commands.js";
 import { chatGptCommand } from "./chatgpt-commands.js";
 import { backCommand, nextCommand, restartCommand } from "./chunk-commands.js";
-import { cliEndpointTrust } from "./command-utils.js";
+import { cliEndpointTrust, prepareState } from "./command-utils.js";
 import { configCommand } from "./config-commands.js";
 import { doctorCommand } from "./doctor-commands.js";
 import { githubCommand } from "./github-commands.js";
@@ -29,6 +29,7 @@ import { hookCommand } from "./hook-commands.js";
 import { initCommand, modelsCommand } from "./init-commands.js";
 import type { Io } from "./io.js";
 import { keysCommand } from "./keys-commands.js";
+import { migrateCommand } from "./migrate-commands.js";
 import { permissionsCommand } from "./permissions-commands.js";
 import { quizCommand, reexplainCommand } from "./quiz-commands.js";
 import { recoverCommand } from "./recover-commands.js";
@@ -47,7 +48,8 @@ Usage: larkcode <command> [options]
 
 Getting started:
   init [path]    Set LarkCode up in a project (default: the current directory):
-                 creates .harness/ and picks models (on a terminal it asks)
+                 picks models (on a terminal it asks). LarkCode keeps
+                 its files outside the project, in your LarkCode folder
                    --mode <learn|pro|custom>   Starting preset (default: learn)
                    --provider <name>           Use this provider's default model for every role
                                                (default: the first one with a key): anthropic,
@@ -57,7 +59,7 @@ Getting started:
                    --model <id>                Use this model instead of the provider's default
                    --region <global|china>     For qwen, kimi, glm and minimax: use the
                                                mainland-China endpoint (default: global)
-                   --force                     Replace an existing .harness/
+                   --force                     Start over where LarkCode is already set up
                    --agent-notes               Also add LarkCode's instructions for AI coding
                                                agents (Cursor, Codex, ...) to AGENTS.md
   keys           List the API keys LarkCode can use, and where each comes from
@@ -90,7 +92,7 @@ Getting started:
                  fix what isn't
 
 Working on a project:
-  hld <request>  Have the planner write the High Level Design (.harness/spec.md)
+  hld <request>  Have the planner write the High Level Design (spec.md)
                  for what you want to build, asking clarifying questions first.
                  "spec" does the same
                    --feedback <text>           Revise the current HLD instead
@@ -107,7 +109,7 @@ Working on a project:
     reject <n>                 Keep your code as it is
     answer <n> <kind>          Say what an edit is: partial, bug, style,
                                early-work or direction-change
-  lld [path]     Write the Low Level Design (.harness/lld.md) and the chunks; each
+  lld [path]     Write the Low Level Design (lld.md) and the chunks; each
                  chunk is written and built when you reach it. Shows the LLD's
                  chunks once written. "plan" does the same
                    --feedback <text>           Rewrite the LLD to address this
@@ -139,11 +141,16 @@ Working on a project:
                  chunk undone), the HLD's review (LLD dropped too), or a blank
                  request; everything is saved in a checkpoint first
   recover [repair|restore|reset] [path]
-                 When LarkCode's files in .harness/ are broken: show what is
+                 When LarkCode's files for a project are broken: show what is
                  wrong, then fix what can be fixed in place (repair), restore
                  them from the newest sound checkpoint (restore), or remove them
                  to set the project up again (reset). The old files are saved
                  first; your code is never changed
+  migrate [path...]
+                 Move projects from older versions to the new layout: LarkCode's
+                 files go from .harness/ in the project to your LarkCode folder.
+                 Any other command, or opening the project in the app, does this
+                 for that project too
   skills [path]  List the AGENTS.md / CLAUDE.md instructions and the skills the
                  models are given, the skills the current task uses, and any
                  left out and why
@@ -155,7 +162,8 @@ Working on a project:
                  Undo a chunk's commit, or only some of its files, with a new
                  commit; later changes to those files are kept
                    --path <dir>                The project (default: the current directory)
-  status [path]  Show where the session is and what to do next
+  status [path]  Show where the session is, what to do next, and where LarkCode
+                 keeps its files for the project
                    --json                      As JSON, for scripts and agent tools
   chat-mode [code|plan|explain] [path]
                  Show the chat's mode, or switch it. Explain mode is read-only:
@@ -169,13 +177,13 @@ Working on a project:
                                explain mode, every edit and shell command
     session-start              Tell Claude about the LarkCode session
   check-models [path]
-                 Send a sample planner prompt to each model in .harness/config.json
+                 Send a sample planner prompt to each model the project uses
                  and check that the replies pass schema validation
                    --provider <${ProviderKindSchema.options.join("|")}>
                    --model <id>                Check this model instead of the configured ones
                    --base-url <url>            API endpoint (required for openai-compatible; ollama defaults to localhost)
                    --api-key-env <VAR>         Read the API key from this variable
-  trust [path]   Allow the custom endpoints (baseUrl) in .harness/config.json to
+  trust [path]   Allow the custom endpoints (baseUrl) in the project's config.json to
                  receive your API keys; LarkCode asks before using a new one
   permissions    Show what the chat may read and run without asking, for this
                  project and every project (rules work like Claude Code's)
@@ -277,6 +285,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await hookCommand(rest, io);
       case "trust":
         return await trustCommand(rest, await withKeys(io));
+      case "migrate":
+        return await migrateCommand(rest, io);
       case "recover":
         return await recoverCommand(rest, io);
       case "permissions":
@@ -323,7 +333,7 @@ async function checkModelsCommand(args: string[], io: Io): Promise<number> {
   }
   const targets = hasModelFlags
     ? [{ ref: parseModelFlags(values), roles: [] }]
-    : await configuredTargets(resolve(io.cwd, positionals[0] ?? "."));
+    : await configuredTargets(resolve(io.cwd, positionals[0] ?? "."), io);
 
   io.out(`Checking ${targets.length} model${targets.length === 1 ? "" : "s"} with a sample planner prompt...`);
   // A --base-url the user typed is theirs to trust; one from a project's config.json is checked first.
@@ -336,10 +346,13 @@ async function checkModelsCommand(args: string[], io: Io): Promise<number> {
   return 1;
 }
 
-async function configuredTargets(root: string): Promise<ModelCheckTarget[]> {
+async function configuredTargets(root: string, io: Io): Promise<ModelCheckTarget[]> {
+  await prepareState(root, io);
   const store = new HarnessStore(root);
   if (!(await store.exists())) {
-    throw new LarkCodeError(`No .harness/ in ${root}. Run "larkcode init" first, or pass --provider and --model.`);
+    throw new LarkCodeError(
+      `LarkCode isn't set up in ${root}. Run "larkcode init" first, or pass --provider and --model.`,
+    );
   }
   const targets = modelCheckTargets(await store.readConfig());
   if (targets.length === 0) {

@@ -12,5 +12,5 @@ If it is empty, run `larkcode chat-mode explain`. If it is "off" or "code", run 
 
 In explain mode LarkCode is strictly read-only: the hook denies every edit and shell command in the project (except
 `larkcode status` and `larkcode chat-mode`), and larkcode refuses every command that would change the session. Only
-read and explain: the spec (`.harness/spec.md`), the plan and the code. Never try to work around a denial; if the user
+read and explain: the spec (`spec.md` in the folder `larkcode status` shows), the plan and the code. Never try to work around a denial; if the user
 asks for a change, say they can leave explain mode with `/lc-explain off`.

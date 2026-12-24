@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENT_NOTES, HarnessStore } from "@larkcode/core";
+import { AGENT_NOTES, HarnessStore, projectStateDir } from "@larkcode/core";
 import { fakeModelServer, type RecordedRequest } from "@larkcode/providers/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { run } from "./cli.js";
@@ -249,7 +249,7 @@ describe("larkcode hook pre-tool-use", () => {
 
   it("denies the write when LarkCode's state can't be read", async () => {
     const io = await presentedProject();
-    await writeFile(join(io.cwd, ".harness", "cursor.json"), "{ not json");
+    await writeFile(join(projectStateDir(io.cwd), "cursor.json"), "{ not json");
 
     const result = await preToolUse(io, "Write", { file_path: join(io.cwd, "src", "sum.mjs"), content: SUM });
 
@@ -320,6 +320,7 @@ describe("larkcode status --json", () => {
       plan: { total: 2, approved: 0, skipped: 0 },
       chunk: { id: "001", title: "Chunk 001", status: "presented", files: ["src/sum.mjs"], lineBudget: 70 },
       next: expect.stringMatching(/^Review the chunk/),
+      stateDir: projectStateDir(io.cwd),
     });
   });
 });

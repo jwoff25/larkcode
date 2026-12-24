@@ -36,7 +36,7 @@ export interface GitHubHandlerOptions {
  * `app.githubStatus`, `app.saveGitHubToken`, `app.removeGitHubToken` and `app.setGitHubWriteAccess`: the GitHub
  * connection, a personal access token saved like an API key (encrypted with the OS keychain, never sent to the page);
  * and `app.chatContext`, `app.attachFolder`, `app.attachRepository`, `app.detachContext`: what the open project's chat
- * has attached, kept in the user's permissions file (never in `.harness/`, so a project can't attach for itself).
+ * has attached, kept in the user's permissions file (never in LarkCode's state, so a project can't attach for itself).
  */
 export function createGitHubHandlers(
   options: GitHubHandlerOptions,

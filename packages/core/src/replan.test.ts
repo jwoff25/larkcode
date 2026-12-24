@@ -7,6 +7,7 @@ import { reject } from "./reject.js";
 import { replan } from "./replan.js";
 import { back } from "./rewind.js";
 import { approve } from "./session.js";
+import { projectStateDir } from "./state-dir.js";
 import {
   deliveringProject,
   deliveryModels,
@@ -301,7 +302,7 @@ describe("minimal re-plan after a direction change", () => {
     ]);
     await approve(root, reconcileModels([review]));
     expect(await store.readCursor()).toMatchObject({ phase: "REPLAN", chunkId: "003" });
-    const spec = await readFile(join(root, ".harness", "spec.md"), "utf8");
+    const spec = await readFile(join(projectStateDir(root), "spec.md"), "utf8");
     expect(spec.split("The constant in c.mjs is called cee.")).toHaveLength(2);
   });
 });

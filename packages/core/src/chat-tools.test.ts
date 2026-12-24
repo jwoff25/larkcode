@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { type Activity, withActivity } from "./activity.js";
 import { saveChatAttachments } from "./attachments.js";
 import { type Triage, triageMessage } from "./chat.js";
+import { chatFilesDir } from "./chat-files.js";
 import {
   answerWithTools,
   BEFORE_CHAT_COMMAND_CHECKPOINT_LABEL,
@@ -25,6 +26,7 @@ import { explainMessage } from "./explain-mode.js";
 import { GitHelper } from "./git.js";
 import { initHarness } from "./init.js";
 import { PermissionStore } from "./permissions.js";
+import { projectStateDir } from "./state-dir.js";
 import { makeRepoWithCommit, PNG_BASE64, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
@@ -74,7 +76,7 @@ describe("runChatTool", () => {
     await writeFile(join(root, ".env"), "API_KEY=sk-1\n");
     expect(await runChatTool(root, read(".env"), options)).toMatchObject({ output: "API_KEY=<hidden>\n" });
     expect(folder.status).toBe("done");
-    expect(folder.output.split("\n")).toEqual(expect.arrayContaining([".harness/", "a.txt"]));
+    expect(folder.output.split("\n")).toEqual(expect.arrayContaining([".git/", "a.txt"]));
     expect(questions).toEqual([]);
   });
 
@@ -225,7 +227,7 @@ describe("runChatTool", () => {
   });
 
   it.skipIf(process.platform === "win32")(
-    "deletes files when the user allows it, asking every time and never touching .harness/",
+    "deletes files when the user allows it, asking every time and never touching LarkCode's state",
     async () => {
       const { root, store } = await setup();
       await mkdir(join(root, "client"));
@@ -233,15 +235,15 @@ describe("runChatTool", () => {
       const { options, questions } = toolOptions(store, [{ kind: "once" }, { kind: "once" }]);
 
       const wiped = await runChatTool(root, run(".", "rm", "-rf", "client"), options);
-      const harness = await runChatTool(root, run(".", "rm", "-rf", "."), options);
+      const harness = await runChatTool(root, run(".", "rm", "-rf", projectStateDir(root)), options);
 
       expect(wiped.status).toBe("done");
       await expect(readFile(join(root, "client", "app.js"))).rejects.toThrow();
       expect(questions).toHaveLength(1);
       expect(questions[0]?.always).toEqual({ rules: [], directories: [] });
       expect(harness).toMatchObject({ status: "denied" });
-      expect(harness.output).toContain(".harness/ is LarkCode's own state");
-      await expect(readFile(join(root, ".harness", "cursor.json"), "utf8")).resolves.toContain("phase");
+      expect(harness.output).toContain("LarkCode's own state");
+      await expect(readFile(join(projectStateDir(root), "cursor.json"), "utf8")).resolves.toContain("phase");
     },
   );
 
@@ -249,7 +251,7 @@ describe("runChatTool", () => {
     const { root, store } = await setup();
     await saveChatAttachments(root, [{ name: "logo.png", data: PNG_BASE64 }]);
     const planner = scriptedProvider([
-      JSON.stringify(triage({ tools: [read("assets/logo.png")] })),
+      JSON.stringify(triage({ tools: [read(join(chatFilesDir(root), "logo.png"))] })),
       JSON.stringify(triage({ reply: "It's a lark." })),
     ]);
 
@@ -271,7 +273,7 @@ describe("runChatTool", () => {
     const seen: (string | undefined)[] = [];
 
     const result = await answerWithTools(root, options, async (results) => {
-      if (results.length === 0) return { tools: [read("assets/logo.png")], text: "" };
+      if (results.length === 0) return { tools: [read(join(chatFilesDir(root), "logo.png"))], text: "" };
       seen.push(results[0]?.output);
       if (toolImages(results).length > 0) {
         throw new LarkCodeError("The planner model failed.", {

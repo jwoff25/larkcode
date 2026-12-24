@@ -50,8 +50,9 @@ environment's, which wins over one saved with `larkcode keys`.
 
 In the chat box, the attach button (the paperclip) offers:
 
-- **Files…**: images or text files for one message. They are saved in the project's `assets/` folder, so LarkCode can
-  find them again later ("use the logo I sent") and your code can use them. Env files and private keys stay out of it.
+- **Files…**: images or text files for one message. They are saved with LarkCode's files for the project, outside it, so
+  LarkCode can find them again later ("which logo did I send?"). When your code needs one ("put my logo on the page"),
+  LarkCode copies it into the project.
 - **Folder…**: a folder on your computer. The chat may read it without asking, in every message of this project.
 - **GitHub repository…**: type `owner/repo`, `owner/repo@branch` or paste its github.com address. LarkCode checks that
   GitHub knows it, then the chat reads it without asking.
@@ -62,7 +63,7 @@ the files it needs, searches the code, and reads issues and pull requests. Readi
 asks you first, with an option to always allow it.
 
 Attached folders and repositories are kept per project in your own permissions file (`~/.config/larkcode/permissions.json`), never in
-`.harness/`, so a project you clone can't attach anything for itself. From the command line:
+the state folder, so a project you clone can't attach anything for itself. From the command line:
 
 ```bash
 larkcode permissions add-repo acme/api      # attach a repository to this project's chat

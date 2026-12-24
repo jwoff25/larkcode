@@ -197,7 +197,7 @@ export function outlineIssues(chunks: readonly OutlinedChunk[], existingPaths: r
     for (const file of chunk.files.filter(isPrivatePath)) {
       issues.push({
         path: at("files"),
-        message: `chunk ${id} only changes ${file}, which LarkCode never writes (.harness/ and .git folders)`,
+        message: `chunk ${id} only changes ${file}, which LarkCode never writes (.harness and .git folders)`,
       });
     }
     for (const file of chunk.files) {
@@ -242,7 +242,7 @@ export function outlineIssues(chunks: readonly OutlinedChunk[], existingPaths: r
 /**
  * Fixes the outline mistakes that have one obvious fix, so they don't cost a whole new outline (minutes of thinking
  * for a slow model): ids out of sequence are renumbered (and `dependsOn` follows), dependencies on the chunk itself or
- * later ones are dropped, items in a file LarkCode never writes (`.harness/`, `.git`) are dropped unless that
+ * later ones are dropped, items in a file LarkCode never writes (`.harness`, `.git`) are dropped unless that
  * would empty the chunk, a file an item is in joins the chunk's files and a listed file with no item leaves them,
  * `boilerplate` is cleared on a chunk with program code, a second `add` of the same thing becomes `change` and a
  * `change` of something that doesn't exist yet becomes `add`, and a support item whose `usedBy` names nothing in its
@@ -263,7 +263,7 @@ export function repairOutlineChunks(
     const dependsOn = [
       ...new Set(chunk.dependsOn.map((dep) => renamed.get(dep) ?? dep).filter((dep) => earlier.has(dep))),
     ];
-    // A private file (`.harness/`, `.git`) can't be written, so its items leave the chunk rather than cost a
+    // A private file (`.harness`, `.git`) can't be written, so its items leave the chunk rather than cost a
     // new outline; `outlineIssues` still flags a chunk that is nothing but protected files.
     const writable = chunk.items.filter((item) => !isPrivatePath(item.file));
     const kept = writable.length > 0 ? writable : chunk.items;

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { type Config, defaultConfig, type LogEvent } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { HarnessValidationError, LarkCodeError } from "./errors.js";
+import { projectStateDir, projectsDir } from "./state-dir.js";
 import { HarnessStore } from "./store.js";
 import { useTempDirs } from "./test-utils.js";
 
@@ -10,8 +11,8 @@ const tempDir = useTempDirs();
 
 async function storeWithFile(file: string, contents: string): Promise<HarnessStore> {
   const root = await tempDir();
-  await mkdir(join(root, ".harness"));
-  await writeFile(join(root, ".harness", file), contents);
+  await mkdir(projectStateDir(root), { recursive: true });
+  await writeFile(join(projectStateDir(root), file), contents);
   return new HarnessStore(root);
 }
 
@@ -63,9 +64,10 @@ describe("HarnessStore", () => {
     expect(err instanceof Error && err.cause).toBeInstanceOf(SyntaxError);
   });
 
-  it("throws a LarkCodeError when .harness is a file, not a folder", async () => {
+  it("throws a LarkCodeError when the state folder is a file, not a folder", async () => {
     const root = await tempDir();
-    await writeFile(join(root, ".harness"), "");
+    await mkdir(projectsDir(), { recursive: true });
+    await writeFile(projectStateDir(root), "");
     await expect(new HarnessStore(root).exists()).rejects.toThrow(LarkCodeError);
   });
 

@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HarnessStore, UserKeyStore } from "@larkcode/core";
+import { HarnessStore, projectStateDir, UserKeyStore } from "@larkcode/core";
 import { DEFAULT_SETUP_MODELS, SetupProviderSchema } from "@larkcode/schema";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Io, run } from "./cli.js";
@@ -162,7 +162,7 @@ describe("larkcode init: picking models", () => {
     expect(asked).toEqual([]);
   });
 
-  it("refuses an existing .harness/ before asking anything", async () => {
+  it("refuses a project that is set up already before asking anything", async () => {
     const { io } = await harness();
     expect(await run(["init", "--provider", "ollama"], io)).toBe(0);
     const { asked, ask } = scripted([]);
@@ -183,7 +183,7 @@ describe("larkcode init: picking models", () => {
     expect(await keys.read()).toEqual({ ANTHROPIC_API_KEY: "sk-ant-typed" });
     expect(out).toContain(`Saved ANTHROPIC_API_KEY in ${keys.path}`);
     expect(out.join("\n")).not.toMatch(/sk-ant-typed/);
-    expect(await readFile(join(io.cwd, ".harness", "config.json"), "utf8")).not.toMatch(/sk-ant-typed/);
+    expect(await readFile(join(projectStateDir(io.cwd), "config.json"), "utf8")).not.toMatch(/sk-ant-typed/);
   });
 });
 

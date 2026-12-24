@@ -2,6 +2,7 @@ import { type Message, withPerCallText } from "@larkcode/providers";
 import type { Role } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
+import { isBinaryContent } from "./binary-content.js";
 import { SAY_GUIDE, ToolNarrationSchema } from "./chat-tools.js";
 import { hideEnvLine, hideIfEnvFile, isEnvFile } from "./env-files.js";
 import { errorMessage } from "./errors.js";
@@ -92,7 +93,7 @@ export const EXPLORE_GUIDE =
 
 /**
  * Lets a model look at project files on demand: list folders, search, and read files or lines of them. Reads only the
- * source's paths, so private files (`.harness/`, `.git`) and anything outside the project stay out of reach, env
+ * source's paths, so private files (LarkCode's state, `.git`) and anything outside the project stay out of reach, env
  * files show with their values hidden, and nothing is written. Several roles in one step can share an explorer: each role explores once, and every later
  * call sees everything found so far.
  */
@@ -221,7 +222,7 @@ export class ProjectExplorer {
     if (!this.fileSet.has(path)) return `No file ${path} in the project. Search or list to find the right path.`;
     const content = await this.source.read(path);
     if (content === undefined) return `No file ${path} in the project.`;
-    if (content.includes("\0")) return `${path} is a binary file.`;
+    if (isBinaryContent(content)) return `${path} is a binary file.`;
     const lines = content.split("\n");
     if (lines.at(-1) === "") lines.pop();
     const [first, last] = call.startLine > 0 ? lineRange(call) : [1, lines.length];
