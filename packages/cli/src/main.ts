@@ -1,4 +1,5 @@
 import { createInterface } from "node:readline/promises";
+import { openBrowser } from "./chatgpt-commands.js";
 import { run } from "./cli.js";
 import { lineWriter } from "./io.js";
 
@@ -28,6 +29,7 @@ export async function runCli(version: string): Promise<void> {
         ask: process.stdin.isTTY ? (question) => ask(question, terminal) : undefined,
         askSecret: process.stdin.isTTY ? (question) => askSecret(question, terminal) : undefined,
         readStdin: process.stdin.isTTY ? undefined : readStdin,
+        openBrowser: (url) => openBrowser(url, process.platform),
         signal: controller.signal,
         stdoutIsTTY: process.stdout.isTTY === true,
       },

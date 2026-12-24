@@ -7,6 +7,7 @@ import {
   checkHarness,
   defaultKeysFile,
   HarnessStore,
+  isChatGptSignedIn,
   LarkCodeError,
   providersWithKeys,
   UserKeyStore,
@@ -63,11 +64,12 @@ const STATUS_LABELS: Readonly<Record<DoctorCheck["status"], string>> = {
 export async function doctorChecks(root: string, env: Io["env"], probe: DoctorProbe): Promise<DoctorCheck[]> {
   const saved = await savedKeys(env);
   const keyEnv = withSavedKeys(env, saved.keys);
+  const isSignedIn = await isChatGptSignedIn(env);
   const [git, identity, onPath, project, pnpm, claude] = await Promise.all([
     gitCheck(root, probe),
     identityCheck(root, probe),
     pathCheck(probe),
-    projectChecks(root, keyEnv),
+    projectChecks(root, keyEnv, isSignedIn),
     pnpmCheck(probe),
     claudeCheck(root, probe),
   ]);
@@ -76,7 +78,7 @@ export async function doctorChecks(root: string, env: Io["env"], probe: DoctorPr
     git,
     identity,
     onPath,
-    saved.check ?? keysCheck(env, saved.keys),
+    saved.check ?? keysCheck(env, saved.keys, isSignedIn),
     ...project,
     ...(pnpm ? [pnpm] : []),
     claude,
@@ -139,9 +141,9 @@ async function savedKeys(env: Io["env"]): Promise<{ keys: Record<string, string>
   }
 }
 
-function keysCheck(env: Io["env"], saved: Readonly<Record<string, string>>): DoctorCheck {
+function keysCheck(env: Io["env"], saved: Readonly<Record<string, string>>, isSignedIn: boolean): DoctorCheck {
   const ready = providersWithKeys(withSavedKeys(env, saved));
-  if (ready.length === 0) {
+  if (ready.length === 0 && !isSignedIn) {
     return {
       status: "warn",
       message: "no API key found for any model provider (fine if you only use Ollama)",
@@ -152,11 +154,12 @@ function keysCheck(env: Io["env"], saved: Readonly<Record<string, string>>): Doc
     const name = DEFAULT_API_KEY_ENV[provider] ?? "";
     return `${provider} (${(env[name] ?? "").trim() !== "" ? "environment" : "saved"})`;
   });
+  if (isSignedIn) described.push("chatgpt (signed in)");
   return { status: "ok", message: `API keys: ${described.join(", ")}` };
 }
 
 /** The project's models and their keys, when `root` is a LarkCode project. */
-async function projectChecks(root: string, env: Io["env"]): Promise<DoctorCheck[]> {
+async function projectChecks(root: string, env: Io["env"], isSignedIn: boolean): Promise<DoctorCheck[]> {
   const store = new HarnessStore(root);
   if (!(await store.exists())) {
     return [{ status: "info", message: `no LarkCode project in ${root} (run "larkcode init" in a project folder)` }];
@@ -177,6 +180,13 @@ async function projectChecks(root: string, env: Io["env"]): Promise<DoctorCheck[
       status: "fail",
       message: `no model is set for: ${unset.join(", ")}`,
       fix: `larkcode models anthropic   (or ${otherSetupProviders()}; or the desktop app's Settings)`,
+    });
+  }
+  if (!isSignedIn && Object.values(config.models).some((ref) => ref?.provider === "chatgpt")) {
+    checks.push({
+      status: "fail",
+      message: "the project's models use your ChatGPT plan, and you aren't signed in",
+      fix: "larkcode chatgpt signin",
     });
   }
   const missingKeys = new Set<string>();

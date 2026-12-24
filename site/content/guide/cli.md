@@ -6,6 +6,7 @@
 | -------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `larkcode init`                  | Sets LarkCode up in the current project and picks its models                                      |
 | `larkcode keys set <provider>`   | Saves an API key once, for every project and the app                                              |
+| `larkcode chatgpt signin`        | Signs in to ChatGPT, to run models on your Plus or Pro plan (`signout`, `models`)                 |
 | `larkcode models [<provider>]`   | Shows each role's model, or puts every role on one provider's model                               |
 | `larkcode config`                | Shows every project setting; `config set <key> <value>` changes one                               |
 | `larkcode doctor`                | Checks the whole setup and says how to fix what's missing                                         |

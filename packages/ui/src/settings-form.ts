@@ -138,6 +138,8 @@ export function withProvider(fields: ModelFields, provider: ModelFields["provide
   const oldDefault = isSetupProvider(fields.provider) ? DEFAULT_SETUP_MODELS[fields.provider] : undefined;
   const isUntouched = fields.model.trim() === "" || fields.model === oldDefault;
   const model = isUntouched ? (isSetupProvider(provider) ? DEFAULT_SETUP_MODELS[provider] : "") : fields.model;
+  // What a ChatGPT plan model can't have; the dialog hides these fields for it, so they mustn't linger.
+  if (provider === "chatgpt") return { ...fields, provider, model, baseUrl: "", apiKeyEnv: "", maxOutputTokens: "" };
   return { ...fields, provider, model };
 }
 

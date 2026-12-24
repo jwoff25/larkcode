@@ -16,6 +16,8 @@ export interface Io {
   ask?: (question: string) => Promise<string>;
   /** Like `ask`, without showing what is typed (for API keys). Unset when there is no terminal. */
   askSecret?: (question: string) => Promise<string>;
+  /** Opens a web page in the user's browser. Unset where there is none to open, such as in tests. */
+  openBrowser?: (url: string) => Promise<void>;
   /** Reads all of stdin, for commands that take input piped to them (`larkcode hook`). */
   readStdin?: () => Promise<string>;
   /** Cancels long-running work, such as model calls and check commands (Ctrl-C). */

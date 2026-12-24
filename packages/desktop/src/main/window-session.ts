@@ -1,6 +1,7 @@
 import { realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
+  type ChatGptAccount,
   defaultPermissionsFile,
   HarnessStore,
   hasErrorCode,
@@ -14,6 +15,7 @@ import type { MethodHandlers, RpcServer, SessionView } from "@larkcode/rpc";
 import type { Role } from "@larkcode/schema";
 import type { ApiKeyStore } from "./api-key-store.js";
 import { createApiKeyHandlers, createLayoutFileHandlers, type LayoutFileDialogs, modelEnv } from "./app-settings.js";
+import { createChatGptHandlers } from "./chatgpt-settings.js";
 import { createGitHubHandlers } from "./github-settings.js";
 import type { OpenProjects } from "./open-projects.js";
 import type { RecentProjectsStore } from "./recent-projects.js";
@@ -29,6 +31,10 @@ export interface WindowSessionOptions {
   apiKeys: ApiKeyStore;
   /** API keys saved from the command line with `larkcode keys set`; the app uses them too. */
   cliKeys: UserKeyStore;
+  /** The ChatGPT sign-in, which the CLI uses too; shared by all windows. */
+  chatGpt: ChatGptAccount;
+  /** Opens a web page in the user's browser. */
+  openExternal: (url: string) => Promise<void>;
   recents: RecentProjectsStore;
   /** The projects open in any window; shared by all windows. */
   openProjects: OpenProjects;
@@ -109,6 +115,12 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     platform: options.platform,
   });
 
+  const chatGpt = createChatGptHandlers({
+    account: options.chatGpt,
+    openExternal: options.openExternal,
+    focusWindow: options.focusWindow,
+  });
+
   const closeProject = (): void => {
     terminal.dispose();
     service?.dispose();
@@ -180,6 +192,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
   const handlers: MethodHandlers = {
     ...createApiKeyHandlers({ keys: options.apiKeys, cliKeys: options.cliKeys, baseEnv: options.env, projectConfig }),
     ...createLayoutFileHandlers(options.layoutDialogs),
+    ...chatGpt.handlers,
     ...createGitHubHandlers({
       keys: options.apiKeys,
       cliKeys: options.cliKeys,
@@ -270,7 +283,10 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
       hostOpening = opening.catch(() => undefined);
       return opening;
     },
-    dispose: closeProject,
+    dispose: () => {
+      chatGpt.dispose();
+      closeProject();
+    },
     busyWith: () => service?.busyWith(),
     stop: async () => service?.stop(),
   };

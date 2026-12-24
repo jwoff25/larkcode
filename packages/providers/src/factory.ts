@@ -12,7 +12,9 @@ import {
   PROVIDER_ENDPOINTS,
   type ProviderKind,
 } from "@larkcode/schema";
+import { wrapLanguageModel } from "ai";
 import { createAiSdkProvider } from "./ai-sdk.js";
+import { CHATGPT_API_URL, chatGptFetch, chatGptPlanErrors, chatGptProblem, type GetChatGptToken } from "./chatgpt.js";
 import { ProviderConfigError } from "./errors.js";
 import type { ModelProvider } from "./types.js";
 
@@ -26,6 +28,8 @@ export const OLLAMA_DEFAULT_BASE_URL = "http://localhost:11434/v1";
 export const DEFAULT_MAX_CONTEXT: Readonly<Record<ProviderKind, number>> = {
   anthropic: 200_000,
   openai: 128_000,
+  // The smallest window Codex documents for the plan's recommended models.
+  chatgpt: 272_000,
   google: 1_000_000,
   // DeepSeek V4 models have a 1M window; the others are the smallest window of their makers' current models, so
   // older or smaller ones still fit. Raise `maxContext` for a model with more.
@@ -50,6 +54,9 @@ export const DEFAULT_MAX_CONTEXT: Readonly<Record<ProviderKind, number>> = {
 export const QWEN_THINKING_BUDGET = 8_192;
 export const QWEN_DEFAULT_MAX_OUTPUT_TOKENS = 32_768;
 
+/** OpenAI's models may reason silently for minutes, so a ChatGPT plan call may stay quiet longer than others. */
+const CHATGPT_TIMEOUT_MS = 10 * 60_000;
+
 /** DeepSeek's switch for answering without thinking first. */
 const DEEPSEEK_NO_THINKING = { deepseek: { thinking: { type: "disabled" } } } as const;
 
@@ -57,6 +64,8 @@ const DEEPSEEK_NO_THINKING = { deepseek: { thinking: { type: "disabled" } } } as
 export interface CreateProviderOptions {
   /** Where API keys are read from: pass `process.env` from the entry point. */
   env: Readonly<Record<string, string | undefined>>;
+  /** Gets the access token for `chatgpt` models. Unset: they can't be used. */
+  chatGptToken?: GetChatGptToken;
   /** Replaces the global `fetch`, for tests. */
   fetch?: typeof globalThis.fetch;
   /** How long a call may go without sending anything; see `DEFAULT_TIMEOUT_MS`. */
@@ -67,7 +76,7 @@ export interface CreateProviderOptions {
 
 /**
  * Builds the provider a `.harness/config.json` model entry describes.
- * @throws ProviderConfigError when the API key the provider needs isn't set.
+ * @throws ProviderConfigError when the API key (or ChatGPT sign-in) the provider needs isn't set.
  */
 export function createProvider(ref: ModelRef, options: CreateProviderOptions): ModelProvider {
   const id = `${ref.provider}:${ref.model}`;
@@ -100,6 +109,34 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         capabilities: { maxContext, structuredOutput: "native" },
         // Strict mode rejects schemas with optional fields; generateObject validates the reply anyway.
         providerOptions: { openai: { strictJsonSchema: false } },
+      });
+    }
+    case "chatgpt": {
+      if (!options.chatGptToken)
+        throw new ProviderConfigError("chatgpt needs a ChatGPT sign-in, which isn't available here.");
+      // The plan is only served on the Responses API. chatGptFetch puts the real token on each request.
+      const openai = createOpenAI({
+        apiKey: "chatgpt-plan",
+        baseURL: CHATGPT_API_URL,
+        fetch: chatGptFetch(options.chatGptToken, options.fetch),
+      });
+      return createAiSdkProvider({
+        ...common,
+        timeoutMs: options.timeoutMs ?? CHATGPT_TIMEOUT_MS,
+        model: wrapLanguageModel({ model: openai.responses(ref.model), middleware: chatGptPlanErrors }),
+        capabilities: { maxContext, structuredOutput: "native" },
+        providerOptions: {
+          openai: {
+            store: false,
+            strictJsonSchema: false,
+            // The plan refuses system messages, and its models all reason, including ones newer than the SDK.
+            systemMessageMode: "developer",
+            forceReasoning: true,
+            reasoningSummary: "auto",
+          },
+        },
+        explainError: chatGptProblem,
+        requiresCompletion: true,
       });
     }
     case "google": {

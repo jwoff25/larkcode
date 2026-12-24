@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { BirdLogo } from "../bird-logo.js";
+import { ChatGptPlanNote } from "../chatgpt-connection.js";
 import { DecisionCard } from "../decision-card.js";
 import { Alert, ArrowUp, Close, Lock, Paperclip, Question, Stop } from "../icons.js";
 import { openReviewQuestions, ReviewQuestionCard } from "../review-question.js";
@@ -470,6 +471,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
             )}
           </div>
         </form>
+        <ChatGptPlanNote settings={harness.settings} />
       </div>
     </section>
   );

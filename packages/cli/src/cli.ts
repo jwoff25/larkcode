@@ -17,6 +17,7 @@ import { z } from "zod";
 import { activityPrinter } from "./activity-printer.js";
 import { printBanner } from "./banner.js";
 import { chatModeCommand } from "./chat-mode-commands.js";
+import { chatGptCommand } from "./chatgpt-commands.js";
 import { backCommand, nextCommand, restartCommand } from "./chunk-commands.js";
 import { cliEndpointTrust } from "./command-utils.js";
 import { configCommand } from "./config-commands.js";
@@ -50,8 +51,9 @@ Getting started:
                    --mode <learn|pro|custom>   Starting preset (default: learn)
                    --provider <name>           Use this provider's default model for every role
                                                (default: the first one with a key): anthropic,
-                                               openai, google, deepseek, qwen,
-                                               alibaba-token-plan, kimi, glm, minimax or ollama
+                                               openai, chatgpt, google, deepseek,
+                                               qwen, alibaba-token-plan, kimi, glm, minimax
+                                               or ollama
                    --model <id>                Use this model instead of the provider's default
                    --region <global|china>     For qwen, kimi, glm and minimax: use the
                                                mainland-China endpoint (default: global)
@@ -63,6 +65,12 @@ Getting started:
                                or piped on stdin), such as "keys set anthropic",
                                or "keys set github" for a GitHub token
     remove <provider|VAR>      Forget a saved key
+  chatgpt        Show the ChatGPT account LarkCode is signed in to. Its Plus or Pro
+                 plan (the one Codex uses) then runs the "chatgpt" provider's models
+    signin                     Sign in, in your browser
+                   --new-account               Not the account used last time
+    signout                    Sign out here and in ChatGPT
+    models                     List the models your plan can run
   models [provider] [path]
                  Show each role's model, or put every role on a provider's model
                    --model <id>                Instead of the provider's default
@@ -273,6 +281,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await recoverCommand(rest, io);
       case "permissions":
         return await permissionsCommand(rest, io);
+      case "chatgpt":
+        return await chatGptCommand(rest, io);
       case "github":
         return await githubCommand(rest, io);
       default:
