@@ -3250,6 +3250,21 @@ can't read images, choose one that can for the planner role in Settings, or send
 2. It is sent with its files once LarkCode is free. 3. The card shows the file; Resume sends the message with the same
 file, and the planner sees the image again.
 
+### AT-7 Attached files go to the project's assets folder
+
+1. In a set-up project, attach `My Logo.png` and `notes.md`, and ask "What do you think of this logo?".
+2. Look at the project in Finder or Explorer, then attach a different picture also named `My Logo.png` and send it.
+3. Some messages later (or after reopening the project), ask "Which images have I sent you? Describe the first one."
+4. Ask for a small change that uses it: "Show my logo at the top of the page".
+5. While a chunk is waiting for your decision, attach another image with a question, then approve the chunk.
+6. Attach a `.ts` file and a `.env` file.
+
+**Expected:** 2. The files are in `assets/` as `My-Logo.png` and `notes.md`, not in `.harness/attachments/`; the second
+picture is `My-Logo-2.png` and the first is unchanged. 3. LarkCode lists the files in `assets/` and describes the
+picture without you attaching it again. 4. The code refers to the file in `assets/`. 5. The chunk is approved without a
+review of edits, and its commit includes the image. 6. The code file is saved as `<name>.ts.txt`; the `.env` file isn't
+in `assets/`, only in `.harness/attachments/`.
+
 ## Chat tools and permissions (CP)
 
 The chat can look outside what it was shown: it reads files, lists folders and runs commands (no shell) in the project

@@ -1,4 +1,5 @@
 import { type Chunk, type ChunkId, type Plan, type PlanChunk, PREFETCH_REF_PREFIX } from "@larkcode/schema";
+import { userEditsPathspec } from "./chat-assets.js";
 import { approvalRef, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
@@ -75,7 +76,7 @@ export async function takeKeptChunk(
   await dropKept(store, git, chunkId);
   const planChunk = plan.chunks.find((c) => c.id === chunkId);
   const isSameEntry = JSON.stringify(kept.planChunk) === JSON.stringify(planChunk);
-  if (!isSameEntry || (await git.hasChanges(kept.baseSha, baseSha, PROJECT_PATHSPEC))) return undefined;
+  if (!isSameEntry || (await git.hasChanges(kept.baseSha, baseSha, await userEditsPathspec(git.cwd)))) return undefined;
   const { appliedSha } = kept.chunk;
   const chunkFiles = new Set(kept.chunk.changes.map((change) => change.file));
   const paths = (await git.changedFiles(kept.baseSha, appliedSha, PROJECT_PATHSPEC)).filter((p) => chunkFiles.has(p));
@@ -119,5 +120,5 @@ export async function changedSinceApproval(git: GitHelper, chunkId: ChunkId): Pr
   const approvedSha = await git.resolveRef(approvalRef(chunkId));
   if (approvedSha === undefined) return true;
   const now = await git.checkpoint(EDIT_CHECK_LABEL, `LarkCode: looking for edits to chunk ${chunkId}`);
-  return git.hasChanges(approvedSha, now.sha, PROJECT_PATHSPEC);
+  return git.hasChanges(approvedSha, now.sha, await userEditsPathspec(git.cwd));
 }

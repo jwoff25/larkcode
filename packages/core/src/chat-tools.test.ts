@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { ProviderRequestError } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import type { Role } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { type Activity, withActivity } from "./activity.js";
+import { saveChatAttachments } from "./attachments.js";
 import { type Triage, triageMessage } from "./chat.js";
 import {
   answerWithTools,
@@ -16,12 +18,14 @@ import {
   type PermissionAnswer,
   type PermissionQuestion,
   runChatTool,
+  toolImages,
 } from "./chat-tools.js";
+import { LarkCodeError } from "./errors.js";
 import { explainMessage } from "./explain-mode.js";
 import { GitHelper } from "./git.js";
 import { initHarness } from "./init.js";
 import { PermissionStore } from "./permissions.js";
-import { makeRepoWithCommit, useTempDirs } from "./test-utils.js";
+import { makeRepoWithCommit, PNG_BASE64, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
 
@@ -240,6 +244,46 @@ describe("runChatTool", () => {
       await expect(readFile(join(root, ".harness", "cursor.json"), "utf8")).resolves.toContain("phase");
     },
   );
+
+  it("shows the model an image it reads, such as one the user sent earlier", async () => {
+    const { root, store } = await setup();
+    await saveChatAttachments(root, [{ name: "logo.png", data: PNG_BASE64 }]);
+    const planner = scriptedProvider([
+      JSON.stringify(triage({ tools: [read("assets/logo.png")] })),
+      JSON.stringify(triage({ reply: "It's a lark." })),
+    ]);
+
+    const result = await triageMessage(root, "What does the logo I sent look like?", "code", {
+      providerFor: () => planner.provider,
+      tools: toolOptions(store).options,
+    });
+
+    expect(result.triage.reply).toBe("It's a lark.");
+    expect(planner.requests[0]?.messages[0]?.images ?? []).toEqual([]);
+    expect(planner.requests[1]?.messages[0]?.images).toEqual([{ mediaType: "image/png", data: PNG_BASE64 }]);
+    expect(planner.requests[1]?.messages[0]?.content).toContain("(an image, 70 bytes, attached to this message)");
+  });
+
+  it("goes on without the image when the model can't read images", async () => {
+    const { root, store } = await setup();
+    await saveChatAttachments(root, [{ name: "logo.png", data: PNG_BASE64 }]);
+    const { options } = toolOptions(store);
+    const seen: (string | undefined)[] = [];
+
+    const result = await answerWithTools(root, options, async (results) => {
+      if (results.length === 0) return { tools: [read("assets/logo.png")], text: "" };
+      seen.push(results[0]?.output);
+      if (toolImages(results).length > 0) {
+        throw new LarkCodeError("The planner model failed.", {
+          cause: new ProviderRequestError("deepseek", "image input is not supported"),
+        });
+      }
+      return { tools: [], text: "I can't see it." };
+    });
+
+    expect(result.text).toBe("I can't see it.");
+    expect(seen[1]).toContain("couldn't be shown to you");
+  });
 
   it("says a binary file is binary rather than showing it", async () => {
     const { root, store } = await setup();

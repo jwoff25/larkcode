@@ -1,5 +1,7 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
+import { type MessageImage, ProviderRequestError } from "@larkcode/providers";
+import { CHAT_ASSETS_DIR, formatBytes, MAX_IMAGE_ATTACHMENT_BYTES, sniffAttachment } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
 import { runCommand, scrubEnv } from "./checks.js";
@@ -65,6 +67,13 @@ export interface ChatToolResult {
   call: ChatToolCall;
   status: "done" | "denied" | "failed";
   output: string;
+  /** The picture a `read` of an image file returned, sent to the model with its next request. */
+  image?: MessageImage;
+}
+
+/** The pictures the tools returned, to send with the request that shows their results. */
+export function toolImages(results: readonly ChatToolResult[]): MessageImage[] {
+  return results.flatMap((result) => (result.image ? [result.image] : []));
 }
 
 /** The user's answer when asked whether the chat may go ahead. */
@@ -119,12 +128,14 @@ export const SAY_GUIDE =
 const TOOLS_HOW =
   "Tools: set tools to what you want to look at or run, and LarkCode asks you again with the results (reply and " +
   'route are ignored until then). Each tool is {tool, path, command}. {"tool": "read", "path": P, "command": []} ' +
-  'returns the text of file P, or the entries of folder P. {"tool": "run", "path": P, "command": ["ls", "-la"]} ' +
+  'returns the text of file P, or the entries of folder P, or shows you P when it is an image. {"tool": "run", "path": P, "command": ["ls", "-la"]} ' +
   "runs a command in folder P: the program, then each argument as its own string. There is no shell, so no pipes, " +
   "redirects, globs, variables or &&: list a folder first and name each file, and ask for several tools in the order " +
   "they must run. Paths are absolute, start with ~, or are relative to the project. Reading in the project and the " +
   "extra folders the user allowed, and read-only commands there (ls, cat, head, tail, wc, grep, ...), go ahead; " +
   "anything else asks the user first, and a command that deletes files asks every time. " +
+  `Files the user attaches to messages are saved in the project's ${CHAT_ASSETS_DIR}/ folder: when they mention an image ` +
+  "or a file they sent before, or ask what assets there are, look there rather than ask for it again. " +
   GITHUB_READ_GUIDE;
 
 /** System prompt text telling the chat how to use tools, to look and to do what the user asks. */
@@ -160,7 +171,20 @@ export async function answerWithTools<T extends { tools: readonly ChatToolCall[]
   const results: ChatToolResult[] = [];
   for (let round = 0; ; round++) {
     const roundsLeft = MAX_TOOL_ROUNDS - round;
-    const answer = await ask(results, roundsLeft);
+    let answer: T;
+    try {
+      answer = await ask(results, roundsLeft);
+    } catch (err) {
+      const isRefusal = err instanceof LarkCodeError && err.cause instanceof ProviderRequestError;
+      if (!isRefusal || tools?.signal?.aborted || toolImages(results).length === 0) throw err;
+      // Most likely a model that can't read images, which it only finds out by asking for one: go on without them.
+      for (const result of results) {
+        if (!result.image) continue;
+        delete result.image;
+        result.output = "(an image, which couldn't be shown to you: go by its name, and say you can't see it)";
+      }
+      answer = await ask(results, roundsLeft);
+    }
     if (answer.tools.length === 0 || roundsLeft === 0) return answer;
     if (answer.say?.trim()) narrate(answer.say.trim());
     for (const call of answer.tools) {
@@ -284,7 +308,7 @@ export async function runChatTool(
   try {
     if (github) return { call, status: "done", output: cut(await runGitHub(github, options)) };
     return request.tool === "read"
-      ? { call, status: "done", output: await readForChat(request.path) }
+      ? { call, status: "done", ...(await readForChat(request.path)) }
       : { call, status: "done", output: `${saved}${await runForChat(request as RunRequest, options)}` };
   } catch (err) {
     if (options.signal?.aborted) throw err;
@@ -378,8 +402,8 @@ async function realPath(path: string): Promise<string> {
   }
 }
 
-/** A file's text, or a folder's entries (folders end in `/`), cut to `MAX_TOOL_OUTPUT_CHARS`. */
-async function readForChat(path: string): Promise<string> {
+/** A file's text, or a folder's entries (folders end in `/`), cut to `MAX_TOOL_OUTPUT_CHARS`; or an image to look at. */
+async function readForChat(path: string): Promise<Pick<ChatToolResult, "output" | "image">> {
   let info: Awaited<ReturnType<typeof stat>>;
   try {
     info = await stat(path);
@@ -394,14 +418,21 @@ async function readForChat(path: string): Promise<string> {
       .sort((a, b) => a.localeCompare(b));
     const shown = names.slice(0, MAX_LISTED_ENTRIES);
     const more = names.length - shown.length;
-    if (names.length === 0) return "(empty folder)";
-    return `${shown.join("\n")}${more > 0 ? `\n... and ${more} more` : ""}`;
+    if (names.length === 0) return { output: "(empty folder)" };
+    return { output: `${shown.join("\n")}${more > 0 ? `\n... and ${more} more` : ""}` };
   }
   const buffer = await readFile(path);
-  if (buffer.subarray(0, 8000).includes(0)) return `(binary file, ${buffer.length} bytes)`;
+  const sniffed = sniffAttachment(buffer);
+  if (sniffed.kind === "image" && buffer.length <= MAX_IMAGE_ATTACHMENT_BYTES) {
+    return {
+      output: `(an image, ${formatBytes(buffer.length)}, attached to this message)`,
+      image: { mediaType: sniffed.mediaType, data: buffer.toString("base64") },
+    };
+  }
+  if (buffer.subarray(0, 8000).includes(0)) return { output: `(binary file, ${buffer.length} bytes)` };
   // An env file anywhere reads with its values hidden, as in the rest of LarkCode.
   const text = buffer.toString("utf8");
-  return cut(isEnvFile(path.split(sep).join("/")) ? hideEnvValues(text) : text);
+  return { output: cut(isEnvFile(path.split(sep).join("/")) ? hideEnvValues(text) : text) };
 }
 
 async function runForChat(request: Extract<ToolRequest, { tool: "run" }>, options: ChatToolsOptions): Promise<string> {
