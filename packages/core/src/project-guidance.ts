@@ -1,9 +1,10 @@
 import { resolve } from "node:path";
 import type { ModelProvider, TextRequest, TextResponse } from "@larkcode/providers";
-import { type ActiveSkills, builtinSkillsOn, type Role } from "@larkcode/schema";
+import { type ActiveSkills, builtinSkillsOn, chatFileStandIn, type Role } from "@larkcode/schema";
+import { listChatFiles } from "./chat-files.js";
 import { GitHelper } from "./git.js";
 import { type InstructionFile, type InstructionsOptions, loadInstructions } from "./instructions.js";
-import { discoverSkills, readSkillBody, type Skill } from "./skills.js";
+import { discoverSkills, PROJECT_SKILLS_DIR, readSkillBody, SKILL_FILE, type Skill } from "./skills.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import {
   combineUiKinds,
@@ -31,10 +32,12 @@ export interface ProjectGuidance {
   instructions: InstructionFile[];
   skills: Skill[];
   /**
-   * The skills the current task uses that still exist: the ones the planner chose (`.harness/skills.json`), and the
+   * The skills the current task uses that still exist: the ones the planner chose (`skills.json`), and the
    * design skills when the task has a user interface (see `taskUiKind`).
    */
   active: ActiveSkill[];
+  /** The names of the files the user sent in the chat, which code can bring into the project. */
+  chatFiles: string[];
   /** Files that couldn't be read or were left out, one sentence each. */
   problems: string[];
 }
@@ -63,6 +66,7 @@ export async function loadProjectGuidance(projectRoot: string, options: Instruct
     instructions: instructions.files,
     skills: discovered.skills,
     active,
+    chatFiles: await listChatFiles(root),
     problems: [...instructions.problems, ...discovered.problems],
   };
 }
@@ -87,12 +91,36 @@ export async function taskUiKind(store: HarnessStore): Promise<UiKind> {
   );
 }
 
-/** The guidance as text for the end of a role's system prompt, or undefined when the project has none. */
-export function renderProjectGuidance(guidance: ProjectGuidance): string | undefined {
-  const parts = [renderInstructions(guidance.instructions), renderSkills(guidance)].filter(
-    (part) => part !== undefined,
+/** Where a new skill goes, for every guided role, since a request can ask for one in a project that has none yet. */
+const NEW_SKILLS_GUIDE =
+  "# New skills\n\n" +
+  "When the user asks you to make a skill (an Agent Skill: reusable instructions for AI coding agents), its files go " +
+  `in the project at ${PROJECT_SKILLS_DIR}/<name>/, with a ${SKILL_FILE} that starts with YAML front matter giving ` +
+  "its name and a description of when to use it. Never put a new skill anywhere else, such as .claude/skills.";
+
+/** The guidance as text for the end of a role's system prompt. */
+export function renderProjectGuidance(guidance: ProjectGuidance): string {
+  return [
+    renderInstructions(guidance.instructions),
+    renderSkills(guidance),
+    NEW_SKILLS_GUIDE,
+    renderChatFiles(guidance.chatFiles),
+  ]
+    .filter((part) => part !== undefined)
+    .join("\n\n");
+}
+
+/** The files the user sent in the chat, and how a model puts one in the project without writing it out. */
+function renderChatFiles(names: readonly string[]): string | undefined {
+  if (names.length === 0) return undefined;
+  return (
+    "# Files the user sent\n\n" +
+    `The user sent these files in the chat: ${names.join(", ")}. They are kept outside the project, so code can't ` +
+    "refer to them there. When the task needs one in the project (a logo a page shows, a data file it loads), add it " +
+    "where the project keeps such files (public/logo.png, say) like any other file it needs, and give as that file's " +
+    `whole content its stand-in, such as ${chatFileStandIn(names[0] ?? "")}: LarkCode writes the real file in its ` +
+    "place. Only bring in files the task uses, and never redraw or retype one."
   );
-  return parts.length === 0 ? undefined : parts.join("\n\n");
 }
 
 function renderInstructions(files: readonly InstructionFile[]): string | undefined {

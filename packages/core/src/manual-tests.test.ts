@@ -20,6 +20,7 @@ import { reexplainChunk } from "./reexplain.js";
 import { reject } from "./reject.js";
 import { back } from "./rewind.js";
 import { approve } from "./session.js";
+import { projectStateDir } from "./state-dir.js";
 import {
   ANSWER_KEY_FILES,
   deliveringProject,
@@ -55,7 +56,7 @@ const withData = {
   tests: [
     {
       title: "Sums a file",
-      steps: ["Run: node sum.mjs --file .harness/test-data/numbers.txt"],
+      steps: ["Run: node sum.mjs --file larkcode-test-data/numbers.txt."],
       expected: "6",
     },
   ],
@@ -187,7 +188,7 @@ describe("gated manual tests", () => {
 });
 
 describe("test data for manual tests", () => {
-  const dataDir = (root: string) => join(root, ".harness", "test-data");
+  const dataDir = (root: string) => join(projectStateDir(root), "test-data");
 
   it("writes the test data before the tests and deletes it when the chunk leaves them", async () => {
     const { root, store, explainer, providerFor } = await manualTestsProject("gated", [withData]);
@@ -195,11 +196,14 @@ describe("test data for manual tests", () => {
     const { manualTests } = await startManualTests(root, { providerFor });
 
     expect(manualTests.testData).toEqual(withData.testData);
+    // The user sees where the file really is; on disk the step keeps the stand-in, so the state folder can move.
+    expect(manualTests.tests[0]?.steps).toEqual([`Run: node sum.mjs --file ${join(dataDir(root), "numbers.txt")}.`]);
+    expect(await store.readText("chunks/001/manual-tests.json")).toContain("--file larkcode-test-data/numbers.txt.");
     expect(await readFile(join(dataDir(root), "numbers.txt"), "utf8")).toBe("1\n2\n3\n");
     expect(await readFile(join(dataDir(root), "more", "empty.txt"), "utf8")).toBe("");
     const system = explainer.requests[1]?.system ?? "";
     expect(system).toContain("Never ask the user to run the unit or integration tests");
-    expect(system).toContain("LarkCode writes them to .harness/test-data/ before the user starts");
+    expect(system).toContain("LarkCode writes them to larkcode-test-data/ before the user starts");
     expect(system).toContain("don't force tests");
     expect(system).toContain("let its timer run out");
     expect(system).toContain("No hacks");
@@ -336,7 +340,7 @@ describe("the manual tests schema", () => {
     }
     for (const step of [
       "Open http://localhost:5173 and click Add",
-      "Run: node cli.mjs import .harness/test-data/users.csv",
+      "Run: node cli.mjs import larkcode-test-data/users.csv",
       "Press Enter",
       "Run: pnpm dev",
     ]) {

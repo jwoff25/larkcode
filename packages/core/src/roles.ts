@@ -138,7 +138,7 @@ export interface RoleProviderOptions extends CreateProviderOptions {
 }
 
 /**
- * The provider `.harness/config.json` assigns to `role`.
+ * The provider `config.json` assigns to `role`.
  * @throws LarkCodeError when no model is set for the role or its API key is missing.
  */
 export function providerForRole(config: Config, role: Role, options: RoleProviderOptions): ModelProvider {
@@ -147,7 +147,7 @@ export function providerForRole(config: Config, role: Role, options: RoleProvide
     throw new LarkCodeError(
       `No model is set for the ${role} role. Run "larkcode models anthropic" (or another provider, such as openai, deepseek or ollama) to use ` +
         `one provider for every role, choose models in the desktop app's Settings, or add one under "models" in ` +
-        `.harness/config.json.`,
+        `the project's config.json.`,
     );
   }
   return createProviderOrExplain(withRoleThinking(ref, role), options);

@@ -172,7 +172,7 @@ export const ChatTurnSchema = z.strictObject({
 export type ChatTurn = z.infer<typeof ChatTurnSchema>;
 
 /**
- * `.harness/chat.json`: the conversation in the desktop app's chat panel, oldest turn first, and the chat's mode.
+ * `chat.json`: the conversation in the desktop app's chat panel, oldest turn first, and the chat's mode.
  * The mode lives here, not in the window, because explain mode is enforced by core: while it is on, core refuses to
  * write project files or move the session (see `assertNotReadOnly` in core).
  */

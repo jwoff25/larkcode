@@ -12,5 +12,8 @@ for (const name of ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME",
   delete process.env[name];
 }
 
+// Nor on the developer's LarkCode folder, which holds every project's state: point it at an empty one.
+process.env.LARKCODE_CONFIG_DIR = mkdtempSync(join(tmpdir(), "larkcode-config-"));
+
 // Never ask the npm registry for package versions: tests stay offline and deterministic.
 process.env.LARKCODE_NO_REGISTRY = "1";

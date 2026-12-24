@@ -1,6 +1,17 @@
 # Configuration
 
-`.harness/config.json` holds the project's settings. It is safe to commit: it never contains API keys. Every field but
+LarkCode keeps everything it saves about a project (settings, spec, plan, chunks, chat, files you send in the chat and
+the log) in a state folder outside the project, so nothing of its own ends up in your code or your commits. Each project
+has one folder, named after the project, under `projects/` in the LarkCode config folder: `~/.config/larkcode/projects/`
+on macOS and Linux (or in `$XDG_CONFIG_HOME/larkcode`), and `%APPDATA%\LarkCode\projects\` on Windows. `larkcode status`
+prints its path. If you move or rename a project, LarkCode finds its state again the next time you open it. A copy of a
+project, or a clone on another computer, starts without a session.
+
+Older versions kept this in a `.harness/` folder inside the project. LarkCode moves it the first time you open the
+project, or run any command in it, and removes the old folder once the copy is checked. `larkcode migrate <folder>...`
+does several projects at once.
+
+`config.json` in that folder holds the project's settings. It never contains API keys. Every field but
 `layout` can be changed without editing the file: with **Settings…** in the desktop app, or with
 `larkcode config set` on the command line (see [The command line](./cli#settings-from-the-command-line)). Both check the
 values before writing.
@@ -36,8 +47,8 @@ values before writing.
 | `skills.builtin`     | `false` turns off LarkCode's built-in skills (see below); absent means on                                                                                                 |
 | `layout`             | The desktop app's panels: `{ "preset": "learner" \| "pro" \| "minimal" }`, or `{ "preset": "custom", "dock": { ... } }` saved from the app                                |
 
-The rest of `.harness/` (the spec, plan, chunks, reviews and log) is written by LarkCode. Edit `spec.md` freely before
-approving it; leave the JSON files to LarkCode.
+The rest of the state folder (the spec, plan, chunks, reviews and log) is written by LarkCode. Edit `spec.md` freely
+before approving it; leave the JSON files to LarkCode.
 
 ## Instructions and skills
 
@@ -48,10 +59,12 @@ The models that design, write and review your code follow the instruction files 
 - Your own `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `AGENTS.md` in the LarkCode config folder.
 - Files they import with `@path` (a project file can only import files in the project).
 
-LarkCode also finds [Agent Skills](https://agentskills.io): folders with a `SKILL.md` in `.claude/skills/` or
-`.agents/skills/`, in the project or your home folder. The models see every skill's name and description; the HLD
-picks the skills that fit the task and lists them under **Skills**, and the models that write the task then follow
-those skills in full. Run `larkcode skills` to see what the models are given, and why a file was left out.
+LarkCode also finds [Agent Skills](https://agentskills.io): folders with a `SKILL.md` in the project's
+`.larkcode/skills/`, or in `.claude/skills/` or `.agents/skills/` in the project or your home folder. When you ask
+LarkCode to make a skill, it goes in `.larkcode/skills/`, which you can commit to share it with the project. The models
+see every skill's name and description; the HLD picks the skills that fit the task and lists them under **Skills**, and
+the models that write the task then follow those skills in full. Run `larkcode skills` to see what the models are given,
+and why a file was left out.
 
 LarkCode also ships eleven built-in skills, adapted for its way of working: `test-driven-development` and
 `systematic-debugging` (from [obra/superpowers](https://github.com/obra/superpowers), MIT), `frontend-design`
@@ -79,7 +92,7 @@ The design direction also shows a **mock** of each main screen (up to three): a 
 product should look, in the design system's colours and type with realistic content, so you approve a look rather
 than a description. Click a mock to see it at full size, and open **Mock HTML** under it for its source. The mocks
 are part of the HLD, so the plan, every chunk and the design review follow them; edit or remove one in
-`.harness/spec.md` like any other part of the HLD.
+`spec.md` like any other part of the HLD.
 
 To show the planner a look you like, attach pictures to your request or to your feedback on the HLD, or paste links
 to pages: in the desktop app LarkCode opens each link, screenshots it and measures its colours, fonts and sizes.

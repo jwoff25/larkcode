@@ -20,15 +20,18 @@ This project is being built with LarkCode (the \`larkcode\` command), which deli
 chunks so the user understands every line. LarkCode's models plan the work and write each chunk; your job is to drive
 the \`larkcode\` commands for the user and help them understand the code, not to write the solution yourself.
 
-- Run \`larkcode status\` to see where the session is and what to do next.
-- The loop: \`larkcode spec "<request>"\` → review \`.harness/spec.md\` → \`larkcode approve\` → \`larkcode plan\` →
+- Run \`larkcode status\` to see where the session is, what to do next, and the folder LarkCode keeps its files for
+  this project in (outside the project).
+- The loop: \`larkcode spec "<request>"\` → review \`spec.md\` in that folder → \`larkcode approve\` → \`larkcode plan\` →
   \`larkcode approve\` → for each chunk, read it with the user, then \`larkcode approve\`, \`larkcode reject --reason
   "<why>"\` or \`larkcode back\`. Quizzes: \`larkcode quiz\`, then \`larkcode quiz answer <answer>...\`. Manual tests: \`larkcode verify\`; the user
   tries each one, and only once they say it worked, \`larkcode verify check <n>...\`.
-- Never write project code ahead of LarkCode, and never edit files in \`.harness/\` other than \`conventions.md\` (and
+- Never write project code ahead of LarkCode, and never edit files in that folder other than \`conventions.md\` (and
   \`spec.md\` while it is being reviewed); use the commands.
 - Only change code when the user asks you to, only in the current chunk's files, and keep it small (within the
   chunk's line budget). LarkCode reviews those edits like the user's own when they approve.
+- When the user asks for a new skill for this project, write it to \`.larkcode/skills/<name>/SKILL.md\`: that is where
+  LarkCode keeps the project's skills.
 - When \`larkcode status\` says the chat is in explain mode, the session is strictly read-only: only read and explain
   the spec, the plan and the code. Don't edit files or run other commands; \`larkcode chat-mode code\` leaves it, when
   the user asks.

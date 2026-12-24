@@ -2,7 +2,7 @@ import { CHECKPOINT_REF_PREFIX, type Cursor, type Plan, type PlanChunk, REF_ROOT
 import { LarkCodeError } from "./errors.js";
 import { HARNESS_DIR } from "./store.js";
 
-/** The project without LarkCode's own state, as a git pathspec relative to the project root. */
+/** The project without LarkCode's own state, which checkpoints hold, as a git pathspec relative to the project root. */
 export const PROJECT_PATHSPEC: readonly string[] = [".", `:(exclude)${HARNESS_DIR}`];
 
 /** The label of the checkpoint taken when a chunk is approved, such as `chunk-003`. */
@@ -26,7 +26,7 @@ export function currentChunk(plan: Plan, cursor: Cursor): { planChunk: PlanChunk
   const planChunk = plan.chunks[index];
   if (!planChunk) {
     throw new LarkCodeError(
-      `cursor.json points at chunk ${cursor.chunkId ?? "(none)"}, which isn't in plan.json. Fix .harness/cursor.json or re-run "larkcode plan".`,
+      `cursor.json points at chunk ${cursor.chunkId ?? "(none)"}, which isn't in plan.json. Run "larkcode recover" to repair it or "larkcode plan" to plan again.`,
     );
   }
   return { planChunk, index };

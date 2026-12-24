@@ -8,10 +8,10 @@ import type { Io } from "./io.js";
  */
 export async function trustCommand(args: string[], io: Io): Promise<number> {
   const root = singlePath("trust", args, io);
-  const config = await (await openStore(root)).readConfig();
+  const config = await (await openStore(root, io)).readConfig();
   const endpoints = keyedEndpoints(config, io.env);
   if (endpoints.length === 0) {
-    io.out("No model in .harness/config.json sends an API key to a custom endpoint, so there is nothing to allow.");
+    io.out("No model of this project sends an API key to a custom endpoint, so there is nothing to allow.");
     return 0;
   }
   const store = new EndpointTrustStore(defaultTrustFile(io.env));

@@ -99,14 +99,14 @@ presets:
 - **Minimal**: the same as Learner.
 
 A project starts with the preset that matches its mode. Choosing a preset, or **Save to project** for your own
-arrangement, saves it under `layout` in `.harness/config.json`, so it travels with the project. **Export…** writes the
+arrangement, saves it under `layout` in `config.json`, so it travels with the project. **Export…** writes the
 current arrangement to a `.larkcode-layout.json` file to share; **Import…** loads one and saves it to the project.
 How you last arranged a project's panels is also remembered on your computer until the project's layout changes.
 
 ## Settings
 
 Choose **Settings…** (in the header, or LarkCode → Settings… on macOS, File → Settings… elsewhere, ⌘/Ctrl + ,) to
-change the open project's settings without editing `.harness/config.json` by hand: explanation depth, whether quizzes
+change the open project's settings without editing `config.json` by hand: explanation depth, whether quizzes
 and manual tests are off, optional or required, the quiz pass mark, the chunk size, and the model for each role
 (provider, model name, base URL, and under **More options** the API key variable, context window and output limit).
 **Use this model for every role** copies one role's model to the others. Fields are checked before anything is saved,

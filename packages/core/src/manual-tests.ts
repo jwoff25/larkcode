@@ -113,7 +113,8 @@ export async function startManualTests(projectRoot: string, options: ManualTests
   };
   await store.writeManualTestData(draft.testData);
   await store.writeManualTests(manualTests);
-  return { manualTests, isNew: true };
+  // Read back, so the steps name the test data where it really is.
+  return { manualTests: (await store.tryReadManualTests(chunk.id)) ?? manualTests, isNew: true };
 }
 
 /**
@@ -228,7 +229,7 @@ export async function leaveManualTests(
 /** What's left before a chunk (named by its title) with gated manual tests can be approved. */
 export function manualTestsToDoError(title: string, manualTests: ManualTests | undefined): LarkCodeError {
   const howToTurnOff =
-    '(To make manual tests optional, set "manualTests": { "mode": "optional" } in .harness/config.json.)';
+    '(To make manual tests optional, run "larkcode config set manualTests.mode optional" or use Settings.)';
   if (!manualTests) {
     return new LarkCodeError(
       `"${title}" has manual tests to check off before you can approve it: run "larkcode verify". ${howToTurnOff}`,

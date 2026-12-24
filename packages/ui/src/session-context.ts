@@ -40,7 +40,7 @@ export function useSessionContext(): SessionContextValue {
   return value;
 }
 
-/** The open project's session with `.harness/`. @throws Error when the project isn't set up (the workspace isn't shown then). */
+/** The open project's session and state. @throws Error when the project isn't set up (the workspace isn't shown then). */
 export function useHarness(): { view: SessionView; harness: HarnessView; isBusy: boolean } {
   const { state } = useSessionContext();
   const view = state.view;

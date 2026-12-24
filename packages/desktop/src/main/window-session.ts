@@ -7,6 +7,7 @@ import {
   hasErrorCode,
   type KeyedEndpoint,
   LarkCodeError,
+  openProjectState,
   type PageRenderer,
   type UserKeyStore,
 } from "@larkcode/core";
@@ -97,7 +98,7 @@ export const APP_NAME = "LarkCode";
  *
  * The page may only open a folder the user picked: through the picker (`app.chooseProject`) or from the recent
  * projects list. A project already open in another window brings that window to the front rather than opening twice,
- * so two sessions never share a `.harness/`.
+ * so two sessions never share a project's state.
  */
 export function createWindowSession(options: WindowSessionOptions): WindowSession {
   const now = options.now ?? (() => new Date());
@@ -159,6 +160,13 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
       return null;
     }
     releaseProject = release;
+    try {
+      // Before anything reads the project: state an older version kept in it moves to its own folder.
+      for (const notice of await openProjectState(root)) options.notify("session.progress", { message: notice });
+    } catch (err) {
+      closeProject();
+      throw err;
+    }
     projectRoot = root;
     service = createSessionService({
       projectRoot: root,

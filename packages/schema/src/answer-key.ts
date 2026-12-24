@@ -35,7 +35,7 @@ export const ChunkingSchema = z.enum(["just-in-time", "answer-key"]);
 export type Chunking = z.infer<typeof ChunkingSchema>;
 
 /**
- * `.harness/answer-key.json`: where the hidden reference implementation is. Its files are stored as git commits
+ * `answer-key.json`: where the hidden reference implementation is. Its files are stored as git commits
  * (`ANSWER_KEY_REF` and one stage per chunk), not in the working tree, so the user doesn't see them by accident.
  */
 export const AnswerKeySchema = z

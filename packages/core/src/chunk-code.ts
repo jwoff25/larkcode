@@ -3,6 +3,7 @@ import { type Budget, fileKind, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
+import { missingChatFileIssues } from "./chat-files.js";
 import {
   type CheckOutcome,
   type CheckStep,
@@ -383,6 +384,12 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     const value = problems === undefined ? answer : withOmittedFiles(answer, problems.previous);
     if (problems !== undefined && diagnosis === undefined && value.diagnosis) {
       narrate(`The chunker's diagnosis: ${value.diagnosis}`);
+    }
+    const missingFiles = await missingChatFileIssues(git.cwd, value.files);
+    if (missingFiles.length > 0 && round < rounds) {
+      problems = { previous: value, issues: missingFiles };
+      needsDiagnosis = false;
+      continue;
     }
     const sha = await git.commitFiles({ base: baseSha, files: value.files, message: `LarkCode: chunk ${chunk.id}` });
     const lines = await git.chunkLines(baseSha, sha);

@@ -46,7 +46,7 @@ export function summarizeTokenUsage(events: readonly LogEvent[]): TokenUsageSumm
 }
 
 /**
- * The tokens every model call in the project has used, as `.harness/log.jsonl` recorded them. Changes nothing.
+ * The tokens every model call in the project has used, as `log.jsonl` recorded them. Changes nothing.
  * @throws HarnessValidationError when the log has a bad line.
  */
 export async function readTokenUsage(projectRoot: string): Promise<TokenUsageSummary> {

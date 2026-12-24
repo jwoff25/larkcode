@@ -2,6 +2,7 @@ import type { ModelProvider } from "@larkcode/providers";
 import { type CheckCommands, type CheckStatus, ProjectPathSchema } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
+import { missingChatFileIssues } from "./chat-files.js";
 import {
   type CheckOutcome,
   type CheckStep,
@@ -40,7 +41,7 @@ const ANSWER_KEY_STEPS: readonly CheckStep[] = ["setup", "build", "test"];
  */
 export const WritablePathSchema = ProjectPathSchema.refine(
   (path) => !isPrivatePath(path),
-  "must not be inside .harness/ or a .git folder",
+  "must not be inside a .harness or .git folder",
 );
 
 /** One whole file, as a model writes it. */
@@ -83,7 +84,7 @@ export const answerKeyPrompt: RolePrompt<AnswerKeyPromptInput, AnswerKeyOutput> 
     "change, each in full. Files you don't list stay as they are. Include the tests the spec calls for. The answer " +
     "key is checked by running the project's setup, build and test commands in a fresh copy of the project, and it " +
     "must pass them. It is hidden from the user and is later delivered in small chunks, so write code a person " +
-    "will read and learn from, idiomatic for the project. Never write files inside .harness/ or a .git folder. " +
+    "will read and learn from, idiomatic for the project. Never write files inside a .git folder. " +
     `${ENV_FILES_RULE}\n\n` +
     `${CODE_CRAFT_RULES}\n\n` +
     writingGuide("code"),
@@ -151,6 +152,11 @@ export async function writeAnswerKey(context: WriteAnswerKeyContext): Promise<Ch
   for (let round = 1; round <= MAX_ANSWER_KEY_ROUNDS; round++) {
     onProgress({ type: "answer-key-writing", round });
     const { value } = await runRole(planner, answerKeyPrompt, { ...input, failure }, { signal, explorer });
+    const missingFiles = await missingChatFileIssues(git.cwd, value.files);
+    if (missingFiles.length > 0 && round < MAX_ANSWER_KEY_ROUNDS) {
+      failure = { files: value.files, problem: missingFiles.join("\n") };
+      continue;
+    }
     const sha = await git.commitFiles({ base: baseSha, files: value.files, message: "LarkCode: answer key" });
     // Before any check runs: code built on an old release can fail in ways no change to it fixes.
     if (!hasAskedForCurrentVersions && round < MAX_ANSWER_KEY_ROUNDS && latestVersion !== undefined) {

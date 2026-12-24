@@ -170,7 +170,7 @@ async function capturePreview(
   if (!preview) {
     narrate(
       "The design review checked the code only: LarkCode doesn't know how to open this UI. Set a preview command " +
-        "and URL in Settings (or `checks.preview` in .harness/config.json) to have it screenshotted.",
+        "and URL in Settings (or `checks.preview` in the project's config.json) to have it screenshotted.",
     );
     return [];
   }

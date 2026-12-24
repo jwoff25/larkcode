@@ -48,7 +48,7 @@ export const CHUNK_TITLE_RULE =
 
 /** Which files a plan may not list, and how it adds settings. */
 export const PROTECTED_FILES_RULE =
-  "- Never list a file inside .harness/ or a .git folder: they hold LarkCode's state and git's. Any other file the " +
+  "- Never list a file inside a .git folder: it holds git's own state. Any other file the " +
   "work needs is fine, env files included. When code needs a setting or key, the chunk adds it to the env file " +
   "the project loads (such as .env) and to .env.example, and verify says what real value, if any, the user puts in. " +
   ENV_FILES_RULE;

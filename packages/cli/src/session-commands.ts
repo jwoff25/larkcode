@@ -25,7 +25,7 @@ import {
   type Stage,
 } from "@larkcode/schema";
 import { continueAfterApproval } from "./chunk-commands.js";
-import { formatSpecQuestion, openStore, providersFor, singlePath } from "./command-utils.js";
+import { formatSpecQuestion, openStore, providersFor, singlePath, stateFile } from "./command-utils.js";
 import type { Io } from "./io.js";
 import { continueAfterDirectionChange } from "./replan-commands.js";
 import { printReconcileProgress, printReview } from "./review-commands.js";
@@ -45,7 +45,7 @@ export async function specCommand(args: string[], io: Io): Promise<number> {
     throw new LarkCodeError('spec needs a request, for example: larkcode spec "a CLI that counts words in a file"');
   }
   const root = io.cwd;
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   const providerFor = await providersFor(store, io);
   const source =
     values.feedback !== undefined
@@ -60,7 +60,7 @@ export async function specCommand(args: string[], io: Io): Promise<number> {
     onStart: () =>
       io.out(source.kind === "request" ? "Asking the planner about your request..." : "Revising the HLD..."),
   });
-  io.out(`Wrote the High Level Design (.harness/${HARNESS_FILES.spec}): ${result.draft.title}`);
+  io.out(`Wrote the High Level Design (${stateFile(store, HARNESS_FILES.spec, io)}): ${result.draft.title}`);
   io.out(`Proposed checks: ${formatChecks(result.draft.checks)}`);
   io.out(`Next: ${nextStepHint("SPEC_REVIEW")}`);
   return 0;
@@ -69,7 +69,7 @@ export async function specCommand(args: string[], io: Io): Promise<number> {
 /** `larkcode approve [path]`. */
 export async function approveCommand(args: string[], io: Io): Promise<number> {
   const root = singlePath("approve", args, io);
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   const providerFor = await providersFor(store, io);
   const result = await approve(root, {
     signal: io.signal,
@@ -140,12 +140,12 @@ export async function planCommand(args: string[], io: Io): Promise<number> {
   });
   if (positionals.length > 1) throw new LarkCodeError("lld takes at most one path");
   const root = resolve(io.cwd, positionals[0] ?? ".");
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   const cursor = await store.readCursor();
   const isPlanned = !["INIT", "SPEC", "SPEC_REVIEW", "ANSWER_KEY", "PLAN"].includes(cursor.phase);
   if (isPlanned && values.feedback === undefined) {
     const [plan, answerKey] = await Promise.all([store.readPlan(), store.readAnswerKey()]);
-    printPlan(plan, answerKey, io);
+    printPlan(store, plan, answerKey, io);
     io.out(`Next: ${nextStepHint(cursor.phase)}`);
     return 0;
   }
@@ -158,7 +158,7 @@ export async function planCommand(args: string[], io: Io): Promise<number> {
     onProgress: (event) => printProgress(event, io),
     signal: io.signal,
   });
-  printPlan(result.plan, result.answerKey, io);
+  printPlan(store, result.plan, result.answerKey, io);
   io.out(`Next: ${nextStepHint("PLAN_REVIEW")}`);
   return 0;
 }
@@ -171,7 +171,7 @@ export async function statusCommand(args: string[], io: Io): Promise<number> {
     options: { json: { type: "boolean", default: false } },
   });
   const root = singlePath("status", positionals, io);
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   if (values.json) {
     io.out(JSON.stringify(await sessionStatus(store), null, 2));
     return 0;
@@ -196,7 +196,7 @@ export async function statusLines(store: HarnessStore): Promise<string[]> {
   if (chunk && CHUNK_EDIT_PHASES.includes(status.phase)) {
     lines.push(`This chunk changes ${chunk.files.join(", ")} (line budget ${chunk.lineBudget}).`);
   }
-  lines.push(`Next: ${status.next}`);
+  lines.push(`Next: ${status.next}`, `LarkCode's files for this project: ${store.dir}`);
   return lines;
 }
 
@@ -206,6 +206,8 @@ async function sessionStatus(store: HarnessStore): Promise<{
   plan: { total: number; approved: number; skipped: number };
   chunk: { id: string; title: string; status: PlanChunk["status"]; files: string[]; lineBudget: number } | null;
   next: string;
+  /** Where LarkCode keeps the project's files, such as spec.md: outside the project. */
+  stateDir: string;
 }> {
   const [cursor, plan, config] = await Promise.all([store.readCursor(), store.readPlan(), store.readConfig()]);
   const count = (status: PlanChunk["status"]) => plan.chunks.filter((chunk) => chunk.status === status).length;
@@ -223,6 +225,7 @@ async function sessionStatus(store: HarnessStore): Promise<{
         }
       : null,
     next: nextStepHint(cursor.phase),
+    stateDir: store.dir,
   };
 }
 
@@ -267,11 +270,11 @@ function printProgress(event: PlanningEvent, io: Io): void {
   }
 }
 
-function printPlan(plan: Plan, answerKey: AnswerKey, io: Io): void {
+function printPlan(store: HarnessStore, plan: Plan, answerKey: AnswerKey, io: Io): void {
   const total = plan.chunks.reduce((sum, chunk) => sum + chunk.estLines, 0);
   const estimate = isJustInTime(answerKey) ? "about " : "";
   if (isJustInTime(answerKey)) {
-    io.out(`Low Level Design: .harness/${HARNESS_FILES.lld} (file structure, diagrams, schemas)`);
+    io.out(`Low Level Design: ${stateFile(store, HARNESS_FILES.lld, io)} (file structure, diagrams, schemas)`);
   }
   io.out(`Plan: ${plan.chunks.length} chunks, ${estimate}${total} changed lines`);
   for (const [i, chunk] of plan.chunks.entries()) {

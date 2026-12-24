@@ -24,7 +24,7 @@ export const DriftSchema = z.strictObject({
   chunksAdded: z.int().nonnegative(),
   chunksRemoved: z.int().nonnegative(),
   chunksModified: z.int().nonnegative(),
-  /** Lines added plus removed between the previous answer key and the new one, outside `.harness/`. */
+  /** Lines added plus removed between the previous answer key and the new one, outside LarkCode's state. */
   answerKeyLines: z.int().nonnegative(),
 });
 export type Drift = z.infer<typeof DriftSchema>;
@@ -71,7 +71,7 @@ export const ReplanProposalSchema = z
   });
 export type ReplanProposal = z.infer<typeof ReplanProposalSchema>;
 
-/** `.harness/replan.json`: the latest re-plan of the rest of the plan after a change in chunk `chunkId`. */
+/** `replan.json`: the latest re-plan of the rest of the plan after a change in chunk `chunkId`. */
 export const ReplanSchema = z
   .strictObject({
     /** The approved chunk whose change triggered the re-plan. */

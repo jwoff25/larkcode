@@ -13,6 +13,7 @@ import {
   saveMarginNotes,
 } from "./margin-notes.js";
 import { approve } from "./session.js";
+import { projectStateDir } from "./state-dir.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { deliveringProject, deliveryModels, EXPLANATIONS, presentChunk, SUM_V1 } from "./test-fixtures.js";
 import { makeRepoWithCommit, useTempDirs } from "./test-utils.js";
@@ -104,7 +105,7 @@ describe("saveMarginNotes and readMarginNotes", () => {
       draft({ file: "missing.js" }),
     ]);
     expect(result).toEqual({ saved: [], skipped: 4 });
-    expect(JSON.parse(await readFile(join(root, ".harness", HARNESS_FILES.marginNotes), "utf8"))).toEqual({
+    expect(JSON.parse(await readFile(join(projectStateDir(root), HARNESS_FILES.marginNotes), "utf8"))).toEqual({
       notes: [],
     });
   });

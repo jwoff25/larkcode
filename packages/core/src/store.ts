@@ -1,14 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { access, appendFile, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import {
   type ActiveSkills,
   ActiveSkillsSchema,
   type AnswerKey,
   AnswerKeySchema,
   type Chat,
-  type ChatAssets,
-  ChatAssetsSchema,
   ChatSchema,
   type Chunk,
   type ChunkId,
@@ -28,6 +26,7 @@ import {
   type LogEvent,
   LogEventSchema,
   MANUAL_TEST_DATA_DIR,
+  MANUAL_TEST_DATA_STAND_IN,
   type ManualTestData,
   ManualTestDataSchema,
   type ManualTests,
@@ -38,6 +37,8 @@ import {
   PlanSchema,
   type Prefetch,
   PrefetchSchema,
+  type ProjectRecord,
+  ProjectRecordSchema,
   type Quiz,
   QuizSchema,
   type Replan,
@@ -51,11 +52,22 @@ import {
 } from "@larkcode/schema";
 import type { z } from "zod";
 import { errorMessage, HarnessValidationError, hasErrorCode, LarkCodeError } from "./errors.js";
+import { projectStateDir, realPathOfNearest } from "./state-dir.js";
 
-/** The folder, at the project root, that holds all session state. */
+/**
+ * The name LarkCode's state goes by inside checkpoint commits, as if it were a folder of the project. On disk it lives
+ * outside the project (see `projectStateDir`); older versions kept it at the project root under this name (see
+ * `openProjectState`).
+ */
 export const HARNESS_DIR = ".harness";
 
-/** The fixed files inside `.harness/`, by role. */
+/** The folder in a state folder that keeps the files the user sent in the chat, under their own names. */
+export const CHAT_FILES_DIR = "assets";
+
+/** How a chunk's manual tests name the test data folder on disk; the store fills in where it really is. */
+const TEST_DATA_PATTERN = /(["']?)(?:\.\/)?(?:larkcode-test-data|\.harness\/test-data)\/([\w./-]*)(\1)/g;
+
+/** The fixed files in a state folder, by role. */
 export const HARNESS_FILES = {
   config: "config.json",
   spec: "spec.md",
@@ -69,8 +81,6 @@ export const HARNESS_FILES = {
   answerKey: "answer-key.json",
   replan: "replan.json",
   chat: "chat.json",
-  /** The files chat messages added to the project (see `ChatAssetsSchema`). */
-  chatAssets: "chat-assets.json",
   marginNotes: "margin-notes.json",
   /** What each file is for, kept from approved chunks (see `FileSummariesSchema`). */
   fileSummaries: "file-summaries.json",
@@ -81,28 +91,35 @@ export const HARNESS_FILES = {
   envValues: "env-values.json",
   /** The task's design system and design references (see `DesignFileSchema`); the reference images sit in `design/`. */
   design: "design.json",
+  /** Which project the folder belongs to (see `ProjectRecordSchema`). */
+  project: "project.json",
 } as const;
 
-/** The folder inside `.harness/` that keeps the design references' images. */
+/** The folder in the state folder that keeps the design references' images. */
 export const DESIGN_DIR = "design";
 
 /**
- * Reads and writes the `.harness/` folder of one project. Every JSON read and write goes through the
+ * Reads and writes the state folder of one project. Every JSON read and write goes through the
  * schema package, so a file on disk is never in a shape the rest of core doesn't expect.
  */
 export class HarnessStore {
+  /** The state folder, absolute. */
   readonly dir: string;
 
-  constructor(readonly projectRoot: string) {
-    this.dir = join(projectRoot, HARNESS_DIR);
+  /** `dir` overrides where the state is, such as a scratch copy being checked; unset, it is `projectStateDir`. */
+  constructor(
+    readonly projectRoot: string,
+    dir: string = projectStateDir(projectRoot),
+  ) {
+    this.dir = dir;
   }
 
-  /** Absolute path of a file inside `.harness/`. */
+  /** Absolute path of a file in the state folder. */
   path(file: string): string {
     return join(this.dir, file);
   }
 
-  /** Whether `.harness/` exists. Throws if something that isn't a folder is in its place. */
+  /** Whether the project has a state folder. Throws if something that isn't a folder is in its place. */
   async exists(): Promise<boolean> {
     let isDirectory: boolean;
     try {
@@ -117,7 +134,7 @@ export class HarnessStore {
     return true;
   }
 
-  /** Whether the file `file` (relative to `.harness/`) exists. */
+  /** Whether the file `file` (relative to the state folder) exists. */
   async has(file: string): Promise<boolean> {
     try {
       await access(this.path(file));
@@ -126,6 +143,19 @@ export class HarnessStore {
       if (hasErrorCode(err, "ENOENT")) return false;
       throw err;
     }
+  }
+
+  /** Reads and validates `project.json`, or returns undefined when there is none. */
+  async tryReadProjectRecord(): Promise<ProjectRecord | undefined> {
+    return (await this.has(HARNESS_FILES.project))
+      ? this.readJson(HARNESS_FILES.project, ProjectRecordSchema)
+      : undefined;
+  }
+
+  /** Records in `project.json` which project the folder belongs to, so a moved project can be found again. */
+  writeProjectRecord(): Promise<void> {
+    const root = realPathOfNearest(resolve(this.projectRoot));
+    return this.writeJson(HARNESS_FILES.project, ProjectRecordSchema, { root });
   }
 
   /** Reads and validates `config.json`. */
@@ -192,17 +222,6 @@ export class HarnessStore {
   /** Validates and atomically writes `chat.json`. */
   writeChat(chat: Chat): Promise<void> {
     return this.writeJson(HARNESS_FILES.chat, ChatSchema, chat);
-  }
-
-  /** Reads and validates `chat-assets.json`, or returns none when no message has added a file to the project. */
-  async readChatAssets(): Promise<ChatAssets> {
-    if (!(await this.has(HARNESS_FILES.chatAssets))) return { files: [] };
-    return this.readJson(HARNESS_FILES.chatAssets, ChatAssetsSchema);
-  }
-
-  /** Validates and atomically writes `chat-assets.json`. */
-  writeChatAssets(assets: ChatAssets): Promise<void> {
-    return this.writeJson(HARNESS_FILES.chatAssets, ChatAssetsSchema, assets);
   }
 
   /** Reads and validates `resume.json`, or returns undefined when no interrupted step left one. */
@@ -380,27 +399,54 @@ export class HarnessStore {
       if (hasErrorCode(err, "ENOENT")) return undefined;
       throw err;
     }
-    return this.readJson(manualTestsFile(id), ManualTestsSchema);
+    const manualTests = await this.readJson(manualTestsFile(id), ManualTestsSchema);
+    return mapSteps(manualTests, (text) => this.locateTestData(text));
+  }
+
+  /** The test data folder on disk, as text that a file's path can follow. */
+  private testDataPrefix(): string {
+    return `${this.path(MANUAL_TEST_DATA_DIR)}${sep}`;
+  }
+
+  /** Where the test data file at `path` is on disk while its manual tests are tried. */
+  manualTestDataFile(path: string): string {
+    return this.path(join(MANUAL_TEST_DATA_DIR, ...path.split("/")));
+  }
+
+  /**
+   * `text` from a manual test with the test data folder's stand-in name (`manualTestDataPath`) replaced by where the
+   * folder is, quoted when the path has a space so it can be pasted into a terminal.
+   */
+  private locateTestData(text: string): string {
+    return text.replace(TEST_DATA_PATTERN, (_match, quote: string, path: string) => {
+      // A full stop after the path ends the sentence, not the file's name.
+      const file = path.replace(/\.+$/, "");
+      const located = `${this.testDataPrefix()}${file}`;
+      const mark = quote || (/\s/.test(located) ? '"' : "");
+      return `${mark}${located}${mark}${quote ? "" : path.slice(file.length)}`;
+    });
   }
 
   /** Validates and atomically writes `chunks/<id>/manual-tests.json`. */
   writeManualTests(manualTests: ManualTests): Promise<void> {
-    return this.writeJson(manualTestsFile(manualTests.chunkId), ManualTestsSchema, manualTests);
+    // On disk the steps keep the stand-in name, so they still hold when the state folder moves.
+    const portable = mapSteps(manualTests, (text) => text.replaceAll(this.testDataPrefix(), MANUAL_TEST_DATA_STAND_IN));
+    return this.writeJson(manualTestsFile(manualTests.chunkId), ManualTestsSchema, portable);
   }
 
   /**
-   * Replaces whatever is in `.harness/test-data/` with `files`: the test data for the manual tests being tried. The
+   * Replaces whatever is in `test-data/` with `files`: the test data for the manual tests being tried. The
    * schema keeps each path inside the folder.
    */
   async writeManualTestData(files: readonly ManualTestData[]): Promise<void> {
     await this.removeManualTestData();
     for (const file of files) {
       const { path } = ManualTestDataSchema.parse(file);
-      await atomicWrite(this.path(join(MANUAL_TEST_DATA_DIR, ...path.split("/"))), file.content);
+      await atomicWrite(this.manualTestDataFile(path), file.content);
     }
   }
 
-  /** Deletes `.harness/test-data/`, if it is there: the manual tests it was for are done with. */
+  /** Deletes `test-data/`, if it is there: the manual tests it was for are done with. */
   async removeManualTestData(): Promise<void> {
     await rm(this.path(MANUAL_TEST_DATA_DIR), { recursive: true, force: true });
   }
@@ -514,27 +560,40 @@ export function parseLogLines(text: string): LogLine[] {
   });
 }
 
-/** The path of a chunk's record inside `.harness/`. */
+/** `manualTests` with `change` applied to every text that can name a test data file. */
+function mapSteps(manualTests: ManualTests, change: (text: string) => string): ManualTests {
+  return {
+    ...manualTests,
+    ...(manualTests.prerequisites ? { prerequisites: manualTests.prerequisites.map(change) } : {}),
+    tests: manualTests.tests.map((test) => ({
+      ...test,
+      steps: test.steps.map(change),
+      expected: change(test.expected),
+    })),
+  };
+}
+
+/** The path of a chunk's record in the state folder. */
 function chunkFile(id: ChunkId): string {
   return join("chunks", id, "chunk.json");
 }
 
-/** The path of a chunk's review of the user's edits inside `.harness/`. */
+/** The path of a chunk's review of the user's edits in the state folder. */
 function reviewFile(id: ChunkId): string {
   return join("chunks", id, "review.json");
 }
 
-/** The path of a chunk's quiz inside `.harness/`. */
+/** The path of a chunk's quiz in the state folder. */
 function quizFile(id: ChunkId): string {
   return join("chunks", id, "quiz.json");
 }
 
-/** The path of a chunk prefetched in the background inside `.harness/`. */
+/** The path of a chunk prefetched in the background in the state folder. */
 function prefetchFile(id: ChunkId): string {
   return join("chunks", id, "prefetch.json");
 }
 
-/** The path of a chunk's manual tests inside `.harness/`. */
+/** The path of a chunk's manual tests in the state folder. */
 function manualTestsFile(id: ChunkId): string {
   return join("chunks", id, "manual-tests.json");
 }
@@ -543,7 +602,11 @@ function manualTestsFile(id: ChunkId): string {
  * Write to a sibling temp file, flush it to disk, then rename, so neither a crash nor a power cut leaves a
  * half-written or empty file: readers see the old contents or the new ones.
  */
-export async function atomicWrite(path: string, contents: string, options: { mode?: number } = {}): Promise<void> {
+export async function atomicWrite(
+  path: string,
+  contents: string | Uint8Array,
+  options: { mode?: number } = {},
+): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.${randomUUID()}.tmp`;
   try {

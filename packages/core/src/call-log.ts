@@ -3,7 +3,7 @@ import type { Role } from "@larkcode/schema";
 import type { CheckRun } from "./checks.js";
 import type { HarnessStore } from "./store.js";
 
-/** Where call records go: the session's `.harness/` store. */
+/** Where call records go: the session's store. */
 type LogSink = Pick<HarnessStore, "appendLog">;
 
 /**

@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { LarkCodeError } from "./errors.js";
 import { checkHarness } from "./harness-health.js";
 import { findRestorePoint, recoverHarness, repairHarness, resetHarness, restoreHarness } from "./harness-repair.js";
-import { HARNESS_FILES, HarnessStore } from "./store.js";
+import { projectStateDir } from "./state-dir.js";
+import { CHAT_FILES_DIR, HARNESS_FILES, HarnessStore } from "./store.js";
 import { deliveringProject, deliveryModels, EXPLANATIONS, presentChunk } from "./test-fixtures.js";
 import { git, useTempDirs } from "./test-utils.js";
 
@@ -129,7 +130,7 @@ describe("repairHarness", () => {
     expect(git(root, "for-each-ref", "refs/larkcode/checkpoints/before-repair-20261217T080000Z")).toBe("");
   });
 
-  it("backs up to a folder beside .harness/ when the project isn't a git repository", async () => {
+  it("backs up to a folder beside the state folder when the project isn't a git repository", async () => {
     const root = await tempDir();
     const store = new HarnessStore(root);
     await store.writeConfig(defaultConfig("learn"));
@@ -139,19 +140,22 @@ describe("repairHarness", () => {
 
     const result = await repairHarness(root, { now });
 
-    const folder = join(root, ".harness-backup-20261217T080000Z");
+    const folder = `${projectStateDir(root)}-backup-20261217T080000Z`;
     expect(result.backup).toEqual({ kind: "folder", location: folder });
     expect(await read(folder, HARNESS_FILES.marginNotes)).toBe("nope");
     expect(await exists(store.path(HARNESS_FILES.marginNotes))).toBe(false);
   });
 });
 
-describe("restoring .harness/ from a checkpoint", () => {
+describe("restoring the state from a checkpoint", () => {
   it("restores the newest sound checkpoint and leaves the project's code alone", async () => {
     const { root, store } = await presentedProject();
     const code = await read(root, "src/sum.mjs");
     await writeFile(join(root, "src", "sum.mjs"), `// mine\n${code}`);
     await writeFile(store.path(HARNESS_FILES.plan), "");
+    // Sent after the checkpoint, so only the folder has it.
+    await mkdir(store.path(CHAT_FILES_DIR), { recursive: true });
+    await writeFile(join(store.path(CHAT_FILES_DIR), "logo.png"), "a picture");
 
     const point = await findRestorePoint(root);
     const { backup, restored } = await restoreHarness(root, { now });
@@ -162,6 +166,7 @@ describe("restoring .harness/ from a checkpoint", () => {
     expect(await checkHarness(root)).toEqual([]);
     expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "001" });
     expect(await read(root, "src/sum.mjs")).toBe(`// mine\n${code}`);
+    expect(await read(store.path(CHAT_FILES_DIR), "logo.png")).toBe("a picture");
     // The backup holds the broken file, and is never offered as a restore point itself.
     expect(git(root, "show", `${backup.location}:.harness/plan.json`)).toBe("");
     expect((await findRestorePoint(root))?.ref).not.toMatch(/before-/);
@@ -171,7 +176,7 @@ describe("restoring .harness/ from a checkpoint", () => {
     const root = await tempDir();
     git(root, "init", "--quiet");
     const store = new HarnessStore(root);
-    await mkdir(store.dir);
+    await mkdir(store.dir, { recursive: true });
     await writeFile(store.path(HARNESS_FILES.cursor), "{");
 
     expect(await findRestorePoint(root)).toBeUndefined();
@@ -180,7 +185,7 @@ describe("restoring .harness/ from a checkpoint", () => {
 });
 
 describe("starting fresh", () => {
-  it("removes .harness/ after backing it up, so the project is set up again", async () => {
+  it("removes the state after backing it up, so the project is set up again", async () => {
     const { root, store } = await presentedProject();
     await writeFile(store.path(HARNESS_FILES.cursor), "{");
 

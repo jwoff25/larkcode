@@ -10,7 +10,9 @@ import {
   HarnessStore,
   LarkCodeError,
   loggingCalls,
+  openProjectState,
   providerForRole,
+  showPath,
   trustQuestion,
 } from "@larkcode/core";
 import type { ModelProvider } from "@larkcode/providers";
@@ -24,11 +26,24 @@ export function singlePath(command: string, args: string[], io: Io): string {
   return resolve(io.cwd, positionals[0] ?? ".");
 }
 
-/** The project's `.harness/` store; throws when there is none. */
-export async function openStore(root: string): Promise<HarnessStore> {
+/** The project's state, ready to use (see `openProjectState`); throws when LarkCode isn't set up in `root`. */
+export async function openStore(root: string, io: Io): Promise<HarnessStore> {
+  await prepareState(root, io);
   const store = new HarnessStore(root);
-  if (!(await store.exists())) throw new LarkCodeError(`No .harness/ in ${root}. Run "larkcode init" first.`);
+  if (!(await store.exists())) {
+    throw new LarkCodeError(`LarkCode isn't set up in ${root}. Run "larkcode init" there first.`);
+  }
   return store;
+}
+
+/** `openProjectState`, saying on stderr what it moved, so a command's own output stays as it was. */
+export async function prepareState(root: string, io: Io): Promise<void> {
+  for (const notice of await openProjectState(root)) io.err(notice);
+}
+
+/** A file in the project's state folder as messages show it: absolute, with the home folder as `~`. */
+export function stateFile(store: HarnessStore, file: string, io: Io): string {
+  return showPath(store.path(file), io.home ?? homedir());
 }
 
 /**

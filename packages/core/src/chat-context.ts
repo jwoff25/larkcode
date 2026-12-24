@@ -1,5 +1,6 @@
 import { readdir, stat } from "node:fs/promises";
 import { resolve } from "node:path";
+import { chatFilesDir, listChatFiles } from "./chat-files.js";
 import type { ChatToolsOptions } from "./chat-tools.js";
 import { errorMessage } from "./errors.js";
 import { GitHubClient, githubToken } from "./github.js";
@@ -23,15 +24,31 @@ export async function readChatContext(projectRoot: string, tools: ChatToolsOptio
   return { folders: permissions.additionalDirectories, repositories: permissions.repositories };
 }
 
+/** Most chat files the prompt names; the newest names are no more use than a listing the model can ask for. */
+const MAX_LISTED_CHAT_FILES = 50;
+
+/** Where the files the user has sent in the chat are, and their names, for the prompt. */
+async function describeChatFiles(projectRoot: string): Promise<string> {
+  const dir = chatFilesDir(projectRoot);
+  const names = await listChatFiles(projectRoot);
+  if (names.length === 0) return `Chat files folder: ${dir} (the user hasn't sent any files yet)`;
+  const more = names.length - MAX_LISTED_CHAT_FILES;
+  return (
+    `Chat files folder: ${dir}\nFiles the user has sent: ${names.slice(0, MAX_LISTED_CHAT_FILES).join(", ")}` +
+    (more > 0 ? ` and ${more} more` : "")
+  );
+}
+
 /**
- * The folders and repositories attached to the chat, described for the prompt: each folder's top-level entries,
- * and each repository's description, files and README (see `describeRepository`), so the model knows they are there
- * and what is in them before it reads with tools. Undefined when nothing is attached. Never throws for a folder or a
- * repository that can't be read: it says so instead.
+ * The files the user has sent in the chat (see `chatFilesDir`), and the folders and repositories attached to it,
+ * described for the prompt: each folder's top-level entries, and each repository's description, files and README (see
+ * `describeRepository`), so the model knows they are there and what is in them before it reads with tools. Never throws
+ * for a folder or a repository that can't be read: it says so instead.
  */
-export async function describeChatContext(projectRoot: string, tools: ChatToolsOptions): Promise<string | undefined> {
+export async function describeChatContext(projectRoot: string, tools: ChatToolsOptions): Promise<string> {
   const { folders, repositories } = await readChatContext(projectRoot, tools);
-  if (folders.length === 0 && repositories.length === 0) return undefined;
+  const chatFiles = await describeChatFiles(projectRoot);
+  if (folders.length === 0 && repositories.length === 0) return chatFiles;
   const context: PermissionContext = { projectRoot: resolve(projectRoot), home: tools.home };
   const token = githubToken(tools.env);
   const client = new GitHubClient({
@@ -49,6 +66,7 @@ export async function describeChatContext(projectRoot: string, tools: ChatToolsO
     ),
   ]);
   return (
+    `${chatFiles}\n\n` +
     "The user attached these to the chat for context. Read them with tools when they help: files in the folders " +
     'with {"tool": "read"}, and the repositories with {"tool": "github"}.\n\n' +
     parts.join("\n\n")

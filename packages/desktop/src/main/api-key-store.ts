@@ -51,7 +51,7 @@ type ApiKeysFile = z.infer<typeof ApiKeysFileSchema>;
 /**
  * API keys saved in the desktop app, so it works when started from the dock or Start menu (without a terminal's
  * environment). Each key is stored under the name of the environment variable it replaces, encrypted with the OS
- * keychain, in a file in the app's data folder that only the user can read. Keys are never in `.harness/`, never
+ * keychain, in a file in the app's data folder that only the user can read. Keys are never in LarkCode's state, never
  * logged, and never sent to the page: the page only learns which names have one.
  *
  * Only names that look like credentials (`..._API_KEY`, `..._TOKEN`...) can be saved, so check commands, which run

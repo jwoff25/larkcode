@@ -9,6 +9,7 @@ import {
   HarnessStore,
   isChatGptSignedIn,
   LarkCodeError,
+  openProjectState,
   providersWithKeys,
   UserKeyStore,
   withSavedKeys,
@@ -160,6 +161,7 @@ function keysCheck(env: Io["env"], saved: Readonly<Record<string, string>>, isSi
 
 /** The project's models and their keys, when `root` is a LarkCode project. */
 async function projectChecks(root: string, env: Io["env"], isSignedIn: boolean): Promise<DoctorCheck[]> {
+  await openProjectState(root);
   const store = new HarnessStore(root);
   if (!(await store.exists())) {
     return [{ status: "info", message: `no LarkCode project in ${root} (run "larkcode init" in a project folder)` }];
@@ -168,7 +170,7 @@ async function projectChecks(root: string, env: Io["env"], isSignedIn: boolean):
   if (problems.length > 0) {
     return problems.map((problem) => ({
       status: "fail",
-      message: `.harness/${problem.file} ${problem.message}`,
+      message: `LarkCode's ${problem.file} ${problem.message}`,
       fix: "larkcode recover   (shows the ways to repair, restore or start fresh)",
     }));
   }

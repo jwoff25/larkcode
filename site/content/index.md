@@ -24,7 +24,7 @@ features:
   - title: Bring your own model
     details: Anthropic, OpenAI, Google Gemini, Ollama or any OpenAI-compatible server, a different model per role if you like.
   - title: Desktop app, CLI or Claude Code
-    details: All three share one .harness/ folder, so you can switch between them in the middle of a session.
+    details: All three share the same saved state, so you can switch between them in the middle of a session.
   - title: Open source
     details: Apache-2.0. Your keys stay on your machine and never go into the project.
 ---

@@ -17,7 +17,8 @@
 - **The human stays in charge.** User edits always win. The harness fills gaps, flags mistakes (it never fixes them silently), and adapts the plan as little as possible.
 - **Open source and model-agnostic.** Bring your own model: Anthropic, OpenAI, Google, local models via Ollama, or anything OpenAI-compatible.
 - **Two ways to run it:**
-  1. **`.harness` mode**: file-based state that works from a terminal and in existing agent tools (Claude Code, Cursor, etc.).
+  1. **Agent-tool mode**: file-based state that works from a terminal and in existing agent tools (Claude Code, Cursor,
+     etc.).
   2. **LarkCode desktop app** (Electron, macOS/Windows/Linux): a purpose-built UI with a customizable panel layout (annotated code, description, what's next, quiz, plan, history).
 
 ### Non-goals (for v1)
@@ -31,7 +32,7 @@
 ```
                          ┌────────────────────────────────────────┐
                          │              @larkcode/core            │
-                         │  state machine · .harness store · git  │
+                         │  state machine · state store · git     │
                          │  line budget · diff classifier glue    │
                          │  agent roles (planner, chunker,        │
                          │  explainer, reconciler, quizmaster)    │
@@ -47,7 +48,7 @@
           ┌──────────────────────────────┼───────────────────────────────┐
           │ embeds                       │ embeds                        │ reads/writes files
 ┌─────────▼─────────┐   ┌────────────────▼─────────────────┐   ┌─────────▼───────────┐
-│  @larkcode/cli    │   │  @larkcode/desktop  (Electron)   │   │  .harness mode      │
+│  @larkcode/cli    │   │  @larkcode/desktop  (Electron)   │   │  agent-tool mode    │
 │  terminal UX,     │   │  ┌────────────────────────────┐  │   │  (agent-tool        │
 │  `larkcode open`  │   │  │ main process: core, git,   │  │   │   integrations:     │
 │  launches desktop │   │  │ file watcher, keychain     │  │   │   Claude Code       │
@@ -64,7 +65,8 @@
 
 - **Core is headless.** It has no UI code. It exposes a typed `Session` API plus an event stream, and its RPC protocol works over any transport. The desktop app uses Electron IPC. A WebSocket transport can be added later for a VS Code extension or a browser mode without changing core. The CLI and the desktop app are both thin clients.
 - **Electron security baseline:** `contextIsolation` on, a sandboxed renderer with no Node access, and a preload script that exposes only the typed `Session` API. API keys are stored in the OS keychain via Electron `safeStorage`. Only core in the main process makes network calls to model providers.
-- **`.harness/` is the single source of truth on disk.** The app and `.harness` mode read and write the same format, so you can switch between them in the middle of a session.
+- **The state folder is the single source of truth on disk.** The app and agent-tool mode read and write the same
+  format, so you can switch between them in the middle of a session.
 - **The model never writes to the project directly.** Core applies chunks only after validating them (line budget, files are inside the project, the build check passes).
 - **Every role has a JSON output schema.** Outputs are validated (zod), and failed validations are retried. That is what makes BYO models workable: weaker models fail loudly instead of drifting quietly.
 
@@ -74,12 +76,12 @@
 packages/
   core/        # engine, state machine, store, git, roles, prompts
   providers/   # ModelProvider interface + adapters
-  schema/      # zod schemas + JSON Schema export for .harness files & RPC
+  schema/      # zod schemas + JSON Schema export for the state files & RPC
   rpc/         # transport-agnostic RPC protocol (IPC now, WebSocket later)
   cli/         # `larkcode` binary
   ui/          # React renderer (panels, annotation layer) — no Electron imports
   desktop/     # Electron shell: main process, preload, packaging, auto-update
-  plugin-claude-code/   # .harness-mode integration (slash commands + hooks)
+  plugin-claude-code/   # agent-tool integration (slash commands + hooks)
 evals/         # scripted scenarios + scoring
 docs/
 ```
@@ -90,7 +92,7 @@ docs/
 | ----------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | Language          | TypeScript (Node 20+)                                                             | Shared types across core, server, and UI; largest OSS contributor pool                                |
 | Model abstraction | Vercel AI SDK (`ai`) behind our own `ModelProvider` interface                     | Mature multi-provider support and structured output. Our own interface lets us swap it out later.     |
-| Validation        | zod → JSON Schema                                                                 | Same schemas validate model output, `.harness` files, and RPC                                         |
+| Validation        | zod → JSON Schema                                                                 | Same schemas validate model output, the state files, and RPC                                          |
 | Git               | The system git via `execFile` (argument arrays, timeouts, abort signals)          | Reliable diff, worktree, and commit support                                                           |
 | Desktop shell     | Electron, with electron-vite (dev/build) and electron-builder (packaging)         | Core runs directly in the main process with no separate Node runtime; mature cross-platform packaging |
 | Auto-update       | electron-updater from GitHub Releases                                             | Free for OSS, no update server to run                                                                 |
@@ -100,10 +102,19 @@ docs/
 | Transport         | JSON-RPC 2.0 messages over Electron IPC (WebSocket adapter later)                 | One protocol shared by every client                                                                   |
 | License           | Apache-2.0                                                                        | Explicit patent grant for contributors                                                                |
 
-## 3. Data model (`.harness/`)
+## 3. Data model (the state folder)
+
+LarkCode keeps a project's state outside it, as Claude Code and Codex do: `<config folder>/projects/<name>-<hash>/`,
+where the hash is of the project's real path (`projectStateDir`). The project itself holds only code and the user's own
+skills (`.larkcode/skills/`). `openProjectState` runs before any client reads the state: it moves the `.harness/` folder
+older versions kept in the project (copied, checked, then removed), and finds the state of a project whose folder was
+moved or renamed (`project.json` names a folder that is gone, and the repository has the session's last checkpoint).
+Checkpoints still hold a copy of the state, under `.harness/` in their git tree, so `back`, restarts and recovery bring
+project and state back together; the working tree never has that folder.
 
 ```
-.harness/
+<name>-<hash>/
+  project.json       # the project folder this state belongs to
   config.json        # models per role, mode, depth, quiz and manual test settings, budgets, check commands
   request.md         # the user's original request
   spec.md            # design spec + decisions log (human-readable)
@@ -113,8 +124,8 @@ docs/
   answer-key.json    # where the hidden reference implementation lives (git commits, see section 4)
   replan.json        # the latest minimal re-plan: what changed, the plan diff and the drift
   chat.json          # the desktop chat: its turns and its mode (code, plan or explain)
-  attachments/       # secrets attached to chat messages (env files, private keys), named <sha256>.<ext>
-  chat-assets.json   # the files chat messages added to the project's assets/ folder, with the SHA-256 each had
+  assets/            # the files sent in the chat, under their own names
+  attachments/       # files attached before assets/ existed, named <sha256>.<ext>
   margin-notes.json  # saved explanations, each anchored to a hash of the lines it explains
   file-summaries.json # what each file is for in plain language, from the last approved chunk that changed it
   resume.json        # what an interrupted step had finished (model replies, check runs, answers), to resume it
@@ -130,10 +141,10 @@ docs/
   log.jsonl          # append-only event log (every transition, model call and check run, with durations)
 ```
 
-JSON and text files are written atomically (temp file, flush, rename). A broken `.harness/` never stops a project
+JSON and text files are written atomically (temp file, flush, rename). A broken state folder never stops a project
 opening: `checkHarness` lists each bad file with how it is fixed, and `recoverHarness` repairs it in place (side
 files such as the chat or a quiz start again, bad log lines are dropped, a session stopped mid-review goes back to the
-chunk's decision), restores `.harness/` from the newest sound checkpoint, or removes it to set up again. Each backs
+chunk's decision), restores the state folder from the newest sound checkpoint, or removes it to set up again. Each backs
 the old files up first, in a `before-repair-*`, `before-restore-*` or `before-start-fresh-*` checkpoint.
 
 ### `plan.json` chunk entry
@@ -221,22 +232,23 @@ lines, so it shows parts of important functions or pseudocode, never whole funct
 with the HLD, and it is deleted with the plan on a restart from the spec or a new task. Answer-key plans have no
 `lld.md`. The app's Plan panel switches between the HLD and the LLD; the LLD shows `lld.md` above the chunks.
 
-- **SPEC.** The planner sees the request and a snapshot of the project (git's file list without ignored files,
-  `.harness/` or `.git/`, plus the project's env files with their values hidden; text contents up to a size budget). When the budget leaves files out, the
-  planner and chunker first explore the project on demand (`ProjectExplorer`: search with a regular expression, read a
-  file or a range of its lines, list a folder; up to three rounds, read only, the same files the snapshot may show),
-  as Claude Code and Codex do, so the plan builds on code the snapshot couldn't hold. Re-plans and alternatives, which
-  show only a few files, always may. On a terminal it asks up to five
-  clarifying questions, each with up to four suggested answers the user can pick by number or ignore for their own
-  answer (or leave blank to let the planner decide); otherwise it records its assumptions instead. The structured spec is rendered into `spec.md`,
-  and the request is saved in `request.md`. The spec also proposes the project's `setup`, `build` and `test`
-  commands (argument arrays, never shell strings), stored as `checks` in `config.json` where the user can change
-  them. `larkcode spec --feedback` revises the spec from the current `spec.md`, including the user's own edits.
-  The HLD's Architecture section holds numbered Mermaid figures; the flows (UML sequence, activity or state diagrams,
-  class diagrams when types are central) go in the LLD. Core checks each diagram's Mermaid type against its kind,
-  and asks the planner once more when a full HLD leaves out the architecture diagram or names code; if that fails
-  too, the HLD is kept as it is. Quick changes need no diagrams. The desktop app draws fenced `mermaid` code blocks as images (Mermaid loaded on first use, strict
-  security level, SVG text labels), so its images need nothing beyond the renderer's content security policy.
+- **SPEC.** The planner sees the request and a snapshot of the project (git's file list without ignored files, the state
+  folder or `.git/`, plus the project's env files with their values hidden; text contents up to a size budget). When the
+  budget leaves files out, the planner and chunker first explore the project on demand (`ProjectExplorer`: search with a
+  regular expression, read a file or a range of its lines, list a folder; up to three rounds, read only, the same files
+  the snapshot may show), as Claude Code and Codex do, so the plan builds on code the snapshot couldn't hold. Re-plans
+  and alternatives, which show only a few files, always may. On a terminal it asks up to five clarifying questions, each
+  with up to four suggested answers the user can pick by number or ignore for their own answer (or leave blank to let
+  the planner decide); otherwise it records its assumptions instead. The structured spec is rendered into `spec.md`, and
+  the request is saved in `request.md`. The spec also proposes the project's `setup`, `build` and `test` commands
+  (argument arrays, never shell strings), stored as `checks` in `config.json` where the user can change them.
+  `larkcode spec --feedback` revises the spec from the current `spec.md`, including the user's own edits. The HLD's
+  Architecture section holds numbered Mermaid figures; the flows (UML sequence, activity or state diagrams, class
+  diagrams when types are central) go in the LLD. Core checks each diagram's Mermaid type against its kind, and asks the
+  planner once more when a full HLD leaves out the architecture diagram or names code; if that fails too, the HLD is
+  kept as it is. Quick changes need no diagrams. The desktop app draws fenced `mermaid` code blocks as images (Mermaid
+  loaded on first use, strict security level, SVG text labels), so its images need nothing beyond the renderer's content
+  security policy.
 - **Writing.** Every prompt whose output a person reads ends with `writingGuide(kind)` (`writing-guide.ts`): shared
   principles distilled from the MIT Mayfield Handbook of Technical & Scientific Writing (purpose and reader;
   accuracy, clarity, conciseness, coherence, appropriateness; paragraphs, sentences, words), then rules for that kind
@@ -247,13 +259,13 @@ with the HLD, and it is deleted with the plan on a restart from the spec or a ne
   project (see "Just-in-time chunks" below). `answer-key` keeps the original flow described in the next two bullets:
   a hidden reference implementation cut into build-checked stages. An answer-key plan takes much longer to write
   (the whole project is generated and rebuilt for every failed round), so it is opt-in.
-- **ANSWER_KEY** (answer-key chunking only). The planner writes every file it adds or changes, in full. Core commits them on top of the
-  checkpoint with a throwaway index (objects only: the working tree, HEAD and index are untouched) and points
-  `refs/larkcode/answer-key/final` at the commit. Instead of a worktree inside `.harness/` (which git would treat as
-  an embedded repository inside checkpoints), checks run in a temporary linked worktree under the system temp folder:
-  setup, build and test, with credential-like environment variables removed because the code is model-written. A
-  failure goes back to the planner with the command's output, up to three rounds. `answer-key.json` records the
-  base, the commit, the files and which checks passed or were skipped (no command configured).
+- **ANSWER_KEY** (answer-key chunking only). The planner writes every file it adds or changes, in full. Core commits
+  them on top of the checkpoint with a throwaway index (objects only: the working tree, HEAD and index are untouched)
+  and points `refs/larkcode/answer-key/final` at the commit. Instead of a worktree inside the state folder (which git
+  would treat as an embedded repository inside checkpoints), checks run in a temporary linked worktree under the system
+  temp folder: setup, build and test, with credential-like environment variables removed because the code is
+  model-written. A failure goes back to the planner with the command's output, up to three rounds. `answer-key.json`
+  records the base, the commit, the files and which checks passed or were skipped (no command configured).
 - **PLAN** (answer-key chunking). The chunker splits the answer key into chunks. Where several chunks build up one file, every chunk but
   the last gives that file's full contents after it (`intermediate`); the last one's contents are the answer key's.
   Core rejects plans that don't add up (ids out of order, forward dependencies, files the answer key doesn't change
@@ -357,7 +369,7 @@ undoes one step.
   `forwardToChunk` comes forward through approved chunks to a kept one.
 
 - **GENERATE_CHUNK.** Core snapshots the working tree as `refs/larkcode/checkpoints/chunk-NNN-base`. If the project
-  (outside `.harness/`) is exactly what the plan expected before this chunk (the previous stage, or the spec
+  (outside the state folder) is exactly what the plan expected before this chunk (the previous stage, or the spec
   checkpoint for chunk 001), the chunk's files come straight from its stage commit: already build-checked, no model
   call. Otherwise the user has changed things, so the chunker rewrites the chunk on top of the real code, given the
   intent, the planned contents and a diff of where the project departs from the plan. The rewrite may only change
@@ -366,20 +378,20 @@ undoes one step.
   objects only.
 - **PRESENT.** The explainer annotates the chunk: a summary, hover annotations on line ranges of the changed files
   (checked against the real line counts), why-notes and how the next chunk connects (its title comes from the plan).
-  Core saves `chunks/NNN/chunk.json` with per-file diffs, then writes the files into the working tree. A file is
-  only overwritten if it still matches the base snapshot; if the user changed it while the chunk was being written,
-  nothing is written and the session returns to GENERATE_CHUNK. Paths must be project files (no `.harness/`, `.git/`
-  or `..`), and no path may go through a symbolic link. Env files (`.env`, `.env.*` except `.env.example`) are
-  project files too, but LarkCode keeps them with the user's values hidden (`KEY=<hidden>`) in prompts, checkpoints
-  and chunk commits; writing one fills the user's values back in, values a model wrote stay visible
-  (`.harness/env-values.json`), and chunk commits on the user's branch leave env files out (core `env-files.ts`). The session then moves to QUIZ when quizzes are on
-  (see "Quiz mode (M7)"), otherwise to AWAIT_DECISION.
+  Core saves `chunks/NNN/chunk.json` with per-file diffs, then writes the files into the working tree. A file is only
+  overwritten if it still matches the base snapshot; if the user changed it while the chunk was being written, nothing
+  is written and the session returns to GENERATE_CHUNK. Paths must be project files (no LarkCode state, `.git/` or
+  `..`), and no path may go through a symbolic link. Env files (`.env`, `.env.*` except `.env.example`) are project
+  files too, but LarkCode keeps them with the user's values hidden (`KEY=<hidden>`) in prompts, checkpoints and chunk
+  commits; writing one fills the user's values back in, values a model wrote stay visible (`env-values.json`), and chunk
+  commits on the user's branch leave env files out (core `env-files.ts`). The session then moves to QUIZ when quizzes
+  are on (see "Quiz mode (M7)"), otherwise to AWAIT_DECISION.
 - **approve → CHECKPOINT.** Approval snapshots the working tree as it is, user edits included, as
   `refs/larkcode/checkpoints/chunk-NNN`, marks the chunk approved and moves to the next chunk's GENERATE_CHUNK, or to
   DONE after the last one. Edits are kept but not classified yet (M4); the next chunk sees them because it is
   rewritten to fit.
 - **Chunk commits.** Once the approval is saved, core also commits the chunk on the user's current branch
-  (`commitApprovedChunk`): every project file outside `.harness/` that differs between the previous approval's
+  (`commitApprovedChunk`): every project file outside the state folder that differs between the previous approval's
   checkpoint (`cursor.approvedSha`) and this one, with its content from this checkpoint. That is the chunk plus any
   edits since the last approval; other uncommitted or staged work stays out. The commit is built with a throwaway
   index on HEAD, the branch moves with `update-ref` guarded by the old HEAD, and the same entries are staged in the
@@ -412,7 +424,7 @@ edits before approving: AWAIT_DECISION → RECONCILE → CHECKPOINT.
   and splits the diff from the chunk as presented into hunks `h1`, `h2`, ... (each keeps its file header).
 - **Classification.** The reconciler groups the hunks into items, each with a category from section 5 and a
   confidence. Its output schema requires every hunk in exactly one item, early work to name a later chunk that isn't
-  done, and a bug fix to rewrite only files its hunks touch (never `.harness/` or `.git/`); problems go back
+  done, and a bug fix to rewrite only files its hunks touch (never the state folder or `.git/`); problems go back
   to the model through the usual retry. An item below 0.7 confidence becomes a question for the user, with the
   reconciler's guess kept so confirming it costs no model call.
 - **Proposals, never silent fixes.** A bug comes with a fix (whole files from the reconciler) and an unfinished change
@@ -482,7 +494,7 @@ an approved alternative) re-plans only the chunks it affects, and the user appro
 - **REPLAN_REVIEW.** `replan.json` holds the proposal: the affected chunks, the new remaining chunks and stages, the
   plan diff (added, removed, modified, or unchanged when a regenerated chunk came out identical, each with a reason)
   and the drift (`chunksAdded`, `chunksRemoved`, `chunksModified`, and `answerKeyLines`: lines changed between the old
-  answer key and the new one outside `.harness/`, the triggering change included). `larkcode replan` shows it,
+  answer key and the new one outside the state folder, the triggering change included). `larkcode replan` shows it,
   `larkcode replan --feedback <text>` revises it (same affected chunks), `larkcode approve` takes it and `larkcode
   reject` declines it. `larkcode back` drops it and reopens the approved chunk's decision; later chunks that
   chunk's review marked as already written become pending again, and approving it again doesn't repeat its
@@ -636,7 +648,7 @@ its quiz (or straight after PRESENT when quizzes are off) instead of going to AW
   REPL or inline script, the browser console, dev tools or storage) with a reason, so the explainer retries. A chunk with nothing a user can see or do gets no
   tests rather than forced ones.
 - **Test data.** A test that needs input files lists them in `testData` (at most 6, 20,000 characters each, paths
-  inside the folder only). `startManualTests` writes them to `.harness/test-data/` before the user starts (and again
+  inside the folder only). `startManualTests` writes them to `test-data/` before the user starts (and again
   when asked for the saved tests, in case they went), steps name them by that path, and `manual-tests.json` keeps
   them. The folder is deleted when the chunk leaves VERIFY, however it leaves (approve, skip, reject, back), so the
   user neither makes nor cleans up test data. Files a program can only read from a fixed place in the project are out
@@ -713,13 +725,13 @@ review of your edits and take or decline a re-plan.
   else is logged and reported as a generic internal error) and `createRpcClient` (validates every result and
   notification). It has no Node or Electron imports, so the same code runs in the renderer. `@larkcode/ui` is the
   React UI (no Electron imports). `@larkcode/desktop` is the Electron shell.
-- **Main process.** One window is one session. `createWindowSession` (Electron-free) answers `app.*` (recent
-  projects, the folder picker, opening a project) and forwards `session.*` to `createSessionService`, which runs the
-  same core steps as the CLI, and the step that follows them (approving a chunk shows the next one; approving a change
-  of direction re-plans; rejecting writes the alternative). A failure in that follow-up step keeps the decision and is
+- **Main process.** One window is one session. `createWindowSession` (Electron-free) answers `app.*` (recent projects,
+  the folder picker, opening a project) and forwards `session.*` to `createSessionService`, which runs the same core
+  steps as the CLI, and the step that follows them (approving a chunk shows the next one; approving a change of
+  direction re-plans; rejecting writes the alternative). A failure in that follow-up step keeps the decision and is
   reported as a notice. One action runs at a time; `session.cancel` aborts it. Progress lines and the planner's
-  clarifying questions travel as notifications; the answer comes back as `session.answerQuestion`. Every action
-  returns the fresh `SessionView`, read from `.harness/` and git (the presented chunk's files at its `appliedSha`, and
+  clarifying questions travel as notifications; the answer comes back as `session.answerQuestion`. Every action returns
+  the fresh `SessionView`, read from the state folder and git (the presented chunk's files at its `appliedSha`, and
   which review items still need the user, from core's `pendingItems`).
 - **IPC and security.** One channel (`larkcode:rpc`) carries JSON-RPC both ways. The sandboxed, context-isolated
   preload (a CommonJS bundle, as a sandboxed preload must be) exposes only `window.larkcode = { send, onMessage }`; the
@@ -732,7 +744,7 @@ review of your edits and take or decline a re-plan.
   notifications...) is denied, and IPC is accepted only from a window's top-level frame. The page can open only a
   folder the user picked: `app.openProject` accepts paths from the recent-projects list, anything else goes through
   the native picker (`app.chooseProject`). A project open in one window can't be opened in another (two sessions
-  would both write `.harness/`): opening it again brings its window to the front (`OpenProjects`, keyed by real
+  would both write the state folder): opening it again brings its window to the front (`OpenProjects`, keyed by real
   path). The recent-projects file is shared by all windows with its updates serialised.
 - **Several projects at once.** Open Project… in a window that already has a project opens it in a new window, so a
   step running in the first keeps running. File > Open Project in This Window… (Cmd/Ctrl+Shift+O, and the setup
@@ -752,7 +764,7 @@ review of your edits and take or decline a re-plan.
   the page logs go to `larkcode.log` in the app's logs folder (`~/Library/Logs/LarkCode` on macOS; `fileLog`, moved to
   `.old` past 1 MB).
 - **UI.** A start screen with recent projects and "Open a project folder…"; a setup screen for a folder without
-  `.harness/` (choose the mode); then the workspace: a header, the actions bar (the phase's actions, primary first:
+  the state folder (choose the mode); then the workspace: a header, the actions bar (the phase's actions, primary first:
   Approve · Reject… with an optional reason · Back, plus Cancel while something runs and a "discard my edits"
   choice), a status line (progress, what the last action did, errors) and dockview panels: **Changes** (one file at a
   time, diff or full file, Shiki highlighting, a multi-file badge, hover annotations: a marked line shows its notes,
@@ -870,7 +882,7 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   `split-chunks` and `draft-hld`). In Plan mode any change writes a full spec with questions.
   At DONE, new work first runs `startNewTask`, which clears the finished task (request, spec, plan, chunks, answer key)
   but keeps the config, log and chat, takes a `new-task` checkpoint and returns to SPEC.
-- **Turns.** Every action the chat shows is recorded as one turn in `.harness/chat.json` (`ChatSchema`, at most 200
+- **Turns.** Every action the chat shows is recorded as one turn in `chat.json` (`ChatSchema`, at most 200
   turns): the trigger (a message with its mode, or a button label such as `Approve chunk 001`), the route, the
   reasoning, the steps (progress lines, the planner's questions and the answers), the reply (the action's notices, or
   its error) and the outcome (`done`, `failed`, `cancelled`). Quiet actions (layout, settings, checking off manual
@@ -888,30 +900,28 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   removed. A failure or Stop pauses the queue until Resume, so queued messages never run on into a state the user
   didn't expect. The queue is per window and is dropped when the window switches project.
 
-- **Attachments.** The chat box takes images (PNG, JPEG, GIF, WebP, up to 5 MB) and UTF-8 text files (up to
-  256 KB each, 512 KB in all), at most 10 per message, from the paperclip button, a paste (a screenshot; copied text
-  still pastes as text) or a drop on the chat. `sniffAttachment` (schema) judges the kind from the bytes, in the
-  renderer as files are added and again in core. `session.chat` takes `attachments`: new files as `{ name, data }`
-  (base64), or ones an earlier message saved, when a message is resumed. Core `saveChatAttachments` checks them and
-  saves them in the project's `assets/` folder under their own names, made safe for every OS (`saveChatAssets`; a name
-  that is taken gets a number, never overwritten), so the models find them later and code can use them. Source code,
-  package manifests and agent instruction files get `.txt` added, so no tool acts on them. Env files and private keys
-  stay in `.harness/attachments/`, out of git. The turn's trigger records each (`ChatAttachmentSchema`: id, name, kind,
-  size, path); the chat shows them as chips, with thumbnails from `session.readAttachment`. For the models,
-  `withAttachments` adds the images' names and quotes each text file in the message text, and `runRole`'s `images`
-  sends the images with the prompt's last user message (`Message.images`; the AI SDK adapter turns them into image
-  parts). The triage, explain mode and the spec writer (questions and draft, new requests and feedback) see the
-  images; the spec has to describe what matters in them, since later steps only read the spec. Plan and re-plan
-  feedback get the text files only. Earlier messages' attachments are named in the history, not sent again. Text files
-  become part of `request.md`. A taken plan offer reloads its message's files. Files in
-  `.harness/attachments/` go once no kept turn uses them; files in `assets/` are the project's and stay.
-  `chat-assets.json` lists what was added, so `userEditsPathspec` leaves it out when LarkCode looks for the user's
-  edits, until the user changes a file; the next approved chunk's commit includes them. The chat's `read` tool shows
-  the model an image it reads, and goes on without it when the model can't read images.
+- **Attachments.** The chat box takes images (PNG, JPEG, GIF, WebP, up to 5 MB) and UTF-8 text files (up to 256 KB each,
+  512 KB in all), at most 10 per message, from the paperclip button, a paste (a screenshot; copied text still pastes as
+  text) or a drop on the chat. `sniffAttachment` (schema) judges the kind from the bytes, in the renderer as files are
+  added and again in core. `session.chat` takes `attachments`: new files as `{ name, data }` (base64), or ones an
+  earlier message saved, when a message is resumed. Core `saveChatAttachments` checks them and saves them in `assets/`
+  in the state folder under their own names, made safe for every OS (`saveChatFiles`; a name that is taken gets a
+  number, never overwritten), so the models find them later without anything appearing in the project. When code needs
+  one, a chunk adds a project file whose content is the stand-in `larkcode-file:<name>` (`chatFileStandIn`); git
+  resolves it to the sent file's bytes when the files are written, and a name that doesn't exist goes back to the model.
+  In the chat, `cp` from the folder does the same. The turn's trigger records each (`ChatAttachmentSchema`: id, name,
+  kind, size, path); the chat shows them as chips, with thumbnails from `session.readAttachment`. For the models,
+  `withAttachments` adds the images' names and quotes each text file in the message text, and `runRole`'s `images` sends
+  the images with the prompt's last user message (`Message.images`; the AI SDK adapter turns them into image parts). The
+  triage, explain mode and the spec writer (questions and draft, new requests and feedback) see the images; the spec has
+  to describe what matters in them, since later steps only read the spec. Plan and re-plan feedback get the text files
+  only. Earlier messages' attachments are named in the history, not sent again. Text files become part of `request.md`.
+  A taken plan offer reloads its message's files. The chat's `read` tool shows the model an image it reads, and goes on
+  without it when the model can't read images.
 
 ### Resuming an interrupted step
 
-- **Journal** (`.harness/resume.json`, `ResumeJournalSchema`, core `ResumeJournal`): the desktop service opens one for
+- **Journal** (`resume.json`, `ResumeJournalSchema`, core `ResumeJournal`): the desktop service opens one for
   every chat turn except explain mode. It wraps the turn's providers, passes itself as the `checkCache` that every
   `CheckWorktree` gets through `SessionOptions`, and sits behind the planner's questions. Each model reply, check run
   (keyed by the commit's tree, the steps and the commands, since a re-made commit has a new sha) and answer is saved as
@@ -937,10 +947,10 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   only from the home folder. LarkCode's own `<!-- larkcode:start -->` section of AGENTS.md is left out. Limits: 16k
   characters a file, 48k in all.
 - **Skills** (core `discoverSkills`, the Agent Skills format of agentskills.io): `<root>/<name>/SKILL.md` with YAML
-  front matter (`name`, defaulting to the folder, and `description`, required; other fields ignored). Roots, first
-  wins on a name: the project's `.claude/skills` and `.agents/skills`, then the user's `~/.claude/skills`,
-  `~/.agents/skills` and `skills` in the LarkCode user folder. A project skill that links outside the project is
-  left out.
+  front matter (`name`, defaulting to the folder, and `description`, required; other fields ignored). Roots, first wins
+  on a name: the project's `.larkcode/skills` (where new skills go), `.claude/skills` and `.agents/skills`, then the
+  user's `~/.claude/skills`, `~/.agents/skills` and `skills` in the LarkCode user folder. A project skill that links
+  outside the project is left out.
 - **Built-in skills** (`packages/core/builtin-skills/`, compiled into `builtin-skills.generated.ts` by
   `scripts/generate-builtin-skills.mjs` because the desktop app bundles core): `test-driven-development` and
   `systematic-debugging` (adapted from obra/superpowers, MIT), `frontend-design` (adapted from anthropics/skills,
@@ -962,7 +972,7 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   skill (name, description, path) and the full instructions of the skills in use. The guidance is read again for
   each model call. LarkCode's own rules win over the instructions where they conflict.
 - **Choosing skills**: the HLD's `skills` field (`SpecDraftSchema`) names the skills the task follows; `writeSpec`
-  saves them in `.harness/skills.json` (`ActiveSkillsSchema`) and lists them in `spec.md`. The chat can read any
+  saves them in `skills.json` (`ActiveSkillsSchema`) and lists them in `spec.md`. The chat can read any
   listed skill with its read tool: the user's skill folders are readable without asking, like the project.
   `larkcode skills` lists what the models get, and what was left out and why.
 
@@ -977,7 +987,7 @@ at before the user sees them:
   the tokens: a palette with roles (`background`, `text`, `primary`, `on-primary`...) and schemes, fonts, a type
   scale, spacing and radius. `paletteProblems` checks every text role against its backgrounds for WCAG AA (4.5:1); a
   palette that fails goes back to the planner once, with the diagrams check. `renderDesignSystem` adds it to the
-  design direction as "### Design system", and `writeSpec` saves it in `.harness/design.json` (`DesignFileSchema`).
+  design direction as "### Design system", and `writeSpec` saves it in `design.json` (`DesignFileSchema`).
 - **Screen mocks** (`screen-mocks.ts`): in place of ASCII wireframes, a UI task's HLD carries up to 3 `mocks`
   (`ScreenMockSchema`: screen, caption, `desktop` or `mobile` viewport from `MOCK_VIEWPORTS` (1280x800, 390x844), and
   a whole self-contained HTML page of at most 12,000 characters), styled with the design system and the design
@@ -991,7 +1001,7 @@ at before the user sees them:
   the page to its viewport, XMLSerializer to XHTML), so nothing in it runs or loads and the app's CSP is unchanged.
   It fits the panel and toggles to full size on click; its HTML is under **Mock HTML**.
 - **Design references** (`design-references.ts`): in a task with a user interface, pictures attached to the request
-  or HLD feedback are saved in `.harness/design/` as references, and each linked page (up to 3 a message) is opened
+  or HLD feedback are saved in `design/` as references, and each linked page (up to 3 a message) is opened
   by the page renderer, screenshotted and measured (`measuredStyleText`: its most used colours, fonts, sizes, radii
   and spacings). The planner gets the pictures and screenshots with a note, and is told to take the palette, type,
   spacing and feel from them. A revision keeps the earlier references and shows up to 3 again. At most 6 are kept.
@@ -1015,7 +1025,7 @@ at before the user sees them:
 
 ### Margin notes and explain mode
 
-- **Margin notes** (`.harness/margin-notes.json`, `MarginNotesSchema`, at most 2000): an explanation saved against a
+- **Margin notes** (`margin-notes.json`, `MarginNotesSchema`, at most 2000): an explanation saved against a
   block of code: file, range, kind, text, source (`chunk` or `explain`), the chunk id, and `blockHash`, a SHA-256 of
   the block's lines (line endings and trailing spaces removed). Core `locateBlock` finds the block where it was, else
   the identical block nearest to there, else nowhere: so a note follows code moved down by an insertion and drops out
@@ -1026,7 +1036,7 @@ at before the user sees them:
   `notesWarning` without undoing the approval.
 - **File summaries**: with each chunk the explainer writes a short plain-language summary of every file the chunk
   changed (what the file is for, then what its code does; about 80 words, no technical terms). It is given the file's
-  earlier summary, from the nearest earlier chunk of the plan or else `.harness/file-summaries.json`
+  earlier summary, from the nearest earlier chunk of the plan or else `file-summaries.json`
   (`fileSummariesBefore`), and keeps the sentences that are still true. `chunk.json` stores both texts
   (`fileSummaries`: `summary`, `before`), and the UI compares them word by word (`summaryParts`) to show what the chunk
   changed in red; a new file has no `before`. Files a reply leaves out are asked for once more on their own, and a
@@ -1084,12 +1094,12 @@ Getting from nothing to a first spec takes a few steps, none of them hand-editin
 Not done here (they need decisions outside the repo): publishing `@larkcode/cli` to npm (`npm i -g`), a Homebrew tap,
 and signed releases, which would make the app download the only step.
 
-## 8. `.harness` mode (agent-tool integration)
+## 8. Agent-tool mode
 
 For people who'd rather stay in Claude Code or similar tools:
 
-- `larkcode init --agent-notes` creates `.harness/` and adds a marked section to the project's `AGENTS.md` (created if
-  missing, refreshed in place on later runs) that explains the protocol to agent tools.
+- `larkcode init --agent-notes` creates the state folder and adds a marked section to the project's `AGENTS.md` (created
+  if missing, refreshed in place on later runs) that explains the protocol to agent tools.
 - `plugin-claude-code` provides:
   - slash commands: `/lc-spec`, `/lc-plan`, `/lc-next`, `/lc-review`, `/lc-reject`, `/lc-quiz`
   - a `PreToolUse` hook on Edit/Write that **blocks writes over the chunk budget** and writes outside the current chunk's `files`
@@ -1114,22 +1124,23 @@ models still plan and write every chunk; Claude drives the CLI, presents chunks 
   project, and stays silent elsewhere.
   - `larkcode hook session-start` (SessionStart): in a LarkCode project, adds the protocol (`AGENT_NOTES`, the text
     `--agent-notes` writes) and `larkcode status`'s lines to Claude's context.
-  - `larkcode hook pre-tool-use` (PreToolUse on Edit, Write, MultiEdit and NotebookEdit): works out the file's
-    contents after the call (Edit and MultiEdit applied to the file as it is) and asks core's `checkWrite`, which
-    denies: project files unless a chunk waits for the user (AWAIT_DECISION, QUIZ or RECONCILE; anything goes at
-    DONE); files that aren't the current chunk's (its plan `files` plus the files its `chunk.json` changes); an edit
-    that would take the lines changed in the chunk's files on top of `appliedSha` over the chunk's limit
-    (`chunkLineLimit`: `boilerplateMax` for boilerplate, `targetMax` otherwise) unless it shrinks the count; and
-    `.harness/` files other than `conventions.md` (and `spec.md` at SPEC_REVIEW). A denial is Claude Code's
-    `permissionDecision: "deny"` with the reason; an allowed write prints nothing, leaving Claude Code's own
-    permissions in charge. If anything fails inside a LarkCode project (unreadable state, a tool input LarkCode doesn't
-    know, a bug), the write is denied with the error; outside one, an unknown tool input is ignored. The project is found by walking up from the file's folder to a `.harness/`; files outside any LarkCode
-    project are left alone. Paths are compared after resolving symbolic links.
+  - `larkcode hook pre-tool-use` (PreToolUse on Edit, Write, MultiEdit and NotebookEdit): works out the file's contents
+    after the call (Edit and MultiEdit applied to the file as it is) and asks core's `checkWrite`, which denies: project
+    files unless a chunk waits for the user (AWAIT_DECISION, QUIZ or RECONCILE; anything goes at DONE); files that
+    aren't the current chunk's (its plan `files` plus the files its `chunk.json` changes); an edit that would take the
+    lines changed in the chunk's files on top of `appliedSha` over the chunk's limit (`chunkLineLimit`: `boilerplateMax`
+    for boilerplate, `targetMax` otherwise) unless it shrinks the count; and the state folder files other than
+    `conventions.md` (and `spec.md` at SPEC_REVIEW). A denial is Claude Code's `permissionDecision: "deny"` with the
+    reason; an allowed write prints nothing, leaving Claude Code's own permissions in charge. If anything fails inside a
+    LarkCode project (unreadable state, a tool input LarkCode doesn't know, a bug), the write is denied with the error;
+    outside one, an unknown tool input is ignored. The project is found by walking up from the file's folder to one that
+    has a state folder; files outside any LarkCode project are left alone. Paths are compared after resolving symbolic
+    links.
 - **`larkcode status --json`** prints `{ phase, plan: { total, approved, skipped }, chunk: { id, title, status, files,
   lineBudget } | null, next }` for scripts and agent tools; the text status also names the chunk's files and budget
   while it is open for edits.
-- **Resuming in the app.** Nothing in `.harness/` is plugin-specific, so a session started in Claude Code opens in the
-  desktop app where it left off, and Claude's edits are reviewed like any other at approval.
+- **Resuming in the app.** Nothing in the state folder is plugin-specific, so a session started in Claude Code opens in
+  the desktop app where it left off, and Claude's edits are reviewed like any other at approval.
 - **Limits** (said plainly in the plugin's README): the hook sees only Claude's file tools, not Bash or the user's
   editor; the budget counts only the chunk's files; if `larkcode` (or `node`) isn't on the PATH Claude Code runs hooks
   with, every write in a LarkCode project is denied until it is. `larkcode check` and `larkcode reconcile --json` from the
@@ -1159,7 +1170,7 @@ function generateObject<T>(
 - Shipped in M1: `anthropic`, `openai`, and `openai-compatible` (LM Studio, vLLM, OpenRouter, …; needs `baseUrl`); M9 added `google` and `ollama` (see "Launch (M9)"). A model entry is `{ provider, model, baseUrl?, apiKeyEnv?, maxContext?, maxOutputTokens? }` (Qwen and the Token Plan also take `thinkingBudget?`, default 8,192 tokens; DeepSeek, Qwen and the Token Plan take `thinking?`, and the explainer and quizmaster default to thinking off); `baseUrl` may not contain credentials. `chatgpt` runs on the user's ChatGPT plan: `ChatGptAccount` (core) signs in with OpenAI's Sign in with ChatGPT OAuth flow for open-source apps (dynamic client, PKCE, loopback callback, checked ID token) and keeps the rotating tokens in `chatgpt.json` in the user's config folder under a file lock, shared by the app and CLI; the provider uses the Responses API with `store: false` and takes no `baseUrl`, `apiKeyEnv` or `maxOutputTokens`. There is no Claude equivalent: Anthropic doesn't allow third-party apps to offer Claude.ai login. `openai` uses the official OpenAI adapter on Chat Completions (so reasoning models get `max_completion_tokens` and the developer role); `openai-compatible` uses the generic adapter in JSON mode. Later: `deepseek`, `qwen` and `kimi` use the official AI SDK adapters (DeepSeek's thinking models need `reasoning_content` echoed on assistant turns); `glm` and `minimax` use the generic adapter (MiniMax with the JSON request in the prompt only, as it documents no JSON mode). `PROVIDER_ENDPOINTS` in the schema lists each provider's global and mainland-China endpoints; `--region china` (CLI) or the Region field (app) sets `baseUrl` to the China one, and the provider's own endpoints skip the endpoint trust prompt.
 - Core runs every role through `runRole(provider, rolePrompt, input)`, where a `RolePrompt` bundles the role's system prompt, how its input becomes messages, and its output schema. `larkcode check-models` runs a small planner-style prompt on each configured model.
 - In `config.json`, each role can use a different model (for example a strong model for planner and reconciler, a cheap or local one for explainer and quizmaster).
-- API keys come from environment variables or the OS keychain, never from `.harness/` (which `init` adds to `.gitignore`, though a user may still commit it).
+- API keys come from environment variables or the OS keychain, never from the state folder.
 - A **capability tier** table in the docs records which models pass the eval suite for each role. The docs site has
   the provider capability table (defaults, structured output mode); the per-role tiers wait for the eval suite.
 
@@ -1167,7 +1178,7 @@ function generateObject<T>(
 
 | #       | Milestone                                                                                                                                                                                                | Done when                                                                                                                |
 | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **M0**  | Monorepo scaffold, schema package, `.harness` store, git helper, CI (lint/test/typecheck), license                                                                                                       | `larkcode init` creates valid state files and an initial checkpoint                                                      |
+| **M0**  | Monorepo scaffold, schema package, state store, git helper, CI (lint/test/typecheck), license                                                                                                            | `larkcode init` creates valid state files and an initial checkpoint                                                      |
 | **M1**  | Providers: interface, Anthropic and OpenAI-compatible adapters, structured output with retry                                                                                                             | The same role prompt runs against two providers and passes schema validation                                             |
 | **M2**  | SPEC + ANSWER_KEY + PLAN in the CLI                                                                                                                                                                      | A one-sentence request produces an approved spec and a 6–10 chunk plan in which every chunk builds when applied in order |
 | **M3**  | Approval loop in the CLI (generate, present, approve, checkpoint, back)                                                                                                                                  | A whole small feature can be built by approving every chunk                                                              |
@@ -1175,7 +1186,7 @@ function generateObject<T>(
 | **M5**  | Rejection, alternatives, minimal re-plan, plan diff                                                                                                                                                      | A direction change in chunk 3 changes only the chunks that depend on it; the drift metric is recorded                    |
 | **M6**  | Desktop shell: Electron main/preload/IPC, project picker, dockview layout, Changes/Description/Next/Plan panels, hover annotations                                                                       | The full loop can be driven from the desktop app in dev mode                                                             |
 | **M7**  | Quiz mode (all types, grading, gating, re-explain) + Quiz panel                                                                                                                                          | The gated flow works end to end in both the CLI and the app                                                              |
-| **M8**  | `.harness` mode plugin for Claude Code with the budget-enforcement hook                                                                                                                                  | One session can be run in Claude Code and then resumed in the app                                                        |
+| **M8**  | Plugin for Claude Code with the budget-enforcement hook                                                                                                                                                  | One session can be run in Claude Code and then resumed in the app                                                        |
 | **M9**  | OSS launch: signed and notarized builds (macOS DMG, Windows installer, Linux AppImage/deb), auto-update, docs site, contributor guide, provider capability table, layout presets, ollama/google adapters | Public v0.1 release that installs and auto-updates on all three OSes                                                     |
 | **M10** | Manual test panel: the explainer suggests manual tests per chunk, the user checks them off; off, optional or gated like quizzes                                                                          | The gated flow works end to end in the CLI, the app and Claude Code                                                      |
 

@@ -53,7 +53,7 @@ export interface RestartResult {
   phase: Phase;
   /** How many chunks were taken out of the project's files on the way. */
   undoneChunks: number;
-  /** The project and `.harness/` as they were before, so nothing is lost; undefined when nothing moved. */
+  /** The project and LarkCode's state as they were before, so nothing is lost; undefined when nothing moved. */
   saved: Checkpoint | undefined;
 }
 
@@ -62,9 +62,9 @@ export type RestartOptions = SessionOptions;
 
 /**
  * Starts the task over from `target`, from any phase, so the user is never stuck in the phase they were in. It first
- * takes a `before-restart` checkpoint of the project and `.harness/`, then steps `back` chunk by chunk to the plan's
- * review, putting each chunk's files back as they were before it (edits to those files included: the checkpoint keeps
- * them). Files the user changed that no chunk touched are left alone.
+ * takes a `before-restart` checkpoint of the project and LarkCode's state, then steps `back` chunk by chunk to the
+ * plan's review, putting each chunk's files back as they were before it (edits to those files included: the checkpoint
+ * keeps them). Files the user changed that no chunk touched are left alone.
  *
  * - `plan`: waits at PLAN_REVIEW with the same plan, every chunk pending and its delivery history dropped, so the plan
  *   can be approved again or rewritten from feedback.
@@ -206,7 +206,7 @@ async function hasPlan(store: HarnessStore): Promise<boolean> {
   return plan.chunks.length > 0;
 }
 
-/** Checkpoints the project and `.harness/` as they are, and logs it, so a restart never loses work. */
+/** Checkpoints the project and LarkCode's state as they are, and logs it, so a restart never loses work. */
 async function saveBeforeRestart(store: HarnessStore, git: GitHelper, now: () => Date): Promise<Checkpoint> {
   const checkpoint = await git.checkpoint(BEFORE_RESTART_CHECKPOINT_LABEL, "LarkCode: before restart");
   const { chunkId } = await store.readCursor();

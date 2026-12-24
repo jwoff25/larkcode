@@ -2,6 +2,7 @@ import type { Stats } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { MarginNote } from "@larkcode/schema";
+import { isBinaryContent } from "./binary-content.js";
 import { hideIfEnvFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { fileContentHash } from "./file-summaries.js";
@@ -56,7 +57,7 @@ export async function listBrowsableFiles(
 
 /**
  * One file for the code browser, with its margin notes. Only files `listBrowsableFiles` lists can be read, so a
- * client can't read `.harness/` or anything outside the project, and env files show with their values hidden.
+ * client can't read LarkCode's state or anything outside the project, and env files show with their values hidden.
  * @throws LarkCodeError when the code browser doesn't list `path`.
  */
 export async function readBrowsableFile(
@@ -74,7 +75,7 @@ export async function readBrowsableFile(
   if (info.size > MAX_BROWSE_FILE_BYTES) return { path, content: null, notes: [], summary: null };
   // Hidden here too: what the user selects in the Code panel can go to a model.
   const content = await hideIfEnvFile(root, path, await readFile(absolute, "utf8"));
-  if (content.includes("\0")) return { path, content: null, notes: [], summary: null };
+  if (isBinaryContent(content)) return { path, content: null, notes: [], summary: null };
   const store = new HarnessStore(root);
   const [{ notes }, summaries] = await Promise.all([store.readMarginNotes(), store.readFileSummaries()]);
   const saved = summaries.files.find((s) => s.file === path);

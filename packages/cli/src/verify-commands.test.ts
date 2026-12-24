@@ -119,14 +119,15 @@ async function verifyProject(): Promise<{ io: Io; out: string[]; err: string[] }
   return { io, out, err };
 }
 
-const CHECKLIST = [
+/** The checklist `larkcode verify` prints for the project at `root`. */
+const checklist = (root: string) => [
   "",
   'Manual tests for "Chunk 001":',
   "",
   "Prerequisites (do these once, before the tests):",
   "  1. Open a terminal in the project folder",
   "  LarkCode made these files for the tests and deletes them when you're done with the tests:",
-  "    .harness/test-data/numbers.txt",
+  `    ${new HarnessStore(root).path("test-data/numbers.txt")}`,
   "",
   "Test cases:",
   "",
@@ -151,7 +152,7 @@ describe("larkcode verify", () => {
     expect(await run(["verify"], io)).toBe(0);
     expect(out.splice(0)).toEqual([
       "Writing manual tests for the chunk...",
-      ...CHECKLIST,
+      ...checklist(io.cwd),
       expect.stringMatching(/^Still to check off: 1, 2\. When a test works, run "larkcode verify check <n>\.\.\."/),
     ]);
 

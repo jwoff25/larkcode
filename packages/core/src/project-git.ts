@@ -2,13 +2,13 @@ import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { hasErrorCode } from "./errors.js";
 import { GitHelper } from "./git.js";
-import { atomicWrite, HARNESS_DIR } from "./store.js";
+import { atomicWrite } from "./store.js";
 
-/** The project's ignore file, at the project root (the folder with `.harness/`). */
+/** The project's ignore file, at the project root . */
 export const GITIGNORE_FILE = ".gitignore";
 
 /** The comment above the lines `ensureGitignore` appends, so the user can see where they came from. */
-export const GITIGNORE_HEADER = "# Added by LarkCode: its session state, secrets and installed packages";
+export const GITIGNORE_HEADER = "# Added by LarkCode: secrets and installed packages";
 
 interface IgnoreRule {
   /** The line appended when no existing line covers it. */
@@ -18,12 +18,11 @@ interface IgnoreRule {
 }
 
 /**
- * What every LarkCode project ignores: its own state (`.harness/`, which holds the hidden answer key's metadata and
- * chat history), env files that commonly hold API keys, and installed packages, which would otherwise be copied into
- * every checkpoint. `.env.example` stays visible: it is the usual place for a project's key names without values.
+ * What every LarkCode project ignores: env files that commonly hold API keys, and installed packages, which would
+ * otherwise be copied into every checkpoint. `.env.example` stays visible: it is the usual place for a project's key
+ * names without values.
  */
 const IGNORE_RULES: readonly IgnoreRule[] = [
-  { line: `${HARNESS_DIR}/`, coveredBy: [HARNESS_DIR, `${HARNESS_DIR}/*`, `${HARNESS_DIR}/**`] },
   { line: ".env", coveredBy: [".env", ".env*"] },
   { line: ".env.*", coveredBy: [".env.*", ".env*"] },
   { line: ".envrc", coveredBy: [".envrc", ".env*"] },
@@ -50,8 +49,8 @@ export interface ProjectGitResult {
 
 /**
  * Makes sure `root` is in a git repository (running `git init` when it isn't inside one; a folder inside another
- * repository's working tree uses that repository, as checkpoints always have) and that its `.gitignore` ignores LarkCode's state, env files and installed
- * packages. Safe to run again: it only appends rules that no existing line covers.
+ * repository's working tree uses that repository, as checkpoints always have) and that its `.gitignore` ignores env
+ * files and installed packages. Safe to run again: it only appends rules that no existing line covers.
  */
 export async function ensureProjectGit(
   root: string,
@@ -100,7 +99,7 @@ export function gitignoreMessage(result: GitignoreResult): string | undefined {
 
 /**
  * A `.gitignore` line reduced to what it matches for these rules: comments and blanks become "", and a leading `/` or
- * `**\/` and a trailing `/` are dropped, so `/.harness/`, `.harness/` and `.harness` compare equal.
+ * `**\/` and a trailing `/` are dropped, so `/node_modules/`, `node_modules/` and `node_modules` compare equal.
  */
 function normalize(line: string): string {
   const trimmed = line.trim();

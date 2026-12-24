@@ -79,7 +79,7 @@ describe("larkcode skills", () => {
 
     expect(out).toEqual([
       "Instructions: none. Add an AGENTS.md or CLAUDE.md to the project for the models to follow.",
-      "Skills: none. Add one as .claude/skills/<name>/SKILL.md or .agents/skills/<name>/SKILL.md.",
+      "Skills: none. Add one as .larkcode/skills/<name>/SKILL.md, or ask LarkCode to write one.",
     ]);
   });
 });

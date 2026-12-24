@@ -61,10 +61,10 @@ export function chunkCommitMessage(chunkId: string, title: string): string {
 }
 
 /**
- * Commits an approved chunk on the user's current branch: every project file (not `.harness/`) that differs between
- * `fromSha` (the checkpoint before the chunk) and `toSha` (the approval checkpoint), with its content at `toSha`.
- * That is the chunk plus any edits the user made since the last approval. Other changes in the working tree, and
- * whatever the user has staged, stay out of the commit. The working tree already holds these files, so it isn't
+ * Commits an approved chunk on the user's current branch: every project file (not LarkCode's state) that differs
+ * between `fromSha` (the checkpoint before the chunk) and `toSha` (the approval checkpoint), with its content at
+ * `toSha`. That is the chunk plus any edits the user made since the last approval. Other changes in the working tree,
+ * and whatever the user has staged, stay out of the commit. The working tree already holds these files, so it isn't
  * touched. Skipped while git is in the middle of a merge, rebase or similar.
  */
 export async function commitApprovedChunk(

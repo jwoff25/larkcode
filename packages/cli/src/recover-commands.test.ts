@@ -43,7 +43,7 @@ describe("larkcode recover", () => {
     await writeFile(store.path("chat.json"), "{");
 
     expect(await run(["recover"], io)).toBe(1);
-    expect(out[0]).toMatch(/^\.harness\/chat\.json .*\n {2}Repair sets it aside and starts it again\.$/);
+    expect(out[0]).toMatch(/^chat\.json .*\n {2}Repair sets it aside and starts it again\.$/);
     expect(out).toContain("  larkcode recover repair    Fix what can be fixed in place");
     expect(out.some((line) => line.includes("recover restore"))).toBe(false);
 
@@ -71,12 +71,12 @@ describe("larkcode recover", () => {
     expect(await store.exists()).toBe(false);
   });
 
-  it("points larkcode doctor at recover when .harness/ is broken", async () => {
+  it("points larkcode doctor at recover when LarkCode's files are broken", async () => {
     const { io, out, store } = await project();
     await writeFile(store.path("cursor.json"), "[]");
 
     expect(await run(["doctor"], io)).toBe(1);
-    expect(out).toContainEqual(expect.stringMatching(/^FAIL \.harness\/cursor\.json /));
+    expect(out).toContainEqual(expect.stringMatching(/^FAIL LarkCode's cursor\.json /));
     expect(out).toContain("     fix: larkcode recover   (shows the ways to repair, restore or start fresh)");
   });
 });

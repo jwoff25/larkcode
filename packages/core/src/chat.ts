@@ -522,7 +522,7 @@ export type StartNewTaskOptions = SessionOptions;
 
 /**
  * Starts the next task in the same session once the last one is DONE: clears the finished task's request, spec,
- * plan, chunks and answer key from `.harness/` (the config, conventions, log and chat stay), adds any missing
+ * plan, chunks and answer key from LarkCode's state (the config, conventions, log and chat stay), adds any missing
  * LarkCode rules to `.gitignore` (see `ensureGitignore`), takes a `new-task`
  * checkpoint of the project as it is, and moves to SPEC. Does nothing at SPEC.
  * @throws LarkCodeError at any other phase.

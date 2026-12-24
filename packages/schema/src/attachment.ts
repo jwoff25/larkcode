@@ -13,19 +13,22 @@ export const MAX_TEXT_ATTACHMENTS_TOTAL_BYTES = 512 * 1024;
 export const ChatImageTypeSchema = z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 export type ChatImageType = z.infer<typeof ChatImageTypeSchema>;
 
-/** The project folder that files attached to chat messages are saved in, where the models and the code can use them. */
-export const CHAT_ASSETS_DIR = "assets";
+/** The name of a file from the chat in the project's chat files folder: directly in it, and never a hidden file. */
+export const ChatFileNameSchema = z
+  .string()
+  .max(300)
+  .regex(/^[^./\\][^/\\]*$/);
 
-/** The project path of a file saved in `CHAT_ASSETS_DIR`: directly in the folder, and never a hidden file. */
-export const ChatAssetPathSchema = z
+/** Where a short-lived version of LarkCode saved chat files: the project's own `assets/` folder. */
+const LegacyChatAssetPathSchema = z
   .string()
   .max(300)
   .regex(/^assets\/[^./\\][^/\\]*$/);
 
 /**
- * A file the user attached to a chat message. `id` is the SHA-256 of its bytes and an extension for its kind. `path`
- * is where it was saved in the project. Without one it is in `.harness/attachments/`, named by its `id`: secrets,
- * which must stay out of git, and files attached before LarkCode saved them in the project.
+ * A file the user attached to a chat message. `id` is the SHA-256 of its bytes and an extension for its kind. `file`
+ * is its name in the project's chat files folder. Without one (or a `path`) it is in the state folder's `attachments/`,
+ * named by its `id`: secrets, which the models can't look up later, and files attached to old messages.
  */
 export const ChatAttachmentSchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -35,26 +38,19 @@ export const ChatAttachmentSchema = z.discriminatedUnion("kind", [
     name: z.string().min(1).max(255),
     mediaType: ChatImageTypeSchema,
     bytes: z.int().min(1).max(MAX_IMAGE_ATTACHMENT_BYTES),
-    path: ChatAssetPathSchema.optional(),
+    file: ChatFileNameSchema.optional(),
+    path: LegacyChatAssetPathSchema.optional(),
   }),
   z.strictObject({
     kind: z.literal("text"),
     id: z.string().regex(/^[0-9a-f]{64}\.txt$/),
     name: z.string().min(1).max(255),
     bytes: z.int().min(0).max(MAX_TEXT_ATTACHMENT_BYTES),
-    path: ChatAssetPathSchema.optional(),
+    file: ChatFileNameSchema.optional(),
+    path: LegacyChatAssetPathSchema.optional(),
   }),
 ]);
 export type ChatAttachment = z.infer<typeof ChatAttachmentSchema>;
-
-/**
- * `.harness/chat-assets.json`: the files LarkCode saved in `CHAT_ASSETS_DIR` for the user, and the SHA-256 each had.
- * While a file still has it, its being in the project is not an edit of the user's to review.
- */
-export const ChatAssetsSchema = z.strictObject({
-  files: z.array(z.strictObject({ path: ChatAssetPathSchema, sha256: z.string().regex(/^[0-9a-f]{64}$/) })),
-});
-export type ChatAssets = z.infer<typeof ChatAssetsSchema>;
 
 /**
  * A file the user is attaching to a chat message, as a client sends it: its name and its bytes, base64-encoded.
@@ -122,4 +118,21 @@ export function oversizedAttachmentMessage(name: string, kind: "image" | "text",
   return kind === "image"
     ? `Can't attach \`${name}\`: it is ${formatBytes(bytes)}, and images can be at most ${limit}.`
     : `Can't attach \`${name}\`: it is ${formatBytes(bytes)}, and text files can be at most ${limit}. Attach the part that matters.`;
+}
+
+/** What a file's whole content is when it stands for a file the user sent in the chat (see `chatFileStandIn`). */
+const CHAT_FILE_STAND_IN = /^\s*larkcode-file:([^\r\n]+?)\s*$/;
+
+/**
+ * The content a model gives a project file to say it is the chat file `name`: LarkCode writes the file's real bytes in
+ * its place, so a model can add a picture it could never write out.
+ */
+export function chatFileStandIn(name: string): string {
+  return `larkcode-file:${name}`;
+}
+
+/** The chat file that `content` stands for (see `chatFileStandIn`), or undefined when it is ordinary content. */
+export function chatFileNamed(content: string): string | undefined {
+  const name = CHAT_FILE_STAND_IN.exec(content)?.[1];
+  return name !== undefined && ChatFileNameSchema.safeParse(name).success ? name : undefined;
 }
