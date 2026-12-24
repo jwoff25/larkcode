@@ -9,6 +9,7 @@ import { reexplainChunk } from "./reexplain.js";
 import { reject } from "./reject.js";
 import { back } from "./rewind.js";
 import { approve } from "./session.js";
+import { projectStateDir } from "./state-dir.js";
 import { deliveringProject, deliveryModels, EXPLANATIONS, presentChunk, SUM_V1 } from "./test-fixtures.js";
 import { useTempDirs } from "./test-utils.js";
 
@@ -201,7 +202,7 @@ describe("gated quizzes", () => {
         },
       ],
     };
-    await writeFile(join(root, ".harness", "chunks", "001", "quiz.json"), JSON.stringify(legacy));
+    await writeFile(join(projectStateDir(root), "chunks", "001", "quiz.json"), JSON.stringify(legacy));
 
     expect(await store.tryReadQuiz("001")).toBeUndefined();
     const started = await startQuiz(root, quizOptions);

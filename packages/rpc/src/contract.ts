@@ -110,7 +110,7 @@ export const ManualTestsViewSchema = z.strictObject({
 });
 export type ManualTestsView = z.infer<typeof ManualTestsViewSchema>;
 
-/** An interrupted step that can pick up where it stopped (`.harness/resume.json`). */
+/** An interrupted step that can pick up where it stopped (`resume.json`). */
 export const ResumeViewSchema = z.strictObject({
   /** The message or button that started it. */
   trigger: ChatTriggerSchema,
@@ -120,7 +120,7 @@ export const ResumeViewSchema = z.strictObject({
 });
 export type ResumeView = z.infer<typeof ResumeViewSchema>;
 
-/** The session in a project that has `.harness/`. */
+/** The session in a project that has LarkCode's state. */
 export const HarnessViewSchema = z.strictObject({
   phase: PhaseSchema,
   mode: ModeSchema,
@@ -162,7 +162,7 @@ export const HarnessViewSchema = z.strictObject({
 });
 export type HarnessView = z.infer<typeof HarnessViewSchema>;
 
-/** What is wrong with a project's `.harness/`, and what a restore would bring back. */
+/** What is wrong with a project's state, and what a restore would bring back. */
 export const RecoveryViewSchema = z.strictObject({
   problems: z.array(HarnessProblemSchema).min(1),
   /** The checkpoint `session.recover` with `restore` would restore, or null when there is none to offer. */
@@ -170,13 +170,13 @@ export const RecoveryViewSchema = z.strictObject({
 });
 export type RecoveryView = z.infer<typeof RecoveryViewSchema>;
 
-/** Everything a client renders for one project, read fresh from `.harness/` and git. */
+/** Everything a client renders for one project, read fresh from LarkCode's state and git. */
 export const SessionViewSchema = z.strictObject({
   projectRoot: z.string().min(1),
   projectName: z.string().min(1),
-  /** Null when the folder has no `.harness/` yet, or when it is broken (see `recovery`). */
+  /** Null when the folder has no LarkCode state yet, or when it is broken (see `recovery`). */
   harness: HarnessViewSchema.nullable(),
-  /** Set, with `harness` null, when `.harness/` can't be read: the project opens to a recovery screen. */
+  /** Set, with `harness` null, when LarkCode's state can't be read: the project opens to a recovery screen. */
   recovery: RecoveryViewSchema.optional(),
 });
 export type SessionView = z.infer<typeof SessionViewSchema>;
@@ -218,7 +218,7 @@ export const UsageTotalsSchema = z.strictObject({
   outputTokens: z.int().nonnegative(),
 });
 
-/** The tokens the project's model calls have used, from `.harness/log.jsonl`: in all, and for each role. */
+/** The tokens the project's model calls have used, from `log.jsonl`: in all, and for each role. */
 export const TokenUsageViewSchema = z.strictObject({
   total: UsageTotalsSchema,
   byRole: z.array(UsageTotalsSchema.extend({ role: RoleSchema })),
@@ -468,7 +468,7 @@ export const RPC_METHODS = {
    * feedback on it. From any phase of a task it can also move the session as the user asks (approve, reject, back, go
    * back to a chunk, start over from the plan, the spec or a new request); otherwise it is answered. In explain mode (`mode`, or the chat's saved mode) it is only ever explained, and
    * the explanations of code are saved as margin notes. `attachments` are files sent with the message: new ones
-   * (images and text files, checked and saved in the project's `assets/` folder) or ones an earlier message saved, when a
+   * (images and text files, checked and saved with LarkCode's files for the project) or ones an earlier message saved, when a
    * message is sent again. `code` is the lines the user selected in the Changes or Code panel, or the output they
    * selected in a terminal, to ask about: the models read the message as being about them.
    */
@@ -491,7 +491,7 @@ export const RPC_METHODS = {
   },
   /** Switches the chat's mode. Explain mode is read-only: until the user leaves it, nothing in the project changes. */
   "session.setChatMode": { params: z.strictObject({ mode: ChatModeSchema }), result: ActionResultSchema },
-  /** The project's files for the code browser (no `.harness/`, `.env` files or symbolic links). Changes nothing. */
+  /** The project's files for the code browser (no LarkCode state, `.env` files or symbolic links). Changes nothing. */
   "session.listFiles": { params: NoParamsSchema, result: z.array(BrowsableFileSchema) },
   /** One file from `session.listFiles`, with its margin notes. Changes nothing. */
   "session.readFile": { params: z.strictObject({ path: ProjectPathSchema }), result: BrowsedFileSchema },
@@ -580,7 +580,7 @@ export const RPC_METHODS = {
   /** Cancels the action in progress, if any. */
   "session.cancel": { params: NoParamsSchema, result: z.null() },
   /**
-   * Recovers a project whose `.harness/` is broken (`SessionView.recovery`), after backing it up: fixes what can be
+   * Recovers a project whose state is broken (`SessionView.recovery`), after backing it up: fixes what can be
    * fixed in place (`repair`), restores it from the newest sound checkpoint (`restore`), or removes it so the project
    * is set up again (`reset`). The project's own files are never changed.
    */

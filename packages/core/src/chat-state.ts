@@ -101,7 +101,7 @@ const ACTION_NAMES: Readonly<Record<SessionAction, string>> = {
 export type DesignStatus = "none" | "review" | "approved";
 
 /**
- * The session as code knows it, read from `.harness/`: what exists and what is on show. Prompts are given these as
+ * The session as code knows it, read from LarkCode's state: what exists and what is on show. Prompts are given these as
  * facts, so the models never have to work the state out from the conversation (and never get it wrong).
  */
 export interface SessionFacts {
@@ -138,7 +138,7 @@ const DELIVERY_PHASES: readonly Phase[] = [
   "DONE",
 ];
 
-/** Reads `SessionFacts` from `.harness/`. `pendingRequests` comes from the chat (see `pendingRequests`). */
+/** Reads `SessionFacts` from LarkCode's state. `pendingRequests` comes from the chat (see `pendingRequests`). */
 export async function readSessionFacts(
   store: HarnessStore,
   pendingRequests: readonly string[] = [],
@@ -155,7 +155,7 @@ export async function readSessionFacts(
   return sessionFacts(cursor, config, plan, spec, pendingRequests);
 }
 
-/** `SessionFacts` from what `.harness/` holds. */
+/** `SessionFacts` from what LarkCode's state holds. */
 export function sessionFacts(
   cursor: Cursor,
   config: Config,

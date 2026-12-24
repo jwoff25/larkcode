@@ -11,6 +11,12 @@ import { userConfigDir } from "./user-config.js";
 /** The file that makes a folder a skill. */
 export const SKILL_FILE = "SKILL.md";
 
+/**
+ * Where a new skill for a project goes, relative to the project: the one place LarkCode keeps anything of its own in a
+ * project, since a skill is the user's to edit, commit and share.
+ */
+export const PROJECT_SKILLS_DIR = ".larkcode/skills";
+
 /** Longest skill body the models are shown in full; the rest is cut. */
 export const MAX_SKILL_BODY_CHARS = 20_000;
 
@@ -57,13 +63,14 @@ export interface DiscoveredSkills {
 export type ParsedSkillFile = { ok: true; frontMatter: SkillFrontMatter; body: string } | { ok: false; error: string };
 
 /**
- * The folders skills are found in, highest precedence first: the project's `.claude/skills` (Claude Code) and
- * `.agents/skills` (the cross-tool location), then the user's `~/.claude/skills`, `~/.agents/skills` and `skills` in
- * the LarkCode user folder.
+ * The folders skills are found in, highest precedence first: the project's `.larkcode/skills` (where LarkCode
+ * writes new ones), `.claude/skills` (Claude Code) and `.agents/skills` (the cross-tool location), then the user's
+ * `~/.claude/skills`, `~/.agents/skills` and `skills` in the LarkCode user folder.
  */
 export function skillRoots(projectRoot: string, options: InstructionsOptions): SkillRoot[] {
   const { home, env } = options;
   return [
+    { scope: "project", dir: join(projectRoot, ...PROJECT_SKILLS_DIR.split("/")) },
     { scope: "project", dir: join(projectRoot, ".claude", "skills") },
     { scope: "project", dir: join(projectRoot, ".agents", "skills") },
     { scope: "user", dir: join(home, ".claude", "skills") },

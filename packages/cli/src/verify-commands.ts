@@ -1,5 +1,6 @@
 import {
   checkManualTests,
+  type HarnessStore,
   LarkCodeError,
   manualTestsStatus,
   nextStepHint,
@@ -21,7 +22,7 @@ const USAGE =
 export async function verifyCommand(args: string[], io: Io): Promise<number> {
   const [action, ...rest] = args;
   const root = io.cwd;
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   switch (action) {
     case undefined: {
       const { manualTests } = await startManualTests(root, {
@@ -29,7 +30,7 @@ export async function verifyCommand(args: string[], io: Io): Promise<number> {
         onProgress: () => io.out("Writing manual tests for the chunk..."),
         signal: io.signal,
       });
-      printManualTests(manualTests, chunkName(await store.readPlan(), manualTests.chunkId), io);
+      printManualTests(store, manualTests, chunkName(await store.readPlan(), manualTests.chunkId), io);
       if (io.ask && manualTestsStatus(manualTests) !== "done") {
         printNextStep(await askEach(root, manualTests, io.ask), io);
         return 0;
@@ -40,7 +41,7 @@ export async function verifyCommand(args: string[], io: Io): Promise<number> {
     case "check":
     case "uncheck": {
       const updated = await checkManualTests(root, { numbers: parseNumbers(rest), checked: action === "check" });
-      printManualTests(updated, chunkName(await store.readPlan(), updated.chunkId), io);
+      printManualTests(store, updated, chunkName(await store.readPlan(), updated.chunkId), io);
       printNextStep(updated, io);
       return 0;
     }
@@ -87,7 +88,7 @@ function printNextStep(manualTests: ManualTests, io: Io): void {
 }
 
 /** Prints the tests as a checklist. */
-function printManualTests(manualTests: ManualTests, name: string, io: Io): void {
+function printManualTests(store: HarnessStore, manualTests: ManualTests, name: string, io: Io): void {
   io.out("");
   io.out(`Manual tests for "${name}":`);
   if (manualTests.note) io.out(manualTests.note);
@@ -101,7 +102,7 @@ function printManualTests(manualTests: ManualTests, name: string, io: Io): void 
     });
     if (testData.length > 0) {
       io.out("  LarkCode made these files for the tests and deletes them when you're done with the tests:");
-      for (const file of testData) io.out(`    ${manualTestDataPath(file.path)}`);
+      for (const file of testData) io.out(`    ${store.manualTestDataFile(file.path)}`);
     }
   }
   if (manualTests.tests.length > 0) {

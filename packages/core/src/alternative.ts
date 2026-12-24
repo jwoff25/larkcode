@@ -3,6 +3,7 @@ import type { Attempt, Budget, PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
 import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
+import { missingChatFileIssues } from "./chat-files.js";
 import {
   type CheckOutcome,
   type CheckStep,
@@ -212,6 +213,12 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
     }
     // A fix often resends only the files it changed: the rest of the previous attempt stays part of the chunk.
     const value = problems === undefined ? answer : withOmittedFiles(answer, problems.previous);
+    const missingFiles = await missingChatFileIssues(git.cwd, value.files);
+    if (missingFiles.length > 0 && round < MAX_CHUNK_CODE_ROUNDS) {
+      problems = { previous: value, issues: missingFiles };
+      needsDiagnosis = false;
+      continue;
+    }
     const sha = await git.commitFiles({
       base: baseSha,
       files: value.files,

@@ -26,7 +26,7 @@ const USAGE =
 export async function reviewCommand(args: string[], io: Io): Promise<number> {
   const [action, numberText, kind, ...extra] = args;
   const root = io.cwd;
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   if (action === undefined) {
     const cursor = await store.readCursor();
     if (cursor.phase !== "RECONCILE") {
@@ -107,7 +107,7 @@ function printItem(number: number, item: ReviewItem, review: Review, plan: Pick<
   io.out(`${number}. ${item.summary} (${files})`);
   switch (item.category) {
     case "style":
-      io.out(`   Style preference. Added to .harness/conventions.md on approval: ${item.convention}`);
+      io.out(`   Style preference. Added to the project's conventions.md on approval: ${item.convention}`);
       return;
     case "direction-change":
       io.out(`   Change of direction. Added to the HLD's decisions log on approval: ${item.specChange}`);

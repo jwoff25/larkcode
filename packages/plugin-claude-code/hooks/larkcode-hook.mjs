@@ -5,7 +5,9 @@
 // start, instead. Outside a project it stays silent, so the plugin is harmless everywhere else.
 // It has no dependencies, because an installed plugin is only these files.
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 
 const EVENTS = { "pre-tool-use": "PreToolUse", "session-start": "SessionStart" };
@@ -39,11 +41,43 @@ function findLarkCode(env) {
   return undefined;
 }
 
-/** The folder at or above `start` that has a `.harness/` folder, as LarkCode's own `findHarnessRoot` looks. */
+/** The folder where LarkCode keeps a folder for each project, as its own `projectsDir` works it out. */
+function projectsDir(env) {
+  if (env.LARKCODE_CONFIG_DIR) return join(env.LARKCODE_CONFIG_DIR, "projects");
+  return process.platform === "win32"
+    ? join(env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "LarkCode", "projects")
+    : join(env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "larkcode", "projects");
+}
+
+/** The hashes that end the names of the projects' folders, one for each project (see LarkCode's `projectStateDir`). */
+function projectHashes(env) {
+  try {
+    return new Set(readdirSync(projectsDir(env)).map((name) => name.slice(name.lastIndexOf("-") + 1)));
+  } catch {
+    return new Set();
+  }
+}
+
+/** The end of the name of the folder LarkCode would keep for a project at `dir`: a hash of its real path. */
+function projectHash(dir) {
+  let real = dir;
+  try {
+    real = realpathSync.native(dir);
+  } catch {
+    // It doesn't exist yet, so it is no project.
+  }
+  return createHash("sha256").update(real).digest("hex").slice(0, 16);
+}
+
+/**
+ * The LarkCode project at or above `start`, as LarkCode's own `findHarnessRoot` looks: one it keeps a folder for, or
+ * one from an older version, with a `.harness/` folder of its own.
+ */
 function findHarnessRoot(start) {
+  const known = projectHashes(process.env);
   let dir = resolve(start);
   for (;;) {
-    if (isDirectory(join(dir, ".harness"))) return dir;
+    if (known.has(projectHash(dir)) || isDirectory(join(dir, ".harness"))) return dir;
     const parent = dirname(dir);
     if (parent === dir) return undefined;
     dir = parent;

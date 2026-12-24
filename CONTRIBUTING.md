@@ -26,18 +26,18 @@ key or the network.
 
 ## How the code is organised
 
-| Folder                        | What it holds                                                               |
-| ----------------------------- | --------------------------------------------------------------------------- |
-| `packages/schema`             | zod schemas for every `.harness/` file                                      |
-| `packages/providers`          | The `ModelProvider` interface, the adapters and validated structured output |
-| `packages/core`               | The headless engine: state machine, `.harness/` store, git, model roles     |
-| `packages/cli`                | The `larkcode` command                                                      |
-| `packages/rpc`                | The JSON-RPC contract between clients and a session                         |
-| `packages/ui`                 | The React UI (no Electron imports)                                          |
-| `packages/desktop`            | The Electron shell, packaging and auto-update                               |
-| `packages/plugin-claude-code` | The Claude Code plugin                                                      |
-| `site`                        | The documentation site (VitePress)                                          |
-| `docs`                        | The plan, the coding rules, the manual test plan and the release checklist  |
+| Folder                        | What it holds                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------ |
+| `packages/schema`             | zod schemas for every state folder file                                        |
+| `packages/providers`          | The `ModelProvider` interface, the adapters and validated structured output    |
+| `packages/core`               | The headless engine: state machine, the state folder's store, git, model roles |
+| `packages/cli`                | The `larkcode` command                                                         |
+| `packages/rpc`                | The JSON-RPC contract between clients and a session                            |
+| `packages/ui`                 | The React UI (no Electron imports)                                             |
+| `packages/desktop`            | The Electron shell, packaging and auto-update                                  |
+| `packages/plugin-claude-code` | The Claude Code plugin                                                         |
+| `site`                        | The documentation site (VitePress)                                             |
+| `docs`                        | The plan, the coding rules, the manual test plan and the release checklist     |
 
 Start with [docs/PLAN.md](docs/PLAN.md) for the architecture, and read [docs/BEST_PRACTICES.md](docs/BEST_PRACTICES.md)
 before writing code: every change follows it.

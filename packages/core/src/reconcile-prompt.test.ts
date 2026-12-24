@@ -58,7 +58,7 @@ describe("reconcilerOutputSchema", () => {
       "a fix may only change the files its hunks touch: src/a.ts",
     ]);
     expect(issues({ items: [bug(".harness/plan.json"), style(["h2"])] })).toContain(
-      "must not be inside .harness/ or a .git folder",
+      "must not be inside a .harness or .git folder",
     );
   });
 

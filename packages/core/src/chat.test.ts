@@ -29,6 +29,7 @@ import {
   takeChatOffer,
   triageMessage,
 } from "./chat.js";
+import { listChatFiles } from "./chat-files.js";
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
@@ -218,10 +219,10 @@ describe("triageMessage", () => {
 
     const message = planner.requests[0]?.messages[0];
     expect(message?.content).toContain(
-      "The user's message:\nWhy does this fail?\n\nThe user attached an image: `screen.png` (saved in the project as `assets/screen.png`).",
+      "The user's message:\nWhy does this fail?\n\nThe user attached an image: `screen.png` (stand-in `larkcode-file:screen.png`).",
     );
     expect(message?.content).toContain(
-      "The user attached the file `error.log` (saved in the project as `assets/error.log`):\n```\nTypeError: x is undefined\n```",
+      "The user attached the file `error.log` (stand-in `larkcode-file:error.log`):\n```\nTypeError: x is undefined\n```",
     );
     expect(message?.images).toEqual([{ mediaType: "image/png", data: PNG_BASE64 }]);
   });
@@ -663,7 +664,7 @@ describe("chat turns", () => {
     expect(await takeChatOffer(root, id, "split")).toEqual({ request: "Build this page", attachments });
   });
 
-  it("deletes files kept in .harness/ once every turn that used them has left the chat, never those in assets/", async () => {
+  it("deletes secrets once every turn that used them has left the chat, never the chat files", async () => {
     const root = await idleProject();
     const [shared, onlyOld, logo] = await saveChatAttachments(root, [
       { name: "shared.key", data: Buffer.from("shared").toString("base64") },
@@ -683,6 +684,6 @@ describe("chat turns", () => {
     await recordChatTurn(root, turn());
 
     expect(await readdir(dir)).toEqual([shared.id]);
-    expect(await readdir(join(root, "assets"))).toEqual(["logo.png"]);
+    expect(await listChatFiles(root)).toEqual(["logo.png"]);
   });
 });

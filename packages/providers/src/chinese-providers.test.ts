@@ -248,7 +248,7 @@ describe("createProvider: Chinese model makers", () => {
       new ProviderConfigError(
         'kimi needs an API key, but MOONSHOT_API_KEY is not set. Save it with "larkcode keys set MOONSHOT_API_KEY" ' +
           "(or under API keys… in the desktop app), set it in the environment, or name another variable with " +
-          "apiKeyEnv in .harness/config.json.",
+          "apiKeyEnv in the project's config.json.",
       ),
     );
   });

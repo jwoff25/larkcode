@@ -5,6 +5,7 @@ import type { Role } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { type Triage, triageMessage } from "./chat.js";
 import { describeChatContext } from "./chat-context.js";
+import { chatFilesDir } from "./chat-files.js";
 import {
   type ChatToolCall,
   type ChatToolsOptions,
@@ -162,9 +163,11 @@ describe("chat context", () => {
     expect(text).toMatch(/GitHub repository acme\/gone: couldn't be read \(Not found on GitHub/);
   });
 
-  it("is left out when nothing is attached", async () => {
+  it("names only the chat files folder when nothing is attached", async () => {
     const { root, options } = await setup();
-    expect(await describeChatContext(root, options)).toBeUndefined();
+    expect(await describeChatContext(root, options)).toBe(
+      `Chat files folder: ${chatFilesDir(root)} (the user hasn't sent any files yet)`,
+    );
   });
 
   it("goes into the chat's and the explainer's prompts", async () => {

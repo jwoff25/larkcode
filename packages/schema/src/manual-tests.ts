@@ -13,7 +13,7 @@ export const MAX_MANUAL_TEST_DATA_FILES = 6;
 /** The largest test data file, in characters. */
 export const MAX_MANUAL_TEST_DATA_CHARS = 20_000;
 
-/** The folder, inside `.harness/`, where LarkCode writes the test data for the manual tests being tried. */
+/** The folder, in the project's state folder, where LarkCode writes the test data for the manual tests being tried. */
 export const MANUAL_TEST_DATA_DIR = "test-data";
 
 /**
@@ -32,15 +32,18 @@ export const ManualTestDataPathSchema = z
  * sample CSV for a command to import, so the user never has to make test data by hand.
  */
 export const ManualTestDataSchema = z.strictObject({
-  /** Where the file goes inside `.harness/test-data/`. */
+  /** Where the file goes inside the test data folder. */
   path: ManualTestDataPathSchema,
   content: z.string().max(MAX_MANUAL_TEST_DATA_CHARS),
 });
 export type ManualTestData = z.infer<typeof ManualTestDataSchema>;
 
-/** The project-relative path of a test data file, as the user's steps name it. */
+/** The stand-in for the test data folder in the steps a model writes; the store fills in where the folder really is. */
+export const MANUAL_TEST_DATA_STAND_IN = "larkcode-test-data/";
+
+/** The path the model's steps name a test data file by (see `MANUAL_TEST_DATA_STAND_IN`). */
 export function manualTestDataPath(path: string): string {
-  return `.harness/${MANUAL_TEST_DATA_DIR}/${path}`;
+  return `${MANUAL_TEST_DATA_STAND_IN}${path}`;
 }
 
 /** One check the user does by hand, such as running the app and trying the new feature. */
@@ -76,7 +79,7 @@ export const ManualTestsSchema = z
     prerequisites: z.array(z.string().min(1)).max(MAX_MANUAL_TEST_PREREQUISITES).optional(),
     tests: z.array(ManualTestSchema).max(MAX_MANUAL_TESTS),
     /**
-     * The test data LarkCode prepared for these tests in `.harness/test-data/`, written before they are tried and
+     * The test data LarkCode prepared for these tests in `test-data/`, written before they are tried and
      * deleted once the chunk leaves them. Absent in files written before there was test data.
      */
     testData: z.array(ManualTestDataSchema).max(MAX_MANUAL_TEST_DATA_FILES).optional(),

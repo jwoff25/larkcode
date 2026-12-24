@@ -254,8 +254,8 @@ function cannotStart(program: string, cause: unknown): LarkCodeError {
       ? cause.message
       : String(cause);
   return new LarkCodeError(
-    `Could not run "${program}" (${reason}). Check that it is installed and on PATH, or change "checks" in ` +
-      ".harness/config.json.",
+    `Could not run "${program}" (${reason}). Check that it is installed and on PATH, or change the project's ` +
+      "check commands in Settings.",
     { cause },
   );
 }

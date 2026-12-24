@@ -48,7 +48,7 @@ export interface CollectedReferences {
 
 /**
  * Keeps the design references of a task with a user interface: saves the pictures the user attached in
- * `.harness/design/`, and opens each linked page (with the page renderer, when there is one), screenshots it and
+ * `design/`, and opens each linked page (with the page renderer, when there is one), screenshots it and
  * measures its colours, fonts and sizes. The newest `MAX_DESIGN_REFERENCES` are kept. A page that can't be opened is
  * left out with a note.
  */

@@ -612,7 +612,7 @@ export function renderSpec(draft: SpecDraft, request: string): string {
     `## Assumptions\n\n${bullets(draft.assumptions)}`,
     `## Out of scope\n\n${bullets(draft.outOfScope)}`,
     `## Checks\n\nThese run in a temporary copy of the project to check that every chunk builds. ` +
-      `Change them under \`checks\` in \`.harness/config.json\`.\n\n${renderChecks(draft.checks)}`,
+      `Change them in LarkCode's settings (\`checks\` in \`config.json\`).\n\n${renderChecks(draft.checks)}`,
     `## Decisions log\n\n${bullets(draft.decisions.map((d) => `**${d.decision}**: ${d.reason}`))}`,
     ...(draft.skills.length === 0
       ? []

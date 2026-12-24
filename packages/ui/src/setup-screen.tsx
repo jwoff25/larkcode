@@ -14,7 +14,7 @@ import { useSessionContext } from "./session-context.js";
 const MODE_DESCRIPTIONS: Readonly<Record<Mode, string>> = {
   learn: "Learn: deep explanations of every chunk.",
   pro: "Pro: short why-notes and fast approvals.",
-  custom: "Custom: start from the defaults and tune .harness/config.json.",
+  custom: "Custom: start from the defaults and tune them in Settings.",
 };
 
 const PROVIDER_NAMES: Readonly<Record<SetupProvider, string>> = {
@@ -51,7 +51,7 @@ type Props = {
   keysVersion: number;
 };
 
-/** Shown for a folder without `.harness/`: set LarkCode up in it (mode and models), or pick another folder. */
+/** Shown for a folder without LarkCode's state: set LarkCode up in it (mode and models), or pick another folder. */
 export function SetupScreen({ projectName, onOpenApiKeys, keysVersion }: Props) {
   const { state, controls } = useSessionContext();
   const [mode, setMode] = useState<Mode>("learn");
@@ -86,8 +86,9 @@ export function SetupScreen({ projectName, onOpenApiKeys, keysVersion }: Props) 
     <main className="start">
       <h1>{projectName}</h1>
       <p>
-        LarkCode isn't set up in this folder yet. Setting it up creates a .harness/ folder, a git repository if there
-        isn't one, and .gitignore rules that keep .harness/, .env files and node_modules/ out of your commits.
+        LarkCode isn't set up in this folder yet. Setting it up creates a git repository if there isn't one, and
+        .gitignore rules that keep .env files and node_modules/ out of your commits. LarkCode's own files stay outside
+        your project.
       </p>
       <fieldset>
         <legend>How should LarkCode explain things?</legend>

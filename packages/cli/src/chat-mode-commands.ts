@@ -22,7 +22,7 @@ export async function chatModeCommand(args: string[], io: Io): Promise<number> {
   if (!parsed.success && first !== undefined && !(await isDirectory(resolve(io.cwd, first)))) {
     throw new LarkCodeError(`chat-mode takes ${ChatModeSchema.options.join(", ")}, not ${JSON.stringify(first)}`);
   }
-  const store = await openStore(singlePath("chat-mode", parsed.success ? rest : args, io));
+  const store = await openStore(singlePath("chat-mode", parsed.success ? rest : args, io), io);
   if (parsed.success) await setChatMode(store, parsed.data);
   const { mode } = await store.readChat();
   io.out(`Chat mode: ${mode} (${DESCRIPTIONS[mode]}).`);

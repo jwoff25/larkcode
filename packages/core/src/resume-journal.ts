@@ -23,7 +23,7 @@ export interface ResumeJournalOptions {
 
 /**
  * Saves each finished piece of a long step (every model reply, every check run and every answer to the planner's
- * questions) in `.harness/resume.json` as it finishes, so that when the step is cancelled or the app is closed,
+ * questions) in `resume.json` as it finishes, so that when the step is cancelled or the app is closed,
  * running it again reuses that work instead of starting over. Each entry is keyed by a hash of exactly what was asked
  * plus how many times the step has asked it, so a rerun that asks the same things in the same order gets the same
  * answers, and anything that changed (a new spec, other check commands, another model) is asked afresh.

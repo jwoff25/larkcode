@@ -33,7 +33,7 @@ export const MarginNoteSchema = z.strictObject({
 });
 export type MarginNote = z.infer<typeof MarginNoteSchema>;
 
-/** `.harness/margin-notes.json`: every saved explanation of the project's code, oldest first. */
+/** `margin-notes.json`: every saved explanation of the project's code, oldest first. */
 export const MarginNotesSchema = z.strictObject({
   notes: z.array(MarginNoteSchema).max(MAX_MARGIN_NOTES),
 });

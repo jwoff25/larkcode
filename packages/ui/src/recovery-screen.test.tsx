@@ -44,7 +44,7 @@ describe("the recovery screen", () => {
     const recover = vi.fn(async () => result(repaired, ["Repaired chunks/001/review.json."]));
     await openBroken(brokenView(STOPPED_REVIEW), { "session.recover": recover });
 
-    expect(await screen.findByText(".harness/chunks/001/review.json")).toBeTruthy();
+    expect(await screen.findByText("chunks/001/review.json")).toBeTruthy();
     expect(screen.getByText(/LarkCode stopped while it reviewed your edits/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Restore from checkpoint/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Repair" }));

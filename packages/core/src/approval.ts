@@ -1,6 +1,5 @@
 import { type Chunk, type Cursor, isJustInTime, type PlanChunk, type Review } from "@larkcode/schema";
 import { narrate, trackActivity } from "./activity.js";
-import { userEditsPathspec } from "./chat-assets.js";
 import { type ChunkCommitResult, commitApprovedChunk } from "./chunk-commits.js";
 import { approvalRef, chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC, withStatus } from "./chunk-state.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
@@ -70,8 +69,8 @@ export async function approveChunk(
   // A chunk approved before (the user went back to look at it) is compared with the project as they approved it.
   const approvedSha = planChunk.status === "approved" ? await git.resolveRef(approvalRef(planChunk.id)) : undefined;
   const checkpoint = await takeApprovalCheckpoint(store, git, planChunk.id, now);
-  const hasEdits = await trackActivity("Looking for your edits to the chunk", async () =>
-    git.hasChanges(approvedSha ?? chunk.appliedSha, checkpoint.sha, await userEditsPathspec(store.projectRoot)),
+  const hasEdits = await trackActivity("Looking for your edits to the chunk", () =>
+    git.hasChanges(approvedSha ?? chunk.appliedSha, checkpoint.sha, PROJECT_PATHSPEC),
   );
   if (!hasEdits && approvedSha !== undefined) {
     narrate("You'd already approved this chunk and haven't changed it, so I'm moving on.");

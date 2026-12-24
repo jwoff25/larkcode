@@ -109,7 +109,7 @@ export function App({ client, highlighter }: Props) {
   /** Opens the Settings dialog on the settings as they are on disk now, if a set-up project is open. */
   const openSettings = async (): Promise<void> => {
     const fresh = state.view ? await controls.refreshView() : undefined;
-    // Settings live in `.harness/config.json`, so they need a set-up project. (A failed refresh shows its own error.)
+    // Settings live in `config.json`, so they need a set-up project. (A failed refresh shows its own error.)
     if (fresh?.harness) setSettingsProject(fresh.projectRoot);
     else if (fresh || !state.view)
       controls.showNotice("Open a project that has LarkCode set up to change its settings.");

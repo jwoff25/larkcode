@@ -1,6 +1,6 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join, relative } from "node:path";
 import { HarnessStore } from "@larkcode/core";
 import { fakeModelServer } from "@larkcode/providers/testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -20,15 +20,16 @@ async function harness(): Promise<{ io: Io; out: string[]; err: string[] }> {
 }
 
 describe("larkcode CLI", () => {
-  it("init creates .harness/ in the current directory", async () => {
+  it("init sets up the current directory, with its files kept outside it", async () => {
     const { io, out, err } = await harness();
     expect(await run(["init", "--mode", "pro"], io)).toBe(0);
     expect(out[0]).toBe(`Initialized a git repository in ${io.cwd}`);
-    expect(out[1]).toBe(
-      "Created .gitignore ignoring .harness/, .env, .env.*, .envrc, node_modules/, .DS_Store, !.env.example",
-    );
-    expect(out[2]).toBe("Created .harness/ (mode: pro)");
-    expect(out[3]).toMatch(/^Initial checkpoint [0-9a-f]{12} at refs\/larkcode\/checkpoints\/init$/);
+    expect(out[1]).toBe("Created .gitignore ignoring .env, .env.*, .envrc, node_modules/, .DS_Store, !.env.example");
+    expect(out[2]).toBe(`Set LarkCode up in ${io.cwd} (mode: pro)`);
+    const store = new HarnessStore(io.cwd);
+    expect(out[3]).toBe(`Its files are kept outside the project, in ${join("~", relative(homedir(), store.dir))}`);
+    expect((await readdir(io.cwd)).sort()).toEqual([".git", ".gitignore"]);
+    expect(out[4]).toMatch(/^Initial checkpoint [0-9a-f]{12} at refs\/larkcode\/checkpoints\/init$/);
     expect(err).toEqual([]);
     expect((await new HarnessStore(io.cwd).readConfig()).mode).toBe("pro");
   });
@@ -39,19 +40,19 @@ describe("larkcode CLI", () => {
     expect((await new HarnessStore(io.cwd).readConfig()).mode).toBe("learn");
   });
 
-  it("init accepts a target path and shows it relative to the cwd", async () => {
+  it("init accepts a target path relative to the cwd", async () => {
     const { io, out } = await harness();
     expect(await run(["init", "sub/project"], io)).toBe(0);
-    expect(out).toContain(`Created ${join("sub", "project", ".harness")}/ (mode: learn)`);
+    expect(out).toContain(`Set LarkCode up in ${join(io.cwd, "sub", "project")} (mode: learn)`);
     expect(await new HarnessStore(join(io.cwd, "sub/project")).exists()).toBe(true);
   });
 
-  it("prints a clean error when .harness/ exists, then --force works", async () => {
+  it("prints a clean error when the project is set up already, then --force works", async () => {
     const { io, err } = await harness();
     await run(["init"], io);
     expect(await run(["init"], io)).toBe(1);
     expect(err).toHaveLength(1);
-    expect(err[0]).toMatch(/^larkcode: \.harness\/ already exists in .*\. Use --force to start over\.$/);
+    expect(err[0]).toMatch(/^larkcode: LarkCode is already set up in .*\. Use --force to start over\.$/);
     expect(await run(["init", "--force"], io)).toBe(0);
   });
 
@@ -149,7 +150,7 @@ describe("larkcode check-models", () => {
   });
 
   it.each([
-    [[], /No \.harness\/ in .*\. Run "larkcode init" first/],
+    [[], /LarkCode isn't set up in .*\. Run "larkcode init" first/],
     [["--provider", "anthropic"], /--provider and --model are both required/],
     [["--provider", "acme", "--model", "x"], /Invalid model flags:/],
     [["--provider", "openai-compatible", "--model", "x"], /Invalid model flags:[\s\S]*baseUrl/],

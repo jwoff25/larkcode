@@ -14,7 +14,7 @@ export const SavedFileSummarySchema = z.strictObject({
 });
 export type SavedFileSummary = z.infer<typeof SavedFileSummarySchema>;
 
-/** `.harness/file-summaries.json`: what each file LarkCode has written is for, at most one entry per file. */
+/** `file-summaries.json`: what each file LarkCode has written is for, at most one entry per file. */
 export const FileSummariesSchema = z.strictObject({
   files: z.array(SavedFileSummarySchema).max(MAX_SAVED_FILE_SUMMARIES),
 });

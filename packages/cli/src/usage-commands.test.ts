@@ -43,7 +43,7 @@ describe("larkcode usage", () => {
 
     expect(await run(["usage"], io)).toBe(0);
     expect(out).toEqual([
-      "Tokens used since 2026-12-18 09:30 (from .harness/log.jsonl):",
+      "Tokens used since 2026-12-18 09:30:",
       "  chunker     1 call, 20k in (75% cached), 4k out",
       "  explainer   1 call, 900 in, 1.5k out",
       "  total       2 calls, 20.9k in (72% cached), 5.5k out",

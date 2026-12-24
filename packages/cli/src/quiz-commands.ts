@@ -26,7 +26,7 @@ const USAGE =
 export async function quizCommand(args: string[], io: Io): Promise<number> {
   const [action, ...rest] = args;
   const root = io.cwd;
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   switch (action) {
     case undefined: {
       const providerFor = await providersFor(store, io);
@@ -62,7 +62,7 @@ export async function quizCommand(args: string[], io: Io): Promise<number> {
 }
 
 async function gradeAndPrint(root: string, responses: readonly string[], io: Io): Promise<number> {
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   const graded = await submitQuiz(root, responses, { signal: io.signal });
   printResult(graded.round, graded.result, io);
   io.out("");
@@ -86,7 +86,7 @@ export async function reexplainCommand(args: string[], io: Io): Promise<number> 
     options: { focus: { type: "string" } },
   });
   const root = singlePath("reexplain", positionals, io);
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   io.out("Explaining the chunk again, another way...");
   const chunk = await reexplainChunk(root, {
     providerFor: await providersFor(store, io),

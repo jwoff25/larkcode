@@ -10,8 +10,9 @@ import { userConfigDir } from "./user-config.js";
 
 /**
  * A server other than the provider's own that a model entry sends an API key to: its `baseUrl` and the variable the
- * key comes from. A cloned project's `.harness/config.json` could point `baseUrl` anywhere, so the user must allow
- * each one before their key goes there.
+ * key comes from. A cloned project can still carry LarkCode files from an older version, which kept them in the project
+ * (see `openProjectState`), and those could point `baseUrl` anywhere, so the user must allow each one before their key
+ * goes there.
  */
 export interface KeyedEndpoint {
   baseUrl: string;
@@ -141,13 +142,13 @@ export function endpointTrust(
     const what = `your ${endpoint.apiKeyEnv} API key to ${endpoint.baseUrl}`;
     if (!confirm) {
       throw new LarkCodeError(
-        `.harness/config.json would send ${what}, a server you haven't allowed. If you set that endpoint up ` +
-          'yourself, run "larkcode trust" in a terminal to allow it; otherwise remove baseUrl from .harness/config.json.',
+        `This project's LarkCode settings would send ${what}, a server you haven't allowed. If you set that endpoint up ` +
+          'yourself, run "larkcode trust" in a terminal to allow it; otherwise remove baseUrl from its config.json.',
       );
     }
     if (!(await ask(endpoint, confirm))) {
       throw new LarkCodeError(
-        `Didn't send ${what}. Fix or remove baseUrl in .harness/config.json, or allow the endpoint if you trust it.`,
+        `Didn't send ${what}. Fix or remove baseUrl in the project's config.json, or allow the endpoint if you trust it.`,
       );
     }
     await store.trust([endpoint]);
@@ -170,7 +171,7 @@ export function endpointTrust(
 /** The question to ask before allowing `endpoint`. */
 export function trustQuestion(endpoint: KeyedEndpoint): string {
   return (
-    `This project's .harness/config.json sends your ${endpoint.apiKeyEnv} API key to ${endpoint.baseUrl}, which ` +
+    `This project's LarkCode settings send your ${endpoint.apiKeyEnv} API key to ${endpoint.baseUrl}, which ` +
     "isn't the provider's own server. Allow it only if you set that endpoint up yourself."
   );
 }

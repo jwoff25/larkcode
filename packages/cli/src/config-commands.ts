@@ -40,7 +40,7 @@ export async function configCommand(args: string[], io: Io): Promise<number> {
 }
 
 async function show(root: string, io: Io): Promise<number> {
-  const settings = projectSettings(await (await openStore(root)).readConfig());
+  const settings = projectSettings(await (await openStore(root, io)).readConfig());
   const lines = settingLines(settings);
   const width = Math.max(...lines.map(([key]) => key.length));
   for (const [key, value] of lines) io.out(`${key.padEnd(width)}  ${value}`);
@@ -49,7 +49,7 @@ async function show(root: string, io: Io): Promise<number> {
 }
 
 async function change(root: string, pairs: [string, string | undefined][], io: Io): Promise<number> {
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   let settings = projectSettings(await store.readConfig());
   for (const [key, value] of pairs) settings = applySetting(settings, key, value);
   assertSavable(settings);

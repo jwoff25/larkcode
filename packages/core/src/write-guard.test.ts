@@ -1,6 +1,7 @@
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { projectStateDir } from "./state-dir.js";
 import type { HarnessStore } from "./store.js";
 import { deliveringProject, deliveryModels, EXPLANATIONS, presentChunk, SUM_V1 } from "./test-fixtures.js";
 import { useTempDirs } from "./test-utils.js";
@@ -109,11 +110,14 @@ describe("checkWrite", () => {
   it("refuses LarkCode's state files but allows conventions.md", async () => {
     const { root } = await presentedProject();
 
-    const plan = await checkWrite(root, { path: join(root, ".harness", "plan.json"), content: "{}" });
-    const spec = await checkWrite(root, { path: join(root, ".harness", "spec.md"), content: "# Spec\n" });
-    const conventions = await checkWrite(root, { path: join(root, ".harness", "conventions.md"), content: "Tabs.\n" });
+    const plan = await checkWrite(root, { path: join(projectStateDir(root), "plan.json"), content: "{}" });
+    const spec = await checkWrite(root, { path: join(projectStateDir(root), "spec.md"), content: "# Spec\n" });
+    const conventions = await checkWrite(root, {
+      path: join(projectStateDir(root), "conventions.md"),
+      content: "Tabs.\n",
+    });
 
-    expect(reasonOf(plan)).toContain(".harness/plan.json is LarkCode's own state");
+    expect(reasonOf(plan)).toContain("plan.json is LarkCode's own state");
     expect(spec.allowed).toBe(false);
     expect(conventions).toEqual({ allowed: true });
   });
@@ -122,7 +126,7 @@ describe("checkWrite", () => {
     const { root, store } = await presentedProject();
     await store.writeCursor({ chunkId: null, phase: "SPEC_REVIEW", approvedSha: null, attempt: 0 });
 
-    expect(await checkWrite(root, { path: join(root, ".harness", "spec.md"), content: "# Spec\n" })).toEqual({
+    expect(await checkWrite(root, { path: join(projectStateDir(root), "spec.md"), content: "# Spec\n" })).toEqual({
       allowed: true,
     });
   });

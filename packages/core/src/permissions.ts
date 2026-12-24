@@ -3,8 +3,10 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type GitHubWriteAccess, GitHubWriteAccessSchema } from "@larkcode/schema";
 import { z } from "zod";
+import { chatFilesDir } from "./chat-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
-import { atomicWrite, HARNESS_DIR } from "./store.js";
+import { projectsDir, realPathOfNearest } from "./state-dir.js";
+import { atomicWrite } from "./store.js";
 import { userConfigDir } from "./user-config.js";
 
 /** How to write a rule, for error messages. */
@@ -49,7 +51,7 @@ export function emptyPermissions(): Permissions {
 
 /**
  * The permissions file: rules for every project (`global`) and rules for one project, keyed by its absolute path.
- * It lives in the user's own LarkCode folder, never in `.harness/`, so a cloned project can't grant itself anything.
+ * It lives in the user's own LarkCode folder, never in a project, so a cloned project can't grant itself anything.
  */
 export const PermissionsFileSchema = z.strictObject({
   version: z.literal(1),
@@ -138,25 +140,31 @@ export function isDestructiveCommand(command: readonly string[]): boolean {
 }
 
 /**
- * Why `request` would break LarkCode itself, or undefined when it wouldn't: `.harness/` is the session's own state
- * (start fresh with a session action instead), so a command other than a read-only one may not work in it, name anything in it, delete a folder
- * that holds it, or `git clean` ignored files (which `.harness/` is). Rules can't allow these.
+ * Why `request` would break LarkCode itself, or undefined when it wouldn't: the folder that holds every project's
+ * state (`projectsDir`) changes only through LarkCode (start fresh with a session action instead), so a command other
+ * than a read-only one may not work in it, name anything in it or delete a folder that holds it. Rules can't allow
+ * these. The one exception is `cp` from this project's chat files, which is how one gets into the project.
  */
 export function harnessGuard(request: ToolRequest, context: PermissionContext): string | undefined {
   if (request.tool === "read" || request.tool === "github" || READ_ONLY_COMMANDS.includes(request.command[0] ?? ""))
     return undefined;
-  const harness = join(resolve(context.projectRoot), HARNESS_DIR);
-  const paths = [request.cwd, ...pathArguments(request)];
-  const reason = `${HARNESS_DIR}/ is LarkCode's own state, so the chat can't change it: delete the other files and keep ${HARNESS_DIR}/, and use a session action to start over`;
-  if (paths.some((path) => isInside(harness, path))) return reason;
-  const [program, subcommand] = request.command;
-  // Without a shell nothing expands, so a script is the only place the name can hide.
+  const reason =
+    "that folder holds LarkCode's own state for its projects, so the chat can't change it: use a session action to " +
+    "start over";
+  // The state can be behind a link (a dotfiles setup, say), and paths in a command aren't resolved.
+  const states = [projectsDir(), realPathOfNearest(projectsDir())];
+  const isInState = (path: string) => states.some((state) => isInside(state, path));
+  const args = pathArguments(request);
+  if (isInState(request.cwd)) return reason;
+  const [program] = request.command;
+  const chatFiles = [chatFilesDir(context.projectRoot), realPathOfNearest(chatFilesDir(context.projectRoot))];
+  const isCopySource = (path: string, i: number) =>
+    program === "cp" && i < args.length - 1 && chatFiles.some((dir) => isInside(dir, path));
+  if (args.some((path, i) => isInState(path) && !isCopySource(path, i))) return reason;
   if (program !== undefined && DESTRUCTIVE_COMMANDS.includes(program)) {
-    if (request.command.slice(1).some((arg) => arg.includes(HARNESS_DIR))) return reason;
-    if (pathArguments(request).some((path) => isInside(path, harness))) return reason;
-  }
-  if (program === "git" && subcommand === "clean" && request.command.some((arg) => /^-[a-zA-Z]*[xX]/.test(arg))) {
-    return `git clean -x would delete ${HARNESS_DIR}/, LarkCode's own state: use git clean -fd, which keeps ignored files`;
+    // A script can name it without it being an argument of its own.
+    if (request.command.slice(1).some((arg) => states.some((state) => arg.includes(state)))) return reason;
+    if (args.some((path) => states.some((state) => isInside(path, state)))) return reason;
   }
   return undefined;
 }

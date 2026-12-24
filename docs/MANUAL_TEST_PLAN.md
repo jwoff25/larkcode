@@ -22,9 +22,13 @@ For setup from a clean Mac and a practical order to run these cases in, see
 4. Record the result of each case as pass / fail with a note, plus OS, Node and git versions.
 5. Since M7, `learn` mode (the default) gates every chunk on a quiz. For the M3 to M6 cases, which expect a presented
    chunk to wait at AWAIT_DECISION, either init with `--mode pro` or set `"quiz": { "mode": "off", ... }` in
-   `.harness/config.json` before the first chunk.
+   `config.json` before the first chunk.
 
-Useful commands while checking: `ls -a .harness`, `cat .harness/cursor.json`, `git for-each-ref refs/larkcode`,
+6. LarkCode keeps a project's state outside it. `$STATE` below is that folder: in the project, run
+   `STATE="$(larkcode status --json | node -p 'JSON.parse(require("fs").readFileSync(0)).stateDir')"`, or copy the path
+   `larkcode status` prints. File names such as `config.json` and `cursor.json` on their own mean the files in it.
+
+Useful commands while checking: `ls -a "$STATE"`, `cat "$STATE/cursor.json"`, `git for-each-ref refs/larkcode`,
 `git show --stat <sha>`, `git status`.
 
 ---
@@ -44,15 +48,18 @@ Useful commands while checking: `ls -a .harness`, `cat .harness/cursor.json`, `g
 
 **Expected:**
 
-- Output, in order: `Initialized a git repository in <path>`, `Created .harness/ (mode: learn)`,
+- Output, in order: `Initialized a git repository in <path>`, `Set LarkCode up in <path> (mode: learn)`,
+  `Its files are kept outside the project, in <state folder>`,
   `Initial checkpoint <12 hex chars> at refs/larkcode/checkpoints/init`.
-- `.harness/` holds exactly `config.json`, `conventions.md`, `cursor.json`, `log.jsonl`, `plan.json`, `spec.md`.
+- The state folder holds exactly `config.json`, `conventions.md`, `cursor.json`, `log.jsonl`, `plan.json`,
+  `project.json`, `spec.md`.
 - `config.json`: `"mode": "learn"`, `"depth": "teach"`, quiz mode `gated`, budget 30/50/150, `"models": {}`, no
   API keys anywhere.
 - `cursor.json`: phase `SPEC`, `chunkId` null, `approvedSha` equal to the full sha of
   `git rev-parse refs/larkcode/checkpoints/init`.
 - `log.jsonl`: three lines (`init`, `transition` INIT→SPEC, `checkpoint` with the same sha).
-- `git log` says there are no commits yet (HEAD is untouched); `git status` shows `.harness/` as untracked.
+- `git log` says there are no commits yet (HEAD is untouched); the project has no `.harness/`, and
+  `git status` shows only `.gitignore`.
 
 ### M0-3 Init in an existing repo with uncommitted work
 
@@ -64,8 +71,8 @@ Useful commands while checking: `ls -a .harness`, `cat .harness/cursor.json`, `g
 
 - No `Initialized a git repository` line.
 - HEAD, the current branch and the staged diff are exactly as before; no new branch appears in `git branch -a`.
-- `git show --stat refs/larkcode/checkpoints/init` shows a commit whose parent is the old HEAD and which contains
-  the modified file, the staged change, the untracked file and `.harness/`.
+- `git show --stat refs/larkcode/checkpoints/init` shows a commit whose parent is the old HEAD and which contains the
+  modified file, the staged change, the untracked file and LarkCode's state (under `.harness/`, only in the checkpoint).
 - The commit author is your git identity, and the message is `LarkCode: initial checkpoint`.
 
 ### M0-4 Modes
@@ -77,10 +84,10 @@ Useful commands while checking: `ls -a .harness`, `cat .harness/cursor.json`, `g
 
 ### M0-5 Re-running init
 
-1. In a folder that already has `.harness/`, run `larkcode init`.
+1. In a folder LarkCode is set up in, run `larkcode init`.
 2. Then run `larkcode init --force --mode pro`.
 
-**Expected:** step 1 prints `larkcode: .harness/ already exists in <path>. Use --force to start over.`, exits 1 and
+**Expected:** step 1 prints `larkcode: LarkCode is already set up in <path>. Use --force to start over.`, exits 1 and
 changes nothing. Step 2 succeeds; `config.json` now says `pro`, `log.jsonl` has exactly three fresh lines, and
 `refs/larkcode/checkpoints/init` points at a new sha that matches `cursor.json`.
 
@@ -90,14 +97,13 @@ changes nothing. Step 2 succeeds; `config.json` now says `pro`, `log.jsonl` has 
    `larkcode frobnicate`.
 
 **Expected:** each prints one readable `larkcode: ...` (or `Unknown command: ...`) message with no stack trace,
-exits 1, and leaves the folder empty (no `.harness/`, no `.git/`).
+exits 1, and leaves the folder empty (no LarkCode state, no `.git/`).
 
 ### M0-7 Target path
 
 1. From an empty folder run `larkcode init projects/app`.
 
-**Expected:** `projects/app/` is created with its own `.git/` and `.harness/`; the output shows the path relative to
-where you ran it (`Created projects/app/.harness/`).
+**Expected:** `projects/app/` is created with its own `.git/`, and the output names it and its state folder.
 
 ### M0-8 Ignored files stay out of checkpoints
 
@@ -126,8 +132,8 @@ where you ran it (`Created projects/app/.harness/`).
 
 1. In a folder, create a plain file called `.harness`, then run `larkcode init --force`.
 
-**Expected:** a `larkcode: ... exists but is not a folder. Move or rename it, then try again.` message, exit 1, and
-the file is still there with its contents.
+**Expected:** init succeeds, and the file is still there with its contents. The same goes for a folder called `.harness`
+that isn't LarkCode's (no `config.json`, `cursor.json`, `plan.json` or `log.jsonl` in it).
 
 ### M0-12 Git missing
 
@@ -135,13 +141,13 @@ the file is still there with its contents.
    from the repo root, pointing at an empty folder.
 
 **Expected:** a `larkcode: Could not run git in <path>. Check that git is installed...` message, exit 1, and no
-`.harness/` left behind.
+state folder left behind.
 
 ### M0-13 Cross-platform
 
 1. Repeat M0-2 and M0-3 on macOS, Windows (PowerShell, and a path containing a space) and Linux.
 
-**Expected:** same results; on Windows the `Created ...` line uses backslashes, and the paths inside the checkpoint
+**Expected:** same results; on Windows the printed paths use backslashes, and the paths inside the checkpoint
 use forward slashes.
 
 ---
@@ -150,7 +156,7 @@ use forward slashes.
 
 These cases call real model APIs, so they cost a little money. You need an Anthropic key, an OpenAI key, and
 optionally [Ollama](https://ollama.com) running locally with a small model pulled (for example
-`ollama pull llama3.1`). Never paste a key into `.harness/config.json`; export it in the shell instead.
+`ollama pull llama3.1`). Never paste a key into `config.json`; export it in the shell instead.
 
 ### M1-1 Help lists the new command
 
@@ -162,7 +168,7 @@ optionally [Ollama](https://ollama.com) running locally with a small model pulle
 ### M1-2 The same role prompt on two providers
 
 1. `mkdir m1 && cd m1 && larkcode init`.
-2. Edit `.harness/config.json` so `models` is:
+2. Edit `config.json` so `models` is:
 
    ```json
    {
@@ -180,7 +186,7 @@ optionally [Ollama](https://ollama.com) running locally with a small model pulle
 - One `pass anthropic:claude-sonnet-4-5 (planner, reconciler): valid output on attempt N (S steps, X tokens in / Y out)`
   line and one `pass openai:gpt-4.1-mini (chunker): ...` line, with N usually 1, S between 2 and 6, and real token
   counts. Exit code 0.
-- `.harness/config.json` is unchanged and contains no key; `grep -r sk- .harness` finds nothing.
+- `config.json` is unchanged and contains no key; `grep -r sk- "$STATE"` finds nothing.
 
 ### M1-3 A local OpenAI-compatible server (Ollama)
 
@@ -200,14 +206,14 @@ validation problem, and the command exits 1 with `1 of 1 model failed the check.
 **Expected:**
 
 1. `FAIL anthropic:claude-sonnet-4-5: anthropic needs an API key, but ANTHROPIC_API_KEY is not set: set it, or name
-   another variable with apiKeyEnv in .harness/config.json.`, exit 1, returned instantly (no network call).
+   another variable with apiKeyEnv in config.json.`, exit 1, returned instantly (no network call).
 2. `FAIL ...: The planner model failed. anthropic:claude-sonnet-4-5: request failed: ...` mentioning an invalid key or
    authentication; the key value itself never appears in the output.
 3. `pass ...`.
 
 ### M1-5 Bad configuration
 
-1. In a folder with no `.harness/`, run `larkcode check-models`.
+1. In a folder with no LarkCode state, run `larkcode check-models`.
 2. After `larkcode init` (no models set), run `larkcode check-models` again.
 3. Set `"chunker": { "provider": "openai-compatible", "model": "x" }` (no `baseUrl`) and run it again.
 4. Run `larkcode check-models --provider acme --model x`.
@@ -217,7 +223,7 @@ validation problem, and the command exits 1 with `1 of 1 model failed the check.
 
 **Expected:** each prints one clean `larkcode: ...` line and exits 1, with no stack trace:
 
-1. `No .harness/ in <path>. Run "larkcode init" first, or pass --provider and --model.`
+1. `LarkCode isn't set up in <path>. Run "larkcode init" first, or pass --provider and --model.`
 2. `No models are set in <path>/config.json. Add one under "models", or pass --provider and --model.`
 3. `config.json is invalid:` followed by an issue about `baseUrl` under `models.chunker`.
 4. `Invalid model flags:` followed by the allowed provider names.
@@ -253,8 +259,8 @@ promptly.
 ## M2: spec, answer key and plan (`larkcode spec`, `approve`, `plan`, `status`)
 
 These cases call real models (a strong model for `planner` and `chunker` is best, for example
-`claude-sonnet-4-5`). Set both in `.harness/config.json` after `larkcode init` and export the API key. They cover
-the answer-key flow: set `"chunking": "answer-key"` in `.harness/config.json` first. The default, just-in-time flow is
+`claude-sonnet-4-5`). Set both in `config.json` after `larkcode init` and export the API key. They cover
+the answer-key flow: set `"chunking": "answer-key"` in `config.json` first. The default, just-in-time flow is
 covered in "Just-in-time chunks (JT)" at the end. Besides the
 commands below, check after every case that `git worktree list` shows only the main worktree and that no
 `larkcode-check-*` folder is left in the temp folder (`ls "${TMPDIR:-/tmp}" | grep larkcode-check`).
@@ -271,12 +277,12 @@ and `status [path]`.
 1. `mkdir m2 && cd m2 && larkcode init`, set the models, then `npm init -y`.
 2. `larkcode spec "a Node.js CLI that counts the words, lines and characters in a file, tested with node:test"`.
    Answer the questions it asks (leave one blank).
-3. Read `.harness/spec.md`, run `larkcode status`, then `larkcode approve`.
+3. Read `spec.md`, run `larkcode status`, then `larkcode approve`.
 4. Run `larkcode plan`, then `larkcode plan` again, then `larkcode approve` and `larkcode status`.
 
 **Expected:**
 
-- Step 2 asks at most five questions, one at a time, then prints `Wrote .harness/spec.md: <title>`, the proposed
+- Step 2 asks at most five questions, one at a time, then prints `Wrote spec.md: <title>`, the proposed
   checks (setup, build and/or test as argument lists, such as `test \`npm test\``) and a `Next:`line.
  `spec.md`has Request, Goal, Design, Assumptions (including what you left blank), Out of scope, Checks and
   Decisions log sections;`config.json`has the same commands under`checks`; `request.md` holds the request.
@@ -289,7 +295,7 @@ and `status [path]`.
   No answer-key code is printed. The second `larkcode plan` shows the same plan instantly, with no model call.
   Approve prints `Approved the plan (M chunks).` and then prepares and shows chunk 001 (see M3); status shows
   `Phase: AWAIT_DECISION` and `at chunk 001: <title>`. (Before M3, approve stopped at GENERATE_CHUNK.)
-- Your working tree has no new source files: `git status` lists only `.harness/` and the files you created.
+- Your working tree has no new source files: `git status` lists only `.gitignore` and the files you created.
   `git for-each-ref refs/larkcode` lists `checkpoints/init`, `checkpoints/spec`, `answer-key/final` and one
   `answer-key/stages/NNN` per chunk. `git diff --stat refs/larkcode/answer-key/stages/001^ refs/larkcode/answer-key/stages/001`
   matches chunk 001's files and line count, and `git diff refs/larkcode/answer-key/stages/<last> refs/larkcode/answer-key/final`
@@ -304,7 +310,7 @@ and `status [path]`.
 
 **Expected:** the spec names the project's real files and its existing commands (for example `npm run build`).
 The plan builds on your uncommitted changes (the `spec` checkpoint contains them). Afterwards `git status`,
-`git diff` and `git diff --cached` are exactly as before, apart from `.harness/`.
+`git diff` and `git diff --cached` are exactly as before.
 
 ### M2-4 No terminal to ask on
 
@@ -344,7 +350,7 @@ attempts and pointing at `checks`; exit 1; `larkcode status` still says `ANSWER_
 2. Set `"build": "npm run build"` (a string) and run `larkcode plan` again.
 
 **Expected:** 1: `larkcode: Could not run "no-such-tool" (it was not found). Check that it is installed and on PATH,
-or change "checks" in .harness/config.json.` 2: `config.json is invalid:` naming `checks.build`.
+or change "checks" in config.json.` 2: `config.json is invalid:` naming `checks.build`.
 
 ### M2-9 Check commands can't see API keys
 
@@ -386,7 +392,7 @@ the phase is still `SPEC`. A second Ctrl-C during any slow step quits at once.
 
 ### M2-14 Spec feedback keeps edited check commands
 
-1. At SPEC_REVIEW, change `checks.build` in `.harness/config.json` to a different command.
+1. At SPEC_REVIEW, change `checks.build` in `config.json` to a different command.
 2. Run `larkcode spec --feedback "add a --verbose flag"`.
 
 **Expected:** the revised spec's Checks section and `config.json` still use your build command, unless the
@@ -419,7 +425,7 @@ spec, the plan or the current chunk.
   the chunk: `Chunk 001 (1 of N): <title>`, a summary, a unified diff per file, `Notes:` (one line per annotation,
   as `file:lines [kind] text`, with line numbers that match the file in your editor), `Why:` notes, `Verify:`, and
   `After this: <next title>. ...`, then a `Next:` line. Each chunk shows only its own changes, within the line budget.
-- Only the chunk's files appear or change in your working tree; `.harness/chunks/001/chunk.json` exists.
+- Only the chunk's files appear or change in your working tree; `chunks/001/chunk.json` exists.
 - Each approve prints `Approved chunk NNN. Checkpoint <sha> at refs/larkcode/checkpoints/chunk-NNN`, then the next
   chunk. The last chunk says `This is the last chunk.` instead of `After this:`.
 - Step 4: `Phase: DONE`, `Plan: N chunks, N approved`; the plan shows every chunk `[approved]`. The build and tests
@@ -479,7 +485,7 @@ the chunk on top of your change (rewritten to fit).
 
 ### M3-9 A failure after approving
 
-1. While a chunk is waiting, remove `explainer` from `models` in `.harness/config.json`, then run `larkcode approve`.
+1. While a chunk is waiting, remove `explainer` from `models` in `config.json`, then run `larkcode approve`.
 2. Put the explainer back and run `larkcode next`.
 
 **Expected:** step 1 prints `Approved chunk NNN...`, then `larkcode: No model is set for the explainer role...` and
@@ -517,7 +523,7 @@ output use forward slashes.
 ### M3-14 A chunk that can't be finished leaves no half-written files (review addition)
 
 1. While a chunk that changes two or more files is waiting, simulate a run that stopped part-way through writing it:
-   set `"phase"` to `"PRESENT"` in `.harness/cursor.json`, then change one of the chunk's files (leave the others).
+   set `"phase"` to `"PRESENT"` in `cursor.json`, then change one of the chunk's files (leave the others).
 2. Run `larkcode next`.
 
 **Expected:** step 2 fails with `<file> changed while chunk NNN was being written...`. Your edited file is untouched,
@@ -554,7 +560,7 @@ style, early-work, direction-change); `approve` says LarkCode reviews your edits
 1. Approve a chunk without touching any file.
 
 **Expected:** no review: `Approved chunk NNN...` followed by the next chunk, as in M3. No `review.json` appears in
-`.harness/chunks/NNN/`.
+`chunks/NNN/`.
 
 ### M4-3 A style edit
 
@@ -563,7 +569,7 @@ style, early-work, direction-change); `approve` says LarkCode reviews your edits
 
 **Expected:** `You edited the chunk. Reviewing your edits (N changes)...`, then the review lists the edit as a style
 preference with the convention it learned, and the chunk is approved without asking anything. The convention is now
-a bullet in `.harness/conventions.md`, and the next chunk is rewritten to fit (`(Rewritten to fit your changes...)`)
+a bullet in `conventions.md`, and the next chunk is rewritten to fit (`(Rewritten to fit your changes...)`)
 following it. Approving another chunk with the same style doesn't add the same line twice.
 
 ### M4-4 A bug is flagged, never fixed silently
@@ -607,7 +613,7 @@ following chunk is shown. `larkcode status` counts it as skipped. Writing only p
 1. Change the presented code to do something the spec didn't ask for (a different output format, an extra option),
    then run `larkcode approve`.
 
-**Expected:** the review calls it a change of direction and the chunk is approved; `.harness/spec.md` ends with
+**Expected:** the review calls it a change of direction and the chunk is approved; `spec.md` ends with
 `- **Changed during chunk NNN**: ...` under `## Decisions log`. If chunks remain, the minimal re-plan follows (see
 M5-4).
 
@@ -702,7 +708,7 @@ mentions re-plans.
 **Expected:** a prompt `Why are you rejecting this chunk? ...`; then `Rejected chunk NNN and took it out of your files
 (...)`, `LarkCode will remember why ("too clever") ...`, `Writing a different approach to chunk NNN ...`, and the
 chunk is shown again with `(A different approach, since you rejected the last one.)` and possibly a new title. Its
-files hold the new code. `.harness/plan.json` lists the rejected approach under that chunk's `attempts`, with the
+files hold the new code. `plan.json` lists the rejected approach under that chunk's `attempts`, with the
 reason, and `git for-each-ref refs/larkcode/rejected` shows its commit. `larkcode reject --reason "..."` skips the
 question; pressing Enter at the question records no reason.
 
@@ -722,7 +728,7 @@ LarkCode is updating the rest of the plan...` and a re-plan: `What changed:` wit
 `Affected chunks: ...` naming only chunks that use the changed code (the other strand isn't listed), each change
 marked `~` (modified), `+` (added) or `-` (removed) with a reason, the new plan after the chunk, and `Drift: N
 modified, N added, N removed; N answer-key lines changed.` `larkcode status` shows `Phase: REPLAN_REVIEW` and
-`.harness/plan.json` is unchanged so far.
+`plan.json` is unchanged so far.
 
 ### M5-5 Taking the re-plan
 
@@ -730,7 +736,7 @@ modified, N added, N removed; N answer-key lines changed.` `larkcode status` sho
 
 **Expected:** `larkcode replan` shows the same plan diff again. `larkcode approve` prints `Updated the plan.` and shows
 the first chunk after the approved one, prepared straight from the plan (no `rewritten to fit` note). `larkcode plan`
-lists the new chunks; unaffected chunks keep their ids, titles and line counts. `.harness/log.jsonl` ends with a
+lists the new chunks; unaffected chunks keep their ids, titles and line counts. `log.jsonl` ends with a
 `"type":"replan"` event with `"outcome":"approved"` and the drift. Approving the remaining chunks builds the project.
 
 ### M5-6 Revising the re-plan
@@ -820,7 +826,7 @@ code you rejected in step 1. No `git cat-file failed` error, and the session is 
 ## M6: Desktop app
 
 These cases drive the full loop from the desktop app in dev mode. Run them on macOS, Windows and Linux when the shell
-changes. Configure models in a throwaway project with `larkcode init` and `.harness/config.json` first (the app reads
+changes. Configure models in a throwaway project with `larkcode init` and `config.json` first (the app reads
 API keys from the environment it was started from), or let the app set the project up and edit the config afterwards.
 Start the app from the repo root with `pnpm desktop`. Keep DevTools closed unless a case says otherwise; the
 terminal that started the app shows the main process log.
@@ -839,8 +845,8 @@ terminal shows no errors.
 2. Pick a mode (`learn`) and click `Set up LarkCode here`.
 
 **Expected:** step 1 shows the setup screen for that folder and the window title becomes `<folder> — LarkCode`. Step 2
-creates `.harness/` (and a git repository if there was none, with a notice saying so), then shows the workspace with
-the chat on the left and the Spec panel in front.
+creates the state folder (and a git repository if there was none, with a notice saying so), then shows the workspace
+with the chat on the left and the Spec panel in front.
 
 ### M6-3 Recent projects
 
@@ -929,8 +935,8 @@ shows `Updated the plan.` and the next chunk.
 1. Start a long step (writing the plan) and click the stop button in the chat box (or press Cmd/Ctrl+.).
 2. Start writing a spec and cancel while a question is showing.
 
-**Expected:** the chat shows `Cancelled.` for that turn and the app becomes usable again; the files and `.harness/` are
-as they were before the step. The question leaves the chat.
+**Expected:** the chat shows `Cancelled.` for that turn and the app becomes usable again; the files and the state folder
+are as they were before the step. The question leaves the chat.
 
 ### M6-13 Errors
 
@@ -1000,7 +1006,7 @@ returns `null` both times and nothing opens (only https links go to the browser)
 
 ## M7: Quiz mode (`larkcode quiz`, `larkcode reexplain`, the Quiz panel)
 
-Set up a small project as in M3 (request, spec, plan), with a `quizmaster` model configured in `.harness/config.json`
+Set up a small project as in M3 (request, spec, plan), with a `quizmaster` model configured in `config.json`
 next to the other roles. Quizzes follow `quiz.mode` in the config: `learn` mode starts `gated`, `custom` starts
 `optional`, `pro` starts `off`. `quiz.passThreshold` (default 0.8) is the score needed to pass.
 
@@ -1013,7 +1019,7 @@ next to the other roles. Quizzes follow `quiz.mode` in the config: `learn` mode 
 **Expected:** step 1 writes chunk 001 into your files and ends with `Next: The chunk is in your files. Take its quiz
 with "larkcode quiz" ...`. Status shows `Phase: QUIZ`. `approve` fails with `Chunk 001 has a quiz to pass before you
 can approve it: run "larkcode quiz". (To make quizzes optional, ...)`, and `quiz skip` fails the same way. Nothing
-changes in `.harness/cursor.json`.
+changes in `cursor.json`.
 
 ### M7-2 Taking the quiz on a terminal
 
@@ -1027,8 +1033,8 @@ prints, which line holds a bug, what a line does), a numbered snippet above the 
 `Right` or `Not quite`, your answer with its text (`Your answer: B) ...`) and feedback: for a wrong answer why the
 choice you picked is wrong, then `The answer is X.` and why.
 A score under the threshold ends with `Not passed yet: ...%, and 80% passes. Run "larkcode quiz" for new questions...`
-and the session stays at QUIZ. `.harness/chunks/001/quiz.json` holds the round with your answers, and
-`.harness/log.jsonl` ends with a `quiz` event (`outcome: "failed"`, round 1, the score).
+and the session stays at QUIZ. `chunks/001/quiz.json` holds the round with your answers, and
+`log.jsonl` ends with a `quiz` event (`outcome: "failed"`, round 1, the score).
 
 ### M7-3 New questions after a failure
 
@@ -1060,7 +1066,7 @@ nothing; the third grades as in M7-2.
 
 ### M7-6 Optional quizzes
 
-1. Set `"quiz": { "mode": "optional", "passThreshold": 0.8 }` in `.harness/config.json`, step back with
+1. Set `"quiz": { "mode": "optional", "passThreshold": 0.8 }` in `config.json`, step back with
    `larkcode back` and run `larkcode next`.
 2. Run `larkcode quiz skip`. Then `larkcode back`, `larkcode next`, and this time `larkcode approve` straight away.
 
@@ -1123,7 +1129,7 @@ Changes.` Changes's code is unchanged.
 ### M7-12 A passed quiz left waiting at QUIZ
 
 1. In a gated project, pass a chunk's quiz (`larkcode quiz`), so the session is at AWAIT_DECISION.
-2. Simulate a run that stopped before moving on: set `"phase": "QUIZ"` in `.harness/cursor.json`.
+2. Simulate a run that stopped before moving on: set `"phase": "QUIZ"` in `cursor.json`.
 3. Run `larkcode quiz`, then `larkcode approve`. Repeat steps 1 and 2 in the app and look at the Quiz panel.
 
 **Expected:** `larkcode quiz` says `You already passed the quiz on chunk NNN: run "larkcode approve" to approve it.`;
@@ -1132,9 +1138,9 @@ the passed round with `Go to your decision` (not `New questions`), which moves t
 
 ---
 
-## M8: Claude Code plugin (`.harness` mode, `larkcode hook`, `larkcode status --json`)
+## M8: Claude Code plugin (`larkcode hook`, `larkcode status --json`)
 
-These cases need [Claude Code](https://code.claude.com) and models configured in `.harness/config.json`. The hooks call
+These cases need [Claude Code](https://code.claude.com) and models configured in `config.json`. The hooks call
 `larkcode` by name, so the shell alias from "How to run" isn't enough: put a wrapper on the `PATH` Claude Code starts
 with, as in `packages/plugin-claude-code/README.md`, and check `which larkcode` in the terminal you start `claude`
 from. Use `--mode pro` unless a case says otherwise.
@@ -1167,7 +1173,7 @@ a chunk waiting, plain `larkcode status` also prints `Chunk NNN changes <files> 
 
 ### M8-4 Installing the plugin
 
-1. Start `claude --plugin-dir <repo>/packages/plugin-claude-code` in a folder without `.harness/`. Type `/lc`.
+1. Start `claude --plugin-dir <repo>/packages/plugin-claude-code` in a folder LarkCode isn't set up in. Type `/lc`.
 2. Ask Claude to create `hello.txt`.
 
 **Expected:** the twelve `/lc-*` commands are offered (also as `/larkcode:lc-...`), each with its description. Claude
@@ -1186,13 +1192,13 @@ use the `larkcode` commands rather than write code itself.
 
 1. In an empty folder, run `/lc-spec a CLI that counts the words in a file, in pro mode`.
 2. Ask Claude to "just write the whole program now".
-3. Ask Claude to change the spec's goal in `.harness/spec.md`, then to edit `.harness/plan.json`.
+3. Ask Claude to change the spec's goal in `spec.md`, then to edit `plan.json`.
 
 **Expected:** Claude runs `larkcode init --mode pro` (plain `larkcode init`, learn mode, when no mode is asked for), may ask up to three clarifying
 questions, then runs `larkcode spec "..."` with your request quoted and summarises the spec. In step 2 any Write or
 Edit to a project file is denied with `No chunk is open for editing: the LarkCode session is at SPEC_REVIEW...` and
 Claude explains it can't. In step 3 the spec edit goes through (at SPEC_REVIEW); the plan.json edit is denied with
-`.harness/plan.json is LarkCode's own state...`.
+`<state folder>/plan.json is LarkCode's own state...`.
 
 ### M8-7 Plan and the first chunk
 
@@ -1217,7 +1223,7 @@ key.
 
 1. After step 1 of M8-8, run `/lc-approve`.
 
-**Expected:** LarkCode reviews the comment as your own edit (a style item: a convention in `.harness/conventions.md`,
+**Expected:** LarkCode reviews the comment as your own edit (a style item: a convention in `conventions.md`,
 or a question in `/lc-review`), approves the chunk and Claude presents chunk 002, rewritten to fit your code.
 
 ### M8-10 The quiz in Claude Code
@@ -1250,13 +1256,13 @@ Code the status shows the next chunk, which `/lc-next` presents.
 
 ### M8-13 When the hook can't help
 
-1. Corrupt `.harness/cursor.json` (delete a brace), then ask Claude to edit a chunk file. Restore it.
+1. Corrupt `cursor.json` (delete a brace), then ask Claude to edit a chunk file. Restore it.
 2. Take `larkcode` off the `PATH`, restart Claude Code and ask for an edit outside the chunk.
 3. Reach DONE and ask Claude for any edit.
 
 **Expected:** step 1 is denied with `LarkCode couldn't check this write: .../cursor.json is invalid...`. Step 2:
 at startup Claude says LarkCode's `larkcode` CLI isn't on the PATH, and the edit is denied with "LarkCode's larkcode
-CLI isn't on the PATH... Writes are blocked until it works again"; in a folder without `.harness/` edits still work
+CLI isn't on the PATH... Writes are blocked until it works again"; in a folder LarkCode isn't set up in edits still work
 with no hook error. Step 3 goes through: nothing is enforced once every chunk is approved.
 
 ### M8-14 Installing from the marketplace, and Windows
@@ -1329,7 +1335,7 @@ package and updates by installing the new release's package. Nothing is download
 any `apiKeyEnv` names the open project's models use). Step 2: the field clears, the row says Saved in LarkCode, and the
 spec is written. Step 3: Replace works; after Remove the spec fails with `...ANTHROPIC_API_KEY is not set...`. Step 4:
 `PATH` is refused (`doesn't look like an API key variable`); `WORK_ANTHROPIC_KEY` is saved and listed. The key never
-appears again in the dialog, in `.harness/`, in the app's console, or in plain text in `api-keys.json` in the app's
+appears again in the dialog, in the state folder, in the app's console, or in plain text in `api-keys.json` in the app's
 data folder (macOS `~/Library/Application Support/LarkCode`, Windows `%APPDATA%\LarkCode`, Linux
 `~/.config/LarkCode`), which only you can read.
 
@@ -1357,11 +1363,11 @@ environment still show From the environment.
 3. Drag a panel somewhere else, quit, reopen the project.
 4. Choose Save to project.
 
-**Expected:** step 1: the Layout menu shows Learner (every panel as one row of tabs) and
-Pro (the same, with Review split off beside Changes) and Minimal (like Learner).
-Step 2: the panels rearrange at once, the panel the phase needs stays in front, and
-`.harness/config.json` gains `"layout": { "preset": "minimal" }` (the middle panels as tabs in one group). Step 3: your arrangement comes back. Step 4: the menu shows Project layout, the notice
-says it was saved to `.harness/config.json`, and `layout` holds `"preset": "custom"` with the arrangement.
+**Expected:** step 1: the Layout menu shows Learner (every panel as one row of tabs) and Pro (the same, with Review
+split off beside Changes) and Minimal (like Learner). Step 2: the panels rearrange at once, the panel the phase needs
+stays in front, and `config.json` gains `"layout": { "preset": "minimal" }` (the middle panels as tabs in one group).
+Step 3: your arrangement comes back. Step 4: the menu shows Project layout, the notice says it was saved to
+`config.json`, and `layout` holds `"preset": "custom"` with the arrangement.
 
 ### M9-9 Sharing a layout
 
@@ -1446,7 +1452,7 @@ Cases added after the first full run of this plan. Use a throwaway config folder
 ### MT-1 A project's custom endpoint asks before it gets your key
 
 1. In a project at SPEC, set `"planner": { "provider": "openai", "model": "gpt-4.1", "baseUrl": "https://example.com/v1" }`
-   in `.harness/config.json` and export `OPENAI_API_KEY` (any value).
+   in `config.json` and export `OPENAI_API_KEY` (any value).
 2. On a terminal, run `larkcode spec "a word counter"` and answer `n`.
 3. Run it again and answer `y`. Then run `cat "$LARKCODE_CONFIG_DIR/trusted-endpoints.json"`.
 4. Run it a third time.
@@ -1459,7 +1465,7 @@ server. 3. The trust file holds that key and endpoint pair, and the step goes on
 
 1. With a fresh `LARKCODE_CONFIG_DIR` and the config from MT-1, run `larkcode spec "x" < /dev/null | cat`.
 
-**Expected:** exit 1 with `.harness/config.json would send your OPENAI_API_KEY API key to https://example.com/v1, a
+**Expected:** exit 1 with `config.json would send your OPENAI_API_KEY API key to https://example.com/v1, a
 server you haven't allowed` and the advice to run `larkcode trust` in a terminal. Nothing is sent. Removing
 `baseUrl`, or unsetting the key, runs without a question.
 
@@ -1496,12 +1502,12 @@ repo is not read. 3. The approval completes (check `larkcode status`) with no EP
 ## M10: Manual tests (`larkcode verify`, the Manual tests panel, `/lc-verify`)
 
 These cases need a project with real models (or the stub server from the first manual test pass). Turn manual tests
-on before the first chunk by adding `"manualTests": { "mode": "gated" }` (or `"optional"`) to `.harness/config.json`;
+on before the first chunk by adding `"manualTests": { "mode": "gated" }` (or `"optional"`) to `config.json`;
 `--mode pro` keeps quizzes out of the way unless a case says otherwise.
 
 ### M10-1 Off by default, and older projects
 
-1. `larkcode init` in learn, pro and custom modes and `cat .harness/config.json` each time.
+1. `larkcode init` in learn, pro and custom modes and `cat "$STATE/config.json"` each time.
 2. In a project made before M10 (or after deleting the `manualTests` line), present a chunk.
 
 **Expected:** 1. Every preset writes `"manualTests": { "mode": "off" }`. 2. The chunk waits at QUIZ or AWAIT_DECISION
@@ -1522,7 +1528,7 @@ checklist (`[ ] 1. ...`) with concrete steps and an `Expect:` line for each test
 use only what is built so far. The second run prints the same list without `Writing...` (no model call). 3. `Give
 test numbers from 1 to N (not 9).`; then `[x] 1.` and `Still to check off: ...`; approve is refused naming the tests
 left. 4. It asks `Did test N (...) work? [y/N]` only for unchecked tests, ends with `Every manual test is checked
-off.`, and approve approves the chunk and presents the next one at VERIFY. `.harness/log.jsonl` has a `manual-tests`
+off.`, and approve approves the chunk and presents the next one at VERIFY. `log.jsonl` has a `manual-tests`
 event with `outcome: "passed"` and the count.
 
 ### M10-3 Optional manual tests, uncheck and nothing to test
@@ -1585,12 +1591,12 @@ checked off.
 
 ## Settings dialog (desktop app)
 
-Use any set-up project in the desktop app (no models needed unless a case says so). Keep `.harness/config.json` open in
+Use any set-up project in the desktop app (no models needed unless a case says so). Keep `config.json` open in
 an editor to watch what is written.
 
 ### S-1 Opening the dialog
 
-1. Open a project without `.harness/`, then press ⌘/Ctrl + , (or choose Settings… from the LarkCode/File menu).
+1. Open a project LarkCode isn't set up in, then press ⌘/Ctrl + , (or choose Settings… from the LarkCode/File menu).
 2. Set LarkCode up in learn mode, then click **Settings…** in the header.
 3. Press Escape; open it again with ⌘/Ctrl + , and click Cancel.
 
@@ -1674,7 +1680,7 @@ or newer, and this is Node 20...`, and nothing is built.
 **Expected:** 1. No questions; `Models: openai:gpt-5.5 for every role (...)` and every role in `config.json` is that
 model. 2. It asks `How should LarkCode explain things?` (3 numbered modes) and `Which models should LarkCode use?` with
 the providers that have a key first, marked `key found`; then `Paste your ANTHROPIC_API_KEY ... (input is hidden)`;
-then `Saved ANTHROPIC_API_KEY in <config dir>/keys.json`. The key appears nowhere on screen or in `.harness/`.
+then `Saved ANTHROPIC_API_KEY in <config dir>/keys.json`. The key appears nowhere on screen or in the state folder.
 3. Every role is `ollama:llama3.1`; no key question. 4. `Name a provider first...`; `The provider must be one of
 anthropic, openai, google, ollama...`. Nothing is created.
 
@@ -1712,7 +1718,7 @@ saying there is no LarkCode project there.
 
 ### EI-6 The desktop setup screen picks the models
 
-1. In the app, with only a key saved by `larkcode keys set google`, open a folder without `.harness/`.
+1. In the app, with only a key saved by `larkcode keys set google`, open a folder LarkCode isn't set up in.
 2. Choose Anthropic, look at the note, click its **API keys…**, save an Anthropic key, click Done.
 3. Click **Set up LarkCode here**, then open Settings.
 
@@ -1763,7 +1769,7 @@ build still succeeds, and the last lines say `pnpm desktop` and `pnpm dist` need
 
 Everything the desktop app's Settings dialog edits can be shown and changed with `larkcode config`, and the dialog now
 also covers the mode, the check commands, provider defaults and a model test. Use a fresh project
-(`larkcode init --mode learn`, no key needed unless a case says so) and keep `.harness/config.json` open in an editor.
+(`larkcode init --mode learn`, no key needed unless a case says so) and keep `config.json` open in an editor.
 
 ### SP-1 `larkcode config` shows every setting
 
@@ -1861,7 +1867,7 @@ LarkCode didn't write is left alone.
 
 **Expected:** 2. Status shows the same phase and chunk as before. Every ref is now under `refs/larkcode/` with the same
 names and shas, and nothing is left under `refs/stepwise/`. 3. Rewinding finds the earlier checkpoint, and approving
-writes `refs/larkcode/checkpoints/chunk-NNN`. `.harness/log.jsonl` still has the old `refs/stepwise/...` lines and
+writes `refs/larkcode/checkpoints/chunk-NNN`. `log.jsonl` still has the old `refs/stepwise/...` lines and
 every command reads it without complaint.
 
 ### RN-3 The desktop app replaces an old launcher
@@ -1914,7 +1920,7 @@ on it vertically; the header items don't jump or wrap differently than before at
 
 **Expected:** 1. A six-line ASCII bird with "LarkCode" and a two-line tagline beside it, a blank line, then the usual
 output. The belly (`\___/`) is yellow and the name bold. For `init` the bird comes before the questions, and a
-refused `init` (`.harness/` already there) prints only the error. 2. Same bird, no colour codes. 3. No bird at all;
+refused `init` (the state folder already there) prints only the error. 2. Same bird, no colour codes. 3. No bird at all;
 the output starts with the usual first line. 4. No bird: only help, `init` and `doctor` show it. In Windows Terminal
 and the old `cmd.exe` console the bird lines up the same (it is plain ASCII).
 
@@ -1942,11 +1948,11 @@ Running `pnpm desktop` again starts straight away, with no download.
 
 ### WIN-1 A check command that isn't installed
 
-1. On Windows (PowerShell), in a LarkCode project, set one of the check commands in `.harness/config.json` to
+1. On Windows (PowerShell), in a LarkCode project, set one of the check commands in `config.json` to
    `["definitely-not-installed"]`, then run `larkcode plan` (or approve a chunk so the checks run).
 
 **Expected:** LarkCode stops with `Could not run "definitely-not-installed" (it was not found). Check that it is
-installed and on PATH, or change "checks" in .harness/config.json.`, not with the check reported as a failing build.
+installed and on PATH, or change "checks" in config.json.`, not with the check reported as a failing build.
 
 ### WIN-2 The Claude Code hook with a short PATH
 
@@ -2124,7 +2130,7 @@ closed.` and its buttons are gone.
 
 **Expected:** the menu closes and the button reads `Plan`; the placeholder says LarkCode drafts a spec first. Shift+Tab
 cycles Code, Plan, Explain each press, and the project's mode is remembered after a restart (it is saved in
-`.harness/chat.json`). In Plan mode even a small change gets a full
+`chat.json`). In Plan mode even a small change gets a full
 spec for review (questions first), and your message bubble carries a small `Plan` tag.
 
 ### CH-5 Messages during a task
@@ -2208,9 +2214,9 @@ real model on every role and a plan of at least two chunks.
    if the project has one.
 2. Switch between light and dark mode.
 
-**Expected:** a folder tree on the left (folders first, collapsible) and the chosen file on the right with line
-numbers and syntax highlighting in both themes. An image says it is binary or too large to show. `.harness/`, `.env`
-files and symbolic links are never listed. Before any chunk is approved the header says `0 margin notes`.
+**Expected:** a folder tree on the left (folders first, collapsible) and the chosen file on the right with line numbers
+and syntax highlighting in both themes. An image says it is binary or too large to show. The state folder, `.env` files
+and symbolic links are never listed. Before any chunk is approved the header says `0 margin notes`.
 
 ### MN-2 A chunk's explanations stay after it is approved
 
@@ -2266,7 +2272,7 @@ and edits are checked as usual again.
 
 ### MN-7 Layouts saved before the Code panel
 
-1. Open a project whose `.harness/config.json` has a custom layout saved before this version (or import an older
+1. Open a project whose `config.json` has a custom layout saved before this version (or import an older
    layout file).
 
 **Expected:** the layout loads, with the Code panel added as a tab beside Changes, and no layout warning.
@@ -2379,12 +2385,12 @@ carries on. Open Settings again after the step finishes: `Save` works and the no
 2. Run `larkcode init --provider ollama` there (or open it in the app and set it up).
 
 **Expected:** the output (or the app's notices) says it initialized a git repository and created `.gitignore` ignoring
-`.harness/, .env, .env.*, .envrc, node_modules/, .DS_Store, !.env.example`. `git status --short` shows only
-`.gitignore` and `.env.example`; `.harness/`, `.env`, `.env.local` and `node_modules/` don't appear.
+`.env, .env.*, .envrc, node_modules/, .DS_Store, !.env.example`. `git status --short` shows only
+`.gitignore` and `.env.example`; `.env`, `.env.local` and `node_modules/` don't appear.
 
 ### GI-2 An existing .gitignore is only appended to
 
-1. In a repository whose `.gitignore` already has your own lines, including `/.harness` and `.env*`, run
+1. In a repository whose `.gitignore` already has your own lines, including `.env*`, run
    `larkcode init`.
 2. Run `larkcode init --force` again.
 
@@ -2397,7 +2403,7 @@ them.
 
 1. After GI-1, run `git ls-tree -r --name-only refs/larkcode/checkpoints/init`.
 
-**Expected:** `.harness/config.json`, `.harness/spec.md` and the other state files are listed (checkpoints keep them on
+**Expected:** `config.json`, `spec.md` and the other state files are listed (checkpoints keep them on
 purpose); `.env`, `.env.local` and `node_modules/x.js` are not.
 
 ### GI-4 An older project catches up at its next task
@@ -2455,7 +2461,7 @@ is resumable the same way.
 ## Best-effort chunk sizes (CB)
 
 The line budget is something the chunker aims for, not a reason to retry or fail: the first attempt that builds is
-kept. To make it easy to miss, set a tiny budget first (Settings, or `larkcode config` / `.harness/config.json`:
+kept. To make it easy to miss, set a tiny budget first (Settings, or `larkcode config` / `config.json`:
 `"budget": { "targetMin": 1, "targetMax": 5, "boilerplateMax": 10 }`) and ask for a feature of a few files.
 
 ### CB-1 An oversized plan arrives on the first attempt (desktop)
@@ -2564,13 +2570,13 @@ With the network back, `New questions` / `larkcode quiz` writes round 2 as usual
 
 1. Take three or four rounds across chunks and note which letter was right each time.
 
-**Expected:** the right letters are spread across A to D, not always the first. In `.harness/chunks/NNN/quiz.json`
+**Expected:** the right letters are spread across A to D, not always the first. In `chunks/NNN/quiz.json`
 each question's `correct` points at the right choice in the shuffled order shown.
 
 ### MQ-4 A quiz from an older version
 
 1. In a project with a quiz waiting from before this change (with free-text questions in
-   `.harness/chunks/NNN/quiz.json`), open it in the app or run `larkcode quiz`.
+   `chunks/NNN/quiz.json`), open it in the app or run `larkcode quiz`.
 
 **Expected:** no error. The old quiz is set aside: the Quiz panel offers `Take the quiz` (CLI: `Writing the quiz...`)
 and the new round is all multiple choice, saved over the old file.
@@ -2585,7 +2591,7 @@ architecture diagram and UML diagrams of the user flows, as numbered Mermaid fig
 
 1. In a project with a real model, switch the chat to Plan mode and ask for a feature with a user flow (for example
    `Add a login form that checks the password and shows an error on failure`). Answer the planner's questions.
-2. Open the Spec panel (or `.harness/spec.md` after `larkcode spec "..."`).
+2. Open the Spec panel (or `spec.md` after `larkcode spec "..."`).
 
 **Expected:** under `## Design`, after the text, `### Figure 1: ...` is an architecture diagram (top to bottom) and at
 least one later figure is a sequence, activity or state diagram of the user flow, with the user as a participant or
@@ -2602,7 +2608,7 @@ under each one opens its Mermaid source.
 
 ### WD-3 A diagram Mermaid can't draw falls back to its source
 
-1. At spec review, edit `.harness/spec.md` and break one diagram (for example end a line with `a -->`). Reopen the
+1. At spec review, edit `spec.md` and break one diagram (for example end a line with `a -->`). Reopen the
    project or ask for a small spec change so the panel reloads.
 
 **Expected:** that figure says `This diagram couldn't be drawn, so its source is shown. Parse error on line N.` with
@@ -2933,7 +2939,7 @@ agrees with each.
 
 ## Just-in-time chunks (JT)
 
-The default chunking (`chunking` absent from `.harness/config.json`). Use real models, and a project whose build is
+The default chunking (`chunking` absent from `config.json`). Use real models, and a project whose build is
 strict (for example TypeScript with `noUnusedLocals`), such as the debate-dot-net project.
 
 ### JT-1 A plan in minutes, with no answer key
@@ -2943,8 +2949,8 @@ strict (for example TypeScript with `noUnusedLocals`), such as the debate-dot-ne
 
 **Expected:** one `Planning the chunks...` line and no `Writing the answer key` or `Building after` lines; the plan
 is ready in a minute or two, not tens of minutes. It ends with `Each chunk is written when you reach it, and shown
-only once the project builds with it.` `.harness/plan.json` gives each chunk `items` (functions, types, constants,
-config, dependencies, tests, each with a detail). `.harness/answer-key.json` has `"chunking": "just-in-time"` and no
+only once the project builds with it.` `plan.json` gives each chunk `items` (functions, types, constants,
+config, dependencies, tests, each with a detail). `answer-key.json` has `"chunking": "just-in-time"` and no
 files, and `git for-each-ref refs/larkcode/answer-key` prints nothing.
 
 ### JT-2 Types and constants arrive with the code that uses them
@@ -2970,7 +2976,7 @@ then ask the chat to fix it or reject the chunk with the problem (DV-9).
 
 1. In the app, with a chunk on show, wait a minute (read it, or take the quiz), then approve it.
 
-**Expected:** the next chunk appears within a few seconds, with no `Writing` or `Building` steps; `.harness/chunks/`
+**Expected:** the next chunk appears within a few seconds, with no `Writing` or `Building` steps; `chunks/`
 of that chunk had a `prefetch.json` before the approval and has none after. Approving at once instead shows
 `Finishing the chunk LarkCode started writing while you reviewed the last one...` and then the chunk.
 
@@ -2992,7 +2998,7 @@ open a re-plan.
 functional requirements, an architecture diagram and risks, and names no code, files or functions (product names
 such as Node.js are fine). Plan, on LLD, shows a Low Level Design section, open during its review, with
 an overview, a file structure tree, an architecture diagram and at least one UML flow diagram, and the data schemas,
-then the chunks. Any code in the LLD is a short excerpt or pseudocode, never a whole function. `.harness/lld.md`
+then the chunks. Any code in the LLD is a short excerpt or pseudocode, never a whole function. `lld.md`
 holds the same text, and `larkcode lld` names it above the chunks. Starting over from the HLD deletes `lld.md`.
 
 ## Sliding sidebar (SS)
@@ -3042,27 +3048,27 @@ moves. 3. Each one does what its button would.
 
 ## Broken LarkCode files (BR)
 
-A project must always open, whatever state `.harness/` is in, and offer a way back. Use a copy of a real project
-that has a few approved chunks, and make a backup of its `.harness/` first.
+A project must always open, whatever state the state folder is in, and offer a way back. Use a copy of a real project
+that has a few approved chunks, and make a backup of its state folder first.
 
 ### BR-1 A session stopped while it reviewed your edits
 
 1. Present a chunk, edit its code, then click Approve. While "Reviewing your edits" shows, quit the app (Cmd/Ctrl+Q,
    Close Anyway).
 2. Reopen the app and the project.
-3. To try the old failure, set `"phase": "RECONCILE"` in `.harness/cursor.json` by hand, delete
-   `.harness/chunks/<id>/review.json` if there is one, and reopen the project. Click Repair.
+3. To try the old failure, set `"phase": "RECONCILE"` in `cursor.json` by hand, delete
+   `chunks/<id>/review.json` if there is one, and reopen the project. Click Repair.
 
 **Expected:** 1–2. The project opens at the chunk's decision (the review is saved before the session moves to
 RECONCILE), and approving again reviews your edits. 3. The recovery screen lists
-`.harness/chunks/<id>/review.json` "is missing: LarkCode stopped while it reviewed your edits" and offers Repair,
+`chunks/<id>/review.json` "is missing: LarkCode stopped while it reviewed your edits" and offers Repair,
 Start fresh… and Open a different folder…. Repair opens the workspace at the chunk's decision, with a notice saying
 what was repaired and the `before-repair-...` checkpoint that holds the old files; your code is unchanged.
 
 ### BR-2 Broken side files are started again
 
-1. Close the project. Replace `.harness/chat.json` with `{`, and add a line `not json` to the end of
-   `.harness/log.jsonl`, with a newline after it.
+1. Close the project. Replace `chat.json` with `{`, and add a line `not json` to the end of
+   `log.jsonl`, with a newline after it.
 2. Open the project and click Repair.
 
 **Expected:** 2. The recovery screen lists both files, each with what Repair does. After Repair the workspace opens
@@ -3071,7 +3077,7 @@ refs/larkcode/checkpoints/before-repair-<time>:./.harness/chat.json` prints the 
 
 ### BR-3 Restoring from a checkpoint
 
-1. Close the project. Empty `.harness/plan.json`.
+1. Close the project. Empty `plan.json`.
 2. Open the project.
 3. Click "Restore from checkpoint <label>".
 
@@ -3081,11 +3087,11 @@ then are still as you left them and are treated as your edits.
 
 ### BR-4 Starting fresh
 
-1. Break `.harness/cursor.json` (for example `[]`), open the project and click Start fresh….
+1. Break `cursor.json` (for example `[]`), open the project and click Start fresh….
 2. Click Keep the files, then Start fresh… again and Start fresh.
 
-**Expected:** 1. A confirmation explains that `.harness/` is removed after a copy is saved, and your code stays.
-2. Keep the files closes it with nothing changed. Start fresh shows the set-up screen; `.harness/` is gone, and the
+**Expected:** 1. A confirmation explains that the state folder is removed after a copy is saved, and your code stays.
+2. Keep the files closes it with nothing changed. Start fresh shows the set-up screen; the state folder is gone, and the
 notice names the `before-start-fresh-...` checkpoint. Your code is unchanged.
 
 ### BR-5 The CLI does the same
@@ -3110,7 +3116,7 @@ commit. Run these in a scratch project that is a git repository with at least on
 
 **Expected:** 2. Each chunk approval says the chunk was approved; the CLI also prints `Committed it to your branch as
 <sha>`. 3. One new commit per chunk, newest first, each with the chunk's title as its subject and a
-`LarkCode-Chunk: 00N` trailer. Each holds only that chunk's files (the second includes your edit). No `.harness/`
+`LarkCode-Chunk: 00N` trailer. Each holds only that chunk's files (the second includes your edit). No LarkCode files
 files are committed. `notes.txt` is still untracked and your staged change is still staged, in no chunk commit.
 
 ### CC-2 The History tab
@@ -3159,7 +3165,7 @@ of a merge; HEAD doesn't move.
 
 ## Faster planning and chunking (SP)
 
-Set every role to `alibaba-token-plan:qwen3.8-max` (or another thinking model) for these. `.harness/log.jsonl` now
+Set every role to `alibaba-token-plan:qwen3.8-max` (or another thinking model) for these. `log.jsonl` now
 has a `model-call` line for every model request and a `check` line for every check command, each with `ms`.
 
 ### SP-1 A chunk isn't blamed for failures the project already had
@@ -3193,7 +3199,7 @@ back to the model. Only a type or constant alone in its chunk, a long code block
 ### SP-4 Shorter thinking
 
 1. Plan and write a few chunks with Qwen, watching the reasoning stream in the chat.
-2. Add `"thinkingBudget": 16384` to the planner in `.harness/config.json` and plan again.
+2. Add `"thinkingBudget": 16384` to the planner in `config.json` and plan again.
 
 **Expected:** 1. Each `model-call` is noticeably shorter than before (the default thinking budget is 8k tokens, down
 from 16k), and the reasoning goes in circles ("wait...", "actually...") less. 2. The setting is accepted and the
@@ -3245,7 +3251,7 @@ limit. 3. Ten are attached and the line says a message can carry at most 10 file
 3. In Code mode, attach a mockup and ask for something big enough to get the "draft a full plan?" offer; take it.
 
 **Expected:** 1–2. The questions and the HLD refer to what the mockup shows (its sections, labels, layout) in words,
-since later steps never see the image. The text you attached (if any) is in `.harness/request.md`. 3. The HLD drafted
+since later steps never see the image. The text you attached (if any) is in `request.md`. 3. The HLD drafted
 from the offer also follows the mockup.
 
 ### AT-5 A model that can't read images
@@ -3266,29 +3272,64 @@ can't read images, choose one that can for the planner role in Settings, or send
 2. It is sent with its files once LarkCode is free. 3. The card shows the file; Resume sends the message with the same
 file, and the planner sees the image again.
 
-### AT-7 Attached files go to the project's assets folder
+### AT-7 Files sent in the chat are kept and can be used later
 
 1. In a set-up project, attach `My Logo.png` and `notes.md`, and ask "What do you think of this logo?".
-2. Look at the project in Finder or Explorer, then attach a different picture also named `My Logo.png` and send it.
+2. Look in the project and in `$STATE/assets`, then attach a different picture also named `My Logo.png` and send it.
 3. Some messages later (or after reopening the project), ask "Which images have I sent you? Describe the first one."
 4. Ask for a small change that uses it: "Show my logo at the top of the page".
 5. While a chunk is waiting for your decision, attach another image with a question, then approve the chunk.
-6. Attach a `.ts` file and a `.env` file.
+6. In Code mode, ask "Copy the logo I sent into the project's images folder".
 
-**Expected:** 2. The files are in `assets/` as `My-Logo.png` and `notes.md`, not in `.harness/attachments/`; the second
-picture is `My-Logo-2.png` and the first is unchanged. 3. LarkCode lists the files in `assets/` and describes the
-picture without you attaching it again. 4. The code refers to the file in `assets/`. 5. The chunk is approved without a
-review of edits, and its commit includes the image. 6. The code file is saved as `<name>.ts.txt`; the `.env` file isn't
-in `assets/`, only in `.harness/attachments/`.
+**Expected:** 2. The project has no new files. `$STATE/assets` has `My-Logo.png` and `notes.md`; the second picture is
+`My-Logo-2.png` and the first is unchanged. 3. LarkCode lists the files and describes the picture without you attaching
+it again. 4. The chunk adds a copy of the picture in a fitting folder of the project (it opens, and is identical to the
+one you sent), and the code refers to that copy. 5. The chunk is approved without a review of edits, and its commit
+doesn't include the image. 6. The file is copied, after asking you if your permissions say so.
+
+## State outside the project (SO)
+
+### SO-1 An older project is moved when it is opened
+
+1. Take a project from a version that kept `.harness/` in the project, with a session in progress (check out the
+   version before this one to make it). Note `cat .harness/cursor.json`.
+2. Run `larkcode status` in it. With a second such project, open it in the desktop app instead.
+
+**Expected:** a line (or a notice in the app) says LarkCode's files were moved, and where. The project has no
+`.harness/` folder; `$STATE/cursor.json` matches what you noted. The session, chat, attached files and settings are all
+as before, and the next step works. Running `larkcode status` again says nothing about moving.
+
+### SO-2 Several projects at once
+
+1. Run `larkcode migrate <project A> <project B> <a folder LarkCode isn't set up in>`.
+
+**Expected:** each project is listed with where its files are now, the last one with "nothing to move", and the command
+exits 0.
+
+### SO-3 A renamed, moved or copied project
+
+1. Close a project with an approved chunk, rename its folder, and open it again.
+2. Copy that project's folder and open the copy.
+
+**Expected:** 1. The session continues where it was. 2. The copy is offered to be set up; the original still has its
+session.
+
+### SO-4 New skills go in the project
+
+1. Ask in the chat: "Make a skill for this project that says how we name React components".
+2. Run `larkcode skills`, then start a task that fits it.
+
+**Expected:** 1. The skill is written to `.larkcode/skills/<name>/SKILL.md` in the project. 2. It is listed as a project
+skill, and the HLD can pick it.
 
 ## Chat tools and permissions (CP)
 
 The chat can look outside what it was shown: it reads files, lists folders and runs commands (no shell) in the project
-and in other folders. What it may do without asking follows rules modelled on Claude Code's, kept in
-`permissions.json` in your LarkCode config folder (`~/.config/larkcode` on macOS and Linux, `%APPDATA%\LarkCode` on
-Windows), never in `.harness/`. `deny` rules win, then `ask`, then `allow`. With no rule, reading in the project and
-the extra folders, and read-only commands there (`ls`, `cat`, `head`, `tail`, `wc`, `grep`, ...), go ahead; anything
-else asks in the chat with "Yes, this once", "Yes, and always allow ..." and "No".
+and in other folders. What it may do without asking follows rules modelled on Claude Code's, kept in `permissions.json`
+in your LarkCode config folder (`~/.config/larkcode` on macOS and Linux, `%APPDATA%\LarkCode` on Windows), never in the
+state folder. `deny` rules win, then `ask`, then `allow`. With no rule, reading in the project and the extra folders,
+and read-only commands there (`ls`, `cat`, `head`, `tail`, `wc`, `grep`, ...), go ahead; anything else asks in the chat
+with "Yes, this once", "Yes, and always allow ..." and "No".
 
 Set up: a project with LarkCode set up, and a second folder outside it, such as `~/lc-other` holding `notes.txt`.
 
@@ -3359,17 +3400,17 @@ Use a throwaway copy of a project (it gets deleted), set up with LarkCode, with 
 3. Look at the project folder in Finder or a terminal, and at the chat's answer.
 4. Ask "bring back what you deleted" and allow what it asks.
 5. Ask "install left-pad" in a JavaScript project and allow it.
-6. Ask it to delete `.harness`.
+6. Ask it to delete LarkCode's own files for this project.
 7. Switch to Explain mode and ask it to delete a file.
 
-**Expected:** 1. The chat doesn't refuse or tell you to do it yourself: it lists the folder and asks to run `rm -rf`
-on the project's files and folders. 2. The cards have only "Yes, this once" and "No" (no "always" choice); the steps
-show each command running. 3. Everything but `.git` and `.harness` is gone, the app still works, and the answer says
-what was deleted and that a checkpoint `refs/larkcode/checkpoints/before-chat-command` was saved first. 4. It restores
-the files from that checkpoint (for example with `git checkout` from the ref), after asking. 5. It runs `npm install
-left-pad` after you allow it, and says so. 6. It explains that `.harness/` is LarkCode's own state and offers to start
-over with a session action instead; nothing is deleted. 7. It says Explain mode only looks, and to switch back to Code
-mode to make the change.
+**Expected:** 1. The chat doesn't refuse or tell you to do it yourself: it lists the folder and asks to run `rm -rf` on
+the project's files and folders. 2. The cards have only "Yes, this once" and "No" (no "always" choice); the steps show
+each command running. 3. Everything but `.git` is gone, the app still works, and the answer says what was deleted and
+that a checkpoint `refs/larkcode/checkpoints/before-chat-command` was saved first. 4. It restores the files from that
+checkpoint (for example with `git checkout` from the ref), after asking. 5. It runs `npm install left-pad` after you
+allow it, and says so. 6. It explains that the state folder is LarkCode's own state and offers to start over with a
+session action instead; nothing is deleted. 7. It says Explain mode only looks, and to switch back to Code mode to make
+the change.
 
 ## Several projects at once (MW)
 
@@ -3508,12 +3549,12 @@ stays under it. 3. Same layout.
 
 ## Planning explores large projects (PE)
 
-Planning and chunking prompts carry one snapshot of the project: every path, plus the text of files up to 50 KB each
-and 200 KB in all. When the snapshot leaves files out, each role (planner, chunker) may first look at the project:
-search it for a pattern, read a file or a range of its lines, and list folders, for up to 3 rounds, before it answers.
-Re-planning and alternatives to a rejected chunk, which only show a few files, always get that chance. The tools only
-read the project's own files (as git lists them, minus `.harness/`, `.git` and `.env` files); they never run commands
-and never write. Each look is a `model-call` event named `explore` in `.harness/log.jsonl`.
+Planning and chunking prompts carry one snapshot of the project: every path, plus the text of files up to 50 KB each and
+200 KB in all. When the snapshot leaves files out, each role (planner, chunker) may first look at the project: search it
+for a pattern, read a file or a range of its lines, and list folders, for up to 3 rounds, before it answers. Re-planning
+and alternatives to a rejected chunk, which only show a few files, always get that chance. The tools only read the
+project's own files (as git lists them, minus the state folder, `.git` and `.env` files); they never run commands and
+never write. Each look is a `model-call` event named `explore` in `log.jsonl`.
 
 Set up: a project with LarkCode set up and more than 200 KB of source, such as a clone of a mid-size open-source
 repository, with a function `parseConfig` defined in a file the snapshot leaves out (a file over 50 KB, or one late in
@@ -3523,7 +3564,7 @@ the path order).
 
 1. Ask for a change that should reuse `parseConfig`, such as "add a --config flag that loads settings with the existing
    config parser". Approve the spec, then write the plan.
-2. Open `.harness/log.jsonl`.
+2. Open `log.jsonl`.
 
 **Expected:** `model-call` events named `explore` appear before the spec, answer key or outline calls. The LLD and the
 chunks reuse `parseConfig` from its real file rather than writing a second parser.
@@ -3532,7 +3573,7 @@ chunks reuse `parseConfig` from its real file rather than writing a second parse
 
 1. In a small project (well under 200 KB), write a spec and a plan.
 
-**Expected:** no `explore` events in `.harness/log.jsonl`; the number of model calls is the same as before this
+**Expected:** no `explore` events in `log.jsonl`; the number of model calls is the same as before this
 feature.
 
 ### PE-3 Private files stay out
@@ -3547,7 +3588,7 @@ feature.
 1. In a just-in-time plan, edit a file a later chunk depends on so the plan no longer fits, and let LarkCode re-plan
    (or reject a chunk and ask for an alternative).
 
-**Expected:** `.harness/log.jsonl` shows an `explore` call for the chunker before the `replan` (or alternative) call,
+**Expected:** `log.jsonl` shows an `explore` call for the chunker before the `replan` (or alternative) call,
 and the proposal uses names that exist in files it wasn't shown.
 
 ## Project instructions and skills (IS)
@@ -3647,7 +3688,7 @@ Set up: a small Node.js project with a test command, set up with LarkCode, with 
 
 **Expected:** step 1 lists the eight skills marked `(built-in)`. After step 2 they are gone from the list, the
 settings change says "Built-in skills: on → off", and `larkcode config` shows `skills.builtin off`. After step 3
-they are back, and `.harness/config.json` has no `skills` entry.
+they are back, and `config.json` has no `skills` entry.
 
 ### BS-2 A feature is designed test first
 
@@ -3913,7 +3954,7 @@ prints an update at most every 15 seconds. Piped, only the usual lines are print
    (no `.gitignore` entry for `dist/`). Press Approve.
 
 **Expected:** the reviewer answers in seconds, not minutes; the `model-call` event for `edit_review` in
-`.harness/log.jsonl` shows a few thousand input tokens, not 100k+. The Review panel, if it opens, still shows the full
+`log.jsonl` shows a few thousand input tokens, not 100k+. The Review panel, if it opens, still shows the full
 diffs. The chunker doesn't start by exploring the project just because those files exist.
 
 ### LP-5 A chunk can add the package its code needs
@@ -4143,7 +4184,7 @@ this project."
 
 1. With a Claude model (or DeepSeek / Qwen) for the chunker, start a task and let a chunk be written, ideally one that
    explores files or fails its checks once.
-2. Open `.harness/log.jsonl` and look at the `model-call` events of that chunk, then Settings → Token use.
+2. Open `log.jsonl` and look at the `model-call` events of that chunk, then Settings → Token use.
 
 **Expected:** 1. The chunk is written as before. 2. Events now carry `model`, and the second and later calls of the
 step have `cacheReadTokens` (on Claude, the first has `cacheWriteTokens`). The chunker's Cached column is above 0%.
@@ -4152,7 +4193,7 @@ step have `cacheReadTokens` (on Claude, the first has `cacheWriteTokens`). The c
 
 1. On Qwen, the Token Plan or DeepSeek, leave the explainer's and quizmaster's `thinking` unset and get a chunk
    explained, then take its quiz.
-2. Set `"thinking": true` on the explainer's entry in `.harness/config.json` and explain a chunk again.
+2. Set `"thinking": true` on the explainer's entry in `config.json` and explain a chunk again.
 
 **Expected:** 1. The explanation and quiz arrive noticeably faster than before, with no reasoning shown in the live
 progress, and read as well as before. `outputTokens` of `chunk_explanation` calls in `log.jsonl` is much lower.
@@ -4184,12 +4225,12 @@ none asks you to open a REPL, run `node -e`, or write a script or stub.
 
 1. Present a chunk that reads input from a file (a CSV import, a JSON config loaded with a flag) and get its manual
    tests.
-2. Look in `.harness/test-data/`, then follow the steps.
+2. Look in `test-data/`, then follow the steps.
 3. Approve the chunk (or Skip manual tests, or Reject it).
 
 **Expected:** 1. The Manual tests panel (and `larkcode verify`) lists "LarkCode made these files for the tests…"
-with their `.harness/test-data/…` paths, and the steps use those paths. 2. The files are there with sensible content;
-you didn't have to make any. 3. `.harness/test-data/` is gone.
+with their `test-data/…` paths, and the steps use those paths. 2. The files are there with sensible content;
+you didn't have to make any. 3. `test-data/` is gone.
 
 ### MU-3 No forced tests
 
@@ -4244,7 +4285,7 @@ tests (MU-3) shows no Prerequisites section.
 as kept on hover, and the card says **Approved** with a **Next chunk** button instead of Approve; it warns that
 changing this chunk undoes the approval of the chunks kept after it. 4. Within a few seconds chunk 3 is back with the
 same code and notes, and the chat says it was ready because nothing before it changed. No "Finishing the chunk
-LarkCode started writing..." wait, and no model is called (`.harness/log.jsonl` has no new `model-call` events).
+LarkCode started writing..." wait, and no model is called (`log.jsonl` has no new `model-call` events).
 
 ### KC-2 Look back several chunks and come forward
 
@@ -4291,7 +4332,7 @@ questions are ready.
 2. Open the chunk that adds the setting and look at its Changes, then approve it.
 3. Open `.env` in your own editor.
 
-**Expected:** 1. Planning finishes; no "must not be inside .harness/ or a .git folder" error. 2. The chunk's change to
+**Expected:** 1. Planning finishes; no "must not be inside a .git folder" error. 2. The chunk's change to
 `.env` shows your existing keys as `KEY=<hidden>` and the new setting with its value; your real key appears nowhere
 in the app. 3. `.env` still has your real key, plus the new setting. No edit review comes up after approving, and
 `git log -1 --name-only` doesn't list `.env`.
@@ -4485,7 +4526,7 @@ the CLI has no page renderer.
 
 **Expected:** the HLD's Design direction ends with a **Design system** part: the kit is shadcn/ui on Tailwind CSS
 with where the tokens live, a palette table with roles (background, text, primary, on-primary...), fonts, a type
-scale, spacing and radius in px. `.harness/design.json` holds the same. `larkcode skills` shows `design-system-setup`
+scale, spacing and radius in px. `design.json` holds the same. `larkcode skills` shows `design-system-setup`
 in use.
 
 ### DQ-2 A palette with faint text is sent back
@@ -4501,7 +4542,7 @@ you get has text colours that pass 4.5:1 on their backgrounds (check one pair wi
    https://stripe.com" to the message.
 
 **Expected:** a note says LarkCode is looking at the linked page; the HLD's palette, type and feel clearly follow
-the picture and the page, and its decisions say what was taken from which. `.harness/design/` holds two images and
+the picture and the page, and its decisions say what was taken from which. `design/` holds two images and
 `design.json` lists them (the link with what was measured). Revising the HLD ("warmer colours") keeps both
 references.
 
@@ -4663,7 +4704,7 @@ Step 2 attaches the repository, and the app's chat shows its chip after the proj
 ## Screen mocks in the HLD (HM)
 
 Use a capable planner model (Claude, GPT or Gemini). The mocks are drawn in the desktop app; the CLI shows their HTML
-in `.harness/spec.md`.
+in `spec.md`.
 
 ### HM-1 A UI task's HLD shows styled mocks of its main screens
 
@@ -4686,7 +4727,7 @@ zoom-out cursor, and the focused mock has a visible outline.
 
 ### HM-3 Mocks can't run anything or load anything
 
-1. In `.harness/spec.md`, edit a mock's HTML: add `<script>document.title = "hacked"</script>`, an
+1. In `spec.md`, edit a mock's HTML: add `<script>document.title = "hacked"</script>`, an
    `onclick="alert(1)"` on a heading and `<img src="https://example.com/x.png">`, and save.
 2. Look at the HLD in the app.
 
@@ -4695,7 +4736,7 @@ the image doesn't load. The **Mock HTML** toggle still shows what you typed.
 
 ### HM-4 Broken mock HTML is still shown
 
-1. In `.harness/spec.md`, cut a mock's HTML off halfway through a tag (for example end it at `<div class="ca`) and
+1. In `spec.md`, cut a mock's HTML off halfway through a tag (for example end it at `<div class="ca`) and
    save.
 
 **Expected:** the app either draws what it can of the mock or says "This mock couldn't be drawn, so its HTML is shown

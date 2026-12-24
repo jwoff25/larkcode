@@ -1,8 +1,7 @@
 import { resolve } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
 import type { Chunk, Cursor, GradedAnswer, Quiz, QuizQuestion, QuizResult, QuizRound, Role } from "@larkcode/schema";
-import { userEditsPathspec } from "./chat-assets.js";
-import { chunkCheckpointLabel, currentChunk } from "./chunk-state.js";
+import { chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { explainedFiles } from "./chunk-writer.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
@@ -109,7 +108,7 @@ async function userEdits(git: GitHelper, chunk: Chunk): Promise<string | undefin
     `${chunkCheckpointLabel(chunk.id)}-quiz`,
     `LarkCode: quiz on chunk ${chunk.id}`,
   );
-  const diff = await git.diff(chunk.appliedSha, snapshot.sha, await userEditsPathspec(git.cwd));
+  const diff = await git.diff(chunk.appliedSha, snapshot.sha, PROJECT_PATHSPEC);
   return diff === "" ? undefined : diff;
 }
 
@@ -203,7 +202,7 @@ export async function leaveQuiz(store: HarnessStore, cursor: Cursor, options: { 
   if (config.quiz.mode === "gated") {
     throw new LarkCodeError(
       `Chunk ${planChunk.id} has a quiz to pass before you can approve it: run "larkcode quiz". ` +
-        '(To make quizzes optional, set "quiz": { "mode": "optional" } in .harness/config.json.)',
+        '(To make quizzes optional, run "larkcode config set quiz.mode optional" or use Settings.)',
     );
   }
   await store.appendLog({ ts: options.now().toISOString(), type: "quiz", chunkId: planChunk.id, outcome: "skipped" });

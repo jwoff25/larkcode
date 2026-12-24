@@ -3,12 +3,12 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { MessageImage } from "@larkcode/providers";
 import {
-  CHAT_ASSETS_DIR,
   type ChatAttachment,
   ChatAttachmentSchema,
   type ChatAttachmentUpload,
   type ChatImageType,
   type ChatTurn,
+  chatFileStandIn,
   formatBytes,
   MAX_CHAT_ATTACHMENTS,
   MAX_TEXT_ATTACHMENTS_TOTAL_BYTES,
@@ -17,14 +17,14 @@ import {
   sniffAttachment,
   unsupportedAttachmentMessage,
 } from "@larkcode/schema";
-import { IMAGE_EXTENSIONS, saveChatAssets } from "./chat-assets.js";
+import { chatFilesDir, IMAGE_EXTENSIONS, saveChatFiles } from "./chat-files.js";
 import { fenced } from "./code-selection.js";
 import { isEnvFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { safeProjectPath } from "./project-files.js";
 import { HarnessStore } from "./store.js";
 
-/** The folder inside `.harness/` that keeps the files attached to chat messages. */
+/** The folder in the state folder that keeps attached secrets, and the files of old messages, named by their SHA-256. */
 export const ATTACHMENTS_DIR = "attachments";
 
 /** A file name without any folder, for showing and for the prompt. */
@@ -33,9 +33,9 @@ function displayName(name: string): string {
 }
 
 /**
- * Checks the files attached to a chat message and saves the new ones in the project's `assets/` folder (see
- * `saveChatAssets`), where the models can look them up later and the code can use them. Secrets (env files, private
- * keys) go to `.harness/attachments/` instead, named by their SHA-256, so they are never committed. Files an earlier
+ * Checks the files attached to a chat message and saves the new ones in the project's chat files folder (see
+ * `saveChatFiles`), outside the project, where the models can look them up later and code can bring them in. Secrets
+ * (env files, private keys) go to `ATTACHMENTS_DIR` instead, so no model is told about them again. Files an earlier
  * message saved (sent again, as when a message is resumed) are kept as they are.
  * Images (PNG, JPEG, GIF, WebP) and UTF-8 text files are accepted, within the size limits in `@larkcode/schema`.
  * Returns the attachments in the order given.
@@ -62,17 +62,17 @@ export async function saveChatAttachments(
   }
   const uploads = files.flatMap(({ attachment, bytes }) => (bytes ? [{ attachment, bytes }] : []));
   const secrets = uploads.filter(({ attachment, bytes }) => isSecretFile(attachment.name, bytes));
-  const assets = uploads.filter((file) => !secrets.includes(file));
+  const shared = uploads.filter((file) => !secrets.includes(file));
   if (secrets.length > 0) {
     const dir = new HarnessStore(projectRoot).path(ATTACHMENTS_DIR);
     await mkdir(dir, { recursive: true });
     await Promise.all(secrets.map(({ attachment, bytes }) => writeOnce(dir, attachment.id, bytes)));
   }
-  const paths = await saveChatAssets(projectRoot, assets);
-  const pathOf = new Map(assets.map((file, i) => [file.attachment, paths[i]] as const));
+  const names = await saveChatFiles(projectRoot, shared);
+  const nameOf = new Map(shared.map((file, i) => [file.attachment, names[i]] as const));
   return files.map(({ attachment }) => {
-    const path = pathOf.get(attachment);
-    return path === undefined ? attachment : { ...attachment, path };
+    const file = nameOf.get(attachment);
+    return file === undefined ? attachment : { ...attachment, file };
   });
 }
 
@@ -120,7 +120,7 @@ async function writeOnce(dir: string, id: string, bytes: Uint8Array): Promise<vo
 export interface LoadedAttachments {
   attachments: readonly ChatAttachment[];
   images: readonly MessageImage[];
-  texts: readonly { name: string; text: string; path?: string }[];
+  texts: readonly { name: string; text: string; file?: string }[];
 }
 
 /** No attachments. */
@@ -149,7 +149,7 @@ export async function loadChatAttachments(
             {
               name: attachment.name,
               text: bytes.toString("utf8"),
-              ...(attachment.path === undefined ? {} : { path: attachment.path }),
+              ...(attachment.file === undefined ? {} : { file: attachment.file }),
             },
           ]
         : [],
@@ -157,25 +157,31 @@ export async function loadChatAttachments(
   };
 }
 
+/** Where an attachment was saved, absolute. */
+async function savedPath(projectRoot: string, attachment: ChatAttachment): Promise<string> {
+  if (attachment.file !== undefined) return join(chatFilesDir(projectRoot), attachment.file);
+  if (attachment.path !== undefined) return safeProjectPath(projectRoot, attachment.path);
+  return new HarnessStore(projectRoot).path(join(ATTACHMENTS_DIR, attachment.id));
+}
+
 async function readSaved(projectRoot: string, attachment: ChatAttachment): Promise<Buffer> {
-  const path =
-    attachment.path === undefined
-      ? new HarnessStore(projectRoot).path(join(ATTACHMENTS_DIR, attachment.id))
-      : await safeProjectPath(projectRoot, attachment.path);
-  const folder = attachment.path === undefined ? `.harness/${ATTACHMENTS_DIR}` : CHAT_ASSETS_DIR;
+  const path = await savedPath(projectRoot, attachment);
   let bytes: Buffer;
   try {
     bytes = await readFile(path);
   } catch (err) {
     if (!hasErrorCode(err, "ENOENT")) throw err;
-    throw new LarkCodeError(`The attached file \`${attachment.name}\` is no longer in ${folder}. Attach it again.`, {
-      cause: err,
-    });
+    throw new LarkCodeError(
+      `The attached file \`${attachment.name}\` is no longer where LarkCode saved it (${path}). Attach it again.`,
+      {
+        cause: err,
+      },
+    );
   }
   const hash = createHash("sha256").update(bytes).digest("hex");
   if (!attachment.id.startsWith(hash)) {
     throw new LarkCodeError(
-      `The attached file \`${attachment.name}\` in ${folder} was changed after it was attached. Attach it again.`,
+      `The attached file \`${attachment.name}\` (${path}) was changed after it was attached. Attach it again.`,
     );
   }
   return bytes;
@@ -207,32 +213,32 @@ export function withAttachments(message: string, loaded: LoadedAttachments): str
       `${imageNames.length === 1 ? "The user attached an image" : "The user attached images, in this order"}: ` +
         `${imageNames.join(", ")}. Later steps only read what you write, never the images, so say what in them ` +
         "matters wherever you rely on it." +
-        (images.some((a) => a.path !== undefined)
-          ? " If the app itself should show an image, such as a logo or a photo, name its path: the file is already in " +
-            "the project, so code refers to it and never recreates it."
+        (images.some((a) => a.file !== undefined)
+          ? " If the app itself should show an image, such as a logo or a photo, say so and give its stand-in: the step " +
+            "that writes the code puts the real file in the project with it, so no one redraws it."
           : ""),
     );
   }
-  for (const { name, text, path } of loaded.texts) {
-    parts.push(`The user attached the file \`${name}\`${savedAs({ path })}:\n${fenced(text)}`);
+  for (const { name, text, file } of loaded.texts) {
+    parts.push(`The user attached the file \`${name}\`${savedAs({ file })}:\n${fenced(text)}`);
   }
   return parts.join("\n\n");
 }
 
-/** Where an attachment is in the project, for the prompt, or "" when it isn't. */
-function savedAs({ path }: Pick<ChatAttachment, "path">): string {
-  return path === undefined ? "" : ` (saved in the project as \`${path}\`)`;
+/** How code brings an attachment into the project, for the prompt, or "" when it can't. */
+function savedAs({ file }: Pick<ChatAttachment, "file">): string {
+  return file === undefined ? "" : ` (stand-in \`${chatFileStandIn(file)}\`)`;
 }
 
 /** A short note of what a message had attached, for the conversation history the models see, or "" for none. */
 export function attachmentNote(attachments: readonly ChatAttachment[] | undefined): string {
   if (!attachments || attachments.length === 0) return "";
-  return ` [attached: ${attachments.map((a) => (a.path === undefined ? a.name : `${a.name} (${a.path})`)).join(", ")}]`;
+  return ` [attached: ${attachments.map((a) => (a.file === undefined || a.file === a.name ? a.name : `${a.name} (kept as ${a.file})`)).join(", ")}]`;
 }
 
 /**
- * Deletes the files in `.harness/attachments/` that only `dropped` turns used, once those turns have left the chat.
- * Files another turn, still kept, also used stay, and so does everything in the project's `assets/` folder.
+ * Deletes the files in `ATTACHMENTS_DIR` that only `dropped` turns used, once those turns have left the chat.
+ * Files another turn, still kept, also used stay, and so does everything in the chat files folder.
  */
 export async function removeUnusedAttachments(
   projectRoot: string,

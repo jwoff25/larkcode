@@ -1,4 +1,5 @@
-import { relative, resolve } from "node:path";
+import { homedir } from "node:os";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   defaultKeysFile,
@@ -11,6 +12,7 @@ import {
   providerKeyName,
   providersWithKeys,
   saveSettings,
+  showPath,
   UserKeyStore,
 } from "@larkcode/core";
 import {
@@ -30,13 +32,13 @@ import {
 } from "@larkcode/schema";
 import { printBanner } from "./banner.js";
 import { signInToChatGpt } from "./chatgpt-commands.js";
-import { openStore } from "./command-utils.js";
+import { openStore, prepareState } from "./command-utils.js";
 import type { Io } from "./io.js";
 
 const MODE_CHOICES: Readonly<Record<Mode, string>> = {
   learn: "learn: deep explanations, and a quiz to pass before each next chunk",
   pro: "pro: short why-notes and fast approvals",
-  custom: "custom: neutral defaults you tune in Settings or .harness/config.json",
+  custom: 'custom: neutral defaults you tune in Settings or with "larkcode config"',
 };
 
 const PROVIDER_LABELS: Readonly<Record<SetupProvider, string>> = {
@@ -54,9 +56,9 @@ const PROVIDER_LABELS: Readonly<Record<SetupProvider, string>> = {
 };
 
 /**
- * `larkcode init [path]`: creates `.harness/` and sets every role to one provider's default model, so a session can
- * start without editing `config.json`. On a terminal it asks for the mode and the provider (offering the ones with a
- * key), and offers to save a missing key; elsewhere it uses the flags, or the first provider whose key is set.
+ * `larkcode init [path]`: creates the project's state and sets every role to one provider's default model, so a session
+ * can start without editing `config.json`. On a terminal it asks for the mode and the provider (offering the ones with
+ * a key), and offers to save a missing key; elsewhere it uses the flags, or the first provider whose key is set.
  */
 export async function initCommand(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -77,8 +79,9 @@ export async function initCommand(args: string[], io: Io): Promise<number> {
   let region = parseRegion(values.region, provider);
   const mode = parseMode(values.mode);
   // Refuse before asking anything, rather than after the user has answered every question.
+  await prepareState(root, io);
   if (!values.force && (await new HarnessStore(root).exists())) {
-    throw new LarkCodeError(`.harness/ already exists in ${root}. Use --force to start over.`);
+    throw new LarkCodeError(`LarkCode is already set up in ${root}. Use --force to start over.`);
   }
 
   printBanner(io);
@@ -98,11 +101,11 @@ export async function initCommand(args: string[], io: Io): Promise<number> {
     force: values.force,
     agentNotes: values["agent-notes"],
   });
-  const shown = relative(io.cwd, result.harnessDir) || ".harness";
   if (result.createdRepo) io.out(`Initialized a git repository in ${root}`);
   const gitignoreNote = gitignoreMessage(result.gitignore);
   if (gitignoreNote) io.out(gitignoreNote);
-  io.out(`Created ${shown}/ (mode: ${result.config.mode})`);
+  io.out(`Set LarkCode up in ${root} (mode: ${result.config.mode})`);
+  io.out(`Its files are kept outside the project, in ${showPath(result.harnessDir, io.home ?? homedir())}`);
   if (result.agentNotes) io.out(AGENT_NOTES_MESSAGES[result.agentNotes]);
   io.out(`Initial checkpoint ${result.checkpoint.sha.slice(0, 12)} at ${result.checkpoint.ref}`);
   if (provider && models) {
@@ -145,7 +148,7 @@ export async function modelsCommand(args: string[], io: Io): Promise<number> {
   }
   if (!isProvider && second !== undefined) throw new LarkCodeError(providerRequiredMessage(first));
   const root = resolve(io.cwd, (isProvider ? second : first) ?? ".");
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   const config = await store.readConfig();
 
   if (!provider) {
@@ -265,7 +268,7 @@ function parseProvider(value: string | undefined, model: string | undefined): Se
   if (!parsed.success) {
     throw new LarkCodeError(
       `The provider must be one of ${SetupProviderSchema.options.join(", ")}. For an OpenAI-compatible server, ` +
-        "set it up in .harness/config.json.",
+        'set it up in Settings or with "larkcode config set models.all openai-compatible:<model>".',
     );
   }
   if (model !== undefined && model.trim() === "") throw new LarkCodeError("--model can't be empty");

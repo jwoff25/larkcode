@@ -217,7 +217,7 @@ export function nextStepHint(phase: Phase): string {
     case "SPEC":
       return 'Run "larkcode hld <what you want to build>".';
     case "SPEC_REVIEW":
-      return 'Read the High Level Design in .harness/spec.md (edit it if you like), then run "larkcode approve", or ask for changes with "larkcode hld --feedback <changes>".';
+      return 'Read the High Level Design (spec.md in the folder "larkcode status" shows; edit it if you like), then run "larkcode approve", or ask for changes with "larkcode hld --feedback <changes>".';
     case "ANSWER_KEY":
     case "PLAN":
       return 'Run "larkcode lld".';

@@ -71,7 +71,7 @@ export const MAX_DESIGN_REFERENCES = 6;
 
 /** A picture of a design the user likes: an image they attached, or a screenshot of a page they linked. */
 export const DesignReferenceSchema = z.strictObject({
-  /** The image's path inside `.harness/`, such as `design/ref-1a2b3c4d.png`. */
+  /** The image's path inside LarkCode's state, such as `design/ref-1a2b3c4d.png`. */
   file: z.string().regex(/^design\/[\w.-]+\.(?:png|jpg|gif|webp)$/),
   mediaType: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]),
   /** Where it came from: `attachment`, or the URL of the page it is a screenshot of. */
@@ -81,7 +81,7 @@ export const DesignReferenceSchema = z.strictObject({
 });
 export type DesignReference = z.infer<typeof DesignReferenceSchema>;
 
-/** `.harness/design.json`: the current task's design system and the design references the user gave. */
+/** `design.json`: the current task's design system and the design references the user gave. */
 export const DesignFileSchema = z.strictObject({
   system: DesignSystemSchema.nullable(),
   references: z.array(DesignReferenceSchema).max(MAX_DESIGN_REFERENCES),
