@@ -133,6 +133,9 @@ export function result(view: SessionView, notices: string[] = []): ActionResult 
   return { notices, view };
 }
 
+/** No ChatGPT account signed in. */
+export const CHATGPT_STATUS = { isSignedIn: false, email: null } as const;
+
 /** A GitHub connection with no token. */
 export const GITHUB_STATUS = {
   tokenSource: "none",
@@ -162,6 +165,11 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     "app.removeApiKey": vi.fn(async () => API_KEYS),
     "app.exportLayout": vi.fn(async () => ({ path: null })),
     "app.importLayout": vi.fn(async () => null),
+    "app.chatGptStatus": vi.fn(async () => CHATGPT_STATUS),
+    "app.signInToChatGpt": vi.fn(async () => ({ isSignedIn: true, email: "jo@example.com" })),
+    "app.cancelChatGptSignIn": vi.fn(async () => null),
+    "app.signOutOfChatGpt": vi.fn(async () => ({ isConfirmed: true })),
+    "app.chatGptModels": vi.fn(async () => [{ id: "gpt-6.2-sol", name: "GPT-6.2 Sol" }]),
     "app.githubStatus": vi.fn(async () => GITHUB_STATUS),
     "app.saveGitHubToken": vi.fn(async () => ({ ...GITHUB_STATUS, tokenSource: "app" as const, login: "octo" })),
     "app.removeGitHubToken": vi.fn(async () => GITHUB_STATUS),

@@ -6,6 +6,7 @@ import {
   HarnessStore,
   hasProviderKey,
   initHarness,
+  isChatGptSignedIn,
   LarkCodeError,
   providerKeyName,
   providersWithKeys,
@@ -28,6 +29,7 @@ import {
   SetupProviderSchema,
 } from "@larkcode/schema";
 import { printBanner } from "./banner.js";
+import { signInToChatGpt } from "./chatgpt-commands.js";
 import { openStore } from "./command-utils.js";
 import type { Io } from "./io.js";
 
@@ -40,6 +42,7 @@ const MODE_CHOICES: Readonly<Record<Mode, string>> = {
 const PROVIDER_LABELS: Readonly<Record<SetupProvider, string>> = {
   anthropic: "Anthropic (Claude)",
   openai: "OpenAI",
+  chatgpt: "ChatGPT plan (sign in with Plus or Pro, no key)",
   google: "Google (Gemini)",
   deepseek: "DeepSeek",
   qwen: "Qwen (Alibaba Cloud Model Studio)",
@@ -79,13 +82,14 @@ export async function initCommand(args: string[], io: Io): Promise<number> {
   }
 
   printBanner(io);
+  const isSignedIn = await isChatGptSignedIn(io.env);
   const ask = io.ask;
   const chosenMode = mode ?? (ask ? await askMode(ask) : undefined);
   if (!provider && ask) {
-    provider = await askProvider(ask, io.env);
+    provider = await askProvider(ask, io.env, isSignedIn);
     if (provider && providerRegions(provider).includes("china")) region = await askRegion(ask, provider);
   }
-  provider ??= providersWithKeys(io.env)[0];
+  provider ??= readyProviders(io.env, isSignedIn)[0];
   const models = provider ? modelsForProvider(provider, values.model, region) : undefined;
 
   const result = await initHarness(root, {
@@ -106,8 +110,9 @@ export async function initCommand(args: string[], io: Io): Promise<number> {
     await offerMissingKey(provider, io);
   } else {
     io.out(
-      'No API key was found, so no models are set yet. Save one with "larkcode keys set anthropic" (or another ' +
-        'provider, such as openai, google, deepseek or qwen), then run "larkcode models anthropic". For local ' +
+      'No API key or ChatGPT sign-in was found, so no models are set yet. Save a key with "larkcode keys set anthropic" (or another ' +
+        'provider, such as openai, google, deepseek or qwen), then run "larkcode models anthropic". To use a ChatGPT ' +
+        'Plus or Pro plan, run "larkcode chatgpt signin", then "larkcode models chatgpt". For local ' +
         'models on Ollama, run "larkcode models ollama".',
     );
   }
@@ -173,6 +178,7 @@ function describeModels(models: Models): string {
 
 /** Says how to add `provider`'s key when it's missing, and on a terminal offers to save it now. */
 async function offerMissingKey(provider: SetupProvider, io: Io): Promise<void> {
+  if (provider === "chatgpt") return offerChatGptSignIn(io);
   const name = providerKeyName(provider);
   if (name === undefined || hasProviderKey(provider, io.env)) return;
   const askSecret = io.askSecret;
@@ -190,6 +196,20 @@ async function offerMissingKey(provider: SetupProvider, io: Io): Promise<void> {
   io.out(`${name} isn't set yet. Save it with "larkcode keys set ${name}" before you start.`);
 }
 
+/** Says how to sign in to ChatGPT when no account is, and on a terminal offers to do it now. */
+async function offerChatGptSignIn(io: Io): Promise<void> {
+  if (await isChatGptSignedIn(io.env)) return;
+  const answer = io.ask ? await io.ask("Sign in to ChatGPT in your browser now? [Y/n]") : "n";
+  if (/^(y(es)?)?$/i.test(answer.trim())) return signInToChatGpt(io, {});
+  io.out('You aren\'t signed in to ChatGPT yet. Run "larkcode chatgpt signin" before you start.');
+}
+
+/** The providers that can run now, in setup order: those with a key, and `chatgpt` when an account is signed in. */
+function readyProviders(env: Io["env"], isSignedIn: boolean): SetupProvider[] {
+  const withKeys = providersWithKeys(env);
+  return SetupProviderSchema.options.filter((p) => withKeys.includes(p) || (p === "chatgpt" && isSignedIn));
+}
+
 async function askMode(ask: (question: string) => Promise<string>): Promise<Mode> {
   const options = ModeSchema.options;
   const answer = await askChoice(
@@ -204,11 +224,12 @@ async function askMode(ask: (question: string) => Promise<string>): Promise<Mode
 async function askProvider(
   ask: (question: string) => Promise<string>,
   env: Io["env"],
+  isSignedIn: boolean,
 ): Promise<SetupProvider | undefined> {
-  const withKeys = providersWithKeys(env);
-  const ordered = [...withKeys, ...SetupProviderSchema.options.filter((p) => !withKeys.includes(p))];
+  const readyNow = readyProviders(env, isSignedIn);
+  const ordered = [...readyNow, ...SetupProviderSchema.options.filter((p) => !readyNow.includes(p))];
   const labels = ordered.map((p) => {
-    const ready = withKeys.includes(p) ? ", key found" : "";
+    const ready = !readyNow.includes(p) ? "" : p === "chatgpt" ? ", signed in" : ", key found";
     return `${PROVIDER_LABELS[p]}: ${DEFAULT_SETUP_MODELS[p]}${ready}`;
   });
   return ordered[await askChoice(ask, "Which models should LarkCode use? (you can change them later)", labels)];

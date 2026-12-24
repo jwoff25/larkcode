@@ -2,6 +2,8 @@ import { existsSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  ChatGptAccount,
+  defaultChatGptFile,
   defaultKeysFile,
   defaultPermissionsFile,
   defaultTrustFile,
@@ -77,6 +79,8 @@ const apiKeys = new ApiKeyStore(
 );
 /** API keys saved from the command line with `larkcode keys set`, which the app uses too. */
 const cliKeys = new UserKeyStore(defaultKeysFile(process.env));
+/** The ChatGPT sign-in, in the user's LarkCode folder, which the CLI uses too. */
+const chatGpt = new ChatGptAccount(defaultChatGptFile(process.env));
 /** Opens UI chunks and linked design references in hidden windows for the design review; shared by every window. */
 const pageRenderer = createElectronPageRenderer();
 /** Starts the terminal panel's shells; node-pty loads with the first one. */
@@ -144,6 +148,8 @@ function createWindow(projectRoot?: string, onOpenFailed = showOpenFailure): Bro
     env: process.env,
     apiKeys,
     cliKeys,
+    chatGpt,
+    openExternal: (url) => shell.openExternal(url),
     recents,
     openProjects,
     chooseFolder: async (title) => {

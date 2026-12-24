@@ -4870,3 +4870,61 @@ minute isn't reloaded again, so a page that crashes as it loads can't loop.
 
 **Expected:** timestamped lines such as "window page process ended: crashed (exit code …)", "reloading the window"
 and "page error: LarkCode: the window failed to draw …". The file is moved to `larkcode.log.old` once it passes 1 MB.
+
+## ChatGPT plan (CG)
+
+These need a real ChatGPT Plus or Pro account; the automated tests use a fake OpenAI. Requests count toward the plan.
+
+### CG-1 Sign in from the app
+
+1. Open **API keys…** and choose **Continue with ChatGPT**.
+2. In the browser, sign in and allow LarkCode to use your plan.
+
+**Expected:** the browser says "You can close this tab and go back to LarkCode." and LarkCode comes to the front. The
+dialog reads "Signed in as <your email>." with a **Manage usage** link that opens ChatGPT's usage settings. In a
+terminal, `larkcode chatgpt` says the same account is signed in.
+
+### CG-2 Run a project on the plan
+
+1. In **Settings…**, under **Every role**, pick **ChatGPT plan**. Click into its model field.
+2. Choose **Use for every role**, save, then **Test saved models**.
+3. Ask for a small change in the chat.
+
+**Expected:** the model field suggests your plan's models. The roles have no Base URL, API key variable or Output limit
+fields. The test passes, the change works, and "Using ChatGPT plan · Manage usage" shows under the chat box.
+
+### CG-3 Decline, cancel and give up
+
+1. Sign out, choose **Continue with ChatGPT**, and decline on OpenAI's page.
+2. Start again, close the browser tab, and choose **Cancel sign-in**.
+
+**Expected:** the first says the sign-in was declined, the second that it was cancelled. Either way you can start again,
+and you stay signed out.
+
+### CG-4 Stay signed in
+
+1. Sign in, leave LarkCode for over an hour, then ask for a change in the app and run `larkcode check-models` at the
+   same time.
+
+**Expected:** both work without a new sign-in.
+
+### CG-5 A usage limit
+
+1. In ChatGPT's usage settings, cap LarkCode at a very low share of your plan, then ask for changes until you reach it.
+
+**Expected:** the step stops with "you have reached a usage limit of your ChatGPT plan, or the limit you set for
+LarkCode" and the address to manage it. Raise the cap and try again: it works.
+
+### CG-6 Sign out, and disconnect in ChatGPT
+
+1. Choose **Sign out** in **API keys…**, then ask for a change.
+2. Sign in again. In ChatGPT, under **Settings › Security and login**, disconnect LarkCode, then ask for a change.
+
+**Expected:** both times the step fails saying to sign in, with how. After the disconnect, if **Continue with ChatGPT**
+fails, **Use a different account** connects afresh.
+
+### CG-7 The Codex CLI is left alone
+
+1. With the Codex CLI signed in, sign in to and out of ChatGPT in LarkCode.
+
+**Expected:** `codex` still works without signing in again.

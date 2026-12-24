@@ -4264,3 +4264,24 @@ tr.note-row.note-tested td.gutter {
   flex: 1;
   min-height: 0;
 }
+
+.chatgpt-connection {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin: 12px 0;
+}
+
+.chatgpt-connection h3,
+.chatgpt-connection p {
+  margin: 0 0 8px;
+}
+
+.chatgpt-plan-note {
+  margin: 6px 2px 0;
+  font-size: 12px;
+}
+
+.chatgpt-connection .key-actions {
+  align-items: center;
+}

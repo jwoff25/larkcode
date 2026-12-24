@@ -17,6 +17,9 @@ version.
   folder (saved with `larkcode keys set`: plain text readable only by the user, like `~/.npmrc`; only credential-like
   names); never written to `.harness/`, logs or fixtures, never sent to the app's renderer, and removed from the
   environment of check commands.
+- Your ChatGPT sign-in: kept in `chatgpt.json` in your config folder (plain text readable only by the user, as for
+  `keys.json`, so the app and the CLI can share it), sent only to OpenAI, and never written to `.harness/`, logs or the
+  app's renderer. A project can't point it at another server.
 - Your working tree: model output is validated (paths inside the project, line budget) before it is written, and
   build and test checks run in a temporary git worktree.
 - The desktop app: sandboxed renderers without Node.js, a strict content security policy, no navigation or new windows,

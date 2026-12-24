@@ -10,6 +10,7 @@ export * from "./chat-assets.js";
 export * from "./chat-context.js";
 export * from "./chat-state.js";
 export * from "./chat-tools.js";
+export * from "./chatgpt-account.js";
 export * from "./checks.js";
 export * from "./chunk-code.js";
 export * from "./chunk-commits.js";

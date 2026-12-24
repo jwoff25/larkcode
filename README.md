@@ -23,8 +23,8 @@ a `.harness/` folder from your existing agent tools.
 
 ## Quick start
 
-You need git and an API key for Anthropic, OpenAI, Google, DeepSeek, Qwen, Kimi, GLM or MiniMax (or a local
-[Ollama](https://ollama.com) server).
+You need git and an API key for Anthropic, OpenAI, Google, DeepSeek, Qwen, Kimi, GLM or MiniMax, a ChatGPT Plus or Pro
+plan, or a local [Ollama](https://ollama.com) server.
 
 **With the desktop app:** install it, open a project folder, pick a mode and a provider, and add your key under
 **API keys…**. Choose **Install Command Line Tool…** in its menu to get the `larkcode` command too.
@@ -102,7 +102,7 @@ line budget, or before a chunk is open. Install steps and limits are in its READ
 ### Configuring models
 
 `larkcode init` (and the app's setup screen) puts every role on one provider's default model: Anthropic
-`claude-sonnet-5-5`, OpenAI `gpt-5.5`, Google `gemini-3.5-flash`, DeepSeek `deepseek-v4-pro`, Qwen `qwen3.8-max`, Kimi
+`claude-sonnet-5-5`, OpenAI `gpt-5.5`, a ChatGPT plan `gpt-6.2-sol`, Google `gemini-3.5-flash`, DeepSeek `deepseek-v4-pro`, Qwen `qwen3.8-max`, Kimi
 `kimi-k3.1-pro`, GLM `glm-5.4`, MiniMax `MiniMax-M3` or Ollama `qwen3`. Switch later with
 `larkcode models <provider> [--model <id>]` or the app's Settings. For an account on the mainland-China platform of
 Qwen, Kimi, GLM or MiniMax, add `--region china`; for Alibaba's Token Plan subscription, use the
@@ -111,7 +111,8 @@ also be shown and changed with `larkcode config` (such as `larkcode config set m
 
 API keys are read from environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`,
 or a variable you name with `apiKeyEnv`), from keys saved with `larkcode keys set` (in your user config folder, readable
-only by you), or, in the desktop app, from keys saved under API keys…; they are never written to `.harness/`. To mix
+only by you), or, in the desktop app, from keys saved under API keys…; they are never written to `.harness/`. To use
+your ChatGPT Plus or Pro plan instead of a key, run `larkcode chatgpt signin`, then `larkcode models chatgpt`. To mix
 models, set them per role with `larkcode config set models.<role> <provider>:<model>`, in Settings, or under `models`
 in `.harness/config.json`:
 

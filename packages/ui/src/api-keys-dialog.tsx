@@ -1,5 +1,6 @@
 import type { ApiKeyStatus, ApiKeysView } from "@larkcode/rpc";
 import { type FormEvent, useEffect, useId, useState } from "react";
+import { ChatGptConnection } from "./chatgpt-connection.js";
 import { useSessionContext } from "./session-context.js";
 
 /** Where a key comes from, in words. */
@@ -51,6 +52,7 @@ export function ApiKeysDialog({ onClose }: { onClose: () => void }) {
     <div className="dialog-backdrop">
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="dialog api-keys">
         <h2 id={titleId}>API keys</h2>
+        <ChatGptConnection />
         <p className="muted">
           Models read their key from an environment variable. Save a key here to use LarkCode without starting it from a
           terminal. Saved keys are encrypted with your system keychain and never written to the project.

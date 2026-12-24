@@ -1,4 +1,4 @@
-import type { ModelCheckView } from "@larkcode/rpc";
+import type { ChatGptModelView, ModelCheckView } from "@larkcode/rpc";
 import {
   DEFAULT_SETUP_MODELS,
   PROVIDER_ENDPOINTS,
@@ -10,7 +10,7 @@ import {
   type SetupProvider,
   SetupProviderSchema,
 } from "@larkcode/schema";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { SelectField, TextField } from "./form-fields.js";
 import { useSessionContext } from "./session-context.js";
 import {
@@ -33,6 +33,7 @@ const PROVIDER_LABELS: Readonly<Record<ModelFields["provider"], string>> = {
   "": "Not set",
   anthropic: "Anthropic",
   openai: "OpenAI",
+  chatgpt: "ChatGPT plan",
   google: "Google",
   deepseek: "DeepSeek",
   qwen: "Qwen (Alibaba Cloud)",
@@ -59,18 +60,24 @@ type Props = {
 export function ModelsSection({ models, errors, hasUnsavedModels, onChange }: Props) {
   const update = (role: Role, fields: ModelFields) => onChange({ ...models, [role]: fields });
   const copyToEveryRole = (role: Role) => onChange(sameForEveryRole(models[role]));
+  const chatGptModels = useChatGptModels();
   return (
     <fieldset>
       <legend>Models</legend>
       <p className="muted">
-        API keys are set in API keys…, never here. A custom base URL asks for your OK before it receives a key.
+        API keys and your ChatGPT sign-in are set in API keys…, never here. A custom base URL asks for your OK before it
+        receives a key.
       </p>
-      <EveryRoleRow onApply={(provider, model, region) => onChange(modelsForEveryRole(provider, model, region))} />
+      <EveryRoleRow
+        chatGptModels={chatGptModels}
+        onApply={(provider, model, region) => onChange(modelsForEveryRole(provider, model, region))}
+      />
       {RoleSchema.options.map((role) => (
         <ModelRow
           key={role}
           role={role}
           fields={models[role]}
+          chatGptModels={chatGptModels}
           errors={errors}
           onChange={(fields) => update(role, fields)}
           onUseForEveryRole={() => copyToEveryRole(role)}
@@ -79,6 +86,29 @@ export function ModelsSection({ models, errors, hasUnsavedModels, onChange }: Pr
       <ModelTest hasUnsavedModels={hasUnsavedModels} />
     </fieldset>
   );
+}
+
+/** The models the signed-in ChatGPT plan can run, to suggest as names are typed; none when not signed in. */
+function useChatGptModels(): readonly ChatGptModelView[] {
+  const { controls } = useSessionContext();
+  const [models, setModels] = useState<readonly ChatGptModelView[]>([]);
+  // Read once when the dialog opens (`controls` is a new object on every render).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: see above
+  useEffect(() => {
+    let isCurrent = true;
+    const load = async () => {
+      const status = await controls.callHost("app.chatGptStatus", {});
+      if (!status.isSignedIn) return;
+      const loaded = await controls.callHost("app.chatGptModels", {});
+      if (isCurrent) setModels(loaded);
+    };
+    // Only suggestions: without them any model name can still be typed.
+    load().catch(() => undefined);
+    return () => {
+      isCurrent = false;
+    };
+  }, []);
+  return models;
 }
 
 function sameForEveryRole(fields: ModelFields): Record<Role, ModelFields> {
@@ -94,7 +124,13 @@ const REGION_LABELS: Readonly<Record<Region, string>> = {
  * Puts every role on one setup provider's model: its default unless the user types another. Providers with a
  * mainland-China service also ask which region the account is in.
  */
-function EveryRoleRow({ onApply }: { onApply: (provider: SetupProvider, model: string, region: Region) => void }) {
+function EveryRoleRow({
+  chatGptModels,
+  onApply,
+}: {
+  chatGptModels: readonly ChatGptModelView[];
+  onApply: (provider: SetupProvider, model: string, region: Region) => void;
+}) {
   const [provider, setProvider] = useState<SetupProvider>("anthropic");
   const [model, setModel] = useState("");
   const [region, setRegion] = useState<Region>("global");
@@ -119,6 +155,7 @@ function EveryRoleRow({ onApply }: { onApply: (provider: SetupProvider, model: s
           label="Model for every role"
           value={model}
           placeholder={DEFAULT_SETUP_MODELS[provider]}
+          suggestions={provider === "chatgpt" ? chatGptModels : undefined}
           onChange={setModel}
         />
         {regions.length > 1 ? (
@@ -148,14 +185,17 @@ function EveryRoleRow({ onApply }: { onApply: (provider: SetupProvider, model: s
 type ModelRowProps = {
   role: Role;
   fields: ModelFields;
+  chatGptModels: readonly ChatGptModelView[];
   errors: FieldErrors;
   onChange: (fields: ModelFields) => void;
   onUseForEveryRole: () => void;
 };
 
-function ModelRow({ role, fields, errors, onChange, onUseForEveryRole }: ModelRowProps) {
+function ModelRow({ role, fields, chatGptModels, errors, onChange, onUseForEveryRole }: ModelRowProps) {
   const key = `models.${role}`;
   const isSet = fields.provider !== "";
+  // A ChatGPT plan model has no endpoint, key or output limit to set.
+  const isChatGpt = fields.provider === "chatgpt";
   const change = (changes: Partial<ModelFields>) => onChange({ ...fields, ...changes });
   return (
     <section className="model-row" aria-label={`${role} model`}>
@@ -177,29 +217,34 @@ function ModelRow({ role, fields, errors, onChange, onUseForEveryRole }: ModelRo
           value={fields.model}
           disabled={!isSet}
           placeholder="such as claude-sonnet-5-5"
+          suggestions={isChatGpt ? chatGptModels : undefined}
           error={errors[`${key}.model`]}
           onChange={(model) => change({ model })}
         />
-        <TextField
-          label="Base URL"
-          value={fields.baseUrl}
-          disabled={!isSet}
-          placeholder={baseUrlPlaceholder(fields.provider)}
-          error={errors[`${key}.baseUrl`]}
-          onChange={(baseUrl) => change({ baseUrl })}
-        />
+        {isChatGpt ? null : (
+          <TextField
+            label="Base URL"
+            value={fields.baseUrl}
+            disabled={!isSet}
+            placeholder={baseUrlPlaceholder(fields.provider)}
+            error={errors[`${key}.baseUrl`]}
+            onChange={(baseUrl) => change({ baseUrl })}
+          />
+        )}
       </div>
       {isSet ? (
         <details>
           <summary>More options</summary>
           <div className="settings-grid">
-            <TextField
-              label="API key variable"
-              value={fields.apiKeyEnv}
-              placeholder="provider's default"
-              error={errors[`${key}.apiKeyEnv`]}
-              onChange={(apiKeyEnv) => change({ apiKeyEnv })}
-            />
+            {isChatGpt ? null : (
+              <TextField
+                label="API key variable"
+                value={fields.apiKeyEnv}
+                placeholder="provider's default"
+                error={errors[`${key}.apiKeyEnv`]}
+                onChange={(apiKeyEnv) => change({ apiKeyEnv })}
+              />
+            )}
             <TextField
               label="Context window (tokens)"
               value={fields.maxContext}
@@ -208,14 +253,16 @@ function ModelRow({ role, fields, errors, onChange, onUseForEveryRole }: ModelRo
               error={errors[`${key}.maxContext`]}
               onChange={(maxContext) => change({ maxContext })}
             />
-            <TextField
-              label="Output limit (tokens)"
-              value={fields.maxOutputTokens}
-              inputMode="numeric"
-              placeholder="provider's default"
-              error={errors[`${key}.maxOutputTokens`]}
-              onChange={(maxOutputTokens) => change({ maxOutputTokens })}
-            />
+            {isChatGpt ? null : (
+              <TextField
+                label="Output limit (tokens)"
+                value={fields.maxOutputTokens}
+                inputMode="numeric"
+                placeholder="provider's default"
+                error={errors[`${key}.maxOutputTokens`]}
+                onChange={(maxOutputTokens) => change({ maxOutputTokens })}
+              />
+            )}
           </div>
         </details>
       ) : null}

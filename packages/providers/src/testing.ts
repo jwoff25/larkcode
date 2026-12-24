@@ -2,6 +2,8 @@
  * Test doubles for code that calls models: a scripted `ModelProvider` and fake `fetch` functions that speak the
  * Anthropic, OpenAI and Gemini wire formats. Exported as `@larkcode/providers/testing`; never used at runtime.
  */
+export * from "./testing-chatgpt.js";
+
 import type { ModelProvider, TextRequest, TextResponse } from "./types.js";
 
 /** One HTTP request a fake fetch received, with its JSON body parsed. */
