@@ -1,9 +1,10 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 import { type MessageImage, ProviderRequestError } from "@larkcode/providers";
-import { CHAT_ASSETS_DIR, formatBytes, MAX_IMAGE_ATTACHMENT_BYTES, sniffAttachment } from "@larkcode/schema";
+import { formatBytes, MAX_IMAGE_ATTACHMENT_BYTES, sniffAttachment } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
+import { chatFilesDir } from "./chat-files.js";
 import { runCommand, scrubEnv } from "./checks.js";
 import { hideEnvValues, isEnvFile } from "./env-files.js";
 import { errorMessage, hasErrorCode, LarkCodeError } from "./errors.js";
@@ -22,6 +23,7 @@ import {
   type ToolRequest,
 } from "./permissions.js";
 import { skillRoots } from "./skills.js";
+import { realPathOfNearest } from "./state-dir.js";
 import { HarnessStore } from "./store.js";
 
 /** Most tool calls the chat may make while answering one message, over all its rounds. */
@@ -134,8 +136,8 @@ const TOOLS_HOW =
   "they must run. Paths are absolute, start with ~, or are relative to the project. Reading in the project and the " +
   "extra folders the user allowed, and read-only commands there (ls, cat, head, tail, wc, grep, ...), go ahead; " +
   "anything else asks the user first, and a command that deletes files asks every time. " +
-  `Files the user attaches to messages are saved in the project's ${CHAT_ASSETS_DIR}/ folder: when they mention an image ` +
-  "or a file they sent before, or ask what assets there are, look there rather than ask for it again. " +
+  "Files the user attaches to messages are kept outside the project, in the chat files folder named below: when they " +
+  "mention an image or a file they sent before, or ask what they have sent, look there rather than ask for it again. " +
   GITHUB_READ_GUIDE;
 
 /** System prompt text telling the chat how to use tools, to look and to do what the user asks. */
@@ -144,9 +146,10 @@ export const CHAT_TOOLS_GUIDE =
   "files, wipe the project to start over, install packages, run git, scripts or builds. The user approves each " +
   "command that changes anything in a card before it runs, so never refuse such a request, never say you can't " +
   "change files, and never tell the user to do it themselves outside the app: ask for the commands. Before a " +
-  "command changes the project, LarkCode saves it in a checkpoint. The one thing you can't touch is .harness/, " +
-  "LarkCode's own state: to wipe the project, delete everything else (keep .git unless the user asks to remove " +
-  "it too), and to clear the task use a session action. New code or code changes the user wants built still go " +
+  "command changes the project, LarkCode saves it in a checkpoint. To wipe the project, delete everything in it but " +
+  ".git (unless the user asks to remove that too); LarkCode's own state isn't in the project, and to clear the " +
+  "task use a session action. When the user asks to have a file they sent in the project itself, copy it there with " +
+  "cp; code that needs one gets it through the quick or plan routes. New code or code changes the user wants built still go " +
   "through the quick or plan routes, so they are reviewed in chunks; tools are for housekeeping and for what the " +
   "user explicitly tells you to run. Once the tools have run, say plainly what they did, from their results, " +
   "including anything that failed or that the user didn't allow. Leave tools empty when you can answer. " +
@@ -232,9 +235,14 @@ export async function runChatTool(
     projectRoot: resolve(projectRoot),
     home: options.home,
     // The skill index gives the user's skills by path, for the chat to read when one fits.
-    readableFolders: skillRoots(projectRoot, { home: options.home, env: options.env })
-      .filter((root) => root.scope === "user")
-      .map((root) => root.dir),
+    readableFolders: [
+      ...skillRoots(projectRoot, { home: options.home, env: options.env })
+        .filter((root) => root.scope === "user")
+        .map((root) => root.dir),
+      // Both ways, since the paths tools name are resolved and the ones in a command aren't.
+      chatFilesDir(projectRoot),
+      realPathOfNearest(chatFilesDir(projectRoot)),
+    ],
   };
   const step = (text: string) => options.onStep?.(text);
   if (call.tool !== "read" && call.command.length === 0) {
@@ -344,9 +352,9 @@ async function runGitHub(action: GitHubAction, options: ChatToolsOptions): Promi
 export const BEFORE_CHAT_COMMAND_CHECKPOINT_LABEL = "before-chat-command";
 
 /**
- * A `ChatToolsOptions.checkpoint` for one message: the first call checkpoints the project and `.harness/` (and logs
- * it), later calls return the same ref. Undefined in a folder that isn't a git repository, where there is nowhere to
- * save it.
+ * A `ChatToolsOptions.checkpoint` for one message: the first call checkpoints the project and LarkCode's state (and
+ * logs it), later calls return the same ref. Undefined in a folder that isn't a git repository, where there is nowhere
+ * to save it.
  */
 export function chatCheckpointer(
   projectRoot: string,

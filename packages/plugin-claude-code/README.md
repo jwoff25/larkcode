@@ -1,11 +1,11 @@
 # LarkCode for Claude Code
 
-Run a LarkCode session from inside [Claude Code](https://code.claude.com) (`.harness` mode, PLAN.md section 8). The
+Run a LarkCode session from inside [Claude Code](https://code.claude.com) (PLAN.md section 8). The
 plugin adds slash commands that drive the `larkcode` CLI, and hooks that keep Claude from writing the solution
-itself. The session lives in `.harness/` as always, so you can start it in Claude Code and carry on in the LarkCode
+itself. The session lives in your LarkCode folder as always (`larkcode status` shows where), so you can start it in Claude Code and carry on in the LarkCode
 desktop app, or the other way round.
 
-LarkCode's own models (set in `.harness/config.json`) still plan the work and write every chunk; Claude runs the
+LarkCode's own models (set with `larkcode models` or in the app's Settings) still plan the work and write every chunk; Claude runs the
 commands for you, presents each chunk and helps you understand it.
 
 ## Install
@@ -64,7 +64,7 @@ broken `larkcode` blocks writes in a LarkCode project instead of silently lettin
   - files that aren't the current chunk's;
   - an edit that takes the changes on top of the presented chunk over the chunk's line budget (an edit that shrinks
     an over-budget change is allowed);
-  - LarkCode's state in `.harness/`, except `conventions.md`, and `spec.md` while the spec is being reviewed.
+  - LarkCode's own files for the project, except `conventions.md`, and `spec.md` while the spec is being reviewed.
 
   Once every chunk is approved, nothing is blocked. Outside a LarkCode project both hooks do nothing.
 

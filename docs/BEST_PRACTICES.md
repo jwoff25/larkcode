@@ -220,7 +220,7 @@ TS 7 removed `baseUrl`, `moduleResolution: node`, ES5 targets and `esModuleInter
 CI runs on Linux, macOS and Windows, so:
 
 - Build paths with `node:path` (`join`, `resolve`, `relative`), never string concatenation with `/`.
-- Store project-relative paths in `.harness/` in POSIX form; convert at the file-system boundary.
+- Store project-relative paths in the state folder in POSIX form; convert at the file-system boundary.
 - Don't assume case-sensitive file systems, `\n` line endings in user files, or a particular shell.
 - Use async `fs/promises` APIs in library code. Sync APIs are fine only in CLI startup or tests.
 - Write files atomically (write temp, then `rename`) when a partial file would corrupt state, as `HarnessStore` does.
@@ -230,7 +230,7 @@ CI runs on Linux, macOS and Windows, so:
 
 ## 10. Security
 
-- **Never commit or log secrets.** API keys live in the OS keychain or env, never in `.harness/`, fixtures, logs or
+- **Never commit or log secrets.** API keys live in the OS keychain or env, never in the state folder, fixtures, logs or
   error messages.
 - **Treat model output as untrusted input.** Parse it with a schema, check paths stay inside the project root (no `..`
   or absolute paths, no symlink escapes), enforce line budgets, and never `eval` it or pass it to a shell.
@@ -328,7 +328,7 @@ Copy into a PR or use when reviewing a branch.
 **Correctness and design**
 
 - [ ] Does what the milestone/issue asks, nothing more; edge cases handled
-- [ ] Respects architecture boundaries (headless core, schema-first `.harness/`, no Electron in UI, model never writes
+- [ ] Respects architecture boundaries (headless core, schema-first state folder, no Electron in UI, model never writes
       directly)
 - [ ] Functions small, single-purpose, well named; no flag parameters; no hidden side effects
 - [ ] No duplicated knowledge (constants, schemas, rules)
@@ -349,7 +349,7 @@ Copy into a PR or use when reviewing a branch.
 
 **Safety and portability**
 
-- [ ] No secrets in code, logs, fixtures or `.harness/`
+- [ ] No secrets in code, logs, fixtures or the state folder
 - [ ] Model output and paths validated; no shell string interpolation
 - [ ] Paths built with `node:path`; works on Windows
 

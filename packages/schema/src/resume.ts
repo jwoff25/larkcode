@@ -46,7 +46,7 @@ export const ResumeEntrySchema = z.discriminatedUnion("kind", [
 export type ResumeEntry = z.infer<typeof ResumeEntrySchema>;
 
 /**
- * `.harness/resume.json`: what a long step (writing the spec, the answer key, the plan, a chunk) had finished when it
+ * `resume.json`: what a long step (writing the spec, the answer key, the plan, a chunk) had finished when it
  * was cancelled or the app was closed. Running the same step again reuses each entry whose request is unchanged
  * instead of asking the model again, so it picks up where it stopped. Entries are keyed by a hash of exactly what
  * was asked, so an entry is only ever reused for the same question. Removed once the session moves on.

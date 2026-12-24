@@ -88,7 +88,7 @@ describe("custom endpoints that receive an API key", () => {
     expect(await run(["spec", "--feedback", "shorter"], io)).toBe(0);
 
     expect(asked).toEqual([
-      expect.stringMatching(/sends your MY_KEY API key to https:\/\/models\.example\/v1.*\(y\/N\)$/s),
+      expect.stringMatching(/send your MY_KEY API key to https:\/\/models\.example\/v1.*\(y\/N\)$/s),
     ]);
     expect(requests.length).toBeGreaterThan(0);
     expect(JSON.parse(await readFile(trustFile, "utf8")).endpoints).toEqual([

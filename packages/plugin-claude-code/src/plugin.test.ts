@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
-import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
@@ -11,6 +11,8 @@ import { z } from "zod";
 // An empty file rather than os.devNull: Git for Windows can't read \\.\nul as a config file.
 const emptyGitConfig = join(mkdtempSync(join(tmpdir(), "larkcode-gitconfig-")), "gitconfig");
 writeFileSync(emptyGitConfig, "");
+// Where LarkCode keeps every project's state: not in the developer's own LarkCode folder.
+const configDir = mkdtempSync(join(tmpdir(), "larkcode-config-"));
 
 const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = resolve(pluginRoot, "..", "..");
@@ -36,7 +38,12 @@ function larkcode(args: readonly string[], options: { cwd: string; input?: strin
     input: options.input ?? "",
     encoding: "utf8",
     // Tests must not depend on the developer's git setup.
-    env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: emptyGitConfig, GIT_CONFIG_NOSYSTEM: "1" },
+    env: {
+      PATH: process.env.PATH,
+      GIT_CONFIG_GLOBAL: emptyGitConfig,
+      GIT_CONFIG_NOSYSTEM: "1",
+      LARKCODE_CONFIG_DIR: configDir,
+    },
   });
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 }
@@ -82,6 +89,7 @@ function runHook(command: string, options: { cwd: string; input: string; path: s
       GIT_CONFIG_GLOBAL: emptyGitConfig,
       GIT_CONFIG_NOSYSTEM: "1",
       CLAUDE_PLUGIN_ROOT: pluginRoot,
+      LARKCODE_CONFIG_DIR: configDir,
     },
   });
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
@@ -253,6 +261,19 @@ describe("the hooks", () => {
         additionalContext: expect.stringContaining("larkcode CLI isn't on the PATH"),
       },
     });
+  });
+
+  it("still guard a project from an older version, with its state in .harness/ inside it", async () => {
+    const project = await tempDir();
+    await mkdir(join(project, ".harness"));
+
+    const result = runHook(await preToolUseCommand(), {
+      cwd: project,
+      input: hookInput("PreToolUse", project, join(project, "src", "app.ts")),
+      path: await tempDir(),
+    });
+
+    expect(JSON.parse(result.stdout)).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
   });
 
   it("deny writes in a LarkCode project when larkcode fails, with its first error line", async () => {

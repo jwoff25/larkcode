@@ -26,7 +26,7 @@ export const SkillFrontMatterSchema = z.looseObject({
 export type SkillFrontMatter = z.infer<typeof SkillFrontMatterSchema>;
 
 /**
- * `.harness/skills.json`: the skills the planner chose for the current task when it wrote the High Level Design.
+ * `skills.json`: the skills the planner chose for the current task when it wrote the High Level Design.
  * The models that design and write the task get these skills' instructions in full.
  */
 export const ActiveSkillsSchema = z.strictObject({

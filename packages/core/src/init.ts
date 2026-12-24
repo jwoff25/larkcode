@@ -6,7 +6,8 @@ import { LarkCodeError } from "./errors.js";
 import { type Checkpoint, GitHelper } from "./git.js";
 import { ensureProjectGit, type GitignoreResult } from "./project-git.js";
 import { assertNotReadOnly } from "./read-only.js";
-import { HARNESS_DIR, HARNESS_FILES, HarnessStore } from "./store.js";
+import { openProjectState } from "./state-migration.js";
+import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { CONVENTIONS_TEMPLATE, SPEC_TEMPLATE } from "./templates.js";
 
 /** The label of the checkpoint `init` takes, i.e. `refs/larkcode/checkpoints/init`. */
@@ -17,7 +18,7 @@ export interface InitOptions {
   mode?: Mode;
   /** The model for each role (see `modelsForProvider`). Unset leaves `models` empty, to be chosen later. */
   models?: Models;
-  /** Replace an existing `.harness/` folder's state files. */
+  /** Start over in a project that LarkCode is already set up in. */
   force?: boolean;
   /** Also add LarkCode's section for AI coding agents to the project's AGENTS.md (see `writeAgentNotes`). */
   agentNotes?: boolean;
@@ -29,6 +30,7 @@ export interface InitOptions {
 
 /** What `initHarness` created. */
 export interface InitResult {
+  /** Where the project's LarkCode files are, outside the project. */
   harnessDir: string;
   config: Config;
   /** True when `init` had to run `git init` because the project wasn't a repository. */
@@ -41,24 +43,25 @@ export interface InitResult {
 }
 
 /**
- * Create `.harness/` with valid state files, then take the initial checkpoint (M0's exit criterion).
+ * Create the project's state folder with valid state files, then take the initial checkpoint (M0's exit criterion).
  * Leaves the session in the SPEC phase, ready for the planner.
- * Throws `LarkCodeError` if `.harness/` already exists and `force` isn't set.
+ * Throws `LarkCodeError` if the project already has one and `force` isn't set.
  */
 export async function initHarness(projectRoot: string, options: InitOptions = {}): Promise<InitResult> {
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
 
+  await openProjectState(root);
   const existed = await store.exists();
   if (existed && !options.force) {
-    throw new LarkCodeError(`${HARNESS_DIR}/ already exists in ${root}. Use --force to start over.`);
+    throw new LarkCodeError(`LarkCode is already set up in ${root}. Use --force to start over.`);
   }
   // Starting over would replace chat.json and with it explain mode, the one thing explain mode mustn't allow.
   if (existed) await assertNotReadOnly(store, "start the session over");
 
   await mkdir(root, { recursive: true });
-  // Before the checkpoint, so it leaves out .harness/, env files and installed packages from the start.
+  // Before the checkpoint, so it leaves out env files and installed packages from the start.
   const { createdRepo, gitignore } = await ensureProjectGit(root, { signal: options.signal });
   const git = new GitHelper(root, { signal: options.signal });
 
@@ -68,6 +71,7 @@ export async function initHarness(projectRoot: string, options: InitOptions = {}
       ...(options.models ? { models: options.models } : {}),
     };
     await Promise.all([
+      store.writeProjectRecord(),
       store.writeConfig(config),
       store.writePlan(emptyPlan()),
       store.writeCursor({ chunkId: null, phase: "SPEC", approvedSha: null, attempt: 0 }),
@@ -87,7 +91,7 @@ export async function initHarness(projectRoot: string, options: InitOptions = {}
     await store.appendLog({ ts: now().toISOString(), type: "checkpoint", ...checkpoint, chunkId: null });
     return { harnessDir: store.dir, config, createdRepo, gitignore, checkpoint, ...(agentNotes ? { agentNotes } : {}) };
   } catch (err) {
-    // Don't leave a half-initialized .harness/ behind that blocks the next attempt.
+    // Don't leave a half-initialized state folder behind that blocks the next attempt.
     if (!existed) await rm(store.dir, { recursive: true, force: true, maxRetries: 5 });
     throw err;
   }

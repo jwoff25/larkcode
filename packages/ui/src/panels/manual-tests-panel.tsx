@@ -45,7 +45,7 @@ export function ManualTestsPanel() {
       ) : (
         <p className="muted">
           {manualTests.mode === "off"
-            ? 'Manual tests are off for this project. Turn them on with "manualTests": { "mode": "optional" } (or "gated") in .harness/config.json.'
+            ? "Manual tests are off for this project. Turn them on in Settings."
             : "No manual tests were written for this chunk."}
         </p>
       )}

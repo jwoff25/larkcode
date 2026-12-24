@@ -16,12 +16,12 @@ const PRESENTED_PHASES: readonly Phase[] = ["PRESENT", "QUIZ", "VERIFY", "AWAIT_
 const REPLAN_PHASES: readonly Phase[] = ["REPLAN", "REPLAN_REVIEW"];
 
 /**
- * Checks every file in the project's `.harness/` against its schema, and that the files agree with each other
+ * Checks every file in the project's state folder against its schema, and that the files agree with each other
  * (the cursor's chunk is in the plan, a review waits at RECONCILE). Returns nothing when all is well, and never
- * throws for a bad file: that is a problem in the list. Changes nothing.
+ * throws for a bad file: that is a problem in the list. Changes nothing. `dir` checks a copy of the state instead.
  */
-export async function checkHarness(projectRoot: string): Promise<HarnessProblem[]> {
-  const store = new HarnessStore(projectRoot);
+export async function checkHarness(projectRoot: string, dir?: string): Promise<HarnessProblem[]> {
+  const store = new HarnessStore(projectRoot, dir);
   const problems: HarnessProblem[] = [];
   const check = async <T>(file: string, repair: HarnessRepair, read: () => Promise<T>): Promise<T | undefined> => {
     try {
@@ -42,7 +42,6 @@ export async function checkHarness(projectRoot: string): Promise<HarnessProblem[
     checkIfPresent(store, HARNESS_FILES.answerKey, check, "restore", () => store.readAnswerKey()),
     checkIfPresent(store, HARNESS_FILES.replan, check, replanPhase ? "restore" : "remove", () => store.readReplan()),
     check(HARNESS_FILES.chat, "remove", () => store.readChat()),
-    check(HARNESS_FILES.chatAssets, "remove", () => store.readChatAssets()),
     check(HARNESS_FILES.marginNotes, "remove", () => store.readMarginNotes()),
     check(HARNESS_FILES.fileSummaries, "remove", () => store.readFileSummaries()),
     check(HARNESS_FILES.resume, "remove", () => store.tryReadResumeJournal()),
@@ -69,7 +68,7 @@ export async function checkHarness(projectRoot: string): Promise<HarnessProblem[
   return problems.sort((a, b) => fileRank(a.file) - fileRank(b.file) || a.file.localeCompare(b.file));
 }
 
-/** The order of `.harness/`'s files in a list of problems: the session's core files first, chunks' files last. */
+/** The order of the state folder's files in a list of problems: the session's core files first, chunks' files last. */
 const FILE_ORDER: readonly string[] = [
   HARNESS_FILES.config,
   HARNESS_FILES.cursor,
@@ -77,7 +76,6 @@ const FILE_ORDER: readonly string[] = [
   HARNESS_FILES.answerKey,
   HARNESS_FILES.replan,
   HARNESS_FILES.chat,
-  HARNESS_FILES.chatAssets,
   HARNESS_FILES.marginNotes,
   HARNESS_FILES.fileSummaries,
   HARNESS_FILES.resume,
@@ -91,7 +89,7 @@ function fileRank(file: string): number {
   return rank === -1 ? FILE_ORDER.length : rank;
 }
 
-/** Whether a problem can be fixed in place, without restoring `.harness/` or setting the project up again. */
+/** Whether a problem can be fixed in place, without restoring LarkCode's state or setting the project up again. */
 export function isRepairable(problem: HarnessProblem): boolean {
   return problem.repair !== "restore";
 }
@@ -167,7 +165,7 @@ async function checkCursor(
   return problems;
 }
 
-/** The chunk folders in `.harness/chunks/`, by id. Folders that aren't chunk ids are ignored. */
+/** The chunk folders in `chunks/`, by id. Folders that aren't chunk ids are ignored. */
 async function chunkIds(store: HarnessStore): Promise<ChunkId[]> {
   try {
     const entries = await readdir(store.path("chunks"), { withFileTypes: true });
@@ -181,7 +179,7 @@ async function chunkIds(store: HarnessStore): Promise<ChunkId[]> {
   }
 }
 
-/** A chunk's file relative to `.harness/`, in POSIX form like the rest of `.harness/`'s paths. */
+/** A chunk's file relative to LarkCode's state, in POSIX form like the rest of the state folder's paths. */
 export function chunkPath(id: ChunkId, file: string): string {
   return `chunks/${id}/${file}`;
 }

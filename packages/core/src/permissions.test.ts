@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { chatFilesDir } from "./chat-files.js";
 import { LarkCodeError } from "./errors.js";
 import {
   alwaysAllowFor,
@@ -13,6 +14,7 @@ import {
   PermissionsSchema,
   type ToolRequest,
 } from "./permissions.js";
+import { projectStateDir, projectsDir } from "./state-dir.js";
 import { useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
@@ -49,20 +51,33 @@ describe("decidePermission", () => {
     expect(decidePermission(run("/work/app", "git", "status"), rules(), context).decision).toBe("ask");
   });
 
-  it("keeps every command but a read-only one out of .harness/, whatever the rules allow", () => {
+  it("keeps every command but a read-only one out of LarkCode's state, whatever the rules allow", () => {
     const permissions = rules({ allow: ["Bash"] });
     const decide = (...command: string[]) => decidePermission(run("/work/app", ...command), permissions, context);
-    expect(decide("rm", "-rf", ".harness").decision).toBe("deny");
-    expect(decide("rm", "-rf", ".harness/chat.json").decision).toBe("deny");
-    expect(decide("rm", "-rf", ".").decision).toBe("deny");
-    expect(decide("rm", "-rf", "/work").decision).toBe("deny");
-    expect(decide("bash", "-c", "rm -rf .harness").decision).toBe("deny");
-    expect(decide("git", "clean", "-fdx").decision).toBe("deny");
-    expect(decidePermission(run("/work/app/.harness", "touch", "x"), permissions, context).decision).toBe("deny");
-    expect(decide("rm", "-rf", "client", "server", "package.json").decision).toBe("allow");
-    expect(decide("git", "clean", "-fd").decision).toBe("allow");
-    expect(decide("ls", ".harness").decision).toBe("allow");
-    expect(decide("rm", "-rf", ".harness").reason).toContain("LarkCode's own state");
+    const state = projectStateDir("/work/app");
+    expect(decide("rm", "-rf", state).decision).toBe("deny");
+    expect(decide("rm", "-rf", join(state, "chat.json")).decision).toBe("deny");
+    expect(decide("rm", "-rf", dirname(projectsDir())).decision).toBe("deny");
+    expect(decide("bash", "-c", `rm -rf ${state}`).decision).toBe("deny");
+    expect(decide("cp", "chat.json", state).decision).toBe("deny");
+    expect(decidePermission(run(state, "touch", "x"), permissions, context).decision).toBe("deny");
+    expect(decide("rm", "-rf", state).reason).toContain("LarkCode's own state");
+    // Another project's state is as much out of reach.
+    expect(decide("rm", "-rf", projectStateDir("/work/other")).decision).toBe("deny");
+    // Nothing of LarkCode's is in the project, so the user may have all of it wiped.
+    expect(decide("rm", "-rf", ".").decision).toBe("allow");
+    expect(decide("git", "clean", "-fdx").decision).toBe("allow");
+    expect(decide("ls", state).decision).toBe("allow");
+  });
+
+  it("lets a file the user sent be copied into the project, but not moved or overwritten", () => {
+    const decide = (...command: string[]) =>
+      decidePermission(run("/work/app", ...command), rules({ allow: ["Bash"] }), context).decision;
+    const logo = join(chatFilesDir("/work/app"), "logo.png");
+    expect(decide("cp", logo, "public/logo.png")).toBe("allow");
+    expect(decide("cp", "public/logo.png", logo)).toBe("deny");
+    expect(decide("mv", logo, "public/logo.png")).toBe("deny");
+    expect(decide("cp", join(projectStateDir("/work/app"), "chat.json"), "chat.json")).toBe("deny");
   });
 
   it("asks every time before a command that can delete files, and never remembers it", () => {

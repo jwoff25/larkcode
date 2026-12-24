@@ -2,7 +2,14 @@ import { mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BUILTIN_SKILL_FILES } from "./builtin-skills.generated.js";
-import { builtinSkills, discoverSkills, MAX_SKILL_BODY_CHARS, parseSkillFile, readSkillBody } from "./skills.js";
+import {
+  builtinSkills,
+  discoverSkills,
+  MAX_SKILL_BODY_CHARS,
+  PROJECT_SKILLS_DIR,
+  parseSkillFile,
+  readSkillBody,
+} from "./skills.js";
 import { useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
@@ -70,6 +77,17 @@ describe("parseSkillFile", () => {
 });
 
 describe("discoverSkills", () => {
+  it("finds the project's own skills in .larkcode/skills, ahead of the other tools' folders", async () => {
+    const { root, home, env } = await folders();
+    await put(root, ".claude/skills/deploy/SKILL.md", skillFile("deploy", "Claude Code's."));
+    await put(root, `${PROJECT_SKILLS_DIR}/deploy/SKILL.md`, skillFile("deploy", "LarkCode's."));
+
+    const { skills } = await discoverSkills(root, { home, env, builtin: false });
+
+    expect(PROJECT_SKILLS_DIR).toBe(".larkcode/skills");
+    expect(skills).toEqual([expect.objectContaining({ description: "LarkCode's.", scope: "project" })]);
+  });
+
   it("finds the project's skills before the user's, and a project skill hides the user's of the same name", async () => {
     const { root, home, env } = await folders();
     await put(root, ".claude/skills/deploy/SKILL.md", skillFile("deploy", "Deploys the project."));

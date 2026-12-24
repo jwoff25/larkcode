@@ -4,11 +4,12 @@ import type { ModelProvider } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import type { PlanChunk, Role } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
+import { saveChatAttachments } from "./attachments.js";
 import { initHarness } from "./init.js";
 import { guidedProviders, loadProjectGuidance, renderProjectGuidance } from "./project-guidance.js";
 import { writeSpec } from "./spec.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
-import { makeRepoWithCommit, specDraftFixture, useTempDirs } from "./test-utils.js";
+import { makeRepoWithCommit, PNG_BASE64, specDraftFixture, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
 
@@ -79,7 +80,7 @@ describe("loadProjectGuidance and renderProjectGuidance", () => {
     expect(text).not.toContain("Short subjects.");
   });
 
-  it("gives nothing for a project with no instruction files or skills, and the built-in skills turned off", async () => {
+  it("says only where new skills go for a project with no instructions, skills or files from the chat", async () => {
     const [root, home] = await Promise.all([tempDir(), tempDir()]);
     await makeRepoWithCommit(root);
     await initHarness(root);
@@ -88,7 +89,20 @@ describe("loadProjectGuidance and renderProjectGuidance", () => {
 
     const guidance = await loadProjectGuidance(root, { home, env: { LARKCODE_CONFIG_DIR: join(home, "lc") } });
 
-    expect(renderProjectGuidance(guidance)).toBeUndefined();
+    const text = renderProjectGuidance(guidance);
+    expect(text).toMatch(/^# New skills\n/);
+    expect(text).toContain(".larkcode/skills/<name>/, with a SKILL.md");
+    expect(text).not.toContain("# Files the user sent");
+  });
+
+  it("tells the models which files the user sent and how to bring one into the project", async () => {
+    const { root, options } = await guidedProject();
+    await saveChatAttachments(root, [{ name: "logo.png", data: PNG_BASE64 }]);
+
+    const text = renderProjectGuidance(await loadProjectGuidance(root, options));
+
+    expect(text).toContain("The user sent these files in the chat: logo.png.");
+    expect(text).toContain("larkcode-file:logo.png");
   });
 
   it("lists LarkCode's built-in skills by default, and gives one in use in full", async () => {

@@ -45,7 +45,7 @@ export async function backCommand(args: string[], io: Io): Promise<number> {
     options: { "discard-edits": { type: "boolean", default: false }, to: { type: "string" } },
   });
   const root = singlePath("back", positionals, io);
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   if (values.to !== undefined) {
     const result = await goToChunk(root, values.to.padStart(3, "0"), { signal: io.signal });
     if (!result.moved) {
@@ -105,7 +105,7 @@ function plural(count: number, noun: string): string {
 }
 
 async function presentNext(root: string, io: Io): Promise<void> {
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   const providerFor = await providersFor(store, io);
   const presented = await nextChunk(root, {
     providerFor,

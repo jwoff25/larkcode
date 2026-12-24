@@ -9,6 +9,9 @@ The first public release.
 
 ### Changed
 
+- LarkCode's files for a project (settings, spec, plan, chat, log) are kept outside it, one folder per project in
+  LarkCode's config folder, instead of in `.harness/` in the project. Existing projects are moved the first time they
+  are opened, and their `.harness/` folder is removed. `larkcode status` prints where the files are.
 - Renamed from Stepwise to LarkCode throughout: the command is `larkcode`, the packages are `@larkcode/*`, the Claude
   Code commands are `/lc-*`, and LarkCode's git refs live under `refs/larkcode/`. Projects started before the rename
   move their refs over the first time any command runs, and rerunning the installer (or the app's Install Command
@@ -23,9 +26,11 @@ The first public release.
   a pull request, an issue, a comment) is off until you allow it, and can ask before each write. `larkcode github`
   shows the connection and `larkcode github access off|ask|allow` sets writing. Permission rules `GitHub(owner/repo)`
   and `GitHubWrite(owner/repo)` give finer control.
-- Images and text files you attach to a chat message are saved in the project's `assets/` folder under their own names,
-  instead of inside `.harness/`. LarkCode can find and look at them again later ("use the logo I sent"), and your code
-  can use them. Env files and private keys stay out of `assets/`, so they are never committed.
+- Images and text files you attach to a chat message are kept with LarkCode's files for the project, under their own
+  names. LarkCode can find and look at them again later ("use the logo I sent"), and copies one into the project when
+  your code needs it.
+- Skills in `.larkcode/skills/` in a project. That is where LarkCode puts a skill you ask it to make.
+- `larkcode migrate [folder...]` moves projects from older versions to the new place for LarkCode's files.
 - Attach folders and GitHub repositories to the chat for context, from the chat box's attach button (or
   `larkcode permissions add-dir` and `add-repo`). Each message tells the model what is attached, and the chat reads
   them without asking.

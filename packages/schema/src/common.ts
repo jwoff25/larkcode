@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** Version of the on-disk `.harness/` format. Bump it when a file's shape changes incompatibly. */
+/** Version of the format LarkCode's state has on disk. Bump it when a file's shape changes incompatibly. */
 export const HARNESS_FORMAT_VERSION = 1;
 
 /** Chunk ids are zero-padded, three-digit strings such as "003". */

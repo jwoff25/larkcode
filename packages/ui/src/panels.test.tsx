@@ -655,7 +655,7 @@ describe("the Manual tests panel", () => {
       isWritten: true,
       note: "Open a terminal first.",
       tests,
-      testData: [".harness/test-data/numbers.txt"],
+      testData: ["/home/dana/.config/larkcode/projects/app-1/test-data/numbers.txt"],
     });
     const { handlers } = await openApp(view, { "session.checkManualTests": vi.fn(async () => result(view)) });
     const panel = await screen.findByRole("region", { name: "Manual tests" });
@@ -663,7 +663,7 @@ describe("the Manual tests panel", () => {
     expect(within(panel).getByText("1 of 2 checked off")).toBeTruthy();
     expect(within(panel).getByText("Open a terminal first.")).toBeTruthy();
     expect(within(panel).getByText(/LarkCode made these files for the tests/)).toBeTruthy();
-    expect(within(panel).getByText(".harness/test-data/numbers.txt")).toBeTruthy();
+    expect(within(panel).getByText("/home/dana/.config/larkcode/projects/app-1/test-data/numbers.txt")).toBeTruthy();
     expect(within(panel).getByText("Run node sum.mjs 2 3")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Get manual tests" })).toBeNull();
     expect(screen.getByRole("button", { name: "Approve" })).toHaveProperty("disabled", true);
@@ -683,7 +683,7 @@ describe("the Manual tests panel", () => {
       isWritten: true,
       prerequisites: ["Run: pnpm install", "Run: pnpm dev and wait for http://localhost:5173"],
       tests,
-      testData: [".harness/test-data/numbers.txt"],
+      testData: ["/home/dana/.config/larkcode/projects/app-1/test-data/numbers.txt"],
     });
     await openApp(view);
     const panel = await screen.findByRole("region", { name: "Manual tests" });
@@ -693,7 +693,9 @@ describe("the Manual tests panel", () => {
     expect(prerequisites.compareDocumentPosition(cases) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(prerequisites).getByText("Do these once, in order, before the tests.")).toBeTruthy();
     expect(within(prerequisites).getByText("Run: pnpm install")).toBeTruthy();
-    expect(within(prerequisites).getByText(".harness/test-data/numbers.txt")).toBeTruthy();
+    expect(
+      within(prerequisites).getByText("/home/dana/.config/larkcode/projects/app-1/test-data/numbers.txt"),
+    ).toBeTruthy();
     expect(within(cases).getByText("1 of 2 checked off")).toBeTruthy();
     expect(within(cases).getByText("Run node sum.mjs 2 3")).toBeTruthy();
   });

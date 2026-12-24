@@ -75,7 +75,7 @@ export interface CreateProviderOptions {
 }
 
 /**
- * Builds the provider a `.harness/config.json` model entry describes.
+ * Builds the provider a `config.json` model entry describes.
  * @throws ProviderConfigError when the API key (or ChatGPT sign-in) the provider needs isn't set.
  */
 export function createProvider(ref: ModelRef, options: CreateProviderOptions): ModelProvider {
@@ -239,6 +239,6 @@ function resolveApiKey(ref: ModelRef, env: CreateProviderOptions["env"]): string
   const other = ref.apiKeyEnv ? "change apiKeyEnv" : "name another variable with apiKeyEnv";
   throw new ProviderConfigError(
     `${ref.provider} needs an API key, but ${variable} is not set. Save it with "larkcode keys set ${variable}" ` +
-      `(or under API keys… in the desktop app), set it in the environment, or ${other} in .harness/config.json.`,
+      `(or under API keys… in the desktop app), set it in the environment, or ${other} in the project's config.json.`,
   );
 }

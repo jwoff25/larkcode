@@ -8,10 +8,10 @@ import { HarnessStore } from "./store.js";
  * setting to one. LarkCode lets models read and write them with the user's values hidden: everything core keeps
  * (prompts, checkpoints, chunk commits in `refs/larkcode/`, logs) has `KEY=<hidden>` where the user's file has a
  * value, and only the final write into the user's working tree puts the real values back (`fillEnvValues`). So a value
- * never reaches a model or `.harness/`, and a model that rewrites the whole file can't wipe a key it was never shown.
- * Values a model wrote are no secret: LarkCode remembers them (`.harness/env-values.json`) and keeps them visible, so
- * the file as written reads the same as the chunk that wrote it.
- * `.env.example` is an ordinary file: it holds names and placeholders, not secrets.
+ * never reaches a model or LarkCode's state, and a model that rewrites the whole file can't wipe a key it was never
+ * shown. Values a model wrote are no secret: LarkCode remembers them (`env-values.json`) and keeps them visible, so the
+ * file as written reads the same as the chunk that wrote it. `.env.example` is an ordinary file: it holds names and
+ * placeholders, not secrets.
  */
 
 /** How models write env files, for every prompt that writes or plans files. */
@@ -83,8 +83,8 @@ function parseEnv(text: string): EnvLine[] {
 }
 
 /**
- * The env file as models and `.harness/` see it: every non-empty value replaced by `HIDDEN_ENV_VALUE`, except a value
- * `shown` has for its key (one LarkCode wrote). Pure.
+ * The env file as models and LarkCode's state see it: every non-empty value replaced by `HIDDEN_ENV_VALUE`, except a
+ * value `shown` has for its key (one LarkCode wrote). Pure.
  */
 export function hideEnvValues(text: string, shown: Readonly<Record<string, string>> = {}): string {
   return parseEnv(text)
@@ -140,7 +140,7 @@ export async function readHiddenEnvFile(root: string, path: string): Promise<str
 
 /**
  * Remembers the values `content`, which LarkCode is writing into the env file at `path`, writes out, so they stay
- * visible. A project without `.harness/` remembers nothing.
+ * visible. A project without LarkCode's state remembers nothing.
  */
 export async function rememberEnvValues(root: string, path: string, content: string): Promise<void> {
   const written = writtenEnvValues(content);

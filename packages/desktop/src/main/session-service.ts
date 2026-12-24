@@ -304,7 +304,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 
   /**
    * Starts writing the next chunk in the background when the session waits on the user with one to write: after any
-   * step, and when the project opens. A head start only, so anything in the way (no `.harness/` yet, a plan written
+   * step, and when the project opens. A head start only, so anything in the way (no LarkCode state yet, a plan written
    * ahead of time) just means no prefetch.
    */
   const startPrefetchIfWaiting = async (): Promise<void> => {
@@ -1246,7 +1246,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         await saveLayout(root, layout);
         ctx.notices.push(
           layout.preset === "custom"
-            ? "Saved this layout to the project's .harness/config.json."
+            ? "Saved this layout for this project."
             : `Saved the ${layout.preset} layout as the project's layout.`,
         );
       }),
@@ -1256,13 +1256,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         ctx.notices.push(
           changes.length === 0
             ? "Nothing changed in the settings."
-            : `Saved the settings to the project's .harness/config.json. ${changes.join(". ")}.`,
+            : `Saved the project's settings. ${changes.join(". ")}.`,
         );
       }),
     "session.checkModels": () =>
       exclusive("Testing the models", async (signal) => {
         const store = new HarnessStore(root);
-        if (!(await store.exists())) throw new LarkCodeError(`No .harness/ in ${root}. Set LarkCode up first.`);
+        if (!(await store.exists())) throw new LarkCodeError(`LarkCode isn't set up in ${root}. Set it up first.`);
         const targets = modelCheckTargets(await store.readConfig());
         if (targets.length === 0) {
           throw new LarkCodeError("No models are set yet. Choose one for each role, save, then test them.");

@@ -5,9 +5,9 @@ export interface ProjectWindow {
 }
 
 /**
- * The projects open in this app, one window each. Two sessions in the same project would both write `.harness/` and
- * the project's files, so a project open in one window can't be opened in another: opening it again brings its window
- * to the front instead.
+ * The projects open in this app, one window each. Two sessions in the same project would both write LarkCode's state
+ * and the project's files, so a project open in one window can't be opened in another: opening it again brings its
+ * window to the front instead.
  */
 export class OpenProjects {
   /** By real path: the window and the path it was opened as. */

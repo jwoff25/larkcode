@@ -10,7 +10,7 @@ const PROJECT_LAYOUT = "custom";
 
 /**
  * The Layout controls in the header: pick a preset, save the current arrangement to the project
- * (`.harness/config.json`), or share it as a file.
+ * (`config.json`), or share it as a file.
  */
 export function LayoutMenu({ view, harness, dock }: { view: SessionView; harness: HarnessView; dock: DockController }) {
   const { state, controls } = useSessionContext();

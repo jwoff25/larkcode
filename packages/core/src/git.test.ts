@@ -1,8 +1,9 @@
-import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper, gitProcesses, MAX_CONCURRENT_GIT } from "./git.js";
+import { projectStateDir } from "./state-dir.js";
 import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
@@ -47,17 +48,18 @@ describe("GitHelper", () => {
     expect(await new GitHelper(root).headSha()).toBe(git(root, "rev-parse", "HEAD"));
   });
 
-  it("keeps .harness/ in a checkpoint, but never an interrupted step's resume journal", async () => {
+  it("keeps LarkCode's state in a checkpoint only, but never an interrupted step's resume journal", async () => {
     const root = await makeRepoWithCommit(await tempDir());
-    await mkdir(join(root, ".harness"));
-    await writeFile(join(root, ".harness", "cursor.json"), "{}\n");
-    await writeFile(join(root, ".harness", "resume.json"), "{}\n");
+    await mkdir(projectStateDir(root), { recursive: true });
+    await writeFile(join(projectStateDir(root), "cursor.json"), "{}\n");
+    await writeFile(join(projectStateDir(root), "resume.json"), "{}\n");
 
     const { sha } = await new GitHelper(root).checkpoint("c1", "snapshot");
 
     const files = git(root, "ls-tree", "-r", "--name-only", sha).split("\n");
     expect(files).toContain(".harness/cursor.json");
     expect(files).not.toContain(".harness/resume.json");
+    expect(await readdir(root)).toEqual([".git", "README.md"]);
   });
 
   it("can tell two commits with the same files apart from their trees", async () => {

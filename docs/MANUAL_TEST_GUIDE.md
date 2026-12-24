@@ -144,7 +144,7 @@ installing: `claude --plugin-dir ~/Projects/larkcode/packages/plugin-claude-code
 
 ### 1.8 Turning quizzes and manual tests on and off
 
-Each project's `.harness/config.json` decides whether a chunk waits for a quiz and for manual tests. The mode you pick
+Each project's `config.json` decides whether a chunk waits for a quiz and for manual tests. The mode you pick
 at `larkcode init` sets the starting values:
 
 | Mode     | Quiz       | Manual tests | Explanation depth |
@@ -159,7 +159,7 @@ skip; `off` skips the step.
 **In the desktop app:** press ⌘ + , (or click **Settings…** in the header) and set **Quiz** (Required, Optional, Off),
 the pass mark, and **Manual tests** (Required, Optional, Off). Save writes `config.json`.
 
-**By hand:** edit `.harness/config.json`:
+**By hand:** edit `config.json`:
 
 ```json
 "quiz": { "mode": "gated", "passThreshold": 0.8 },
@@ -172,9 +172,9 @@ Changes apply to the next chunk presented; a chunk already waiting stays where i
 
 Tick the boxes in this guide as you go (or copy it), and write a note for anything that fails: the case ID, what you
 did, what you saw, and the output. A failing case is most useful with the exact command, the message, and
-`cat .harness/cursor.json` plus the last lines of `.harness/log.jsonl`.
+`cat "$STATE/cursor.json"` plus the last lines of `log.jsonl`.
 
-Handy commands while checking: `larkcode status`, `cat .harness/cursor.json`, `git for-each-ref refs/larkcode`,
+Handy commands while checking: `larkcode status`, `cat "$STATE/cursor.json"`, `git for-each-ref refs/larkcode`,
 `git status`, `git worktree list`.
 
 ---
@@ -199,9 +199,9 @@ In a scratch folder (`cd ~/lark-tests && mkdir r1 && cd r1`).
 
 - [ ] **M0-1** `larkcode --help` starts with `LarkCode:` and lists every command; `larkcode --version` prints 0.1.0;
       `larkcode` alone prints help and exits 1.
-- [ ] **M0-2** `mkdir demo && cd demo && larkcode init < /dev/null`: lines for the git repo, `.harness/` in learn
+- [ ] **M0-2** `mkdir demo && cd demo && larkcode init < /dev/null`: lines for the git repo, LarkCode set up in learn
       mode and the initial checkpoint, then `Models: anthropic:claude-sonnet-5-5 for every role` (from your saved key)
-      and `Next: ...`. `.harness/` holds six files, `git log` says no commits yet.
+      and `Next: ...`. The state folder holds six files, `git log` says no commits yet.
 - [ ] **EI-2** (P1) In a new folder, `larkcode init` on the terminal: it asks for the mode and the provider (yours
       marked `key found`); the rest of EI-2 in the plan.
 - [ ] **EI-4 / EI-5** (P1) `larkcode models` and `larkcode doctor`, as in the plan.
@@ -210,7 +210,7 @@ In a scratch folder (`cd ~/lark-tests && mkdir r1 && cd r1`).
 - [ ] **M0-4** `init --mode pro` and `--mode custom` in fresh folders write the values in the table in Part 1.8.
 - [ ] **M0-5** `larkcode init` again refuses (`already exists ... Use --force`); `init --force --mode pro` works.
 - [ ] **M0-6** `larkcode init --mode yolo`, `larkcode frobnicate`: one readable error, exit 1, no stack trace.
-- [ ] **M1-5** In a folder with no `.harness/`, `larkcode check-models` says to run `larkcode init` first.
+- [ ] **M1-5** In a folder with no LarkCode state, `larkcode check-models` says to run `larkcode init` first.
 
 **Settings from the CLI** (in a fresh `larkcode init --mode learn` folder, `config.json` open in an editor)
 
@@ -229,7 +229,7 @@ In the `wc` project from Part 1.5.
 
 - [ ] **M1-2** `larkcode check-models` passes for every configured model, with real token counts. If you have an
       OpenAI key, set the chunker to `{ "provider": "openai", "model": "gpt-4.1-mini" }` and check both providers
-      pass. `grep -r sk- .harness` finds nothing.
+      pass. `grep -r sk- "$STATE"` finds nothing.
 - [ ] **M1-4** Open a terminal without keys (Part 1.4): `check-models --provider anthropic --model claude-sonnet-5-5` fails
       instantly saying `ANTHROPIC_API_KEY is not set`. With `ANTHROPIC_API_KEY=sk-ant-wrong`, it fails with an
       authentication error and **the key never appears in the output**. With `MY_KEY=<real key>` and
@@ -248,8 +248,8 @@ This is the core loop with real models. Use the `wc` project (pro mode, so chunk
 **Spec and plan**
 
 - [ ] **M2-2 (spec)** `larkcode spec "a Node.js CLI that counts the words, lines and characters in a file, tested with node:test"`.
-      It asks at most five questions, one at a time (leave one blank). Then `Wrote .harness/spec.md: <title>` and
-      the proposed checks. Read `.harness/spec.md`: Request, Goal, Design, Assumptions (with what you left blank),
+      It asks at most five questions, one at a time (leave one blank). Then `Wrote spec.md: <title>` and
+      the proposed checks. Read `spec.md`: Request, Goal, Design, Assumptions (with what you left blank),
       Out of scope, Checks, Decisions log. _Judge it: is it a sensible spec for the request?_
 - [ ] **M2-5** Add a sentence of your own to the spec's Design section, then
       `larkcode spec --feedback "also support reading from stdin"`. The new spec covers stdin and keeps your sentence.
@@ -276,7 +276,7 @@ This is the core loop with real models. Use the `wc` project (pro mode, so chunk
 - [ ] **M3-6** Change a file of the waiting chunk, then `larkcode back`: refused, nothing changes.
       `larkcode back --discard-edits` undoes it.
 - [ ] **M4-3** On a waiting chunk, make a style edit (for example switch to single quotes in one function), then
-      approve. It's recorded as a convention in `.harness/conventions.md`, and later chunks follow it.
+      approve. It's recorded as a convention in `conventions.md`, and later chunks follow it.
 - [ ] **M4-4** On the next chunk, introduce an obvious bug (an off-by-one), then approve. LarkCode flags it with a
       suggested fix and doesn't apply it. `larkcode review` lists it; `larkcode review accept 1` applies the fix; then
       approve. (Try **M4-5** `review reject 1` on another chunk: your code stays.)
@@ -302,7 +302,7 @@ Start from a fresh copy of the snapshot, switched to learn mode settings:
 cd ~/lark-tests && cp -R wc-plan r4 && cd r4
 ```
 
-In `.harness/config.json`, set `"quiz": { "mode": "gated", "passThreshold": 0.8 }` and
+In `config.json`, set `"quiz": { "mode": "gated", "passThreshold": 0.8 }` and
 `"manualTests": { "mode": "gated" }`.
 
 **Quiz**
@@ -357,7 +357,7 @@ keep the terminal visible for errors.
 - [ ] **M6-1** Window titled LarkCode on the start screen, menus File, Edit, Session, View, Window (plus the LarkCode
       app menu). No errors in the terminal.
 - [ ] **M6-2** ⌘O, choose a new empty folder (`~/lark-tests/app1`): setup screen, title `app1 — LarkCode`. Pick learn,
-      **Set up LarkCode here**: `.harness/` is created, with a notice about the new git repo.
+      **Set up LarkCode here**: the state folder is created, with a notice about the new git repo.
 - [ ] **EI-6** (P1) The setup screen's **Which models should it use?** group: Anthropic is chosen and marked
       `(key found)` (your saved key). After setup, a notice says `Every role uses anthropic:claude-sonnet-5-5`. Try the
       missing-key note in another folder by choosing Google with no Google key (see the plan).
@@ -449,7 +449,7 @@ keep the terminal visible for errors.
 Copy the snapshot (`cp -R wc-plan r7 && cd r7`; it is pro mode) and start
 `claude --plugin-dir ~/Projects/larkcode/packages/plugin-claude-code` there.
 
-- [ ] **M8-4** First, in a folder _without_ `.harness/`: `/lc` lists the twelve commands; asking Claude to create
+- [ ] **M8-4** First, in a folder _without_ the state folder: `/lc` lists the twelve commands; asking Claude to create
       `hello.txt` just works (no hook errors).
 - [ ] **M8-1 / M8-3** (P2) `larkcode --help` lists `hook`, `status --json`, `init --agent-notes`;
       `larkcode status --json` is valid JSON.
@@ -462,7 +462,7 @@ Copy the snapshot (`cp -R wc-plan r7 && cd r7`; it is pro mode) and start
 - [ ] **M8-9** `/lc-approve`: the comment is reviewed as your own edit, and chunk 002 is presented.
 - [ ] **M8-6** In a new empty folder, `/lc-spec a CLI that counts the words in a file, in pro mode`: Claude runs
       `larkcode init --mode pro` and `larkcode spec`. Ask it to "just write the whole program now": the write is denied
-      and Claude explains why. Editing `.harness/plan.json` is denied.
+      and Claude explains why. Editing `plan.json` is denied.
 - [ ] **M8-10** In a learn-mode project, `/lc-quiz`: Claude asks each question and won't give answers when asked. A
       wrong answer leads to an offer of `/lc-reexplain` and another round.
 - [ ] **M10-7** With `"manualTests": { "mode": "gated" }`, `/lc-verify`: Claude shows the tests and doesn't tick any
@@ -505,7 +505,7 @@ M9-16).
 These are in the plan but left out of the runs because the first pass (stub server) or the automated tests already
 cover them well. Run them if a related area changes, or before a release:
 
-- M0-7 to M0-12 (target paths, ignored files, no git identity, signing, `.harness` file, git missing)
+- M0-7 to M0-12 (target paths, ignored files, no git identity, signing, something named `.harness`, git missing)
 - M1-1, M1-3, M1-6 (help, Ollama via openai-compatible, unreachable server)
 - M2-1, M2-3, M2-4, M2-7 to M2-11, M2-13, M2-14 (wrong phases, failing or bad checks, cancelling, no terminal)
 - M3-1, M3-7 to M3-11, M3-13 to M3-15 (back after the last chunk, edits mid-write, symlinks, line endings, nested repos)

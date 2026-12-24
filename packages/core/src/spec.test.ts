@@ -469,7 +469,7 @@ describe("renderSpec", () => {
         "## Risks\n\n- **R** M",
         "## Assumptions\n\n_None._",
         "## Out of scope\n\n- X",
-        "## Checks\n\nThese run in a temporary copy of the project to check that every chunk builds. Change them under `checks` in `.harness/config.json`.\n\n- setup: not set\n- build: not set\n- test: `npm test`",
+        "## Checks\n\nThese run in a temporary copy of the project to check that every chunk builds. Change them in LarkCode's settings (`checks` in `config.json`).\n\n- setup: not set\n- build: not set\n- test: `npm test`",
         "## Decisions log\n\n- **A**: B",
       ].join("\n\n")}\n`,
     );

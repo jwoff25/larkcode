@@ -5,13 +5,13 @@ import type { Io } from "./io.js";
 /** `larkcode usage [path]`: the tokens the project's model calls have used, in all and for each role. */
 export async function usageCommand(args: string[], io: Io): Promise<number> {
   const root = singlePath("usage", args, io);
-  await openStore(root);
+  await openStore(root, io);
   const usage = await readTokenUsage(root);
   if (usage.total.calls === 0) {
     io.out("No model calls are logged for this project yet.");
     return 0;
   }
-  io.out(`Tokens used since ${(usage.since ?? "").slice(0, 16).replace("T", " ")} (from .harness/log.jsonl):`);
+  io.out(`Tokens used since ${(usage.since ?? "").slice(0, 16).replace("T", " ")}:`);
   for (const role of usage.byRole) io.out(`  ${role.role.padEnd(11)} ${describeTotals(role)}`);
   io.out(`  ${"total".padEnd(11)} ${describeTotals(usage.total)}`);
   return 0;

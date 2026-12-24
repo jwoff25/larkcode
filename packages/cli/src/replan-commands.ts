@@ -28,7 +28,7 @@ export async function rejectCommand(args: string[], io: Io): Promise<number> {
   });
   if (positionals.length > 1) throw new LarkCodeError("reject takes at most one path");
   const root = resolve(io.cwd, positionals[0] ?? ".");
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   const cursor = await store.readCursor();
   let reason = values.reason;
   if (reason === undefined && (cursor.phase === "AWAIT_DECISION" || cursor.phase === "QUIZ") && io.ask)
@@ -64,7 +64,7 @@ export async function replanCommand(args: string[], io: Io): Promise<number> {
   });
   if (positionals.length > 1) throw new LarkCodeError("replan takes at most one path");
   const root = resolve(io.cwd, positionals[0] ?? ".");
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   const cursor = await store.readCursor();
   if (cursor.phase === "REPLAN_REVIEW" && values.feedback === undefined) {
     const current = await store.readReplan();
@@ -93,7 +93,7 @@ export async function continueAfterDirectionChange(root: string, io: Io): Promis
 }
 
 async function runReplan(root: string, io: Io, feedback: string | undefined): Promise<number> {
-  const store = await openStore(root);
+  const store = await openStore(root, io);
   const providerFor = await providersFor(store, io);
   const result = await replan(root, {
     providerFor,

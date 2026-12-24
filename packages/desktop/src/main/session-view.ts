@@ -31,7 +31,6 @@ import {
   type Cursor,
   defaultLayoutPreset,
   type ManualTests,
-  manualTestDataPath,
   manualTestMode,
   type Phase,
   type Plan,
@@ -46,8 +45,8 @@ const PRESENTED_PHASES: readonly Phase[] = ["QUIZ", "VERIFY", "AWAIT_DECISION", 
 const REPLAN_PHASES: readonly Phase[] = ["REPLAN", "REPLAN_REVIEW"];
 
 /**
- * Reads everything a client shows for the project at `projectRoot` from `.harness/` and git. Changes nothing. When
- * `.harness/` is broken, the view has `recovery` instead of `harness`, so the project still opens.
+ * Reads everything a client shows for the project at `projectRoot` from LarkCode's state and git. Changes nothing. When
+ * LarkCode's state is broken, the view has `recovery` instead of `harness`, so the project still opens.
  */
 export async function readSessionView(projectRoot: string): Promise<SessionView> {
   const root = resolve(projectRoot);
@@ -63,7 +62,7 @@ export async function readSessionView(projectRoot: string): Promise<SessionView>
   }
 }
 
-/** What is wrong with `.harness/`, or undefined when every file checks out (so the failure lies elsewhere). */
+/** What is wrong with LarkCode's state, or undefined when every file checks out (so the failure lies elsewhere). */
 async function readRecoveryView(root: string): Promise<RecoveryView | undefined> {
   const [first, ...rest] = await checkHarness(root);
   if (!first) return undefined;
@@ -103,7 +102,9 @@ async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
     plan,
     presented,
     quiz: presented ? toQuizView(config, await readCurrentQuiz(store, presented.chunk)) : null,
-    manualTests: presented ? toManualTestsView(config, await readCurrentManualTests(store, presented.chunk)) : null,
+    manualTests: presented
+      ? toManualTestsView(store, config, await readCurrentManualTests(store, presented.chunk))
+      : null,
     review,
     pendingReviewItems: review ? pendingItems(review).map((pending) => pending.number) : [],
     keptChunks,
@@ -142,14 +143,18 @@ export function toQuizView(config: Config, quiz: Quiz | undefined): QuizView {
 }
 
 /** The presented chunk's manual tests with the project's setting. */
-export function toManualTestsView(config: Config, manualTests: ManualTests | undefined): ManualTestsView {
+export function toManualTestsView(
+  store: HarnessStore,
+  config: Config,
+  manualTests: ManualTests | undefined,
+): ManualTestsView {
   return {
     mode: manualTestMode(config),
     note: manualTests?.note ?? null,
     prerequisites: manualTests?.prerequisites ?? [],
     tests: manualTests?.tests ?? [],
     isWritten: manualTests !== undefined,
-    testData: (manualTests?.testData ?? []).map((file) => manualTestDataPath(file.path)),
+    testData: (manualTests?.testData ?? []).map((file) => store.manualTestDataFile(file.path)),
   };
 }
 
@@ -164,7 +169,7 @@ function toQuestionPrompt(question: QuizQuestion): QuizQuestionPrompt {
   return { ...prompt, choices: choices.map((choice) => choice.text) };
 }
 
-/** A `.harness/` text file, or null when it hasn't been written yet. */
+/** A text file of LarkCode's state, or null when it hasn't been written yet. */
 async function readOptionalText(store: HarnessStore, file: string): Promise<string | null> {
   try {
     return await store.readText(file);

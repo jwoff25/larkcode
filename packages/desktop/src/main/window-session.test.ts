@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChatGptAccount, UserKeyStore } from "@larkcode/core";
+import { ChatGptAccount, HarnessStore, initHarness, UserKeyStore } from "@larkcode/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiKeyStore } from "./api-key-store.js";
 import { fakeSpawn } from "./fake-pty.js";
@@ -100,6 +100,24 @@ describe("a window's session", () => {
       { path: project, name: view.projectName, openedAt: "2026-11-29T10:00:00.000Z" },
     ]);
     await expect(handlers["session.getView"]({})).resolves.toEqual(view);
+  });
+
+  it("moves the state an older version kept in the project out of it, and says so", async () => {
+    const project = await tempDir();
+    await initHarness(project, { mode: "pro" });
+    const store = new HarnessStore(project);
+    await cp(store.dir, join(project, ".harness"), { recursive: true });
+    await rm(store.dir, { recursive: true, force: true });
+    const { handlers, notify } = await windowSessionWithRecent(project);
+
+    const view = await handlers["app.openProject"]({ path: project });
+
+    expect(view?.harness).toMatchObject({ phase: "SPEC", mode: "pro" });
+    expect(await readdir(project)).not.toContain(".harness");
+    expect(await store.exists()).toBe(true);
+    expect(notify).toHaveBeenCalledWith("session.progress", {
+      message: expect.stringContaining("out of .harness/ in the project"),
+    });
   });
 
   it("opens the folder chosen in the picker, or nothing when the picker is cancelled", async () => {

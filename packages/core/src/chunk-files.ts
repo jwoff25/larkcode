@@ -121,11 +121,11 @@ async function restoreFile(
     await removeProjectFile(root, target.file);
     return;
   }
-  const content = await git.showFile(target.sha, target.file);
   if (!isEnvFile(target.file)) {
-    await writeProjectFile(root, target.file, content);
+    await writeProjectFile(root, target.file, await git.readFileBytes(target.sha, target.file));
     return;
   }
+  const content = await git.showFile(target.sha, target.file);
   await writeProjectFile(root, target.file, fillEnvValues(content, await readUserFile(root, target.file)));
   await rememberEnvValues(root, target.file, content);
 }

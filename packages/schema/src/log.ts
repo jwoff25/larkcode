@@ -12,7 +12,7 @@ import { DriftSchema } from "./replan.js";
 
 const base = { ts: z.iso.datetime() };
 
-/** `.harness/` was created (or recreated with `--force`). */
+/** LarkCode's state was created (or recreated with `--force`). */
 export const InitEventSchema = z.strictObject({
   ...base,
   type: z.literal("init"),

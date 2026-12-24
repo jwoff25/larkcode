@@ -12,15 +12,15 @@ import { openStore, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 
 /**
- * `larkcode recover [repair|restore|reset] [path]`: with no method, lists what is broken in `.harness/` and the ways
- * out; with one, recovers that way after backing the old files up.
+ * `larkcode recover [repair|restore|reset] [path]`: with no method, lists what is broken in LarkCode's files and the
+ * ways out; with one, recovers that way after backing the old files up.
  */
 export async function recoverCommand(args: string[], io: Io): Promise<number> {
   const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
   const [first, ...rest] = positionals;
   const method = RecoveryMethodSchema.safeParse(first);
   const root = singlePath("recover", method.success ? rest : positionals, io);
-  await openStore(root);
+  await openStore(root, io);
   if (method.success) {
     for (const notice of await recoverHarness(root, method.data, { signal: io.signal })) io.out(notice);
     return 0;
@@ -46,7 +46,5 @@ export async function recoverCommand(args: string[], io: Io): Promise<number> {
 
 /** One line per problem, with what a repair would do about it. */
 export function describeProblems(problems: readonly HarnessProblem[]): string[] {
-  return problems.map(
-    (problem) => `.harness/${problem.file} ${problem.message}\n  ${HARNESS_REPAIR_HINTS[problem.repair]}`,
-  );
+  return problems.map((problem) => `${problem.file} ${problem.message}\n  ${HARNESS_REPAIR_HINTS[problem.repair]}`);
 }
