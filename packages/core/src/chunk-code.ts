@@ -31,7 +31,7 @@ import { isGeneratedPath } from "./generated-files.js";
 import type { FileContent, GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import { type RolePrompt, runRole } from "./roles.js";
-import { renderFile } from "./snapshot.js";
+import { isPrivatePath, renderFile } from "./snapshot.js";
 import { type UnusedSupport, unusedSupport, unusedSupportIssues } from "./support-usage.js";
 import { undeclaredPackageIssues, undeclaredPackages } from "./undeclared-packages.js";
 import { unwiredFileIssues, unwiredFilesInCommit, unwiredWarning } from "./wiring.js";
@@ -82,11 +82,13 @@ export const DEPENDENCY_FILE_RULE =
 
 /**
  * The rewrite's output schema for one plan chunk: whole files, each one the chunk lists, a dependency manifest, or one
- * of `wiringFiles` (existing program files the chunk may change to wire its new code in).
+ * of `wiringFiles` (existing program files the chunk may change to wire its new code in). With `anyFile` (a small
+ * change done in one chunk), any project file but LarkCode's own, git's and generated ones.
  */
 export function chunkCodeOutputSchema(
   allowedFiles: readonly string[],
   wiringFiles: readonly string[] = [],
+  { anyFile = false }: { anyFile?: boolean } = {},
 ): z.ZodType<ChunkCodeOutput> {
   const allowed = new Set([...allowedFiles, ...wiringFiles]);
   return z.strictObject({
@@ -97,6 +99,16 @@ export function chunkCodeOutputSchema(
       .superRefine(refineUniquePaths)
       .superRefine((files, ctx) => {
         files.forEach((file, i) => {
+          if (anyFile) {
+            if (isPrivatePath(file.path) || isGeneratedPath(file.path)) {
+              ctx.addIssue({
+                code: "custom",
+                path: [i, "path"],
+                message: `${file.path} is generated or belongs to LarkCode or git, so a chunk can't change it`,
+              });
+            }
+            return;
+          }
           if (!allowed.has(file.path) && !isDependencyFileForAnyChunk(file.path) && !isToolConfigFile(file.path)) {
             ctx.addIssue({
               code: "custom",

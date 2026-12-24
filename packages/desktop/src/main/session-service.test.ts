@@ -903,52 +903,144 @@ describe("the desktop session service", () => {
 
   describe("chat", () => {
     const triage = (
-      route: "answer" | "quick" | "plan" | "feedback" | "session",
-      estimatedChunks: number,
+      route: "answer" | "quick" | "unsure" | "plan" | "feedback" | "session",
+      estimatedLines: number,
       reply: string,
       session: { action: string; chunkId: string | null; note: string | null } | null = null,
     ) => ({
-      assessment: `Assessment: ${route} in ${estimatedChunks} chunks.`,
+      assessment: `Assessment: ${route} in ${estimatedLines} lines.`,
       route,
-      estimatedChunks,
+      estimatedLines,
       reply,
       session,
     });
 
-    it("does a small request as a quick change and records the turn with its reasoning and steps", async () => {
+    /** The planner's read of a small change, and the chunker's code for it. */
+    const SMALL_CHANGE = {
+      title: "Two constants",
+      brief: "Export `a` and `b`.",
+      files: ["src/a.mjs"],
+      verify: "node src/a.mjs",
+      checks: null,
+    };
+    const BOTH_FILES = {
+      files: [
+        { path: "src/a.mjs", content: "export const a = 1;\n" },
+        { path: "README.md", content: "# Two constants\n" },
+      ],
+    };
+
+    const EXPLAINS_BOTH = {
+      ...explanation("src/a.mjs", 1, false),
+      fileSummaries: [
+        { file: "src/a.mjs", summary: "Holds a.", before: null },
+        { file: "README.md", summary: "Describes the project.", before: "Names the project." },
+      ],
+    };
+
+    it("does a small request in one chunk: one planner call, no design or plan, and any file it needs", async () => {
       const root = await repo();
-      const { handlers, sent } = start(root, {
-        planner: [triage("quick", 2, "I'll add `a` and `b`."), SPEC_DRAFT, ANSWER_KEY],
+      const { handlers, sent, requests } = start(root, {
+        planner: [{ ...triage("quick", 10, "I'll add `a` and update the README."), change: SMALL_CHANGE }],
+        chunker: [BOTH_FILES],
+        explainer: [EXPLAINS_BOTH],
+      });
+      await handlers["session.init"]({ mode: "pro" });
+
+      const result = await handlers["session.chat"]({ message: "export a and fix the readme", mode: "code" });
+
+      expect(result.view.harness).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "001" });
+      // The chunk lists the files it really changed, not the planner's guess.
+      expect(result.view.harness?.plan.chunks).toMatchObject([
+        { title: "Two constants", files: ["README.md", "src/a.mjs"], wholeRequest: true, status: "presented" },
+      ]);
+      expect(requests.get("planner")).toHaveLength(1);
+      expect(requests.get("chunker")).toHaveLength(1);
+      expect(requests.get("chunker")?.[0]?.messages[0]?.content).toContain("the whole of a small change");
+      const [turn] = result.view.harness?.chat ?? [];
+      expect(turn).toMatchObject({
+        id: "t1",
+        trigger: { type: "message", text: "export a and fix the readme", mode: "code" },
+        route: "quick",
+        reasoning: "Assessment: quick in 10 lines.",
+        outcome: "done",
+      });
+      expect(turn?.steps).toContainEqual({ kind: "step", text: "Doing it in one chunk: Two constants" });
+      expect(sent).toContainEqual({ name: "session.reasoning", params: { delta: "Assessment: quick in 10 lines." } });
+    });
+
+    it("asks one chunk or split when the size is unclear, and does the choice from the planner's first read", async () => {
+      const root = await repo();
+      const { handlers, requests } = start(root, {
+        planner: [{ ...triage("unsure", 180, "It depends how many pages use it."), change: SMALL_CHANGE }],
+        chunker: [BOTH_FILES],
+        explainer: [EXPLAINS_BOTH],
+      });
+      await handlers["session.init"]({ mode: "pro" });
+
+      const asked = await handlers["session.chat"]({ message: "tidy the site", mode: "code" });
+      expect(asked.view.harness?.phase).toBe("SPEC");
+      expect(asked.view.harness?.chat[0]).toMatchObject({
+        route: "offer",
+        offer: { request: "tidy the site", status: "open", size: "unsure", change: SMALL_CHANGE },
+        reply: ["It depends how many pages use it.", expect.stringContaining("split into chunks by feature")],
+      });
+
+      const done = await handlers["session.takeOffer"]({ turnId: "t1", choice: "one-chunk" });
+      expect(done.view.harness).toMatchObject({ phase: "AWAIT_DECISION", plan: { chunks: [{ wholeRequest: true }] } });
+      expect(done.view.harness?.chat[0]?.offer?.status).toBe("one-chunk");
+      expect(requests.get("planner")).toHaveLength(1);
+    });
+
+    it("does the waiting request in one chunk when the user says so in the chat", async () => {
+      const root = await repo();
+      const move = { action: "one-chunk", chunkId: null, note: null };
+      const { handlers } = start(root, {
+        planner: [
+          { ...triage("unsure", 180, "Hard to say."), change: SMALL_CHANGE },
+          triage("session", 0, "Doing it in one chunk.", move),
+        ],
+        chunker: [BOTH_FILES],
+        explainer: [EXPLAINS_BOTH],
+      });
+      await handlers["session.init"]({ mode: "pro" });
+      await handlers["session.chat"]({ message: "tidy the site", mode: "code" });
+
+      const done = await handlers["session.chat"]({ message: "just one chunk please", mode: "code" });
+
+      expect(done.view.harness).toMatchObject({
+        phase: "AWAIT_DECISION",
+        request: "tidy the site\n",
+        plan: { chunks: [{ title: "Two constants", wholeRequest: true }] },
+      });
+    });
+
+    it("splits a request into chunks by feature when the user picks that", async () => {
+      const root = await repo();
+      const { handlers } = start(root, {
+        planner: [triage("unsure", 180, "Hard to say."), SPEC_DRAFT, ANSWER_KEY],
         chunker: [PLAN],
         explainer: [explanation("src/a.mjs", 1, true)],
       });
       await handlers["session.init"]({ mode: "pro" });
+      await handlers["session.chat"]({ message: "export two constants", mode: "code" });
 
-      const result = await handlers["session.chat"]({ message: "export two constants", mode: "code" });
+      const result = await handlers["session.takeOffer"]({ turnId: "t1", choice: "split" });
 
       expect(result.view.harness).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "001" });
-      const [turn] = result.view.harness?.chat ?? [];
-      expect(turn).toMatchObject({
-        id: "t1",
-        trigger: { type: "message", text: "export two constants", mode: "code" },
-        route: "quick",
-        reasoning: "Assessment: quick in 2 chunks.",
-        outcome: "done",
+      expect(result.view.harness?.chat[1]).toMatchObject({
+        trigger: { type: "action", label: "Split into chunks by feature" },
         reply: [
-          "I'll add `a` and `b`.",
           "Planned **Two constants** in 2 chunks.",
           "**Add src/a.mjs** (1 of 2) is in your files. Review it in the Changes tab, then approve it, reject it or go back.",
         ],
       });
-      expect(turn?.steps).toContainEqual({ kind: "step", text: "Reading the project and the conversation..." });
-      expect(turn?.steps).toContainEqual({ kind: "step", text: "Planning the chunks..." });
-      expect(sent).toContainEqual({ name: "session.reasoning", params: { delta: "Assessment: quick in 2 chunks." } });
     });
 
     it("offers a full plan for a big request in code mode, and drafts the spec when the offer is taken", async () => {
       const root = await repo();
       const { handlers } = start(root, {
-        planner: [triage("plan", 9, "This touches the whole app."), NO_QUESTIONS, SPEC_DRAFT],
+        planner: [triage("plan", 450, "This touches the whole app."), NO_QUESTIONS, SPEC_DRAFT],
       });
       await handlers["session.init"]({ mode: "pro" });
 
@@ -968,14 +1060,16 @@ describe("the desktop session service", () => {
         route: "plan",
       });
       // A task is under way now, so the offer can't start another.
-      await expect(handlers["session.takeOffer"]({ turnId: "t1", choice: "quick" })).rejects.toThrow(
+      await expect(handlers["session.takeOffer"]({ turnId: "t1", choice: "split" })).rejects.toThrow(
         "Finish the current task first",
       );
     });
 
     it("sends attached images to the planner and saves attached text files in the request", async () => {
       const root = await repo();
-      const { handlers, requests } = start(root, { planner: [triage("quick", 1, "Small."), NO_QUESTIONS, SPEC_DRAFT] });
+      const { handlers, requests } = start(root, {
+        planner: [triage("quick", 50, "Small."), NO_QUESTIONS, SPEC_DRAFT],
+      });
       await handlers["session.init"]({ mode: "pro" });
 
       const result = await handlers["session.chat"]({
@@ -1012,7 +1106,7 @@ describe("the desktop session service", () => {
     it("keeps a big request's attachments for when its plan offer is taken", async () => {
       const root = await repo();
       const { handlers, requests } = start(root, {
-        planner: [triage("plan", 9, "This touches the whole app."), NO_QUESTIONS, SPEC_DRAFT],
+        planner: [triage("plan", 450, "This touches the whole app."), NO_QUESTIONS, SPEC_DRAFT],
       });
       await handlers["session.init"]({ mode: "pro" });
       await handlers["session.chat"]({
@@ -1061,7 +1155,7 @@ describe("the desktop session service", () => {
         root,
         {
           planner: [
-            triage("quick", 1, "Small, but you asked for a plan."),
+            triage("quick", 50, "Small, but you asked for a plan."),
             { questions: [{ question: "Which names?", suggestions: ["a and b", "x and y"] }] },
             SPEC_DRAFT,
           ],
@@ -1094,7 +1188,7 @@ describe("the desktop session service", () => {
         planner: [
           NO_QUESTIONS,
           SPEC_DRAFT,
-          triage("quick", 1, "I'll add a third constant to the spec."),
+          triage("quick", 50, "I'll add a third constant to the spec."),
           { ...SPEC_DRAFT, title: "Three constants" },
         ],
       });
@@ -1159,7 +1253,7 @@ describe("the desktop session service", () => {
       };
       // The planner sizes the fix as a quick change, which can't start mid-task: it becomes a fix of the chunk.
       const chat = start(root, {
-        planner: [triage("quick", 1, "I'll fix it as its own chunk.")],
+        planner: [triage("quick", 50, "I'll fix it as its own chunk.")],
         chunker: [fixed],
         explainer: [explanation("src/a.mjs", 3, true)],
       });
@@ -1202,7 +1296,7 @@ describe("the desktop session service", () => {
       const root = await repo();
       const { handlers } = await presentFirstChunk(root, {});
       await handlers["session.restart"]({ to: "fresh" });
-      const planner = scriptedProvider([JSON.stringify(triage("answer", 6, "Spec approved. Drafting the plan."))]);
+      const planner = scriptedProvider([JSON.stringify(triage("answer", 300, "Spec approved. Drafting the plan."))]);
       const service = createSessionService({
         projectRoot: root,
         env: async () => process.env,
@@ -1262,7 +1356,7 @@ describe("the desktop session service", () => {
       const root = await repo();
       const { handlers } = await presentFirstChunk(root, {});
       // The first chunk's session already used the planner's scripted replies, so give the chat its own.
-      const chat = start(root, { planner: [triage("plan", 6, "Let's finish this task first.")] });
+      const chat = start(root, { planner: [triage("plan", 300, "Let's finish this task first.")] });
 
       const result = await chat.handlers["session.chat"]({ message: "now add a web UI", mode: "code" });
 
@@ -1299,16 +1393,16 @@ describe("the desktop session service", () => {
       expect(sent.filter((s) => s.name === "session.reasoning").map((s) => s.params)).toEqual([
         { delta: "Let me look. " },
         { delta: "Only a README." },
-        { delta: "Assessment: answer in 0 chunks." },
+        { delta: "Assessment: answer in 0 lines." },
       ]);
       expect(result.view.harness?.chat[0]?.reasoning).toBe(
-        "Let me look. Only a README.\n\nAssessment: answer in 0 chunks.",
+        "Let me look. Only a README.\n\nAssessment: answer in 0 lines.",
       );
     });
 
     it("folds every request made before the HLD into it, even after a draft that failed", async () => {
       const root = await repo();
-      const first = start(root, { planner: [triage("plan", 6, "Attachments need a plan.")] });
+      const first = start(root, { planner: [triage("plan", 300, "Attachments need a plan.")] });
       await first.handlers["session.init"]({ mode: "pro" });
       await first.handlers["session.chat"]({ message: "attach images to the chat", mode: "code" });
       // Drafting fails before anything is written (the planner has no reply left), so the request keeps waiting.
@@ -1316,7 +1410,7 @@ describe("the desktop session service", () => {
 
       const second = start(root, {
         planner: [
-          triage("plan", 4, "Terminal tabs need a plan too."),
+          triage("plan", 200, "Terminal tabs need a plan too."),
           triage("answer", 0, "Yes, two windows work."),
           triage("session", 0, "Drafting the HLD.", { action: "draft-hld", chunkId: null, note: null }),
           NO_QUESTIONS,
@@ -1330,7 +1424,7 @@ describe("the desktop session service", () => {
         offer: { status: "open", request: both },
       });
       expect(offered.view.harness?.chat.at(-1)?.reply).toContain(
-        "This covers your earlier request too, which hasn't been planned yet:\n- attach images to the chat",
+        "This covers your earlier request too, which hasn't been started yet:\n- attach images to the chat",
       );
       // A question in between leaves the requests waiting.
       await second.handlers["session.chat"]({ message: "can two windows be open?", mode: "code" });

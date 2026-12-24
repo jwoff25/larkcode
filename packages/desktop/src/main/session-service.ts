@@ -69,6 +69,7 @@ import {
   restartSession,
   revertChunkCommit,
   type SessionMove,
+  type SmallChangeRequest,
   saveChatAttachments,
   saveLayout,
   saveSettings,
@@ -77,9 +78,11 @@ import {
   skipQuiz,
   startManualTests,
   startNewTask,
-  startQuickChange,
   startQuiz,
+  startSmallChange,
+  startSplitChange,
   submitQuiz,
+  type TriageResult,
   takeChatOffer,
   triageMessage,
   withActivity,
@@ -107,6 +110,8 @@ import {
   DEFAULT_SETUP_MODELS,
   isJustInTime,
   modelsForProvider,
+  OFFER_CHOICE_LABELS,
+  type OfferChoice,
   type PlanChunk,
   providerRegions,
   type Role,
@@ -617,13 +622,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     );
   };
 
-  /** Does a small request as a quick change: plans it in a few chunks and shows the first one. */
-  const quickChange = async (
+  /** Does a request in chunks split by feature, planned without review stops, and shows the first one. */
+  const splitChange = async (
     ctx: ActionContext,
     request: string,
     attachments: LoadedAttachments = NO_ATTACHMENTS,
   ): Promise<void> => {
-    const result = await startQuickChange(root, withAttachments(request, attachments), {
+    const result = await startSplitChange(root, withAttachments(request, attachments), {
       providerFor: await providers(),
       env: await env(),
       onProgress,
@@ -635,6 +640,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const count = result.chunkCount;
     ctx.notices.push(`Planned **${result.title}** in ${count} chunk${count === 1 ? "" : "s"}.`);
     return followUp(ctx, "The LLD is saved.", () => presentNext(ctx));
+  };
+
+  /** Does a small request in one chunk, straight away: no design, no plan, just the chunk. */
+  const smallChange = async (ctx: ActionContext, small: SmallChangeRequest): Promise<void> => {
+    const { title } = await startSmallChange(root, small, { signal: ctx.signal });
+    progress(`Doing it in one chunk: ${title}`);
+    return followUp(ctx, "Your request is saved.", () => presentNext(ctx));
   };
 
   /**
@@ -667,8 +679,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   /**
    * Handles a chat message. In explain mode it is only explained. While a spec or plan is under review it is
    * feedback on it. Otherwise the planner reads
-   * it: a question is answered; when idle, a change is done as a quick change or gets a full spec (plan mode, or
-   * when the user takes the offer of a full plan that a big request gets in code mode).
+   * it: a question is answered; when idle, plan mode writes a full spec for any change, and code mode does a small
+   * one in one chunk and offers the user a choice for one that is big or hard to size.
    */
   const chat = async (
     ctx: ActionContext,
@@ -684,7 +696,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 
     progress("Reading the project and the conversation...");
     const providerFor = await providers();
-    const { triage, route, move, refusal, reply, pending } = await triageMessage(root, message, mode, {
+    const { triage, route, move, refusal, reply, pending, offers } = await triageMessage(root, message, mode, {
       providerFor,
       tools: await chatTools(ctx),
       signal: ctx.signal,
@@ -700,14 +712,15 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     // When LarkCode overrode an "answer" to start new work, the planner's reply describes something that isn't
     // happening (often an earlier task's spec or approval), so it is replaced.
     const isOverridden =
-      (triage.route === "answer" || triage.route === "session") && (route === "quick" || route === "plan");
+      (triage.route === "answer" || triage.route === "session") &&
+      (route === "quick" || route === "unsure" || route === "plan");
     ctx.turn?.addReply(
       isOverridden ? "This is new work, so I'm starting it from scratch." : (reply ?? withoutCliGuidance(triage.reply)),
     );
     if (route === "answer") return setRoute("answer");
     if (route === "session" && move) {
       setRoute("session");
-      return moveSession(ctx, move, pending, attachments);
+      return moveSession(ctx, move, { pending, offers }, attachments);
     }
     if (route === "feedback") {
       setRoute("feedback");
@@ -721,39 +734,80 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     // New work covers every request still waiting for a plan, not just this message.
     const request = foldRequests(pending, message);
     if (pending.length > 0) ctx.notices.push(foldedNotice(pending));
-    if (mode === "code" && (route === "plan" || pending.length > 0)) {
+    // The planner's read of this message says nothing about the requests folded in with it.
+    const change = pending.length === 0 ? (triage.change ?? undefined) : undefined;
+    if (mode === "code" && (route !== "quick" || pending.length > 0)) {
       setRoute("offer");
-      if (ctx.turn) ctx.turn.offer = { request, status: "open" };
+      const isUnsure = route !== "plan" && offers.every((offer) => offer.size === "unsure");
+      if (ctx.turn) {
+        ctx.turn.offer = {
+          request,
+          status: "open",
+          ...(isUnsure ? { size: "unsure" as const } : {}),
+          ...(change ? { change } : {}),
+        };
+      }
       ctx.notices.push(
-        "This is bigger than a quick change. Want me to draft a full plan? I'll write a High Level Design (HLD) for you to review first, then a Low Level Design (LLD) that splits the work into small chunks.",
+        isUnsure
+          ? "I can't tell if this is small enough for one chunk. Do you want all of it in one chunk, which is quickest, or split into chunks by feature, so you review one piece at a time?"
+          : "This is bigger than a quick change. Want me to draft a full plan? I'll write a High Level Design (HLD) for you to review first, then a Low Level Design (LLD) that splits the work into small chunks.",
       );
       return;
     }
-    const kind = mode === "plan" ? "plan" : "quick";
-    setRoute(kind);
-    return startWork(ctx, request, kind, pending.length > 0, attachments);
+    const kind = mode === "plan" ? "plan" : "one-chunk";
+    setRoute(kind === "plan" ? "plan" : "quick");
+    return startWork(
+      ctx,
+      { request, change, estimatedLines: triage.estimatedLines },
+      kind,
+      pending.length > 0,
+      attachments,
+    );
   };
 
   /**
-   * Starts new work for `request` (every request waiting for a plan, folded together): a full HLD (`plan`) or a quick
-   * change. With `folds`, the turn takes over the open offers it covers. If the work fails or is cancelled before
+   * Starts new work for a request (every request waiting to be started, folded together) the way `kind` says: a full
+   * HLD, chunks split by feature, or one chunk. With `folds`, the turn takes over the open offers it covers. If the work fails or is cancelled before
    * anything was written, the request is kept as an open offer, so nothing the user asked for is lost.
    */
   const startWork = async (
     ctx: ActionContext,
-    request: string,
-    kind: "plan" | "quick",
+    small: SmallChangeRequest,
+    kind: OfferChoice,
     folds: boolean,
     attachments: LoadedAttachments,
   ): Promise<void> => {
-    if (ctx.turn && folds) ctx.turn.offer = { request, status: kind };
+    const { request, change } = small;
+    const offer = { request, ...(change ? { change } : {}) };
+    if (ctx.turn && folds) ctx.turn.offer = { ...offer, status: kind };
     try {
-      if (await startNewTask(root, { signal: ctx.signal })) markStartsOver(ctx);
-      if (kind === "plan") return await writeFullSpec(ctx, request, attachments);
-      return await quickChange(ctx, request, attachments);
+      await doRequest(ctx, small, kind, attachments);
     } catch (err) {
-      if (ctx.turn && (await isIdleNow())) ctx.turn.offer = { request, status: "open" };
+      if (ctx.turn && (await isIdleNow())) {
+        ctx.turn.offer = { ...offer, status: "open", ...(kind === "plan" ? {} : { size: "unsure" as const }) };
+      }
       throw err;
+    }
+  };
+
+  /** Starts a new task for a request and does it the way `kind` says. */
+  const doRequest = async (
+    ctx: ActionContext,
+    small: SmallChangeRequest,
+    kind: OfferChoice,
+    attachments: LoadedAttachments,
+  ): Promise<void> => {
+    if (await startNewTask(root, { signal: ctx.signal })) markStartsOver(ctx);
+    switch (kind) {
+      case "plan":
+        return writeFullSpec(ctx, small.request, attachments);
+      case "split":
+        return splitChange(ctx, small.request, attachments);
+      case "one-chunk":
+        // The chunker can't see images, but it gets attached text files with the request.
+        return smallChange(ctx, { ...small, request: withAttachments(small.request, attachments) });
+      default:
+        return assertNever(kind);
     }
   };
 
@@ -918,9 +972,20 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const moveSession = async (
     ctx: ActionContext,
     move: SessionMove,
-    pending: readonly string[],
+    { pending, offers }: Pick<TriageResult, "pending" | "offers">,
     attachments: LoadedAttachments,
   ): Promise<void> => {
+    const startPending = (kind: OfferChoice): Promise<void> => {
+      if (pending.length > 1) ctx.notices.push(foldedNotice(pending));
+      const only = offers.length === 1 && note === undefined ? offers[0]?.change : undefined;
+      return startWork(
+        ctx,
+        { request: foldRequests(pending, note), change: only },
+        kind,
+        pending.length > 0,
+        attachments,
+      );
+    };
     const note = move.note ?? undefined;
     switch (move.action) {
       case "approve":
@@ -942,8 +1007,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       case "start-fresh":
         return restart(ctx, "fresh", note, attachments);
       case "draft-hld":
-        if (pending.length > 1) ctx.notices.push(foldedNotice(pending));
-        return startWork(ctx, foldRequests(pending, note), "plan", pending.length > 0, attachments);
+        return startPending("plan");
+      case "one-chunk":
+        return startPending("one-chunk");
+      case "split-chunks":
+        return startPending("split");
       case "write-lld":
         return writePlan(ctx, undefined);
       case "next-chunk":
@@ -1106,16 +1174,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       });
     },
     "session.takeOffer": ({ turnId, choice }) =>
-      act(choice === "plan" ? "Draft a full plan" : "Do it as a quick change", async (ctx) => {
+      act(OFFER_CHOICE_LABELS[choice], async (ctx) => {
         await requireIdle();
         const offer = await takeChatOffer(root, turnId, choice);
         const attachments = await loadChatAttachments(root, offer.attachments);
-        if (ctx.turn) ctx.turn.route = choice;
+        if (ctx.turn) ctx.turn.route = choice === "plan" ? "plan" : "quick";
         try {
-          if (await startNewTask(root, { signal: ctx.signal })) markStartsOver(ctx);
-          return await (choice === "plan"
-            ? writeFullSpec(ctx, offer.request, attachments)
-            : quickChange(ctx, offer.request, attachments));
+          return await doRequest(ctx, offer, choice, attachments);
         } catch (err) {
           // Nothing was written: the requests still wait for a plan, so the offer stays open to try again.
           if (await isIdleNow()) await reopenChatOffer(root, turnId);
@@ -1355,7 +1420,7 @@ function forUi(notices: readonly string[]): string[] {
 /** Says which earlier requests new work folds in, so the user sees nothing they asked for was dropped. */
 function foldedNotice(pending: readonly string[]): string {
   const list = pending.map((request) => `- ${request.replace(/\s+/g, " ").trim()}`).join("\n");
-  return `This covers your earlier request${pending.length === 1 ? "" : "s"} too, which ${pending.length === 1 ? "hasn't" : "haven't"} been planned yet:\n${list}`;
+  return `This covers your earlier request${pending.length === 1 ? "" : "s"} too, which ${pending.length === 1 ? "hasn't" : "haven't"} been started yet:\n${list}`;
 }
 
 function percent(fraction: number): string {

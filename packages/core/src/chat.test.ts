@@ -1,7 +1,14 @@
 import { access, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { scriptedProvider } from "@larkcode/providers/testing";
-import { type ChatAttachment, type ChatTurn, MAX_CHAT_STEPS, MAX_CHAT_TURNS, type Role } from "@larkcode/schema";
+import {
+  type ChatAttachment,
+  type ChatTurn,
+  MAX_CHAT_STEPS,
+  MAX_CHAT_TURNS,
+  type Role,
+  type SmallChange,
+} from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { ATTACHMENTS_DIR, loadChatAttachments, saveChatAttachments } from "./attachments.js";
 import {
@@ -16,7 +23,8 @@ import {
   routeFor,
   type SessionMove,
   startNewTask,
-  startQuickChange,
+  startSmallChange,
+  startSplitChange,
   type Triage,
   takeChatOffer,
   triageMessage,
@@ -43,7 +51,8 @@ const triage = (overrides: Partial<Triage> = {}): Triage => ({
   assessment: "One new export in src/sum.mjs.",
   say: "",
   route: "quick",
-  estimatedChunks: 1,
+  estimatedLines: 20,
+  change: null,
   reply: "I'll add `sum` to src/sum.mjs.",
   session: null,
   tools: [],
@@ -80,7 +89,7 @@ describe("triageMessage", () => {
 
     const result = await triageMessage(root, "Add a sum function", "code", { providerFor });
 
-    expect(result).toMatchObject({ route: "quick", canStartWork: true, triage: { estimatedChunks: 1 } });
+    expect(result).toMatchObject({ route: "quick", canStartWork: true, triage: { estimatedLines: 20 } });
     const prompt = planner.requests[0]?.messages[0]?.content ?? "";
     expect(prompt).toContain("The user's message:\nAdd a sum function");
     expect(prompt).toContain("User: What is this?\nLarkCode: Hi.");
@@ -89,7 +98,7 @@ describe("triageMessage", () => {
 
   it("only answers while a task is under way, and tells the planner what the task is", async () => {
     const { root } = await deliveringProject(await tempDir());
-    const { planner, providerFor } = plannerOnly([triage({ route: "plan", estimatedChunks: 8 })]);
+    const { planner, providerFor } = plannerOnly([triage({ route: "plan", estimatedLines: 400 })]);
 
     const result = await triageMessage(root, "Also add a web UI", "code", { providerFor });
 
@@ -132,8 +141,8 @@ describe("triageMessage", () => {
     const { root } = await deliveringProject(await tempDir());
     const fix = { action: "fix-chunk", chunkId: null, note: "sum is wrong" } as const;
     const { providerFor } = plannerOnly([
-      triage({ route: "session", estimatedChunks: 0, session: fix }),
-      triage({ route: "session", estimatedChunks: 0, session: fix }),
+      triage({ route: "session", estimatedLines: 0, session: fix }),
+      triage({ route: "session", estimatedLines: 0, session: fix }),
     ]);
 
     const early = await triageMessage(root, "fix sum", "code", { providerFor });
@@ -151,7 +160,7 @@ describe("triageMessage", () => {
   it("moves the session mid-task when the user asks to start over, and lists the moves in the prompt", async () => {
     const { root } = await deliveringProject(await tempDir());
     const move = { action: "restart-plan", chunkId: null, note: "Use bigger chunks." } as const;
-    const { planner, providerFor } = plannerOnly([triage({ route: "session", estimatedChunks: 0, session: move })]);
+    const { planner, providerFor } = plannerOnly([triage({ route: "session", estimatedLines: 0, session: move })]);
 
     const result = await triageMessage(root, "Scrap this and start again from the plan", "code", { providerFor });
 
@@ -168,8 +177,8 @@ describe("triageMessage", () => {
     const back = { action: "back", chunkId: null, note: null } as const;
     const tests = { action: "manual-tests", chunkId: null, note: null } as const;
     const { planner, providerFor } = plannerOnly([
-      triage({ route: "session", estimatedChunks: 0, session: back }),
-      triage({ route: "session", estimatedChunks: 0, session: tests, reply: "Done, here are your tests." }),
+      triage({ route: "session", estimatedLines: 0, session: back }),
+      triage({ route: "session", estimatedLines: 0, session: tests, reply: "Done, here are your tests." }),
     ]);
 
     const result = await triageMessage(root, "go back to the HLD", "code", { providerFor });
@@ -186,7 +195,7 @@ describe("triageMessage", () => {
 
   it("reads a reply without a session move as having none", async () => {
     const root = await idleProject();
-    const { session: _none, ...older } = triage({ route: "answer", estimatedChunks: 0 });
+    const { session: _none, ...older } = triage({ route: "answer", estimatedLines: 0 });
     const { providerFor } = plannerOnly([older]);
 
     const result = await triageMessage(root, "What is this?", "code", { providerFor });
@@ -203,7 +212,7 @@ describe("triageMessage", () => {
         { name: "screen.png", data: PNG_BASE64 },
       ]),
     );
-    const { planner, providerFor } = plannerOnly([triage({ route: "answer", estimatedChunks: 0 })]);
+    const { planner, providerFor } = plannerOnly([triage({ route: "answer", estimatedLines: 0 })]);
 
     await triageMessage(root, "Why does this fail?", "code", { providerFor, attachments });
 
@@ -269,11 +278,25 @@ describe("routeFor", () => {
     session: { action, chunkId: null, note: null },
   });
 
-  it("sends a 'quick' change over the chunk limit to a full plan", () => {
-    expect(routeFor(triage({ estimatedChunks: 3 }), "SPEC")).toBe("quick");
-    expect(routeFor(triage({ estimatedChunks: 4 }), "DONE")).toBe("plan");
-    expect(routeFor(triage({ route: "plan" }), "SPEC")).toBe("plan");
-    expect(routeFor(triage({ route: "answer", estimatedChunks: 0 }), "SPEC")).toBe("answer");
+  it("does a change of up to 200 lines as a quick one and plans a bigger one", () => {
+    expect(routeFor(triage({ estimatedLines: 200 }), "SPEC")).toBe("quick");
+    expect(routeFor(triage({ route: "plan", estimatedLines: 201 }), "DONE")).toBe("plan");
+    expect(routeFor(triage({ route: "plan", estimatedLines: 0 }), "SPEC")).toBe("plan");
+    expect(routeFor(triage({ route: "answer", estimatedLines: 0 }), "SPEC")).toBe("answer");
+  });
+
+  it("asks the user when the planner is unsure of the size, or its route and line count disagree", () => {
+    expect(routeFor(triage({ route: "unsure", estimatedLines: 180 }), "SPEC")).toBe("unsure");
+    expect(routeFor(triage({ estimatedLines: 201 }), "DONE")).toBe("unsure");
+    expect(routeFor(triage({ estimatedLines: 0 }), "SPEC")).toBe("unsure");
+    expect(routeFor(triage({ route: "plan", estimatedLines: 90 }), "SPEC")).toBe("unsure");
+    expect(routeFor(triage({ route: "unsure" }), "AWAIT_DECISION")).toBe("answer");
+    expect(routeFor(triage({ route: "unsure" }), "SPEC_REVIEW")).toBe("feedback");
+  });
+
+  it("lets the user pick one chunk or a split in words, with no task yet", () => {
+    expect(routeFor(triage(move("one-chunk")), "SPEC")).toBe("session");
+    expect(routeFor(triage(move("split-chunks")), "DONE")).toBe("session");
   });
 
   it("never starts work mid-task", () => {
@@ -296,15 +319,15 @@ describe("routeFor", () => {
   });
 
   it("starts new work when idle even if the planner chose to answer a request it sized as code", () => {
-    expect(routeFor(triage({ route: "answer", estimatedChunks: 6 }), "SPEC")).toBe("plan");
-    expect(routeFor(triage({ route: "answer", estimatedChunks: 2 }), "DONE")).toBe("quick");
-    expect(routeFor(triage({ route: "answer", estimatedChunks: 6 }), "AWAIT_DECISION")).toBe("answer");
+    expect(routeFor(triage({ route: "answer", estimatedLines: 300 }), "SPEC")).toBe("plan");
+    expect(routeFor(triage({ route: "answer", estimatedLines: 100 }), "DONE")).toBe("quick");
+    expect(routeFor(triage({ route: "answer", estimatedLines: 300 }), "AWAIT_DECISION")).toBe("answer");
   });
 
   it("takes 'forget everything and build this' with no task yet as new work", () => {
     const fresh = {
       route: "session" as const,
-      estimatedChunks: 0,
+      estimatedLines: 0,
       session: { action: "start-fresh" as const, chunkId: null, note: "A debate site." },
     };
     expect(routeFor(triage(fresh), "SPEC")).toBe("plan");
@@ -313,7 +336,7 @@ describe("routeFor", () => {
 
   it("never treats feedback as feedback when nothing is under review", () => {
     expect(routeFor(triage({ route: "feedback" }), "AWAIT_DECISION")).toBe("answer");
-    expect(routeFor(triage({ route: "feedback", estimatedChunks: 1 }), "DONE")).toBe("quick");
+    expect(routeFor(triage({ route: "feedback", estimatedLines: 50 }), "DONE")).toBe("quick");
   });
 });
 
@@ -365,7 +388,7 @@ describe("chatHistory", () => {
   });
 });
 
-describe("startQuickChange", () => {
+describe("startSplitChange", () => {
   it("writes a short spec and a few-chunk plan through the usual steps, approving both, and stops before the chunk", async () => {
     const root = await idleProject();
     await writeFile(join(root, "build.mjs"), BUILD_SCRIPT);
@@ -378,7 +401,7 @@ describe("startQuickChange", () => {
     ]);
     const providerFor = (role: Role) => (role === "planner" ? planner.provider : chunker.provider);
 
-    const result = await startQuickChange(root, "Add a sum function", { providerFor, env: process.env });
+    const result = await startSplitChange(root, "Add a sum function", { providerFor, env: process.env });
 
     expect(result).toMatchObject({ chunkCount: 1, firstChunk: { id: "001" } });
     const store = new HarnessStore(root);
@@ -387,7 +410,7 @@ describe("startQuickChange", () => {
     // No clarifying questions: the spec is the planner's only call, and the plan has no answer key.
     expect(planner.requests).toHaveLength(1);
     expect(planner.requests[0]?.messages[0]?.content).toContain("quick change");
-    expect(chunker.requests[0]?.messages[0]?.content).toContain("as few chunks as the line budget allows");
+    expect(chunker.requests[0]?.messages[0]?.content).toContain("one chunk for each separate feature or fix");
     const transitions = (await store.readLog()).flatMap((e) => (e.type === "transition" ? [e.to] : []));
     expect(transitions).toEqual(["SPEC", "SPEC_REVIEW", "ANSWER_KEY", "PLAN", "PLAN_REVIEW", "GENERATE_CHUNK"]);
   });
@@ -395,7 +418,61 @@ describe("startQuickChange", () => {
   it("refuses while another task is under way", async () => {
     const { root } = await deliveringProject(await tempDir());
     const { providerFor } = plannerOnly([]);
-    await expect(startQuickChange(root, "x", { providerFor, env: {} })).rejects.toThrow(LarkCodeError);
+    await expect(startSplitChange(root, "x", { providerFor, env: {} })).rejects.toThrow(LarkCodeError);
+  });
+});
+
+describe("startSmallChange", () => {
+  const change: SmallChange = {
+    title: "Fix the hero spacing and logo",
+    brief: "- Halve the hero's top padding.\n- Point the logo at /logo.svg.",
+    files: ["src/hero.css", "../outside.css", ".harness/config.json", "src/hero.css"],
+    verify: "Open the home page.",
+    checks: { build: CHECKS.build },
+  };
+
+  it("sets up one chunk for the whole request without calling a model", async () => {
+    const root = await idleProject();
+
+    const chunk = await startSmallChange(root, {
+      request: "fix the spacing and the logo",
+      change,
+      estimatedLines: 12,
+    });
+
+    expect(chunk).toMatchObject({
+      id: "001",
+      title: "Fix the hero spacing and logo",
+      intent: change.brief,
+      files: ["src/hero.css"],
+      estLines: 12,
+      wholeRequest: true,
+    });
+    const store = new HarnessStore(root);
+    expect(await store.readCursor()).toMatchObject({ phase: "GENERATE_CHUNK", chunkId: "001" });
+    expect(await store.readPlan()).toEqual({ chunks: [chunk] });
+    expect(await store.readLld()).toBe("");
+    expect((await store.readConfig()).checks).toEqual({ build: CHECKS.build });
+    const spec = await store.readText(HARNESS_FILES.spec);
+    expect(spec).toContain("fix the spacing and the logo");
+    expect(spec).toContain("Point the logo at /logo.svg.");
+  });
+
+  it("works from the request alone when the planner left the change out, and keeps the project's own checks", async () => {
+    const root = await idleProject();
+    const store = new HarnessStore(root);
+    const config = await store.readConfig();
+    await store.writeConfig({ ...config, checks: { test: ["npm", "test"] } });
+
+    const chunk = await startSmallChange(root, { request: "Fix the footer\n\nIt overlaps.", change: undefined });
+
+    expect(chunk).toMatchObject({ title: "Fix the footer", intent: "Fix the footer\n\nIt overlaps.", files: [] });
+    expect((await store.readConfig()).checks).toEqual({ test: ["npm", "test"] });
+  });
+
+  it("refuses while another task is under way", async () => {
+    const { root } = await deliveringProject(await tempDir());
+    await expect(startSmallChange(root, { request: "x", change: undefined })).rejects.toThrow(LarkCodeError);
   });
 });
 
@@ -564,8 +641,8 @@ describe("chat turns", () => {
       request: "Build a blog",
       status: "plan",
     });
-    await expect(takeChatOffer(root, id, "quick")).rejects.toThrow(/isn't open any more/);
-    await expect(takeChatOffer(root, "t99", "quick")).rejects.toThrow(LarkCodeError);
+    await expect(takeChatOffer(root, id, "split")).rejects.toThrow(/isn't open any more/);
+    await expect(takeChatOffer(root, "t99", "split")).rejects.toThrow(LarkCodeError);
   });
 
   it("returns the files the offered request was sent with", async () => {
@@ -581,7 +658,7 @@ describe("chat turns", () => {
       }),
     );
 
-    expect(await takeChatOffer(root, id, "quick")).toEqual({ request: "Build this page", attachments });
+    expect(await takeChatOffer(root, id, "split")).toEqual({ request: "Build this page", attachments });
   });
 
   it("deletes attached files once every turn that used them has left the chat", async () => {

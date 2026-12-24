@@ -287,7 +287,7 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     const parts = [`Request: ${request}`, project, ...(references ? [references] : [])];
     if (quick) {
       parts.push(
-        "This is a quick change the user asked for in chat, delivered in one to a few small chunks without a " +
+        "This is a quick change the user asked for in chat, delivered in a few small chunks without a " +
           "spec review. Keep the HLD short (a few lines per section) and the change as small as the request allows. " +
           "The architecture diagram is optional for a quick change: add one only if it makes the change clearer, " +
           "and leave mocks empty.",
@@ -370,7 +370,7 @@ export interface WriteSpecOptions extends SessionOptions {
   ask?: (question: string, suggestions: readonly string[]) => Promise<string>;
   /** Called once the phase allows the step, before any model call, so a client can say what is happening. */
   onStart?: () => void;
-  /** True for a quick change from the chat: no clarifying questions, and a short spec (see `startQuickChange`). */
+  /** True for a quick change from the chat: no clarifying questions, and a short spec (see `startSplitChange`). */
   quick?: boolean;
   /**
    * Images the user attached to the request or the feedback, such as a mockup or a screenshot of a bug. The planner

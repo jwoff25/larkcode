@@ -54,7 +54,7 @@ larkcode doctor                 # checks the setup and says how to fix anything 
    **Settings…**, see [Models and providers](./models)).
 3. If the screen says your key is missing, add it under **API keys…**.
 4. Ask a question or describe what you want in the chat. In **Code** mode (the default) LarkCode answers questions,
-   does small changes as one to three chunks for you to review, and offers a full plan for anything bigger. In
+   does small changes (about 200 lines or fewer) in one chunk for you to review, asks how to split ones it can't size, and offers a full plan for anything bigger. In
    **Plan** mode (the menu beside the chat box, or Shift+Tab) every change starts with a spec: answer the planner's
    questions, read the spec, edit it if you like, and approve it. **Explain** mode is read-only: ask about the spec,
    the plan or the code, and nothing changes until you switch back. You can keep typing while LarkCode works: a message

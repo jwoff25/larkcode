@@ -856,12 +856,17 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
 - **Routing.** RPC `session.chat({ message, mode })`. While a spec, plan or re-plan is under review, the message is
   feedback on it. Otherwise the planner reads it with the `chat_triage` prompt (core `triageMessage`: the working
   tree, the last 8 message turns, the task under way, the line budget) and returns an `assessment`, a `route`
-  (`answer`, `quick` or `plan`), `estimatedChunks` and the `reply`. `routeFor` applies the rules: only `answer` while a
-  task is under way (any phase but SPEC and DONE), and `plan` when a "quick" change is over `QUICK_CHANGE_MAX_CHUNKS`
-  (3). In Code mode a quick change runs `startQuickChange` (the existing steps with no review stops: a short spec with no
-  clarifying questions, approved; the answer key; a plan told to use as few chunks as the budget allows, approved),
-  then the first chunk is presented as usual; a big request gets an **offer** (`session.takeOffer({ turnId, choice })`:
-  draft a full plan, or do it as a quick change anyway). In Plan mode any change writes a full spec with questions.
+  (`answer`, `quick`, `unsure` or `plan`), `estimatedLines` (everything asked for, added up, tests left out), the
+  `reply` and, for `quick` and `unsure`, a `change` (title, brief, files, how to check it). `routeFor` applies the
+  rules: only `answer` while a task is under way (any phase but SPEC and DONE); `quick` for at most
+  `SMALL_CHANGE_MAX_LINES` (200) lines; `unsure` when the planner says so or its route and line count disagree. In
+  Code mode a quick change runs `startSmallChange`: no HLD, no LLD and no further planning call. The triage's brief
+  stands in for `spec.md`, and the plan is one `wholeRequest` chunk that may change any project file, has a 200-line
+  budget and skips the design review, so the only model calls left are the chunker's and the explainer's. An unsure or
+  a big request gets an **offer** (`session.takeOffer({ turnId, choice })`): `one-chunk` (unsure only) does the same
+  from the saved brief, `split` runs `startSplitChange` (a short HLD and an LLD with one chunk for each feature, both
+  approved without a stop), `plan` drafts a full plan. The user can also choose in words (session actions `one-chunk`,
+  `split-chunks` and `draft-hld`). In Plan mode any change writes a full spec with questions.
   At DONE, new work first runs `startNewTask`, which clears the finished task (request, spec, plan, chunks, answer key)
   but keeps the config, log and chat, takes a `new-task` checkpoint and returns to SPEC.
 - **Turns.** Every action the chat shows is recorded as one turn in `.harness/chat.json` (`ChatSchema`, at most 200

@@ -30,7 +30,7 @@ async function tempDir(): Promise<string> {
 const triage = (reply: string, tools: unknown[] = []) => ({
   assessment: "A question about another folder.",
   route: "answer",
-  estimatedChunks: 0,
+  estimatedLines: 0,
   reply,
   session: null,
   tools,
