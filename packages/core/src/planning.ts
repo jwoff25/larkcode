@@ -47,7 +47,7 @@ export interface PlanSessionOptions extends SessionOptions {
    */
   fresh?: boolean;
   onProgress?: (event: PlanningEvent) => void;
-  /** True for a quick change from the chat: the chunker uses as few chunks as it can. */
+  /** True for a request from the chat split by feature: the chunker writes one chunk for each. */
   quick?: boolean;
 }
 

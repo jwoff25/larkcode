@@ -10,14 +10,20 @@ import {
   type ChatStep,
   type ChatTrigger,
   type ChatTurn,
+  type ChunkId,
   type Cursor,
   emptyPlan,
+  justInTimeAnswerKey,
   MAX_CHAT_REASONING,
   MAX_CHAT_STEPS,
   MAX_CHAT_TURNS,
+  type OfferChoice,
   type Phase,
   type PlanChunk,
+  ProjectPathSchema,
   type Role,
+  type SmallChange,
+  SmallChangeSchema,
 } from "@larkcode/schema";
 import { z } from "zod";
 import {
@@ -45,7 +51,7 @@ import {
   renderToolResults,
   ToolNarrationSchema,
 } from "./chat-tools.js";
-import { QUICK_CHANGE_MAX_CHUNKS } from "./chunk-plan.js";
+import { SMALL_CHANGE_MAX_LINES } from "./chunk-plan.js";
 import { codeSelectionNote } from "./code-selection.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
@@ -56,7 +62,7 @@ import { ensureGitignore } from "./project-git.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { approve } from "./session.js";
-import { readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
+import { isPrivatePath, readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
 import { writeSpec } from "./spec.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { SPEC_TEMPLATE } from "./templates.js";
@@ -82,7 +88,7 @@ export const SessionMoveSchema = z.strictObject({
   /**
    * What else the user said that the move needs, or null: the reason for `reject`, what to change in the new plan for
    * `restart-plan`, what to change in the spec for `restart-spec`, the new request for `start-fresh`, anything added
-   * for `draft-hld`, the focus for `reexplain`.
+   * for `draft-hld`, `one-chunk` or `split-chunks`, the focus for `reexplain`.
    */
   note: z.string().nullable(),
 });
@@ -92,11 +98,13 @@ export type SessionMove = z.infer<typeof SessionMoveSchema>;
 export const TriageSchema = z.strictObject({
   /** A few sentences of reasoning the user sees, collapsed: what is being asked and how big it is. */
   assessment: z.string().min(1).max(2000),
-  route: z.enum(["answer", "quick", "plan", "feedback", "session"]),
+  route: z.enum(["answer", "quick", "unsure", "plan", "feedback", "session"]),
   /** Set with route `session`: the move to make. Null otherwise. */
   session: SessionMoveSchema.nullable().default(null),
-  /** About how many chunks of the line budget the change would take; 0 for a question. */
-  estimatedChunks: z.int().min(0).max(100),
+  /** About how many lines (added plus removed, tests left out) everything asked for would change; 0 for a question. */
+  estimatedLines: z.int().min(0).max(1_000_000),
+  /** With route `quick` or `unsure`: the change, sized up well enough to write it in one chunk. Null otherwise. */
+  change: SmallChangeSchema.nullable().default(null),
   /** Shown to the user: the answer, what the quick change will do, or why it needs a full plan. Light Markdown. */
   reply: z.string().min(1).max(8000),
   /** Files, folders or commands to look at before answering; LarkCode asks again with the results. See `CHAT_TOOLS_GUIDE`. */
@@ -144,12 +152,17 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "Read the user's message and choose a route:\n" +
     "- answer: a question, an explanation, or anything that needs no code change. Put the full answer in reply, " +
     "grounded in the project's files. Name files and functions in `backticks`. Also answer, with tools that do it " +
-    "and estimatedChunks 0, when the user asks you to do something on their machine rather than write code: " +
+    "and estimatedLines 0, when the user asks you to do something on their machine rather than write code: " +
     "delete files, wipe the project to start over, install a package, run a command or a git operation.\n" +
-    `- quick: a small, well-defined code change that fits in 1 to ${QUICK_CHANGE_MAX_CHUNKS} chunks of the line ` +
-    "budget (a bug fix, a flag, a small function and its test). reply says in one or two sentences what you will " +
-    "change; LarkCode then writes it and delivers it chunk by chunk for review.\n" +
-    "- plan: anything bigger or open-ended (a new feature, several components, unclear scope). reply says briefly " +
+    `- quick: a small, clear code change: about ${SMALL_CHANGE_MAX_LINES} changed lines or fewer in all, not counting ` +
+    "tests (a bug fix, spacing or styling, broken images, a flag, a small function). Add up everything the message " +
+    "asks for: several small fixes are still quick when together they stay under that, however many files they " +
+    "touch. reply says in one or two sentences what you will change; LarkCode then writes all of it at once, in one " +
+    "chunk, with no design or plan first.\n" +
+    "- unsure: a clear code change that you can't tell is under or over that size, even after a look at the files. " +
+    "reply says briefly what makes the size hard to tell; LarkCode then asks the user whether they want it in one " +
+    "chunk or split into chunks by feature, so don't ask that yourself.\n" +
+    "- plan: anything clearly bigger, or open-ended (a new feature, several components, unclear scope). reply says briefly " +
     "why it deserves a full plan with a reviewed HLD, and what the plan would cover. Requests already waiting for a " +
     "plan are folded in with this one by LarkCode, so the plan covers all of them; never say one was dropped.\n" +
     "- feedback: only while an HLD, LLD or LLD update is under review: the user wants something in it changed. reply " +
@@ -158,7 +171,8 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "session.action to one of the actions the prompt lists as possible right now. Pick only from that list; LarkCode " +
     "refuses anything else. When the user asks for a move that isn't possible, choose answer and explain why, using " +
     'the reason given, and say what is possible instead. "Go back to the HLD" (to revise or fix it) is ' +
-    'restart-spec; "yes, write the plan" while requests wait for a plan is draft-hld; "write the LLD" is ' +
+    'restart-spec; "yes, write the plan" while requests wait to be started is draft-hld, "just do it in one chunk" is ' +
+    'one-chunk and "split it up" is split-chunks; "write the LLD" is ' +
     "write-lld. Restarts take the delivered chunks out of the user's files and save everything in a checkpoint " +
     "first. Choose session only when the user clearly asks for the move; when unsure, answer and offer it. reply " +
     "says in a sentence what you will do.\n\n" +
@@ -170,7 +184,14 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "card's buttons (Approve, Reject, Back, and its Start fresh… menu) and the Settings… dialog. Never tell them to " +
     "run a larkcode command, open a terminal or pass a flag: everything in the session can be done from the app.\n\n" +
     "assessment is your reasoning in two to four sentences: what is asked, which files it touches and roughly how " +
-    "many lines. estimatedChunks is your estimate of the chunks it takes (0 for a question or a session move). " +
+    "many lines. estimatedLines is your estimate of the lines it changes in all (0 for a question or a session " +
+    "move). With quick and unsure, also fill in change; leave it null otherwise. change is all the chunker is told, " +
+    "so it must stand on its own: title names the change; brief says everything the user asked for, one item for each, " +
+    "with what is wrong now, what it should be and where in the code, and what matters in any image attached to the " +
+    "message, which the chunker can't see; files lists the project files to change; verify says how the user can check it; checks " +
+    'gives the project\'s install, build and test commands as lists of words, such as ["npm", "install"], leaving ' +
+    "out any it doesn't have. Look at the files you need to be specific, then answer: a small change should start " +
+    "quickly. " +
     "While a task is under way, a new code change can't start until it is finished or scrapped: answer, and say " +
     "the user can finish the task, or start over with the change (restart-plan, restart-spec or start-fresh). " +
     "The exception is the chunk on show: when the user reports a problem with it (an error, a screen that doesn't " +
@@ -210,10 +231,10 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
 export interface TriageResult {
   triage: Triage;
   /**
-   * `answer`, `quick` or `plan` when idle; `feedback` only while something is under review; `session` (with the
-   * triage's `session` move) once a task exists. Never a new change while a task is under way.
+   * `answer`, `quick`, `unsure` (ask the user how to split it) or `plan` when idle; `feedback` only while something is
+   * under review; `session` (with the triage's `session` move) once a task exists. Never a new change while a task is under way.
    */
-  route: Extract<ChatRoute, "answer" | "quick" | "plan" | "feedback" | "session">;
+  route: Extract<ChatRoute, "answer" | "quick" | "plan" | "feedback" | "session"> | "unsure";
   /** True when the session is idle (SPEC or DONE), so the message may start new work. */
   canStartWork: boolean;
   /**
@@ -233,6 +254,8 @@ export interface TriageResult {
   reply?: string;
   /** Requests waiting for a plan (see `pendingRequests`), which new work started from this message folds in. */
   pending: readonly string[];
+  /** The offers those requests are in, oldest first. */
+  offers: readonly ChatOffer[];
   /** The session's facts the planner was given. */
   facts: SessionFacts;
 }
@@ -248,7 +271,7 @@ export interface TriageOptions extends SessionOptions {
 
 /**
  * Has the planner read a chat message against the project, the conversation and the task under way. A change is
- * only routed `quick` when it fits in `QUICK_CHANGE_MAX_CHUNKS` chunks, and only `answer` while a task is under way.
+ * only routed `quick` when it is at most `SMALL_CHANGE_MAX_LINES` lines, and only `answer` while a task is under way.
  * With `options.tools`, the planner may first read files and run commands, within the user's permissions.
  * @throws LarkCodeError when the planner model fails.
  */
@@ -294,9 +317,9 @@ export async function triageMessage(
     return value;
   });
   const route = routeFor(triage, cursor.phase);
-  const base = { triage, canStartWork, pending, facts };
+  const base = { triage, canStartWork, pending, offers: openOffers(chat.turns), facts };
   if (route === "answer" && isChangeMidTask(triage, cursor.phase)) return changeMidTask(base, message);
-  if (triage.route !== "session" || triage.session === null || route === "quick" || route === "plan") {
+  if (triage.route !== "session" || triage.session === null || route !== "session") {
     return { ...base, route };
   }
   const resolved = resolveSessionMove(triage.session, facts);
@@ -306,12 +329,12 @@ export async function triageMessage(
 }
 
 /**
- * Whether the planner meant to start a code change (quick or plan) while a task is under way and nothing is under
+ * Whether the planner meant to start a code change (of any size) while a task is under way and nothing is under
  * review, which LarkCode never does: its reply would then promise work that never starts.
  */
 function isChangeMidTask(triage: Triage, phase: Phase): boolean {
   if (CHAT_IDLE_PHASES.includes(phase) || CHAT_REVIEW_PHASES.includes(phase)) return false;
-  return triage.route === "quick" || triage.route === "plan";
+  return triage.route === "quick" || triage.route === "unsure" || triage.route === "plan";
 }
 
 /**
@@ -359,13 +382,13 @@ export function resolveSessionMove(
 /**
  * The route LarkCode takes for `triage` at `phase`. A session move needs a task to move (any phase but INIT and
  * SPEC). While something is under review, a change is feedback on it. Elsewhere mid-task only answers, and when idle
- * anything over the quick limit gets a full plan.
+ * the change's size decides (see `sizedRoute`).
  */
 export function routeFor(triage: Triage, phase: Phase): TriageResult["route"] {
   const isIdle = CHAT_IDLE_PHASES.includes(phase);
   if (triage.route === "session" && triage.session !== null) {
-    // Drafting the HLD for the requests waiting is how new work starts, so it is a move made with no task yet.
-    if (triage.session.action === "draft-hld" || (phase !== "INIT" && phase !== "SPEC")) return "session";
+    // Starting the requests waiting is how new work starts, so it is a move made with no task yet.
+    if (START_ACTIONS.includes(triage.session.action) || (phase !== "INIT" && phase !== "SPEC")) return "session";
     // With no task yet there is nothing to start over: "forget everything and build this" is simply new work.
     return triage.session.note ? sizedRoute(triage) : "answer";
   }
@@ -373,14 +396,31 @@ export function routeFor(triage: Triage, phase: Phase): TriageResult["route"] {
   if (!isIdle) return "answer";
   // Idle, a message the planner sized as code to write is new work, however it chose to reply: models that remember an
   // earlier task like to "answer" a fresh request as if it were already under way.
-  if (triage.route === "session" || (triage.route === "answer" && triage.estimatedChunks === 0)) return "answer";
+  if (triage.route === "session" || (triage.route === "answer" && triage.estimatedLines === 0)) return "answer";
   return sizedRoute(triage);
 }
 
-/** `plan` for a planned or big change (or one of unknown size), `quick` for one within the quick limit. */
-function sizedRoute(triage: Triage): "quick" | "plan" {
-  if (triage.route === "plan" || triage.estimatedChunks === 0) return "plan";
-  return triage.estimatedChunks > QUICK_CHANGE_MAX_CHUNKS ? "plan" : "quick";
+/** The session actions that start the requests waiting (see `pendingRequests`), and how each does them. */
+const START_ACTIONS: readonly SessionMove["action"][] = ["draft-hld", "one-chunk", "split-chunks"];
+
+/**
+ * How big a change is, from both things the planner said about it: its route and its line count. When they agree, the
+ * change is `quick` (at most `SMALL_CHANGE_MAX_LINES`) or a `plan`; when they don't, nobody knows, so it is `unsure`
+ * and the user is asked. A message the planner didn't mean as a change (an answer, a session move) goes by its lines.
+ */
+function sizedRoute(triage: Triage): "quick" | "unsure" | "plan" {
+  const { route, estimatedLines: lines } = triage;
+  const isSmall = lines > 0 && lines <= SMALL_CHANGE_MAX_LINES;
+  switch (route) {
+    case "unsure":
+      return "unsure";
+    case "quick":
+      return isSmall ? "quick" : "unsure";
+    case "plan":
+      return isSmall ? "unsure" : "plan";
+    default:
+      return isSmall ? "quick" : "plan";
+  }
 }
 
 /**
@@ -410,8 +450,12 @@ export function chatHistory(turns: readonly ChatTurn[]): ChatHistoryEntry[] {
  * in full; nothing the user asked for is dropped because they asked for something else before the HLD was written.
  */
 export function pendingRequests(turns: readonly ChatTurn[]): string[] {
-  const open = currentTaskTurns(turns).flatMap((turn) => (turn.offer?.status === "open" ? [turn.offer.request] : []));
-  return splitRequests(open);
+  return splitRequests(openOffers(turns).map((offer) => offer.request));
+}
+
+/** The current task's offers that the user hasn't taken up yet, oldest first. */
+export function openOffers(turns: readonly ChatTurn[]): ChatOffer[] {
+  return currentTaskTurns(turns).flatMap((turn) => (turn.offer?.status === "open" ? [turn.offer] : []));
 }
 
 /** `pending` and `request` as one request for the planner, numbered when there is more than one. */
@@ -509,8 +553,8 @@ export async function startNewTask(projectRoot: string, options: StartNewTaskOpt
   return true;
 }
 
-/** Options for `startQuickChange`. */
-export interface QuickChangeOptions extends SessionOptions {
+/** Options for `startSplitChange`. */
+export interface SplitChangeOptions extends SessionOptions {
   providerFor: (role: Role) => ModelProvider;
   /** The environment check commands run with (credentials are removed first). */
   env: Readonly<Record<string, string | undefined>>;
@@ -521,29 +565,29 @@ export interface QuickChangeOptions extends SessionOptions {
   renderPage?: PageRenderer;
 }
 
-/** What `startQuickChange` set up. */
-export interface QuickChangeResult {
+/** What `startSplitChange` set up. */
+export interface SplitChangeResult {
   title: string;
   chunkCount: number;
   firstChunk: PlanChunk;
 }
 
 /**
- * Does a small request from the chat through the usual machinery, without the review stops: a short spec with no
- * clarifying questions (approved at once), the hidden answer key, and a plan of as few chunks as possible (approved
- * at once). The session ends at GENERATE_CHUNK on the first chunk, which the user then reviews as any other. If a
+ * Does a request from the chat in chunks split by feature, through the usual machinery but without the review stops:
+ * a short spec with no clarifying questions (approved at once), then a plan of one chunk for each feature (approved at
+ * once). The session ends at GENERATE_CHUNK on the first chunk, which the user then reviews as any other. If a
  * step fails, the session stays where it got to and the usual actions carry on from there.
  * @throws LarkCodeError away from SPEC, or when a model or the checks fail.
  */
-export async function startQuickChange(
+export async function startSplitChange(
   projectRoot: string,
   request: string,
-  options: QuickChangeOptions,
-): Promise<QuickChangeResult> {
-  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "start a quick change");
+  options: SplitChangeOptions,
+): Promise<SplitChangeResult> {
+  await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "split a request into chunks");
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
-  requirePhase(await store.readCursor(), ["SPEC"], "start a quick change");
+  requirePhase(await store.readCursor(), ["SPEC"], "split a request into chunks");
   const common = { now: options.now, signal: options.signal, checkCache: options.checkCache };
   const { draft } = await writeSpec(
     root,
@@ -566,8 +610,102 @@ export async function startQuickChange(
   });
   const approved = await approve(root, common);
   if (approved.approved !== "plan")
-    throw new Error(`startQuickChange: expected to approve the plan, got ${approved.approved}`);
+    throw new Error(`startSplitChange: expected to approve the plan, got ${approved.approved}`);
   return { title: draft.title, chunkCount: plan.chunks.length, firstChunk: approved.firstChunk };
+}
+
+/** The id of the only chunk of a small change. */
+const ONLY_CHUNK_ID: ChunkId = "001";
+
+/** Most characters of a request used as a title, when the planner didn't give the change one. */
+const MAX_REQUEST_TITLE = 80;
+
+/** What `startSmallChange` does: the user's request, and the planner's read of it when there is one. */
+export interface SmallChangeRequest {
+  request: string;
+  change: SmallChange | undefined;
+  /** The planner's estimate of the lines it changes, shown until the chunk is written. */
+  estimatedLines?: number;
+}
+
+/**
+ * Sets a small request from the chat up to be written in one chunk, with no design, no plan and no model call: the
+ * planner already sized it up when it read the message. The brief stands in for the HLD, the plan is one chunk that
+ * may change any file, and the session ends at GENERATE_CHUNK on it, passing the design and plan phases on the way so
+ * that going back, starting over and the checkpoints work as in any other task.
+ * @throws LarkCodeError away from SPEC.
+ */
+export async function startSmallChange(
+  projectRoot: string,
+  { request, change, estimatedLines = 0 }: SmallChangeRequest,
+  options: SessionOptions = {},
+): Promise<PlanChunk> {
+  const root = resolve(projectRoot);
+  const store = new HarnessStore(root);
+  await assertNotReadOnly(store, "start a small change");
+  const now = options.now ?? (() => new Date());
+  const cursor = await store.readCursor();
+  requirePhase(cursor, ["SPEC"], "start a small change");
+  const config = await store.readConfig();
+  const title = change?.title.trim() || requestTitle(request);
+  const brief = change?.brief.trim() || request.trim();
+  const chunk: PlanChunk = {
+    id: ONLY_CHUNK_ID,
+    title,
+    intent: brief,
+    files: usableFiles(change?.files ?? []),
+    estLines: estimatedLines,
+    dependsOn: [],
+    verify: change?.verify.trim() || "Try what you asked for and check that it works.",
+    status: "pending",
+    attempts: [],
+    boilerplate: false,
+    wholeRequest: true,
+  };
+  await Promise.all([
+    store.writeText(HARNESS_FILES.request, `${request.trim()}\n`),
+    store.writeText(HARNESS_FILES.spec, renderBrief(title, request, brief)),
+    // The skills chosen for an earlier task don't belong to this one.
+    store.writeActiveSkills({ active: [] }),
+    ...(config.checks === undefined && change?.checks ? [store.writeConfig({ ...config, checks: change.checks })] : []),
+  ]);
+  await moveTo(store, cursor, "SPEC_REVIEW", { now });
+  const approved = await approve(root, options);
+  if (approved.approved !== "spec") {
+    throw new Error(`startSmallChange: expected to approve the brief, got ${approved.approved}`);
+  }
+  await Promise.all([
+    store.writePlan({ chunks: [chunk] }),
+    store.writeAnswerKey(justInTimeAnswerKey(approved.checkpoint.sha)),
+  ]);
+  const atPlan = await moveTo(store, await store.readCursor(), "PLAN", { now });
+  await moveTo(store, atPlan, "PLAN_REVIEW", { now });
+  await approve(root, options);
+  return chunk;
+}
+
+/** The brief as `spec.md`: the user's own words, then what the planner made of them. */
+function renderBrief(title: string, request: string, brief: string): string {
+  const asked = request.trim();
+  return [
+    `# ${title}`,
+    "_A small change, done in one chunk without a design or a plan._",
+    `## What you asked for\n\n${asked}`,
+    ...(brief === asked ? [] : [`## What it takes\n\n${brief}`]),
+  ]
+    .join("\n\n")
+    .concat("\n");
+}
+
+/** A title from the request's first line. */
+function requestTitle(request: string): string {
+  const line = request.trim().split("\n")[0]?.trim() ?? "";
+  return line.length <= MAX_REQUEST_TITLE ? line : `${line.slice(0, MAX_REQUEST_TITLE - 1).trimEnd()}…`;
+}
+
+/** The paths a chunk may list, each once: the planner's guess may name something outside the project. */
+function usableFiles(files: readonly string[]): string[] {
+  return [...new Set(files)].filter((path) => ProjectPathSchema.safeParse(path).success && !isPrivatePath(path));
 }
 
 /**
@@ -686,18 +824,16 @@ export async function recordChatTurn(projectRoot: string, turn: Omit<ChatTurn, "
 /** The request a taken offer was for, with the files attached to the message that asked for it. */
 export interface TakenOffer {
   request: string;
+  /** The change as the planner sized it up, when it did. */
+  change: SmallChange | undefined;
   attachments: readonly ChatAttachment[];
 }
 
 /**
- * Takes up the open plan offer in turn `turnId`: marks it `plan` or `quick` and returns the request it was for.
+ * Takes up the open offer in turn `turnId`: marks it with `choice` and returns the request it was for.
  * @throws LarkCodeError when there is no such turn or its offer isn't open any more.
  */
-export async function takeChatOffer(
-  projectRoot: string,
-  turnId: string,
-  choice: "plan" | "quick",
-): Promise<TakenOffer> {
+export async function takeChatOffer(projectRoot: string, turnId: string, choice: OfferChoice): Promise<TakenOffer> {
   const store = new HarnessStore(resolve(projectRoot));
   const chat = await store.readChat();
   const turn = chat.turns.find((t) => t.id === turnId);
@@ -705,12 +841,12 @@ export async function takeChatOffer(
   if (offer?.status !== "open") {
     throw new LarkCodeError("That offer isn't open any more. Send the request again to start over.");
   }
-  const request = offer.request;
+  const { request, change } = offer;
   await store.writeChat({
     ...chat,
-    turns: chat.turns.map((t) => (t.id === turnId ? { ...t, offer: { request, status: choice } } : t)),
+    turns: chat.turns.map((t) => (t.id === turnId ? { ...t, offer: { ...offer, status: choice } } : t)),
   });
-  return { request, attachments: turn?.trigger.type === "message" ? (turn.trigger.attachments ?? []) : [] };
+  return { request, change, attachments: turn?.trigger.type === "message" ? (turn.trigger.attachments ?? []) : [] };
 }
 
 /**

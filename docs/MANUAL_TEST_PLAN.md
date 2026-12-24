@@ -2076,7 +2076,7 @@ does, the message says the model may be stuck repeating itself and suggests a lo
 
 ## Chat panel (CH)
 
-The desktop app's chat replaces the old request form: it answers questions, does small changes as a few chunks, and
+The desktop app's chat replaces the old request form: it answers questions, does small changes in one chunk, and
 offers (or, in Plan mode, starts) a full plan for bigger work. Set every role to a real model for these.
 
 ### CH-1 Asking a question
@@ -2091,24 +2091,28 @@ opens it (the reasoning shows the model's thinking where the model streams it, t
 ### CH-2 A small change goes straight to a chunk
 
 1. Send a small, concrete change, for example `Add a --verbose flag that prints each file's count`.
+2. Approve it. In a project with a web page, send several small fixes at once, for example `Tighten the spacing under
+   the hero, fix the broken logo image and make the footer links the same size`.
 
-**Expected:** the turn is labelled `Quick change`. The steps show the answer key, plan and chunk being prepared (no
-clarifying questions, no spec or plan review). The reply says what will change, `Planned **...** in 1 chunk` (at most
-three), and that the chunk is in your files. The chunk is waiting for your decision with the usual card above the
-chat box (Approve, Reject…, Re-explain, Back) and Changes in front. The Spec and Plan panels show the short
-spec and plan that were approved for you.
+**Expected:** each turn is labelled `Quick change` and ends with one chunk that does everything asked for. The steps go
+from reading the project straight to `Doing it in one chunk: ...`, then writing, checking and explaining it: no
+clarifying questions, no HLD, no LLD, no design review. It takes about as long as writing any one chunk. The chunk
+waits for your decision with the usual card above the chat box (Approve, Reject…, Re-explain, Back) and Changes in
+front. The Plan tab's HLD holds only your request and what it takes, marked as a small change, and its LLD holds only
+the one chunk, listing the files it really changed.
 
 ### CH-3 A big request gets an offer of a full plan
 
 1. With no task under way, send something big in Code mode, for example `Add a web dashboard that shows the counts for
    a whole folder`.
 2. Click `Draft a full plan`.
-3. Send another big request, then click `Do it as a quick change` instead. Finally, send a big request and ignore
+3. Send another big request, then click `Split into chunks by feature` instead. Finally, send a big request and ignore
    the offer by sending a different message.
 
-**Expected:** step 1's turn is labelled `Needs a plan`, says why, and asks whether to draft a full plan, with the two
+**Expected:** step 1's turn is labelled `Your choice`, says why, and asks whether to draft a full plan, with the two
 buttons. Step 2 shows a `Draft a full plan` line and starts the spec with the planner's questions in the chat; the old
-offer now reads `You chose a full plan.` Step 3's quick change behaves as in CH-2. An ignored offer reads `Offer
+offer now reads `You chose a full plan.` Step 3 shows no HLD or LLD to
+review and delivers one chunk for each feature you asked for. An ignored offer reads `Offer
 closed.` and its buttons are gone.
 
 ### CH-4 Code and Plan modes
@@ -2179,6 +2183,18 @@ pencil takes the message back into the box and off the queue; × drops it. When 
 starts at once as its own turn, one at a time, until the queue is empty. After Stop or a failure the queue reads
 `Queue paused: … until you resume` and nothing is sent until you click `Resume`. A planner question during a queued
 turn is still answered from the chat box (Enter answers, it does not queue). Opening another project drops the queue.
+
+### CH-10 LarkCode asks when it can't tell the size
+
+1. With no task under way, send a change whose size is hard to judge in Code mode, for example `Make all the pages use
+   the same card style` in a site with many pages.
+2. If it asks, click `Do it in one chunk`.
+3. Undo it (Back), start a new task, send the same request, and answer in words: `just one chunk please`.
+
+**Expected:** the turn is labelled `Your choice`, says what makes the size hard to tell, and offers `Do it in one chunk`
+(first), `Split into chunks by feature` and `Draft a full plan`. Nothing is written until you choose. Steps 2 and 3
+both go straight to one chunk, as in CH-2, and the offer then reads `You chose one chunk.` (LarkCode may judge the
+request small or big outright; then try one nearer 200 changed lines.)
 
 ## Margin notes, the Code panel and explain mode (MN)
 

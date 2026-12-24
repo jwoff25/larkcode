@@ -102,7 +102,9 @@ export function chunkGeneratePrompt(
       "- If the project already does everything the chunk asks, return the chunk's files unchanged.\n\n" +
       `${CODE_CRAFT_RULES}\n\n` +
       writingGuide("code"),
-    schema: chunkCodeOutputSchema(chunk.files, wiringFilesOf(existingPaths)),
+    schema: chunkCodeOutputSchema(chunk.files, wiringFilesOf(existingPaths), {
+      anyFile: chunk.wholeRequest === true,
+    }),
     render: (input) => renderChunkGenerateMessages(input),
   };
 }
@@ -112,13 +114,13 @@ function renderChunkGenerateMessages(
 ): { role: "user" | "assistant"; content: string }[] {
   const { spec, lld, conventions, chunk, position, laterChunks, project, files, checks, budget, problems } = input;
   const parts = [
-    `Approved High Level Design:\n${spec}`,
+    chunk.wholeRequest ? `${WHOLE_REQUEST_RULE}\n\nThe brief:\n${spec}` : `Approved High Level Design:\n${spec}`,
     ...(lld.trim() === "" ? [] : [`Approved Low Level Design (follow its file structure, schemas and flows):\n${lld}`]),
     `Conventions:\n${conventions}`,
     `The project as it is now:\n${project}`,
     `Check commands: ${JSON.stringify(checks ?? {})}`,
     `This chunk (${position.index} of ${position.total}): ${chunk.title}\nIntent: ${chunk.intent}\n` +
-      `Files: ${chunk.files.join(", ")}\n${lineBudgetLine(chunkLineLimit(chunk, budget))}\n` +
+      `Files: ${chunk.files.join(", ") || "(work out which from the project)"}\n${lineBudgetLine(chunkLineLimit(chunk, budget))}\n` +
       `Items:\n${renderItems(chunk.items ?? [])}`,
     ...chunk.attempts.map(
       (attempt) =>
@@ -142,6 +144,12 @@ function renderChunkGenerateMessages(
     },
   ];
 }
+
+/** Tells the chunker that the chunk is all of a small request, with no design or plan behind it. */
+export const WHOLE_REQUEST_RULE =
+  "This one chunk is the whole of a small change the user asked for in chat; nothing comes after it, and there is " +
+  "no design to follow. Do everything the brief asks, all of it here, with the smallest edits that do it properly, " +
+  "and leave unrelated code alone. The files listed are a starting point: change or add any other file it needs.";
 
 /** The existing files a chunk may change to wire its code in: program code, not tests, config or generated files. */
 function wiringFilesOf(paths: readonly string[]): string[] {

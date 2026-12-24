@@ -10,7 +10,13 @@ import type {
   SessionView,
 } from "@larkcode/rpc";
 import { RpcCallError } from "@larkcode/rpc";
-import type { ChatMode, ChatTrigger, CodeSelection } from "@larkcode/schema";
+import {
+  type ChatMode,
+  type ChatTrigger,
+  type CodeSelection,
+  OFFER_CHOICE_LABELS,
+  type OfferChoice,
+} from "@larkcode/schema";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PendingAttachment } from "./chat/attachments.js";
 
@@ -178,8 +184,8 @@ export interface SessionControls {
   unqueueMessage(id: string): QueuedMessage | undefined;
   /** Sends the queued messages again after a failure or Stop paused them. */
   resumeQueue(): void;
-  /** Takes up a plan offer in the chat turn `turnId`. */
-  takeOffer(turnId: string, choice: "plan" | "quick"): Promise<boolean>;
+  /** Takes up the offer in the chat turn `turnId`. */
+  takeOffer(turnId: string, choice: OfferChoice): Promise<boolean>;
   /** Tests each saved model with a sample prompt, as the action in progress; undefined (and the error shown) on failure. */
   checkModels(): Promise<ModelCheckView[] | undefined>;
   answerQuestion(answer: string): Promise<void>;
@@ -391,7 +397,7 @@ export function useSession(
     },
     resumeQueue: () => setQueuePaused(false),
     takeOffer: (turnId, choice) => {
-      const label = choice === "plan" ? "Draft a full plan" : "Do it as a quick change";
+      const label = OFFER_CHOICE_LABELS[choice];
       return perform(
         label,
         async () => {

@@ -132,10 +132,23 @@ describe("the chat", () => {
       reply: ["This is bigger than a quick change. Want me to draft a full plan?"],
     });
     const { handlers } = await openApp(idle({ chat: [offer] }));
+    expect(screen.queryByRole("button", { name: "Do it in one chunk" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Draft a full plan" }));
 
     await waitFor(() => expect(handlers["session.takeOffer"]).toHaveBeenCalledWith({ turnId: "t1", choice: "plan" }));
+  });
+
+  it("asks one chunk or split by feature when the size is unclear, and sends the choice", async () => {
+    const offer = chatTurn({ route: "offer", offer: { request: "Tidy the site", status: "open", size: "unsure" } });
+    const { handlers } = await openApp(idle({ chat: [offer] }));
+    expect(screen.getByRole("button", { name: "Split into chunks by feature" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Do it in one chunk" }));
+
+    await waitFor(() =>
+      expect(handlers["session.takeOffer"]).toHaveBeenCalledWith({ turnId: "t1", choice: "one-chunk" }),
+    );
   });
 
   it("says how a settled offer went, without the buttons", async () => {
