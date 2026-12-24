@@ -6,6 +6,7 @@ export * from "./approval.js";
 export * from "./attachments.js";
 export * from "./call-log.js";
 export * from "./chat.js";
+export * from "./chat-assets.js";
 export * from "./chat-context.js";
 export * from "./chat-state.js";
 export * from "./chat-tools.js";

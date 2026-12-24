@@ -113,7 +113,8 @@ docs/
   answer-key.json    # where the hidden reference implementation lives (git commits, see section 4)
   replan.json        # the latest minimal re-plan: what changed, the plan diff and the drift
   chat.json          # the desktop chat: its turns and its mode (code, plan or explain)
-  attachments/       # files attached to chat messages, named <sha256>.<png|jpg|gif|webp|txt>
+  attachments/       # secrets attached to chat messages (env files, private keys), named <sha256>.<ext>
+  chat-assets.json   # the files chat messages added to the project's assets/ folder, with the SHA-256 each had
   margin-notes.json  # saved explanations, each anchored to a hash of the lines it explains
   file-summaries.json # what each file is for in plain language, from the last approved chunk that changed it
   resume.json        # what an interrupted step had finished (model replies, check runs, answers), to resume it
@@ -886,15 +887,22 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   256 KB each, 512 KB in all), at most 10 per message, from the paperclip button, a paste (a screenshot; copied text
   still pastes as text) or a drop on the chat. `sniffAttachment` (schema) judges the kind from the bytes, in the
   renderer as files are added and again in core. `session.chat` takes `attachments`: new files as `{ name, data }`
-  (base64), or ones an earlier message saved, when a message is resumed. Core `saveChatAttachments` checks and saves
-  them in `.harness/attachments/` under their SHA-256, and the turn's trigger records them (`ChatAttachmentSchema`:
-  id, name, kind, size); the chat shows them as chips, with thumbnails from `session.readAttachment`. For the models,
+  (base64), or ones an earlier message saved, when a message is resumed. Core `saveChatAttachments` checks them and
+  saves them in the project's `assets/` folder under their own names, made safe for every OS (`saveChatAssets`; a name
+  that is taken gets a number, never overwritten), so the models find them later and code can use them. Source code,
+  package manifests and agent instruction files get `.txt` added, so no tool acts on them. Env files and private keys
+  stay in `.harness/attachments/`, out of git. The turn's trigger records each (`ChatAttachmentSchema`: id, name, kind,
+  size, path); the chat shows them as chips, with thumbnails from `session.readAttachment`. For the models,
   `withAttachments` adds the images' names and quotes each text file in the message text, and `runRole`'s `images`
   sends the images with the prompt's last user message (`Message.images`; the AI SDK adapter turns them into image
   parts). The triage, explain mode and the spec writer (questions and draft, new requests and feedback) see the
   images; the spec has to describe what matters in them, since later steps only read the spec. Plan and re-plan
   feedback get the text files only. Earlier messages' attachments are named in the history, not sent again. Text files
-  become part of `request.md`. A taken plan offer reloads its message's files. Files go once no kept turn uses them.
+  become part of `request.md`. A taken plan offer reloads its message's files. Files in
+  `.harness/attachments/` go once no kept turn uses them; files in `assets/` are the project's and stay.
+  `chat-assets.json` lists what was added, so `userEditsPathspec` leaves it out when LarkCode looks for the user's
+  edits, until the user changes a file; the next approved chunk's commit includes them. The chat's `read` tool shows
+  the model an image it reads, and goes on without it when the model can't read images.
 
 ### Resuming an interrupted step
 

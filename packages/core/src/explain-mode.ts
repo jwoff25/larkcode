@@ -14,6 +14,7 @@ import {
   type ChatToolsOptions,
   renderToolResults,
   ToolNarrationSchema,
+  toolImages,
 } from "./chat-tools.js";
 import { hasErrorCode } from "./errors.js";
 import { countLines, numberLines } from "./explain.js";
@@ -196,7 +197,7 @@ export async function explainMessage(
       options.providerFor("explainer"),
       prompt,
       { ...input, toolResults, toolRoundsLeft },
-      { signal: options.signal, images: attachments.images },
+      { signal: options.signal, images: [...attachments.images, ...toolImages(toolResults)] },
     );
     return value;
   });

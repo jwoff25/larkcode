@@ -1,8 +1,9 @@
 import { resolve } from "node:path";
 import type { Chunk, EditCategory, Plan, PlanChunk, Proposal, Review, ReviewItem } from "@larkcode/schema";
 import { narrate, trackActivity } from "./activity.js";
+import { userEditsPathspec } from "./chat-assets.js";
 import { applyChunk } from "./chunk-files.js";
-import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
+import { currentChunk } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
 import { generatedDiffSummary, isGeneratedFile } from "./generated-files.js";
 import { GitHelper } from "./git.js";
@@ -49,7 +50,7 @@ export async function reviewEdits(options: {
     options: options.reconcile,
   });
   const hunks = await trackActivity("Reading your edits", async () => {
-    const paths = await git.changedFiles(chunk.appliedSha, editsSha, PROJECT_PATHSPEC);
+    const paths = await git.changedFiles(chunk.appliedSha, editsSha, await userEditsPathspec(store.projectRoot));
     narrate(
       `You changed ${paths.length === 1 ? "1 file" : `${paths.length} files`} after the chunk was shown, so I'm ` +
         "checking what each edit means for the rest of the plan before moving on.",

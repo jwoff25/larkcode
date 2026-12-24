@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { MessageImage } from "@larkcode/providers";
 import {
+  CHAT_ASSETS_DIR,
   type ChatAttachment,
   ChatAttachmentSchema,
   type ChatAttachmentUpload,
@@ -16,20 +17,15 @@ import {
   sniffAttachment,
   unsupportedAttachmentMessage,
 } from "@larkcode/schema";
+import { IMAGE_EXTENSIONS, saveChatAssets } from "./chat-assets.js";
 import { fenced } from "./code-selection.js";
+import { isEnvFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
+import { safeProjectPath } from "./project-files.js";
 import { HarnessStore } from "./store.js";
 
 /** The folder inside `.harness/` that keeps the files attached to chat messages. */
 export const ATTACHMENTS_DIR = "attachments";
-
-/** The file extension each image type is saved with. */
-const IMAGE_EXTENSIONS: Record<ChatImageType, string> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/gif": "gif",
-  "image/webp": "webp",
-};
 
 /** A file name without any folder, for showing and for the prompt. */
 function displayName(name: string): string {
@@ -37,8 +33,10 @@ function displayName(name: string): string {
 }
 
 /**
- * Checks the files attached to a chat message and saves the new ones in `.harness/attachments/`, named by the SHA-256
- * of their bytes; files an earlier message saved (sent again, as when a message is resumed) are kept as they are.
+ * Checks the files attached to a chat message and saves the new ones in the project's `assets/` folder (see
+ * `saveChatAssets`), where the models can look them up later and the code can use them. Secrets (env files, private
+ * keys) go to `.harness/attachments/` instead, named by their SHA-256, so they are never committed. Files an earlier
+ * message saved (sent again, as when a message is resumed) are kept as they are.
  * Images (PNG, JPEG, GIF, WebP) and UTF-8 text files are accepted, within the size limits in `@larkcode/schema`.
  * Returns the attachments in the order given.
  * @throws LarkCodeError naming the file, when one is too big or neither an image nor text, or there are too many.
@@ -62,10 +60,27 @@ export async function saveChatAttachments(
       `The text files on this message add up to ${formatBytes(textBytes)}; the limit is ${formatBytes(MAX_TEXT_ATTACHMENTS_TOTAL_BYTES)}. Attach fewer or smaller files, or the parts that matter.`,
     );
   }
-  const dir = new HarnessStore(projectRoot).path(ATTACHMENTS_DIR);
-  await mkdir(dir, { recursive: true });
-  await Promise.all(files.map(({ attachment, bytes }) => (bytes ? writeOnce(dir, attachment.id, bytes) : undefined)));
-  return files.map((file) => file.attachment);
+  const uploads = files.flatMap(({ attachment, bytes }) => (bytes ? [{ attachment, bytes }] : []));
+  const secrets = uploads.filter(({ attachment, bytes }) => isSecretFile(attachment.name, bytes));
+  const assets = uploads.filter((file) => !secrets.includes(file));
+  if (secrets.length > 0) {
+    const dir = new HarnessStore(projectRoot).path(ATTACHMENTS_DIR);
+    await mkdir(dir, { recursive: true });
+    await Promise.all(secrets.map(({ attachment, bytes }) => writeOnce(dir, attachment.id, bytes)));
+  }
+  const paths = await saveChatAssets(projectRoot, assets);
+  const pathOf = new Map(assets.map((file, i) => [file.attachment, paths[i]] as const));
+  return files.map(({ attachment }) => {
+    const path = pathOf.get(attachment);
+    return path === undefined ? attachment : { ...attachment, path };
+  });
+}
+
+/** Whether a file holds secrets: an env file or a private key, by its name or what is in it. */
+function isSecretFile(name: string, bytes: Buffer): boolean {
+  return (
+    isEnvFile(name) || /\.(pem|key|p8)$|^id_(rsa|dsa|ecdsa|ed25519)$/i.test(name) || bytes.includes("PRIVATE KEY-----")
+  );
 }
 
 /** The attachment record for one file, checked against the limits for its kind. */
@@ -105,14 +120,14 @@ async function writeOnce(dir: string, id: string, bytes: Uint8Array): Promise<vo
 export interface LoadedAttachments {
   attachments: readonly ChatAttachment[];
   images: readonly MessageImage[];
-  texts: readonly { name: string; text: string }[];
+  texts: readonly { name: string; text: string; path?: string }[];
 }
 
 /** No attachments. */
 export const NO_ATTACHMENTS: LoadedAttachments = { attachments: [], images: [], texts: [] };
 
 /**
- * Reads the saved files of `attachments` back from `.harness/attachments/`.
+ * Reads the saved files of `attachments` back from where each was saved.
  * @throws LarkCodeError when one is missing or no longer matches what was attached.
  */
 export async function loadChatAttachments(
@@ -129,27 +144,38 @@ export async function loadChatAttachments(
       attachment.kind === "image" ? [{ mediaType: attachment.mediaType, data: bytes.toString("base64") }] : [],
     ),
     texts: files.flatMap(({ attachment, bytes }) =>
-      attachment.kind === "text" ? [{ name: attachment.name, text: bytes.toString("utf8") }] : [],
+      attachment.kind === "text"
+        ? [
+            {
+              name: attachment.name,
+              text: bytes.toString("utf8"),
+              ...(attachment.path === undefined ? {} : { path: attachment.path }),
+            },
+          ]
+        : [],
     ),
   };
 }
 
 async function readSaved(projectRoot: string, attachment: ChatAttachment): Promise<Buffer> {
-  const path = new HarnessStore(projectRoot).path(join(ATTACHMENTS_DIR, attachment.id));
+  const path =
+    attachment.path === undefined
+      ? new HarnessStore(projectRoot).path(join(ATTACHMENTS_DIR, attachment.id))
+      : await safeProjectPath(projectRoot, attachment.path);
+  const folder = attachment.path === undefined ? `.harness/${ATTACHMENTS_DIR}` : CHAT_ASSETS_DIR;
   let bytes: Buffer;
   try {
     bytes = await readFile(path);
   } catch (err) {
     if (!hasErrorCode(err, "ENOENT")) throw err;
-    throw new LarkCodeError(
-      `The attached file \`${attachment.name}\` is no longer in .harness/attachments. Attach it again.`,
-      { cause: err },
-    );
+    throw new LarkCodeError(`The attached file \`${attachment.name}\` is no longer in ${folder}. Attach it again.`, {
+      cause: err,
+    });
   }
   const hash = createHash("sha256").update(bytes).digest("hex");
   if (!attachment.id.startsWith(hash)) {
     throw new LarkCodeError(
-      `The attached file \`${attachment.name}\` in .harness/attachments was changed after it was attached. Attach it again.`,
+      `The attached file \`${attachment.name}\` in ${folder} was changed after it was attached. Attach it again.`,
     );
   }
   return bytes;
@@ -174,27 +200,39 @@ export async function readChatImage(
  */
 export function withAttachments(message: string, loaded: LoadedAttachments): string {
   const parts = [message];
-  const imageNames = loaded.attachments.filter((a) => a.kind === "image").map((a) => `\`${a.name}\``);
+  const images = loaded.attachments.filter((a) => a.kind === "image");
+  const imageNames = images.map((a) => `\`${a.name}\`${savedAs(a)}`);
   if (imageNames.length > 0) {
     parts.push(
       `${imageNames.length === 1 ? "The user attached an image" : "The user attached images, in this order"}: ` +
         `${imageNames.join(", ")}. Later steps only read what you write, never the images, so say what in them ` +
-        "matters wherever you rely on it.",
+        "matters wherever you rely on it." +
+        (images.some((a) => a.path !== undefined)
+          ? " If the app itself should show an image, such as a logo or a photo, name its path: the file is already in " +
+            "the project, so code refers to it and never recreates it."
+          : ""),
     );
   }
-  for (const { name, text } of loaded.texts) parts.push(`The user attached the file \`${name}\`:\n${fenced(text)}`);
+  for (const { name, text, path } of loaded.texts) {
+    parts.push(`The user attached the file \`${name}\`${savedAs({ path })}:\n${fenced(text)}`);
+  }
   return parts.join("\n\n");
+}
+
+/** Where an attachment is in the project, for the prompt, or "" when it isn't. */
+function savedAs({ path }: Pick<ChatAttachment, "path">): string {
+  return path === undefined ? "" : ` (saved in the project as \`${path}\`)`;
 }
 
 /** A short note of what a message had attached, for the conversation history the models see, or "" for none. */
 export function attachmentNote(attachments: readonly ChatAttachment[] | undefined): string {
   if (!attachments || attachments.length === 0) return "";
-  return ` [attached: ${attachments.map((a) => a.name).join(", ")}]`;
+  return ` [attached: ${attachments.map((a) => (a.path === undefined ? a.name : `${a.name} (${a.path})`)).join(", ")}]`;
 }
 
 /**
- * Deletes the saved files that only `dropped` turns used, once those turns have left the chat. Files another turn,
- * still kept, also used stay.
+ * Deletes the files in `.harness/attachments/` that only `dropped` turns used, once those turns have left the chat.
+ * Files another turn, still kept, also used stay, and so does everything in the project's `assets/` folder.
  */
 export async function removeUnusedAttachments(
   projectRoot: string,

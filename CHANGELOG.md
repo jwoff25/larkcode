@@ -21,6 +21,9 @@ The first public release.
   a pull request, an issue, a comment) is off until you allow it, and can ask before each write. `larkcode github`
   shows the connection and `larkcode github access off|ask|allow` sets writing. Permission rules `GitHub(owner/repo)`
   and `GitHubWrite(owner/repo)` give finer control.
+- Images and text files you attach to a chat message are saved in the project's `assets/` folder under their own names,
+  instead of inside `.harness/`. LarkCode can find and look at them again later ("use the logo I sent"), and your code
+  can use them. Env files and private keys stay out of `assets/`, so they are never committed.
 - Attach folders and GitHub repositories to the chat for context, from the chat box's attach button (or
   `larkcode permissions add-dir` and `add-repo`). Each message tells the model what is attached, and the chat reads
   them without asking.

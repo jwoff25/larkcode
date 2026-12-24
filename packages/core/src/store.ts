@@ -7,6 +7,8 @@ import {
   type AnswerKey,
   AnswerKeySchema,
   type Chat,
+  type ChatAssets,
+  ChatAssetsSchema,
   ChatSchema,
   type Chunk,
   type ChunkId,
@@ -67,6 +69,8 @@ export const HARNESS_FILES = {
   answerKey: "answer-key.json",
   replan: "replan.json",
   chat: "chat.json",
+  /** The files chat messages added to the project (see `ChatAssetsSchema`). */
+  chatAssets: "chat-assets.json",
   marginNotes: "margin-notes.json",
   /** What each file is for, kept from approved chunks (see `FileSummariesSchema`). */
   fileSummaries: "file-summaries.json",
@@ -188,6 +192,17 @@ export class HarnessStore {
   /** Validates and atomically writes `chat.json`. */
   writeChat(chat: Chat): Promise<void> {
     return this.writeJson(HARNESS_FILES.chat, ChatSchema, chat);
+  }
+
+  /** Reads and validates `chat-assets.json`, or returns none when no message has added a file to the project. */
+  async readChatAssets(): Promise<ChatAssets> {
+    if (!(await this.has(HARNESS_FILES.chatAssets))) return { files: [] };
+    return this.readJson(HARNESS_FILES.chatAssets, ChatAssetsSchema);
+  }
+
+  /** Validates and atomically writes `chat-assets.json`. */
+  writeChatAssets(assets: ChatAssets): Promise<void> {
+    return this.writeJson(HARNESS_FILES.chatAssets, ChatAssetsSchema, assets);
   }
 
   /** Reads and validates `resume.json`, or returns undefined when no interrupted step left one. */
