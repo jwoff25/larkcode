@@ -28,6 +28,8 @@ export const SessionActionSchema = z.enum([
   "restart-spec",
   "start-fresh",
   "draft-hld",
+  "one-chunk",
+  "split-chunks",
   "write-lld",
   "next-chunk",
   "take-quiz",
@@ -58,6 +60,10 @@ export const SESSION_ACTION_HELP: Readonly<Record<SessionAction, string>> = {
     "scrap the whole task, HLD included, and start from a blank request; note is the new request, if given",
   "draft-hld":
     "write the High Level Design for the requests waiting for a plan (all of them, folded together); note is anything the user added",
+  "one-chunk":
+    "do the requests waiting to be started in one chunk, with no design or plan; note is anything the user added",
+  "split-chunks":
+    "do the requests waiting to be started in chunks split by feature, with no design to review; note is anything the user added",
   "write-lld": "write the Low Level Design (the chunk plan) from the approved HLD",
   "next-chunk": "write and show the next chunk",
   "take-quiz": "write the quiz on the chunk on show",
@@ -79,6 +85,8 @@ const ACTION_NAMES: Readonly<Record<SessionAction, string>> = {
   "restart-spec": "go back to the HLD",
   "start-fresh": "start a new task",
   "draft-hld": "write an HLD",
+  "one-chunk": "do it in one chunk",
+  "split-chunks": "split it into chunks",
   "write-lld": "write the LLD",
   "next-chunk": "show the next chunk",
   "take-quiz": "start a quiz",
@@ -215,7 +223,7 @@ export function renderSessionFacts(facts: SessionFacts): string {
   lines.push(`- Quizzes: ${facts.quizMode}. Manual tests: ${facts.manualTestMode}.`);
   if (facts.pendingRequests.length > 0) {
     lines.push(
-      "- Requests waiting for a plan (asked for, but not in any HLD yet; all of them go into the next HLD together):",
+      "- Requests waiting to be started (asked for, but not begun; all of them are done together):",
       ...facts.pendingRequests.map((request, i) => `  ${i + 1}. ${oneLine(request)}`),
     );
   }
@@ -298,12 +306,14 @@ export function checkSessionAction(action: SessionAction, facts: SessionFacts): 
       if (phase !== "INIT" && phase !== "SPEC") return null;
       return why("no task is under way, so there is nothing to clear. Describe what to build.");
     case "draft-hld":
+    case "one-chunk":
+    case "split-chunks":
       if (phase !== "SPEC" && phase !== "DONE") {
         return why(`a task is under way: ${phaseSummary(phase)} Finish it or start over first.`);
       }
       return facts.pendingRequests.length > 0
         ? null
-        : why("there's no request waiting for a plan. Describe what to build.");
+        : why("there's no request waiting to be started. Describe what to build.");
     case "write-lld":
       if (phase === "ANSWER_KEY" || phase === "PLAN") return null;
       if (facts.lld.status === "review") return why("the LLD is already written and waiting for your review.");

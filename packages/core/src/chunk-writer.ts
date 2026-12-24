@@ -168,6 +168,11 @@ export async function writeChunk(
 
   const files = await explainedFiles(git, base.sha, appliedSha);
   const changes = files.map((f) => ({ file: f.path, patch: f.patch }));
+  // Until it is written, a small change done in one chunk only guesses its files.
+  if (planChunk.wholeRequest) {
+    const { total } = await git.chunkLines(base.sha, appliedSha);
+    planChunk = { ...planChunk, files: files.map((f) => f.path), estLines: total };
+  }
   if (prefetched !== undefined) {
     return { chunk: { ...prefetched, baseSha: base.sha, appliedSha, source, changes }, planChunk, isApproved };
   }
@@ -306,7 +311,8 @@ export async function generateForPlan(
 
 /**
  * What the design review of a chunk needs, or undefined when the chunk isn't reviewed: the review is off, the chunk
- * doesn't change a web UI, or the task has no design (no design direction or design system in its HLD).
+ * doesn't change a web UI, it is a small change done in one chunk (which should be quick), or the task has no design
+ * (no design direction or design system in its HLD).
  */
 async function designReviewFor(context: {
   store: HarnessStore;
@@ -318,7 +324,7 @@ async function designReviewFor(context: {
   env: Readonly<Record<string, string>>;
 }): Promise<DesignReviewContext | undefined> {
   const { store, config, spec, planChunk, options, worktree, env } = context;
-  if (!designReviewOn(config) || uiKindOfFiles(planChunk.files) !== "web") return undefined;
+  if (planChunk.wholeRequest || !designReviewOn(config) || uiKindOfFiles(planChunk.files) !== "web") return undefined;
   const design = await store.readDesign();
   if (design.system === null && !specHasDesignDirection(spec)) return undefined;
   return {

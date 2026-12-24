@@ -68,7 +68,8 @@ export const PlanChunkSchema = z.strictObject({
   id: ChunkIdSchema,
   title: z.string().min(1),
   intent: z.string().min(1),
-  files: z.array(ProjectPathSchema).min(1),
+  /** The files it changes. Only a `wholeRequest` chunk that isn't written yet may have none. */
+  files: z.array(ProjectPathSchema),
   estLines: z.int().nonnegative(),
   dependsOn: z.array(ChunkIdSchema),
   verify: z.string().min(1),
@@ -85,6 +86,11 @@ export const PlanChunkSchema = z.strictObject({
    * cut from an answer key, whose code is already written.
    */
   items: z.array(PlanItemSchema).optional(),
+  /**
+   * True for a small change from the chat done in one chunk, with no design or plan behind it: `intent` is the whole
+   * request, `files` is a guess until the chunk is written, and it may change any file the request needs.
+   */
+  wholeRequest: z.literal(true).optional(),
 });
 export type PlanChunk = z.infer<typeof PlanChunkSchema>;
 
@@ -107,6 +113,9 @@ export const PlanSchema = z
             message: `chunk ${chunk.id} depends on ${dep}, which does not come before it`,
           });
         }
+      }
+      if (chunk.files.length === 0 && !chunk.wholeRequest) {
+        ctx.addIssue({ code: "custom", path: ["chunks", i, "files"], message: `chunk ${chunk.id} lists no files` });
       }
       seen.add(chunk.id);
     });

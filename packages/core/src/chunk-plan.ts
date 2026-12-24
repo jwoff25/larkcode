@@ -217,8 +217,18 @@ export function chunkContents(
   );
 }
 
-/** The most lines (added plus removed) a chunk may change: `boilerplateMax` for boilerplate, `targetMax` otherwise. */
-export function chunkLineLimit(chunk: Pick<PlannedChunk, "boilerplate">, budget: Budget): number {
+/** The most lines (added plus removed) a change may take for the chat to do it in one chunk without asking. */
+export const SMALL_CHANGE_MAX_LINES = 200;
+
+/** What a chunk's line limit depends on. */
+type SizedChunk = Pick<PlanChunk, "boilerplate" | "wholeRequest">;
+
+/**
+ * The most lines (added plus removed) a chunk may change: `boilerplateMax` for boilerplate, `SMALL_CHANGE_MAX_LINES`
+ * for a small change done in one chunk, `targetMax` otherwise.
+ */
+export function chunkLineLimit(chunk: SizedChunk, budget: Budget): number {
+  if (chunk.wholeRequest) return Math.max(SMALL_CHANGE_MAX_LINES, budget.targetMax);
   return chunk.boilerplate ? budget.boilerplateMax : budget.targetMax;
 }
 
@@ -263,7 +273,7 @@ export function budgetedLines(lines: ChunkLines): number {
  * don't count towards its budget, so a chunk is never split or trimmed to fit its tests.
  */
 export function checkBudget(
-  chunks: readonly Pick<PlannedChunk, "id" | "boilerplate">[],
+  chunks: readonly (Pick<PlannedChunk, "id"> & SizedChunk)[],
   lines: readonly ChunkLines[],
   budget: Budget,
 ): BudgetCheck {
@@ -314,8 +324,10 @@ export function withOverBudget(chunk: PlanChunk, limit: number | undefined): Pla
   return limit === undefined ? rest : { ...rest, overBudget: limit };
 }
 
-/** The most chunks a quick change from the chat should take; bigger requests get a full plan. */
-export const QUICK_CHANGE_MAX_CHUNKS = 3;
+/** Tells the chunker how to split a request the user asked to have split by feature, with no design to review. */
+export const SPLIT_BY_FEATURE_RULE =
+  "The user asked for this in chat, to be split into chunks by feature: one chunk for each separate feature or fix " +
+  "they asked for, and no more chunks than that unless one is far over the line budget.";
 
 /** Input to the chunk-plan prompt. */
 export interface ChunkPlanPromptInput {
@@ -328,7 +340,7 @@ export interface ChunkPlanPromptInput {
   revision?: { plan: Plan; feedback: string };
   /** For a plan written afresh after starting over: what the user asked for in the new plan. */
   guidance?: string;
-  /** True for a quick change from the chat: as few chunks as the budget allows. */
+  /** True for a request from the chat split by feature: one chunk for each (see `SPLIT_BY_FEATURE_RULE`). */
   quick?: boolean;
   /** Files the project's scripts run that the base doesn't have yet: the chunker delivers these early. */
   entryPoints?: readonly EntryPoint[];
@@ -384,12 +396,7 @@ function renderPlanMessages(input: ChunkPlanPromptInput): { role: "user" | "assi
         "chunks into it with intermediate contents. Until it exists, the user can't run the program to try anything.",
     );
   }
-  if (quick) {
-    parts.push(
-      `This is a quick change the user asked for in chat, not a feature: use as few chunks as the line budget ` +
-        `allows, ideally one, at most ${QUICK_CHANGE_MAX_CHUNKS}.`,
-    );
-  }
+  if (quick) parts.push(SPLIT_BY_FEATURE_RULE);
   if (guidance) {
     parts.push(
       `The user threw away the previous plan and wants a completely new one, written from scratch from the design above ` +

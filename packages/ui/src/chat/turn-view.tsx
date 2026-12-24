@@ -1,4 +1,12 @@
-import type { ChatRoute, ChatStep, ChatTrigger, ChatTurn } from "@larkcode/schema";
+import {
+  type ChatOffer,
+  type ChatRoute,
+  type ChatStep,
+  type ChatTrigger,
+  type ChatTurn,
+  OFFER_CHOICE_LABELS,
+  type OfferChoice,
+} from "@larkcode/schema";
 import { type ReactNode, useEffect, useState } from "react";
 import { Alert, Book, Check, ChevronRight, ListPlan, Pencil, Question, Spinner, Wrench } from "../icons.js";
 import type { LiveStep, LiveTurn, PendingQuestion } from "../use-session.js";
@@ -10,7 +18,7 @@ const ROUTE_LABELS: Readonly<Record<ChatRoute, string>> = {
   answer: "Answered",
   quick: "Quick change",
   plan: "Full plan",
-  offer: "Needs a plan",
+  offer: "Your choice",
   feedback: "Feedback",
   explain: "Explained",
   session: "Moved the session",
@@ -175,7 +183,7 @@ function SavedStepsView({ steps }: { steps: readonly ChatStep[] }) {
   );
 }
 
-/** A recorded turn: the trigger, then LarkCode's reasoning and steps (collapsed), its reply and any plan offer. */
+/** A recorded turn: the trigger, then LarkCode's reasoning and steps (collapsed), its reply and any offer. */
 export function TurnView({
   turn,
   isBusy,
@@ -183,7 +191,7 @@ export function TurnView({
 }: {
   turn: ChatTurn;
   isBusy: boolean;
-  onTakeOffer: (turnId: string, choice: "plan" | "quick") => void;
+  onTakeOffer: (turnId: string, choice: OfferChoice) => void;
 }) {
   const failed = turn.outcome !== "done";
   return (
@@ -206,12 +214,17 @@ export function TurnView({
         </div>
         {turn.offer?.status === "open" ? (
           <div className="chat-offer">
-            <button type="button" className="primary" disabled={isBusy} onClick={() => onTakeOffer(turn.id, "plan")}>
-              Draft a full plan
-            </button>
-            <button type="button" disabled={isBusy} onClick={() => onTakeOffer(turn.id, "quick")}>
-              Do it as a quick change
-            </button>
+            {offerChoices(turn.offer).map((choice, i) => (
+              <button
+                key={choice}
+                type="button"
+                className={i === 0 ? "primary" : undefined}
+                disabled={isBusy}
+                onClick={() => onTakeOffer(turn.id, choice)}
+              >
+                {OFFER_CHOICE_LABELS[choice]}
+              </button>
+            ))}
           </div>
         ) : null}
         {turn.offer && turn.offer.status !== "open" ? (
@@ -222,10 +235,17 @@ export function TurnView({
   );
 }
 
+/** The choices an open offer has, the likeliest first: one chunk only when the request may be small. */
+function offerChoices(offer: ChatOffer): OfferChoice[] {
+  return offer.size === "unsure" ? ["one-chunk", "split", "plan"] : ["plan", "split"];
+}
+
 const OFFER_SETTLED = {
   plan: "You chose a full plan.",
+  split: "You chose chunks split by feature.",
+  "one-chunk": "You chose one chunk.",
   quick: "You chose a quick change.",
-  folded: "Folded into the next request: one plan covers both.",
+  folded: "Folded into the next request, which covers both.",
   dismissed: "Offer closed.",
 } as const;
 

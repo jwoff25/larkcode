@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ChatAttachmentSchema, MAX_CHAT_ATTACHMENTS } from "./attachment.js";
 import { LineRangeSchema } from "./chunk.js";
 import { ProjectPathSchema } from "./common.js";
+import { CheckCommandsSchema } from "./config.js";
 
 /** Most turns `chat.json` keeps; older ones are dropped first. */
 export const MAX_CHAT_TURNS = 200;
@@ -11,8 +12,8 @@ export const MAX_CHAT_REASONING = 20_000;
 export const MAX_CHAT_STEPS = 200;
 
 /**
- * How the chat handles a request. `code`: LarkCode judges its size, does a small change in one to a few chunks and
- * offers a full plan for anything bigger. `plan`: every request gets a reviewed spec and a full chunk plan.
+ * How the chat handles a request. `code`: LarkCode judges its size, does a small change in one chunk, asks how to
+ * split one it can't size, and offers a full plan for anything bigger. `plan`: every request gets a reviewed spec and a full chunk plan.
  * `explain`: read-only; LarkCode only explains the spec, the plan and the code, and saves what it explains about the
  * code as margin notes. Nothing in the project or the session changes until the user leaves the mode.
  */
@@ -95,7 +96,7 @@ export type ChatStep = z.infer<typeof ChatStepSchema>;
 
 /**
  * How the chat routed a message: answered it (`answer`), did it as a quick change (`quick`), wrote a full spec
- * (`plan`), offered a full plan (`offer`), took it as feedback on the spec or plan under review (`feedback`),
+ * (`plan`), offered a full plan or a choice of how to split the work (`offer`), took it as feedback on the spec or plan under review (`feedback`),
  * explained it in explain mode (`explain`), or moved the session as asked (`session`: approved, went back to a chunk,
  * started over from the plan or the spec, ...).
  */
@@ -103,15 +104,49 @@ export const ChatRouteSchema = z.enum(["answer", "quick", "plan", "offer", "feed
 export type ChatRoute = z.infer<typeof ChatRouteSchema>;
 
 /**
- * An offer to draft a full plan for a request that is too big for a quick change: open until the user picks a full
- * plan (`plan`) or a quick change anyway (`quick`), a later request folds it in (`folded`: that one's request covers
- * this one too), or the task starts over (`dismissed`). An open offer is a request waiting for a plan.
+ * A small change as the planner sized it up: enough to write it in one chunk without a design or a plan. Every field
+ * comes from the model as it answers, so `files` may hold paths that turn out not to be usable.
+ */
+export const SmallChangeSchema = z.strictObject({
+  /** Names the change, such as "Fix the hero spacing and the logo images". */
+  title: z.string().min(1).max(120),
+  /** Everything asked for and how to do it, including what matters in any attached image: all the chunker is told. */
+  brief: z.string().min(1).max(8000),
+  /** The files it probably changes; a starting point, not a limit. */
+  files: z.array(z.string()).max(50),
+  /** How the user can check it: a command, or what to look at. */
+  verify: z.string().min(1).max(1000),
+  /** The project's install, build and test commands, used only when the project has none saved yet. */
+  checks: CheckCommandsSchema.omit({ preview: true }).nullable().default(null),
+});
+export type SmallChange = z.infer<typeof SmallChangeSchema>;
+
+/**
+ * A choice the user has of how to do a request: open until they pick a full plan (`plan`), chunks split by feature
+ * without a design to review (`split`) or everything in one chunk (`one-chunk`), a later request folds it in
+ * (`folded`: that one's request covers this one too), or the task starts over (`dismissed`). An open offer is a
+ * request waiting to be started. `quick` is what older versions saved for `split`.
  */
 export const ChatOfferSchema = z.strictObject({
   request: z.string().min(1),
-  status: z.enum(["open", "plan", "quick", "folded", "dismissed"]),
+  status: z.enum(["open", "plan", "split", "one-chunk", "quick", "folded", "dismissed"]),
+  /** Set when LarkCode couldn't tell whether the request is small, so one chunk is offered too. Absent: it is big. */
+  size: z.literal("unsure").optional(),
+  /** The change as the planner sized it up, for doing it in one chunk. */
+  change: SmallChangeSchema.optional(),
 });
 export type ChatOffer = z.infer<typeof ChatOfferSchema>;
+
+/** The ways to do an offered request. */
+export const OfferChoiceSchema = z.enum(["plan", "split", "one-chunk"]);
+export type OfferChoice = z.infer<typeof OfferChoiceSchema>;
+
+/** What each choice is called on its button, and in the chat once it is pressed. */
+export const OFFER_CHOICE_LABELS: Readonly<Record<OfferChoice, string>> = {
+  plan: "Draft a full plan",
+  split: "Split into chunks by feature",
+  "one-chunk": "Do it in one chunk",
+};
 
 /** One exchange in the chat: what started it, what LarkCode thought and did, and its reply. */
 export const ChatTurnSchema = z.strictObject({

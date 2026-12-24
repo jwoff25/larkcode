@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { startNewTask, startQuickChange } from "./chat.js";
+import { startNewTask, startSmallChange, startSplitChange } from "./chat.js";
 import { nextChunk } from "./delivery.js";
 import { initHarness } from "./init.js";
 import { checkManualTests, skipManualTests, startManualTests } from "./manual-tests.js";
@@ -67,7 +67,8 @@ describe("explain mode is read-only", () => {
       ["plan", () => planSession(root, models)],
       ["replan", () => replan(root, models)],
       ["spec", () => writeSpec(root, { kind: "request", request: "x" }, { providerFor: noModels })],
-      ["quick change", () => startQuickChange(root, "x", models)],
+      ["split change", () => startSplitChange(root, "x", models)],
+      ["small change", () => startSmallChange(root, { request: "x", change: undefined })],
       ["new task", () => startNewTask(root)],
       ["start quiz", () => startQuiz(root, { providerFor: noModels })],
       ["submit quiz", () => submitQuiz(root, ["a"])],
