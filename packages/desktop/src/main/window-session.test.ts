@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { UserKeyStore } from "@larkcode/core";
+import { ChatGptAccount, UserKeyStore } from "@larkcode/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiKeyStore } from "./api-key-store.js";
 import { fakeSpawn } from "./fake-pty.js";
@@ -44,6 +44,8 @@ async function windowSession(
     env: { SHELL: "/bin/zsh" },
     apiKeys: new ApiKeyStore(join(await tempDir(), "keys.json"), unavailableCipher, vi.fn()),
     cliKeys: new UserKeyStore(join(await tempDir(), "cli-keys.json")),
+    chatGpt: new ChatGptAccount(join(await tempDir(), "chatgpt.json")),
+    openExternal: async () => {},
     recents,
     openProjects: shared.openProjects ?? new OpenProjects(),
     chooseFolder,

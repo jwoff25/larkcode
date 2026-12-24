@@ -70,7 +70,9 @@ describe("larkcode init: picking models", () => {
     const { io, out } = await harness();
     expect(await run(["init"], io)).toBe(0);
     expect(await models(io.cwd)).toEqual({});
-    expect(out).toContainEqual(expect.stringMatching(/^No API key was found.*"larkcode keys set anthropic"/));
+    expect(out).toContainEqual(
+      expect.stringMatching(/^No API key or ChatGPT sign-in was found.*"larkcode keys set anthropic"/),
+    );
   });
 
   it("takes --provider and --model, and says when the key is missing", async () => {
@@ -127,7 +129,7 @@ describe("larkcode init: picking models", () => {
   it.each([
     [
       ["init", "--provider", "openai-compatible"],
-      /The provider must be one of anthropic, openai, google, deepseek, qwen, alibaba-token-plan, kimi, glm, minimax, ollama/,
+      /The provider must be one of anthropic, openai, chatgpt, google, deepseek, qwen, alibaba-token-plan, kimi, glm, minimax, ollama/,
     ],
     [["init", "--model", "m"], /Name a provider first/],
     [["init", "--provider", "openai", "--model", ""], /--model can't be empty/],

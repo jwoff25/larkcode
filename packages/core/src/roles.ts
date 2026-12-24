@@ -14,6 +14,7 @@ import {
 import type { Config, ModelRef, Role } from "@larkcode/schema";
 import type { z } from "zod";
 import { reportingCalls } from "./activity.js";
+import { ChatGptAccount, defaultChatGptFile } from "./chatgpt-account.js";
 import { type EndpointTrust, gateProvider, keyedEndpoint } from "./endpoint-trust.js";
 import { LarkCodeError } from "./errors.js";
 import { type ExploreOutput, ExploreOutputSchema, type ProjectExplorer } from "./project-tools.js";
@@ -174,12 +175,17 @@ export function withRoleThinking(ref: ModelRef, role: Role): ModelRef {
 }
 
 /**
- * `createProvider`, with configuration problems turned into user-facing `LarkCodeError`s. A provider that would send
+ * `createProvider`, with configuration problems turned into user-facing `LarkCodeError`s. A `chatgpt` model uses the
+ * sign-in in the user's LarkCode folder unless the options bring their own. A provider that would send
  * a key to a custom endpoint first checks `options.trust`, on its first request.
  */
 export function createProviderOrExplain(ref: ModelRef, options: RoleProviderOptions): ModelProvider {
   try {
-    const provider = createProvider(ref, options);
+    const provider = createProvider(ref, {
+      chatGptToken: (request) =>
+        new ChatGptAccount(defaultChatGptFile(options.env), { fetch: options.fetch }).accessToken(request),
+      ...options,
+    });
     const endpoint = keyedEndpoint(ref, options.env);
     return endpoint ? gateProvider(provider, endpoint, options.trust) : provider;
   } catch (err) {

@@ -16,6 +16,8 @@ The first public release.
 
 ### Added
 
+- Use your ChatGPT Plus or Pro plan. Sign in under API keys… (or with `larkcode chatgpt signin`) and pick the
+  ChatGPT plan provider to run OpenAI's models on the plan Codex uses, without an API key.
 - GitHub. Connect a personal access token (GitHub… in the app, or `larkcode keys set github`) and the chat reads
   your repositories for context: files, code search, issues and pull requests. Writing (a file committed to a branch,
   a pull request, an issue, a comment) is off until you allow it, and can ask before each write. `larkcode github`

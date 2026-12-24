@@ -10,6 +10,7 @@ different model: a strong model for the planner and reconciler, a cheaper or loc
 | -------------------- | ------------------- |
 | `anthropic`          | `claude-sonnet-5-5` |
 | `openai`             | `gpt-5.5`           |
+| `chatgpt`            | `gpt-6.2-sol`       |
 | `google`             | `gemini-3.5-flash`  |
 | `deepseek`           | `deepseek-v4-pro`   |
 | `qwen`               | `qwen3.8-max`       |
@@ -45,6 +46,7 @@ prompt and check its reply.
 | -------------------- | ------------------------------ | --------------- | ----------------- | ------------------------------------------ |
 | `anthropic`          | `ANTHROPIC_API_KEY`            | 200,000         | native            | Anthropic API (or `baseUrl`)               |
 | `openai`             | `OPENAI_API_KEY`               | 128,000         | native            | OpenAI Chat Completions (or `baseUrl`)     |
+| `chatgpt`            | none                           | 272,000         | native            | OpenAI Responses API, on your ChatGPT plan |
 | `google`             | `GOOGLE_GENERATIVE_AI_API_KEY` | 1,000,000       | json-mode         | Gemini API (or `baseUrl`)                  |
 | `deepseek`           | `DEEPSEEK_API_KEY`             | 1,000,000       | json-mode         | DeepSeek API (or `baseUrl`)                |
 | `qwen`               | `DASHSCOPE_API_KEY`            | 128,000         | json-mode         | Model Studio, global or China region       |
@@ -59,6 +61,8 @@ prompt and check its reply.
   schema in the prompt. Either way LarkCode validates every reply and, when it doesn't fit, tells the model what was
   wrong and asks again (up to 3 attempts). Weaker models fail loudly instead of drifting quietly.
   _prompt_ asks for JSON in the prompt only, for an API that documents no JSON setting.
+- **ChatGPT plan.** `chatgpt` runs OpenAI's models on your ChatGPT Plus or Pro plan, the one Codex uses, instead of
+  an API key. See [Use your ChatGPT plan](#use-your-chatgpt-plan).
 - **Gemini** uses JSON mode because its response schemas accept only part of JSON Schema.
 - **Chinese model makers.** DeepSeek, Qwen (Alibaba Cloud Model Studio, formerly DashScope), Kimi (Moonshot AI), GLM
   (Z.ai, and Zhipu's BigModel in China) and MiniMax each have their own provider: pick one in `larkcode init`, the
@@ -92,6 +96,31 @@ prompt and check its reply.
 - **Ollama** uses its OpenAI-style endpoint. Its own default context window is small: raise the model's `num_ctx` and
   set `maxContext` to match for bigger projects.
 - **`openai-compatible`** covers LM Studio, vLLM, OpenRouter and similar servers.
+
+## Use your ChatGPT plan
+
+If you pay for ChatGPT Plus or Pro, LarkCode can use that plan through OpenAI's
+[Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) for open-source apps:
+
+1. Under **API keys…**, choose **Continue with ChatGPT** (or run `larkcode chatgpt signin`). Your browser opens
+   OpenAI's sign-in page. Sign in, and allow LarkCode to use your plan.
+2. Put a project on it: pick **ChatGPT plan** in the setup screen or in **Settings…**, or run
+   `larkcode models chatgpt`.
+
+The sign-in works in the app and on the command line. `larkcode chatgpt models` lists the models your plan has, and
+**Settings…** suggests them; choose one with `larkcode models chatgpt --model <id>`.
+
+- **Limits.** What LarkCode uses counts toward the same limits as Codex. See it, and cap what LarkCode may use, under
+  [Usage in ChatGPT's settings](https://chatgpt.com/settings/usage). At the limit LarkCode stops with a message; try
+  again later or choose another provider.
+- **Separate from the Codex CLI.** LarkCode makes its own connection and never reads or changes the Codex CLI's login.
+- **Where it is kept.** The sign-in is in `chatgpt.json` in your config folder, readable only by you, outside every
+  project. It goes only to OpenAI, so a `chatgpt` model takes no `baseUrl`, `apiKeyEnv` or `maxOutputTokens`.
+- **Signing out.** Choose **Sign out** (or run `larkcode chatgpt signout`). To remove the connection altogether,
+  disconnect LarkCode in ChatGPT under **Settings › Security and login**.
+
+**Claude needs an API key.** Anthropic doesn't let other apps
+[offer Claude.ai login or run on Pro and Max plans](https://code.claude.com/docs/en/legal-and-compliance).
 
 ## Model entry fields
 

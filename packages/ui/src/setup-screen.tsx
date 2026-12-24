@@ -1,4 +1,4 @@
-import type { ApiKeysView } from "@larkcode/rpc";
+import type { ApiKeysView, ChatGptStatusView } from "@larkcode/rpc";
 import {
   DEFAULT_API_KEY_ENV,
   DEFAULT_SETUP_MODELS,
@@ -20,6 +20,7 @@ const MODE_DESCRIPTIONS: Readonly<Record<Mode, string>> = {
 const PROVIDER_NAMES: Readonly<Record<SetupProvider, string>> = {
   anthropic: "Anthropic (Claude)",
   openai: "OpenAI",
+  chatgpt: "ChatGPT plan (sign in, no key)",
   google: "Google (Gemini)",
   deepseek: "DeepSeek",
   qwen: "Qwen (Alibaba Cloud)",
@@ -30,8 +31,13 @@ const PROVIDER_NAMES: Readonly<Record<SetupProvider, string>> = {
   ollama: "Ollama (local models)",
 };
 
-/** Whether `provider` can run with the keys the app knows about. */
-export function hasKeyFor(provider: SetupProvider, keys: ApiKeysView | undefined): boolean {
+/** Whether `provider` can run with the keys and the ChatGPT sign-in the app knows about. */
+export function hasKeyFor(
+  provider: SetupProvider,
+  keys: ApiKeysView | undefined,
+  chatGpt: ChatGptStatusView | undefined,
+): boolean {
+  if (provider === "chatgpt") return chatGpt?.isSignedIn === true;
   const name = DEFAULT_API_KEY_ENV[provider];
   if (name === undefined) return true;
   const status = keys?.keys.find((key) => key.name === name);
@@ -51,24 +57,28 @@ export function SetupScreen({ projectName, onOpenApiKeys, keysVersion }: Props) 
   const [mode, setMode] = useState<Mode>("learn");
   const [pickedProvider, setPickedProvider] = useState<SetupProvider | undefined>(undefined);
   const [keys, setKeys] = useState<ApiKeysView | undefined>(undefined);
+  const [chatGpt, setChatGpt] = useState<ChatGptStatusView | undefined>(undefined);
   const [isChina, setIsChina] = useState(false);
   const isBusy = state.busy !== undefined;
 
-  // Read which keys exist when the screen opens and after the API keys dialog closes (`controls` changes every render).
+  // Read which keys and sign-in exist when the screen opens and after the API keys dialog closes (`controls` changes every render).
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
   useEffect(() => {
     let isCurrent = true;
     void controls.request("app.listApiKeys", {}).then((loaded) => {
       if (isCurrent && loaded) setKeys(loaded);
     });
+    void controls.request("app.chatGptStatus", {}).then((loaded) => {
+      if (isCurrent && loaded) setChatGpt(loaded);
+    });
     return () => {
       isCurrent = false;
     };
   }, [keysVersion]);
 
-  const keyed = SetupProviderSchema.options.filter((p) => DEFAULT_API_KEY_ENV[p] !== undefined && hasKeyFor(p, keys));
+  const keyed = SetupProviderSchema.options.filter((p) => p !== "ollama" && hasKeyFor(p, keys, chatGpt));
   const provider = pickedProvider ?? keyed[0] ?? "anthropic";
-  const missingKey = hasKeyFor(provider, keys) ? undefined : DEFAULT_API_KEY_ENV[provider];
+  const missingKey = hasKeyFor(provider, keys, chatGpt) ? undefined : DEFAULT_API_KEY_ENV[provider];
   const hasChinaRegion = providerRegions(provider).includes("china");
   const region = hasChinaRegion && isChina ? "china" : undefined;
 
@@ -100,7 +110,9 @@ export function SetupScreen({ projectName, onOpenApiKeys, keysVersion }: Props) 
               onChange={() => setPickedProvider(option)}
             />
             {PROVIDER_NAMES[option]}: {DEFAULT_SETUP_MODELS[option]}
-            {keyed.includes(option) ? <span className="muted"> (key found)</span> : null}
+            {keyed.includes(option) ? (
+              <span className="muted"> ({option === "chatgpt" ? "signed in" : "key found"})</span>
+            ) : null}
           </label>
         ))}
         {hasChinaRegion ? (
@@ -116,6 +128,14 @@ export function SetupScreen({ projectName, onOpenApiKeys, keysVersion }: Props) 
           Add your {missingKey} before you ask for an HLD.{" "}
           <button type="button" onClick={onOpenApiKeys}>
             API keys…
+          </button>
+        </p>
+      ) : null}
+      {provider === "chatgpt" && chatGpt?.isSignedIn === false ? (
+        <p role="note">
+          Sign in to ChatGPT (Plus or Pro) before you ask for an HLD.{" "}
+          <button type="button" onClick={onOpenApiKeys}>
+            Sign in…
           </button>
         </p>
       ) : null}

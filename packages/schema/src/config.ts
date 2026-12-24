@@ -26,12 +26,14 @@ export type Role = z.infer<typeof RoleSchema>;
  * The model APIs LarkCode can talk to. `deepseek`, `qwen` (Alibaba Cloud Model Studio), `kimi` (Moonshot AI), `glm`
  * (Z.ai / Zhipu) and `minimax` are the Chinese model makers' own APIs; `alibaba-token-plan` is Model Studio's Token
  * Plan subscription, which has its own endpoint and keys. `ollama` is a local Ollama server (default
- * `http://localhost:11434/v1`); `openai-compatible` covers LM Studio, vLLM, OpenRouter and any other server with an
+ * `http://localhost:11434/v1`); `chatgpt` is OpenAI's models on the user's own ChatGPT plan (the one Codex uses), signed in to
+ * rather than given a key; `openai-compatible` covers LM Studio, vLLM, OpenRouter and any other server with an
  * OpenAI-style API.
  */
 export const ProviderKindSchema = z.enum([
   "anthropic",
   "openai",
+  "chatgpt",
   "google",
   "deepseek",
   "qwen",
@@ -46,11 +48,12 @@ export type ProviderKind = z.infer<typeof ProviderKindSchema>;
 
 /**
  * The providers LarkCode can set a project up with in one step: each has a default model and needs nothing but an
- * API key (or, for Ollama, a local server). `openai-compatible` needs an endpoint, so it is configured by hand.
+ * API key (or a ChatGPT sign-in, or, for Ollama, a local server). `openai-compatible` needs an endpoint, so it is configured by hand.
  */
 export const SetupProviderSchema = z.enum([
   "anthropic",
   "openai",
+  "chatgpt",
   "google",
   "deepseek",
   "qwen",
@@ -69,6 +72,8 @@ export type SetupProvider = z.infer<typeof SetupProviderSchema>;
 export const DEFAULT_SETUP_MODELS: Readonly<Record<SetupProvider, string>> = {
   anthropic: "claude-sonnet-5-5",
   openai: "gpt-5.5",
+  // OpenAI's pick for everyday coding in Codex; the plan's own list is in the app and "larkcode chatgpt models".
+  chatgpt: "gpt-6.2-sol",
   google: "gemini-3.5-flash",
   deepseek: "deepseek-v4-pro",
   qwen: "qwen3.8-max",
@@ -83,6 +88,8 @@ export const DEFAULT_SETUP_MODELS: Readonly<Record<SetupProvider, string>> = {
 export const DEFAULT_API_KEY_ENV: Readonly<Record<ProviderKind, string | undefined>> = {
   anthropic: "ANTHROPIC_API_KEY",
   openai: "OPENAI_API_KEY",
+  // Signed in to with a ChatGPT account, so there is no key.
+  chatgpt: undefined,
   google: "GOOGLE_GENERATIVE_AI_API_KEY",
   deepseek: "DEEPSEEK_API_KEY",
   qwen: "DASHSCOPE_API_KEY",
@@ -182,6 +189,16 @@ const qwenFields = {
 };
 
 /**
+ * What a ChatGPT plan model can't have. The sign-in only ever goes to OpenAI, so a project's config can't name another
+ * server for it, and OpenAI refuses an output limit on plan requests.
+ */
+const chatGptFields = {
+  baseUrl: z.never("a ChatGPT plan model always uses OpenAI's own endpoint; remove baseUrl").optional(),
+  apiKeyEnv: z.never("a ChatGPT plan model uses your ChatGPT sign-in, not a key; remove apiKeyEnv").optional(),
+  maxOutputTokens: z.never("OpenAI takes no output limit on ChatGPT plan models; remove maxOutputTokens").optional(),
+};
+
+/**
  * Which model a role runs on, and how to reach it. API keys never live here: `.harness/` may be committed, so only
  * the name of the variable that holds the key is stored. `openai-compatible` has no default endpoint, so it needs
  * `baseUrl`; the others have one and accept `baseUrl` to point at a proxy or another host.
@@ -189,6 +206,7 @@ const qwenFields = {
 export const ModelRefSchema = z.discriminatedUnion("provider", [
   z.strictObject({ provider: z.literal("anthropic"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({ provider: z.literal("openai"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
+  z.strictObject({ provider: z.literal("chatgpt"), ...modelRefFields, ...chatGptFields }),
   z.strictObject({ provider: z.literal("google"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
   z.strictObject({
     provider: z.literal("deepseek"),
