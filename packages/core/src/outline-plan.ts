@@ -17,8 +17,8 @@ import {
   MAX_PLAN_CHUNKS,
   type PlanIssue,
   PROTECTED_FILES_RULE,
-  QUICK_CHANGE_MAX_CHUNKS,
   RUNNABLE_FIRST_RULE,
+  SPLIT_BY_FEATURE_RULE,
 } from "./chunk-plan.js";
 import { type EntryPoint, renderEntryPoints } from "./entry-points.js";
 import type { ProjectExplorer } from "./project-tools.js";
@@ -159,7 +159,7 @@ export interface OutlinePromptInput {
   revision?: { lld: string; plan: Plan; feedback: string };
   /** For a plan written afresh after starting over: what the user asked for in the new plan. */
   guidance?: string;
-  /** True for a quick change from the chat: as few chunks as the budget allows. */
+  /** True for a request from the chat split by feature: one chunk for each (see `SPLIT_BY_FEATURE_RULE`). */
   quick?: boolean;
   /** Files the project's scripts run that don't exist yet: the chunker delivers these early. */
   entryPoints?: readonly EntryPoint[];
@@ -374,12 +374,7 @@ function renderOutlineRequest(input: OutlinePromptInput): string {
         "Deliver each in the earliest chunk it can build in, as a minimal version that starts.",
     );
   }
-  if (quick) {
-    parts.push(
-      "This is a quick change the user asked for in chat, not a feature: use as few chunks as the line budget " +
-        `allows, ideally one, at most ${QUICK_CHANGE_MAX_CHUNKS}.`,
-    );
-  }
+  if (quick) parts.push(SPLIT_BY_FEATURE_RULE);
   if (guidance) {
     parts.push(
       `The user threw away the previous plan and wants a completely new one, written from scratch from the design above ` +

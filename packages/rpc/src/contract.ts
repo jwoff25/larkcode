@@ -20,6 +20,7 @@ import {
   ManualTestSchema,
   MarginNoteSchema,
   ModeSchema,
+  OfferChoiceSchema,
   PhaseSchema,
   PlanSchema,
   ProjectPathSchema,
@@ -438,8 +439,8 @@ export const RPC_METHODS = {
     result: ActionResultSchema,
   },
   /**
-   * Sends a chat message. Idle (SPEC or DONE), LarkCode answers it, does it as a quick change, writes a full spec,
-   * or offers a full plan, depending on its size and `mode`. While a spec or plan is under review a change request is
+   * Sends a chat message. Idle (SPEC or DONE), LarkCode answers it, does it as a quick change in one chunk, writes a full
+   * spec, or offers a choice of how to do it, depending on its size and `mode`. While a spec or plan is under review a change request is
    * feedback on it. From any phase of a task it can also move the session as the user asks (approve, reject, back, go
    * back to a chunk, start over from the plan, the spec or a new request); otherwise it is answered. In explain mode (`mode`, or the chat's saved mode) it is only ever explained, and
    * the explanations of code are saved as margin notes. `attachments` are files sent with the message: new ones
@@ -470,7 +471,6 @@ export const RPC_METHODS = {
   "session.listFiles": { params: NoParamsSchema, result: z.array(BrowsableFileSchema) },
   /** One file from `session.listFiles`, with its margin notes. Changes nothing. */
   "session.readFile": { params: z.strictObject({ path: ProjectPathSchema }), result: BrowsedFileSchema },
-  /** Takes up the open offer of a full plan in a chat turn: draft the plan, or do it as a quick change anyway. */
   /** The approved chunks' commits on the current branch, newest first. */
   "session.chunkCommits": { params: NoParamsSchema, result: z.array(ChunkCommitViewSchema) },
   /** The tokens the project's model calls have used, for the Settings dialog. Changes nothing. */
@@ -480,8 +480,9 @@ export const RPC_METHODS = {
     params: z.strictObject({ sha: GitShaSchema, files: z.array(ProjectPathSchema).min(1).optional() }),
     result: ActionResultSchema,
   },
+  /** Takes up the open offer in a chat turn: draft a full plan, split it into chunks by feature, or do it in one chunk. */
   "session.takeOffer": {
-    params: z.strictObject({ turnId: z.string().min(1), choice: z.enum(["plan", "quick"]) }),
+    params: z.strictObject({ turnId: z.string().min(1), choice: OfferChoiceSchema }),
     result: ActionResultSchema,
   },
   "session.approve": { params: NoParamsSchema, result: ActionResultSchema },

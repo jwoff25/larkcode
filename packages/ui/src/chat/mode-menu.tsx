@@ -7,7 +7,7 @@ export const CHAT_MODES: ReadonlyArray<{ mode: ChatMode; label: string; descript
   {
     mode: "code",
     label: "Code",
-    description: "Answers questions and does small changes in a few chunks. Offers a full plan for bigger work.",
+    description: "Answers questions and does small changes in one chunk. Offers a full plan for bigger work.",
   },
   {
     mode: "plan",
