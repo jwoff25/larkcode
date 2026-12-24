@@ -13,6 +13,15 @@ import { atomicWrite, HarnessStore } from "./store.js";
  */
 async function writableTarget(root: string, path: string): Promise<string> {
   await assertNotReadOnly(new HarnessStore(root), `write ${path}`);
+  return safeProjectPath(root, path);
+}
+
+/**
+ * The absolute path of project file `path`, checked as `writableTarget` does but in every mode: for a file the user
+ * hands over themselves, which explain mode doesn't stop.
+ * @throws LarkCodeError when the path isn't safe to write.
+ */
+export async function safeProjectPath(root: string, path: string): Promise<string> {
   const parsed = WritablePathSchema.safeParse(path);
   if (!parsed.success)
     throw new LarkCodeError(`LarkCode won't write ${JSON.stringify(path)}: it isn't a project file.`);

@@ -11,6 +11,7 @@ import {
   type Role,
 } from "@larkcode/schema";
 import { logCheckRun } from "./call-log.js";
+import { userEditsPathspec } from "./chat-assets.js";
 import { apiKeyEnvNames, CheckWorktree, describeFailure, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, rewriteChunk } from "./chunk-code.js";
 import { PROJECT_PATHSPEC } from "./chunk-state.js";
@@ -188,7 +189,7 @@ async function completion(
   const { git, editsSha, chunk, planChunk, config, spec, conventions, options } = context;
   options.onProgress?.({ type: "completion-writing", item: how.number });
   const [departures, files] = await Promise.all([
-    git.diff(chunk.appliedSha, editsSha, PROJECT_PATHSPEC),
+    git.diff(chunk.appliedSha, editsSha, await userEditsPathspec(git.cwd)),
     Promise.all(
       planChunk.files.map(async (path) => ({
         path,

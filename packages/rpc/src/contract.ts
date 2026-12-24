@@ -444,7 +444,7 @@ export const RPC_METHODS = {
    * feedback on it. From any phase of a task it can also move the session as the user asks (approve, reject, back, go
    * back to a chunk, start over from the plan, the spec or a new request); otherwise it is answered. In explain mode (`mode`, or the chat's saved mode) it is only ever explained, and
    * the explanations of code are saved as margin notes. `attachments` are files sent with the message: new ones
-   * (images and text files, checked and saved in `.harness/attachments/`) or ones an earlier message saved, when a
+   * (images and text files, checked and saved in the project's `assets/` folder) or ones an earlier message saved, when a
    * message is sent again. `code` is the lines the user selected in the Changes or Code panel, or the output they
    * selected in a terminal, to ask about: the models read the message as being about them.
    */

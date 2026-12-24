@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
 import type { Chunk, Cursor, GradedAnswer, Quiz, QuizQuestion, QuizResult, QuizRound, Role } from "@larkcode/schema";
-import { chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
+import { userEditsPathspec } from "./chat-assets.js";
+import { chunkCheckpointLabel, currentChunk } from "./chunk-state.js";
 import { explainedFiles } from "./chunk-writer.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
@@ -108,7 +109,7 @@ async function userEdits(git: GitHelper, chunk: Chunk): Promise<string | undefin
     `${chunkCheckpointLabel(chunk.id)}-quiz`,
     `LarkCode: quiz on chunk ${chunk.id}`,
   );
-  const diff = await git.diff(chunk.appliedSha, snapshot.sha, PROJECT_PATHSPEC);
+  const diff = await git.diff(chunk.appliedSha, snapshot.sha, await userEditsPathspec(git.cwd));
   return diff === "" ? undefined : diff;
 }
 

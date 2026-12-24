@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MAX_CHAT_ATTACHMENTS, MAX_IMAGE_ATTACHMENT_BYTES, MAX_TEXT_ATTACHMENT_BYTES } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
@@ -25,29 +25,51 @@ const pngOfSize = (size: number) => {
 };
 
 describe("saveChatAttachments", () => {
-  it("saves images and text files under their hash, in the order given, once each", async () => {
+  it("saves images and text files in assets/ under their names, in the order given, once each", async () => {
     const root = await tempDir();
 
     const saved = await saveChatAttachments(root, [
-      { name: "shots/screen.png", data: PNG_BASE64 },
+      { name: "shots/screen shot.png", data: PNG_BASE64 },
       { name: "C:\\logs\\error.log", data: base64("boom\n") },
-      { name: "again.png", data: PNG_BASE64 },
+      { name: "screen shot.png", data: PNG_BASE64 },
     ]);
 
     expect(saved).toEqual([
       {
         kind: "image",
         id: expect.stringMatching(/^[0-9a-f]{64}\.png$/),
-        name: "screen.png",
+        name: "screen shot.png",
         mediaType: "image/png",
         bytes: 70,
+        path: "assets/screen-shot.png",
       },
-      { kind: "text", id: expect.stringMatching(/^[0-9a-f]{64}\.txt$/), name: "error.log", bytes: 5 },
-      expect.objectContaining({ name: "again.png", id: saved[0]?.id }),
+      {
+        kind: "text",
+        id: expect.stringMatching(/^[0-9a-f]{64}\.txt$/),
+        name: "error.log",
+        bytes: 5,
+        path: "assets/error.log",
+      },
+      expect.objectContaining({ path: "assets/screen-shot.png" }),
     ]);
-    const dir = new HarnessStore(root).path(ATTACHMENTS_DIR);
-    expect((await readdir(dir)).sort()).toEqual([saved[0]?.id, saved[1]?.id].sort());
-    expect(await readFile(join(dir, saved[1]?.id ?? ""), "utf8")).toBe("boom\n");
+    expect((await readdir(join(root, "assets"))).sort()).toEqual(["error.log", "screen-shot.png"]);
+    expect(await readFile(join(root, "assets", "error.log"), "utf8")).toBe("boom\n");
+    expect(await new HarnessStore(root).has(ATTACHMENTS_DIR)).toBe(false);
+  });
+
+  it("keeps env files and private keys in .harness/, out of git", async () => {
+    const root = await tempDir();
+    const key = "-----BEGIN PRIVATE KEY-----\nabc\n";
+
+    const saved = await saveChatAttachments(root, [
+      { name: ".env.local", data: base64("TOKEN=abc\n") },
+      { name: "notes.txt", data: base64(key) },
+    ]);
+
+    expect(saved.map((a) => a.path)).toEqual([undefined, undefined]);
+    expect(await readdir(new HarnessStore(root).path(ATTACHMENTS_DIR))).toHaveLength(2);
+    await expect(readdir(join(root, "assets"))).rejects.toThrow("ENOENT");
+    expect((await loadChatAttachments(root, saved)).texts).toContainEqual({ name: "notes.txt", text: key });
   });
 
   it("keeps attachments an earlier message saved as they are", async () => {
@@ -102,7 +124,7 @@ describe("loadChatAttachments", () => {
     expect(loaded).toEqual({
       attachments: saved,
       images: [{ mediaType: "image/png", data: PNG_BASE64 }],
-      texts: [{ name: "notes.md", text: "# Notes\n" }],
+      texts: [{ name: "notes.md", text: "# Notes\n", path: "assets/notes.md" }],
     });
     const [, image] = saved;
     if (!image) throw new Error("expected two attachments");
@@ -113,10 +135,12 @@ describe("loadChatAttachments", () => {
     const root = await tempDir();
     const [saved] = await saveChatAttachments(root, [{ name: "notes.md", data: base64("a") }]);
     if (!saved) throw new Error("expected an attachment");
-    const path = new HarnessStore(root).path(join(ATTACHMENTS_DIR, saved.id));
+    const path = join(root, "assets", "notes.md");
 
     await writeFile(path, "changed");
     await expect(loadChatAttachments(root, [saved])).rejects.toThrow(/`notes.md`.*was changed.*Attach it again/);
+    await rm(path);
+    await expect(loadChatAttachments(root, [saved])).rejects.toThrow("`notes.md` is no longer in assets.");
     await writeFile(path, "a");
     await expect(readChatImage(root, saved)).rejects.toThrow("`notes.md` is not an image.");
   });
@@ -142,6 +166,27 @@ describe("withAttachments", () => {
         "so say what in them matters wherever you rely on it.\n\n" +
         "The user attached the file `README.md`:\n`````\nRun:\n````sh\nnpm test\n````\n`````",
     );
+  });
+
+  it("says where each file is saved in the project, so code can use it", () => {
+    const image = {
+      kind: "image" as const,
+      id: `${"a".repeat(64)}.png`,
+      name: "my logo.png",
+      mediaType: "image/png" as const,
+      bytes: 1,
+      path: "assets/my-logo.png",
+    };
+    const text = withAttachments("Use this logo", {
+      attachments: [image],
+      images: [{ mediaType: "image/png", data: PNG_BASE64 }],
+      texts: [{ name: "copy.md", text: "Hi", path: "assets/copy.md" }],
+    });
+
+    expect(text).toContain("an image: `my logo.png` (saved in the project as `assets/my-logo.png`).");
+    expect(text).toContain("name its path: the file is already in the project");
+    expect(text).toContain("The user attached the file `copy.md` (saved in the project as `assets/copy.md`):");
+    expect(attachmentNote([image])).toBe(" [attached: my logo.png (assets/my-logo.png)]");
   });
 
   it("leaves a message without attachments as it is", () => {
