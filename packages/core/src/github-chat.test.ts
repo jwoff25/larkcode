@@ -16,6 +16,7 @@ import {
 import { explainMessage } from "./explain-mode.js";
 import { initHarness } from "./init.js";
 import { PermissionStore } from "./permissions.js";
+import { projectStateDir } from "./state-dir.js";
 import { fakeGitHub, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
@@ -166,7 +167,7 @@ describe("chat context", () => {
   it("names only the chat files folder when nothing is attached", async () => {
     const { root, options } = await setup();
     expect(await describeChatContext(root, options)).toBe(
-      `Chat files folder: ${chatFilesDir(root)} (the user hasn't sent any files yet)`,
+      `LarkCode's folder for this project: ${projectStateDir(root)}\nFiles the user has sent, in ${chatFilesDir(root)}: none yet`,
     );
   });
 

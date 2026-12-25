@@ -9,6 +9,8 @@ The first public release.
 
 ### Changed
 
+- The chat reads LarkCode's folder for the project, and copies files from it into the project, without asking. Only
+  changing or deleting something in that folder asks.
 - LarkCode's files for a project (settings, spec, plan, chat, log) are kept outside it, one folder per project in
   LarkCode's config folder, instead of in `.harness/` in the project. Existing projects are moved the first time they
   are opened, and their `.harness/` folder is removed. `larkcode status` prints where the files are.

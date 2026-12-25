@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { type ChatAttachment, ChatFileNameSchema, type ChatImageType, chatFileNamed } from "@larkcode/schema";
 import { hasErrorCode } from "./errors.js";
-import { CHAT_FILES_DIR, HarnessStore } from "./store.js";
+import { ATTACHMENTS_DIR, CHAT_FILES_DIR, HarnessStore } from "./store.js";
 
 /** The file extension each image type is saved with. */
 export const IMAGE_EXTENSIONS: Record<ChatImageType, string> = {
@@ -53,10 +53,29 @@ export function chatFilesDir(projectRoot: string): string {
   return new HarnessStore(projectRoot).path(CHAT_FILES_DIR);
 }
 
-/** The names of the files the user has sent in the project's chat, sorted. */
+/**
+ * The names of the files the user has sent in the project's chat, sorted: the ones in `chatFilesDir`, then the pictures
+ * an older version kept in the attachments folder (only pictures, since env files and keys are there as well).
+ */
 export async function listChatFiles(projectRoot: string): Promise<string[]> {
+  return [...(await fileNames(chatFilesDir(projectRoot))), ...(await listOlderChatImages(projectRoot))];
+}
+
+/** The names of the pictures older versions kept in the attachments folder, sorted. */
+export async function listOlderChatImages(projectRoot: string): Promise<string[]> {
+  const names = await fileNames(olderChatFilesDir(projectRoot));
+  return names.filter((name) => Object.values(IMAGE_NAME_PATTERN).some((pattern) => pattern.test(name)));
+}
+
+/** The folder older versions kept chat files in, named by a hash of their contents. */
+export function olderChatFilesDir(projectRoot: string): string {
+  return new HarnessStore(projectRoot).path(ATTACHMENTS_DIR);
+}
+
+/** The names of the files in `dir` that can be chat files, sorted; none when it doesn't exist. */
+async function fileNames(dir: string): Promise<string[]> {
   try {
-    const entries = await readdir(chatFilesDir(projectRoot), { withFileTypes: true });
+    const entries = await readdir(dir, { withFileTypes: true });
     return entries
       .filter((entry) => entry.isFile() && ChatFileNameSchema.safeParse(entry.name).success)
       .map((entry) => entry.name)
@@ -70,7 +89,9 @@ export async function listChatFiles(projectRoot: string): Promise<string[]> {
 /** The bytes of the chat file `name`, or undefined when there is none. */
 export async function readChatFile(projectRoot: string, name: string): Promise<Buffer | undefined> {
   if (!ChatFileNameSchema.safeParse(name).success) return undefined;
-  return readIfFile(join(chatFilesDir(projectRoot), name));
+  const bytes = await readIfFile(join(chatFilesDir(projectRoot), name));
+  if (bytes !== undefined || !(await listOlderChatImages(projectRoot)).includes(name)) return bytes;
+  return readIfFile(join(olderChatFilesDir(projectRoot), name));
 }
 
 /**

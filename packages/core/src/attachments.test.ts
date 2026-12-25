@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { MAX_CHAT_ATTACHMENTS, MAX_IMAGE_ATTACHMENT_BYTES, MAX_TEXT_ATTACHMENT_BYTES } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import {
-  ATTACHMENTS_DIR,
   attachmentNote,
   loadChatAttachments,
   NO_ATTACHMENTS,
@@ -13,7 +12,7 @@ import {
 } from "./attachments.js";
 import { chatFilesDir, listChatFiles } from "./chat-files.js";
 import { LarkCodeError } from "./errors.js";
-import { HarnessStore } from "./store.js";
+import { ATTACHMENTS_DIR, HarnessStore } from "./store.js";
 import { PNG_BASE64, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
