@@ -247,6 +247,28 @@ describe("runChatTool", () => {
     },
   );
 
+  it.skipIf(process.platform === "win32")(
+    "copies a picture an older version kept into the project without asking",
+    async () => {
+      const { root, store } = await setup();
+      const older = join(projectStateDir(root), "attachments");
+      await mkdir(older);
+      await writeFile(join(older, "3892f0f3.png"), Buffer.from(PNG_BASE64, "base64"));
+      const { options, questions } = toolOptions(store);
+
+      await runChatTool(root, run(".", "mkdir", "-p", "public/images"), options);
+      const copied = await runChatTool(
+        root,
+        run(".", "cp", join(older, "3892f0f3.png"), "public/images/screen.png"),
+        options,
+      );
+
+      expect(copied.status).toBe("done");
+      expect((await readFile(join(root, "public", "images", "screen.png"))).toString("base64")).toBe(PNG_BASE64);
+      expect(questions).toEqual([]);
+    },
+  );
+
   it("shows the model an image it reads, such as one the user sent earlier", async () => {
     const { root, store } = await setup();
     await saveChatAttachments(root, [{ name: "logo.png", data: PNG_BASE64 }]);

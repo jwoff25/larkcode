@@ -4,7 +4,6 @@ import { type MessageImage, ProviderRequestError } from "@larkcode/providers";
 import { formatBytes, MAX_IMAGE_ATTACHMENT_BYTES, sniffAttachment } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
-import { chatFilesDir } from "./chat-files.js";
 import { runCommand, scrubEnv } from "./checks.js";
 import { hideEnvValues, isEnvFile } from "./env-files.js";
 import { errorMessage, hasErrorCode, LarkCodeError } from "./errors.js";
@@ -23,7 +22,6 @@ import {
   type ToolRequest,
 } from "./permissions.js";
 import { skillRoots } from "./skills.js";
-import { realPathOfNearest } from "./state-dir.js";
 import { HarnessStore } from "./store.js";
 
 /** Most tool calls the chat may make while answering one message, over all its rounds. */
@@ -135,8 +133,11 @@ const TOOLS_HOW =
   "redirects, globs, variables or &&: list a folder first and name each file, and ask for several tools in the order " +
   "they must run. Paths are absolute, start with ~, or are relative to the project. Reading in the project and the " +
   "extra folders the user allowed, and read-only commands there (ls, cat, head, tail, wc, grep, ...), go ahead; " +
-  "anything else asks the user first, and a command that deletes files asks every time. " +
-  "Files the user attaches to messages are kept outside the project, in the chat files folder named below: when they " +
+  "anything else asks the user first, and a command that deletes files asks every time. LarkCode's own folder for " +
+  "this project, named below, is open to you too: reading it, looking at its files (file, sips -g, find, diff, ...) " +
+  "and copying files from it into the project with cp go ahead without asking, even if an earlier message says they " +
+  "were refused. Only changing or deleting something in it asks. " +
+  "Files the user attaches to messages are kept there: when they " +
   "mention an image or a file they sent before, or ask what they have sent, look there rather than ask for it again. " +
   GITHUB_READ_GUIDE;
 
@@ -149,7 +150,7 @@ export const CHAT_TOOLS_GUIDE =
   "command changes the project, LarkCode saves it in a checkpoint. To wipe the project, delete everything in it but " +
   ".git (unless the user asks to remove that too); LarkCode's own state isn't in the project, and to clear the " +
   "task use a session action. When the user asks to have a file they sent in the project itself, copy it there with " +
-  "cp; code that needs one gets it through the quick or plan routes. New code or code changes the user wants built still go " +
+  "cp (mkdir a folder that is missing first; both go ahead without asking); code that needs one gets it through the quick or plan routes. New code or code changes the user wants built still go " +
   "through the quick or plan routes, so they are reviewed in chunks; tools are for housekeeping and for what the " +
   "user explicitly tells you to run. Once the tools have run, say plainly what they did, from their results, " +
   "including anything that failed or that the user didn't allow. Leave tools empty when you can answer. " +
@@ -239,10 +240,8 @@ export async function runChatTool(
       ...skillRoots(projectRoot, { home: options.home, env: options.env })
         .filter((root) => root.scope === "user")
         .map((root) => root.dir),
-      // Both ways, since the paths tools name are resolved and the ones in a command aren't.
-      chatFilesDir(projectRoot),
-      realPathOfNearest(chatFilesDir(projectRoot)),
     ],
+    ...(options.isLookOnly ? { isLookOnly: true } : {}),
   };
   const step = (text: string) => options.onStep?.(text);
   if (call.tool !== "read" && call.command.length === 0) {

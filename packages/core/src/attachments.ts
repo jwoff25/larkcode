@@ -22,10 +22,7 @@ import { fenced } from "./code-selection.js";
 import { isEnvFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { safeProjectPath } from "./project-files.js";
-import { HarnessStore } from "./store.js";
-
-/** The folder in the state folder that keeps attached secrets, and the files of old messages, named by their SHA-256. */
-export const ATTACHMENTS_DIR = "attachments";
+import { ATTACHMENTS_DIR, HarnessStore } from "./store.js";
 
 /** A file name without any folder, for showing and for the prompt. */
 function displayName(name: string): string {

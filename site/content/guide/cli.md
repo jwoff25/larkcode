@@ -85,5 +85,9 @@ In Code mode the chat also does what you ask of your machine once you allow it: 
 to start over, install packages, run git or scripts. Commands that can delete files (`rm`, `rmdir`, shells such as
 `bash -c`, `git clean`, `git reset --hard`, `git checkout .`) ask every time, with no "always" choice. Before the first
 command that may change the project in a message, LarkCode saves it in the checkpoint
-`refs/larkcode/checkpoints/before-chat-command`. Nothing can change the state folder, LarkCode's own state, so wiping
-the project keeps it (and `git clean -x`, which would delete it, is refused). Explain mode only looks.
+`refs/larkcode/checkpoints/before-chat-command`. Explain mode only looks.
+
+LarkCode's own folder for the project, outside it, is open to the chat: it reads it, inspects its files and copies them
+(such as pictures you sent) into the project without asking. Changing or deleting a file in it asks every time. The folder
+itself can't be deleted from the chat, and commands can't change other projects' folders. Wiping the project leaves it
+alone.

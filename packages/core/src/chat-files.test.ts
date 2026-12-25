@@ -1,10 +1,17 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type ChatAttachment, chatFileStandIn } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { saveChatAttachments } from "./attachments.js";
 import { isBinaryContent } from "./binary-content.js";
-import { chatFileName, chatFilesDir, listChatFiles, missingChatFileIssues } from "./chat-files.js";
+import {
+  chatFileName,
+  chatFilesDir,
+  listChatFiles,
+  missingChatFileIssues,
+  olderChatFilesDir,
+  readChatFile,
+} from "./chat-files.js";
 import { applyChunk, unapplyChunk } from "./chunk-files.js";
 import { GitHelper } from "./git.js";
 import { approve } from "./session.js";
@@ -115,5 +122,20 @@ describe("chat files", () => {
 
     expect(await approve(root)).toMatchObject({ approved: "chunk", hasEdits: false });
     expect(git(root, "show", "--format=", "--name-only", "HEAD")).toBe("src/sum.mjs");
+  });
+});
+
+describe("pictures from older versions", () => {
+  it("are listed and can be used like the newer ones, but the secrets kept beside them can't", async () => {
+    const root = await tempDir();
+    const older = olderChatFilesDir(root);
+    await mkdir(older, { recursive: true });
+    await writeFile(join(older, "3892f0f3.png"), Buffer.from(PNG_BASE64, "base64"));
+    await writeFile(join(older, "5f063db1.txt"), "API_KEY=sk-1\n");
+    await saveChatAttachments(root, [LOGO]);
+
+    expect(await listChatFiles(root)).toEqual(["logo.png", "3892f0f3.png"]);
+    expect((await readChatFile(root, "3892f0f3.png"))?.toString("base64")).toBe(PNG_BASE64);
+    expect(await readChatFile(root, "5f063db1.txt")).toBeUndefined();
   });
 });
