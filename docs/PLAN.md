@@ -959,12 +959,13 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   Apache-2.0), and `security-and-hardening`, `api-and-interface-design`, `code-simplification`,
   `documentation-and-adrs` and `frontend-ui-engineering` (adapted from addyosmani/agent-skills, MIT),
   `web-interface-guidelines` (adapted from vercel-labs/web-interface-guidelines, MIT), `ui-design-fundamentals`
-  (written for LarkCode from WCAG 2.2, NN/g, Material 3, Apple's HIG and Refactoring UI, Apache-2.0) and
+  (written for LarkCode from WCAG 2.2, NN/g, Material 3, Apple's HIG and Refactoring UI, Apache-2.0),
   `design-system-setup` (written for LarkCode: setting up shadcn/ui on Tailwind, plain CSS tokens or the platform's
-  theme, Apache-2.0), each with its
+  theme, Apache-2.0) and `svg-illustration` (written for LarkCode: when to use existing artwork or an icon library, and
+  how to construct a drawing in code, Apache-2.0), each with its
   license and an "In LarkCode" section. **Design skills** (`ui-skills.ts`): a task with a user interface (judged by
   the request's words, the HLD's design direction or the plan's file extensions) always uses `ui-design-fundamentals`
-  and `frontend-design`, plus `web-interface-guidelines` and `design-system-setup` for the web; `writeSpec` puts them in `skills.json` before
+  and `frontend-design`, plus `web-interface-guidelines`, `design-system-setup` and `svg-illustration` for the web; `writeSpec` puts them in `skills.json` before
   the planner writes the HLD and keeps them after, and `loadProjectGuidance` adds them on every call. The HLD's
   optional `designDirection` renders as "## Design direction" after the requirements. Plain Markdown, no scripts. Listed after every
   other skill, and replaced by a project or user skill of the same name. `skills.builtin` in `config.json` (absent

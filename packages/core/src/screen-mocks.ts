@@ -35,7 +35,9 @@ export const SCREEN_MOCK_RULES =
   `It is drawn as a still picture at the viewport you name (desktop is ${size("desktop")} pixels, mobile ` +
   `${size("mobile")}), so ` +
   "lay it out to fill that size and cut anything below it. Use no scripts, event handlers, forms that submit, or " +
-  "outside files (no links to stylesheets, fonts or images); draw icons and pictures with inline SVG or CSS. " +
+  "outside files (no links to stylesheets, fonts or images). Inline the few icons it needs as SVG in one icon " +
+  "library's style. Add an illustration only where the product will have one, built from a few simple shapes, and " +
+  "show a photo as a plain tinted panel with a label. " +
   `Keep each under ${MAX_MOCK_HTML.toLocaleString("en")} characters. screen names the screen in the user's ` +
   "terms; caption says what it shows. Leave mocks empty for work without a user interface.";
 
@@ -68,7 +70,7 @@ export function mockProblems(draft: { designDirection: string; mocks: readonly S
   if (linked.length > 0) {
     problems.push(
       `The mocks of ${quotedList(linked)} load outside files, which can't load in a mock: inline the CSS and draw ` +
-        "pictures with SVG or CSS.",
+        "icons as inline SVG, and show a photo as a plain tinted panel with a label.",
     );
   }
   return problems.length === 0 ? undefined : problems.join(" ");

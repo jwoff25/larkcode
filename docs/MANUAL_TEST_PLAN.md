@@ -3782,8 +3782,8 @@ lists what to check by hand (keyboard, screen reader).
 **Expected:** the HLD has a **Design direction** section after the requirements, with named typefaces (not Comic
 Sans or a bare system font), a type scale, 4 to 6 named hex colours with their roles and contrast, spacing and radius
 scales, a layout for each main screen and its empty, loading and error states. "Hand-drawn" is turned into specific
-choices. Its **Skills** section lists `ui-design-fundamentals`, `frontend-design`, `web-interface-guidelines` and
-`design-system-setup`, and `larkcode skills` marks all four "(in use)".
+choices. Its **Skills** section lists `ui-design-fundamentals`, `frontend-design`, `web-interface-guidelines`,
+`design-system-setup` and `svg-illustration`, and `larkcode skills` marks all five "(in use)".
 
 ### BS-12 The chunks follow the design direction
 
@@ -3800,8 +3800,8 @@ window, zoom).
    or `.html` files (debate-dot-net, for example).
 2. Run `larkcode skills`.
 
-**Expected:** `ui-design-fundamentals`, `frontend-design`, `web-interface-guidelines` and `design-system-setup` show as
-"(in use)" though
+**Expected:** `ui-design-fundamentals`, `frontend-design`, `web-interface-guidelines`, `design-system-setup` and
+`svg-illustration` show as "(in use)" though
 the HLD has no Skills section; the remaining chunks are written with them.
 
 ### BS-14 Work without a user interface gets no design skills
@@ -3809,6 +3809,17 @@ the HLD has no Skills section; the remaining chunks are written with them.
 1. In a command-line or library project, ask for "add a --json flag to the count command".
 
 **Expected:** the HLD has no Design direction section, and none of the design skills is in use.
+
+### BS-15 Icons and illustrations look drawn on purpose
+
+1. In a new, empty project, ask for "a landing page for a plant shop, with an illustration at the top and three
+   feature cards with icons".
+2. Read the HLD and its mocks, approve it, and step through the chunks that add the page.
+
+**Expected:** the design direction says where each picture comes from. The code takes its icons from one icon library
+rather than drawing them. The illustration is made of a few clean shapes in the palette's colours: it reads as its
+subject, its parts join up, everything stands on one ground line, and nothing is cut off. Photos in the mocks are
+plain labelled panels.
 
 ## Changes panel header (CH)
 

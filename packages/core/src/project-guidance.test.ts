@@ -220,6 +220,7 @@ describe("writeSpec with skills", () => {
         "frontend-design",
         "web-interface-guidelines",
         "design-system-setup",
+        "svg-illustration",
       ],
     });
     const spec = await store.readText(HARNESS_FILES.spec);
@@ -261,6 +262,7 @@ describe("design skills for a task with a user interface", () => {
     expect(guidance.active.map((a) => a.skill.name)).toEqual([
       "design-system-setup",
       "frontend-design",
+      "svg-illustration",
       "ui-design-fundamentals",
       "web-interface-guidelines",
     ]);

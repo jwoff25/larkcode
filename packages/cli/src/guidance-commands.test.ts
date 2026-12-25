@@ -61,6 +61,7 @@ describe("larkcode skills", () => {
       expect.stringMatching(/^ {2}frontend-design {2}\(built-in\) /),
       expect.stringMatching(/^ {2}frontend-ui-engineering {2}\(built-in\) /),
       expect.stringMatching(/^ {2}security-and-hardening {2}\(built-in\) /),
+      expect.stringMatching(/^ {2}svg-illustration {2}\(built-in\) /),
       expect.stringMatching(/^ {2}systematic-debugging {2}\(built-in\) /),
       expect.stringMatching(/^ {2}test-driven-development {2}\(built-in\) /),
       expect.stringMatching(/^ {2}ui-design-fundamentals {2}\(built-in\) /),

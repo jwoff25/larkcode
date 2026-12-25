@@ -21,6 +21,9 @@ The first public release.
 
 ### Added
 
+- Better icons and illustrations. Every web task now follows a new built-in skill, `svg-illustration`: icons come from
+  one icon library, logos and photos are never imitated, and a picture drawn in code is planned and built from simple
+  shapes. The design review sends back drawings that don't read as their subject.
 - Use your ChatGPT Plus or Pro plan. Sign in under API keys… (or with `larkcode chatgpt signin`) and pick the
   ChatGPT plan provider to run OpenAI's models on the plan Codex uses, without an API key.
 - GitHub. Connect a personal access token (GitHub… in the app, or `larkcode keys set github`) and the chat reads

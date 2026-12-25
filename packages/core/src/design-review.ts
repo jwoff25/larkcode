@@ -71,6 +71,9 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
     "and whether it looks distinctive and finished rather than like a generic generated page. When the " +
     "direction has screen mocks (HTML pages in mock blocks), the finished screens should look like them. When " +
     "design references are attached, compare the look with them.\n" +
+    "- Look closely at every icon and illustration. A drawing that doesn't read as its subject, has parts that are " +
+    "detached, misplaced or cut off, or clashes in style with the rest is major. Fix it by simplifying it, using an " +
+    "icon library or removing it, never by adding detail.\n" +
     "- Judge only what this chunk built. Later chunks add the parts listed under them: never ask for those.\n" +
     "- Each problem names where it is, what is wrong, and the specific fix in the design system's terms (which " +
     "token, size, spacing or layout), so it can be fixed without seeing the screenshot.\n" +

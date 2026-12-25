@@ -174,7 +174,7 @@ describe("built-in skills", () => {
     expect(BUILTIN_SKILL_FILES).toEqual(onDisk);
   });
 
-  it("are the eleven skills, each named after its folder, with a license", () => {
+  it("are the twelve skills, each named after its folder, with a license", () => {
     expect(builtinSkills().map((s) => s.name)).toEqual([
       "api-and-interface-design",
       "code-simplification",
@@ -183,6 +183,7 @@ describe("built-in skills", () => {
       "frontend-design",
       "frontend-ui-engineering",
       "security-and-hardening",
+      "svg-illustration",
       "systematic-debugging",
       "test-driven-development",
       "ui-design-fundamentals",
@@ -192,6 +193,18 @@ describe("built-in skills", () => {
       expect(parseSkillFile(file.skill, file.folder)).toMatchObject({ ok: true, frontMatter: { name: file.folder } });
       expect(file.license).toMatch(/MIT License|Apache License/);
     }
+  });
+
+  it("draw the svg-illustration example with parts that all exist, under ids of its own", () => {
+    const skill = builtinSkills().find((s) => s.name === "svg-illustration");
+    const svg = /```svg\n([\s\S]*?)```/.exec(skill?.body ?? "")?.[1] ?? "";
+    const ids = [...svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+    const used = [...svg.matchAll(/(?:href="#|url\(#)([^")]+)/g)].map((m) => m[1]);
+
+    expect(svg).toMatch(/^<svg viewBox="0 0 320 240"/);
+    expect(used.length).toBeGreaterThan(0);
+    expect(ids).toEqual(expect.arrayContaining(used));
+    expect(ids.every((id) => id?.startsWith("desk-"))).toBe(true);
   });
 
   it("come after the project's and the user's skills, and a skill of the same name replaces one", async () => {
@@ -213,6 +226,7 @@ describe("built-in skills", () => {
       ["frontend-design", "builtin"],
       ["frontend-ui-engineering", "builtin"],
       ["security-and-hardening", "builtin"],
+      ["svg-illustration", "builtin"],
       ["systematic-debugging", "builtin"],
       ["ui-design-fundamentals", "builtin"],
       ["web-interface-guidelines", "builtin"],
