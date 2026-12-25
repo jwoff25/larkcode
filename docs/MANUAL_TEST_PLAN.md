@@ -4921,8 +4921,8 @@ These need a real ChatGPT Plus or Pro account; the automated tests use a fake Op
 1. Open **API keys…** and choose **Continue with ChatGPT**.
 2. In the browser, sign in and allow LarkCode to use your plan.
 
-**Expected:** the browser says "You can close this tab and go back to LarkCode." and LarkCode comes to the front. The
-dialog reads "Signed in as <your email>." with a **Manage usage** link that opens ChatGPT's usage settings. In a
+**Expected:** the browser says "You're signed in. You can close this tab and go back to LarkCode." and LarkCode comes to
+the front. OpenAI's page may ask you to allow LarkCode a second time: allow it again. The dialog reads "Signed in as <your email>." with a **Manage usage** link that opens ChatGPT's usage settings. In a
 terminal, `larkcode chatgpt` says the same account is signed in.
 
 ### CG-2 Run a project on the plan
@@ -4969,3 +4969,10 @@ fails, **Use a different account** connects afresh.
 1. With the Codex CLI signed in, sign in to and out of ChatGPT in LarkCode.
 
 **Expected:** `codex` still works without signing in again.
+
+### CG-8 An account without Plus or Pro
+
+1. Choose **Continue with ChatGPT** and sign in with a free ChatGPT account.
+
+**Expected:** LarkCode doesn't sign in. If OpenAI's page stops you, choose **Cancel sign-in**. The error says ChatGPT
+allows this for Plus and Pro plans only.

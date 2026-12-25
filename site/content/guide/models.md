@@ -113,6 +113,9 @@ The sign-in works in the app and on the command line. `larkcode chatgpt models` 
 - **Limits.** What LarkCode uses counts toward the same limits as Codex. See it, and cap what LarkCode may use, under
   [Usage in ChatGPT's settings](https://chatgpt.com/settings/usage). At the limit LarkCode stops with a message; try
   again later or choose another provider.
+- **If the sign-in is refused.** ChatGPT sometimes refuses the first try (`invalid_grant`). LarkCode then sends you
+  through its page once more by itself, so allow it again. If that fails too, check that your plan is Plus or Pro, then
+  sign out of chatgpt.com in your browser and start over.
 - **Separate from the Codex CLI.** LarkCode makes its own connection and never reads or changes the Codex CLI's login.
 - **Where it is kept.** The sign-in is in `chatgpt.json` in your config folder, readable only by you, outside every
   project. It goes only to OpenAI, so a `chatgpt` model takes no `baseUrl`, `apiKeyEnv` or `maxOutputTokens`.
