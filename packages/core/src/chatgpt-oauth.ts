@@ -1,5 +1,5 @@
 import { createHash, createPublicKey, type JsonWebKey, randomBytes, timingSafeEqual, verify } from "node:crypto";
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import { CHATGPT_API_URL } from "@larkcode/providers";
 import { z } from "zod";
 import { errorMessage, LarkCodeError } from "./errors.js";
@@ -40,6 +40,16 @@ const ENDED_CODES = new Set([
 export class ChatGptSessionEndedError extends LarkCodeError {
   override name = "ChatGptSessionEndedError";
 }
+
+/** OpenAI refused the browser's one-time code (`invalid_grant`). */
+class RefusedCodeError extends LarkCodeError {
+  override name = "RefusedCodeError";
+}
+
+/** What helps when OpenAI refuses the code: it never says why, and these are the known reasons. */
+const REFUSED_HELP =
+  "ChatGPT allows this for Plus and Pro plans only. If you have one, sign out of chatgpt.com in your browser, then " +
+  "try again.";
 
 /** The tokens of one sign-in. Never logged, and never part of an error message. */
 export const ChatGptTokensSchema = z.strictObject({
@@ -105,41 +115,9 @@ export async function authorizeChatGpt(
   options: AuthorizeOptions,
 ): Promise<{ identity: ChatGptIdentity; tokens: ChatGptTokens }> {
   const { previous } = options;
-  const state = randomToken();
-  const nonce = randomToken();
-  const verifier = randomToken();
-  const callback = await listenForCallback(state);
+  const listener = await listenForCallback();
   try {
-    const authorizeUrl = new URL(AUTHORIZE_URL);
-    authorizeUrl.search = new URLSearchParams({
-      response_type: "code",
-      client_id: previous?.clientId ?? NEW_CLIENT_ID,
-      redirect_uri: callback.redirectUri,
-      scope: SCOPES,
-      resource: CHATGPT_API_URL,
-      state,
-      nonce,
-      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
-      code_challenge_method: "S256",
-      ext_agent_host_id: options.hostId,
-      ...(previous ? {} : { agent_name_hint: APP_NAME }),
-      ...(previous?.email ? { login_hint: previous.email } : {}),
-    }).toString();
-    await options.openBrowser(authorizeUrl.href);
-
-    const answer = await callback.wait(options.signal);
-    const clientId = checkedClientId(answer, previous);
-    const reply = await requestTokens(
-      {
-        grant_type: "authorization_code",
-        client_id: clientId,
-        code: answer.get("code") ?? "",
-        code_verifier: verifier,
-        redirect_uri: callback.redirectUri,
-        resource: CHATGPT_API_URL,
-      },
-      options,
-    );
+    const { reply, clientId, nonce } = await authorizeWithRetry(options, listener);
     if (!reply.id_token) throw new LarkCodeError("ChatGPT didn't say who signed in. Try again.");
     const claims = await verifyIdToken(reply.id_token, { clientId, nonce }, options);
     if (previous && claims.sub !== previous.subject) {
@@ -153,12 +131,87 @@ export async function authorizeChatGpt(
           "(it needs ChatGPT Plus or Pro).",
       );
     }
-    return {
-      identity: { clientId, subject: claims.sub, ...(claims.email ? { email: claims.email } : {}) },
-      tokens: toTokens(reply, undefined, options),
-    };
+    const tokens = toTokens(reply, undefined, options);
+    listener.showResult("You're signed in. You can close this tab and go back to LarkCode.");
+    return { identity: { clientId, subject: claims.sub, ...(claims.email ? { email: claims.email } : {}) }, tokens };
   } finally {
-    callback.close();
+    listener.showResult("The sign-in didn't finish. Go back to LarkCode to see why.");
+    listener.close();
+  }
+}
+
+/** A sign-in OpenAI accepted the code of. */
+interface Authorized {
+  reply: z.infer<typeof TokenReplySchema>;
+  clientId: string;
+  nonce: string;
+}
+
+/**
+ * Goes through OpenAI's sign-in page, and once more when OpenAI refuses the code, as happens on some first sign-ins.
+ * OpenAI's guide asks for the second round to use the client id the first one issued, rather than register again.
+ */
+async function authorizeWithRetry(options: AuthorizeOptions, listener: CallbackListener): Promise<Authorized> {
+  const first = await authorizeOnce(options, listener, options.previous?.clientId);
+  if ("reply" in first) return first;
+  try {
+    const second = await authorizeOnce(options, listener, first.clientId);
+    if ("reply" in second) return second;
+    throw second.refusal;
+  } catch (err) {
+    // OpenAI's page stops accounts it doesn't serve, so a cancelled or timed-out second round needs the help too.
+    throw err instanceof LarkCodeError ? new LarkCodeError(`${err.message} ${REFUSED_HELP}`, { cause: err }) : err;
+  }
+}
+
+/** One round through OpenAI's sign-in page. Resolves with the `refusal` when OpenAI doesn't take the code it gave. */
+async function authorizeOnce(
+  options: AuthorizeOptions,
+  listener: CallbackListener,
+  registeredId: string | undefined,
+): Promise<Authorized | { refusal: RefusedCodeError; clientId: string }> {
+  const { previous } = options;
+  const { redirectUri } = listener;
+  const state = randomToken();
+  const nonce = randomToken();
+  const verifier = randomToken();
+  const authorizeUrl = new URL(AUTHORIZE_URL);
+  authorizeUrl.search = new URLSearchParams({
+    response_type: "code",
+    client_id: registeredId ?? NEW_CLIENT_ID,
+    redirect_uri: redirectUri,
+    scope: SCOPES,
+    resource: CHATGPT_API_URL,
+    state,
+    nonce,
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    code_challenge_method: "S256",
+    ext_agent_host_id: options.hostId,
+    ...(registeredId ? {} : { agent_name_hint: APP_NAME }),
+    ...(previous?.email ? { login_hint: previous.email } : {}),
+  }).toString();
+
+  const waiting = listener.wait(state, options.signal);
+  // A second round goes on in the tab the first one left waiting, if it is still open.
+  const opening = listener.redirect(authorizeUrl.href)
+    ? Promise.resolve()
+    : (async () => options.openBrowser(authorizeUrl.href))();
+  const answer = await Promise.race([waiting, opening.then(() => waiting)]);
+
+  const clientId = checkedClientId(answer, registeredId, previous !== undefined);
+  const form = {
+    grant_type: "authorization_code",
+    client_id: clientId,
+    code: answer.get("code") ?? "",
+    code_verifier: verifier,
+    redirect_uri: redirectUri,
+    resource: CHATGPT_API_URL,
+  };
+  try {
+    return { reply: await requestTokens(form, options), clientId, nonce };
+  } catch (err) {
+    if (err instanceof RefusedCodeError) return { refusal: err, clientId };
+    throw err;
   }
 }
 
@@ -205,19 +258,19 @@ function toTokens(
 }
 
 /** The issued client id from the browser's answer. @throws LarkCodeError when the sign-in was refused. */
-function checkedClientId(answer: URLSearchParams, previous: ChatGptIdentity | undefined): string {
+function checkedClientId(answer: URLSearchParams, registeredId: string | undefined, isSavedAccount: boolean): string {
   const error = answer.get("error");
   if (error === "access_denied") throw new LarkCodeError("The ChatGPT sign-in was declined.");
   if (error !== null || !answer.get("code")) {
-    const hint = previous ? " If it keeps failing, choose to use a different account to connect afresh." : "";
+    const hint = isSavedAccount ? " If it keeps failing, choose to use a different account to connect afresh." : "";
     throw new LarkCodeError(`ChatGPT didn't complete the sign-in (${error ?? "no code"}). Try again.${hint}`);
   }
   const issued = answer.get("client_id");
-  if (previous) {
-    if (issued !== null && issued !== previous.clientId) {
+  if (registeredId !== undefined) {
+    if (issued !== null && issued !== registeredId) {
       throw new LarkCodeError("ChatGPT answered for a different connection. Try again.");
     }
-    return previous.clientId;
+    return registeredId;
   }
   if (!issued || issued === NEW_CLIENT_ID) throw new LarkCodeError("ChatGPT didn't register LarkCode. Try again.");
   return issued;
@@ -233,6 +286,9 @@ async function requestTokens(
     const code = oauthErrorCode(json);
     if (form.grant_type === "refresh_token" && code !== undefined && ENDED_CODES.has(code)) {
       throw new ChatGptSessionEndedError("Your ChatGPT sign-in has ended.");
+    }
+    if (form.grant_type === "authorization_code" && code === "invalid_grant") {
+      throw new RefusedCodeError("ChatGPT refused the sign-in (invalid_grant).");
     }
     throw new LarkCodeError(`ChatGPT refused the sign-in (${code ?? `HTTP ${response.status}`}). Try again.`);
   }
@@ -335,52 +391,63 @@ async function callOpenAi(url: string, options: OAuthOptions, form?: URLSearchPa
 /** A server on this computer that waits for the browser to come back from OpenAI's sign-in page. */
 interface CallbackListener {
   redirectUri: string;
-  /** Resolves with the query OpenAI sent back. */
-  wait(signal?: AbortSignal): Promise<URLSearchParams>;
+  /** Resolves with the query OpenAI sent back with `state`. The browser tab then waits for one of the calls below. */
+  wait(state: string, signal?: AbortSignal): Promise<URLSearchParams>;
+  /** Sends the waiting tab to `url`. False when there is none. */
+  redirect(url: string): boolean;
+  /** Shows `text` in the waiting tab, if there is one. */
+  showResult(text: string): void;
   close(): void;
 }
 
-async function listenForCallback(state: string): Promise<CallbackListener> {
-  let resolve: (answer: URLSearchParams) => void = () => {};
-  const answer = new Promise<URLSearchParams>((done) => {
-    resolve = done;
-  });
+async function listenForCallback(): Promise<CallbackListener> {
+  let expected: { state: string; resolve: (answer: URLSearchParams) => void } | undefined;
+  let tab: ServerResponse | undefined;
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    const isAnswer = request.method === "GET" && url.pathname === CALLBACK_PATH && hasState(url.searchParams, state);
-    const isDone = isAnswer && !url.searchParams.has("error");
-    response.writeHead(isAnswer ? 200 : 404, {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
-      "referrer-policy": "no-referrer",
-      connection: "close",
-    });
-    // Anything without this sign-in's state (another page, an old tab) is ignored, and the wait goes on.
-    const text = !isAnswer
-      ? "Not found."
-      : isDone
-        ? "You can close this tab and go back to LarkCode."
-        : "The sign-in didn't finish. Go back to LarkCode to try again.";
-    response.end(`<!doctype html><meta charset="utf-8"><title>LarkCode</title><p>${text}</p>`);
-    if (isAnswer) resolve(url.searchParams);
+    const isCallback = request.method === "GET" && url.pathname === CALLBACK_PATH;
+    if (!isCallback || !expected || !hasState(url.searchParams, expected.state)) {
+      // Anything without this sign-in's state (another page, an old tab) is ignored, and the wait goes on.
+      showPage(response, 404, "Not found.");
+      return;
+    }
+    const { resolve } = expected;
+    expected = undefined;
+    tab = response;
+    resolve(url.searchParams);
   });
+  /** The tab to answer, once: gone when the user closed it. */
+  const takeTab = (): ServerResponse | undefined => {
+    const waiting = tab;
+    tab = undefined;
+    return waiting?.destroyed ? undefined : waiting;
+  };
   const port = await listen(server);
   return {
     redirectUri: `http://127.0.0.1:${port}${CALLBACK_PATH}`,
-    wait: (signal) => {
+    wait: (state, signal) => {
       const timeout = AbortSignal.timeout(SIGN_IN_TIMEOUT_MS);
       const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
-      return new Promise((done, fail) => {
+      return new Promise((resolve, reject) => {
         const onStop = () =>
-          fail(
+          reject(
             new LarkCodeError(
               signal?.aborted ? "The ChatGPT sign-in was cancelled." : "The ChatGPT sign-in took too long. Try again.",
             ),
           );
         if (stop.aborted) return onStop();
         stop.addEventListener("abort", onStop, { once: true });
-        void answer.then(done);
+        expected = { state, resolve };
       });
+    },
+    redirect: (url) => {
+      const waiting = takeTab();
+      waiting?.writeHead(302, { ...PAGE_HEADERS, location: url }).end();
+      return waiting !== undefined;
+    },
+    showResult: (text) => {
+      const waiting = takeTab();
+      if (waiting) showPage(waiting, 200, text);
     },
     close: () => {
       server.close();
@@ -388,6 +455,13 @@ async function listenForCallback(state: string): Promise<CallbackListener> {
       setTimeout(() => server.closeAllConnections(), 500).unref();
     },
   };
+}
+
+const PAGE_HEADERS = { "cache-control": "no-store", "referrer-policy": "no-referrer", connection: "close" };
+
+function showPage(response: ServerResponse, status: number, text: string): void {
+  response.writeHead(status, { ...PAGE_HEADERS, "content-type": "text/html; charset=utf-8" });
+  response.end(`<!doctype html><meta charset="utf-8"><title>LarkCode</title><p>${text}</p>`);
 }
 
 function hasState(query: URLSearchParams, state: string): boolean {
