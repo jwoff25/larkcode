@@ -82,6 +82,42 @@ describe("ChatGptAccount", () => {
     expect((await account.status()).isSignedIn).toBe(false);
   });
 
+  it("signs in again as the same registration when ChatGPT refuses the first code", async () => {
+    const { account, openBrowser, pages, tabs, tokenRequests } = await setup({ refusedCodes: 1 });
+
+    expect(await account.signIn({ openBrowser })).toEqual({ isSignedIn: true, email: "jo@example.com" });
+
+    const [first, second] = pages.map((page) => Object.fromEntries(page.searchParams));
+    expect(pages).toHaveLength(2);
+    expect(second).toMatchObject({ client_id: "client-1", ext_agent_host_id: first?.ext_agent_host_id });
+    expect(second).not.toHaveProperty("agent_name_hint");
+    for (const name of ["state", "nonce", "code_challenge"]) expect(second?.[name]).not.toBe(first?.[name]);
+    expect(tokenRequests()).toMatchObject([{ client_id: "client-1" }, { client_id: "client-1" }]);
+    await expect.poll(() => tabs).toEqual([expect.stringContaining("You're signed in.")]);
+  });
+
+  it("says what may help when ChatGPT keeps refusing the code", async () => {
+    const { account, openBrowser, pages, tabs } = await setup({ refusedCodes: 2 });
+    await expect(account.signIn({ openBrowser })).rejects.toThrow(/invalid_grant.*Plus and Pro plans only/);
+    expect(pages).toHaveLength(2);
+    expect((await account.status()).isSignedIn).toBe(false);
+    await expect.poll(() => tabs).toEqual([expect.stringContaining("didn't finish")]);
+  });
+
+  it("says what may help when the user gives up on the second round", async () => {
+    const { account } = await setup({ refusedCodes: 1 });
+    const controller = new AbortController();
+    const giveUp = async (url: string) => {
+      const page = new URL(url).searchParams;
+      const back = `${page.get("redirect_uri")}?code=code-1&client_id=client-1&state=${page.get("state")}`;
+      await fetch(back, { redirect: "manual" });
+      controller.abort();
+    };
+    await expect(account.signIn({ openBrowser: giveUp, signal: controller.signal })).rejects.toThrow(
+      /cancelled.*Plus and Pro plans only/,
+    );
+  });
+
   it("stops waiting when the user declines or cancels", async () => {
     const { account } = await setup();
     const decline = async (url: string) => {

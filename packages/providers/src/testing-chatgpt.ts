@@ -11,6 +11,8 @@ export interface FakeChatGptOptions {
   claims?: Record<string, unknown>;
   /** Signs the ID token with a key other than the published one. */
   hasWrongSignature?: boolean;
+  /** Refuses this many sign-in codes before taking one. */
+  refusedCodes?: number;
   /** Answers every renewal with this error code. */
   refreshError?: string;
   /** Answers sign-outs with this HTTP status. */
@@ -48,6 +50,8 @@ export function fakeChatGpt(options: FakeChatGptOptions = {}): {
   requests: RecordedRequest[];
   /** The sign-in pages opened. */
   pages: URL[];
+  /** What the browser tab showed at the end of each sign-in. */
+  tabs: string[];
   /** Access tokens the API refuses. */
   refused: Set<string>;
 } {
@@ -55,8 +59,10 @@ export function fakeChatGpt(options: FakeChatGptOptions = {}): {
   const other = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const requests: RecordedRequest[] = [];
   const pages: URL[] = [];
+  const tabs: string[] = [];
   const refused = new Set<string>();
   let issued = 0;
+  let codesToRefuse = options.refusedCodes ?? 0;
 
   const idToken = (clientId: string): string => {
     const page = pages.at(-1);
@@ -86,7 +92,9 @@ export function fakeChatGpt(options: FakeChatGptOptions = {}): {
         .update(form.get("code_verifier") ?? "")
         .digest("base64url");
       const isPkceValid = challenge === pages.at(-1)?.searchParams.get("code_challenge");
-      if (!isPkceValid) return Response.json({ error: "invalid_grant" }, { status: 400 });
+      const isRefused = codesToRefuse > 0;
+      codesToRefuse -= 1;
+      if (!isPkceValid || isRefused) return Response.json({ error: "invalid_grant" }, { status: 400 });
     }
     issued += 1;
     return Response.json({
@@ -133,6 +141,7 @@ export function fakeChatGpt(options: FakeChatGptOptions = {}): {
     }
   };
 
+  /** The user signing in on the page at `url`, then the browser following where the app sends it. */
   const openBrowser = async (url: string): Promise<void> => {
     const page = new URL(url);
     pages.push(page);
@@ -142,7 +151,10 @@ export function fakeChatGpt(options: FakeChatGptOptions = {}): {
     if (page.searchParams.get("client_id") === "dynamic_agent_client") {
       back.searchParams.set("client_id", `client-${pages.length}`);
     }
-    await globalThis.fetch(back);
+    const answer = await globalThis.fetch(back, { redirect: "manual" });
+    const next = answer.headers.get("location");
+    if (next !== null) return openBrowser(next);
+    tabs.push(await answer.text());
   };
-  return { fetch, openBrowser, requests, pages, refused };
+  return { fetch, openBrowser, requests, pages, tabs, refused };
 }
