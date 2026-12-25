@@ -909,15 +909,17 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   number, never overwritten), so the models find them later without anything appearing in the project. When code needs
   one, a chunk adds a project file whose content is the stand-in `larkcode-file:<name>` (`chatFileStandIn`); git
   resolves it to the sent file's bytes when the files are written, and a name that doesn't exist goes back to the model.
-  In the chat, `cp` from the folder does the same. The turn's trigger records each (`ChatAttachmentSchema`: id, name,
-  kind, size, path); the chat shows them as chips, with thumbnails from `session.readAttachment`. For the models,
-  `withAttachments` adds the images' names and quotes each text file in the message text, and `runRole`'s `images` sends
-  the images with the prompt's last user message (`Message.images`; the AI SDK adapter turns them into image parts). The
-  triage, explain mode and the spec writer (questions and draft, new requests and feedback) see the images; the spec has
-  to describe what matters in them, since later steps only read the spec. Plan and re-plan feedback get the text files
-  only. Earlier messages' attachments are named in the history, not sent again. Text files become part of `request.md`.
-  A taken plan offer reloads its message's files. The chat's `read` tool shows the model an image it reads, and goes on
-  without it when the model can't read images.
+  In the chat, `cp` from the state folder does the same without asking: `decidePermission` lets the chat look at the
+  project's state folder and copy out of it, asks before anything that changes it, and `harnessGuard` refuses to delete it
+  or touch another project's. Pictures older versions kept in `attachments/` count as sent files too. The turn's trigger
+  records each (`ChatAttachmentSchema`: id, name, kind, size, path); the chat shows them as chips, with thumbnails from
+  `session.readAttachment`. For the models, `withAttachments` adds the images' names and quotes each text file in the
+  message text, and `runRole`'s `images` sends the images with the prompt's last user message (`Message.images`; the AI
+  SDK adapter turns them into image parts). The triage, explain mode and the spec writer (questions and draft, new
+  requests and feedback) see the images; the spec has to describe what matters in them, since later steps only read the
+  spec. Plan and re-plan feedback get the text files only. Earlier messages' attachments are named in the history, not
+  sent again. Text files become part of `request.md`. A taken plan offer reloads its message's files. The chat's `read`
+  tool shows the model an image it reads, and goes on without it when the model can't read images.
 
 ### Resuming an interrupted step
 

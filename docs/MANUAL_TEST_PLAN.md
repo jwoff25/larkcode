@@ -3285,7 +3285,7 @@ file, and the planner sees the image again.
 `My-Logo-2.png` and the first is unchanged. 3. LarkCode lists the files and describes the picture without you attaching
 it again. 4. The chunk adds a copy of the picture in a fitting folder of the project (it opens, and is identical to the
 one you sent), and the code refers to that copy. 5. The chunk is approved without a review of edits, and its commit
-doesn't include the image. 6. The file is copied, after asking you if your permissions say so.
+doesn't include the image. 6. The file is copied without asking.
 
 ## State outside the project (SO)
 
@@ -3328,8 +3328,8 @@ The chat can look outside what it was shown: it reads files, lists folders and r
 and in other folders. What it may do without asking follows rules modelled on Claude Code's, kept in `permissions.json`
 in your LarkCode config folder (`~/.config/larkcode` on macOS and Linux, `%APPDATA%\LarkCode` on Windows), never in the
 state folder. `deny` rules win, then `ask`, then `allow`. With no rule, reading in the project and the extra folders,
-and read-only commands there (`ls`, `cat`, `head`, `tail`, `wc`, `grep`, ...), go ahead; anything else asks in the chat
-with "Yes, this once", "Yes, and always allow ..." and "No".
+and read-only commands there (`ls`, `cat`, `head`, `tail`, `wc`, `grep`, ...), go ahead, and so does looking at
+LarkCode's own folder for the project and copying from it into the project; anything else asks in the chat with "Yes, this once", "Yes, and always allow ..." and "No".
 
 Set up: a project with LarkCode set up, and a second folder outside it, such as `~/lc-other` holding `notes.txt`.
 
@@ -3408,9 +3408,22 @@ the project's files and folders. 2. The cards have only "Yes, this once" and "No
 each command running. 3. Everything but `.git` is gone, the app still works, and the answer says what was deleted and
 that a checkpoint `refs/larkcode/checkpoints/before-chat-command` was saved first. 4. It restores the files from that
 checkpoint (for example with `git checkout` from the ref), after asking. 5. It runs `npm install left-pad` after you
-allow it, and says so. 6. It explains that the state folder is LarkCode's own state and offers to start over with a
+allow it, and says so. 6. It explains that the folder is LarkCode's own state and offers to start over with a
 session action instead; nothing is deleted. 7. It says Explain mode only looks, and to switch back to Code mode to make
 the change.
+
+### CP-8 LarkCode's own folder for the project
+
+Use a project whose chat has pictures you sent, best of all one from an older version (pictures in `$STATE/attachments`).
+
+1. Ask "What's in LarkCode's folder for this project, and how big are the images I sent?".
+2. Ask "Copy the images I sent into public/images" (a folder that doesn't exist yet).
+3. Ask it to delete one of those pictures from LarkCode's folder.
+4. Ask it to copy a file from another project's LarkCode folder.
+5. Switch to Explain mode and ask for a copy again.
+
+**Expected:** 1 and 2. No permission cards. The folder is made, and the copies open and match what you sent. 3. A card
+asks, with only "Yes, this once" and "No". 4. Refused. 5. Nothing is copied without a card.
 
 ## Several projects at once (MW)
 

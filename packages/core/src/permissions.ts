@@ -3,9 +3,8 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type GitHubWriteAccess, GitHubWriteAccessSchema } from "@larkcode/schema";
 import { z } from "zod";
-import { chatFilesDir } from "./chat-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
-import { projectsDir, realPathOfNearest } from "./state-dir.js";
+import { projectStateDir, projectsDir, realPathOfNearest } from "./state-dir.js";
 import { atomicWrite } from "./store.js";
 import { userConfigDir } from "./user-config.js";
 
@@ -93,6 +92,8 @@ export interface PermissionContext {
   home: string;
   /** More folders the chat may read without asking, like the project: the user's skill folders. */
   readableFolders?: readonly string[];
+  /** True when the chat only looks (explain mode), so copying a file into the project asks. */
+  isLookOnly?: boolean;
 }
 
 /**
@@ -139,42 +140,176 @@ export function isDestructiveCommand(command: readonly string[]): boolean {
   return false;
 }
 
-/**
- * Why `request` would break LarkCode itself, or undefined when it wouldn't: the folder that holds every project's
- * state (`projectsDir`) changes only through LarkCode (start fresh with a session action instead), so a command other
- * than a read-only one may not work in it, name anything in it or delete a folder that holds it. Rules can't allow
- * these. The one exception is `cp` from this project's chat files, which is how one gets into the project.
- */
-export function harnessGuard(request: ToolRequest, context: PermissionContext): string | undefined {
-  if (request.tool === "read" || request.tool === "github" || READ_ONLY_COMMANDS.includes(request.command[0] ?? ""))
-    return undefined;
-  const reason =
-    "that folder holds LarkCode's own state for its projects, so the chat can't change it: use a session action to " +
-    "start over";
-  // The state can be behind a link (a dotfiles setup, say), and paths in a command aren't resolved.
-  const states = [projectsDir(), realPathOfNearest(projectsDir())];
-  const isInState = (path: string) => states.some((state) => isInside(state, path));
-  const args = pathArguments(request);
-  if (isInState(request.cwd)) return reason;
-  const [program] = request.command;
-  const chatFiles = [chatFilesDir(context.projectRoot), realPathOfNearest(chatFilesDir(context.projectRoot))];
-  const isCopySource = (path: string, i: number) =>
-    program === "cp" && i < args.length - 1 && chatFiles.some((dir) => isInside(dir, path));
-  if (args.some((path, i) => isInState(path) && !isCopySource(path, i))) return reason;
-  if (program !== undefined && DESTRUCTIVE_COMMANDS.includes(program)) {
-    // A script can name it without it being an argument of its own.
-    if (request.command.slice(1).some((arg) => states.some((state) => arg.includes(state)))) return reason;
-    if (args.some((path) => states.some((state) => isInside(path, state)))) return reason;
-  }
-  return undefined;
+/** Programs that only look at files, besides `READ_ONLY_COMMANDS`, that the chat may use on LarkCode's folder unasked. */
+const VIEWING_COMMANDS: readonly string[] = ["cmp", "diff", "file", "md5", "md5sum", "sha256sum", "shasum", "strings"];
+
+/** Programs that change, move or replace the files they are given. */
+const FILE_CHANGING_COMMANDS: readonly string[] = [
+  "chmod",
+  "chown",
+  "dd",
+  "install",
+  "ln",
+  "mkdir",
+  "mv",
+  "patch",
+  "rsync",
+  "tee",
+  "touch",
+  "truncate",
+  "copy",
+  "move",
+  "ren",
+  "robocopy",
+  "xcopy",
+  "Copy-Item",
+  "Move-Item",
+  "Rename-Item",
+  "Set-Content",
+];
+
+/** `find` options that delete, write or run something. */
+const FIND_ACTIONS: readonly string[] = [
+  "-delete",
+  "-exec",
+  "-execdir",
+  "-ok",
+  "-okdir",
+  "-fls",
+  "-fprint",
+  "-fprint0",
+  "-fprintf",
+];
+
+/** The project's state folder, as it is named and as it really is: it can be behind a link (a dotfiles setup, say). */
+export function stateFolders(projectRoot: string): string[] {
+  const dir = projectStateDir(projectRoot);
+  return [...new Set([dir, realPathOfNearest(dir)])];
+}
+
+/** True when `path` is inside one of `folders`. */
+function isInsideAny(folders: readonly string[], path: string): boolean {
+  return folders.some((folder) => isInside(folder, path));
 }
 
 /**
+ * Why `request` would break LarkCode itself, or undefined when it wouldn't. A command may not reach the state of
+ * other projects, nor delete or replace this project's state folder as a whole: starting over is a session action. The
+ * files inside this project's own folder are the user's call (see `decidePermission`). Rules can't allow these.
+ */
+export function harnessGuard(request: ToolRequest, context: PermissionContext): string | undefined {
+  if (request.tool !== "run" || READ_ONLY_COMMANDS.includes(request.command[0] ?? "")) return undefined;
+  const reason =
+    "that folder holds LarkCode's own state for its projects, so the chat can't change it: use a session action to " +
+    "start over";
+  const all = [projectsDir(), realPathOfNearest(projectsDir())];
+  const own = stateFolders(context.projectRoot);
+  const isOthers = (path: string) => isInsideAny(all, path) && !isInsideAny(own, path);
+  const args = pathArguments(request);
+  if (isOthers(request.cwd) || args.some(isOthers)) return reason;
+  if (!isDestructiveCommand(request.command) && !isFileChanging(request)) return undefined;
+  // Deleting or moving the folder itself, or one that holds it, takes the whole session with it.
+  const isCopy = request.command[0] === "cp";
+  if (!isCopy && args.some((path) => own.some((dir) => isInside(path, dir)))) return reason;
+  // A script can name it without it being an argument of its own.
+  const scripts = request.command.slice(1).filter((arg) => /\s/.test(arg));
+  const namesFolder = (arg: string) => {
+    // A path to something in this project's folder is fine; the folder itself, or another project's, isn't.
+    const rest = own.reduce(
+      (text, dir) =>
+        text
+          .split(`${dir}${sep}`)
+          .reduce((before, after) => (/^\w/.test(after) ? before + after : `${before}${dir}${sep}${after}`)),
+      arg,
+    );
+    return all.some((dir) => rest.includes(dir));
+  };
+  return scripts.some(namesFolder) ? reason : undefined;
+}
+
+/** True for a program that changes the files it is given, and for `cp`, which can replace one. */
+function isFileChanging(request: Extract<ToolRequest, { tool: "run" }>): boolean {
+  const program = request.command[0] ?? "";
+  return program === "cp" || FILE_CHANGING_COMMANDS.includes(program);
+}
+
+/** True when a command deletes or changes something in this project's state folder, which asks every time. */
+function changesOwnState(request: Extract<ToolRequest, { tool: "run" }>, context: PermissionContext): boolean {
+  const own = stateFolders(context.projectRoot);
+  if (request.command[0] === "cp") {
+    const target = copyTarget(request);
+    return target === undefined ? touchesOwnState(request, own) : isInsideAny(own, target);
+  }
+  return (isDestructiveCommand(request.command) || isFileChanging(request)) && touchesOwnState(request, own);
+}
+
+/** True when a command runs in this project's state folder or names something in it. */
+function touchesOwnState(request: Extract<ToolRequest, { tool: "run" }>, own: readonly string[]): boolean {
+  return (
+    isInsideAny(own, request.cwd) ||
+    pathArguments(request).some((path) => isInsideAny(own, path)) ||
+    request.command.some((arg) => own.some((dir) => arg.includes(dir)))
+  );
+}
+
+/** Where a plain `cp` writes, absolute; undefined when its options could make it another argument (`-t`, `--target-directory`). */
+function copyTarget(request: Extract<ToolRequest, { tool: "run" }>): string | undefined {
+  const args = request.command.slice(1);
+  if (args.some((arg) => arg.startsWith("-") && !/^-[RrapnvfP]+$/.test(arg))) return undefined;
+  const paths = args.filter((arg) => !arg.startsWith("-"));
+  const target = paths.at(-1);
+  return paths.length < 2 || target === undefined ? undefined : resolve(request.cwd, target);
+}
+
+/**
+ * True for a command on LarkCode's folder for this project that can't harm anything, so it needs no permission: one
+ * that only looks, or a copy from that folder into the project (outside `.git`).
+ */
+function isSafeOnOwnState(
+  request: Extract<ToolRequest, { tool: "run" }>,
+  folders: readonly string[],
+  context: PermissionContext,
+): boolean {
+  const own = stateFolders(context.projectRoot);
+  const [program = "", ...options] = request.command;
+  if (!touchesOwnState(request, own)) return false;
+  if (![request.cwd, ...pathArguments(request)].every((path) => isInsideAny([...folders, ...own], path))) return false;
+  if (program === "cp") {
+    const target = copyTarget(request);
+    return target !== undefined && !context.isLookOnly && isProjectFile(target, context.projectRoot);
+  }
+  if (program === "find") return !options.some((option) => FIND_ACTIONS.includes(option));
+  // macOS's image tool: only `-g` reads; its other options change the picture in place.
+  if (program === "sips")
+    return options.every((option) => !option.startsWith("-") || option === "-g" || option === "--getProperty");
+  if (program === "file") return !options.some((option) => /^-[^-]*C|^--compile/.test(option));
+  return VIEWING_COMMANDS.includes(program);
+}
+
+/** True for a `mkdir` in the project, which harms nothing and is what a copy into a new folder needs first. */
+function makesProjectFolder(request: Extract<ToolRequest, { tool: "run" }>, context: PermissionContext): boolean {
+  const [program, ...args] = request.command;
+  if (program !== "mkdir" || context.isLookOnly) return false;
+  if (args.some((arg) => arg.startsWith("-") && !/^-[pv]+$/.test(arg))) return false;
+  return pathArguments(request).every((path) => isProjectFile(path, context.projectRoot));
+}
+
+/** True when `path` really is in the project (a link can lead out of it) and not in a `.git` folder. */
+function isProjectFile(path: string, projectRoot: string): boolean {
+  const root = realPathOfNearest(resolve(projectRoot));
+  const real = realPathOfNearest(path);
+  return isInside(root, real) && !relative(root, real).split(sep).includes(".git");
+}
+
+const CHANGES_STATE_REASON = "It changes LarkCode's own files for this project, so LarkCode asks every time";
+
+/**
  * Decides whether the chat may make `request`: `harnessGuard` refuses anything that would break LarkCode, then a
- * matching `deny` rule refuses it, then a matching `ask` rule asks,
- * then a matching `allow` rule allows it. With no matching rule, reading inside the project or an extra folder is
- * allowed, and so is a read-only command (see `READ_ONLY_COMMANDS`) whose folder and paths are all inside them;
- * anything else asks.
+ * matching `deny` rule refuses it, then a matching `ask` rule asks. Changing something in LarkCode's folder for this
+ * project always asks. Then a matching `allow` rule allows it. With no matching rule, reading inside the project, an extra
+ * folder or LarkCode's folder for the project is allowed, and so is a read-only command (see `READ_ONLY_COMMANDS`)
+ * whose folder and paths are all inside them, a copy from LarkCode's folder into the project, and a new folder in the
+ * project; anything else asks.
  */
 export function decidePermission(
   request: ToolRequest,
@@ -184,6 +319,9 @@ export function decidePermission(
   const guard = harnessGuard(request, context);
   if (guard) return { decision: "deny", reason: guard };
   for (const list of ["deny", "ask", "allow"] as const) {
+    if (list === "allow" && request.tool === "run" && changesOwnState(request, context)) {
+      return { decision: "ask", reason: CHANGES_STATE_REASON };
+    }
     const rule = permissions[list].find((r) => ruleMatches(r, request, context));
     if (rule)
       return {
@@ -200,7 +338,11 @@ export function decidePermission(
     );
     if (denied) return { decision: "deny", reason: `${denied} is denied to Read` };
   }
-  const folders = [...workingDirectories(permissions, context), ...(context.readableFolders ?? [])];
+  const folders = [
+    ...workingDirectories(permissions, context),
+    ...stateFolders(context.projectRoot),
+    ...(context.readableFolders ?? []),
+  ];
   if (request.tool === "read") {
     return folders.some((folder) => isInside(folder, request.path))
       ? { decision: "allow", reason: "Inside a folder LarkCode may read" }
@@ -209,6 +351,12 @@ export function decidePermission(
   const program = request.command[0];
   if (isDestructiveCommand(request.command)) {
     return { decision: "ask", reason: "It can delete files, so LarkCode asks every time" };
+  }
+  if (isSafeOnOwnState(request, folders, context)) {
+    return { decision: "allow", reason: "Safe to do with LarkCode's files for this project" };
+  }
+  if (makesProjectFolder(request, context)) {
+    return { decision: "allow", reason: "It only makes a folder in the project" };
   }
   if (program === undefined || !READ_ONLY_COMMANDS.includes(program)) {
     return { decision: "ask", reason: "Not a read-only command" };
@@ -349,7 +497,7 @@ function pathArguments(request: Extract<ToolRequest, { tool: "run" }>): string[]
  * What "always allow" remembers for `request`, so the same kind of request goes ahead next time: the folder it
  * reached outside the working folders, and for a command that isn't read-only, a rule for that command and its
  * subcommand (`Bash(git status:*)`, `Bash(ls:*)`). Nothing for a command that can delete files
- * (`isDestructiveCommand`), which asks every time.
+ * (`isDestructiveCommand`) or changes LarkCode's own files, which asks every time.
  */
 export function alwaysAllowFor(
   request: ToolRequest,
@@ -363,11 +511,12 @@ export function alwaysAllowFor(
     };
   }
   const folders = workingDirectories(permissions, context);
-  const outside = (path: string) => !folders.some((folder) => isInside(folder, path));
+  const own = stateFolders(context.projectRoot);
+  const outside = (path: string) => !isInsideAny([...folders, ...own], path);
   if (request.tool === "read") {
     return { rules: [], directories: outside(request.path) ? [request.path] : [] };
   }
-  if (isDestructiveCommand(request.command)) return { rules: [], directories: [] };
+  if (isDestructiveCommand(request.command) || changesOwnState(request, context)) return { rules: [], directories: [] };
   const directories = [request.cwd, ...pathArguments(request)]
     .filter(outside)
     .map((path) => (path === request.cwd ? path : dirname(path)));

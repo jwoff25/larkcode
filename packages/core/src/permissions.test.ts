@@ -1,5 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { chatFilesDir } from "./chat-files.js";
 import { LarkCodeError } from "./errors.js";
@@ -51,33 +51,79 @@ describe("decidePermission", () => {
     expect(decidePermission(run("/work/app", "git", "status"), rules(), context).decision).toBe("ask");
   });
 
-  it("keeps every command but a read-only one out of LarkCode's state, whatever the rules allow", () => {
+  it("never lets LarkCode's folder be deleted, or other projects' be changed, whatever the rules allow", () => {
     const permissions = rules({ allow: ["Bash"] });
     const decide = (...command: string[]) => decidePermission(run("/work/app", ...command), permissions, context);
     const state = projectStateDir("/work/app");
     expect(decide("rm", "-rf", state).decision).toBe("deny");
-    expect(decide("rm", "-rf", join(state, "chat.json")).decision).toBe("deny");
     expect(decide("rm", "-rf", dirname(projectsDir())).decision).toBe("deny");
+    expect(decide("mv", state, "old").decision).toBe("deny");
     expect(decide("bash", "-c", `rm -rf ${state}`).decision).toBe("deny");
-    expect(decide("cp", "chat.json", state).decision).toBe("deny");
-    expect(decidePermission(run(state, "touch", "x"), permissions, context).decision).toBe("deny");
+    expect(decide("bash", "-c", `rm -rf ${state}${sep}`).decision).toBe("deny");
+    expect(decidePermission(run(state, "rm", "-rf", "."), permissions, context).decision).toBe("deny");
     expect(decide("rm", "-rf", state).reason).toContain("LarkCode's own state");
-    // Another project's state is as much out of reach.
-    expect(decide("rm", "-rf", projectStateDir("/work/other")).decision).toBe("deny");
+    const other = projectStateDir("/work/other");
+    expect(decide("rm", "-rf", other).decision).toBe("deny");
+    expect(decide("cp", join(other, "chat.json"), "chat.json").decision).toBe("deny");
     // Nothing of LarkCode's is in the project, so the user may have all of it wiped.
     expect(decide("rm", "-rf", ".").decision).toBe("allow");
     expect(decide("git", "clean", "-fdx").decision).toBe("allow");
-    expect(decide("ls", state).decision).toBe("allow");
   });
 
-  it("lets a file the user sent be copied into the project, but not moved or overwritten", () => {
-    const decide = (...command: string[]) =>
-      decidePermission(run("/work/app", ...command), rules({ allow: ["Bash"] }), context).decision;
+  it("looks at and copies from LarkCode's folder for the project without asking", () => {
+    const decide = (cwd: string, ...command: string[]) =>
+      decidePermission(run(cwd, ...command), rules(), context).decision;
+    const state = projectStateDir("/work/app");
+    const older = join(state, "attachments", "3892f0f3.png");
+    expect(decidePermission(read(join(state, "spec.md")), rules(), context).decision).toBe("allow");
+    expect(decide("/work/app", "ls", "-la", state)).toBe("allow");
+    expect(decide(state, "ls")).toBe("allow");
+    expect(decide(state, "file", "attachments/3892f0f3.png")).toBe("allow");
+    expect(decide("/work/app", "sips", "-g", "pixelWidth", "-g", "pixelHeight", older)).toBe("allow");
+    expect(decide("/work/app", "find", state, "-name", "*.png")).toBe("allow");
+    expect(decide("/work/app", "cp", older, "public/images/screen.png")).toBe("allow");
+    expect(decide("/work/app", "cp", "-n", join(chatFilesDir("/work/app"), "logo.png"), "public")).toBe("allow");
+    expect(decide("/work/app", "mkdir", "-p", "public/images")).toBe("allow");
+  });
+
+  it("asks before anything that could change LarkCode's folder, or reach past it and the project", () => {
+    const decide = (cwd: string, ...command: string[]) =>
+      decidePermission(run(cwd, ...command), rules(), context).decision;
+    const state = projectStateDir("/work/app");
     const logo = join(chatFilesDir("/work/app"), "logo.png");
-    expect(decide("cp", logo, "public/logo.png")).toBe("allow");
-    expect(decide("cp", "public/logo.png", logo)).toBe("deny");
-    expect(decide("mv", logo, "public/logo.png")).toBe("deny");
-    expect(decide("cp", join(projectStateDir("/work/app"), "chat.json"), "chat.json")).toBe("deny");
+    expect(decide("/work/app", "sips", "-Z", "200", logo)).toBe("ask");
+    expect(decide("/work/app", "find", state, "-delete")).toBe("ask");
+    expect(decide("/work/app", "node", join(state, "x.mjs"))).toBe("ask");
+    expect(decide("/work/app", "cp", logo, "/srv/logo.png")).toBe("ask");
+    expect(decide("/work/app", "cp", logo, ".git/hooks/pre-commit")).toBe("ask");
+    expect(decide("/work/app", "cp", "-t", "/srv", logo)).toBe("ask");
+    expect(decide("/work/app", "mkdir", "../elsewhere")).toBe("ask");
+  });
+
+  it("asks every time before changing something in LarkCode's folder, even when a rule allows the command", () => {
+    const permissions = rules({ allow: ["Bash"] });
+    const state = projectStateDir("/work/app");
+    const logo = join(chatFilesDir("/work/app"), "logo.png");
+    const requests = [
+      run("/work/app", "rm", logo),
+      run("/work/app", "mv", logo, "public/logo.png"),
+      run("/work/app", "cp", "public/logo.png", logo),
+      run("/work/app", "cp", "chat.json", state),
+      run(state, "touch", "x"),
+      run("/work/app", "bash", "-c", `rm ${logo}`),
+    ];
+    for (const request of requests) {
+      expect(decidePermission(request, permissions, context).decision).toBe("ask");
+      expect(alwaysAllowFor(request, permissions, context)).toEqual({ rules: [], directories: [] });
+    }
+  });
+
+  it("copies nothing into the project unasked when the chat only looks", () => {
+    const logo = join(chatFilesDir("/work/app"), "logo.png");
+    const looking = { ...context, isLookOnly: true };
+    expect(decidePermission(run("/work/app", "cp", logo, "logo.png"), rules(), looking).decision).toBe("ask");
+    expect(decidePermission(run("/work/app", "mkdir", "public"), rules(), looking).decision).toBe("ask");
+    expect(decidePermission(run("/work/app", "file", logo), rules(), looking).decision).toBe("allow");
   });
 
   it("asks every time before a command that can delete files, and never remembers it", () => {
