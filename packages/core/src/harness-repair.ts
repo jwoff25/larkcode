@@ -2,11 +2,10 @@ import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { HarnessProblem, RecoveryMethod } from "@larkcode/schema";
-import { ATTACHMENTS_DIR } from "./attachments.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper, type ListedCheckpoint } from "./git.js";
 import { checkHarness, isRepairable } from "./harness-health.js";
-import { CHAT_FILES_DIR, HARNESS_DIR, HARNESS_FILES, HarnessStore, parseLogLines } from "./store.js";
+import { ATTACHMENTS_DIR, CHAT_FILES_DIR, HARNESS_DIR, HARNESS_FILES, HarnessStore, parseLogLines } from "./store.js";
 
 /** Checkpoint labels that back up the state folder before a recovery changes it. They hold the broken files. */
 const BACKUP_LABELS = {

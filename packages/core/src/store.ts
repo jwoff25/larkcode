@@ -64,6 +64,11 @@ export const HARNESS_DIR = ".harness";
 /** The folder in a state folder that keeps the files the user sent in the chat, under their own names. */
 export const CHAT_FILES_DIR = "assets";
 
+/**
+ * The folder in a state folder that keeps files older versions saved from the chat, named by a hash of their contents.
+ */
+export const ATTACHMENTS_DIR = "attachments";
+
 /** How a chunk's manual tests name the test data folder on disk; the store fills in where it really is. */
 const TEST_DATA_PATTERN = /(["']?)(?:\.\/)?(?:larkcode-test-data|\.harness\/test-data)\/([\w./-]*)(\1)/g;
 

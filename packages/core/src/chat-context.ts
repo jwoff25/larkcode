@@ -1,11 +1,12 @@
 import { readdir, stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { chatFilesDir, listChatFiles } from "./chat-files.js";
+import { chatFilesDir, listChatFiles, listOlderChatImages, olderChatFilesDir } from "./chat-files.js";
 import type { ChatToolsOptions } from "./chat-tools.js";
 import { errorMessage } from "./errors.js";
 import { GitHubClient, githubToken } from "./github.js";
 import { describeRepository } from "./github-tools.js";
 import { expandPath, type PermissionContext } from "./permissions.js";
+import { projectStateDir } from "./state-dir.js";
 
 /** Most entries of an attached folder the prompt lists. */
 const MAX_FOLDER_ENTRIES = 100;
@@ -27,16 +28,26 @@ export async function readChatContext(projectRoot: string, tools: ChatToolsOptio
 /** Most chat files the prompt names; the newest names are no more use than a listing the model can ask for. */
 const MAX_LISTED_CHAT_FILES = 50;
 
-/** Where the files the user has sent in the chat are, and their names, for the prompt. */
+/** LarkCode's folder for the project, and the files the user has sent in the chat that it keeps, for the prompt. */
 async function describeChatFiles(projectRoot: string): Promise<string> {
-  const dir = chatFilesDir(projectRoot);
-  const names = await listChatFiles(projectRoot);
-  if (names.length === 0) return `Chat files folder: ${dir} (the user hasn't sent any files yet)`;
-  const more = names.length - MAX_LISTED_CHAT_FILES;
-  return (
-    `Chat files folder: ${dir}\nFiles the user has sent: ${names.slice(0, MAX_LISTED_CHAT_FILES).join(", ")}` +
-    (more > 0 ? ` and ${more} more` : "")
-  );
+  const older = await listOlderChatImages(projectRoot);
+  const names = (await listChatFiles(projectRoot)).filter((name) => !older.includes(name));
+  const listed = (all: readonly string[]) => {
+    const more = all.length - MAX_LISTED_CHAT_FILES;
+    return `${all.slice(0, MAX_LISTED_CHAT_FILES).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+  };
+  return [
+    `LarkCode's folder for this project: ${projectStateDir(projectRoot)}`,
+    names.length === 0
+      ? `Files the user has sent, in ${chatFilesDir(projectRoot)}: none yet`
+      : `Files the user has sent, in ${chatFilesDir(projectRoot)}: ${listed(names)}`,
+    ...(older.length === 0
+      ? []
+      : [
+          `Pictures they sent to an older version, in ${olderChatFilesDir(projectRoot)}, named by a hash (read one to ` +
+            `see what it shows): ${listed(older)}`,
+        ]),
+  ].join("\n");
 }
 
 /**

@@ -10,7 +10,7 @@ import {
   type SmallChange,
 } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
-import { ATTACHMENTS_DIR, loadChatAttachments, saveChatAttachments } from "./attachments.js";
+import { loadChatAttachments, saveChatAttachments } from "./attachments.js";
 import {
   ChatTurnBuilder,
   chatHistory,
@@ -32,7 +32,7 @@ import {
 import { listChatFiles } from "./chat-files.js";
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
-import { HARNESS_FILES, HarnessStore } from "./store.js";
+import { ATTACHMENTS_DIR, HARNESS_FILES, HarnessStore } from "./store.js";
 import {
   BUILD_SCRIPT,
   CHECKS,
