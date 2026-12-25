@@ -33,6 +33,7 @@ describe("combineUiKinds and uiSkillsFor", () => {
       "frontend-design",
       "web-interface-guidelines",
       "design-system-setup",
+      "svg-illustration",
     ]);
     expect(uiSkillsFor("native")).toEqual(["ui-design-fundamentals", "frontend-design"]);
     expect(uiSkillsFor(undefined)).toEqual([]);

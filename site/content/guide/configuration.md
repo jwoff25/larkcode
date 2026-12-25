@@ -66,17 +66,17 @@ see every skill's name and description; the HLD picks the skills that fit the ta
 the models that write the task then follow those skills in full. Run `larkcode skills` to see what the models are given,
 and why a file was left out.
 
-LarkCode also ships eleven built-in skills, adapted for its way of working: `test-driven-development` and
+LarkCode also ships twelve built-in skills, adapted for its way of working: `test-driven-development` and
 `systematic-debugging` (from [obra/superpowers](https://github.com/obra/superpowers), MIT), `frontend-design`
 (from [anthropics/skills](https://github.com/anthropics/skills), Apache-2.0), and `security-and-hardening`,
 `api-and-interface-design`, `code-simplification`, `documentation-and-adrs` and `frontend-ui-engineering` (from
 [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills), MIT), `web-interface-guidelines` (from
 [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines), MIT) and
 `ui-design-fundamentals` (LarkCode's own summary of WCAG 2.2, Nielsen Norman Group, Material Design, Apple's Human
-Interface Guidelines and Refactoring UI) and `design-system-setup` (LarkCode's own guide to setting up a component kit
-and design tokens). They are plain Markdown, with no scripts. A task with a user interface
-always follows `ui-design-fundamentals` and `frontend-design` (and, on the web, `web-interface-guidelines` and
-`design-system-setup`), even if
+Interface Guidelines and Refactoring UI), `design-system-setup` (LarkCode's own guide to setting up a component kit
+and design tokens) and `svg-illustration` (LarkCode's own guide to icons and drawings). They are plain Markdown, with no scripts. A task with a user interface
+always follows `ui-design-fundamentals` and `frontend-design` (and, on the web, `web-interface-guidelines`,
+`design-system-setup` and `svg-illustration`), even if
 the planner didn't choose them, and its HLD has a **Design direction** section that every chunk follows. A skill of yours with the same name replaces one, and **Use LarkCode's built-in skills** in Settings (or
 `larkcode config set skills.builtin off`) turns them off.
 
