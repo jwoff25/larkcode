@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_API_KEY_ENV, type ModelProvider } from "@larkcode/providers";
+import { DEFAULT_API_KEY_ENV, type ModelProvider, type ModelSource } from "@larkcode/providers";
 import { type Config, EnvVarNameSchema, isProviderEndpoint, type ModelRef, type Role } from "@larkcode/schema";
 import { z } from "zod";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
@@ -25,7 +25,7 @@ export interface KeyedEndpoint {
  * no key variable (a local server such as Ollama), or the variable is empty.
  */
 export function keyedEndpoint(
-  ref: ModelRef,
+  ref: ModelRef | ModelSource,
   env: Readonly<Record<string, string | undefined>>,
 ): KeyedEndpoint | undefined {
   if (ref.baseUrl === undefined || isProviderEndpoint(ref.provider, ref.baseUrl)) return undefined;

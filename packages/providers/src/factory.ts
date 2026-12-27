@@ -231,7 +231,14 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
   }
 }
 
-function resolveApiKey(ref: ModelRef, env: CreateProviderOptions["env"]): string | undefined {
+/**
+ * The API key `ref` uses, or undefined for a provider that needs none.
+ * @throws ProviderConfigError when it needs one that isn't set.
+ */
+export function resolveApiKey(
+  ref: Pick<ModelRef, "provider" | "apiKeyEnv">,
+  env: CreateProviderOptions["env"],
+): string | undefined {
   const variable = ref.apiKeyEnv ?? DEFAULT_API_KEY_ENV[ref.provider];
   if (variable === undefined) return undefined;
   const key = env[variable];

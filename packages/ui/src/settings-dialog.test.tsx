@@ -113,6 +113,31 @@ describe("the Settings dialog", () => {
     expect(await screen.findByText("Saved the settings.")).toBeTruthy();
   });
 
+  it("asks for each provider's models once, for the endpoint as typed", async () => {
+    const listModels = vi.fn(async () => ({
+      models: [{ id: "claude-opus-5-6", name: "Claude Opus 5.6", contextWindow: null }],
+      from: "account" as const,
+      problem: null,
+    }));
+    await openApp(sessionView(), { "session.listModels": listModels });
+    const dialog = await openSettings();
+    const planner = modelRow(dialog, "planner");
+    const everyRole = within(dialog).getByRole("region", { name: "every role" });
+
+    fireEvent.click(within(planner).getByLabelText("Model name"));
+    fireEvent.click(await within(planner).findByRole("option", { name: /claude-opus-5-6/ }));
+    expect(within(planner).getByLabelText("Model name")).toHaveProperty("value", "claude-opus-5-6");
+    fireEvent.click(within(everyRole).getByLabelText("Model for every role"));
+    await within(everyRole).findByRole("option", { name: /claude-opus-5-6/ });
+    expect(listModels.mock.calls).toEqual([[{ provider: "anthropic" }]]);
+
+    fireEvent.change(within(planner).getByLabelText("Base URL"), { target: { value: "https://proxy.test/v1" } });
+    fireEvent.click(within(planner).getByLabelText("Model name"));
+    await waitFor(() =>
+      expect(listModels).toHaveBeenLastCalledWith({ provider: "anthropic", baseUrl: "https://proxy.test/v1" }),
+    );
+  });
+
   it("copies one role's model to every role", async () => {
     const save = vi.fn(async () => result(sessionView()));
     await openApp(sessionView(), { "session.saveSettings": save });

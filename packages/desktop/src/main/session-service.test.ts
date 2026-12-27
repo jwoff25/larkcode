@@ -317,6 +317,33 @@ describe("the desktop session service", () => {
     ]);
   });
 
+  it("lists a provider's models, without the command line's advice when the key is missing", async () => {
+    const root = await repo();
+    const service = createSessionService({
+      projectRoot: root,
+      env: async () => ({ OPENAI_API_KEY: "sk-test" }),
+      notify: () => {},
+      trustFile: join(root, "..", `${Date.now()}-trusted.json`),
+      fetch: async (url) =>
+        String(url).startsWith("https://api.openai.com/")
+          ? Response.json({ data: [{ id: "gpt-5.5" }] })
+          : Response.json({ google: { models: { g: { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash" } } } }),
+    });
+    services.push(service);
+    const list = service.handlers["session.listModels"];
+
+    expect(await list({ provider: "openai" })).toEqual({
+      models: [{ id: "gpt-5.5", name: "gpt-5.5", contextWindow: null }],
+      from: "account",
+      problem: null,
+    });
+    expect(await list({ provider: "google" })).toEqual({
+      models: [{ id: "gemini-3.5-flash", name: "Gemini 3.5 Flash", contextWindow: null }],
+      from: "catalog",
+      problem: "google needs an API key, but GOOGLE_GENERATIVE_AI_API_KEY is not set.",
+    });
+  });
+
   it("asks before a project's custom endpoint gets an API key, and stops when the user says no", async () => {
     const root = await repo();
     const confirmEndpoint = vi.fn(async () => false);

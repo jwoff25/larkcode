@@ -25,6 +25,7 @@ import {
   PlanSchema,
   ProjectPathSchema,
   ProjectSettingsSchema,
+  ProviderKindSchema,
   QuizChoiceSchema,
   QuizModeSchema,
   QuizQuestionSchema,
@@ -312,9 +313,23 @@ export const ChatGptStatusViewSchema = z.strictObject({
 });
 export type ChatGptStatusView = z.infer<typeof ChatGptStatusViewSchema>;
 
-/** A model the ChatGPT plan can run: its id, as `config.json` names it, and its display name. */
-export const ChatGptModelViewSchema = z.strictObject({ id: z.string().min(1), name: z.string().min(1) });
-export type ChatGptModelView = z.infer<typeof ChatGptModelViewSchema>;
+/** The models one provider offers, to choose from in Settings. */
+export const ModelListViewSchema = z.strictObject({
+  models: z.array(
+    z.strictObject({
+      /** As `config.json` names it. */
+      id: z.string().min(1),
+      name: z.string().min(1),
+      /** The most tokens it reads; null when the list doesn't say. */
+      contextWindow: z.number().nullable(),
+    }),
+  ),
+  /** `account`: the provider's own list for the user's key or sign-in. `catalog`: the public models.dev database. */
+  from: z.enum(["account", "catalog"]),
+  /** Why the provider's own list couldn't be read; null when it could. */
+  problem: z.string().nullable(),
+});
+export type ModelListView = z.infer<typeof ModelListViewSchema>;
 
 /** The GitHub connection: where the token comes from, whose it is, and what the chat may do with it. */
 export const GitHubStatusViewSchema = z.strictObject({
@@ -433,8 +448,6 @@ export const RPC_METHODS = {
   "app.cancelChatGptSignIn": { params: NoParamsSchema, result: z.null() },
   /** Signs out. `isConfirmed` is false when ChatGPT couldn't be told, so the user can disconnect LarkCode there. */
   "app.signOutOfChatGpt": { params: NoParamsSchema, result: z.strictObject({ isConfirmed: z.boolean() }) },
-  /** The models the signed-in account's plan can run. */
-  "app.chatGptModels": { params: NoParamsSchema, result: z.array(ChatGptModelViewSchema) },
   /** Shows the host's save dialog and writes the layout to a file to share; the path, or null when cancelled. */
   /** Checks the GitHub token with GitHub and says whose it is. */
   "app.githubStatus": { params: NoParamsSchema, result: GitHubStatusViewSchema },
@@ -603,6 +616,18 @@ export const RPC_METHODS = {
   },
   /** Sends a sample planner prompt to each model in the project's saved settings and reports which ones passed. */
   "session.checkModels": { params: NoParamsSchema, result: z.array(ModelCheckViewSchema) },
+  /**
+   * The models a provider offers, for a model entry as typed in Settings (it needn't be saved). Asks the user before a
+   * key goes to a custom `baseUrl`. A list that can't be read is an answer with a `problem`, not an error.
+   */
+  "session.listModels": {
+    params: z.strictObject({
+      provider: ProviderKindSchema,
+      baseUrl: z.string().min(1).optional(),
+      apiKeyEnv: EnvVarNameSchema.optional(),
+    }),
+    result: ModelListViewSchema,
+  },
   /** Answers a `session.question` notification. */
   "session.answerQuestion": {
     params: z.strictObject({ questionId: z.string().min(1), answer: z.string() }),

@@ -4985,7 +4985,7 @@ terminal, `larkcode chatgpt` says the same account is signed in.
 2. Choose **Use for every role**, save, then **Test saved models**.
 3. Ask for a small change in the chat.
 
-**Expected:** the model field suggests your plan's models. The roles have no Base URL, API key variable or Output limit
+**Expected:** the model field lists your plan's models. The roles have no Base URL, API key variable or Output limit
 fields. The test passes, the change works, and "Using ChatGPT plan · Manage usage" shows under the chat box.
 
 ### CG-3 Decline, cancel and give up
@@ -5080,3 +5080,45 @@ meter says how many exchanges are sent as a summary; every message is still in t
 
 **Expected:** the message is still sent. A note gives its size and says to raise the context size in Settings or choose
 another model. The meter is red and over 100%.
+
+## Choosing models from a list (ML)
+
+### ML-1 Pick a model in Settings
+
+1. With an API key saved for a provider, open **Settings…** and click that provider's **Model name** on a role.
+2. Type part of a name, such as `sonnet`. Use the arrow keys, then Enter.
+3. Open the list again and press Escape. Press Escape once more.
+4. Type a name that isn't in the list and click elsewhere. Save, and open Settings again.
+
+**Expected:** 1. The provider's models are listed, newest first, with "From the provider." below. There are no image,
+audio or embedding models. 2. The list narrows as you type, and Enter fills in the marked model without saving the
+dialog. 3. The first Escape closes only the list, the second the dialog. 4. A note under the field says the name isn't
+in the list and is used as typed; it is saved.
+
+### ML-2 Every provider you have a key for
+
+1. For each of your providers, pick it under **Every role** and open its model list. For one with a **Region**, switch
+   it and open the list again.
+
+**Expected:** each shows models. One that can't list them for your key shows models.dev's, with the reason.
+
+### ML-3 Without a key, and local servers
+
+1. Pick a provider you have no key for and open its list.
+2. Pick **Ollama** with Ollama stopped and open the list. Start Ollama and open it again.
+
+**Expected:** 1. Models from models.dev, and a line saying which key isn't set. 2. First a line saying Ollama couldn't be
+reached; then the models you have pulled.
+
+### ML-4 A custom endpoint
+
+1. Set a role to **OpenAI-compatible** with a base URL and an API key variable that is set, and open its model list.
+
+**Expected:** LarkCode asks before it sends the key there. After No, the line under the list says the key wasn't sent.
+
+### ML-5 On the command line
+
+1. `larkcode models anthropic --list`, then `larkcode models anthropic --list --search opus`.
+2. `larkcode models`.
+
+**Expected:** 1. The models, then only the ones that match. 2. No role's model changed.

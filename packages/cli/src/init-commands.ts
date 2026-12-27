@@ -9,6 +9,7 @@ import {
   initHarness,
   isChatGptSignedIn,
   LarkCodeError,
+  listModels,
   providerKeyName,
   providersWithKeys,
   saveSettings,
@@ -32,7 +33,7 @@ import {
 } from "@larkcode/schema";
 import { printBanner } from "./banner.js";
 import { signInToChatGpt } from "./chatgpt-commands.js";
-import { openStore, prepareState } from "./command-utils.js";
+import { cliEndpointTrust, openStore, prepareState } from "./command-utils.js";
 import type { Io } from "./io.js";
 
 const MODE_CHOICES: Readonly<Record<Mode, string>> = {
@@ -131,18 +132,32 @@ const AGENT_NOTES_MESSAGES = {
 
 /**
  * `larkcode models [provider] [path]`: shows the model each role uses, or puts every role on one provider's model
- * (its default, or `--model`). Other settings in `config.json` are kept.
+ * (its default, or `--model`). Other settings in `config.json` are kept. With `--list` it changes nothing and lists the
+ * provider's models, those with every word of `--search` if given.
  */
 export async function modelsCommand(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { model: { type: "string" }, region: { type: "string" } },
+    options: {
+      model: { type: "string" },
+      region: { type: "string" },
+      list: { type: "boolean", default: false },
+      search: { type: "string" },
+    },
   });
   if (positionals.length > 2) throw new LarkCodeError("models takes a provider and at most one path");
   const [first, second] = positionals;
   const isProvider = first !== undefined && SetupProviderSchema.safeParse(first).success;
   const provider = isProvider ? parseProvider(first, values.model) : undefined;
+  if (values.search !== undefined && !values.list) throw new LarkCodeError("--search goes with --list");
+  if (values.list) {
+    if (!provider) throw new LarkCodeError(providerRequiredMessage(first));
+    if (values.model !== undefined || second !== undefined) {
+      throw new LarkCodeError("models --list takes a provider, and --search or --region, and nothing else");
+    }
+    return listProviderModels(provider, parseRegion(values.region, provider), values.search ?? "", io);
+  }
   if (!isProvider && (values.model !== undefined || values.region !== undefined)) {
     throw new LarkCodeError(providerRequiredMessage());
   }
@@ -165,6 +180,29 @@ export async function modelsCommand(args: string[], io: Io): Promise<number> {
   const { changes } = await saveSettings(root, { ...projectSettings(config), models });
   io.out(changes.length === 0 ? `Models unchanged: ${describeModels(models)}` : `Models: ${describeModels(models)}`);
   await offerMissingKey(provider, io);
+  return 0;
+}
+
+async function listProviderModels(
+  provider: SetupProvider,
+  region: Region | undefined,
+  search: string,
+  io: Io,
+): Promise<number> {
+  const baseUrl = modelsForProvider(provider, undefined, region).planner?.baseUrl;
+  const { models, from, problem } = await listModels(
+    { provider, ...(baseUrl === undefined ? {} : { baseUrl }) },
+    { env: io.env, fetch: io.fetch, signal: io.signal, trust: cliEndpointTrust(io) },
+  );
+  if (problem !== undefined) io.err(problem);
+  if (models.length === 0) return 1;
+  if (from === "catalog") io.err("Listing models.dev's models instead; your account may not have them all.");
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = models.filter(({ id, name }) => words.every((word) => `${id} ${name}`.toLowerCase().includes(word)));
+  const width = Math.max(0, ...matches.map((model) => model.id.length));
+  for (const { id, name } of matches) io.out(name === id ? id : `${id.padEnd(width)}  ${name}`);
+  if (matches.length === 0) io.out(`None of ${provider}'s ${models.length} models match "${search}".`);
+  else io.out(`Use one with "larkcode models ${provider} --model <id>".`);
   return 0;
 }
 

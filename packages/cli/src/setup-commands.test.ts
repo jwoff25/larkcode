@@ -416,3 +416,26 @@ describe("findOnPath", () => {
     expect(await findOnPath("tool", { Path: dir, PATHEXT: ".EXE;.CMD" }, "win32")).toBe(join(dir, "tool.CMD"));
   });
 });
+
+describe("larkcode models --list", () => {
+  it("lists a provider's models that match, without needing a project", async () => {
+    const { io, out, err } = await harness({ OPENAI_API_KEY: "sk" });
+    const data = [{ id: "gpt-6.2" }, { id: "gpt-5.5" }, { id: "o9" }];
+    const fetch = async () => Response.json({ data });
+
+    expect(await run(["models", "openai", "--list", "--search", "gpt"], { ...io, fetch })).toBe(0);
+
+    expect(out).toEqual(["gpt-6.2", "gpt-5.5", 'Use one with "larkcode models openai --model <id>".']);
+    expect(err).toEqual([]);
+  });
+
+  it("needs a provider, and refuses to list and set at once", async () => {
+    const { io, err } = await harness();
+    expect(await run(["models", "--list"], io)).toBe(1);
+    expect(err.pop()).toMatch(/Name a provider first/);
+    expect(await run(["models", "openai", "--list", "--model", "gpt-5.5"], io)).toBe(1);
+    expect(err.pop()).toMatch(/takes a provider, and --search or --region/);
+    expect(await run(["models", "openai", "--search", "gpt"], io)).toBe(1);
+    expect(err.pop()).toMatch(/--search goes with --list/);
+  });
+});

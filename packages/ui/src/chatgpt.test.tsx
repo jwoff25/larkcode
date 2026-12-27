@@ -107,17 +107,22 @@ describe("choosing the ChatGPT plan", () => {
   });
 
   it("suggests the plan's models in Settings and hides what they can't have", async () => {
+    const listModels = vi.fn(async () => ({
+      models: [{ id: "gpt-6.2-sol", name: "GPT-6.2 Sol", contextWindow: null }],
+      from: "account" as const,
+      problem: null,
+    }));
     const session = await openApp(onChatGpt(), {
       "session.getView": vi.fn(async () => onChatGpt()),
       "app.chatGptStatus": vi.fn(async () => SIGNED_IN),
+      "session.listModels": listModels,
     });
     await screen.findByRole("region", { name: "Chat" });
     session.server.notify("app.menuCommand", { command: "settings" });
     const planner = await screen.findByRole("region", { name: "planner model" });
-    await waitFor(() => {
-      const list = within(planner).getByLabelText("Model name").getAttribute("list") ?? "";
-      expect(document.getElementById(list)?.querySelector("option")?.value).toBe("gpt-6.2-sol");
-    });
+    fireEvent.click(within(planner).getByLabelText("Model name"));
+    expect(await within(planner).findByRole("option", { name: /gpt-6.2-sol/ })).toBeTruthy();
+    expect(listModels).toHaveBeenCalledWith({ provider: "chatgpt" });
     expect(within(planner).queryByLabelText("Base URL")).toBeNull();
     expect(within(planner).queryByLabelText("API key variable")).toBeNull();
   });

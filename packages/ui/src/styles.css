@@ -3362,6 +3362,88 @@ label.quiz-choice:has(input:disabled) {
   font-size: 12px;
 }
 
+.model-field {
+  position: relative;
+}
+
+.model-input {
+  display: flex;
+  position: relative;
+}
+
+.settings .model-input input {
+  padding-right: 28px;
+}
+
+.model-input button {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 26px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  background: none;
+  color: var(--fg-muted);
+}
+
+.model-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 5;
+  width: max(100%, 320px);
+  margin-top: 4px;
+  /* Scrolled to when it opens: clear of the dialog's sticky footer. */
+  scroll-margin: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+}
+
+.model-options {
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.model-options:empty {
+  display: none;
+}
+
+.model-option {
+  display: flex;
+  flex-direction: column;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.model-option.chosen .model-id {
+  font-weight: 600;
+}
+
+.model-option:hover,
+.model-option[aria-selected="true"] {
+  background: var(--bg-hover);
+}
+
+.model-menu-note {
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.model-options:not(:empty) + .model-menu-note {
+  border-top: 1px solid var(--border);
+}
+
+.field-note {
+  font-size: 12px;
+}
+
 .model-row {
   border-top: 1px solid var(--border);
   padding: 8px 0;

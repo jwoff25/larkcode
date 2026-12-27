@@ -33,7 +33,6 @@ describe("ChatGPT handlers", () => {
 
     expect(status).toEqual({ isSignedIn: true, email: "jo@example.com" });
     expect(focusWindow).toHaveBeenCalledOnce();
-    expect(await handlers["app.chatGptModels"]({})).toEqual([{ id: "gpt-6.2-sol", name: "GPT-6.2 Sol" }]);
     expect(await handlers["app.signOutOfChatGpt"]({})).toEqual({ isConfirmed: true });
     expect(await handlers["app.chatGptStatus"]({})).toEqual({ isSignedIn: false, email: "jo@example.com" });
   });

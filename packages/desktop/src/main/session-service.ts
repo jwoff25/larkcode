@@ -37,6 +37,7 @@ import {
   type LoadedAttachments,
   listBrowsableFiles,
   listChunkCommits,
+  listModels,
   loadChatAttachments,
   loggingCalls,
   type ModelCheckResult,
@@ -1277,6 +1278,15 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         const results = await checkModels(targets, { env: await env(), fetch: options.fetch, trust, signal });
         return results.map(toModelCheckView);
       }),
+    // Not `exclusive`: Settings can be open while a step runs.
+    "session.listModels": async (source) => {
+      const { models, from, problem } = await listModels(source, { env: await env(), fetch: options.fetch, trust });
+      return {
+        models: models.map(({ id, name, contextWindow }) => ({ id, name, contextWindow: contextWindow ?? null })),
+        from,
+        problem: problem === undefined ? null : withoutCliGuidance(problem) || problem,
+      };
+    },
     "session.answerQuestion": async ({ questionId, answer }) => {
       const resolveAnswer = questions.get(questionId);
       if (!resolveAnswer) throw new LarkCodeError("That question is no longer waiting for an answer.");
@@ -1359,6 +1369,7 @@ export const EXPLAIN_MODE_ACCESS: Readonly<Record<SessionMethod, "read" | "write
   "session.saveLayout": "read",
   "session.saveSettings": "read",
   "session.checkModels": "read",
+  "session.listModels": "read",
   "session.answerQuestion": "read",
   "session.cancel": "read",
   // Only LarkCode's own files, and it must work when chat.json, which holds the mode, is the broken one.

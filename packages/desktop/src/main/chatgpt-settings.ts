@@ -11,12 +11,11 @@ export interface ChatGptHandlerOptions {
 }
 
 type ChatGptHandlers = MethodHandlers<
-  "app.chatGptStatus" | "app.signInToChatGpt" | "app.cancelChatGptSignIn" | "app.signOutOfChatGpt" | "app.chatGptModels"
+  "app.chatGptStatus" | "app.signInToChatGpt" | "app.cancelChatGptSignIn" | "app.signOutOfChatGpt"
 >;
 
 /**
- * The ChatGPT account whose plan runs `chatgpt` models. The page only learns whose account it is and which models it
- * has; the tokens stay in the main process. `dispose` stops a sign-in still waiting when the window closes.
+ * The ChatGPT account whose plan runs `chatgpt` models. The page only learns whose account it is; the tokens stay in the main process. `dispose` stops a sign-in still waiting when the window closes.
  */
 export function createChatGptHandlers(options: ChatGptHandlerOptions): {
   handlers: ChatGptHandlers;
@@ -49,7 +48,6 @@ export function createChatGptHandlers(options: ChatGptHandlerOptions): {
         return null;
       },
       "app.signOutOfChatGpt": () => account.signOut(),
-      "app.chatGptModels": () => account.models(),
     },
   };
 }

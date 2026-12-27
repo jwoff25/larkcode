@@ -1,7 +1,8 @@
-import type { ChatGptModelView, ModelCheckView } from "@larkcode/rpc";
+import type { MethodParams, ModelCheckView, ModelListView } from "@larkcode/rpc";
 import {
   DEFAULT_SETUP_MODELS,
   PROVIDER_ENDPOINTS,
+  type ProviderKind,
   ProviderKindSchema,
   providerRegions,
   type Region,
@@ -10,8 +11,9 @@ import {
   type SetupProvider,
   SetupProviderSchema,
 } from "@larkcode/schema";
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { SelectField, TextField } from "./form-fields.js";
+import { ModelField } from "./model-field.js";
 import { useSessionContext } from "./session-context.js";
 import {
   type FieldErrors,
@@ -23,7 +25,7 @@ import {
 
 const ROLE_HINTS: Readonly<Record<Role, string>> = {
   planner: "Writes the High Level Design (HLD). Use your strongest model.",
-  chunker: "Writes the Low Level Design (LLD) and each chunk's code.",
+  chunker: "Writes the Low Level Design (LLD) and each chunk's code. Use a strong coding model.",
   explainer: "Explains each chunk and suggests manual tests.",
   reconciler: "Reviews your own edits.",
   quizmaster: "Writes and grades quizzes.",
@@ -64,7 +66,7 @@ export function ModelsSection(props: Props) {
   const { models, errors, hasUnsavedModels, onChange, everyRoleModel, onEveryRoleModelChange } = props;
   const update = (role: Role, fields: ModelFields) => onChange({ ...models, [role]: fields });
   const copyToEveryRole = (role: Role) => onChange(sameForEveryRole(models[role]));
-  const chatGptModels = useChatGptModels();
+  const loadModels = useModelLists();
   return (
     <fieldset>
       <legend>Models</legend>
@@ -73,7 +75,7 @@ export function ModelsSection(props: Props) {
         receives a key.
       </p>
       <EveryRoleRow
-        chatGptModels={chatGptModels}
+        loadModels={loadModels}
         model={everyRoleModel}
         onModelChange={onEveryRoleModelChange}
         onApply={(provider, model, region) => onChange(modelsForEveryRole(provider, model, region))}
@@ -83,7 +85,7 @@ export function ModelsSection(props: Props) {
           key={role}
           role={role}
           fields={models[role]}
-          chatGptModels={chatGptModels}
+          loadModels={loadModels}
           errors={errors}
           onChange={(fields) => update(role, fields)}
           onUseForEveryRole={() => copyToEveryRole(role)}
@@ -94,27 +96,36 @@ export function ModelsSection(props: Props) {
   );
 }
 
-/** The models the signed-in ChatGPT plan can run, to suggest as names are typed; none when not signed in. */
-function useChatGptModels(): readonly ChatGptModelView[] {
+/** Whose models to list: a model entry as typed, without the model. */
+type ModelSource = MethodParams<"session.listModels">;
+
+function toModelSource(provider: ProviderKind, baseUrl = "", apiKeyEnv = ""): ModelSource {
+  return {
+    provider,
+    ...(baseUrl.trim() === "" ? {} : { baseUrl: baseUrl.trim() }),
+    ...(apiKeyEnv.trim() === "" ? {} : { apiKeyEnv: apiKeyEnv.trim() }),
+  };
+}
+
+type LoadModels = (source: ModelSource) => Promise<ModelListView>;
+
+/**
+ * Lists a provider's models, asking for each list once while the dialog is open: the roles mostly share a provider.
+ * Lists that couldn't be read are asked for again, since the user may have started the server or added the key.
+ */
+function useModelLists(): LoadModels {
   const { controls } = useSessionContext();
-  const [models, setModels] = useState<readonly ChatGptModelView[]>([]);
-  // Read once when the dialog opens (`controls` is a new object on every render).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: see above
-  useEffect(() => {
-    let isCurrent = true;
-    const load = async () => {
-      const status = await controls.callHost("app.chatGptStatus", {});
-      if (!status.isSignedIn) return;
-      const loaded = await controls.callHost("app.chatGptModels", {});
-      if (isCurrent) setModels(loaded);
-    };
-    // Only suggestions: without them any model name can still be typed.
-    load().catch(() => undefined);
-    return () => {
-      isCurrent = false;
-    };
-  }, []);
-  return models;
+  const lists = useRef(new Map<string, Promise<ModelListView>>());
+  return (source) => {
+    const key = JSON.stringify(source);
+    const known = lists.current.get(key);
+    if (known) return known;
+    const loading = controls.read("session.listModels", source);
+    lists.current.set(key, loading);
+    const forget = () => lists.current.delete(key);
+    loading.then((list) => list.problem !== null && forget(), forget);
+    return loading;
+  };
 }
 
 function sameForEveryRole(fields: ModelFields): Record<Role, ModelFields> {
@@ -131,12 +142,12 @@ const REGION_LABELS: Readonly<Record<Region, string>> = {
  * mainland-China service also ask which region the account is in.
  */
 function EveryRoleRow({
-  chatGptModels,
+  loadModels,
   model,
   onModelChange,
   onApply,
 }: {
-  chatGptModels: readonly ChatGptModelView[];
+  loadModels: LoadModels;
   model: string;
   onModelChange: (model: string) => void;
   onApply: (provider: SetupProvider, model: string, region: Region) => void;
@@ -144,6 +155,8 @@ function EveryRoleRow({
   const [provider, setProvider] = useState<SetupProvider>("anthropic");
   const [region, setRegion] = useState<Region>("global");
   const regions = providerRegions(provider);
+  const chosenRegion = regions.includes(region) ? region : "global";
+  const source = toModelSource(provider, chosenRegion === "global" ? "" : PROVIDER_ENDPOINTS[provider]?.[chosenRegion]);
   return (
     <section className="model-row" aria-label="every role">
       <h3>
@@ -160,11 +173,12 @@ function EveryRoleRow({
             if (parsed.success) setProvider(parsed.data);
           }}
         />
-        <TextField
+        <ModelField
           label="Model for every role"
           value={model}
           placeholder={DEFAULT_SETUP_MODELS[provider]}
-          suggestions={provider === "chatgpt" ? chatGptModels : undefined}
+          source={JSON.stringify(source)}
+          loadModels={() => loadModels(source)}
           onChange={onModelChange}
         />
         {regions.length > 1 ? (
@@ -180,11 +194,7 @@ function EveryRoleRow({
           />
         ) : null}
       </div>
-      <button
-        type="button"
-        className="link-button"
-        onClick={() => onApply(provider, model, regions.includes(region) ? region : "global")}
-      >
+      <button type="button" className="link-button" onClick={() => onApply(provider, model, chosenRegion)}>
         Use for every role
       </button>
     </section>
@@ -194,17 +204,19 @@ function EveryRoleRow({
 type ModelRowProps = {
   role: Role;
   fields: ModelFields;
-  chatGptModels: readonly ChatGptModelView[];
+  loadModels: LoadModels;
   errors: FieldErrors;
   onChange: (fields: ModelFields) => void;
   onUseForEveryRole: () => void;
 };
 
-function ModelRow({ role, fields, chatGptModels, errors, onChange, onUseForEveryRole }: ModelRowProps) {
+function ModelRow({ role, fields, loadModels, errors, onChange, onUseForEveryRole }: ModelRowProps) {
   const key = `models.${role}`;
   const isSet = fields.provider !== "";
   // A ChatGPT plan model has no endpoint, key or output limit to set.
   const isChatGpt = fields.provider === "chatgpt";
+  // The field is disabled without a provider, so its list is never asked for.
+  const source = toModelSource(fields.provider || "anthropic", fields.baseUrl, fields.apiKeyEnv);
   const change = (changes: Partial<ModelFields>) => onChange({ ...fields, ...changes });
   return (
     <section className="model-row" aria-label={`${role} model`}>
@@ -221,12 +233,13 @@ function ModelRow({ role, fields, chatGptModels, errors, onChange, onUseForEvery
             if (isProviderChoice(value)) onChange(withProvider(fields, value));
           }}
         />
-        <TextField
+        <ModelField
           label="Model name"
           value={fields.model}
           disabled={!isSet}
           placeholder="such as claude-sonnet-5-5"
-          suggestions={isChatGpt ? chatGptModels : undefined}
+          source={JSON.stringify(source)}
+          loadModels={() => loadModels(source)}
           error={errors[`${key}.model`]}
           onChange={(model) => change({ model })}
         />

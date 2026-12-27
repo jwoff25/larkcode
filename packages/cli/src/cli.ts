@@ -77,6 +77,8 @@ Getting started:
                  Show each role's model, or put every role on a provider's model
                    --model <id>                Instead of the provider's default
                    --region <global|china>     The provider's mainland-China endpoint
+                   --list                      List the provider's models; changes nothing
+                   --search <text>             With --list: only the models that match
   config [path]  Show every project setting: mode, explanations, quizzes, manual
                  tests, chunk size, each role's model and the check commands (the
                  same settings as the desktop app's Settings)

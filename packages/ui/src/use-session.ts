@@ -28,6 +28,7 @@ export type ActionMethod = Exclude<
   | "session.cancel"
   | "session.saveSettings"
   | "session.checkModels"
+  | "session.listModels"
   | "session.listFiles"
   | "session.readFile"
   | "session.chunkCommits"
@@ -39,12 +40,13 @@ export type ActionMethod = Exclude<
 
 /**
  * Session methods that only read the project, for panels that fetch what they show (the code browser, the chat's
- * image thumbnails, the History tab).
+ * image thumbnails, the History tab, the model lists in Settings).
  */
 export type ReadMethod =
   | "session.listFiles"
   | "session.readFile"
   | "session.chunkCommits"
+  | "session.listModels"
   | "session.tokenUsage"
   | "session.contextUsage"
   | "session.readAttachment"
@@ -61,7 +63,6 @@ export type AppRequestMethod =
   | "app.signInToChatGpt"
   | "app.cancelChatGptSignIn"
   | "app.signOutOfChatGpt"
-  | "app.chatGptModels"
   | "app.githubStatus"
   | "app.saveGitHubToken"
   | "app.removeGitHubToken"

@@ -2,7 +2,7 @@
 
 LarkCode uses models in five roles: the **planner** (spec, answer key and plan), the **chunker** (writes each chunk),
 the **explainer**, the **reconciler** (reviews your edits and re-plans) and the **quizmaster**. Each role can use a
-different model: a strong model for the planner and reconciler, a cheaper or local one for the explainer and quiz.
+different model: strong models for the planner, chunker and reconciler, a cheaper or local one for the explainer and quiz.
 
 `larkcode init` (or the app's setup screen) starts every role on one provider's default model:
 
@@ -34,6 +34,12 @@ times).
   "quizmaster": { "provider": "openai-compatible", "model": "llama3.1", "baseUrl": "http://localhost:1234/v1" }
 }
 ```
+
+In **Settings…**, click a model name to choose from the provider's current models, and type to search them.
+`larkcode models <provider> --list [--search <text>]` prints the same list. It is the provider's own list for your key
+or sign-in (for Ollama and OpenAI-compatible servers, the models the server has). When that can't be read, such as
+before you add a key, LarkCode shows the provider's models from the public [models.dev](https://models.dev) database,
+which your account may not all have; your key is never sent there. A model that isn't listed can still be typed.
 
 Then run `larkcode check-models` (or **Test saved models** in **Settings…**) to send each model a small planner-style
 prompt and check its reply.
