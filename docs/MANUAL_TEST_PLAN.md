@@ -3942,6 +3942,17 @@ and so is any of these folders you have committed to git.
 is wide the chunk title sits beside them and wraps under itself; when it is narrow the title moves to its own line
 below. A short title is shown in full; a very long one shows up to three lines and its full text on hover.
 
+### DC-2 Closing the Done card
+
+1. Approve the last chunk of a task, so the card above the chat box says "Done".
+2. Select the × in the card's top right corner.
+3. Ask a question in the chat, then quit and reopen the app on the same project.
+4. Ask for a small change and approve its chunk.
+
+**Expected:** the card goes away at step 2 and stays away through step 3; nothing in the project changes. Going back is
+still possible from the Session menu and from the Plan panel. The card shows as usual for the new chunk in step 4, and
+"Done" shows again once that chunk is approved. No other card has a ×.
+
 ## Live progress and faster steps (LP)
 
 ### LP-1 Approving shows each sub-step as it happens

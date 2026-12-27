@@ -3,11 +3,15 @@ import type { ChatAttachment, ChatMode, CodeSelection, Phase } from "@larkcode/s
 import { type FormEvent, useId, useState } from "react";
 import { pendingFromSaved, SavedAttachments } from "./chat/attachments.js";
 import { CodeSelectionView } from "./chat/code-selection-view.js";
+import { Close } from "./icons.js";
 import { approvedAhead, chunkDecision, guideFor, type SessionAction } from "./phase-actions.js";
 import { useSessionContext } from "./session-context.js";
 import { StartOverMenu } from "./start-over.js";
+import { useDoneDismissed } from "./use-done-dismissed.js";
 
 type Props = {
+  /** The project's folder, for remembering that its Done card was closed. */
+  projectRoot: string;
   harness: HarnessView;
   isRejecting: boolean;
   setRejecting: (isRejecting: boolean) => void;
@@ -17,7 +21,7 @@ type Props = {
 
 /**
  * What LarkCode is waiting for, above the chat box: the phase's title and hint with its actions (Approve, Reject,
- * Back, ...). Hidden when the session only waits for a message.
+ * Back, ...). Hidden when the session only waits for a message, or once the user closes the Done card.
  */
 export function DecisionCard(props: Props) {
   const { harness } = props;
@@ -51,6 +55,7 @@ function savedNote(resume: ResumeView): string {
 }
 
 function PhaseCard({
+  projectRoot,
   harness,
   resume,
   isRejecting,
@@ -59,6 +64,7 @@ function PhaseCard({
   setDiscardEdits,
 }: Props & { resume: ResumeView | null }) {
   const { state, runAction, controls, isConfirmingChange, setConfirmingChange } = useSessionContext();
+  const { isDismissed, dismiss } = useDoneDismissed(projectRoot, harness.phase);
   const decision = chunkDecision(harness);
   const guide = guideFor(harness.phase, decision);
   // Approved chunks kept after this one, which changing (or rejecting) it would undo.
@@ -77,7 +83,7 @@ function PhaseCard({
     if (action.id === "startManualTests") return manualTests?.isWritten !== true;
     return true;
   });
-  if (actions.length === 0) return null;
+  if (actions.length === 0 || isDismissed) return null;
 
   const isReadOnly = harness.chatMode === "explain";
   const isDisabled = (action: SessionAction): boolean =>
@@ -110,6 +116,11 @@ function PhaseCard({
             <span className="decision-chunk" title={current.title}>
               {current.title}
             </span>
+          ) : null}
+          {harness.phase === "DONE" ? (
+            <button type="button" className="ghost decision-close" aria-label="Close" title="Close" onClick={dismiss}>
+              <Close size={12} />
+            </button>
           ) : null}
         </div>
         <p>{guide.hint}</p>

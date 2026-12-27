@@ -1424,6 +1424,16 @@ body.is-resizing .splitter::after {
   padding: 1px 8px;
 }
 
+/* In the card's top right corner, without making the title's line taller. */
+.decision-close {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  margin: -3px 0 -3px auto;
+  padding: 0;
+  align-self: center;
+}
+
 .decision-text p {
   margin: 3px 0 0;
   font-size: 12.5px;

@@ -338,7 +338,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
             </button>
           </div>
         ) : null}
-        <DecisionCard harness={harness} {...decision} />
+        <DecisionCard projectRoot={projectRoot} harness={harness} {...decision} />
         {state.queue.length > 0 ? (
           <QueuedMessages
             queue={state.queue}
