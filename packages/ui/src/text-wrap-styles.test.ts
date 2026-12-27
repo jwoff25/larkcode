@@ -21,3 +21,15 @@ describe("long unbroken text", () => {
     expect(rule(".chat-step > span")).toMatch(/min-width: 0;/);
   });
 });
+
+describe("long lines of code", () => {
+  it("wrap in every code view", () => {
+    const codeViews = [".code-text", ".patch", ".code-block", ".md-code", ".code-selection-text"].join(",\n");
+    expect(css).toContain(`${codeViews} {\n  tab-size: 4;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}`);
+  });
+
+  it("are never kept whole by another rule", () => {
+    expect(css).not.toMatch(/white-space: pre;/);
+    expect(css).not.toMatch(/min-width: max-content;/);
+  });
+});

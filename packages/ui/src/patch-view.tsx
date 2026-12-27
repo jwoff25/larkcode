@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { parseDiffRows } from "./diff-rows.js";
 import { TokenText } from "./token-text.js";
 import { useRemovedTokens, useTokens } from "./use-tokens.js";
+import { wrapIndent } from "./wrap-indent.js";
 
 /**
  * One file's unified diff as a block, its lines coloured in the file's language and tinted where they are added or
@@ -28,7 +29,7 @@ export function PatchView({ file, patch }: { file: string; patch: string }) {
                 : newTokens?.[newIndex++];
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: a row's position in the patch is its identity.
-            <span key={i} className={`patch-line patch-${row.kind}`}>
+            <span key={i} className={`patch-line patch-${row.kind}`} style={wrapIndent(row.text)}>
               {row.kind === "hunk" ? (
                 row.text
               ) : (

@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { type CodeFormatOptions, formatCode, guessLanguage, mayReformat, tidyCode } from "./code-format.js";
 import { type CodeToken, languageFromShebang } from "./highlight.js";
 import { SessionContext } from "./session-context.js";
+import { wrapIndent } from "./wrap-indent.js";
 
 interface Props extends CodeFormatOptions {
   code: string;
@@ -30,7 +31,7 @@ export function CodeBlock({ code, lang, numbered = false, reflow = false, keepLi
       <code>
         {lines.map((line, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: a line's position is its identity.
-          <span key={i} className="code-line">
+          <span key={i} className="code-line" style={wrapIndent(line)}>
             {tokens?.[i]
               ? tokens[i].map((token, j) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: a token's position in its line is its identity.

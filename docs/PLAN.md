@@ -702,7 +702,7 @@ tabs in working order** (dockview, so a tab can still be dragged to split):
   "Get manual tests" are pressed from the decision card with the code in view.
 - **Notes mode:** a Notes switch above the code (Changes and Code) picks **In the code** (the default: inline
   cards, widest range first, nothing to hover), **Beside** (the older card next to the code for the hovered or pinned
-  line; the code scrolls sideways in its own column so the card never covers it) or **Hidden** (only the gutter
+  line; long lines wrap within the code's own column so the card never covers it) or **Hidden** (only the gutter
   tint). Remembered per window in local storage (`larkcode.notesMode`).
 - The sidebar of earlier versions (LLD, Description, Quiz, Manual tests, History in a sliding drawer) is gone; its
   panels joined the row of tabs and Description merged into Changes. Saved arrangements drop `spec` and

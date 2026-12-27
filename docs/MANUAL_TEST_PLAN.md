@@ -4173,7 +4173,7 @@ Verify and "Explain it differently". There is no Description tab or sidebar.
 4. Open a file with margin notes in the Code tab.
 
 **Expected:** 1. The cards leave the code; a card beside it shows the hovered line's notes, pinned on click.
-2. Long lines scroll sideways inside the code's column; the card never covers code. 3. Hidden shows no notes, only the
+2. Long lines wrap inside the code's column; the card never covers code. 3. Hidden shows no notes, only the
 bars; after the restart Hidden is still chosen. 4. The Code tab has the same Notes switch, set the same way.
 
 ### LR-3 The stage bar
@@ -4432,8 +4432,8 @@ themes. Full file still shows the new file, coloured.
    the review.
 
 **Expected:** each diff in the Review tab shows its `@@` lines in grey, added lines on a green background and removed
-lines on a red one, each coloured in the file's language; a long line scrolls sideways with its background running
-to the end.
+lines on a red one, each coloured in the file's language; a long line wraps with its background behind every
+row of it.
 
 ### RQ-1 Answer a question about your edit in the chat
 
@@ -4666,8 +4666,18 @@ scrollbar and the checkbox stays beside the title's first line.
 1. Get a long unbroken path or string into a chat reply, a chat step ("Ran …"), a suggested answer, a quiz choice,
    the HLD, the LLD and a margin note.
 
-**Expected:** each wraps inside its panel. Code views (Changes, Code, fenced code blocks) still keep each line whole
-and scroll sideways.
+**Expected:** each wraps inside its panel.
+
+### TW-3 Long lines of code
+
+1. Open a file with long, indented lines in the **Code** tab, then narrow the window as far as it goes.
+2. Look at a chunk with a long line in **Changes**, with Notes set to `In the code`, then `Beside`.
+3. Get a long line into a fenced code block in a chat reply, and into a diff in the **Review** tab.
+4. Drag across a wrapped line, copy it and paste it into another editor.
+
+**Expected:** 1. to 3. Every line wraps at the edge with no sideways scrollbar. Its extra rows start level with the
+line's own text, right of any `+` or `-`, with no line number of their own; its tint covers every row. 4. The pasted
+code is one line, as in the file.
 
 ## GitHub and chat context (GH)
 

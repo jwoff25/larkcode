@@ -244,7 +244,7 @@ code {
 
 /*
  * Long unbroken text a model writes (a 280-character test string, a URL, a file path, inline code) wraps at the
- * panel edge instead of running past it. Code views keep their lines whole: `white-space: pre` ignores this.
+ * panel edge instead of running past it. Code views wrap too, with their own rules (see `.code-text`).
  */
 .panel,
 .chat,
@@ -2352,12 +2352,36 @@ table.code td.gutter {
   padding: 0;
 }
 
-.code-text {
-  white-space: pre;
+/*
+ * Long code lines wrap to fit, so no code view scrolls sideways. The breaks are only on screen: copied code keeps its
+ * own lines. Wrapped rows start level with the line's first character (`--wrap-indent`, see wrap-indent.ts), past any
+ * +/- marker (`--marker-width`).
+ */
+.code-text,
+.patch,
+.code-block,
+.md-code,
+.code-selection-text {
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code-text,
+.patch-line,
+.code-line {
+  --hang: calc(var(--wrap-indent, 0ch) + var(--marker-width, 0ch));
+  text-indent: calc(-1 * var(--hang));
+}
+
+table.code td.code-text {
+  --marker-width: 1.2em;
+  padding-left: calc(6px + var(--hang));
 }
 
 .diff-marker {
   display: inline-block;
+  text-indent: 0;
   width: 1.2em;
   color: var(--fg-muted);
   user-select: none;
@@ -2578,16 +2602,16 @@ tr.is-selected {
   overflow: auto;
 }
 
-/* Each line spans the block's full scroll width, so a tint reaches past the end of short lines. */
 .patch code {
-  display: inline-block;
-  min-width: 100%;
+  display: block;
 }
 
+/* Each line spans the block's full width, so a tint reaches past the end of short lines. */
 .patch-line {
+  --marker-width: 1ch;
   display: block;
   margin: 0 -8px;
-  padding: 0 8px;
+  padding: 0 8px 0 calc(8px + var(--hang));
 }
 
 .patch-added {
@@ -2697,9 +2721,6 @@ fieldset.segmented {
   font-family: var(--mono);
   font-size: 12.5px;
   line-height: 1.6;
-  tab-size: 4;
-  white-space: pre;
-  overflow-x: auto;
   background: var(--bg-sunken);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -2713,7 +2734,11 @@ fieldset.segmented {
   border: none;
   padding: 0;
   display: block;
-  min-width: max-content;
+}
+
+.code-line {
+  display: block;
+  padding-left: var(--hang);
 }
 
 .code-block.is-numbered {
@@ -2721,13 +2746,22 @@ fieldset.segmented {
   padding-left: 0;
 }
 
+.code-block.is-numbered .code-line {
+  position: relative;
+  padding-left: calc(4.4em + 1px + var(--hang));
+}
+
+/* Beside the line rather than in it, so the gutter's edge runs down past a wrapped line's extra rows. */
 .code-block.is-numbered .code-line::before {
   counter-increment: code-line;
   content: counter(code-line);
-  display: inline-block;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
   width: 3.2em;
   padding-right: 1em;
-  margin-right: 0.2em;
+  text-indent: 0;
   text-align: right;
   color: var(--fg-faint);
   border-right: 1px solid var(--border);
@@ -3684,12 +3718,6 @@ label.quiz-choice:has(input:disabled) {
 .code-file {
   overflow: auto;
   padding: 12px 16px 24px;
-}
-
-/* Long lines scroll inside the code's own column instead of running under the notes beside it. */
-.code-file table.code {
-  display: block;
-  overflow-x: auto;
 }
 
 .code-file {

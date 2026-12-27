@@ -7,6 +7,7 @@ import type { CodeToken } from "./highlight.js";
 import { Close, Question } from "./icons.js";
 import { TokenText } from "./token-text.js";
 import type { NotesMode } from "./workspace-nav.js";
+import { wrapIndent } from "./wrap-indent.js";
 
 /** One displayed line: a diff row or a line of the full file. Rows on the new file's side carry `newLine`. */
 export interface CodeRow {
@@ -244,7 +245,7 @@ export function AnnotatedCode({
                     <td className={numberClass} onClick={onAsk ? (event) => selectRow(rowIndex, event) : undefined}>
                       {row.newLine ?? ""}
                     </td>
-                    <td className="code-text">
+                    <td className="code-text" style={wrapIndent(row.text)}>
                       <span className="diff-marker">{MARKERS[row.kind]}</span>
                       <LineText row={row} tokens={tokens} removedTokens={removedTokens} />
                     </td>

@@ -9,6 +9,8 @@ The first public release.
 
 ### Changed
 
+- Long lines of code wrap to fit wherever code shows (Changes, Code, Review, the chat), so nothing scrolls sideways. The
+  breaks are only on screen: files and copied code are unchanged.
 - The chat reads LarkCode's folder for the project, and copies files from it into the project, without asking. Only
   changing or deleting something in that folder asks.
 - LarkCode's files for a project (settings, spec, plan, chat, log) are kept outside it, one folder per project in
