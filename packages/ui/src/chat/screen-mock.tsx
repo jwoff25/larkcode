@@ -20,7 +20,7 @@ export function ScreenMock({ source, meta }: { source: string; meta?: string }) 
   }, [source, viewport]);
   const [isFullSize, setFullSize] = useState(false);
   const [isBroken, setBroken] = useState(false);
-  const label = `${viewport === "mobile" ? "Mobile" : "Desktop"} mock of the screen`;
+  const label = `${viewport.charAt(0).toUpperCase()}${viewport.slice(1)} mock of the screen`;
 
   return (
     <figure className={`md-mock md-mock-${viewport}`}>

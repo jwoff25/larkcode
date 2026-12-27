@@ -27,6 +27,7 @@ export * from "./context-usage.js";
 export * from "./context-window.js";
 export * from "./delivery.js";
 export * from "./dependency-versions.js";
+export * from "./design-code.js";
 export * from "./design-references.js";
 export * from "./design-review.js";
 export * from "./design-system.js";

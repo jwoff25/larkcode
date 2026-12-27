@@ -3,6 +3,7 @@ import { type Budget, type CheckCommands, fileKind, type PlanChunk, type PlanIte
 import { narrate } from "./activity.js";
 import type { CheckWorktree } from "./checks.js";
 import {
+  type CheckedChunk,
   type CheckedChunkContext,
   type ChunkCodeEvent,
   type ChunkCodeOutput,
@@ -15,7 +16,8 @@ import {
 import { chunkLineLimit, lineBudgetLine } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
 import type { LatestVersionLookup } from "./dependency-versions.js";
-import { type DesignReviewContext, reviewChunkDesign } from "./design-review.js";
+import { renderDesignCode } from "./design-code.js";
+import { type DesignReviewContext, mockDifferencesOf, reviewChunkDesign } from "./design-review.js";
 import { LarkCodeError } from "./errors.js";
 import { isGeneratedPath } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
@@ -33,13 +35,16 @@ export const MAX_CHUNK_GENERATE_ROUNDS = 3;
 
 /**
  * How many times the chunker may fix what the design review found: one fix, plus one more if that fix doesn't build.
- * The review runs once, so it adds a model call, a page load and at most these rounds to a UI chunk.
+ * The review runs once, so it adds a model call, a page load and at most these rounds to a UI chunk. A page that still
+ * differs from its mock after that is measured again (no model call) and gets the same rounds once more.
  */
 export const MAX_DESIGN_FIX_ROUNDS = 2;
 
 /** Input to the just-in-time chunk prompt. */
 export interface ChunkGeneratePromptInput {
   spec: string;
+  /** The HLD's mocks (see `splitDesignCode`); unset or "" without any. */
+  designCode?: string;
   /** The approved Low Level Design, or "" for a plan that has none. */
   lld: string;
   conventions: string;
@@ -112,10 +117,12 @@ export function chunkGeneratePrompt(
 function renderChunkGenerateMessages(
   input: ChunkGeneratePromptInput,
 ): { role: "user" | "assistant"; content: string }[] {
-  const { spec, lld, conventions, chunk, position, laterChunks, project, files, checks, budget, problems } = input;
+  const { spec, designCode, lld, conventions, chunk, position, laterChunks, project, files, checks, budget, problems } =
+    input;
   const parts = [
     chunk.wholeRequest ? `${WHOLE_REQUEST_RULE}\n\nThe brief:\n${spec}` : `Approved High Level Design:\n${spec}`,
     ...(lld.trim() === "" ? [] : [`Approved Low Level Design (follow its file structure, schemas and flows):\n${lld}`]),
+    ...renderDesignCode(designCode),
     `Conventions:\n${conventions}`,
     `The project as it is now:\n${project}`,
     `Check commands: ${JSON.stringify(checks ?? {})}`,
@@ -198,7 +205,8 @@ export interface GenerateChunkContext {
  * be wired into the program (see `unwiredFiles`), changing an existing file for that if need be. Problems go back to the
  * chunker, up to `MAX_CHUNK_GENERATE_ROUNDS`. A chunk that never builds is never returned. With `design`, a chunk that
  * passes then has its design reviewed (see `reviewChunkDesign`), and the chunker fixes what the review found in up to
- * `MAX_DESIGN_FIX_ROUNDS`; a fix that never builds is dropped for the chunk as it was. Returns the commit (objects
+ * `MAX_DESIGN_FIX_ROUNDS` (twice when the page still differs from its mock); a fix that never builds is dropped for the
+ * chunk as it was. Returns the commit (objects
  * only), which is `baseSha`'s tree unchanged when the project already does what the chunk asks.
  * @throws LarkCodeError when the chunker fails or no attempt builds after the last round.
  */
@@ -207,7 +215,7 @@ export async function generateChunk(context: GenerateChunkContext): Promise<stri
   const written = await writeCheckedChunkFiles(checked);
   const { design } = context;
   if (!design || written.sha === context.baseSha) return written.sha;
-  const issues = await reviewChunkDesign(design, {
+  const { issues, mocks } = await reviewChunkDesign(design, {
     sha: written.sha,
     files: written.output.files,
     chunk: context.input.chunk,
@@ -219,14 +227,17 @@ export async function generateChunk(context: GenerateChunkContext): Promise<stri
       "chunk. I'm sending them back to the chunker.",
   );
   try {
-    const fixed = await writeCheckedChunkFiles({
-      ...checked,
-      rounds: MAX_DESIGN_FIX_ROUNDS,
-      // A design fix that doesn't pass falls back to the chunk as it passed before the review.
-      keepFailing: false,
-      problems: { previous: written.output, issues: designFixIssues(issues) },
-    });
-    return fixed.sha;
+    const fixed = await fixDesign(checked, written, issues);
+    const left = await mockDifferencesOf(design, fixed.sha, mocks);
+    if (left.length === 0) return fixed.sha;
+    narrate("The page still differs from its mock in places, so the chunker gets one more try at those.");
+    try {
+      return (await fixDesign(checked, fixed, left)).sha;
+    } catch (err) {
+      if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
+      narrate("The last design fixes didn't pass the checks, so I kept the version before them.");
+      return fixed.sha;
+    }
   } catch (err) {
     if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
     narrate("The design fixes didn't pass the checks, so you get the chunk as it was before the design review.");
@@ -234,12 +245,27 @@ export async function generateChunk(context: GenerateChunkContext): Promise<stri
   }
 }
 
+/** Has the chunker fix `issues` in a chunk that already passed its checks; throws when no fix passes them too. */
+function fixDesign(
+  checked: CheckedChunkContext<ChunkGeneratePromptInput>,
+  written: CheckedChunk,
+  issues: readonly string[],
+): Promise<CheckedChunk> {
+  return writeCheckedChunkFiles({
+    ...checked,
+    rounds: MAX_DESIGN_FIX_ROUNDS,
+    // A design fix that doesn't pass falls back to the chunk as it passed before the review.
+    keepFailing: false,
+    problems: { previous: written.output, issues: designFixIssues(issues) },
+  });
+}
+
 /** The design review's issues as the chunker gets them: a fix to the chunk, keeping what already works. */
 function designFixIssues(issues: readonly string[]): string[] {
   return [
     ...issues,
     "These come from LarkCode's design review of the chunk's screenshots and styles. Fix them within the chunk's " +
-      "files and the design system, and keep everything else the chunk does.",
+      "files, the mocks and the design system, and keep everything else the chunk does.",
   ];
 }
 

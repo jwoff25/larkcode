@@ -10,6 +10,7 @@ import type { Role } from "@larkcode/schema";
 import { modelName, narrate } from "./activity.js";
 import { summarize } from "./compaction.js";
 import { promptRoom } from "./context-window.js";
+import { fitDesignCode } from "./design-code.js";
 import { LarkCodeError } from "./errors.js";
 import type { RolePrompt } from "./role-call.js";
 
@@ -40,7 +41,7 @@ export interface FitInputOptions {
 
 /**
  * `input`, with its designs (the string fields `spec` and `lld`) summarized by the role's own model as far as it takes
- * for the prompt to fit the model's context window. Unchanged when it fits, and when there is nothing to shorten or the
+ * for the prompt to fit the model's context window, then without the mocks there is still no room for. Unchanged when it fits, and when there is nothing to shorten or the
  * summary fails: the request is then sent as it is.
  */
 export async function fitInput<TInput>(
@@ -66,7 +67,24 @@ export async function fitInput<TInput>(
       narrate(`I couldn't summarize the ${DESIGN_FIELDS[field]}, so I'm sending all of it. ${err.message}`);
     }
   }
-  return fitted;
+  return fitDesignCodeInput(fitted, excess(prompt.render(fitted)));
+}
+
+/**
+ * `input` with whole mocks taken out of its design code (the string field `designCode`) when it is still `over` tokens
+ * too long. Design code is never summarized: a model can only carry over exact values it can see.
+ */
+function fitDesignCodeInput<TInput>(input: TInput, over: number): TInput {
+  if (over <= 0 || typeof input !== "object" || input === null) return input;
+  const { designCode } = input as { designCode?: unknown };
+  if (typeof designCode !== "string" || designCode === "") return input;
+  const fitted = fitDesignCode(designCode, estimateTokens(designCode) - over);
+  narrate(
+    `The model's context window has no room for ${fitted.dropped.length === 1 ? "one mock" : `${fitted.dropped.length} mocks`} ` +
+      `(${fitted.dropped.join(", ")}), so this request leaves ${fitted.dropped.length === 1 ? "it" : "them"} out and the ` +
+      "design may not be followed exactly. A model with a larger context window avoids this.",
+  );
+  return { ...input, designCode: fitted.designCode };
 }
 
 /** The designs in a role's input worth summarizing, longest first. */

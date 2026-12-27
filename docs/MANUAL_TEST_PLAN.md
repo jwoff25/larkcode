@@ -4765,7 +4765,7 @@ in `spec.md`.
 1. In a new, empty folder, ask for "a web app that shows today's tides for a saved beach".
 2. When the HLD is ready, open it and scroll to **Design direction**.
 
-**Expected:** after the design system, one to three sections named **Mock 1: …**, **Mock 2: …** each show a picture
+**Expected:** after the design system, one to five sections named **Mock 1: …**, **Mock 2: …** each show a picture
 of a screen styled like the finished product: the HLD's palette, typefaces, spacing and corner radii, realistic
 content (real beach names, times and heights, no lorem ipsum) and the real navigation and controls. There is no ASCII
 wireframe. Each has a caption ("_Desktop mock._ …" or "_Mobile mock._ …") and a closed **Mock HTML** toggle that
@@ -4818,6 +4818,30 @@ second try still has none, the HLD is shown anyway.
 
 **Expected:** the built screen follows its mock's layout, colours and type. If the design review runs, its notes
 compare the screen with the mock where they differ.
+
+### HM-8 A cheaper model follows the expensive model's design
+
+1. With a strong planner model, ask for a web app and approve the HLD and LLD.
+2. In Settings, turn **Screenshot and review UI chunks** off and pick a cheap chunker model. Check the preview command.
+3. Step through the UI chunks in the desktop app until the first mocked screen is built. Compare it with its mock.
+4. Open `log.jsonl` (`larkcode status` prints the folder) and look at the models called for these chunks.
+
+**Expected:** 3. The screen has the mock's layout, wording, fonts, colours, spacing and corners. If a first attempt
+differed, the chat says things went back to the chunker. 4. The planner model isn't called for any chunk.
+
+### HM-9 Your own design changes are kept
+
+1. After HM-8, change a button's colour in the code and approve with the edit. Continue to the next UI chunk.
+
+**Expected:** later chunks keep your colour and don't change it back to the mock's.
+
+### HM-10 A terminal interface
+
+1. Ask for "a terminal dashboard for my tasks with an ASCII art title".
+2. Look at the mocks in the HLD, then build it and run it at the mock's width.
+
+**Expected:** 2. Each mock is drawn as a terminal screen with aligned boxes and columns, and captioned "_Terminal mock._".
+The built screen has the same characters and colours, and one of its tests compares its output with the mock.
 
 ## Dependency versions and chunk fixes (DV)
 

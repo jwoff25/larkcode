@@ -4,8 +4,10 @@ import { ProviderRequestError } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { DesignSystemSchema } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
+import { DESIGN_CODE_RULE } from "./design-code.js";
 import { designDirectionOf, viewportsFor } from "./design-review.js";
 import { DESKTOP_VIEWPORT, MOBILE_VIEWPORT, type PageAudit, type PageRenderer } from "./page-audit.js";
+import { renderMocks } from "./screen-mocks.js";
 import { HARNESS_FILES } from "./store.js";
 import {
   explanationReply,
@@ -16,6 +18,7 @@ import {
   outlined,
   presentChunk,
   skippingExplore,
+  textStyle,
 } from "./test-fixtures.js";
 import { useTempDirs } from "./test-utils.js";
 
@@ -47,6 +50,7 @@ const AUDIT: PageAudit = {
   fontSizes: { "16": 3 },
   radii: {},
   spacings: { "16": 2 },
+  texts: [],
 };
 
 const SPEC_DESIGN =
@@ -177,6 +181,61 @@ describe("the design review of a just-in-time UI chunk", () => {
 
     expect(page.urls).toEqual([]);
     expect(await readFile(join(root, "index.html"), "utf8")).toBe(PAGE_V1);
+  });
+
+  it("measures the page against the HLD's mock without the reviewer, and again after the fix", async () => {
+    const { root, store } = await uiProject();
+    await store.writeConfig({ ...(await store.readConfig()), design: { review: false } });
+    const mock = renderMocks([{ screen: "Score", viewport: "desktop", caption: "The score.", html: PAGE_V2 }]);
+    const spec = await store.readText(HARNESS_FILES.spec);
+    await store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", `${mock}\n\n## Architecture`));
+    const versions = ["9px", "12px", "16px"].map((size) => `<main style="font-size: ${size}">Score</main>\n`);
+    const chunker = scriptedProvider(versions.map((page) => JSON.stringify(filesReply({ "index.html": page }))));
+    const explainer = scriptedProvider([explanationReply("index.html", 1, false)]);
+    const texts = (size: number) => ["Score", "Home team", "Away team"].map((text) => textStyle({ text, size }));
+    const page = renderer([{ texts: texts(9) }, { texts: texts(16) }, { texts: texts(12) }]);
+
+    await presentChunk(root, {
+      providerFor: (role) => {
+        if (role === "planner") throw new Error("the planner shouldn't be used");
+        return role === "explainer" ? explainer.provider : skippingExplore(chunker.provider);
+      },
+      env: process.env,
+      renderPage: page,
+    });
+
+    expect(chunker.requests).toHaveLength(3);
+    expect(chunker.requests[0]?.messages[0]?.content).toContain(
+      `${DESIGN_CODE_RULE}\n\nThe design code:\n\n### Mock 1`,
+    );
+    expect(chunker.requests[1]?.messages.at(-1)?.content).toContain("font size is 9px, should be 16px");
+    expect(chunker.requests[2]?.messages.at(-1)?.content).toContain("font size is 12px, should be 16px");
+    expect(await readFile(join(root, "index.html"), "utf8")).toBe(versions[2]);
+  });
+
+  it("shows the reviewer the approved mock next to the page", async () => {
+    const { root, store } = await uiProject();
+    const mock = renderMocks([{ screen: "Score", viewport: "mobile", caption: "The score.", html: PAGE_V2 }]);
+    const spec = await store.readText(HARNESS_FILES.spec);
+    await store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", `${mock}\n\n## Architecture`));
+    const chunker = scriptedProvider([JSON.stringify(filesReply({ "index.html": PAGE_V2 }))]);
+    const planner = scriptedProvider([JSON.stringify({ summary: "Like the mock.", problems: [] })]);
+    const explainer = scriptedProvider([explanationReply("index.html", 1, false)]);
+    const texts = ["Score", "Home team", "Away team"].map((text) => textStyle({ text }));
+
+    await presentChunk(root, {
+      providerFor: (role) =>
+        role === "explainer"
+          ? explainer.provider
+          : skippingExplore(role === "planner" ? planner.provider : chunker.provider),
+      env: process.env,
+      renderPage: renderer([{ texts }, { texts }]),
+    });
+
+    const review = planner.requests[0]?.messages[0];
+    expect(review?.images?.map((image) => image.data)).toEqual(["desktop", "mobile", "mobile"]);
+    expect(review?.content).toContain("3. The approved mock “Score” at the mobile width");
+    expect(chunker.requests).toHaveLength(1);
   });
 
   it("keeps the chunk as it was when the reviewer can't read images", async () => {

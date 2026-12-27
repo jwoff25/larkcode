@@ -2,6 +2,7 @@ import type { Budget, ChunkId, PlanChunk } from "@larkcode/schema";
 import { truncateDiff } from "./chunk-code.js";
 import { CHUNK_TITLE_RULE, HUMAN_ORDER_RULE, PROTECTED_FILES_RULE, RUNNABLE_FIRST_RULE } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
+import { designCodeRuleFor } from "./design-code.js";
 import type { FileContent } from "./git.js";
 import { nextFreeChunkId, type ReplanOutput, type ReplanShape, replanOutputSchema } from "./replan-plan.js";
 import type { RolePrompt } from "./roles.js";
@@ -73,6 +74,7 @@ function renderReplanMessages(input: ReplanPromptInput): { role: "user" | "assis
     `- ${c.id} [${affected.has(c.id) ? "AFFECTED" : "keep"}] ${c.title} (${c.files.join(", ")}; depends on ${c.dependsOn.join(", ") || "nothing"}; ${c.status}): ${c.intent}`;
   const parts = [
     `Approved spec:\n${spec}`,
+    ...designCodeRuleFor(spec),
     `Conventions:\n${conventions}`,
     `The user just approved chunk ${trigger.id} (${trigger.title}). What changed:\n${reasons.map((r) => `- ${r}`).join("\n")}`,
     `How the project now differs from what the plan expected after chunk ${trigger.id} (planned → actual):\n${truncateDiff(departures)}`,

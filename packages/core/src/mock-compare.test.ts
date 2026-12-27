@@ -1,0 +1,159 @@
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import {
+  captureMocks,
+  type MockCapture,
+  mockDifferences,
+  mockShownBy,
+  withMockHead,
+  withoutApproved,
+} from "./mock-compare.js";
+import {
+  DESKTOP_VIEWPORT,
+  MOBILE_VIEWPORT,
+  type PageAudit,
+  type PageCapture,
+  type PageRenderer,
+  type TextStyle,
+} from "./page-audit.js";
+import { textStyle } from "./test-fixtures.js";
+
+const audit = (changes: Partial<PageAudit>): PageAudit => ({
+  width: 1280,
+  scrollWidth: 1280,
+  textLength: 10,
+  mediaCount: 0,
+  lowContrast: [],
+  smallTargets: [],
+  imagesWithoutAlt: 0,
+  colors: {},
+  fonts: {},
+  fontSizes: {},
+  radii: {},
+  spacings: {},
+  texts: [],
+  ...changes,
+});
+const capture = (changes: Partial<PageAudit>, viewport = DESKTOP_VIEWPORT): PageCapture => ({
+  viewport,
+  screenshot: { mediaType: "image/png", data: "" },
+  audit: audit(changes),
+  consoleErrors: [],
+});
+const rendered = (screen: string, changes: Partial<PageAudit>, viewport = DESKTOP_VIEWPORT): MockCapture => ({
+  mock: { screen, viewport: viewport.name, html: "" },
+  capture: capture(changes, viewport),
+  audit: audit(changes),
+});
+const differencesOf = (page: TextStyle[], mock: TextStyle[]) =>
+  mockDifferences(capture({ texts: page }), rendered("Lobby", { texts: mock })).join("\n");
+const box = textStyle().box;
+
+describe("mockDifferences", () => {
+  it("says nothing about a page that matches, and ignores parts not built yet and real data", () => {
+    const built = [textStyle(), textStyle({ text: "Real motion", size: 99 })];
+    expect(differencesOf(built, [textStyle(), textStyle({ text: "Sample motion" })])).toBe("");
+  });
+
+  it("gives each differing property's value and the mock's", () => {
+    const text = differencesOf(
+      [textStyle({ size: 14, weight: 500, background: "#c0392b", box: box && { ...box, padding: [8, 16, 8, 16] } })],
+      [textStyle()],
+    );
+    expect(text).toContain("approved mock “Lobby” at the desktop width (1280px)");
+    expect(text).toContain(
+      '"Join" (button.join): font size is 14px, should be 16px; font weight is 500, should be 600; background is ' +
+        "#c0392b, should be #b5432a; padding is 8 16 8 16 px, should be 12 20 12 20 px (top right bottom left)",
+    );
+  });
+
+  it("accepts Next.js's font names, any radius that makes a pill, and colours a person can't tell apart", () => {
+    const pill = (radius: number) => box && { ...box, radius, isRound: true };
+    const page = textStyle({ family: "__Inter_a1b2c3", color: "#fefefe", box: pill(24) });
+    expect(differencesOf([page], [textStyle({ box: pill(999) })])).toBe("");
+  });
+
+  it("skips a text shown in two styles, since it can't tell which is which", () => {
+    expect(differencesOf([textStyle({ size: 14 })], [textStyle(), textStyle({ size: 20 })])).toBe("");
+  });
+
+  it("says nothing without a mock", () => {
+    expect(mockDifferences(capture({ texts: [textStyle()] }), undefined)).toEqual([]);
+  });
+});
+
+describe("mockShownBy", () => {
+  const texts = (...names: string[]) => names.map((text) => textStyle({ text }));
+
+  it("picks the mock of the same width that shares the most texts", () => {
+    const lobby = rendered("Lobby", { texts: texts("Home", "Join", "Live", "Rooms") });
+    const editor = rendered("Editor", { texts: texts("Home", "Join", "Live", "Save", "Undo") });
+    const phone = rendered("Phone", { texts: texts("Home", "Join", "Live", "Save", "Undo") }, MOBILE_VIEWPORT);
+    const page = capture({ texts: texts("home", "Join", "Live", "Save") });
+    expect(mockShownBy(page, [lobby, editor, phone])).toBe(editor);
+  });
+
+  it("picks none when too little is shared to be sure", () => {
+    expect(
+      mockShownBy(capture({ texts: texts("Home") }), [rendered("Lobby", { texts: texts("Home") })]),
+    ).toBeUndefined();
+  });
+});
+
+describe("withoutApproved", () => {
+  it("drops the colours, fonts, sizes and contrast the approved mocks have too", () => {
+    const faint = { element: "p", text: "a", color: "#999999", background: "#ffffff", ratio: 2.8, needed: 4.5 };
+    const mocks = [
+      rendered("Lobby", {
+        colors: { "#b5432a": 1 },
+        fonts: { Fraunces: 1 },
+        fontSizes: { "15": 1 },
+        lowContrast: [faint],
+      }),
+    ];
+    const page = audit({
+      colors: { "#b5432a": 2, "#00ff00": 1 },
+      fonts: { __Fraunces_a1b2c3: 1, Arial: 1 },
+      fontSizes: { "15": 2, "19": 1 },
+      lowContrast: [faint, { ...faint, color: "#aaaaaa" }],
+    });
+    expect(withoutApproved(page, mocks)).toMatchObject({
+      colors: { "#00ff00": 1 },
+      fonts: { Arial: 1 },
+      fontSizes: { "19": 1 },
+      lowContrast: [{ color: "#aaaaaa" }],
+    });
+    expect(withoutApproved(page, [])).toBe(page);
+  });
+});
+
+describe("captureMocks", () => {
+  it("renders the mocks of the widths asked for, from files that load nothing", async () => {
+    const pages: string[] = [];
+    const renderer: PageRenderer = {
+      capture: async (url, { viewports }) => {
+        pages.push(await readFile(fileURLToPath(url), "utf8"));
+        return viewports.map((viewport) => capture({}, viewport));
+      },
+    };
+    const html = "<!doctype html><html><head><title>L</title></head><body>é</body></html>";
+    const mocks = await captureMocks(
+      renderer,
+      [
+        { screen: "Lobby", viewport: "desktop", html },
+        { screen: "Phone", viewport: "mobile", html },
+        { screen: "Board", viewport: "terminal", html },
+      ],
+      { viewports: [DESKTOP_VIEWPORT] },
+    );
+    expect(mocks.map((m) => m.mock.screen)).toEqual(["Lobby"]);
+    expect(pages).toHaveLength(1);
+    expect(pages[0]).toContain('<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"');
+  });
+
+  it("keeps a page's doctype first", () => {
+    expect(withMockHead("<!DOCTYPE html><p>x</p>")).toMatch(/^<!DOCTYPE html><meta charset/);
+    expect(withMockHead("<p>x</p>")).toMatch(/^<!doctype html><meta charset/);
+  });
+});

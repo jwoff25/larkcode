@@ -48,6 +48,21 @@ describe("mockProblems", () => {
   });
 });
 
+describe("terminal mocks", () => {
+  const terminal: ScreenMock = { ...mock, viewport: "terminal", html: "<pre>┌──┐\n└──┘</pre>" };
+
+  it("are labelled as terminal mocks", () => {
+    expect(renderMocks([terminal])).toContain("```mock terminal\n<pre>┌──┐\n└──┘</pre>\n```\n\n_Terminal mock._");
+  });
+
+  it("must keep their characters in a pre element", () => {
+    expect(mockProblems({ designDirection: "Amber.", mocks: [terminal] })).toBeUndefined();
+    expect(mockProblems({ designDirection: "Amber.", mocks: [{ ...terminal, html: "<div>┌──┐</div>" }] })).toContain(
+      "need their characters in a pre element",
+    );
+  });
+});
+
 describe("renderMocks", () => {
   it("numbers each mock in a mock fence with its viewport and caption", () => {
     const text = renderMocks([mock, { ...mock, screen: "Spot", viewport: "mobile", caption: "One beach." }]);

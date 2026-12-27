@@ -17,9 +17,12 @@ export const MOBILE_VIEWPORT: Viewport = { name: "mobile", width: 390, height: 8
 /** The smallest a tap target may be, in CSS px (WCAG 2.2 AA, 2.5.8 Target Size (Minimum)). */
 export const MIN_TARGET_PX = 24;
 
+/** The most texts whose style an audit records, for comparing a page with its mock. */
+const MAX_AUDIT_TEXTS = 400;
+
 /**
  * Measures a rendered page: text whose contrast is too low, tap targets that are too small, images without alt
- * text, how wide the page is, and which colours, fonts, sizes, radii and spacings it uses. Runs inside the page (as
+ * text, how wide the page is, and which colours, fonts, sizes, radii and spacings it uses, and how each text is styled. Runs inside the page (as
  * plain browser JavaScript, so any renderer can evaluate it) and returns JSON that `PageAuditSchema` parses.
  */
 export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
@@ -79,6 +82,29 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
     fontSizes: {},
     radii: {},
     spacings: {},
+    texts: [],
+  };
+  const round = (value) => Math.round((parseFloat(value) || 0) * 100) / 100;
+  /** The nearest box a text sits in (a button, chip or card): the first of it and its parents with an edge or a fill. */
+  const boxOf = (el) => {
+    for (let node = el, depth = 0; node && node !== document.body && depth < 5; node = node.parentElement, depth++) {
+      const style = getComputedStyle(node);
+      const fill = parse(style.backgroundColor);
+      const border = round(style.borderTopWidth);
+      const hasShadow = style.boxShadow !== "none";
+      if (!(fill && fill.a > 0) && style.backgroundImage === "none" && border === 0 && !hasShadow) continue;
+      const rect = node.getBoundingClientRect();
+      const edge = parse(style.borderTopColor);
+      return {
+        radius: round(style.borderTopLeftRadius),
+        isRound: round(style.borderTopLeftRadius) >= Math.min(rect.width, rect.height) / 2,
+        borderWidth: border,
+        borderColor: edge ? hex(edge.a < 1 ? blend(edge, backgroundOf(node) || edge) : edge) : null,
+        hasShadow,
+        padding: node === el ? ["Top", "Right", "Bottom", "Left"].map((side) => round(style["padding" + side])) : null,
+      };
+    }
+    return null;
   };
   const elements = [...document.querySelectorAll("body *")].slice(0, MAX_ELEMENTS);
   for (const el of elements) {
@@ -111,6 +137,21 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
     tally(result.fontSizes, String(Math.round(size)));
     tally(result.fonts, style.fontFamily.split(",")[0].replace(/["']/g, "").trim());
     const back = backgroundOf(el);
+    if (result.texts.length < ${MAX_AUDIT_TEXTS}) {
+      result.texts.push({
+        text: text.slice(0, 120),
+        element: describe(el),
+        family: style.fontFamily.split(",")[0].replace(/["']/g, "").trim(),
+        size: round(style.fontSize),
+        weight: Number(style.fontWeight) || 400,
+        lineHeight: style.lineHeight === "normal" ? null : round(style.lineHeight),
+        letterSpacing: round(style.letterSpacing),
+        transform: style.textTransform,
+        color: fg.a < 1 ? (back ? hex(blend(fg, back)) : null) : hex(fg),
+        background: back ? hex(back) : null,
+        box: boxOf(el),
+      });
+    }
     if (!back) continue;
     const color = fg.a < 1 ? blend(fg, back) : fg;
     tally(result.colors, hex(color));
@@ -128,6 +169,34 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
 })()`;
 
 const CountsSchema = z.record(z.string(), z.number());
+
+/** How one text on a page is styled, in CSS px and `#rrggbb`; null for what can't be measured. */
+export const TextStyleSchema = z.object({
+  text: z.string(),
+  /** The element, such as `button.primary`. */
+  element: z.string(),
+  family: z.string(),
+  size: z.number(),
+  weight: z.number(),
+  lineHeight: z.number().nullable(),
+  letterSpacing: z.number(),
+  transform: z.string(),
+  color: z.string().nullable(),
+  background: z.string().nullable(),
+  /** The nearest box with an edge or a fill that the text sits in; `padding` only when it is the element itself. */
+  box: z
+    .object({
+      radius: z.number(),
+      /** Whether the corners meet, as in a pill or a circle, where a larger radius looks the same. */
+      isRound: z.boolean(),
+      borderWidth: z.number(),
+      borderColor: z.string().nullable(),
+      hasShadow: z.boolean(),
+      padding: z.array(z.number()).nullable(),
+    })
+    .nullable(),
+});
+export type TextStyle = z.infer<typeof TextStyleSchema>;
 
 /** What `PAGE_AUDIT_SCRIPT` returns. */
 export const PageAuditSchema = z.object({
@@ -152,6 +221,7 @@ export const PageAuditSchema = z.object({
   fontSizes: CountsSchema,
   radii: CountsSchema,
   spacings: CountsSchema,
+  texts: z.array(TextStyleSchema),
 });
 export type PageAudit = z.infer<typeof PageAuditSchema>;
 

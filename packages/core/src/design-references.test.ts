@@ -40,6 +40,7 @@ function fakeRenderer(): PageRenderer & { urls: string[] } {
             fontSizes: { "15": 1 },
             radii: { "12": 1 },
             spacings: { "24": 1 },
+            texts: [],
           },
           consoleErrors: [],
         }),

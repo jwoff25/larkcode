@@ -299,7 +299,8 @@ export function SettingsDialog({ settings, onClose }: Props) {
               After each chunk that changes a web UI, LarkCode opens the preview page, screenshots it at desktop and
               phone widths, checks contrast, tap targets and the design system, and has the planner model review the
               screenshots. What they find goes back to the chunker once before you see the chunk. The planner model must
-              read images for the screenshot review.
+              read images for the screenshot review. With this off, LarkCode still measures each page against the
+              design's mocks, which calls no model but the chunker to fix what differs.
             </p>
             <label className="radio">
               <input

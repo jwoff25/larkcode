@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { combineUiKinds, specHasDesignDirection, uiKindOfFiles, uiKindOfText, uiSkillsFor } from "./ui-skills.js";
+import {
+  combineUiKinds,
+  specHasDesignDirection,
+  UI_SKILLS,
+  uiKindOfFiles,
+  uiKindOfText,
+  uiSkillsFor,
+} from "./ui-skills.js";
 
 describe("uiKindOfText", () => {
   it("finds web, native and general UI work by its words", () => {
@@ -44,5 +51,14 @@ describe("specHasDesignDirection", () => {
   it("looks for the heading on a line of its own", () => {
     expect(specHasDesignDirection("# T\n\n## Design direction\n\nInk.")).toBe(true);
     expect(specHasDesignDirection("# T\n\nNo ## Design direction here.")).toBe(false);
+  });
+});
+
+describe("terminal interfaces", () => {
+  it("get the design skills, but plain command-line tools don't", () => {
+    expect(uiKindOfText("a terminal dashboard with ASCII art")).toBe("terminal");
+    expect(uiKindOfText("a TUI for my notes")).toBe("terminal");
+    expect(uiSkillsFor("terminal")).toEqual([...UI_SKILLS]);
+    expect(uiKindOfText("a command-line tool that counts words")).toBeUndefined();
   });
 });

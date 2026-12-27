@@ -22,6 +22,7 @@ import {
   outdatedDependencyIssue,
   outdatedList,
 } from "./dependency-versions.js";
+import { designCodeRuleFor } from "./design-code.js";
 import { ENV_FILES_RULE } from "./env-files.js";
 import type { FileContent, GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
@@ -90,7 +91,12 @@ export const answerKeyPrompt: RolePrompt<AnswerKeyPromptInput, AnswerKeyOutput> 
     writingGuide("code"),
   schema: AnswerKeyOutputSchema,
   render: ({ spec, project, checks, failure }) => {
-    const parts = [`Approved spec:\n${spec}`, project, `Check commands: ${JSON.stringify(checks ?? {})}`];
+    const parts = [
+      `Approved spec:\n${spec}`,
+      ...designCodeRuleFor(spec),
+      project,
+      `Check commands: ${JSON.stringify(checks ?? {})}`,
+    ];
     const messages = [{ role: "user" as const, content: parts.join("\n\n") }];
     if (!failure) return messages;
     return [

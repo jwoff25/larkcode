@@ -24,6 +24,7 @@ const cleanAudit: PageAudit = {
   fontSizes: { "16": 10, "28": 2 },
   radii: { "6": 3 },
   spacings: { "8": 10, "16": 6 },
+  texts: [],
 };
 
 const system = DesignSystemSchema.parse({

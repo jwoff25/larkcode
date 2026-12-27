@@ -245,7 +245,7 @@ describe("writeSpec", () => {
 
     await writeSpec(root, { kind: "request", request: "a page that counts words" }, { providerFor: only(provider) });
 
-    expect(requests[0]?.system).toContain("mocks: for work with a user interface, a mockup of each main screen");
+    expect(requests[0]?.system).toContain("mocks: for work with a user interface");
     expect(requests[1]?.messages[2]?.content).toMatch(/design direction but no mocks/);
     expect(await store.readText(HARNESS_FILES.spec)).toContain("### Mock 1: Word count\n\n```mock desktop\n");
   });

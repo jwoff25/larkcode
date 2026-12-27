@@ -7,6 +7,7 @@ import type { PlannedChunk } from "./chunk-plan.js";
 import { type NextChunkOptions, nextChunk, type PresentedChunk } from "./delivery.js";
 import { initHarness } from "./init.js";
 import type { LldDesign, OutlinedChunk } from "./outline-plan.js";
+import type { TextStyle } from "./page-audit.js";
 import { planSession } from "./planning.js";
 import { approve } from "./session.js";
 import { writeSpec } from "./spec.js";
@@ -329,5 +330,30 @@ export function diagnosingFixes(provider: ModelProvider): ModelProvider {
       request.json?.name === "fix_diagnosis"
         ? Promise.resolve({ text: JSON.stringify(AUTO_DIAGNOSIS), usage: {}, finishReason: "stop", warnings: [] })
         : provider.generateText(request),
+  };
+}
+
+/** How a plain text measures in a page audit, for comparing pages with mocks. */
+export function textStyle(changes: Partial<TextStyle> = {}): TextStyle {
+  return {
+    text: "Join",
+    element: "button.join",
+    family: "Inter",
+    size: 16,
+    weight: 600,
+    lineHeight: 24,
+    letterSpacing: 0,
+    transform: "none",
+    color: "#ffffff",
+    background: "#b5432a",
+    box: {
+      radius: 12,
+      isRound: false,
+      borderWidth: 0,
+      borderColor: null,
+      hasShadow: false,
+      padding: [12, 20, 12, 20],
+    },
+    ...changes,
   };
 }

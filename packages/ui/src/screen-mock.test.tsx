@@ -46,6 +46,7 @@ describe("mockViewport", () => {
     expect(mockViewport(" Mobile extra")).toBe("mobile");
     expect(mockViewport("desktop")).toBe("desktop");
     expect(mockViewport(undefined)).toBe("desktop");
+    expect(mockViewport("terminal")).toBe("terminal");
     expect(mockViewport("tablet")).toBe("desktop");
   });
 });

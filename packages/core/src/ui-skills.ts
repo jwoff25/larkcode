@@ -13,7 +13,7 @@ export const WEB_UI_SKILLS = ["web-interface-guidelines", "design-system-setup",
 export const DESIGN_DIRECTION_HEADING = "## Design direction";
 
 /** What kind of user interface a task has, if any. */
-export type UiKind = "web" | "native" | undefined;
+export type UiKind = "web" | "native" | "terminal" | undefined;
 
 const WEB_WORDS =
   /\b(?:web ?sites?|web ?apps?|web ?pages?|landing pages?|front[- ]?end|browsers?|html|css|tailwind|next\.?js|vue|nuxt|svelte|angular|astro|electron)\b/i;
@@ -21,6 +21,9 @@ const WEB_WORDS =
 const REACT = /\bReact\b/;
 const NATIVE_WORDS =
   /\b(?:ios|ipad ?os|iphone|ipad|android|swift ?ui|uikit|app ?kit|jetpack compose|flutter|react native|mobile apps?|desktop apps?|wpf|winui|gtk|qt)\b/i;
+/** Programs that draw their interface in a terminal; a plain command-line tool isn't one. */
+const TERMINAL_WORDS =
+  /\b(?:tui|terminal[- ](?:based )?(?:apps?|ui|games?|interfaces?|dashboards?|screens?|menus?|art)|text-based|ascii|n?curses|ratatui|bubble ?tea)\b/i;
 const UI_WORDS =
   /\b(?:ui|ux|gui|user interfaces?|visual design|redesign|look and feel|screens?|dashboards?|styling|dark mode|buttons?|modals?|games?)\b/i;
 
@@ -49,6 +52,7 @@ const NATIVE_EXTENSIONS = new Set([".swift", ".storyboard", ".xib", ".xaml", ".d
 export function uiKindOfText(text: string): UiKind {
   if (WEB_WORDS.test(text) || REACT.test(text)) return "web";
   if (NATIVE_WORDS.test(text)) return "native";
+  if (TERMINAL_WORDS.test(text)) return "terminal";
   return UI_WORDS.test(text) ? "web" : undefined;
 }
 
@@ -59,10 +63,10 @@ export function uiKindOfFiles(paths: readonly string[]): UiKind {
   return extensions.some((ext) => NATIVE_EXTENSIONS.has(ext)) ? "native" : undefined;
 }
 
-/** The first kind that is set: web wins over native, since a web view usually wraps the native shell. */
+/** The first kind that is set: web wins over the others, since a web view usually sits in a native shell. */
 export function combineUiKinds(...kinds: UiKind[]): UiKind {
   if (kinds.includes("web")) return "web";
-  return kinds.includes("native") ? "native" : undefined;
+  return kinds.find((kind) => kind !== undefined);
 }
 
 /** The design skills for a kind of UI; none without one. */

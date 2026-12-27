@@ -88,11 +88,16 @@ without a framework, the platform's own components for a native app) and the tok
 roles, fonts, a type scale, spacing and corner radius. LarkCode checks that the palette's text colours reach WCAG AA
 contrast and asks the planner to fix them if not.
 
-The design direction also shows a **mock** of each main screen (up to three): a picture of the screen as the finished
+The design direction also shows a **mock** of each main screen (up to five): a picture of the screen as the finished
 product should look, in the design system's colours and type with realistic content, so you approve a look rather
 than a description. Click a mock to see it at full size, and open **Mock HTML** under it for its source. The mocks
 are part of the HLD, so the plan, every chunk and the design review follow them; edit or remove one in
 `spec.md` like any other part of the HLD.
+
+A mock is also finished design code. The planner model designs once, and the chunker carries each mock's markup and
+styles over exactly, so you can plan with a strong model and switch to a cheaper chunker for the code. In the desktop
+app, each page is measured against its mock, and differences in fonts, sizes, colours, spacing or corners go back to
+the chunker. Terminal programs get mocks too: the exact characters and colours of each screen.
 
 To show the planner a look you like, attach pictures to your request or to your feedback on the HLD, or paste links
 to pages: in the desktop app LarkCode opens each link, screenshots it and measures its colours, fonts and sizes.
@@ -103,4 +108,6 @@ without alt text, errors in the console, and fonts, sizes and colours outside th
 looks at the screenshots against the design direction, and what it and the checks find goes back to the chunker once
 before you see the chunk. The planner model must read images for the screenshot review; without one, or in the CLI,
 only the checks run. **Screenshot and review UI chunks** in Settings (or `larkcode config set design.review off`)
-turns it off.
+turns off the checks
+and the planner's look; comparing the page with its mock stays on, since it calls no model but the chunker, to fix what
+differs.

@@ -38,6 +38,7 @@ import {
   outdatedDependencyIssue,
   outdatedList,
 } from "./dependency-versions.js";
+import { renderDesignCode } from "./design-code.js";
 import { LarkCodeError } from "./errors.js";
 import { diagnoseFailure, diagnosisIssue, diagnosisNote, fixRoundGaveUp } from "./fix-diagnosis.js";
 import type { GitHelper } from "./git.js";
@@ -66,6 +67,8 @@ export interface RejectedApproach {
 /** Input to the alternative prompt. */
 export interface AlternativePromptInput {
   spec: string;
+  /** The HLD's mocks (see `splitDesignCode`); unset or "" without any. */
+  designCode?: string;
   conventions: string;
   chunk: PlanChunk;
   rejected: readonly RejectedApproach[];
@@ -107,10 +110,11 @@ export const alternativePrompt: RolePrompt<AlternativePromptInput, AlternativeOu
 };
 
 function renderAlternativeMessages(input: AlternativePromptInput): { role: "user" | "assistant"; content: string }[] {
-  const { spec, conventions, chunk, rejected, files, laterChunks, budget, problems } = input;
+  const { spec, designCode, conventions, chunk, rejected, files, laterChunks, budget, problems } = input;
   const limit = chunkLineLimit(chunk, budget);
   const parts = [
     `Approved spec:\n${spec}`,
+    ...renderDesignCode(designCode),
     `Conventions:\n${conventions}`,
     `This chunk (${chunk.id}): ${chunk.title}\nIntent: ${chunk.intent}\nFiles: ${chunk.files.join(", ")}\n` +
       lineBudgetLine(limit),

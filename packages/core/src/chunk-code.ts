@@ -25,6 +25,7 @@ import {
   outdatedDependencyIssue,
   outdatedList,
 } from "./dependency-versions.js";
+import { renderDesignCode } from "./design-code.js";
 import { isEnvFile } from "./env-files.js";
 import { LarkCodeError } from "./errors.js";
 import { diagnoseFailure, diagnosisIssue, diagnosisNote, type FixDiagnosis, fixRoundGaveUp } from "./fix-diagnosis.js";
@@ -135,6 +136,8 @@ export interface ChunkFileState {
 /** Input to the chunk-rewrite prompt. */
 export interface ChunkCodePromptInput {
   spec: string;
+  /** The HLD's mocks (see `splitDesignCode`); unset or "" without any. */
+  designCode?: string;
   conventions: string;
   chunk: PlanChunk;
   files: readonly ChunkFileState[];
@@ -169,10 +172,11 @@ export function chunkCodePrompt(chunk: PlanChunk): RolePrompt<ChunkCodePromptInp
 }
 
 function renderChunkCodeMessages(input: ChunkCodePromptInput): { role: "user" | "assistant"; content: string }[] {
-  const { spec, conventions, chunk, files, departures, budget, problems } = input;
+  const { spec, designCode, conventions, chunk, files, departures, budget, problems } = input;
   const limit = chunkLineLimit(chunk, budget);
   const parts = [
     `Approved spec:\n${spec}`,
+    ...renderDesignCode(designCode),
     `Conventions:\n${conventions}`,
     `This chunk (${chunk.id}): ${chunk.title}\nIntent: ${chunk.intent}\nFiles: ${chunk.files.join(", ")}\n` +
       lineBudgetLine(limit),

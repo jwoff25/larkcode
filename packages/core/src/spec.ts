@@ -258,7 +258,8 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     "system must do to meet them (behaviour, data it keeps, limits, errors, performance, security), each one " +
     "specific and checkable, the must-haves first.\n" +
     "- risks: what could go wrong (technical, security, scope, outside services) and how the design limits it.\n" +
-    "- designDirection: for work with a user interface (a website, a web, desktop or mobile app, a game's screens), " +
+    "- designDirection: for work with a user interface (a website, a web, desktop or mobile app, a game's screens, a full-screen or decorated terminal " +
+    "program), " +
     "the look and feel every chunk will follow, in Markdown, so the UI is designed once rather than improvised " +
     "chunk by chunk: the feel in a sentence or two, drawn from the subject and the audience; the typefaces, a type " +
     "scale and the body size; a palette of 4 to 6 named hex colours with their roles, with text on each background " +

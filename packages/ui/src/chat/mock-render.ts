@@ -25,7 +25,7 @@ function frameStyle(width: number, height: number): string {
 /** The viewport a ```mock fence names after its language (```mock mobile); desktop when it names none or another. */
 export function mockViewport(meta: string | undefined): MockViewport {
   const word = meta?.trim().split(/\s+/)[0]?.toLowerCase();
-  return word === "mobile" ? "mobile" : "desktop";
+  return word === "mobile" || word === "terminal" ? word : "desktop";
 }
 
 /**

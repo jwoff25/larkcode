@@ -63,6 +63,7 @@ export type DesignSystem = z.infer<typeof DesignSystemSchema>;
 export const MOCK_VIEWPORTS = {
   desktop: { width: 1280, height: 800 },
   mobile: { width: 390, height: 844 },
+  terminal: { width: 880, height: 640 },
 } as const;
 export type MockViewport = keyof typeof MOCK_VIEWPORTS;
 

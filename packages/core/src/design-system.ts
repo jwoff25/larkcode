@@ -12,7 +12,7 @@ export const DESIGN_SYSTEM_HEADING = "### Design system";
  */
 export const DESIGN_SYSTEM_RULE =
   "- designSystem: for work with a user interface, the component kit and design tokens every chunk builds from, " +
-  "matching designDirection; null for work without one. kit: start from a real, well-made component kit rather " +
+  "matching designDirection; null for work without one and for a terminal interface. kit: start from a real, well-made component kit rather " +
   "than hand-made styles: the kit the project already uses if it has one; otherwise shadcn/ui on Tailwind CSS for " +
   "React, shadcn-vue on Tailwind for Vue, shadcn-svelte on Tailwind for Svelte, plain CSS with the tokens as custom " +
   "properties in one stylesheet (plus base classes for buttons, inputs and cards) for a page without a framework, " +
@@ -68,17 +68,20 @@ const HEX_LITERAL = /#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\b|(?<=[:[(,]\s*["'`]?)#[
 /**
  * The web UI files a chunk changed that use colours outside the design system's palette, as issues for the chunker.
  * The file that defines the tokens (one holding several palette colours) may define shades of its own; every other
- * file should use the tokens. Black and white are always allowed.
+ * file should use the tokens. Black, white and the colours in the approved `mocks` are always allowed.
  */
 export function offPaletteIssues(
   files: readonly { path: string; content: string }[],
   system: DesignSystem | null,
+  mocks: readonly { html: string }[] = [],
 ): string[] {
   if (!system) return [];
-  const palette = system.colors.map((c) => hexToRgb(c.hex));
+  const palette = [...system.colors.map((c) => c.hex), ...mocks.flatMap((mock) => hexColorsIn(mock.html))].map(
+    hexToRgb,
+  );
   return files.flatMap(({ path, content }) => {
     if (!WEB_EXTENSIONS.has(extname(path).toLowerCase()) && !/\.(?:[jt]sx?|mjs)$/i.test(path)) return [];
-    const colors = [...new Set((content.match(HEX_LITERAL) ?? []).map((hex) => normaliseHex(hex)))];
+    const colors = hexColorsIn(content);
     const inPalette = colors.filter((hex) => isNearAny(hex, palette));
     if (inPalette.length >= TOKEN_FILE_MIN_COLORS) return [];
     const stray = colors.filter((hex) => !isNearAny(hex, palette));
@@ -88,6 +91,11 @@ export function offPaletteIssues(
         "design tokens (the palette in the HLD's design system) instead of one-off colours.",
     ];
   });
+}
+
+/** The colours written as hex in some source, without repeats. */
+function hexColorsIn(source: string): string[] {
+  return [...new Set((source.match(HEX_LITERAL) ?? []).map((hex) => normaliseHex(hex)))];
 }
 
 /** `#abc`, `#abcd`, `#aabbcc` or `#aabbccdd` as lower-case `#aabbcc` (alpha dropped). */

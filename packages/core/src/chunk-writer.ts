@@ -18,6 +18,7 @@ import { type ChunkCodeEvent, type ChunkFileState, rewriteChunk } from "./chunk-
 import { generateChunk } from "./chunk-generate.js";
 import { chunkCheckpointLabel, nextDeliveredChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { registryLookup } from "./dependency-versions.js";
+import { mocksOf, splitDesignCode } from "./design-code.js";
 import { loadReferenceImages } from "./design-references.js";
 import { type DesignReviewContext, MAX_REVIEW_REFERENCES } from "./design-review.js";
 import { LarkCodeError } from "./errors.js";
@@ -286,7 +287,7 @@ export async function generateForPlan(
       worktree,
       baseSha,
       input: {
-        spec,
+        ...splitDesignCode(spec, planChunk),
         lld,
         conventions,
         chunk: planChunk,
@@ -313,8 +314,9 @@ export async function generateForPlan(
 }
 
 /**
- * What the design review of a chunk needs, or undefined when the chunk isn't reviewed: the review is off, the chunk
- * doesn't change a web UI, it is a small change done in one chunk (which should be quick), or the task has no design
+ * What the design review of a chunk needs, or undefined when the chunk isn't reviewed: the review is off and the HLD has
+ * no mocks (with mocks, the page is still compared with them, as that calls no model), the chunk doesn't change a web
+ * UI, it is a small change done in one chunk (which should be quick), or the task has no design
  * (no design direction or design system in its HLD).
  */
 async function designReviewFor(context: {
@@ -327,11 +329,15 @@ async function designReviewFor(context: {
   env: Readonly<Record<string, string>>;
 }): Promise<DesignReviewContext | undefined> {
   const { store, config, spec, planChunk, options, worktree, env } = context;
-  if (planChunk.wholeRequest || !designReviewOn(config) || uiKindOfFiles(planChunk.files) !== "web") return undefined;
+  if (planChunk.wholeRequest || uiKindOfFiles(planChunk.files) !== "web") return undefined;
+  const mocks = mocksOf(spec);
+  const isReviewed = designReviewOn(config);
+  if (!isReviewed && mocks.length === 0) return undefined;
   const design = await store.readDesign();
   if (design.system === null && !specHasDesignDirection(spec)) return undefined;
   return {
-    reviewer: options.providerFor("planner"),
+    reviewer: isReviewed ? options.providerFor("planner") : undefined,
+    mocks,
     renderPage: options.renderPage,
     worktree,
     env,
@@ -413,7 +419,14 @@ async function rewriteForUserChanges(
       git,
       worktree,
       baseSha: base.sha,
-      input: { spec, conventions, chunk: planChunk, files, departures, budget: config.budget },
+      input: {
+        ...splitDesignCode(spec, planChunk),
+        conventions,
+        chunk: planChunk,
+        files,
+        departures,
+        budget: config.budget,
+      },
       latestVersion: registryLookup({
         cwd: () => git.cwd,
         env: scrubEnv(options.env, apiKeyEnvNames(config)),
@@ -475,7 +488,15 @@ async function alternativeForChunk(
       git,
       worktree,
       baseSha: base.sha,
-      input: { spec, conventions, chunk: planChunk, rejected, files, laterChunks, budget: config.budget },
+      input: {
+        ...splitDesignCode(spec, planChunk),
+        conventions,
+        chunk: planChunk,
+        rejected,
+        files,
+        laterChunks,
+        budget: config.budget,
+      },
       explorer: await commitExplorer(git, base.sha),
       latestVersion: registryLookup({
         cwd: () => git.cwd,

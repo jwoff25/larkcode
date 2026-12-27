@@ -20,6 +20,7 @@ import {
   RUNNABLE_FIRST_RULE,
   SPLIT_BY_FEATURE_RULE,
 } from "./chunk-plan.js";
+import { DESIGN_PLAN_RULE, mocksOf } from "./design-code.js";
 import { type EntryPoint, renderEntryPoints } from "./entry-points.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import { type RolePrompt, runRole } from "./roles.js";
@@ -364,6 +365,7 @@ function renderOutlineRequest(input: OutlinePromptInput): string {
   const { spec, project, budget, revision, guidance, quick, entryPoints = [] } = input;
   const parts = [
     `Approved High Level Design:\n${spec}`,
+    ...(mocksOf(spec).length === 0 ? [] : [DESIGN_PLAN_RULE]),
     `The project as it is now:\n${project}`,
     `Line budget per chunk (lines added plus removed, not counting test files): aim for ${budget.targetMin} to ` +
       `${budget.targetMax}. A boilerplate chunk may go up to ${budget.boilerplateMax}.`,

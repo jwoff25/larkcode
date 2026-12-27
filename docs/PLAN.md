@@ -1000,9 +1000,9 @@ at before the user sees them:
   scale, spacing and radius. `paletteProblems` checks every text role against its backgrounds for WCAG AA (4.5:1); a
   palette that fails goes back to the planner once, with the diagrams check. `renderDesignSystem` adds it to the
   design direction as "### Design system", and `writeSpec` saves it in `design.json` (`DesignFileSchema`).
-- **Screen mocks** (`screen-mocks.ts`): in place of ASCII wireframes, a UI task's HLD carries up to 3 `mocks`
-  (`ScreenMockSchema`: screen, caption, `desktop` or `mobile` viewport from `MOCK_VIEWPORTS` (1280x800, 390x844), and
-  a whole self-contained HTML page of at most 12,000 characters), styled with the design system and the design
+- **Screen mocks** (`screen-mocks.ts`): in place of wireframes, a UI task's HLD carries up to 5 `mocks`
+  (`ScreenMockSchema`: screen, caption, `desktop`, `mobile` or `terminal` viewport from `MOCK_VIEWPORTS` (1280x800, 390x844, 880x640), and
+  a whole self-contained HTML page of at most 16,000 characters; a terminal mock is one `pre`), styled with the design system and the design
   skills' guidance on a distinctive look. `mockProblems` sends a full HLD back once (with the diagrams and palette
   checks) when it has a design direction but no mocks, or a mock with scripts, event handlers or outside files;
   quick changes skip it. `renderMocks` writes each as "### Mock N: screen", a ` ```mock desktop ` fence
@@ -1012,6 +1012,18 @@ at before the user sees them:
   (`mockPicture`: DOMParser, scripts, frames, links, metas and `on*` attributes removed, a frame style that sizes
   the page to its viewport, XMLSerializer to XHTML), so nothing in it runs or loads and the app's CSP is unchanged.
   It fits the panel and toggles to full size on click; its HTML is under **Mock HTML**.
+- **Design code** (`design-code.ts`): the planner writes the mocks as production HTML and CSS (tokens, states, media
+  queries), so a cheaper chunker carries a design over instead of designing. `splitDesignCode` takes them out of the
+  spec for the prompts that write chunks and passes them as `designCode` with `DESIGN_CODE_RULE`, those the chunk names
+  first. `fitInput` summarizes the spec and LLD as needed but never the design code: with still no room, whole mocks are
+  left out from the end, with a note. The LLD's chunks name the mock they build (`DESIGN_PLAN_RULE`). A finished
+  terminal screen is compared with its mock by a test the chunker writes.
+- **Mock comparison** (`mock-compare.ts`): the review renders the mocks at the page's widths (`captureMocks`, under a
+  CSP that runs and loads nothing), picks the one sharing the most texts with the page (`mockShownBy`, at least 3) and
+  compares elements paired by their text: font, size, weight, line height, letter spacing, colours, corners, border,
+  shadow, and a button's padding (`mockDifferences`). Unbuilt parts and real data never match, so they aren't reported.
+  The fixed page is measured once more and gets one more fix. Colours, fonts, sizes and contrast the mocks use don't
+  count against the page in the other checks (`withoutApproved`). No model is called, so it runs with the review off.
 - **Design references** (`design-references.ts`): in a task with a user interface, pictures attached to the request
   or HLD feedback are saved in `design/` as references, and each linked page (up to 3 a message) is opened
   by the page renderer, screenshotted and measured (`measuredStyleText`: its most used colours, fonts, sizes, radii
@@ -1027,7 +1039,8 @@ at before the user sees them:
   the major problems go back to the chunker for up to `MAX_DESIGN_FIX_ROUNDS` (2); a fix that never builds is
   dropped for the chunk as it was. A page that won't open or a model that can't read images only leaves a note.
   `design.review` in `config.json` (absent means on; Settings or `larkcode config set design.review off`) turns it
-  off. Cost per UI chunk: a page load per viewport, one planner call with 2 to 5 images, and at most two chunker calls.
+  off, but for the mock comparison. Cost per UI chunk: a page load per viewport and mock, one planner call with 2 to 7
+  images, and at most two chunker calls (four when the page still differs from its mock).
 - **Automatic checks** (`auditIssues`): a blank page, console errors, text below WCAG AA contrast (computed colours,
   blended over the real background), a page wider than a phone, controls under 24 px, images without alt, and, with
   a design system, fonts, font sizes and colours that aren't in it.

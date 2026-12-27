@@ -3,8 +3,10 @@ import type { DesignFile, PlanChunk, Preview } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate, trackActivity } from "./activity.js";
 import type { CheckWorktree } from "./checks.js";
+import type { SpecMock } from "./design-code.js";
 import { offPaletteIssues, renderDesignSystem } from "./design-system.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
+import { captureMocks, type MockCapture, mockDifferences, mockShownBy, withoutApproved } from "./mock-compare.js";
 import {
   auditIssues,
   DESKTOP_VIEWPORT,
@@ -69,7 +71,9 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
     "visual hierarchy (one clear primary action, what matters most stands out), spacing rhythm and alignment, the " +
     "type scale and weights, use of the palette and the kit's components, consistency, empty and error states, " +
     "and whether it looks distinctive and finished rather than like a generic generated page. When the " +
-    "direction has screen mocks (HTML pages in mock blocks), the finished screens should look like them. When " +
+    "direction has screen mocks (HTML pages in mock blocks), the finished screens must look the same: any " +
+    "visible difference in layout, spacing, type, colour or wording that isn't real data or a part still to come is major, and its fix is the mock's own " +
+    "value. Never ask for anything the mock doesn't show. When " +
     "design references are attached, compare the look with them.\n" +
     "- Look closely at every icon and illustration. A drawing that doesn't read as its subject, has parts that are " +
     "detached, misplaced or cut off, or clashes in style with the rest is major. Fix it by simplifying it, using an " +
@@ -121,8 +125,10 @@ export function viewportsFor(spec: string): Viewport[] {
 
 /** What reviewing a chunk's design needs, besides the chunk. */
 export interface DesignReviewContext {
-  /** The model that looks at the screenshots (the planner's). */
-  reviewer: ModelProvider;
+  /** The model that looks at the screenshots (the planner's); unset to only compare the page with the mocks. */
+  reviewer: ModelProvider | undefined;
+  /** The HLD's screen mocks, which the page is measured against. */
+  mocks: readonly SpecMock[];
   /** Opens and screenshots the page; without one only the source checks run. */
   renderPage: PageRenderer | undefined;
   /** The worktree the chunk was checked in, where its preview runs. */
@@ -149,17 +155,59 @@ export interface ReviewedChunk {
  * Reviews the design of a chunk that changes a web UI and returns what the chunker should fix (empty when nothing):
  * colours outside the design system's palette in the files it wrote; then, with a page renderer, the page's
  * automatic checks at each viewport (see `auditIssues`) and the reviewer model's major problems with the
- * screenshots. A page that can't be opened, or a model that can't read images, leaves those out with a note: the
+ * screenshots, with the elements that differ from the screen's mock. Without a reviewer model, only the mock's
+ * differences count. A page that can't be opened, or a model that can't read images, leaves those out with a note: the
  * review never stops a chunk.
  */
-export async function reviewChunkDesign(context: DesignReviewContext, reviewed: ReviewedChunk): Promise<string[]> {
-  const sourceIssues = offPaletteIssues(reviewed.files, context.design.system);
-  if (!context.renderPage) return sourceIssues;
-  const captures = await capturePreview(context, context.renderPage, reviewed.sha);
-  if (captures.length === 0) return sourceIssues;
-  const automatic = [...sourceIssues, ...captures.flatMap((capture) => auditIssues(capture, context.design.system))];
-  const looked = await lookAtScreenshots(context, reviewed, captures, automatic);
-  return [...automatic, ...looked];
+export async function reviewChunkDesign(
+  context: DesignReviewContext,
+  reviewed: ReviewedChunk,
+): Promise<ChunkDesignReview> {
+  const { reviewer, renderPage, design } = context;
+  const sourceIssues = reviewer === undefined ? [] : offPaletteIssues(reviewed.files, design.system, context.mocks);
+  if (!renderPage) return { issues: sourceIssues, mocks: [] };
+  const captures = await capturePreview(context, renderPage, reviewed.sha);
+  if (captures.length === 0) return { issues: sourceIssues, mocks: [] };
+  const mocks = await renderedMocks(context, renderPage);
+  const differences = captures.flatMap((capture) => mockDifferences(capture, mockShownBy(capture, mocks)));
+  if (reviewer === undefined) return { issues: differences, mocks };
+  const audited = captures.flatMap((capture) =>
+    auditIssues({ ...capture, audit: withoutApproved(capture.audit, mocks) }, design.system),
+  );
+  const automatic = [...differences, ...sourceIssues, ...audited];
+  const looked = await lookAtScreenshots({ ...context, reviewer }, reviewed, { captures, mocks, automatic });
+  return { issues: [...automatic, ...looked], mocks };
+}
+
+/** What a design review found, and the rendered mocks it measured against, to measure a fix with. */
+export interface ChunkDesignReview {
+  issues: string[];
+  mocks: MockCapture[];
+}
+
+/** Where the page at `sha` still differs from its mock; empty without mocks, or when the page can't be opened. */
+export async function mockDifferencesOf(
+  context: DesignReviewContext,
+  sha: string,
+  mocks: readonly MockCapture[],
+): Promise<string[]> {
+  if (!context.renderPage || mocks.length === 0) return [];
+  const captures = await capturePreview(context, context.renderPage, sha);
+  return captures.flatMap((capture) => mockDifferences(capture, mockShownBy(capture, mocks)));
+}
+
+/** The HLD's mocks, rendered to compare the page with; none when they can't be. */
+async function renderedMocks(context: DesignReviewContext, renderPage: PageRenderer): Promise<MockCapture[]> {
+  if (context.mocks.length === 0) return [];
+  try {
+    return await trackActivity("Measuring the design's mocks", () =>
+      captureMocks(renderPage, context.mocks, { viewports: viewportsFor(context.spec), signal: context.signal }),
+    );
+  } catch (err) {
+    if (context.signal?.aborted) throw err;
+    narrate(`I couldn't open the HLD's mocks, so the page wasn't measured against them: ${reason(err)}`);
+    return [];
+  }
 }
 
 /** Opens the chunk's preview in the worktree and captures it at each viewport; empty when it can't. */
@@ -203,11 +251,12 @@ function reason(err: unknown): string {
 
 /** The reviewer model's major problems with the screenshots; empty when it found none or couldn't look. */
 async function lookAtScreenshots(
-  context: DesignReviewContext,
+  context: DesignReviewContext & { reviewer: ModelProvider },
   reviewed: ReviewedChunk,
-  captures: readonly PageCapture[],
-  automatic: readonly string[],
+  seen: { captures: readonly PageCapture[]; mocks: readonly MockCapture[]; automatic: readonly string[] },
 ): Promise<string[]> {
+  const { captures, mocks, automatic } = seen;
+  const shown = [...new Set(captures.map((capture) => mockShownBy(capture, mocks)))].filter((m) => m !== undefined);
   const references = context.referenceImages.slice(-MAX_REVIEW_REFERENCES);
   // The HLD renders the design system inside its design direction; an edited spec may have dropped it.
   const direction =
@@ -224,11 +273,15 @@ async function lookAtScreenshots(
           laterChunks: reviewed.laterChunks,
           images: [
             ...captures.map((c) => `Screenshot at the ${c.viewport.name} width (${c.viewport.width}px)`),
+            ...shown.map((m) => `The approved mock “${m.mock.screen}” at the ${m.capture.viewport.name} width`),
             ...references.map(() => "A design reference the user gave"),
           ],
           automatic,
         },
-        { signal: context.signal, images: [...captures.map((c) => c.screenshot), ...references] },
+        {
+          signal: context.signal,
+          images: [...captures.map((c) => c.screenshot), ...shown.map((m) => m.capture.screenshot), ...references],
+        },
       ),
     );
     const major = value.problems.filter((p) => p.severity === "major");
