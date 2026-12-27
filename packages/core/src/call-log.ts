@@ -1,4 +1,5 @@
 import type { ModelProvider, TextRequest, TextResponse, TokenUsage } from "@larkcode/providers";
+import { estimateRequestTokens } from "@larkcode/providers";
 import type { Role } from "@larkcode/schema";
 import type { CheckRun } from "./checks.js";
 import type { HarnessStore } from "./store.js";
@@ -8,7 +9,7 @@ type LogSink = Pick<HarnessStore, "appendLog">;
 
 /**
  * `provider`, with every request it makes recorded in `log.jsonl` as a `model-call` event: what it was asked for, how
- * long it took (thinking included) and its token counts. A failed request is recorded too, then rethrown.
+ * long it took (thinking included), its token counts and LarkCode's own estimate of the prompt's size. A failed request is recorded too, then rethrown.
  */
 export function loggingCalls(provider: ModelProvider, role: Role, log: LogSink): ModelProvider {
   return {
@@ -25,6 +26,7 @@ export function loggingCalls(provider: ModelProvider, role: Role, log: LogSink):
           ms: Date.now() - startedAt,
           outcome,
           model: provider.id,
+          promptTokens: estimateRequestTokens(request),
           ...definedCounts(response?.usage ?? {}),
         });
       let response: TextResponse;

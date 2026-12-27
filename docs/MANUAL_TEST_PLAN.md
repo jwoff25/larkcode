@@ -5011,3 +5011,53 @@ fails, **Use a different account** connects afresh.
 
 **Expected:** LarkCode doesn't sign in. If OpenAI's page stops you, choose **Cancel sign-in**. The error says ChatGPT
 allows this for Plus and Pro plans only.
+
+## Context meter and compaction (CX)
+
+### CX-1 The meter
+
+1. In a new project, look beside the send button. Then send "What does this project do?".
+2. Click the ring. Press Escape.
+3. In **Settings…**, halve the planner's context size and save.
+4. Run `larkcode usage` in the project.
+
+**Expected:** 1. No meter at first; a ring with a percentage once LarkCode has answered. 2. A small window gives the
+tokens sent, the model's context size and a line for each role that has run; Escape closes it. 3. The percentage about
+doubles without another message. 4. The same numbers under "Context window, latest request of each role".
+
+### CX-2 A long conversation is summarized
+
+1. Set the planner's context size to 32000. State a preference ("always use tabs"), then ask questions with long answers
+   until a note says LarkCode is summarizing the older messages.
+2. Ask "What did I say about indentation?".
+3. Open the meter, and scroll the chat to the top.
+4. Send another short message.
+
+**Expected:** 1. The note appears once and the message is still answered. 2. The answer knows about the tabs. 3. The
+meter says how many exchanges are sent as a summary; every message is still in the chat. 4. No new summary is written.
+
+### CX-3 Starting over forgets the summary
+
+1. After CX-2, use **Start fresh…** and ask "What did I say about indentation?".
+
+**Expected:** the meter no longer mentions a summary, and the answer isn't taken from the old conversation.
+
+### CX-4 A project bigger than the window
+
+1. Open a project with a few hundred KB of source, set every role's context size to 32000, and ask how one of its
+   largest files works.
+
+**Expected:** a note says how many of the files are sent. LarkCode reads the file it needs and answers about it.
+
+### CX-5 A long design on a small model
+
+1. With an approved HLD of several pages, set the chunker's context size to 16000 and write the LLD.
+
+**Expected:** a note says the HLD is too long and a summary is used. The HLD in the Plan tab is unchanged.
+
+### CX-6 A window that is simply too small
+
+1. Set the planner's context size to 4000 and send a message.
+
+**Expected:** the message is still sent. A note gives its size and says to raise the context size in Settings or choose
+another model. The meter is red and over 100%.

@@ -28,6 +28,9 @@ export const MAX_EXPLORE_TOTAL_CHARS = 120_000;
 export const MAX_FIX_LOOK_CALLS = 12;
 export const MAX_FIX_LOOK_CHARS = 60_000;
 
+/** Characters per token of code and search results, to turn a model's allowance into the limits above. */
+const CHARS_PER_TOKEN = 3.6;
+
 /** Most lines one read returns when it names a start line but no end line. */
 const DEFAULT_READ_LINES = 200;
 
@@ -106,6 +109,8 @@ export class ProjectExplorer {
   /** How many tool calls, and characters of their output, may run in all (raised by `lookAgain`). */
   private callLimit = MAX_EXPLORE_CALLS;
   private charLimit = MAX_EXPLORE_TOTAL_CHARS;
+  /** The most characters all looks together may show, on a model with a small context window (see `limitOutput`). */
+  private maxChars = Number.POSITIVE_INFINITY;
   /** What the next look is for, added to the explore guide (see `lookAgain`). */
   private focus: string | undefined;
 
@@ -119,6 +124,22 @@ export class ProjectExplorer {
     private readonly options: { isComplete: boolean },
   ) {
     this.fileSet = new Set(source.paths);
+  }
+
+  /**
+   * Keeps everything the tools show within about `maxTokens`, for the model about to be asked: its context window may
+   * have less room than the usual limits allow.
+   */
+  limitOutput(maxTokens: number): void {
+    this.maxChars = maxTokens * CHARS_PER_TOKEN;
+  }
+
+  /** About how many tokens the tools' output adds to `role`'s next request: what they found, or may still find. */
+  expectedTokens(role: Role): number {
+    const chars = this.shouldExplore(role)
+      ? Math.max(this.outputChars, Math.min(this.charLimit, this.maxChars))
+      : this.outputChars;
+    return Math.ceil(chars / CHARS_PER_TOKEN);
   }
 
   /** Whether `role` should explore before its answer: the request leaves files out, and it hasn't explored yet. */
@@ -144,7 +165,7 @@ export class ProjectExplorer {
       if (say.trim()) narrate(say.trim());
       for (const call of tools) {
         if (this.isSpent()) break;
-        const output = await this.run(call);
+        const output = this.fitOutput(await this.run(call));
         this.outputChars += output.length;
         this.results.push({ call, output });
       }
@@ -186,8 +207,15 @@ export class ProjectExplorer {
     }
   }
 
+  /** `output`, cut when it is longer than what is left of `maxChars`. */
+  private fitOutput(output: string): string {
+    const room = this.maxChars - this.outputChars;
+    if (output.length <= room) return output;
+    return `${output.slice(0, Math.max(0, room))}\n... (cut: no room for more in this request)`;
+  }
+
   private isSpent(): boolean {
-    return this.results.length >= this.callLimit || this.outputChars >= this.charLimit;
+    return this.results.length >= this.callLimit || this.outputChars >= Math.min(this.charLimit, this.maxChars);
   }
 
   private exploreNote(roundsLeft: number): string {
@@ -294,7 +322,7 @@ export function snapshotExplorer(
   snapshot: ProjectSnapshot,
 ): ProjectExplorer {
   return new ProjectExplorer(source(snapshot.paths), {
-    isComplete: snapshot.omitted.length === 0,
+    isComplete: snapshot.omitted.length === 0 && snapshot.listing === undefined,
   });
 }
 

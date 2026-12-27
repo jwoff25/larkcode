@@ -1736,6 +1736,90 @@ body.is-resizing .splitter::after {
   margin-top: 4px;
 }
 
+.context-meter {
+  position: relative;
+}
+
+.context-meter-button {
+  min-height: 26px;
+  padding: 2px 6px;
+  gap: 5px;
+  border-color: transparent;
+  box-shadow: none;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.context-meter-button:hover:not(:disabled) {
+  color: var(--fg);
+}
+
+.context-meter-button circle {
+  fill: none;
+  stroke-width: 2.5;
+}
+
+.context-ring-track {
+  stroke: var(--border-strong);
+}
+
+.context-ring-fill {
+  stroke: currentColor;
+}
+
+.context-meter .is-high {
+  color: var(--lark-ink);
+}
+
+.context-meter .is-full {
+  color: var(--error-fg);
+}
+
+.context-popover {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  left: auto;
+  right: -40px;
+  padding: 12px 14px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.context-popover h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.context-popover p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.context-popover table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.context-popover caption {
+  padding-bottom: 2px;
+  color: var(--fg-muted);
+  text-align: left;
+}
+
+.context-popover th {
+  font-weight: 400;
+  text-align: left;
+  text-transform: capitalize;
+}
+
+.context-popover td {
+  text-align: right;
+}
+
 /* Dockview, in LarkCode's palette. */
 .dock .dockview-theme-light,
 .dock .dockview-theme-dark {

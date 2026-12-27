@@ -26,14 +26,15 @@ import {
   SmallChangeSchema,
 } from "@larkcode/schema";
 import { z } from "zod";
-import {
-  attachmentNote,
-  type LoadedAttachments,
-  NO_ATTACHMENTS,
-  removeUnusedAttachments,
-  withAttachments,
-} from "./attachments.js";
+import { type LoadedAttachments, NO_ATTACHMENTS, removeUnusedAttachments, withAttachments } from "./attachments.js";
 import { describeChatContext, withChatContext } from "./chat-context.js";
+import {
+  type Conversation,
+  currentTaskTurns,
+  loadConversation,
+  renderConversation,
+  turnNumber,
+} from "./chat-history.js";
 import {
   checkSessionAction,
   readSessionFacts,
@@ -53,7 +54,7 @@ import {
   toolImages,
 } from "./chat-tools.js";
 import { SMALL_CHANGE_MAX_LINES } from "./chunk-plan.js";
-import { codeSelectionNote } from "./code-selection.js";
+import { promptAllowance } from "./context-window.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import type { PageRenderer } from "./page-audit.js";
@@ -64,16 +65,15 @@ import { assertNotReadOnly } from "./read-only.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { approve } from "./session.js";
 import { isPrivatePath, readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
+import { snapshotFor } from "./snapshot-fit.js";
 import { writeSpec } from "./spec.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { SPEC_TEMPLATE } from "./templates.js";
+import { fitToolResults } from "./tool-results.js";
 import { writingGuide } from "./writing-guide.js";
 
 /** Phases where a chat message can start new work; elsewhere a task is under way and the chat only answers. */
 export const CHAT_IDLE_PHASES: readonly Phase[] = ["SPEC", "DONE"];
-
-/** How many earlier turns the triage prompt sees, newest last. */
-export const CHAT_HISTORY_TURNS = 12;
 
 /** The label of the checkpoint `startNewTask` takes, i.e. `refs/larkcode/checkpoints/new-task`. */
 export const NEW_TASK_CHECKPOINT_LABEL = "new-task";
@@ -115,19 +115,14 @@ export const TriageSchema = z.strictObject({
 });
 export type Triage = z.infer<typeof TriageSchema>;
 
-/** An earlier exchange, for context: a message the user sent, or a button they pressed (`user` says which). */
-export interface ChatHistoryEntry {
-  user: string;
-  reply: string;
-}
-
 /** Input to the triage prompt. */
 export interface TriagePromptInput {
   message: string;
   mode: ChatMode;
   /** The project's working tree as prompt text (see `renderSnapshot`). */
   project: string;
-  history: readonly ChatHistoryEntry[];
+  /** The earlier conversation (see `loadConversation`). */
+  conversation: Conversation;
   /** The session's task, when there is one (even a finished one): its phase, the request and the plan. */
   task: string | undefined;
   /** True when no task is under way (none yet, or the last one is DONE), so a message may start new work. */
@@ -205,7 +200,18 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     `${CHAT_TOOLS_GUIDE}\n\n` +
     writingGuide("chat"),
   schema: TriageSchema,
-  render: ({ message, mode, project, history, task, isIdle, budget, state, toolResults = [], toolRoundsLeft = 0 }) => {
+  render: ({
+    message,
+    mode,
+    project,
+    conversation,
+    task,
+    isIdle,
+    budget,
+    state,
+    toolResults = [],
+    toolRoundsLeft = 0,
+  }) => {
     const parts = [
       project,
       `Line budget per chunk: about ${budget.targetMin} to ${budget.targetMax} lines (added plus removed).`,
@@ -216,11 +222,8 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
       state,
     ];
     if (mode === "plan") parts.push("The user is in plan mode: any code change will get a full plan.");
-    if (history.length > 0) {
-      parts.push(
-        `The conversation so far, oldest first:\n${history.map((h) => `User: ${h.user}\nLarkCode: ${h.reply}`).join("\n\n")}`,
-      );
-    }
+    const earlier = renderConversation(conversation);
+    if (earlier) parts.push(earlier);
     parts.push(`The user's message:\n${message}`);
     const tools = renderToolResults(toolResults, toolRoundsLeft);
     if (tools) parts.push(tools);
@@ -298,11 +301,20 @@ export async function triageMessage(
   const facts = await readSessionFacts(store, pending);
   const attachments = options.attachments ?? NO_ATTACHMENTS;
   const context = options.tools ? await describeChatContext(root, options.tools) : undefined;
+  const planner = options.providerFor("planner");
+  const allowance = await promptAllowance(planner);
+  const conversation = await loadConversation({
+    store,
+    chat,
+    provider: planner,
+    role: "planner",
+    signal: options.signal,
+  });
   const input = {
     message: withChatContext(withAttachments(message, attachments), context),
     mode,
-    project: renderSnapshot(snapshot),
-    history: chatHistory(chat.turns),
+    project: renderSnapshot(await snapshotFor(snapshot, [planner])),
+    conversation,
     task,
     isIdle: canStartWork,
     budget: config.budget,
@@ -310,9 +322,9 @@ export async function triageMessage(
   };
   const triage = await answerWithTools(root, options.tools, async (toolResults, toolRoundsLeft) => {
     const { value } = await runRole(
-      options.providerFor("planner"),
+      planner,
       triagePrompt,
-      { ...input, toolResults, toolRoundsLeft },
+      { ...input, toolResults: fitToolResults(toolResults, allowance.lookups), toolRoundsLeft },
       { signal: options.signal, images: [...attachments.images, ...toolImages(toolResults)] },
     );
     return value;
@@ -425,27 +437,6 @@ function sizedRoute(triage: Triage): "quick" | "unsure" | "plan" {
 }
 
 /**
- * The last few exchanges, as prompt context: messages and button presses alike, since a press (Approve HLD, Draft a
- * full plan) moves the session as surely as a message, and a model shown only the messages thinks it never happened.
- * An earlier message's attachments are named but not sent again.
- */
-export function chatHistory(turns: readonly ChatTurn[]): ChatHistoryEntry[] {
-  return currentTaskTurns(turns)
-    .slice(-CHAT_HISTORY_TURNS)
-    .map((turn) => ({
-      user:
-        turn.trigger.type === "message"
-          ? `${turn.trigger.text}${attachmentNote(turn.trigger.attachments)}${codeSelectionNote(turn.trigger.code)}`
-          : `(pressed the "${turn.trigger.label}" button)`,
-      reply:
-        [
-          ...turn.reply,
-          ...(turn.outcome === "done" ? [] : [`(this ${turn.outcome === "failed" ? "failed" : "was cancelled"})`]),
-        ].join("\n") || "(no reply)",
-    }));
-}
-
-/**
  * The requests the user made that no HLD covers yet, oldest first: the open plan offers of the current task. A new
  * offer folds in the ones before it (see `recordChatTurn`), so this is the request each piece of new work must cover
  * in full; nothing the user asked for is dropped because they asked for something else before the HLD was written.
@@ -486,15 +477,6 @@ function splitRequests(requests: readonly string[]): string[] {
       );
   });
   return [...new Set(parts.filter((part) => part !== ""))];
-}
-
-/**
- * The turns since the task last started over (from the turn that did it): what came before is about a task that no
- * longer exists, and models shown it latch on to its specs, plans and approvals.
- */
-export function currentTaskTurns(turns: readonly ChatTurn[]): readonly ChatTurn[] {
-  const start = turns.findLastIndex((turn) => turn.startsOver === true);
-  return start === -1 ? turns : turns.slice(start);
 }
 
 /** What the session is doing, as prompt text: the phase, the request and the plan with the current chunk marked. */
@@ -817,7 +799,9 @@ export async function recordChatTurn(projectRoot: string, turn: Omit<ChatTurn, "
     : chat.turns;
   const all = [...earlier, recorded];
   const kept = all.slice(-MAX_CHAT_TURNS);
-  await store.writeChat({ ...chat, turns: kept });
+  // A summary of the task that just ended would only mislead the next one's models.
+  const { summary, ...rest } = chat;
+  await store.writeChat({ ...rest, turns: kept, ...(summary && !turn.startsOver ? { summary } : {}) });
   await removeUnusedAttachments(projectRoot, kept, all.slice(0, all.length - kept.length));
   return recorded;
 }
@@ -866,6 +850,6 @@ export async function reopenChatOffer(projectRoot: string, turnId: string): Prom
 
 function nextTurnNumber(turns: readonly ChatTurn[]): number {
   let max = 0;
-  for (const turn of turns) max = Math.max(max, Number(turn.id.slice(1)));
+  for (const turn of turns) max = Math.max(max, turnNumber(turn.id));
   return max + 1;
 }

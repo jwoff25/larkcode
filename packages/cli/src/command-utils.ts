@@ -53,12 +53,12 @@ export function stateFile(store: HarnessStore, file: string, io: Io): string {
 export async function providersFor(store: HarnessStore, io: Io): Promise<(role: Role) => ModelProvider> {
   const config = await store.readConfig();
   const trust = cliEndpointTrust(io);
-  const guided = guidedProviders(
+  // The log is innermost, so it measures the whole prompt, instructions and skills included.
+  return guidedProviders(
     store.projectRoot,
-    (role) => providerForRole(config, role, { env: io.env, fetch: io.fetch, trust }),
+    (role) => loggingCalls(providerForRole(config, role, { env: io.env, fetch: io.fetch, trust }), role, store),
     { home: io.home ?? homedir(), env: io.env },
   );
-  return (role) => loggingCalls(guided(role), role, store);
 }
 
 /** The user's allowed endpoints, asking on the terminal about a new one (and refusing it when there is none). */

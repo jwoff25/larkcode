@@ -233,6 +233,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     "session.chunkCommits": async (params) => current()["session.chunkCommits"](params),
     "session.changedSinceApproval": async (params) => current()["session.changedSinceApproval"](params),
     "session.tokenUsage": async (params) => current()["session.tokenUsage"](params),
+    "session.contextUsage": async (params) => current()["session.contextUsage"](params),
     "session.revertCommit": async (params) => current()["session.revertCommit"](params),
     "session.chat": async (params) => current()["session.chat"](params),
     "session.setChatMode": async (params) => current()["session.setChatMode"](params),

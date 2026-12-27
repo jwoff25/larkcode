@@ -25,6 +25,8 @@ export interface ProjectSnapshot {
    * purpose. Unlike `omitted`, nothing in them is worth looking up, so they don't make a role explore.
    */
   readonly generated?: readonly string[];
+  /** What prompts list in place of `paths` when that list is too long: folders with their file counts (see `fitSnapshot`). */
+  readonly listing?: readonly string[];
 }
 
 /**
@@ -97,11 +99,22 @@ export async function snapshotAt(
   );
 }
 
-/** The snapshot as prompt text: a file list, then each file's contents between markers. */
-export function renderSnapshot(snapshot: ProjectSnapshot): string {
+/**
+ * The snapshot as prompt text: a file list, then each file's contents between markers (as `renderContent` writes them).
+ */
+export function renderSnapshot(
+  snapshot: ProjectSnapshot,
+  renderContent: (path: string, content: string) => string = renderFile,
+): string {
   if (snapshot.paths.length === 0) return "The project is empty: no files yet.";
-  const sections = [`Project files (${snapshot.paths.length}):\n${snapshot.paths.join("\n")}`];
-  for (const file of snapshot.files) sections.push(renderFile(file.path, file.content));
+  const { listing } = snapshot;
+  const sections = [`Project files (${snapshot.paths.length}):\n${(listing ?? snapshot.paths).join("\n")}`];
+  for (const file of snapshot.files) sections.push(renderContent(file.path, file.content));
+  if (listing) {
+    // Naming every file here would undo what the shorter list saves.
+    sections.push("The contents of the project's other files aren't shown: list, search or read them to see more.");
+    return sections.join("\n\n");
+  }
   if (snapshot.omitted.length > 0) {
     sections.push(`Contents not shown (binary or too large): ${snapshot.omitted.join(", ")}`);
   }

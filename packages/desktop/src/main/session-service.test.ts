@@ -1371,7 +1371,7 @@ describe("the desktop session service", () => {
       const reply = JSON.stringify(triage("answer", 0, "Yes."));
       const thinking: ModelProvider = {
         id: "fake:thinking",
-        capabilities: { maxContext: 1000, structuredOutput: "native" },
+        capabilities: { maxContext: 1_000_000, structuredOutput: "native" },
         generateText: async (request) => {
           request.onReasoning?.("Let me look. ");
           request.onReasoning?.("Only a README.");

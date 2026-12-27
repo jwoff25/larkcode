@@ -21,6 +21,11 @@ The first public release.
 
 ### Added
 
+- A context meter beside the chat box shows how full the model's context window was with your last message; open it for
+  each role's numbers. `larkcode usage` prints the same.
+- Long work no longer outgrows a model's context window. When a conversation gets long, LarkCode summarizes the older
+  messages instead of forgetting them (it used to send only the last 12). A design too long for the model is summarized
+  for that request, large files are left for the model to look up, and a request that still doesn't fit says so.
 - Better icons and illustrations. Every web task now follows a new built-in skill, `svg-illustration`: icons come from
   one icon library, logos and photos are never imitated, and a picture drawn in code is planned and built from simple
   shapes. The design review sends back drawings that don't read as their subject.

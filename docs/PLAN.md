@@ -123,7 +123,7 @@ project and state back together; the working tree never has that folder.
   conventions.md     # learned user style
   answer-key.json    # where the hidden reference implementation lives (git commits, see section 4)
   replan.json        # the latest minimal re-plan: what changed, the plan diff and the drift
-  chat.json          # the desktop chat: its turns and its mode (code, plan or explain)
+  chat.json          # the desktop chat: its turns, its mode (code, plan or explain) and a summary of the older turns
   assets/            # the files sent in the chat, under their own names
   attachments/       # files attached before assets/ existed, named <sha256>.<ext>
   margin-notes.json  # saved explanations, each anchored to a hash of the lines it explains
@@ -894,6 +894,15 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   streams the same from notifications, with the planner's questions answered in the chat box. Above the box, a card
   shows what LarkCode is waiting for with the phase's actions; the box has the Code / Plan / Explain mode menu
   (Shift+Tab cycles; the mode is the project's, saved in `chat.json`) and a stop button while something runs.
+- **Context window.** `promptRoom` is a model's `maxContext` less room for the reply and for the instructions and skills
+  added to every prompt; `promptAllowance` shares it between the project (50%), the conversation (15%, 1,500 to 24,000
+  tokens) and lookups (25%). `loadConversation` has the role's own model summarize the task's older turns once they pass
+  their share, and saves the summary in `chat.json` (`summary`, up to a turn id) so later messages reuse it; the turns
+  stay. `snapshotFor` leaves out the largest files first (roles look them up) and lists folders when the file list is
+  too long. `fitInput`, inside `runRole`, summarizes the `spec` and `lld` of any role's input that still doesn't fit.
+  A prompt that is too long after all that is sent with a note (`checkPromptFits`). Counts are estimates
+  (`estimateTokens`); `model-call` log events carry both the estimate and the provider's count, from which
+  `session.contextUsage` works out the meter.
 - **Queued messages.** A message sent while something runs is queued in the renderer (`useSession` `queue`), shown
   above the chat box, and sent with the mode it was written in once the session is idle, one per idle moment, so the
   backend still runs one action at a time. Each can be taken back into the box (Edit, or Up in an empty box) or
@@ -1154,7 +1163,12 @@ models still plan and write every chunk; Claude drives the CLI, presents chunks 
 ```ts
 interface ModelProvider {
   id: string; // "<provider>:<model>", never credentials
-  capabilities: { maxContext: number; structuredOutput: "native" | "json-mode" };
+  capabilities: {
+    maxContext: number;
+    maxOutput?: number;
+    addedPromptTokens?: () => Promise<number>; // what wrappers add to every prompt
+    structuredOutput: "native" | "json-mode";
+  };
   generateText(req: {
     system: string;
     messages: Message[];

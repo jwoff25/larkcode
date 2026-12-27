@@ -227,6 +227,28 @@ export const TokenUsageViewSchema = z.strictObject({
 });
 export type TokenUsageView = z.infer<typeof TokenUsageViewSchema>;
 
+/** How much of a role's context window its latest prompt took. */
+export const ContextUseSchema = z.strictObject({
+  role: RoleSchema,
+  /** The role's model now, as `<provider>:<model>`. */
+  model: z.string().min(1),
+  promptTokens: z.int().nonnegative(),
+  maxContext: z.int().positive(),
+  /** True when the provider reported no count, so `promptTokens` is an estimate. */
+  isEstimate: z.boolean(),
+});
+
+/** What fills the models' context windows, for the meter beside the chat box. */
+export const ContextUsageViewSchema = z.strictObject({
+  /** The latest chat message's prompt, or null before the first one. */
+  chat: ContextUseSchema.nullable(),
+  /** The latest prompt of each role. */
+  byRole: z.array(ContextUseSchema),
+  /** The task's earlier turns: how many the models get as a summary, and how many in full. */
+  conversation: z.strictObject({ summarizedTurns: z.int().nonnegative(), recentTurns: z.int().nonnegative() }),
+});
+export type ContextUsageView = z.infer<typeof ContextUsageViewSchema>;
+
 /** One file in the code browser, with the margin notes that still apply to it, at the lines they are on now. */
 export const BrowsedFileSchema = z.strictObject({
   path: ProjectPathSchema,
@@ -499,6 +521,8 @@ export const RPC_METHODS = {
   "session.chunkCommits": { params: NoParamsSchema, result: z.array(ChunkCommitViewSchema) },
   /** The tokens the project's model calls have used, for the Settings dialog. Changes nothing. */
   "session.tokenUsage": { params: NoParamsSchema, result: TokenUsageViewSchema },
+  /** How full the models' context windows are, for the meter beside the chat box. Changes nothing. */
+  "session.contextUsage": { params: NoParamsSchema, result: ContextUsageViewSchema },
   /** Undoes a chunk commit, or only `files` of it, with a new commit on the current branch. */
   "session.revertCommit": {
     params: z.strictObject({ sha: GitShaSchema, files: z.array(ProjectPathSchema).min(1).optional() }),

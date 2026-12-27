@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { ModelProvider, TextRequest, TextResponse } from "@larkcode/providers";
+import { estimateTokens, type ModelProvider, type TextRequest, type TextResponse } from "@larkcode/providers";
 import { type ActiveSkills, builtinSkillsOn, chatFileStandIn, type Role } from "@larkcode/schema";
 import { listChatFiles } from "./chat-files.js";
 import { GitHelper } from "./git.js";
@@ -180,7 +180,13 @@ function renderSkills(guidance: ProjectGuidance): string | undefined {
 export function withProjectGuidance(provider: ModelProvider, load: () => Promise<string | undefined>): ModelProvider {
   return {
     id: provider.id,
-    capabilities: provider.capabilities,
+    capabilities: {
+      ...provider.capabilities,
+      addedPromptTokens: async () => {
+        const inner = (await provider.capabilities.addedPromptTokens?.()) ?? 0;
+        return inner + estimateTokens((await load()) ?? "");
+      },
+    },
     async generateText(request: TextRequest): Promise<TextResponse> {
       const guidance = await load();
       return provider.generateText(guidance ? { ...request, system: `${request.system}\n\n${guidance}` } : request);

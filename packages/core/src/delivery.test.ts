@@ -219,7 +219,7 @@ describe("nextChunk and approve: the approval loop", () => {
     // An explainer that is slow enough for the user to save a file in the meantime.
     const explainer: ModelProvider = {
       id: "fake:slow",
-      capabilities: { maxContext: 1000, structuredOutput: "native" },
+      capabilities: { maxContext: 1_000_000, structuredOutput: "native" },
       async generateText() {
         await mkdir(join(root, "src"), { recursive: true });
         await writeFile(join(root, "src", "sum.mjs"), yours);

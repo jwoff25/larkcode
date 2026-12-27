@@ -49,4 +49,35 @@ describe("larkcode usage", () => {
       "  total       2 calls, 20.9k in (72% cached), 5.5k out",
     ]);
   });
+
+  it("shows how full each role's context window was, and how much of the chat is summarized", async () => {
+    const { io, out } = await project();
+    const store = new HarnessStore(io.cwd);
+    await run(["models", "anthropic"], io);
+    out.length = 0;
+    const base = { ts: "2026-12-18T09:30:00.000Z", type: "model-call", ms: 1, outcome: "ok" } as const;
+    await store.appendLog({ ...base, name: "chat_triage", role: "planner", inputTokens: 34_000 });
+    await store.appendLog({ ...base, name: "chunk_code", role: "chunker", promptTokens: 50_000 });
+    const turn = {
+      ts: base.ts,
+      trigger: { type: "message", text: "hi", mode: "code" },
+      reasoning: "",
+      steps: [],
+      reply: ["Hi."],
+      outcome: "done",
+    } as const;
+    await store.writeChat({
+      mode: "code",
+      turns: ["t1", "t2", "t3"].map((id) => ({ id, ...turn, steps: [], reply: ["Hi."] })),
+      summary: { through: "t2", text: "They said hi." },
+    });
+
+    expect(await run(["usage"], io)).toBe(0);
+    expect(out.slice(-4)).toEqual([
+      "Context window, latest request of each role:",
+      expect.stringMatching(/^ {2}planner {5}34k of 200k \(17%\), anthropic:/),
+      expect.stringMatching(/^ {2}chunker {5}about 50k of 200k \(25%\), anthropic:/),
+      "Chat: the oldest 2 of 3 exchanges are sent as a summary.",
+    ]);
+  });
 });

@@ -171,6 +171,19 @@ export const ChatTurnSchema = z.strictObject({
 });
 export type ChatTurn = z.infer<typeof ChatTurnSchema>;
 
+/** Most characters of the summary of a long conversation's older turns. */
+export const MAX_CHAT_SUMMARY = 60_000;
+
+/**
+ * What the models are told of a long conversation's older turns in place of the turns themselves, which stay in
+ * `turns` for the user to read. It covers the current task's turns up to and including `through`.
+ */
+export const ChatSummarySchema = z.strictObject({
+  through: ChatTurnSchema.shape.id,
+  text: z.string().min(1).max(MAX_CHAT_SUMMARY),
+});
+export type ChatSummary = z.infer<typeof ChatSummarySchema>;
+
 /**
  * `chat.json`: the conversation in the desktop app's chat panel, oldest turn first, and the chat's mode.
  * The mode lives here, not in the window, because explain mode is enforced by core: while it is on, core refuses to
@@ -180,6 +193,8 @@ export const ChatSchema = z.strictObject({
   /** Missing in chats saved before modes were saved: those are in code mode. */
   mode: ChatModeSchema.default("code"),
   turns: z.array(ChatTurnSchema).max(MAX_CHAT_TURNS),
+  /** Set once the conversation outgrew what the models are sent in full. */
+  summary: ChatSummarySchema.optional(),
 });
 export type Chat = z.infer<typeof ChatSchema>;
 

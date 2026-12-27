@@ -19,6 +19,7 @@ import { useSessionContext } from "../session-context.js";
 import { addAttachments, type PendingAttachment, PendingAttachments, readAttachmentFiles } from "./attachments.js";
 import { AttachMenu, ChatContextBar, useChatContext } from "./chat-context.js";
 import { CodeSelectionView } from "./code-selection-view.js";
+import { ContextMeter } from "./context-meter.js";
 import { ModeMenu, nextMode } from "./mode-menu.js";
 import { QueuedMessages } from "./queued-messages.js";
 import { LiveTurnView, TurnView } from "./turn-view.js";
@@ -440,6 +441,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
               </span>
             ) : null}
             <span className="composer-hint">{isBusy && !question ? state.busy : null}</span>
+            <ContextMeter harness={harness} />
             {willQueue && hasMessage ? (
               <button
                 type="submit"

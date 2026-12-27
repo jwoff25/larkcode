@@ -57,6 +57,7 @@ import {
   ResumeJournal,
   readBrowsableFile,
   readChatImage,
+  readContextUsage,
   readOnlyMessage,
   readTokenUsage,
   recordChatTurn,
@@ -258,19 +259,22 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       const providerFor = options.providerFor;
       return (role) => journaled(providerFor(role));
     }
-    const store = new HarnessStore(root);
-    const config = await store.readConfig();
+    const config = await new HarnessStore(root).readConfig();
     const environment = await env();
     const guided = guidedRoleProviders(config, environment);
-    return (role) => journaled(loggingCalls(guided(role), role, store));
+    return (role) => journaled(guided(role));
   };
 
   /** The model for each role; the roles that design and write code get the project's instructions and skills. */
-  const guidedRoleProviders = (config: Config, environment: Readonly<Record<string, string | undefined>>) =>
-    guidedProviders(root, (role) => providerForRole(config, role, { env: environment, trust }), {
-      home: options.home ?? homedir(),
-      env: environment,
-    });
+  const guidedRoleProviders = (config: Config, environment: Readonly<Record<string, string | undefined>>) => {
+    const store = new HarnessStore(root);
+    return guidedProviders(
+      root,
+      // The log is innermost, so it measures the whole prompt, instructions and skills included.
+      (role) => loggingCalls(providerForRole(config, role, { env: environment, trust }), role, store),
+      { home: options.home ?? homedir(), env: environment },
+    );
+  };
 
   /**
    * Starts writing the next chunk of a just-in-time plan in the background (see `prefetchNextChunk`), unless that is
@@ -284,7 +288,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       const store = new HarnessStore(root);
       const [config, environment] = await Promise.all([store.readConfig(), env()]);
       const guided = guidedRoleProviders(config, environment);
-      const providerFor = options.providerFor ?? ((role: Role) => loggingCalls(guided(role), role, store));
+      const providerFor = options.providerFor ?? guided;
       await prefetchNextChunk(root, {
         providerFor,
         env: environment,
@@ -1162,6 +1166,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       return changedSinceApproval(new GitHelper(root), cursor.chunkId);
     },
     "session.tokenUsage": () => readTokenUsage(root),
+    "session.contextUsage": () => readContextUsage(root),
     "session.revertCommit": async ({ sha, files }) => {
       const commit = (await listChunkCommits(root)).find((c) => c.sha === sha);
       const title = commit?.title ?? sha.slice(0, 7);
@@ -1329,6 +1334,7 @@ export const EXPLAIN_MODE_ACCESS: Readonly<Record<SessionMethod, "read" | "write
   "session.chunkCommits": "read",
   "session.changedSinceApproval": "read",
   "session.tokenUsage": "read",
+  "session.contextUsage": "read",
   "session.revertCommit": "write",
   "session.readAttachment": "read",
   "session.takeOffer": "write",

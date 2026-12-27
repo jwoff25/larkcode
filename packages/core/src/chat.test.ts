@@ -13,8 +13,6 @@ import { describe, expect, it } from "vitest";
 import { loadChatAttachments, saveChatAttachments } from "./attachments.js";
 import {
   ChatTurnBuilder,
-  chatHistory,
-  currentTaskTurns,
   foldRequests,
   pendingRequests,
   recordChatTurn,
@@ -30,6 +28,7 @@ import {
   triageMessage,
 } from "./chat.js";
 import { listChatFiles } from "./chat-files.js";
+import { chatHistory, currentTaskTurns } from "./chat-history.js";
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import { ATTACHMENTS_DIR, HARNESS_FILES, HarnessStore } from "./store.js";
@@ -370,7 +369,7 @@ describe("chatHistory", () => {
     expect(chatHistory(turns)).toEqual([{ user: "Read this [attached: notes.md]", reply: "Hi." }]);
   });
 
-  it("keeps the last turns, button presses and failures included", () => {
+  it("keeps every turn, button presses and failures included", () => {
     const turns: ChatTurn[] = Array.from({ length: 12 }, (_, i) => ({
       id: `t${i + 1}`,
       ...turn({ trigger: { type: "message", text: `message ${i + 1}`, mode: "code" } }),
@@ -384,8 +383,8 @@ describe("chatHistory", () => {
       ...turn({ trigger: { type: "action", label: "Write the LLD" }, reply: ["Cancelled."], outcome: "cancelled" }),
     });
     const history = chatHistory(turns);
-    expect(history).toHaveLength(12);
-    expect(history[0]?.user).toBe("message 3");
+    expect(history).toHaveLength(14);
+    expect(history[0]?.user).toBe("message 1");
     expect(history.at(-2)).toEqual({ user: '(pressed the "Approve HLD" button)', reply: "Approved the HLD." });
     expect(history.at(-1)?.reply).toBe("Cancelled.\n(this was cancelled)");
   });

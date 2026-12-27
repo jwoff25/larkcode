@@ -30,6 +30,7 @@ import type { SessionOptions } from "./phases.js";
 import { commitExplorer, commitSource, snapshotExplorer } from "./project-tools.js";
 import { runRole } from "./roles.js";
 import { renderSnapshot, snapshotAt } from "./snapshot.js";
+import { snapshotFor } from "./snapshot-fit.js";
 import { HARNESS_FILES, type HarnessStore } from "./store.js";
 import { specHasDesignDirection, uiKindOfFiles } from "./ui-skills.js";
 
@@ -265,6 +266,8 @@ export async function generateForPlan(
     snapshotAt(git, baseSha),
     Promise.all(planChunk.files.map(async (path) => ({ path, content: await git.tryShowFile(baseSha, path) }))),
   ]);
+  const chunker = options.providerFor("chunker");
+  const shown = await snapshotFor(snapshot, [chunker]);
   const laterChunks = plan.chunks.slice(index + 1).filter((c) => c.status === "pending" || c.status === "partial");
   const env = scrubEnv(options.env, apiKeyEnvNames(config));
   const worktree = new CheckWorktree(git, {
@@ -278,7 +281,7 @@ export async function generateForPlan(
     const design = await designReviewFor({ store, config, spec, planChunk, options, worktree, env });
     return await generateChunk({
       design,
-      chunker: options.providerFor("chunker"),
+      chunker,
       git,
       worktree,
       baseSha,
@@ -289,12 +292,12 @@ export async function generateForPlan(
         chunk: planChunk,
         position: { index: index + 1, total: plan.chunks.length },
         laterChunks,
-        project: renderSnapshot(snapshot),
+        project: renderSnapshot(shown),
         files,
         checks: config.checks,
         budget: config.budget,
       },
-      explorer: snapshotExplorer((paths) => commitSource(git, baseSha, paths), snapshot),
+      explorer: snapshotExplorer((paths) => commitSource(git, baseSha, paths), shown),
       existingPaths: await git.listFilesAt(baseSha),
       latestVersion: registryLookup({
         cwd: () => git.cwd,

@@ -142,6 +142,23 @@ The explainer and quizmaster roles think only if their entry says `thinking: tru
 `thinkingBudget`): they write prose and questions about code that is already written, and their thinking was most of
 their output tokens.
 
+## Context windows
+
+The ring beside the chat box shows how much of the model's context window your last message took. Open it for the
+numbers of every role; `larkcode usage` prints them too. LarkCode compares each request with the model's `maxContext`
+and makes it fit:
+
+- **Conversation.** Once the task's chat takes more than its share (15% of the room, at most 24,000 tokens), the
+  model writes a summary of the older messages, which goes out in their place. The messages stay in the chat for you.
+- **Project files.** The largest files are left out first and the model looks them up when it needs them.
+- **Designs.** An HLD or LLD that still doesn't fit is summarized for that request. The design itself doesn't change.
+
+If a request is too long even then, LarkCode sends it and says so in the chat. Set `maxContext` to what the model
+really takes: too low and LarkCode leaves out more than it has to, too high and a local server may cut the prompt
+without telling anyone. For Ollama, set it to the model's `num_ctx`.
+
+Sizes are estimates until the provider reports the real count.
+
 ## Tokens and prompt caching
 
 Every model call is logged with its tokens in `log.jsonl`. **Settings…** shows them under **Token use**, and

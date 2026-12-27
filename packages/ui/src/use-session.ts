@@ -32,6 +32,7 @@ export type ActionMethod = Exclude<
   | "session.chunkCommits"
   | "session.changedSinceApproval"
   | "session.tokenUsage"
+  | "session.contextUsage"
   | "session.readAttachment"
 >;
 
@@ -44,6 +45,7 @@ export type ReadMethod =
   | "session.readFile"
   | "session.chunkCommits"
   | "session.tokenUsage"
+  | "session.contextUsage"
   | "session.readAttachment"
   | "session.changedSinceApproval";
 

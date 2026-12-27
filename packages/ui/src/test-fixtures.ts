@@ -191,6 +191,11 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
       total: { calls: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 },
       byRole: [],
     })),
+    "session.contextUsage": vi.fn(async () => ({
+      chat: null,
+      byRole: [],
+      conversation: { summarizedTurns: 0, recentTurns: 0 },
+    })),
     "session.revertCommit": vi.fn(done),
     "session.readAttachment": vi.fn(async () => ({ mediaType: "image/png" as const, data: "iVBORw0KGgo=" })),
     "session.takeOffer": vi.fn(done),

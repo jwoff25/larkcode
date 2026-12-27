@@ -36,6 +36,13 @@ export type StructuredOutputSupport = "native" | "json-mode" | "prompt";
 export interface ModelCapabilities {
   /** Context window in tokens (input plus output). */
   maxContext: number;
+  /** The most tokens one reply may take, when the config or the provider sets a limit. */
+  maxOutput?: number;
+  /**
+   * How many tokens a wrapper around the model adds to every prompt (the project's instructions and skills), so
+   * callers sizing a prompt can leave room for text they never see. Unset: none.
+   */
+  addedPromptTokens?: () => Promise<number>;
   structuredOutput: StructuredOutputSupport;
 }
 

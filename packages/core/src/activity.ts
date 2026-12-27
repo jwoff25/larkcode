@@ -139,7 +139,7 @@ export function reportingCalls(provider: ModelProvider, role: Role, now: () => n
 }
 
 /** The model's own name from a provider id such as "alibaba-token-plan:qwen3.8-max". */
-function modelName(providerId: string): string {
+export function modelName(providerId: string): string {
   return providerId.slice(providerId.indexOf(":") + 1) || providerId;
 }
 

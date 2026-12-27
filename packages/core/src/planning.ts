@@ -24,6 +24,7 @@ import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { commitSource, type ProjectExplorer, snapshotExplorer } from "./project-tools.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { type ProjectSnapshot, renderSnapshot, snapshotAt } from "./snapshot.js";
+import { snapshotFor } from "./snapshot-fit.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { type PlanEvent, writePlan } from "./write-plan.js";
 
@@ -85,9 +86,11 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
   const git = new GitHelper(root, { signal: options.signal });
   const [config, spec] = await Promise.all([store.readConfig(), store.readText(HARNESS_FILES.spec)]);
   const snapshot = await snapshotAt(git, baseSha);
-  const project = renderSnapshot(snapshot);
+  const planners = config.chunking === "answer-key" ? (["planner", "chunker"] as const) : (["chunker"] as const);
+  const shown = await snapshotFor(snapshot, planners.map(options.providerFor));
+  const project = renderSnapshot(shown);
   // One explorer for the whole step: the chunker sees what the planner looked at for the answer key.
-  const explorer = snapshotExplorer((paths) => commitSource(git, baseSha, paths), snapshot);
+  const explorer = snapshotExplorer((paths) => commitSource(git, baseSha, paths), shown);
   if (config.chunking !== "answer-key") {
     return outlineSession(store, cursor, {
       ...options,

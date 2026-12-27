@@ -3,8 +3,9 @@ import type { ModelProvider } from "@larkcode/providers";
 import { AnnotationSchema, type Config, type Role } from "@larkcode/schema";
 import { z } from "zod";
 import { type LoadedAttachments, NO_ATTACHMENTS, withAttachments } from "./attachments.js";
-import { type ChatHistoryEntry, chatHistory, describeTask, pendingRequests } from "./chat.js";
+import { describeTask, pendingRequests } from "./chat.js";
 import { describeChatContext, withChatContext } from "./chat-context.js";
+import { type Conversation, loadConversation, renderConversation } from "./chat-history.js";
 import { readSessionFacts, renderSessionFacts } from "./chat-state.js";
 import {
   answerWithTools,
@@ -16,15 +17,24 @@ import {
   ToolNarrationSchema,
   toolImages,
 } from "./chat-tools.js";
+import { promptAllowance } from "./context-window.js";
 import { hasErrorCode } from "./errors.js";
 import { countLines, numberLines } from "./explain.js";
 import { GitHelper } from "./git.js";
 import { type SavedMarginNotes, saveMarginNotes } from "./margin-notes.js";
 import type { SessionOptions } from "./phases.js";
 import { type RolePrompt, runRole } from "./roles.js";
-import { type ProjectSnapshot, readProjectSnapshot, workingTreeReader } from "./snapshot.js";
+import {
+  type ProjectSnapshot,
+  readProjectSnapshot,
+  renderFile,
+  renderSnapshot,
+  workingTreeReader,
+} from "./snapshot.js";
+import { snapshotFor } from "./snapshot-fit.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { SPEC_TEMPLATE } from "./templates.js";
+import { fitToolResults } from "./tool-results.js";
 import { writingGuide } from "./writing-guide.js";
 
 /** Most notes one explain-mode answer may save. */
@@ -72,7 +82,8 @@ export interface ExplainModePromptInput {
   /** The spec, when one has been written. */
   spec: string | undefined;
   task: string;
-  history: readonly ChatHistoryEntry[];
+  /** The earlier conversation (see `loadConversation`). */
+  conversation: Conversation;
   depth: Config["depth"];
   /** What the tools the model asked for returned, newest last. */
   toolResults?: readonly ChatToolResult[];
@@ -111,19 +122,8 @@ export function explainModePrompt(snapshot: ProjectSnapshot): RolePrompt<Explain
 }
 
 function renderExplainModeInput(input: ExplainModePromptInput): string {
-  const { message, snapshot, spec, task, history, depth } = input;
-  const parts = [
-    snapshot.paths.length === 0
-      ? "The project is empty: no files yet."
-      : `Project files (${snapshot.paths.length}):\n${snapshot.paths.join("\n")}`,
-    ...snapshot.files.map((f) => `<file path="${f.path}">\n${numberLines(f.content)}\n</file>`),
-  ];
-  if (snapshot.omitted.length > 0)
-    parts.push(`Contents not shown (binary or too large): ${snapshot.omitted.join(", ")}`);
-  if (snapshot.generated && snapshot.generated.length > 0)
-    parts.push(
-      `Generated, contents not shown (lockfiles, minified code, build output): ${snapshot.generated.join(", ")}`,
-    );
+  const { message, snapshot, spec, task, conversation, depth } = input;
+  const parts = [renderSnapshot(snapshot, (path, content) => renderFile(path, numberLines(content)))];
   parts.push(spec ? `The spec:\n${spec}` : "No spec has been written yet.");
   parts.push(`The session:\n${task}`);
   parts.push(
@@ -131,11 +131,8 @@ function renderExplainModeInput(input: ExplainModePromptInput): string {
       ? "Depth: teach. The reader is learning: explain concepts and name the language features used."
       : "Depth: brief. The reader is experienced: focus on intent and non-obvious choices.",
   );
-  if (history.length > 0) {
-    parts.push(
-      `The conversation so far, oldest first:\n${history.map((h) => `User: ${h.user}\nLarkCode: ${h.reply}`).join("\n\n")}`,
-    );
-  }
+  const earlier = renderConversation(conversation);
+  if (earlier) parts.push(earlier);
   parts.push(`The user's message:\n${message}`);
   const tools = renderToolResults(input.toolResults ?? [], input.toolRoundsLeft ?? 0);
   if (tools) parts.push(tools);
@@ -170,7 +167,7 @@ export async function explainMessage(
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   const git = new GitHelper(root, { signal: options.signal });
-  const [cursor, config, chat, spec, snapshot] = await Promise.all([
+  const [cursor, config, chat, spec, wholeSnapshot] = await Promise.all([
     store.readCursor(),
     store.readConfig(),
     store.readChat(),
@@ -182,21 +179,31 @@ export async function explainMessage(
   ]);
   const attachments = options.attachments ?? NO_ATTACHMENTS;
   const context = options.tools ? await describeChatContext(root, options.tools) : undefined;
+  const explainer = options.providerFor("explainer");
+  const snapshot = await snapshotFor(wholeSnapshot, [explainer]);
+  const allowance = await promptAllowance(explainer);
+  const conversation = await loadConversation({
+    store,
+    chat,
+    provider: explainer,
+    role: "explainer",
+    signal: options.signal,
+  });
   const prompt = explainModePrompt(snapshot);
   const input: ExplainModePromptInput = {
     message: withChatContext(withAttachments(message, attachments), context),
     snapshot,
     spec: spec.trim() === "" || spec === SPEC_TEMPLATE ? undefined : spec,
     task: `${await describeTask(store, cursor)}\n\n${renderSessionFacts(await readSessionFacts(store, pendingRequests(chat.turns)))}`,
-    history: chatHistory(chat.turns),
+    conversation,
     depth: config.depth,
   };
   const tools = options.tools && { ...options.tools, isLookOnly: true };
   const answer = await answerWithTools(root, tools, async (toolResults, toolRoundsLeft) => {
     const { value } = await runRole(
-      options.providerFor("explainer"),
+      explainer,
       prompt,
-      { ...input, toolResults, toolRoundsLeft },
+      { ...input, toolResults: fitToolResults(toolResults, allowance.lookups), toolRoundsLeft },
       { signal: options.signal, images: [...attachments.images, ...toolImages(toolResults)] },
     );
     return value;

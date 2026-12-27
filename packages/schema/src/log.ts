@@ -98,6 +98,8 @@ export const ModelCallEventSchema = z.strictObject({
   outcome: z.enum(["ok", "failed"]),
   /** The model, as `<provider>:<model>`. Absent in logs written before it was recorded. */
   model: z.string().min(1).optional(),
+  /** About how many tokens the prompt was, by LarkCode's own estimate: for providers that don't report a count. */
+  promptTokens: z.int().nonnegative().optional(),
   /** Every input token, cached or not. */
   inputTokens: z.int().nonnegative().optional(),
   outputTokens: z.int().nonnegative().optional(),

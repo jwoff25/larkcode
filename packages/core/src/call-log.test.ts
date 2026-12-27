@@ -43,7 +43,7 @@ describe("loggingCalls", () => {
     const failing = loggingCalls(
       {
         id: "fake:model",
-        capabilities: { maxContext: 1000, structuredOutput: "native" },
+        capabilities: { maxContext: 1_000_000, structuredOutput: "native" },
         generateText: () => Promise.reject(new ProviderRequestError("fake:model", "timed out")),
       },
       "planner",

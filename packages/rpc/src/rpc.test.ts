@@ -62,6 +62,11 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
       total: { calls: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 },
       byRole: [],
     }),
+    "session.contextUsage": async () => ({
+      chat: null,
+      byRole: [],
+      conversation: { summarizedTurns: 0, recentTurns: 0 },
+    }),
     "session.revertCommit": result,
     "session.readAttachment": async () => ({ mediaType: "image/png", data: "iVBORw0KGgo=" }),
     "session.takeOffer": result,

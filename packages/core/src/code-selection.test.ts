@@ -1,6 +1,6 @@
 import type { ChatTurn, CodeSelection } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
-import { chatHistory } from "./chat.js";
+import { chatHistory } from "./chat-history.js";
 import { codeSelectionNote, fenced, withCodeSelection } from "./code-selection.js";
 
 const inFile: CodeSelection = {

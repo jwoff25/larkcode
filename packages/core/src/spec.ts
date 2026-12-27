@@ -23,6 +23,7 @@ import { assertNotReadOnly } from "./read-only.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { MAX_SCREEN_MOCKS, mockProblems, renderMocks, SCREEN_MOCK_RULES, ScreenMockSchema } from "./screen-mocks.js";
 import { readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
+import { snapshotFor } from "./snapshot-fit.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { DESIGN_DIRECTION_HEADING, uiKindOfText, uiSkillsFor } from "./ui-skills.js";
 import { writingGuide } from "./writing-guide.js";
@@ -419,8 +420,9 @@ export async function writeSpec(
     git.listFiles().then((paths) => readProjectSnapshot(paths, workingTreeReader(root))),
   ]);
   const planner = options.providerFor("planner");
-  const explorer = snapshotExplorer((paths) => workingTreeSource(git, root, paths), snapshot);
-  const project = renderSnapshot(snapshot);
+  const shown = await snapshotFor(snapshot, [planner]);
+  const explorer = snapshotExplorer((paths) => workingTreeSource(git, root, paths), shown);
+  const project = renderSnapshot(shown);
 
   let request: string;
   let answers: QuestionAndAnswer[] = [];

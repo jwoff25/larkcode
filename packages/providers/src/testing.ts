@@ -71,8 +71,14 @@ export function geminiTextReply(text: string, finishReason = "STOP"): unknown {
   };
 }
 
+/** A context window no test prompt fills, so nothing is compacted unless a test asks for a smaller one. */
+export const ROOMY_CONTEXT = 1_000_000;
+
 /** A `ModelProvider` that replies with scripted responses in order and records each request. */
-export function scriptedProvider(replies: Array<string | Partial<TextResponse>>): {
+export function scriptedProvider(
+  replies: Array<string | Partial<TextResponse>>,
+  { maxContext = ROOMY_CONTEXT }: { maxContext?: number } = {},
+): {
   provider: ModelProvider;
   requests: TextRequest[];
 } {
@@ -80,7 +86,7 @@ export function scriptedProvider(replies: Array<string | Partial<TextResponse>>)
   const queue = [...replies];
   const provider: ModelProvider = {
     id: "fake:model",
-    capabilities: { maxContext: 1000, structuredOutput: "native" },
+    capabilities: { maxContext, structuredOutput: "native" },
     async generateText(request) {
       // Snapshot the messages: the caller may append to its array after this call returns.
       requests.push({ ...request, messages: [...request.messages] });

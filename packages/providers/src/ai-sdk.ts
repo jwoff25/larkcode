@@ -69,7 +69,11 @@ export interface AiSdkProviderOptions {
  * swapped out without touching core.
  */
 export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvider {
-  const { id, model, capabilities, providerOptions } = options;
+  const { id, model, providerOptions } = options;
+  const capabilities: ModelCapabilities = {
+    ...options.capabilities,
+    ...(options.defaultMaxOutputTokens === undefined ? {} : { maxOutput: options.defaultMaxOutputTokens }),
+  };
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   async function generate(request: TextRequest): Promise<TextResponse> {

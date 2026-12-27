@@ -157,7 +157,8 @@ Working on a project:
   history [path] List the approved chunks' commits on your branch (each approved
                  chunk is its own commit), with the files each changed
   usage [path]   Show the tokens the project's model calls have used, for each
-                 role: input (and how much the prompt cache served) and output
+                 role: input (and how much the prompt cache served) and
+                 output, and how full its context window was last time
   revert <commit> [file...]
                  Undo a chunk's commit, or only some of its files, with a new
                  commit; later changes to those files are kept
