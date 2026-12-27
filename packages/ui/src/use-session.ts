@@ -26,6 +26,7 @@ export type ActionMethod = Exclude<
   | "session.getView"
   | "session.answerQuestion"
   | "session.cancel"
+  | "session.saveSettings"
   | "session.checkModels"
   | "session.listFiles"
   | "session.readFile"
@@ -195,6 +196,11 @@ export interface SessionControls {
   takeOffer(turnId: string, choice: OfferChoice): Promise<boolean>;
   /** Tests each saved model with a sample prompt, as the action in progress; undefined (and the error shown) on failure. */
   checkModels(): Promise<ModelCheckView[] | undefined>;
+  /**
+   * Saves the project's settings, also while an action runs. Rejects on failure, for the Settings dialog to show the
+   * error in place.
+   */
+  saveSettings(params: MethodParams<"session.saveSettings">): Promise<void>;
   answerQuestion(answer: string): Promise<void>;
   cancel(): Promise<void>;
   /**
@@ -223,7 +229,6 @@ const LIVE_REASONING_LIMIT = 20_000;
 const QUIET_METHODS: ReadonlySet<ActionMethod> = new Set([
   "session.init",
   "session.saveLayout",
-  "session.saveSettings",
   "session.checkManualTests",
   "session.setChatMode",
   "session.discardResume",
@@ -426,6 +431,11 @@ export function useSession(
         false,
       );
       return results;
+    },
+    saveSettings: async (params) => {
+      const result = await client.call("session.saveSettings", params);
+      setView(result.view);
+      setNotices(result.notices);
     },
     answerQuestion: async (answer) => {
       if (!question) return;

@@ -1638,8 +1638,7 @@ largest.` 3. A message about the username or password, and `Must be an environme
 4. Edit `config.json` by hand (change `depth`) while the dialog is closed, then open the dialog.
 
 **Expected:** 1. The chunk stays where it is; Approve is accepted without the quiz. 2. The next chunk waits at Manual
-tests after it is presented. 3. Save is disabled while the step runs (or, if clicked first, refused with `LarkCode is
-still working on the last step...`), and the dialog keeps your changes. 4. The dialog shows the hand-edited value.
+tests after it is presented. 3. It saves and closes, and the step carries on with the settings it started with. 4. The dialog shows the hand-edited value.
 
 ### S-5 A custom endpoint from the dialog
 
@@ -2372,9 +2371,29 @@ the form scrolling behind them. Both work: Cancel closes without saving, Save sa
 1. Start something slow, such as `Write the plan` or a chat message, and open Settings while it runs.
 2. Change a field, then try `Save`, `Cancel` and Escape.
 
-**Expected:** a note next to the buttons says LarkCode is still working (naming the step) and to save once it finishes
-or after you cancel it; `Save` is greyed out. `Cancel` and Escape close the dialog straight away and the running step
-carries on. Open Settings again after the step finishes: `Save` works and the note is gone.
+**Expected:** a note next to the buttons says LarkCode is still working (naming the step), and that you can save now but
+that step keeps the settings it started with. `Save` saves and closes the dialog, `Cancel` and Escape close it without
+saving, and the running step carries on each time. After the step finishes, the saved settings are still there and the
+next step uses them.
+
+### SB-3 A save that can't go through says why
+
+1. Open Settings, open **More options** on the planner, type `MY-KEY` as its API key variable, fold it up again, scroll
+   to the bottom and Save.
+
+**Expected:** nothing is saved. The dialog scrolls to the field, unfolded and outlined, and the reason is in red next to
+the buttons.
+
+### SB-4 Clicking outside closes a dialog with no edits
+
+1. Open Settings and click the dimmed page around it. Open it again, change a model name, and click outside.
+2. Select text in a field by dragging, and let go of the mouse outside the dialog.
+3. Do step 1 with **API keys…** (type part of a key) and **GitHub…** (type part of a token).
+4. In **API keys…**, choose **Continue with ChatGPT**, then click outside while the browser waits for you.
+
+**Expected:** 1. The first click closes it; after an edit it stays open with the edit. Putting the old name back lets a
+click outside close it again. 2. It stays open. 3. The same: untouched dialogs close, ones with something typed stay.
+4. It stays open and the sign-in carries on.
 
 ## Git repository and .gitignore on setup (GI)
 

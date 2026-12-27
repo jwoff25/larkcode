@@ -52,6 +52,30 @@ describe("saveSettings", () => {
     ]);
   });
 
+  it("saves only what was edited since `base`, keeping what a running step wrote meanwhile", async () => {
+    const { root, store } = await setUpProject();
+    const chunker = { provider: "qwen", model: "qwen3.8-max", thinking: false } as const;
+    const start = { ...(await store.readConfig()), models: { planner: PLANNER, chunker } };
+    await store.writeConfig(start);
+    const base = projectSettings(start);
+    // The planner finishes the HLD while the dialog is open.
+    await store.writeConfig({ ...start, checks: { test: ["npm", "test"] } });
+
+    const explainer = { provider: "anthropic", model: "claude-sonnet-5-6" } as const;
+    const edited = { ...base, models: { chunker, explainer } };
+    const result = await saveSettings(root, edited, base);
+
+    expect(await store.readConfig()).toEqual({
+      ...start,
+      models: { chunker, explainer },
+      checks: { test: ["npm", "test"] },
+    });
+    expect(result.changes).toEqual([
+      "Planner model: anthropic claude-sonnet-4-5 → not set",
+      "Explainer model: not set → anthropic claude-sonnet-5-6",
+    ]);
+  });
+
   it("removes the checks when the settings have none", async () => {
     const { root, store } = await setUpProject();
     const before = await store.readConfig();

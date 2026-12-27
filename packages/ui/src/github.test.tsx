@@ -47,6 +47,24 @@ describe("the GitHub dialog", () => {
     expect((within(dialog).getByLabelText("Personal access token") as HTMLInputElement).value).toBe("");
   });
 
+  it("closes on a click outside, unless a token was typed and not saved", async () => {
+    const session = await openApp(idle());
+    const dialog = await openGitHub(session);
+    const token = await within(dialog).findByLabelText("Personal access token");
+    const clickOutside = () => {
+      fireEvent.mouseDown(dialog.parentElement as HTMLElement);
+      fireEvent.click(dialog.parentElement as HTMLElement);
+    };
+
+    fireEvent.change(token, { target: { value: "github_pat_123" } });
+    clickOutside();
+    expect(screen.getByRole("dialog", { name: "GitHub" })).toBeTruthy();
+
+    fireEvent.change(token, { target: { value: "" } });
+    clickOutside();
+    expect(screen.queryByRole("dialog", { name: "GitHub" })).toBeNull();
+  });
+
   it("sets whether the chat may write to GitHub, off by default", async () => {
     const session = await openApp(idle());
     const dialog = await openGitHub(session);

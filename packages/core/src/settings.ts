@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   type Checks,
   formatCommandLine,
@@ -23,10 +24,17 @@ export interface SaveSettingsResult {
 /**
  * Saves the settings the desktop app's Settings dialog and `larkcode config` edit to `config.json`, keeping the
  * layout as it is on disk. Works in any phase: quiz and manual test modes take effect at the next step that reads
- * them, models at the next model call, and checks at the next check run.
+ * them, models at the next step, and checks at the next check run.
+ *
+ * `base` is the settings the user started editing from. With it, only what they changed is saved, so a setting that
+ * LarkCode wrote meanwhile (the check commands of a new spec) isn't put back to what it was.
  * @throws LarkCodeError when the project has no LarkCode state or `settings` is invalid.
  */
-export async function saveSettings(projectRoot: string, settings: ProjectSettings): Promise<SaveSettingsResult> {
+export async function saveSettings(
+  projectRoot: string,
+  settings: ProjectSettings,
+  base?: ProjectSettings,
+): Promise<SaveSettingsResult> {
   const root = resolve(projectRoot);
   const store = new HarnessStore(root);
   if (!(await store.exists())) {
@@ -38,10 +46,32 @@ export async function saveSettings(projectRoot: string, settings: ProjectSetting
     throw new LarkCodeError(`These settings can't be saved: ${problems.join("; ")}.`, { cause: parsed.error });
   }
   const config = await store.readConfig();
-  const changes = describeSettingsChanges(projectSettings(config), parsed.data);
+  const current = projectSettings(config);
+  const next = base ? withEdits(current, base, parsed.data) : parsed.data;
+  const changes = describeSettingsChanges(current, next);
   // Leave the file alone when nothing changed, so saving an untouched dialog doesn't show up in git.
-  if (changes.length > 0) await store.writeConfig(withProjectSettings(config, parsed.data));
-  return { settings: parsed.data, changes };
+  if (changes.length > 0) await store.writeConfig(withProjectSettings(config, next));
+  return { settings: next, changes };
+}
+
+/** `current` with what differs between `base` and `edited`: whole settings, and each role's model on its own. */
+function withEdits(current: ProjectSettings, base: ProjectSettings, edited: ProjectSettings): ProjectSettings {
+  return {
+    ...withChangedEntries(current, base, edited),
+    models: withChangedEntries(current.models, base.models, edited.models),
+  };
+}
+
+/** `current` with each entry that differs between `before` and `after` set as in `after`, or removed when not there. */
+function withChangedEntries<T extends object>(current: T, before: T, after: T): T {
+  const result = { ...current };
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof T>;
+  for (const key of keys) {
+    if (isDeepStrictEqual(before[key], after[key])) continue;
+    if (after[key] === undefined) delete result[key];
+    else result[key] = after[key];
+  }
+  return result;
 }
 
 /** The settings that differ between `before` and `after`, in words. */

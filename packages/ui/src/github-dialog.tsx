@@ -1,6 +1,7 @@
 import type { GitHubStatusView } from "@larkcode/rpc";
 import type { GitHubWriteAccess } from "@larkcode/schema";
 import { type FormEvent, useEffect, useId, useState } from "react";
+import { DialogBackdrop } from "./dialog-backdrop.js";
 import { useSessionContext } from "./session-context.js";
 
 /** Where GitHub makes a fine-grained personal access token. */
@@ -76,7 +77,7 @@ export function GitHubDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="dialog-backdrop">
+    <DialogBackdrop canDismiss={!isSaving && token === ""} onDismiss={onClose}>
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="dialog github-dialog">
         <h2 id={titleId}>GitHub</h2>
         <p className="muted">
@@ -199,6 +200,6 @@ export function GitHubDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </div>
-    </div>
+    </DialogBackdrop>
   );
 }

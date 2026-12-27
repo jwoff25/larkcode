@@ -57,6 +57,10 @@ describe("the ChatGPT connection", () => {
     });
     const connection = await openConnection(session);
     fireEvent.click(await within(connection).findByRole("button", { name: "Use a different account" }));
+    // Closing the dialog would cancel the sign-in, so coming back from the browser with a click outside doesn't.
+    const backdrop = screen.getByRole("dialog", { name: "API keys" }).parentElement as HTMLElement;
+    fireEvent.mouseDown(backdrop);
+    fireEvent.click(backdrop);
     fireEvent.click(await within(connection).findByRole("button", { name: "Cancel sign-in" }));
     await waitFor(() => expect(session.handlers["app.cancelChatGptSignIn"]).toHaveBeenCalled());
     expect(session.handlers["app.signInToChatGpt"]).toHaveBeenCalledWith({ useNewAccount: true });

@@ -497,14 +497,22 @@ export async function writeSpec(
   await Promise.all([
     store.writeText(HARNESS_FILES.request, `${request}\n`),
     store.writeText(HARNESS_FILES.spec, renderSpec(draft, request)),
-    // Keep a timeout the user set; the commands come from the new spec.
-    store.writeConfig({ ...config, checks: { ...draft.checks, timeoutMs: config.checks?.timeoutMs } }),
+    writeSpecChecks(store, draft.checks),
     // The models that write the task get these skills in full (see `loadProjectGuidance`).
     store.writeActiveSkills({ active: draft.skills }),
     store.writeDesign({ system: draft.designSystem, references: design.references }),
   ]);
   if (cursor.phase === "SPEC") await moveTo(store, cursor, "SPEC_REVIEW", { now });
   return { draft, answers, specPath: store.path(HARNESS_FILES.spec) };
+}
+
+/**
+ * Saves the new spec's check commands, keeping a timeout the user set. Reads the config again first: the user may have
+ * changed the settings while the spec was being written.
+ */
+async function writeSpecChecks(store: HarnessStore, checks: CheckCommands): Promise<void> {
+  const config = await store.readConfig();
+  await store.writeConfig({ ...config, checks: { ...checks, timeoutMs: config.checks?.timeoutMs } });
 }
 
 /** Joins the problems found with a draft, or undefined when there are none. */

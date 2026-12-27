@@ -1,11 +1,13 @@
 import { DepthSchema, ManualTestModeSchema, ModeSchema, type ProjectSettings, QuizModeSchema } from "@larkcode/schema";
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { DialogBackdrop } from "./dialog-backdrop.js";
 import { FieldError, SelectField, TextField } from "./form-fields.js";
 import { useSessionContext } from "./session-context.js";
 import {
   type CheckFields,
   type FieldErrors,
   haveSameModels,
+  isSameForm,
   parseSettingsForm,
   type SettingsForm,
   toSettingsForm,
@@ -49,9 +51,10 @@ export function SettingsDialog({ settings, onClose }: Props) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const [isSaving, setSaving] = useState(false);
-  // Another step (planning, a chunk, a chat reply) is running. Saving waits for it, but closing never does: the dialog
-  // can open at any time, so it must always be possible to leave it.
-  const otherStep = isSaving ? undefined : state.busy;
+  const [saveError, setSaveError] = useState<string | undefined>(undefined);
+  const [everyRoleModel, setEveryRoleModel] = useState("");
+  // What the user's edits are compared with. A running step can change `settings` while the dialog is open.
+  const [openedOn] = useState(settings);
 
   // Move focus into the dialog when it opens, so Escape and Tab work from the start.
   useEffect(() => dialogRef.current?.focus(), []);
@@ -59,10 +62,26 @@ export function SettingsDialog({ settings, onClose }: Props) {
   const update = (changes: Partial<SettingsForm>) => setForm((current) => ({ ...current, ...changes }));
   const updateChecks = (changes: Partial<CheckFields>) =>
     setForm((current) => ({ ...current, checks: { ...current.checks, ...changes } }));
-  const savedForm = toSettingsForm(settings);
+  const savedForm = toSettingsForm(openedOn);
+  const isEdited = everyRoleModel !== "" || !isSameForm(form, savedForm);
+
+  // A refused save goes to the first field to fix, which may be scrolled away or folded up under More options.
+  useEffect(() => {
+    if (Object.keys(errors).length === 0) return;
+    const field = dialogRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (!field) {
+      // A problem with several fields together (the chunk sizes' order) marks none of them.
+      dialogRef.current?.querySelector(".field-error")?.scrollIntoView({ block: "center" });
+      return;
+    }
+    const folded = field.closest("details");
+    if (folded) folded.open = true;
+    field.focus();
+  }, [errors]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    setSaveError(undefined);
     const parsed = parseSettingsForm(form);
     if (!parsed.ok) {
       setErrors(parsed.errors);
@@ -70,18 +89,31 @@ export function SettingsDialog({ settings, onClose }: Props) {
     }
     setErrors({});
     setSaving(true);
-    const saved = await controls.run("Saving the settings", "session.saveSettings", { settings: parsed.settings });
-    setSaving(false);
-    if (saved) onClose();
+    // Read back through the form like the edits, so what the user left alone compares equal and isn't saved over.
+    const base = parseSettingsForm(savedForm);
+    try {
+      await controls.saveSettings({ settings: parsed.settings, base: base.ok ? base.settings : openedOn });
+      onClose();
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const closeOnEscape = (event: KeyboardEvent) => {
     if (event.key === "Escape") onClose();
   };
 
-  const errorCount = Object.keys(errors).length;
+  const messages = Object.values(errors);
+  const problem =
+    messages.length > 1
+      ? `Fix the ${messages.length} marked fields to save.`
+      : messages[0]
+        ? `Not saved. ${messages[0]}`
+        : saveError;
   return (
-    <div className="dialog-backdrop">
+    <DialogBackdrop canDismiss={!isSaving && !isEdited} onDismiss={onClose}>
       <div
         role="dialog"
         aria-modal="true"
@@ -201,6 +233,8 @@ export function SettingsDialog({ settings, onClose }: Props) {
             errors={errors}
             hasUnsavedModels={!haveSameModels(form.models, savedForm.models)}
             onChange={(models) => update({ models })}
+            everyRoleModel={everyRoleModel}
+            onEveryRoleModelChange={setEveryRoleModel}
           />
 
           <TokenUsageSection />
@@ -293,28 +327,26 @@ export function SettingsDialog({ settings, onClose }: Props) {
             </label>
           </fieldset>
 
-          {errorCount > 0 ? (
-            <p role="alert" className="error-text">
-              {errorCount === 1
-                ? "Fix the field marked below to save."
-                : `Fix the ${errorCount} fields marked to save.`}
-            </p>
-          ) : null}
           <div className="actions dialog-footer">
-            {otherStep !== undefined ? (
+            {problem !== undefined ? (
+              <p role="alert" className="error-text footer-note">
+                {problem}
+              </p>
+            ) : state.busy !== undefined ? (
               <p className="muted footer-note">
-                LarkCode is still working ({otherStep}). Save once that finishes, or after you cancel it.
+                LarkCode is still working ({state.busy}). You can save now; that step keeps the settings it started
+                with.
               </p>
             ) : null}
             <button type="button" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="primary" disabled={state.busy !== undefined}>
+            <button type="submit" className="primary" disabled={isSaving}>
               {isSaving ? "Saving…" : "Save"}
             </button>
           </div>
         </form>
       </div>
-    </div>
+    </DialogBackdrop>
   );
 }

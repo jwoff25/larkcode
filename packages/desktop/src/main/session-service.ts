@@ -1255,15 +1255,16 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
             : `Saved the ${layout.preset} layout as the project's layout.`,
         );
       }),
-    "session.saveSettings": ({ settings }) =>
-      run(undefined, async (ctx) => {
-        const { changes } = await saveSettings(root, settings);
-        ctx.notices.push(
-          changes.length === 0
-            ? "Nothing changed in the settings."
-            : `Saved the project's settings. ${changes.join(". ")}.`,
-        );
-      }),
+    // Not `exclusive`: a step can run for many minutes, and the user mustn't have to wait for it to save.
+    "session.saveSettings": async ({ settings, base }) => {
+      const { changes } = await saveSettings(root, settings, base);
+      void startPrefetchIfWaiting();
+      const notice =
+        changes.length === 0
+          ? "Nothing changed in the settings."
+          : `Saved the project's settings. ${changes.join(". ")}.`;
+      return { notices: [notice], view: await readSessionView(root) };
+    },
     "session.checkModels": () =>
       exclusive("Testing the models", async (signal) => {
         const store = new HarnessStore(root);

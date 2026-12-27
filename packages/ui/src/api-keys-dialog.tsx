@@ -1,6 +1,7 @@
 import type { ApiKeyStatus, ApiKeysView } from "@larkcode/rpc";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { ChatGptConnection } from "./chatgpt-connection.js";
+import { DialogBackdrop } from "./dialog-backdrop.js";
 import { useSessionContext } from "./session-context.js";
 
 /** Where a key comes from, in words. */
@@ -23,6 +24,11 @@ export function ApiKeysDialog({ onClose }: { onClose: () => void }) {
   const { controls } = useSessionContext();
   const [view, setView] = useState<ApiKeysView | undefined>(undefined);
   const [isSaving, setSaving] = useState(false);
+  const [isSigningIn, setSigningIn] = useState(false);
+  /** Keys typed but not saved yet, by variable name. */
+  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [otherKey, setOtherKey] = useState<OtherKey>(NO_OTHER_KEY);
+  const hasDrafts = [...Object.values(drafts), otherKey.name, otherKey.value].some((text) => text !== "");
   const titleId = useId();
 
   // Load once when the dialog opens (`controls` is a new object on every render).
@@ -49,10 +55,10 @@ export function ApiKeysDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="dialog-backdrop">
+    <DialogBackdrop canDismiss={!isSaving && !isSigningIn && !hasDrafts} onDismiss={onClose}>
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="dialog api-keys">
         <h2 id={titleId}>API keys</h2>
-        <ChatGptConnection />
+        <ChatGptConnection onSigningIn={setSigningIn} />
         <p className="muted">
           Models read their key from an environment variable. Save a key here to use LarkCode without starting it from a
           terminal. Saved keys are encrypted with your system keychain and never written to the project.
@@ -72,6 +78,8 @@ export function ApiKeysDialog({ onClose }: { onClose: () => void }) {
                 <KeyRow
                   key={key.name}
                   status={key}
+                  value={drafts[key.name] ?? ""}
+                  onChange={(value) => setDrafts((current) => ({ ...current, [key.name]: value }))}
                   canSave={view.canSave}
                   disabled={isSaving}
                   onSave={(value) => change(() => controls.request("app.saveApiKey", { name: key.name, value }))}
@@ -81,6 +89,8 @@ export function ApiKeysDialog({ onClose }: { onClose: () => void }) {
             </ul>
             {view.canSave ? (
               <OtherKeyForm
+                otherKey={otherKey}
+                onChange={setOtherKey}
                 disabled={isSaving}
                 onSave={(name, value) => change(() => controls.request("app.saveApiKey", { name, value }))}
               />
@@ -93,24 +103,26 @@ export function ApiKeysDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </div>
-    </div>
+    </DialogBackdrop>
   );
 }
 
 type KeyRowProps = {
   status: ApiKeyStatus;
+  /** The new key as typed so far. */
+  value: string;
+  onChange: (value: string) => void;
   canSave: boolean;
   disabled: boolean;
   onSave: (value: string) => Promise<boolean>;
   onRemove: () => void;
 };
 
-function KeyRow({ status, canSave, disabled, onSave, onRemove }: KeyRowProps) {
-  const [value, setValue] = useState("");
+function KeyRow({ status, value, onChange, canSave, disabled, onSave, onRemove }: KeyRowProps) {
   const fieldId = useId();
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (await onSave(value)) setValue("");
+    if (await onSave(value)) onChange("");
   };
   return (
     <li>
@@ -128,7 +140,7 @@ function KeyRow({ status, canSave, disabled, onSave, onRemove }: KeyRowProps) {
               spellCheck={false}
               placeholder={status.saved ? "Paste a new key to replace it" : "Paste the key"}
               value={value}
-              onChange={(event) => setValue(event.target.value)}
+              onChange={(event) => onChange(event.target.value)}
             />
             <button type="submit" disabled={disabled || value.trim() === ""}>
               Save
@@ -145,30 +157,40 @@ function KeyRow({ status, canSave, disabled, onSave, onRemove }: KeyRowProps) {
   );
 }
 
+/** A key for a variable not in the list, as typed so far. */
+type OtherKey = { name: string; value: string };
+
+const NO_OTHER_KEY: OtherKey = { name: "", value: "" };
+
 function OtherKeyForm({
+  otherKey,
+  onChange,
   disabled,
   onSave,
 }: {
+  otherKey: OtherKey;
+  onChange: (otherKey: OtherKey) => void;
   disabled: boolean;
   onSave: (name: string, value: string) => Promise<boolean>;
 }) {
-  const [name, setName] = useState("");
-  const [value, setValue] = useState("");
+  const { name, value } = otherKey;
   const nameId = useId();
   const valueId = useId();
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (await onSave(name.trim(), value)) {
-      setName("");
-      setValue("");
-    }
+    if (await onSave(name.trim(), value)) onChange(NO_OTHER_KEY);
   };
   return (
     <form className="other-key" onSubmit={(event) => void submit(event)}>
       <h3>Another variable</h3>
       <p className="muted">For a model whose apiKeyEnv names its own variable, such as WORK_ANTHROPIC_KEY.</p>
       <label htmlFor={nameId}>Variable name</label>
-      <input id={nameId} spellCheck={false} value={name} onChange={(event) => setName(event.target.value)} />
+      <input
+        id={nameId}
+        spellCheck={false}
+        value={name}
+        onChange={(event) => onChange({ name: event.target.value, value })}
+      />
       <label htmlFor={valueId}>Key</label>
       <input
         id={valueId}
@@ -176,7 +198,7 @@ function OtherKeyForm({
         autoComplete="off"
         spellCheck={false}
         value={value}
-        onChange={(event) => setValue(event.target.value)}
+        onChange={(event) => onChange({ name, value: event.target.value })}
       />
       <button type="submit" disabled={disabled || name.trim() === "" || value.trim() === ""}>
         Save

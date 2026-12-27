@@ -592,8 +592,15 @@ export const RPC_METHODS = {
   },
   /** Saves the panel layout to the project's `config.json`. */
   "session.saveLayout": { params: z.strictObject({ layout: LayoutSettingSchema }), result: ActionResultSchema },
-  /** Saves the Settings dialog's settings to the project's `config.json`. */
-  "session.saveSettings": { params: z.strictObject({ settings: ProjectSettingsSchema }), result: ActionResultSchema },
+  /**
+   * Saves the Settings dialog's settings to the project's `config.json`, also while a step runs: the step carries on
+   * with the settings it started with. With `base`, the settings the dialog opened on, only what differs from it is
+   * saved.
+   */
+  "session.saveSettings": {
+    params: z.strictObject({ settings: ProjectSettingsSchema, base: ProjectSettingsSchema.optional() }),
+    result: ActionResultSchema,
+  },
   /** Sends a sample planner prompt to each model in the project's saved settings and reports which ones passed. */
   "session.checkModels": { params: NoParamsSchema, result: z.array(ModelCheckViewSchema) },
   /** Answers a `session.question` notification. */

@@ -77,6 +77,26 @@ describe("writeSpec", () => {
     expect((await store.readLog()).at(-1)).toMatchObject({ type: "transition", from: "SPEC", to: "SPEC_REVIEW" });
   });
 
+  it("keeps settings the user saved while the spec was being written", async () => {
+    const { root, store } = await project();
+    const { provider } = scriptedProvider([
+      JSON.stringify({ questions: [{ question: "Count lines too?", suggestions: [] }] }),
+      JSON.stringify(draft),
+    ]);
+    const planner = { provider: "anthropic", model: "claude-sonnet-5-6" } as const;
+    const ask = async () => {
+      const config = await store.readConfig();
+      await store.writeConfig({ ...config, models: { planner }, checks: { timeoutMs: 5000 } });
+      return "Yes";
+    };
+
+    await writeSpec(root, { kind: "request", request: "count words" }, { providerFor: only(provider), ask });
+
+    const config = await store.readConfig();
+    expect(config.models).toEqual({ planner });
+    expect(config.checks).toEqual({ build: ["node", "build.mjs"], test: ["node", "--test"], timeoutMs: 5000 });
+  });
+
   it("shows attached images to the planner while it asks its questions and writes the spec", async () => {
     const { root } = await project();
     const { provider, requests } = scriptedProvider([JSON.stringify({ questions: [] }), JSON.stringify(draft)]);

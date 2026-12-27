@@ -16,9 +16,10 @@ function ManageUsageLink() {
 
 /**
  * Signs in to the ChatGPT account whose plan runs `chatgpt` models. The sign-in happens in the user's browser and
- * its tokens stay in the app's main process: this only learns whose account it is.
+ * its tokens stay in the app's main process: this only learns whose account it is. `onSigningIn` hears when it starts
+ * and stops waiting for the browser, since closing the dialog then would cancel the sign-in.
  */
-export function ChatGptConnection() {
+export function ChatGptConnection({ onSigningIn }: { onSigningIn: (isSigningIn: boolean) => void }) {
   const { controls } = useSessionContext();
   const [status, setStatus] = useState<ChatGptStatusView | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -48,13 +49,14 @@ export function ChatGptConnection() {
 
   const signIn = (useNewAccount: boolean) => {
     setBusy("signingIn");
+    onSigningIn(true);
     return attempt(async () => {
       setStatus(await controls.callHost("app.signInToChatGpt", { useNewAccount }));
       setNotice(
         "You're using your ChatGPT plan. Models you run on it count toward its limits. To use it in a project, " +
           "choose the ChatGPT plan provider in Settings.",
       );
-    });
+    }).finally(() => onSigningIn(false));
   };
   const signOut = () => {
     setBusy("signingOut");

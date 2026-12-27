@@ -162,6 +162,12 @@ export function modelsForEveryRole(
   return { planner: fields, chunker: fields, explainer: fields, reconciler: fields, quizmaster: fields };
 }
 
+/** True when both forms have the same fields, as typed. */
+export function isSameForm(a: SettingsForm, b: SettingsForm): boolean {
+  // Forms are plain records of text and switches, always built with their keys in the same order.
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 /** True when both forms' models have the same fields for every role. */
 export function haveSameModels(a: Record<Role, ModelFields>, b: Record<Role, ModelFields>): boolean {
   const keys = ["provider", "model", "baseUrl", "apiKeyEnv", "maxContext", "maxOutputTokens"] as const;

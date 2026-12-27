@@ -20,6 +20,14 @@ function modelRow(dialog: HTMLElement, role: string): HTMLElement {
   return within(dialog).getByRole("region", { name: `${role} model` });
 }
 
+/** Presses the mouse and lets it go on the dimmed page around `dialog`. */
+function clickOutside(dialog: HTMLElement): void {
+  const backdrop = dialog.parentElement;
+  if (!backdrop) throw new Error("expected a backdrop");
+  fireEvent.mouseDown(backdrop);
+  fireEvent.click(backdrop);
+}
+
 async function openSettings(): Promise<HTMLElement> {
   fireEvent.click(screen.getByRole("button", { name: "Settings…" }));
   return screen.findByRole("dialog", { name: "Settings" });
@@ -91,6 +99,7 @@ describe("the Settings dialog", () => {
 
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
+        base: SETTINGS,
         settings: {
           ...SETTINGS,
           depth: "brief",
@@ -115,6 +124,7 @@ describe("the Settings dialog", () => {
     const model = { provider: "anthropic", model: "claude-sonnet-4-5" };
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
+        base: SETTINGS,
         settings: {
           ...SETTINGS,
           models: { planner: model, chunker: model, explainer: model, reconciler: model, quizmaster: model },
@@ -136,6 +146,7 @@ describe("the Settings dialog", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
+        base: SETTINGS,
         settings: {
           ...SETTINGS,
           mode: "pro",
@@ -161,6 +172,7 @@ describe("the Settings dialog", () => {
 
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
+        base: { ...SETTINGS, checks: { test: ["npm", "test"] } },
         settings: { ...SETTINGS, checks: { build: ["npm", "run", "build all"], timeoutMs: 120_000 } },
       }),
     );
@@ -176,7 +188,9 @@ describe("the Settings dialog", () => {
     fireEvent.click(checkbox);
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(save).toHaveBeenCalledWith({ settings: { ...SETTINGS, skills: { builtin: false } } }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({ base: SETTINGS, settings: { ...SETTINGS, skills: { builtin: false } } }),
+    );
   });
 
   it("turns the design review off, and sets the preview page", async () => {
@@ -192,6 +206,7 @@ describe("the Settings dialog", () => {
 
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
+        base: SETTINGS,
         settings: { ...SETTINGS, checks: { preview: { url: "index.html" } }, design: { review: false } },
       }),
     );
@@ -219,6 +234,7 @@ describe("the Settings dialog", () => {
     const openai = { provider: "openai", model: DEFAULT_SETUP_MODELS.openai };
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
+        base: SETTINGS,
         settings: {
           ...SETTINGS,
           models: {
@@ -309,7 +325,7 @@ describe("the Settings dialog", () => {
     fireEvent.change(within(dialog).getByLabelText("Aim for at least"), { target: { value: "abc" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    expect(await within(dialog).findByRole("alert")).toHaveProperty("textContent", "Fix the 3 fields marked to save.");
+    expect(await within(dialog).findByRole("alert")).toHaveProperty("textContent", "Fix the 3 marked fields to save.");
     const minimum = within(dialog).getByLabelText("Aim for at least");
     expect(minimum.getAttribute("aria-invalid")).toBe("true");
     expect(within(dialog).getByText("Enter a whole number above 0.")).toBeTruthy();
@@ -319,14 +335,15 @@ describe("the Settings dialog", () => {
   });
 
   it("stays open with the user's changes when saving fails", async () => {
-    const save = vi.fn(async () => userError("LarkCode is still working on the last step."));
+    const save = vi.fn(async () => userError("The disk is full."));
     await openApp(sessionView(), { "session.saveSettings": save });
     const dialog = await openSettings();
 
     fireEvent.change(within(dialog).getByLabelText("Pass mark (%)"), { target: { value: "70" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    expect(await screen.findByText("LarkCode is still working on the last step.")).toBeTruthy();
+    const alert = await within(dialog).findByText("The disk is full.");
+    expect(alert.closest(".dialog-footer")).toBeTruthy();
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
     expect(within(dialog).getByLabelText("Pass mark (%)")).toHaveProperty("value", "70");
   });
@@ -343,20 +360,78 @@ describe("the Settings dialog", () => {
     expect(handlers["session.saveSettings"]).not.toHaveBeenCalled();
   });
 
-  it("can always be closed while another step runs, and says why Save waits for it", async () => {
+  it("saves a changed model name while another step runs, without disturbing that step", async () => {
+    const save = vi.fn(async () => result(sessionView(), ["Saved the settings."]));
     // Approving never finishes, as when a long plan is being written.
-    const { handlers } = await openApp(sessionView(), { "session.approve": vi.fn(() => new Promise<never>(() => {})) });
+    await openApp(sessionView(), {
+      "session.approve": vi.fn(() => new Promise<never>(() => {})),
+      "session.saveSettings": save,
+    });
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     const dialog = await openSettings();
+    expect(within(dialog).getByText(/LarkCode is still working \(.+\)\. You can save now/)).toBeTruthy();
 
-    expect(within(dialog).getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
-    expect(within(dialog).getByText(/LarkCode is still working/)).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    fireEvent.change(within(modelRow(dialog, "planner")).getByLabelText("Model name"), {
+      target: { value: "claude-sonnet-5-6" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    fireEvent.keyDown(await openSettings(), { key: "Escape" });
+    const planner = { provider: "anthropic", model: "claude-sonnet-5-6" };
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({ base: SETTINGS, settings: { ...SETTINGS, models: { planner } } }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
+    // The step is still the action in progress.
+    expect(within(await openSettings()).getByText(/LarkCode is still working/)).toBeTruthy();
+  });
+
+  it("goes to the field that stops a save, unfolding More options around it", async () => {
+    await openApp(sessionView());
+    const dialog = await openSettings();
+    const planner = within(modelRow(dialog, "planner"));
+    const field = planner.getByLabelText("API key variable");
+    expect(field.closest("details")?.open).toBe(false);
+
+    fireEvent.change(field, { target: { value: "MY-KEY" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    expect(field.closest("details")?.open).toBe(true);
+    expect(within(dialog).getByRole("alert").textContent).toBe("Not saved. Must be an environment variable name.");
+  });
+
+  it("closes on a click outside while nothing was edited", async () => {
+    await openApp(sessionView());
+    const dialog = await openSettings();
+
+    // Selecting text in the dialog and letting go outside isn't a click outside.
+    fireEvent.mouseDown(within(dialog).getByLabelText("Pass mark (%)"));
+    fireEvent.click(dialog.parentElement as HTMLElement);
+    fireEvent.click(within(dialog).getByRole("heading", { name: "Settings" }));
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+
+    clickOutside(dialog);
     expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
-    expect(handlers["session.saveSettings"]).not.toHaveBeenCalled();
+  });
+
+  it("stays open on a click outside once something was edited, until the edit is undone", async () => {
+    await openApp(sessionView());
+    const dialog = await openSettings();
+    const name = within(modelRow(dialog, "planner")).getByLabelText("Model name");
+    const everyRole = within(dialog).getByLabelText("Model for every role");
+
+    fireEvent.change(name, { target: { value: "claude-sonnet-5-6" } });
+    clickOutside(dialog);
+    expect(name).toHaveProperty("value", "claude-sonnet-5-6");
+
+    fireEvent.change(name, { target: { value: "claude-sonnet-4-5" } });
+    fireEvent.change(everyRole, { target: { value: "claude-sonnet-5-6" } });
+    clickOutside(dialog);
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+
+    fireEvent.change(everyRole, { target: { value: "" } });
+    clickOutside(dialog);
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
   });
 
   it("closes when the window switches to another project, so it never saves to the wrong one", async () => {

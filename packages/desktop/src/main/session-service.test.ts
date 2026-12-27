@@ -734,6 +734,38 @@ describe("the desktop session service", () => {
     await expect(first).resolves.toMatchObject({ view: { harness: { phase: "SPEC" } } });
   });
 
+  it("saves the settings while a step runs, and the step carries on", async () => {
+    const root = await repo();
+    let handlersRef: SessionService["handlers"] | undefined;
+    const explainer = { provider: "anthropic", model: "claude-sonnet-5-6" } as const;
+    const saveThenAnswer = async (questionId: string) => {
+      const base = (await handlersRef?.["session.getView"]({}))?.harness?.settings;
+      if (!base) throw new Error("expected settings");
+      const settings = { ...base, models: { ...base.models, explainer } };
+      const saved = await handlersRef?.["session.saveSettings"]({ settings, base });
+      await handlersRef?.["session.answerQuestion"]({ questionId, answer: "JavaScript" });
+      return saved;
+    };
+    let saving: ReturnType<typeof saveThenAnswer> | undefined;
+    const { handlers } = start(
+      root,
+      { planner: [{ questions: [{ question: "Which language?", suggestions: [] }] }, SPEC_DRAFT] },
+      (notification) => {
+        if (notification.name === "session.question") saving = saveThenAnswer(notification.params.questionId);
+      },
+    );
+    handlersRef = handlers;
+    await handlers["session.init"]({ mode: "learn" });
+
+    const written = await handlers["session.writeSpec"]({ request: "export two constants" });
+
+    expect((await saving)?.notices).toEqual([
+      "Saved the project's settings. Explainer model: not set → anthropic claude-sonnet-5-6.",
+    ]);
+    expect(written.view.harness?.phase).toBe("SPEC_REVIEW");
+    expect(written.view.harness?.settings.models.explainer).toEqual(explainer);
+  });
+
   it("cancels the action in progress", async () => {
     const root = await repo();
     let handlersRef: SessionService["handlers"] | undefined;

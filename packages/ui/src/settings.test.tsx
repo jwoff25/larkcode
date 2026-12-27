@@ -62,6 +62,27 @@ describe("the API keys dialog", () => {
     await waitFor(() => expect(remove).toHaveBeenCalledWith({ name: "OPENAI_API_KEY" }));
   });
 
+  it("closes on a click outside, unless a key was typed and not saved", async () => {
+    const { client } = fakeSession();
+    render(<App client={client} />);
+    fireEvent.click(screen.getByRole("button", { name: "API keys…" }));
+    const dialog = await screen.findByRole("dialog", { name: "API keys" });
+    const clickOutside = () => {
+      fireEvent.mouseDown(dialog.parentElement as HTMLElement);
+      fireEvent.click(dialog.parentElement as HTMLElement);
+    };
+
+    for (const label of [/^ANTHROPIC_API_KEY/, "Variable name", "Key"]) {
+      const field = await within(dialog).findByLabelText(label);
+      fireEvent.change(field, { target: { value: "typed" } });
+      clickOutside();
+      expect(screen.getByRole("dialog", { name: "API keys" })).toBeTruthy();
+      fireEvent.change(field, { target: { value: "" } });
+    }
+    clickOutside();
+    expect(screen.queryByRole("dialog", { name: "API keys" })).toBeNull();
+  });
+
   it("saves a key under another variable name and shows a refusal", async () => {
     const save = vi.fn(async () => {
       throw userError("PATH doesn't look like an API key variable.");

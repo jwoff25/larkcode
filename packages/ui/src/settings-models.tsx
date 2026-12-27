@@ -51,13 +51,17 @@ type Props = {
   /** True when the models in the form differ from the saved ones, so a test would not test what is shown. */
   hasUnsavedModels: boolean;
   onChange: (models: Record<Role, ModelFields>) => void;
+  /** The model name typed for every role, not used until the user applies it. */
+  everyRoleModel: string;
+  onEveryRoleModelChange: (model: string) => void;
 };
 
 /**
  * The Models part of the Settings dialog: a quick way to put every role on one provider's model (as `larkcode models`
  * does), each role's model, and a test of the saved models (as `larkcode check-models` does).
  */
-export function ModelsSection({ models, errors, hasUnsavedModels, onChange }: Props) {
+export function ModelsSection(props: Props) {
+  const { models, errors, hasUnsavedModels, onChange, everyRoleModel, onEveryRoleModelChange } = props;
   const update = (role: Role, fields: ModelFields) => onChange({ ...models, [role]: fields });
   const copyToEveryRole = (role: Role) => onChange(sameForEveryRole(models[role]));
   const chatGptModels = useChatGptModels();
@@ -70,6 +74,8 @@ export function ModelsSection({ models, errors, hasUnsavedModels, onChange }: Pr
       </p>
       <EveryRoleRow
         chatGptModels={chatGptModels}
+        model={everyRoleModel}
+        onModelChange={onEveryRoleModelChange}
         onApply={(provider, model, region) => onChange(modelsForEveryRole(provider, model, region))}
       />
       {RoleSchema.options.map((role) => (
@@ -126,13 +132,16 @@ const REGION_LABELS: Readonly<Record<Region, string>> = {
  */
 function EveryRoleRow({
   chatGptModels,
+  model,
+  onModelChange,
   onApply,
 }: {
   chatGptModels: readonly ChatGptModelView[];
+  model: string;
+  onModelChange: (model: string) => void;
   onApply: (provider: SetupProvider, model: string, region: Region) => void;
 }) {
   const [provider, setProvider] = useState<SetupProvider>("anthropic");
-  const [model, setModel] = useState("");
   const [region, setRegion] = useState<Region>("global");
   const regions = providerRegions(provider);
   return (
@@ -156,7 +165,7 @@ function EveryRoleRow({
           value={model}
           placeholder={DEFAULT_SETUP_MODELS[provider]}
           suggestions={provider === "chatgpt" ? chatGptModels : undefined}
-          onChange={setModel}
+          onChange={onModelChange}
         />
         {regions.length > 1 ? (
           <SelectField
