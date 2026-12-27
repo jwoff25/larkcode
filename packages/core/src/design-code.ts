@@ -51,7 +51,10 @@ export const DESIGN_CODE_RULE =
   "mock's width, without colour codes, and compares it with the mock's text line by line.\n" +
   "- For a screen or state with no mock, reuse the mocks' components and values.\n" +
   "- Build only the parts in scope now, but build those completely: the line budget is never a reason to leave out " +
-  "styling. Where the user's own edits, conventions or later decisions differ from a mock, the user's win.";
+  "styling.\n" +
+  "- The user's own edits, conventions and later decisions win over a mock. Code already in the project that differs " +
+  "from one was accepted that way: never change it back, and follow it in new code (use its changed colour, say), unless restyling that code is what " +
+  "this work is for.";
 
 /** `DESIGN_CODE_RULE` as a prompt part when `spec` has mocks in it, or nothing. */
 export function designCodeRuleFor(spec: string): string[] {

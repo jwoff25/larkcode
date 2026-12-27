@@ -96,29 +96,57 @@ export function mockShownBy(capture: PageCapture, mocks: readonly MockCapture[])
   return best;
 }
 
+/** The page as it was earlier, to tell what a chunk changed from what it found. */
+export interface EarlierPages {
+  /**
+   * The page just before the chunk. An element the chunk left as it was is never reported. Nor is a difference that
+   * came up during the task, even on new elements: the user made it (a changed colour token, say) or accepted it.
+   */
+  before?: PageCapture;
+  /** The page when the task began: the look the mocks may be there to replace, so its differences aren't accepted. */
+  start?: PageCapture;
+}
+
 /**
  * Where a captured page differs from its mock, as an instruction for the chunker, or nothing. Elements are paired by
  * their text, so parts that aren't built yet and real data in place of sample data are never reported, and no model
- * is needed to tell.
+ * is needed to tell. Differences the chunk didn't cause are left out too (see `EarlierPages`).
  */
-export function mockDifferences(capture: PageCapture, shown: MockCapture | undefined): string[] {
+export function mockDifferences(
+  capture: PageCapture,
+  shown: MockCapture | undefined,
+  { before, start }: EarlierPages = {},
+): string[] {
   if (shown === undefined) return [];
-  const page = stylesByText(textsOf(capture));
-  const differences: string[] = [];
-  for (const [key, wanted] of stylesByText(shown.audit.texts)) {
-    const actual = page.get(key);
-    if (actual === undefined) continue;
-    const found = styleDifferences(actual, wanted);
-    if (found.length > 0) differences.push(`  "${wanted.text.slice(0, 60)}" (${actual.element}): ${found.join("; ")}`);
-  }
+  const phrases = (page: PageCapture | undefined) =>
+    page === undefined ? [] : differingElements(page, shown).flatMap((element) => element.differences);
+  const atStart = new Set(phrases(start));
+  const accepted = new Set(phrases(before).filter((difference) => !atStart.has(difference)));
+  const styledBefore = before === undefined ? new Map<string, TextStyle>() : stylesByText(textsOf(before));
+  const differences = differingElements(capture, shown).flatMap(({ actual, differences: all }) => {
+    const earlier = styledBefore.get(textKey(actual));
+    if (earlier !== undefined && styleDifferences(actual, earlier).length === 0) return [];
+    const found = all.filter((difference) => !accepted.has(difference));
+    return found.length === 0 ? [] : [`  "${actual.text.slice(0, 60)}" (${actual.element}): ${found.join("; ")}`];
+  });
   if (differences.length === 0) return [];
   const more = differences.length - MAX_DIFFERENCES;
   return [
     `The page doesn't match its approved mock “${shown.mock.screen}” at the ${capture.viewport.name} width ` +
       `(${capture.viewport.width}px). Measured on both:\n${differences.slice(0, MAX_DIFFERENCES).join("\n")}` +
       (more > 0 ? `\n  and ${more} more elements, probably for the same reasons` : "") +
-      "\nUse the mock's exact values, except where the user changed the design themselves.",
+      "\nUse the mock's exact values for these, and leave the rest of the page as it is.",
   ];
+}
+
+/** The elements a page shares with a mock that are styled differently, with what to change in each. */
+function differingElements(capture: PageCapture, shown: MockCapture): { actual: TextStyle; differences: string[] }[] {
+  const page = stylesByText(textsOf(capture));
+  return [...stylesByText(shown.audit.texts)].flatMap(([key, wanted]) => {
+    const actual = page.get(key);
+    const differences = actual === undefined ? [] : styleDifferences(actual, wanted);
+    return actual === undefined || differences.length === 0 ? [] : [{ actual, differences }];
+  });
 }
 
 function textsOf(capture: PageCapture): TextStyle[] {
@@ -207,13 +235,17 @@ function familyKey(family: string): string {
 }
 
 /**
- * `audit` without what the approved mocks do too: colours, fonts, font sizes and text contrast that the user has
- * already accepted. Otherwise the design system checks would send the chunker away from the mock.
+ * `audit` without what the `approved` pages (the mocks, and the page before the chunk) do too: colours, fonts, font
+ * sizes and text contrast that the user has already accepted. Otherwise the design system checks would send the chunker
+ * away from the mock, or back over the user's own changes.
  */
-export function withoutApproved(audit: unknown, mocks: readonly MockCapture[]): unknown {
+export function withoutApproved(audit: unknown, approvedPages: readonly PageCapture[]): unknown {
   const parsed = PageAuditSchema.safeParse(audit);
-  if (!parsed.success || mocks.length === 0) return audit;
-  const approved = mocks.map((mock) => mock.audit);
+  if (!parsed.success || approvedPages.length === 0) return audit;
+  const approved = approvedPages.flatMap((page) => {
+    const approvedAudit = PageAuditSchema.safeParse(page.audit);
+    return approvedAudit.success ? [approvedAudit.data] : [];
+  });
   const colors = approved.flatMap((a) => Object.keys(a.colors)).map(hexToRgb);
   const fonts = new Set(approved.flatMap((a) => Object.keys(a.fonts)).map(familyKey));
   const sizes = new Set(approved.flatMap((a) => Object.keys(a.fontSizes)));

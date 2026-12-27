@@ -68,17 +68,16 @@ const HEX_LITERAL = /#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\b|(?<=[:[(,]\s*["'`]?)#[
 /**
  * The web UI files a chunk changed that use colours outside the design system's palette, as issues for the chunker.
  * The file that defines the tokens (one holding several palette colours) may define shades of its own; every other
- * file should use the tokens. Black, white and the colours in the approved `mocks` are always allowed.
+ * file should use the tokens. Black, white and the colours in `approvedSources` (the mocks, and the
+ * files before the chunk, which the user may have changed) are always allowed.
  */
 export function offPaletteIssues(
   files: readonly { path: string; content: string }[],
   system: DesignSystem | null,
-  mocks: readonly { html: string }[] = [],
+  approvedSources: readonly string[] = [],
 ): string[] {
   if (!system) return [];
-  const palette = [...system.colors.map((c) => c.hex), ...mocks.flatMap((mock) => hexColorsIn(mock.html))].map(
-    hexToRgb,
-  );
+  const palette = [...system.colors.map((c) => c.hex), ...approvedSources.flatMap(hexColorsIn)].map(hexToRgb);
   return files.flatMap(({ path, content }) => {
     if (!WEB_EXTENSIONS.has(extname(path).toLowerCase()) && !/\.(?:[jt]sx?|mjs)$/i.test(path)) return [];
     const colors = hexColorsIn(content);
@@ -94,7 +93,7 @@ export function offPaletteIssues(
 }
 
 /** The colours written as hex in some source, without repeats. */
-function hexColorsIn(source: string): string[] {
+export function hexColorsIn(source: string): string[] {
   return [...new Set((source.match(HEX_LITERAL) ?? []).map((hex) => normaliseHex(hex)))];
 }
 

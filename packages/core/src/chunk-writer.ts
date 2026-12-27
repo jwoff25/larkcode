@@ -279,7 +279,8 @@ export async function generateForPlan(
     onRun: logCheckRun(store),
   });
   try {
-    const design = await designReviewFor({ store, config, spec, planChunk, options, worktree, env });
+    const { baseSha: startSha } = await store.readAnswerKey();
+    const design = await designReviewFor({ store, config, spec, planChunk, options, worktree, env, startSha });
     return await generateChunk({
       design,
       chunker,
@@ -327,8 +328,9 @@ async function designReviewFor(context: {
   options: ChunkWriterOptions;
   worktree: CheckWorktree;
   env: Readonly<Record<string, string>>;
+  startSha: string;
 }): Promise<DesignReviewContext | undefined> {
-  const { store, config, spec, planChunk, options, worktree, env } = context;
+  const { store, config, spec, planChunk, options, worktree, env, startSha } = context;
   if (planChunk.wholeRequest || uiKindOfFiles(planChunk.files) !== "web") return undefined;
   const mocks = mocksOf(spec);
   const isReviewed = designReviewOn(config);
@@ -338,6 +340,7 @@ async function designReviewFor(context: {
   return {
     reviewer: isReviewed ? options.providerFor("planner") : undefined,
     mocks,
+    startSha,
     renderPage: options.renderPage,
     worktree,
     env,

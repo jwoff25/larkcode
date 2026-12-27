@@ -1022,6 +1022,11 @@ at before the user sees them:
   CSP that runs and loads nothing), picks the one sharing the most texts with the page (`mockShownBy`, at least 3) and
   compares elements paired by their text: font, size, weight, line height, letter spacing, colours, corners, border,
   shadow, and a button's padding (`mockDifferences`). Unbuilt parts and real data never match, so they aren't reported.
+  When something differs, the page before the chunk is opened too, and elements the chunk
+  left alone are skipped, as is any difference that came up during the task, on new elements as well: the user made or
+  accepted it. What the page already had when the task began (`AnswerKey.baseSha`) still counts on elements the chunk
+  restyles, since a redesign is there to replace it. The other checks
+  accept that page's colours, fonts, sizes and contrast, and the reviewer sees its screenshots.
   The fixed page is measured once more and gets one more fix. Colours, fonts, sizes and contrast the mocks use don't
   count against the page in the other checks (`withoutApproved`). No model is called, so it runs with the review off.
 - **Design references** (`design-references.ts`): in a task with a user interface, pictures attached to the request

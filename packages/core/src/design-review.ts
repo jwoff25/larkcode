@@ -79,6 +79,9 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
     "detached, misplaced or cut off, or clashes in style with the rest is major. Fix it by simplifying it, using an " +
     "icon library or removing it, never by adding detail.\n" +
     "- Judge only what this chunk built. Later chunks add the parts listed under them: never ask for those.\n" +
+    "- The user accepted the page as it was before this chunk, and may have changed it by hand to differ from the " +
+    "mock. When you have screenshots of it, never report anything that already looked that way in them, nor new parts " +
+    "that follow a change seen there, unless restyling it is what this chunk is for.\n" +
     "- Each problem names where it is, what is wrong, and the specific fix in the design system's terms (which " +
     "token, size, spacing or layout), so it can be fixed without seeing the screenshot.\n" +
     "- major: a problem a careful designer would send the chunk back for (broken or cramped layout, unreadable " +
@@ -127,6 +130,8 @@ export function viewportsFor(spec: string): Viewport[] {
 export interface DesignReviewContext {
   /** The model that looks at the screenshots (the planner's); unset to only compare the page with the mocks. */
   reviewer: ModelProvider | undefined;
+  /** The project when the task began. */
+  startSha: string;
   /** The HLD's screen mocks, which the page is measured against. */
   mocks: readonly SpecMock[];
   /** Opens and screenshots the page; without one only the source checks run. */
@@ -149,6 +154,15 @@ export interface ReviewedChunk {
   files: readonly { path: string; content: string }[];
   chunk: PlanChunk;
   laterChunks: readonly PlanChunk[];
+  /** The project before the chunk, whose look is the user's to change: the review never asks to undo it. */
+  before: {
+    sha: string;
+    hasWebUi: boolean;
+    /** The project when the task began, when it already had a web UI by then. */
+    startSha: string | undefined;
+    /** The colours that came into the chunk's files during the task, before the chunk. */
+    colors: readonly string[];
+  };
 }
 
 /**
@@ -164,36 +178,93 @@ export async function reviewChunkDesign(
   reviewed: ReviewedChunk,
 ): Promise<ChunkDesignReview> {
   const { reviewer, renderPage, design } = context;
-  const sourceIssues = reviewer === undefined ? [] : offPaletteIssues(reviewed.files, design.system, context.mocks);
-  if (!renderPage) return { issues: sourceIssues, mocks: [] };
+  const sourceIssues =
+    reviewer === undefined
+      ? []
+      : offPaletteIssues(reviewed.files, design.system, [
+          ...context.mocks.map((mock) => mock.html),
+          ...reviewed.before.colors,
+        ]);
+  const codeOnly = { issues: sourceIssues, remaining: async () => [] };
+  if (!renderPage) return codeOnly;
   const captures = await capturePreview(context, renderPage, reviewed.sha);
-  if (captures.length === 0) return { issues: sourceIssues, mocks: [] };
+  if (captures.length === 0) return codeOnly;
   const mocks = await renderedMocks(context, renderPage);
-  const differences = captures.flatMap((capture) => mockDifferences(capture, mockShownBy(capture, mocks)));
-  if (reviewer === undefined) return { issues: differences, mocks };
+
+  let earlierCaptures: Promise<EarlierCaptures> | undefined;
+  const earlierPages = () => {
+    earlierCaptures ??= captureEarlierPages(context, renderPage, reviewed.before);
+    return earlierCaptures;
+  };
+  /** What differs from the mocks because of the chunk. The page before it is only opened when something differs. */
+  const newDifferences = async (pages: readonly PageCapture[]) => {
+    const compare = (earlier: EarlierCaptures) =>
+      pages.flatMap((page) =>
+        mockDifferences(page, mockShownBy(page, mocks), {
+          before: sameWidth(earlier.before, page),
+          start: sameWidth(earlier.start, page),
+        }),
+      );
+    return compare(NO_EARLIER_PAGES).length === 0 ? [] : compare(await earlierPages());
+  };
+  const remaining = async (sha: string) =>
+    mocks.length === 0 ? [] : newDifferences(await capturePreview(context, renderPage, sha));
+
+  const differences = await newDifferences(captures);
+  if (reviewer === undefined) return { issues: differences, remaining };
+  // The reviewer has to see what was already there, or it would ask to undo the user's own changes.
+  const { before, start } = await earlierPages();
+  const accepted = before.map((page) => ({ ...page, audit: withoutApproved(page.audit, start) }));
+  const approved = [...mocks.map((mock) => mock.capture), ...accepted];
   const audited = captures.flatMap((capture) =>
-    auditIssues({ ...capture, audit: withoutApproved(capture.audit, mocks) }, design.system),
+    auditIssues({ ...capture, audit: withoutApproved(capture.audit, approved) }, design.system),
   );
   const automatic = [...differences, ...sourceIssues, ...audited];
-  const looked = await lookAtScreenshots({ ...context, reviewer }, reviewed, { captures, mocks, automatic });
-  return { issues: [...automatic, ...looked], mocks };
+  const looked = await lookAtScreenshots({ ...context, reviewer }, reviewed, {
+    captures,
+    mocks,
+    earlier: before,
+    automatic,
+  });
+  return { issues: [...automatic, ...looked], remaining };
 }
 
-/** What a design review found, and the rendered mocks it measured against, to measure a fix with. */
+/** What a design review found. */
 export interface ChunkDesignReview {
   issues: string[];
-  mocks: MockCapture[];
+  /** Measures the page again at a fix's commit: where it still differs from its mock because of the chunk. */
+  remaining: (sha: string) => Promise<string[]>;
 }
 
-/** Where the page at `sha` still differs from its mock; empty without mocks, or when the page can't be opened. */
-export async function mockDifferencesOf(
+function sameWidth(captures: readonly PageCapture[], capture: PageCapture): PageCapture | undefined {
+  return captures.find((c) => c.viewport.name === capture.viewport.name);
+}
+
+/** The page before the chunk and when the task began, at each viewport; empty when there was none or it can't open. */
+interface EarlierCaptures {
+  before: readonly PageCapture[];
+  start: readonly PageCapture[];
+}
+const NO_EARLIER_PAGES: EarlierCaptures = { before: [], start: [] };
+
+async function captureEarlierPages(
   context: DesignReviewContext,
-  sha: string,
-  mocks: readonly MockCapture[],
-): Promise<string[]> {
-  if (!context.renderPage || mocks.length === 0) return [];
-  const captures = await capturePreview(context, context.renderPage, sha);
-  return captures.flatMap((capture) => mockDifferences(capture, mockShownBy(capture, mocks)));
+  renderPage: PageRenderer,
+  { sha, hasWebUi, startSha }: ReviewedChunk["before"],
+): Promise<EarlierCaptures> {
+  if (!hasWebUi) return NO_EARLIER_PAGES;
+  try {
+    const before = (await openPreview(context, renderPage, sha)) ?? [];
+    if (startSha === undefined) return { before, start: [] };
+    return { before, start: startSha === sha ? before : ((await openPreview(context, renderPage, startSha)) ?? []) };
+  } catch (err) {
+    if (context.signal?.aborted) throw err;
+    narrate(
+      "I couldn't open the page as it was before this chunk, so the design review may mention things that were " +
+        `already there: ${reason(err)}`,
+    );
+    return NO_EARLIER_PAGES;
+  }
 }
 
 /** The HLD's mocks, rendered to compare the page with; none when they can't be. */
@@ -210,39 +281,48 @@ async function renderedMocks(context: DesignReviewContext, renderPage: PageRende
   }
 }
 
-/** Opens the chunk's preview in the worktree and captures it at each viewport; empty when it can't. */
+/** Opens the chunk's preview in the worktree and captures it at each viewport; empty, with a note, when it can't. */
 async function capturePreview(
   context: DesignReviewContext,
   renderPage: PageRenderer,
   sha: string,
 ): Promise<PageCapture[]> {
-  const projectDir = await context.worktree.prepare(sha);
-  const preview = context.preview ?? (await detectStaticPreview(projectDir));
-  if (!preview) {
+  try {
+    const captures = await openPreview(context, renderPage, sha);
+    if (captures !== undefined) return captures;
     narrate(
       "The design review checked the code only: LarkCode doesn't know how to open this UI. Set a preview command " +
         "and URL in Settings (or `checks.preview` in the project's config.json) to have it screenshotted.",
     );
     return [];
-  }
-  try {
-    return await trackActivity("Opening the page and taking screenshots", async () => {
-      const running = await startPreview(preview, { projectDir, env: context.env, signal: context.signal });
-      try {
-        return await renderPage.capture(running.url, {
-          viewports: viewportsFor(context.spec),
-          script: PAGE_AUDIT_SCRIPT,
-          signal: context.signal,
-        });
-      } finally {
-        await running.stop();
-      }
-    });
   } catch (err) {
     if (context.signal?.aborted) throw err;
     narrate(`I couldn't open the page to screenshot it, so the design review checked the code only: ${reason(err)}`);
     return [];
   }
+}
+
+/** Captures the project's page at `sha`, at each viewport; undefined when LarkCode doesn't know how to open it. */
+async function openPreview(
+  context: DesignReviewContext,
+  renderPage: PageRenderer,
+  sha: string,
+): Promise<PageCapture[] | undefined> {
+  const projectDir = await context.worktree.prepare(sha);
+  const preview = context.preview ?? (await detectStaticPreview(projectDir));
+  if (!preview) return undefined;
+  return trackActivity("Opening the page and taking screenshots", async () => {
+    const running = await startPreview(preview, { projectDir, env: context.env, signal: context.signal });
+    try {
+      return await renderPage.capture(running.url, {
+        viewports: viewportsFor(context.spec),
+        script: PAGE_AUDIT_SCRIPT,
+        signal: context.signal,
+      });
+    } finally {
+      await running.stop();
+    }
+  });
 }
 
 function reason(err: unknown): string {
@@ -253,9 +333,14 @@ function reason(err: unknown): string {
 async function lookAtScreenshots(
   context: DesignReviewContext & { reviewer: ModelProvider },
   reviewed: ReviewedChunk,
-  seen: { captures: readonly PageCapture[]; mocks: readonly MockCapture[]; automatic: readonly string[] },
+  seen: {
+    captures: readonly PageCapture[];
+    mocks: readonly MockCapture[];
+    earlier: readonly PageCapture[];
+    automatic: readonly string[];
+  },
 ): Promise<string[]> {
-  const { captures, mocks, automatic } = seen;
+  const { captures, mocks, earlier, automatic } = seen;
   const shown = [...new Set(captures.map((capture) => mockShownBy(capture, mocks)))].filter((m) => m !== undefined);
   const references = context.referenceImages.slice(-MAX_REVIEW_REFERENCES);
   // The HLD renders the design system inside its design direction; an edited spec may have dropped it.
@@ -273,6 +358,7 @@ async function lookAtScreenshots(
           laterChunks: reviewed.laterChunks,
           images: [
             ...captures.map((c) => `Screenshot at the ${c.viewport.name} width (${c.viewport.width}px)`),
+            ...earlier.map((c) => `The page before this chunk, at the ${c.viewport.name} width`),
             ...shown.map((m) => `The approved mock “${m.mock.screen}” at the ${m.capture.viewport.name} width`),
             ...references.map(() => "A design reference the user gave"),
           ],
@@ -280,7 +366,10 @@ async function lookAtScreenshots(
         },
         {
           signal: context.signal,
-          images: [...captures.map((c) => c.screenshot), ...shown.map((m) => m.capture.screenshot), ...references],
+          images: [
+            ...[...captures, ...earlier, ...shown.map((m) => m.capture)].map((c) => c.screenshot),
+            ...references,
+          ],
         },
       ),
     );

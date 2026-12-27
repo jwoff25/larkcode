@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ProviderRequestError } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
@@ -211,6 +211,55 @@ describe("the design review of a just-in-time UI chunk", () => {
     expect(chunker.requests[1]?.messages.at(-1)?.content).toContain("font size is 9px, should be 16px");
     expect(chunker.requests[2]?.messages.at(-1)?.content).toContain("font size is 12px, should be 16px");
     expect(await readFile(join(root, "index.html"), "utf8")).toBe(versions[2]);
+  });
+
+  it("never sends back what the page already looked like before the chunk, such as the user's own edits", async () => {
+    const { root, store } = await uiProject();
+    await writeFile(join(root, "index.html"), '<main style="color: #7c3aed">Score</main>\n');
+    await store.writeConfig({ ...(await store.readConfig()), design: { review: false } });
+    const mock = renderMocks([{ screen: "Score", viewport: "desktop", caption: "The score.", html: PAGE_V2 }]);
+    const spec = await store.readText(HARNESS_FILES.spec);
+    await store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", `${mock}\n\n## Architecture`));
+    const written = '<main style="color: #7c3aed">Score, home, away</main>\n';
+    const chunker = scriptedProvider([JSON.stringify(filesReply({ "index.html": written }))]);
+    const explainer = scriptedProvider([explanationReply("index.html", 1, false)]);
+    const texts = (color: string) => ["Score", "Home team", "Away team"].map((text) => textStyle({ text, color }));
+    const page = renderer([{ texts: texts("#7c3aed") }, { texts: texts("#1f2937") }, { texts: texts("#7c3aed") }]);
+
+    await presentChunk(root, {
+      providerFor: (role) => (role === "explainer" ? explainer.provider : skippingExplore(chunker.provider)),
+      env: process.env,
+      renderPage: page,
+    });
+
+    expect(page.urls).toHaveLength(3);
+    expect(chunker.requests).toHaveLength(1);
+    expect(await readFile(join(root, "index.html"), "utf8")).toBe(written);
+  });
+
+  it("shows the reviewer the page before the chunk, and accepts the colours it had", async () => {
+    const { root } = await uiProject();
+    await writeFile(join(root, "index.html"), '<main style="color: #7c3aed">Score</main>\n');
+    const written = '<main style="color: #7c3aed">Score 7</main>\n';
+    const chunker = scriptedProvider([JSON.stringify(filesReply({ "index.html": written }))]);
+    const planner = scriptedProvider([JSON.stringify({ summary: "Fine.", problems: [] })]);
+    const explainer = scriptedProvider([explanationReply("index.html", 1, false)]);
+    const purple = { colors: { "#ffffff": 1, "#7c3aed": 2 } };
+
+    await presentChunk(root, {
+      providerFor: (role) =>
+        role === "explainer"
+          ? explainer.provider
+          : skippingExplore(role === "planner" ? planner.provider : chunker.provider),
+      env: process.env,
+      renderPage: renderer([purple, purple]),
+    });
+
+    const review = planner.requests[0]?.messages[0];
+    expect(review?.content).toContain("3. The page before this chunk, at the desktop width");
+    expect(review?.content).toContain("The automatic checks found nothing.");
+    expect(review?.images).toHaveLength(4);
+    expect(chunker.requests).toHaveLength(1);
   });
 
   it("shows the reviewer the approved mock next to the page", async () => {

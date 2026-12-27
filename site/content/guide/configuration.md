@@ -97,7 +97,8 @@ are part of the HLD, so the plan, every chunk and the design review follow them;
 A mock is also finished design code. The planner model designs once, and the chunker carries each mock's markup and
 styles over exactly, so you can plan with a strong model and switch to a cheaper chunker for the code. In the desktop
 app, each page is measured against its mock, and differences in fonts, sizes, colours, spacing or corners go back to
-the chunker. Terminal programs get mocks too: the exact characters and colours of each screen.
+the chunker. Only what the chunk itself got wrong counts: anything already on the page, such as a colour you changed by
+hand, is left alone. Terminal programs get mocks too: the exact characters and colours of each screen.
 
 To show the planner a look you like, attach pictures to your request or to your feedback on the HLD, or paste links
 to pages: in the desktop app LarkCode opens each link, screenshots it and measures its colours, fonts and sizes.

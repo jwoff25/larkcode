@@ -17,13 +17,15 @@ import { chunkLineLimit, lineBudgetLine } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
 import type { LatestVersionLookup } from "./dependency-versions.js";
 import { renderDesignCode } from "./design-code.js";
-import { type DesignReviewContext, mockDifferencesOf, reviewChunkDesign } from "./design-review.js";
+import { type DesignReviewContext, type ReviewedChunk, reviewChunkDesign } from "./design-review.js";
+import { hexColorsIn } from "./design-system.js";
 import { LarkCodeError } from "./errors.js";
 import { isGeneratedPath } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import type { RolePrompt } from "./roles.js";
 import { renderFile } from "./snapshot.js";
+import { uiKindOfFiles } from "./ui-skills.js";
 import { writingGuide } from "./writing-guide.js";
 
 /**
@@ -215,11 +217,12 @@ export async function generateChunk(context: GenerateChunkContext): Promise<stri
   const written = await writeCheckedChunkFiles(checked);
   const { design } = context;
   if (!design || written.sha === context.baseSha) return written.sha;
-  const { issues, mocks } = await reviewChunkDesign(design, {
+  const { issues, remaining } = await reviewChunkDesign(design, {
     sha: written.sha,
     files: written.output.files,
     chunk: context.input.chunk,
     laterChunks: context.input.laterChunks,
+    before: await projectBefore(context, design),
   });
   if (issues.length === 0) return written.sha;
   narrate(
@@ -228,7 +231,7 @@ export async function generateChunk(context: GenerateChunkContext): Promise<stri
   );
   try {
     const fixed = await fixDesign(checked, written, issues);
-    const left = await mockDifferencesOf(design, fixed.sha, mocks);
+    const left = await remaining(fixed.sha);
     if (left.length === 0) return fixed.sha;
     narrate("The page still differs from its mock in places, so the chunker gets one more try at those.");
     try {
@@ -243,6 +246,25 @@ export async function generateChunk(context: GenerateChunkContext): Promise<stri
     narrate("The design fixes didn't pass the checks, so you get the chunk as it was before the design review.");
     return written.sha;
   }
+}
+
+/** The project before the chunk, for the design review (see `ReviewedChunk`). */
+async function projectBefore(
+  { git, baseSha, existingPaths = [], input }: GenerateChunkContext,
+  { startSha }: DesignReviewContext,
+): Promise<ReviewedChunk["before"]> {
+  const colors = await Promise.all(
+    input.files.map(async ({ path, content }) => {
+      const atStart = hexColorsIn((await git.tryShowFile(startSha, path)) ?? "");
+      return hexColorsIn(content ?? "").filter((color) => !atStart.includes(color));
+    }),
+  );
+  return {
+    sha: baseSha,
+    hasWebUi: uiKindOfFiles(existingPaths) === "web",
+    startSha: uiKindOfFiles(await git.listFilesAt(startSha)) === "web" ? startSha : undefined,
+    colors: colors.flat(),
+  };
 }
 
 /** Has the chunker fix `issues` in a chunk that already passed its checks; throws when no fix passes them too. */

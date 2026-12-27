@@ -24,7 +24,8 @@ The first public release.
 - Designs are followed exactly, whichever model writes the code. The HLD's mocks (now up to five, with hover, focus and
   other states in their CSS) go to the chunker as finished design code to carry over, never summarized. Each built web
   page is measured against its mock, and any difference in fonts, sizes, colours, spacing or corners goes back to be
-  fixed. Measuring calls no model, so it runs with the design review off too.
+  fixed, unless the page already looked that way before the chunk, as with a colour you changed by hand. Measuring calls
+  no model, so it runs with the design review off too.
 - Mocks of terminal interfaces: ASCII art and terminal layouts are designed character for character in the HLD, copied
   into the code, and checked by a test.
 - A context meter beside the chat box shows how full the model's context window was with your last message; open it for

@@ -78,6 +78,41 @@ describe("mockDifferences", () => {
     expect(differencesOf([textStyle({ size: 14 })], [textStyle(), textStyle({ size: 20 })])).toBe("");
   });
 
+  describe("with the page before the chunk", () => {
+    const mocks = rendered("Lobby", {
+      texts: [textStyle(), textStyle({ text: "Leave" }), textStyle({ text: "Mute" })],
+    });
+    const purple = { background: "#7c3aed" };
+    const before = capture({ texts: [textStyle(purple)] });
+
+    it("leaves out what already differed, and new elements that follow it", () => {
+      const page = capture({ texts: [textStyle(purple), textStyle({ text: "Leave", ...purple })] });
+      expect(mockDifferences(page, mocks)).toHaveLength(1);
+      expect(mockDifferences(page, mocks, { before })).toEqual([]);
+    });
+
+    it("still reports what the chunk got wrong itself", () => {
+      const page = capture({ texts: [textStyle({ ...purple, size: 12 }), textStyle({ text: "Mute", weight: 400 })] });
+      const [text] = mockDifferences(page, mocks, { before });
+      expect(text).toContain('"Join" (button.join): font size is 12px, should be 16px\n');
+      expect(text).toContain('"Mute" (button.join): font weight is 400, should be 600');
+      expect(text).not.toContain("#7c3aed");
+    });
+  });
+
+  describe("in a task that restyles an existing page", () => {
+    const mocks = rendered("Lobby", { texts: [textStyle(), textStyle({ text: "Leave" })] });
+    const old = { background: "#7c3aed", size: 12 };
+    const start = capture({ texts: [textStyle(old), textStyle({ text: "Leave", ...old })] });
+
+    it("reports old styles left on the elements the chunk restyled, not on the ones it left alone", () => {
+      const page = capture({ texts: [textStyle({ size: 12 }), textStyle({ text: "Leave", ...old })] });
+      const [text] = mockDifferences(page, mocks, { before: start, start });
+      expect(text).toContain('"Join" (button.join): font size is 12px, should be 16px');
+      expect(text).not.toContain("Leave");
+    });
+  });
+
   it("says nothing without a mock", () => {
     expect(mockDifferences(capture({ texts: [textStyle()] }), undefined)).toEqual([]);
   });
@@ -118,7 +153,12 @@ describe("withoutApproved", () => {
       fontSizes: { "15": 2, "19": 1 },
       lowContrast: [faint, { ...faint, color: "#aaaaaa" }],
     });
-    expect(withoutApproved(page, mocks)).toMatchObject({
+    expect(
+      withoutApproved(
+        page,
+        mocks.map((m) => m.capture),
+      ),
+    ).toMatchObject({
       colors: { "#00ff00": 1 },
       fonts: { Arial: 1 },
       fontSizes: { "19": 1 },

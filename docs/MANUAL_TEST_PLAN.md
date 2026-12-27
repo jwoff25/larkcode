@@ -4833,7 +4833,8 @@ differed, the chat says things went back to the chunker. 4. The planner model is
 
 1. After HM-8, change a button's colour in the code and approve with the edit. Continue to the next UI chunk.
 
-**Expected:** later chunks keep your colour and don't change it back to the mock's.
+**Expected:** later chunks keep your colour, use it for new buttons of the same kind, and don't change it back to the
+mock's. The chat doesn't say your colour was sent back to the chunker, with the design review on or off.
 
 ### HM-10 A terminal interface
 
