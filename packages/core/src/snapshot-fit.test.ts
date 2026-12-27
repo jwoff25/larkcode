@@ -3,7 +3,7 @@ import { scriptedProvider } from "@larkcode/providers/testing";
 import { describe, expect, it } from "vitest";
 import { type Activity, withActivity } from "./activity.js";
 import { type ProjectSnapshot, renderSnapshot } from "./snapshot.js";
-import { fitSnapshot, folderListing, snapshotFor } from "./snapshot-fit.js";
+import { focusSnapshot, folderListing, snapshotFor } from "./snapshot-fit.js";
 
 const snapshotOf = (files: Record<string, number>): ProjectSnapshot => ({
   paths: Object.keys(files),
@@ -11,28 +11,40 @@ const snapshotOf = (files: Record<string, number>): ProjectSnapshot => ({
   omitted: [],
 });
 
-describe("fitSnapshot", () => {
-  it("returns the snapshot itself when it fits", () => {
-    const snapshot = snapshotOf({ "a.ts": 100 });
-    expect(fitSnapshot(snapshot, 1_000)).toBe(snapshot);
+describe("focusSnapshot", () => {
+  it("shows the relevant files and leaves the others in the list", () => {
+    const snapshot: ProjectSnapshot = {
+      paths: ["src/cart.ts", "src/login.ts"],
+      files: [
+        { path: "src/cart.ts", content: "export const cart = [];" },
+        { path: "src/login.ts", content: "export const login = 1;" },
+      ],
+      omitted: [],
+    };
+
+    const focused = focusSnapshot(snapshot, { text: "Empty the cart after checkout" }, 1_000);
+
+    expect(focused.files.map((f) => f.path)).toEqual(["src/cart.ts"]);
+    expect(focused.omitted).toEqual(["src/login.ts"]);
+    expect(focused.paths).toEqual(snapshot.paths);
   });
 
-  it("leaves out the largest files first and names them", () => {
-    const fitted = fitSnapshot(snapshotOf({ "a.ts": 300, "big.ts": 9_000, "c.ts": 300 }), 1_000);
+  it("gives a file too long for the room's place to the next one", () => {
+    const snapshot = snapshotOf({ "cart-big.ts": 9_000, "cart.ts": 300 });
 
-    expect(fitted.files.map((f) => f.path)).toEqual(["a.ts", "c.ts"]);
-    expect(fitted.omitted).toEqual(["big.ts"]);
-    expect(fitted.listing).toBeUndefined();
-    expect(estimateTokens(renderSnapshot(fitted))).toBeLessThan(1_000);
+    const focused = focusSnapshot(snapshot, { text: "", files: ["cart-big.ts", "cart.ts"] }, 1_000);
+
+    expect(focused.files.map((f) => f.path)).toEqual(["cart.ts"]);
+    expect(estimateTokens(renderSnapshot(focused))).toBeLessThan(1_000);
   });
 
   it("lists folders when the file list alone is too long", () => {
     const paths = Object.fromEntries(Array.from({ length: 2_000 }, (_, i) => [`src/part${i % 5}/file${i}.ts`, 10]));
 
-    const fitted = fitSnapshot(snapshotOf(paths), 2_000);
+    const focused = focusSnapshot(snapshotOf(paths), { text: "anything" }, 2_000);
 
-    expect(fitted.listing).toContain("src/part0/ (400 files)");
-    const text = renderSnapshot(fitted);
+    expect(focused.listing).toContain("src/part0/ (400 files)");
+    const text = renderSnapshot(focused);
     expect(text).toContain("Project files (2000):");
     expect(estimateTokens(text)).toBeLessThan(2_200);
   });
@@ -49,21 +61,32 @@ describe("folderListing", () => {
 });
 
 describe("snapshotFor", () => {
-  it("fits the smallest window among the models, and says so once", async () => {
-    const snapshot = snapshotOf({ "a.ts": 300, "big.ts": 90_000 });
-    const small = scriptedProvider([], { maxContext: 16_000 }).provider;
-    const large = scriptedProvider([]).provider;
+  const large = scriptedProvider([]).provider;
+
+  it("sends a small project whole", async () => {
+    const snapshot = snapshotOf({ "a.ts": 300, "b.ts": 300 });
+    expect(await snapshotFor(snapshot, [large], { text: "a.ts" })).toBe(snapshot);
+  });
+
+  it("sends only the relevant files of a larger one, even when all would fit, and without a note", async () => {
+    const snapshot = snapshotOf({ "a.ts": 300, "b.ts": 40_000, "c.ts": 40_000 });
     const notes: Activity[] = [];
 
-    const fitted = await withActivity(
+    const shown = await withActivity(
       (activity) => notes.push(activity),
-      () => snapshotFor(snapshot, [large, small]),
+      () => snapshotFor(snapshot, [large], { text: "Fix a.ts" }),
     );
 
-    expect(fitted.files.map((f) => f.path)).toEqual(["a.ts"]);
-    expect(notes).toEqual([
-      expect.objectContaining({ isNote: true, message: expect.stringContaining("1 of its 2 files") }),
-    ]);
-    expect(await snapshotFor(snapshot, [large])).toBe(snapshot);
+    expect(shown.files.map((f) => f.path)).toEqual(["a.ts"]);
+    expect(notes).toEqual([]);
+  });
+
+  it("stays within the smallest window among the models", async () => {
+    const small = scriptedProvider([], { maxContext: 16_000 }).provider;
+    const snapshot = snapshotOf({ "a.ts": 300, "big.ts": 40_000 });
+
+    const shown = await snapshotFor(snapshot, [large, small], { text: "Fix a.ts and big.ts" });
+
+    expect(shown.files.map((f) => f.path)).toEqual(["a.ts"]);
   });
 });

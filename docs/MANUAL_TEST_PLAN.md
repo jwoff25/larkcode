@@ -5096,12 +5096,16 @@ meter says how many exchanges are sent as a summary; every message is still in t
 
 **Expected:** the meter no longer mentions a summary, and the answer isn't taken from the old conversation.
 
-### CX-4 A project bigger than the window
+### CX-4 Only the files a request needs
 
-1. Open a project with a few hundred KB of source, set every role's context size to 32000, and ask how one of its
-   largest files works.
+1. Open a project with a few hundred KB of source and ask about one feature, by its name in the code. Open the meter.
+2. Ask how a file in an unrelated part of the project works.
+3. Switch to Explain mode and ask the same about another file.
+4. Set every role's context size to 32000 and repeat step 2 with another file.
 
-**Expected:** a note says how many of the files are sent. LarkCode reads the file it needs and answers about it.
+**Expected:** 1. The answer is right, and the planner's request is well under the size of the whole project (about 40k
+tokens at most, plus the conversation). 2 to 4. LarkCode answers about the right file, reading it first if it wasn't
+sent; in Explain mode its notes are on the right lines. No message ever says the project doesn't fit.
 
 ### CX-5 A long design on a small model
 

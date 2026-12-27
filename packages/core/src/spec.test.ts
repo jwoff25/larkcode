@@ -298,7 +298,7 @@ describe("writeSpec", () => {
     await writeSpec(root, { kind: "request", request: "count words" }, { providerFor: only(provider), quick: true });
 
     expect(requests).toHaveLength(3);
-    expect(requests[2]?.messages[0]?.content).toContain("Contents not shown (binary or too large): big.ts");
+    expect(requests[2]?.messages[0]?.content).toContain("Only the files that looked relevant are shown.");
     expect(requests[2]?.messages[0]?.content).toContain("big.ts:1: export function countWords() {}");
   });
 

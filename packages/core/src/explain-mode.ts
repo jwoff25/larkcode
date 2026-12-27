@@ -1,11 +1,11 @@
-import { resolve } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
 import { AnnotationSchema, type Config, type Role } from "@larkcode/schema";
 import { z } from "zod";
 import { type LoadedAttachments, NO_ATTACHMENTS, withAttachments } from "./attachments.js";
 import { describeTask, pendingRequests } from "./chat.js";
 import { describeChatContext, withChatContext } from "./chat-context.js";
-import { type Conversation, loadConversation, renderConversation } from "./chat-history.js";
+import { type Conversation, latestMessages, loadConversation, renderConversation } from "./chat-history.js";
 import { readSessionFacts, renderSessionFacts } from "./chat-state.js";
 import {
   answerWithTools,
@@ -62,7 +62,7 @@ export function explainAnswerSchema(snapshot: ProjectSnapshot): z.ZodType<Explai
         ctx.addIssue({
           code: "custom",
           path: ["notes", i, "file"],
-          message: "notes can only point at files whose contents are shown above",
+          message: "notes can only point at files shown above or read with a tool",
         });
       } else if (note.range.endLine > lines) {
         ctx.addIssue({
@@ -148,6 +148,32 @@ export interface ExplainMessageOptions extends SessionOptions {
   tools?: ChatToolsOptions;
 }
 
+/**
+ * The tool `results` with line numbers added to each project file the model read, so it can put notes on them as on
+ * the files its prompt starts with, and the `paths` of those files.
+ */
+function numberFilesRead(
+  root: string,
+  results: readonly ChatToolResult[],
+  whole: ProjectSnapshot,
+): { results: ChatToolResult[]; paths: Set<string> } {
+  const known = new Set(whole.files.map((file) => file.path));
+  const paths = new Set<string>();
+  const numbered = results.map((result) => {
+    const path = relative(root, resolve(root, result.call.path)).split(sep).join("/");
+    if (result.call.tool !== "read" || result.status !== "done" || !known.has(path)) return result;
+    paths.add(path);
+    return { ...result, output: numberLines(result.output) };
+  });
+  return { results: numbered, paths };
+}
+
+/** `shown` plus the files in `read`, from the `whole` project: all the files an answer may put notes on. */
+function withFilesRead(shown: ProjectSnapshot, whole: ProjectSnapshot, read: ReadonlySet<string>): ProjectSnapshot {
+  const isShown = new Set(shown.files.map((file) => file.path));
+  return { ...shown, files: whole.files.filter((file) => isShown.has(file.path) || read.has(file.path)) };
+}
+
 /** What `explainMessage` answered and which notes it saved. */
 export interface ExplainMessageResult {
   answer: ExplainAnswer;
@@ -180,7 +206,6 @@ export async function explainMessage(
   const attachments = options.attachments ?? NO_ATTACHMENTS;
   const context = options.tools ? await describeChatContext(root, options.tools) : undefined;
   const explainer = options.providerFor("explainer");
-  const snapshot = await snapshotFor(wholeSnapshot, [explainer]);
   const allowance = await promptAllowance(explainer);
   const conversation = await loadConversation({
     store,
@@ -189,7 +214,11 @@ export async function explainMessage(
     role: "explainer",
     signal: options.signal,
   });
-  const prompt = explainModePrompt(snapshot);
+  const snapshot = await snapshotFor(wholeSnapshot, [explainer], {
+    text: message,
+    background: latestMessages(conversation),
+  });
+  let noted = snapshot;
   const input: ExplainModePromptInput = {
     message: withChatContext(withAttachments(message, attachments), context),
     snapshot,
@@ -200,15 +229,17 @@ export async function explainMessage(
   };
   const tools = options.tools && { ...options.tools, isLookOnly: true };
   const answer = await answerWithTools(root, tools, async (toolResults, toolRoundsLeft) => {
+    const read = numberFilesRead(root, toolResults, wholeSnapshot);
+    noted = withFilesRead(snapshot, wholeSnapshot, read.paths);
     const { value } = await runRole(
       explainer,
-      prompt,
-      { ...input, toolResults: fitToolResults(toolResults, allowance.lookups), toolRoundsLeft },
+      explainModePrompt(noted),
+      { ...input, toolResults: fitToolResults(read.results, allowance.lookups), toolRoundsLeft },
       { signal: options.signal, images: [...attachments.images, ...toolImages(toolResults)] },
     );
     return value;
   });
-  const contents = new Map(snapshot.files.map((f) => [f.path, f.content] as const));
+  const contents = new Map(noted.files.map((f) => [f.path, f.content] as const));
   const notes = await saveMarginNotes(
     root,
     answer.notes.flatMap((note) => {

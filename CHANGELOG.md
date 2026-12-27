@@ -9,6 +9,9 @@ The first public release.
 
 ### Changed
 
+- Models get only the project files a request needs, instead of as much of the project as fits: the files it names or
+  the chunk changes, the ones that match its words, and what those load. They look up anything else. The "whole project
+  doesn't fit" message is gone.
 - Long lines of code wrap to fit wherever code shows (Changes, Code, Review, the chat), so nothing scrolls sideways. The
   breaks are only on screen: files and copied code are unchanged.
 - The chat reads LarkCode's folder for the project, and copies files from it into the project, without asking. Only

@@ -113,7 +113,9 @@ describe("renderSnapshot", () => {
       omitted: ["b.png"],
     });
     expect(text).toBe(
-      'Project files (2):\na.ts\nb.png\n\n<file path="a.ts">\nx\n</file>\n\nContents not shown (binary or too large): b.png',
+      'Project files (2):\na.ts\nb.png\n\n<file path="a.ts">\nx\n</file>\n\n' +
+        "Only the files that looked relevant are shown. The project's other files exist, but their contents aren't " +
+        "here: list, search or read them when you need one, and don't guess what is in them.",
     );
   });
 });

@@ -74,6 +74,7 @@ export * from "./reconcile.js";
 export * from "./reconcile-prompt.js";
 export * from "./reexplain.js";
 export * from "./reject.js";
+export * from "./relevant-files.js";
 export * from "./replan.js";
 export * from "./replan-plan.js";
 export * from "./replan-prompt.js";

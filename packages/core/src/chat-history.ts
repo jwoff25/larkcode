@@ -88,6 +88,14 @@ export function renderConversation({ summary, recent }: Conversation): string | 
   return parts.length === 0 ? undefined : parts.join("\n\n");
 }
 
+/** How many of the newest exchanges `latestMessages` takes. */
+const LATEST_ENTRIES = 2;
+
+/** The last exchanges as plain text: what a short follow-up ("now make it blue") is most likely about. */
+export function latestMessages({ recent }: Conversation): string {
+  return renderEntries(recent.slice(-LATEST_ENTRIES));
+}
+
 function renderEntries(entries: readonly ChatHistoryEntry[]): string {
   return entries.map((entry) => `User: ${entry.user}\nLarkCode: ${entry.reply}`).join("\n\n");
 }

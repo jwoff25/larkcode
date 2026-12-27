@@ -29,6 +29,7 @@ import { dropKeptAfter, takeKeptChunk } from "./kept-chunks.js";
 import type { PageRenderer } from "./page-audit.js";
 import type { SessionOptions } from "./phases.js";
 import { commitExplorer, commitSource, snapshotExplorer } from "./project-tools.js";
+import type { RequestFocus } from "./relevant-files.js";
 import { runRole } from "./roles.js";
 import { renderSnapshot, snapshotAt } from "./snapshot.js";
 import { snapshotFor } from "./snapshot-fit.js";
@@ -268,7 +269,7 @@ export async function generateForPlan(
     Promise.all(planChunk.files.map(async (path) => ({ path, content: await git.tryShowFile(baseSha, path) }))),
   ]);
   const chunker = options.providerFor("chunker");
-  const shown = await snapshotFor(snapshot, [chunker]);
+  const shown = await snapshotFor(snapshot, [chunker], chunkFocus(planChunk, spec));
   const laterChunks = plan.chunks.slice(index + 1).filter((c) => c.status === "pending" || c.status === "partial");
   const env = scrubEnv(options.env, apiKeyEnvNames(config));
   const worktree = new CheckWorktree(git, {
@@ -362,6 +363,20 @@ function stageShas(answerKey: AnswerKey, plan: Plan, index: number): { expectedS
     );
   }
   return { expectedSha: previous, stageSha: stage.sha };
+}
+
+/** What a chunk is about: its files and its items; the brief too when the chunk is the whole request. */
+function chunkFocus(chunk: PlanChunk, spec: string): RequestFocus {
+  const items = chunk.items ?? [];
+  return {
+    text: [
+      chunk.title,
+      chunk.intent,
+      ...items.map((item) => `${item.name} ${item.file}: ${item.detail} ${item.usedBy ?? ""}`),
+      ...(chunk.wholeRequest ? [spec] : []),
+    ].join("\n"),
+    files: [...chunk.files, ...items.map((item) => item.file)],
+  };
 }
 
 /**

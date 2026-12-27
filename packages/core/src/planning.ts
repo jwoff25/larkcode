@@ -87,7 +87,9 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
   const [config, spec] = await Promise.all([store.readConfig(), store.readText(HARNESS_FILES.spec)]);
   const snapshot = await snapshotAt(git, baseSha);
   const planners = config.chunking === "answer-key" ? (["planner", "chunker"] as const) : (["chunker"] as const);
-  const shown = await snapshotFor(snapshot, planners.map(options.providerFor));
+  const shown = await snapshotFor(snapshot, planners.map(options.providerFor), {
+    text: options.feedback === undefined ? spec : `${options.feedback}\n${spec}`,
+  });
   const project = renderSnapshot(shown);
   // One explorer for the whole step: the chunker sees what the planner looked at for the answer key.
   const explorer = snapshotExplorer((paths) => commitSource(git, baseSha, paths), shown);

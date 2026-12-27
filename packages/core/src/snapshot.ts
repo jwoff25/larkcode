@@ -10,22 +10,25 @@ import { HARNESS_DIR } from "./store.js";
 /** Files larger than this are listed but their contents are left out of prompts. */
 export const MAX_SNAPSHOT_FILE_BYTES = 50_000;
 
-/** Total contents budget for a snapshot; files past it are listed only. */
-export const MAX_SNAPSHOT_TOTAL_BYTES = 200_000;
+/**
+ * The most text one snapshot holds in memory; files past it are listed only. Far more than a prompt gets: `snapshotFor`
+ * chooses from it the files a request needs.
+ */
+export const MAX_SNAPSHOT_TOTAL_BYTES = 5_000_000;
 
-/** What the planner sees of the existing project: every path, and the text of the files that fit the budget. */
+/** The existing project: every path, and the text of its files, or of those a prompt shows (see `snapshotFor`). */
 export interface ProjectSnapshot {
   /** Project-relative POSIX paths, sorted. */
   readonly paths: readonly string[];
   readonly files: readonly { path: string; content: string }[];
-  /** Paths whose contents were left out (binary, too large, or over the total budget). */
+  /** Paths whose contents were left out (binary, too large, or not needed for the request). */
   readonly omitted: readonly string[];
   /**
    * Generated files (lockfiles, minified code, build output; see `isGeneratedFile`) whose contents were left out on
    * purpose. Unlike `omitted`, nothing in them is worth looking up, so they don't make a role explore.
    */
   readonly generated?: readonly string[];
-  /** What prompts list in place of `paths` when that list is too long: folders with their file counts (see `fitSnapshot`). */
+  /** What prompts list in place of `paths` when that list is too long: folders with their file counts (see `focusSnapshot`). */
   readonly listing?: readonly string[];
 }
 
@@ -99,6 +102,11 @@ export async function snapshotAt(
   );
 }
 
+/** Says that files are missing from a prompt without naming them again: they are in its file list. */
+const OTHER_FILES_NOTE =
+  "Only the files that looked relevant are shown. The project's other files exist, but their contents aren't here: " +
+  "list, search or read them when you need one, and don't guess what is in them.";
+
 /**
  * The snapshot as prompt text: a file list, then each file's contents between markers (as `renderContent` writes them).
  */
@@ -110,14 +118,9 @@ export function renderSnapshot(
   const { listing } = snapshot;
   const sections = [`Project files (${snapshot.paths.length}):\n${(listing ?? snapshot.paths).join("\n")}`];
   for (const file of snapshot.files) sections.push(renderContent(file.path, file.content));
-  if (listing) {
-    // Naming every file here would undo what the shorter list saves.
-    sections.push("The contents of the project's other files aren't shown: list, search or read them to see more.");
-    return sections.join("\n\n");
-  }
-  if (snapshot.omitted.length > 0) {
-    sections.push(`Contents not shown (binary or too large): ${snapshot.omitted.join(", ")}`);
-  }
+  if (listing || snapshot.omitted.length > 0) sections.push(OTHER_FILES_NOTE);
+  // Naming every file here would undo what the shorter list saves.
+  if (listing) return sections.join("\n\n");
   if (snapshot.generated && snapshot.generated.length > 0) {
     sections.push(
       `Generated, contents not shown (lockfiles, minified code, build output): ${snapshot.generated.join(", ")}`,

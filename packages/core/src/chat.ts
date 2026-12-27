@@ -31,6 +31,7 @@ import { describeChatContext, withChatContext } from "./chat-context.js";
 import {
   type Conversation,
   currentTaskTurns,
+  latestMessages,
   loadConversation,
   renderConversation,
   turnNumber,
@@ -313,7 +314,9 @@ export async function triageMessage(
   const input = {
     message: withChatContext(withAttachments(message, attachments), context),
     mode,
-    project: renderSnapshot(await snapshotFor(snapshot, [planner])),
+    project: renderSnapshot(
+      await snapshotFor(snapshot, [planner], { text: message, background: latestMessages(conversation) }),
+    ),
     conversation,
     task,
     isIdle: canStartWork,

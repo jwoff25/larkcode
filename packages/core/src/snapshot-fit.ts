@@ -1,69 +1,68 @@
 import { estimateTokens, type ModelProvider } from "@larkcode/providers";
-import { modelName, reportActivity } from "./activity.js";
 import { promptAllowance } from "./context-window.js";
+import { type RequestFocus, relevantFiles } from "./relevant-files.js";
 import { type ProjectSnapshot, renderFile } from "./snapshot.js";
+
+/** A project up to this many tokens is sent whole: looking files up would cost more than sending them. */
+export const WHOLE_PROJECT_TOKENS = 12_000;
+
+/** The most tokens of a larger project a prompt starts with, however large the model's context window. */
+export const MAX_PROJECT_TOKENS = 30_000;
 
 /** The most of the project's allowance its list of files may take before folders stand in for the files in them. */
 const LISTING_SHARE = 0.35;
 
 /**
- * `snapshot` as it fits the models about to be shown it: the smallest context window among `providers` decides. Large
- * files are left out first; roles look those up when they need them. Says so in the chat when it leaves any out.
+ * `snapshot` as the models about to be asked something get it: a small project whole, and of a larger one only the
+ * files that matter to `focus`, within what the smallest context window among `providers` allows. The other files stay
+ * in the list, and roles look them up when they need them.
  */
 export async function snapshotFor(
   snapshot: ProjectSnapshot,
   providers: readonly ModelProvider[],
+  focus: RequestFocus,
 ): Promise<ProjectSnapshot> {
-  const allowances = await Promise.all(
-    providers.map(async (provider) => ({ provider, tokens: (await promptAllowance(provider)).project })),
-  );
-  const [smallest] = allowances.sort((a, b) => a.tokens - b.tokens);
-  if (!smallest) return snapshot;
-  const fitted = fitSnapshot(snapshot, smallest.tokens);
-  if (fitted !== snapshot) {
-    const shown = fitted.files.length;
-    reportActivity({
-      key: `project-fit:${smallest.provider.id}`,
-      message:
-        `The whole project doesn't fit in ${modelName(smallest.provider.id)}'s context window, so I'm sending ` +
-        `${shown} of its ${snapshot.files.length + snapshot.omitted.length} files and looking up the others when they're needed.`,
-      done: true,
-      isNote: true,
-    });
-  }
-  return fitted;
+  const allowances = await Promise.all(providers.map(promptAllowance));
+  const allowed = Math.min(MAX_PROJECT_TOKENS, ...allowances.map(({ project }) => project));
+  if (snapshotTokens(snapshot) <= Math.min(allowed, WHOLE_PROJECT_TOKENS)) return snapshot;
+  return focusSnapshot(snapshot, focus, allowed);
 }
 
 /**
- * `snapshot` in at most about `maxTokens` tokens of prompt: leaves out the contents of the largest files first, so as
- * many files as possible stay, and lists folders instead of files when the list alone is too long. Returns `snapshot`
- * itself when it fits.
+ * `snapshot` with the contents of only the files relevant to `focus` (see `relevantFiles`), the most relevant first
+ * to get a place, in at most about `maxTokens` tokens of prompt. Lists folders instead of files when the list alone is
+ * too long.
  */
-export function fitSnapshot(snapshot: ProjectSnapshot, maxTokens: number): ProjectSnapshot {
-  const contents = snapshot.files.map((file) => ({
-    file,
-    tokens: estimateTokens(renderFile(file.path, file.content)),
-  }));
+export function focusSnapshot(snapshot: ProjectSnapshot, focus: RequestFocus, maxTokens: number): ProjectSnapshot {
   const pathTokens = estimateTokens(snapshot.paths.join("\n"));
-  let total = pathTokens + contents.reduce((sum, { tokens }) => sum + tokens, 0);
-  if (total <= maxTokens) return snapshot;
-
   const listing =
     pathTokens > maxTokens * LISTING_SHARE ? folderListing(snapshot.paths, maxTokens * LISTING_SHARE) : undefined;
-  if (listing) total += estimateTokens(listing.join("\n")) - pathTokens;
-  const dropped = new Set<string>();
-  for (const { file, tokens } of contents.toSorted((a, b) => b.tokens - a.tokens)) {
-    if (total <= maxTokens) break;
-    dropped.add(file.path);
-    // The prompt names each file left out, unless folders are listed.
-    total -= tokens - (listing ? 0 : estimateTokens(file.path));
+  let room = maxTokens - (listing ? estimateTokens(listing.join("\n")) : pathTokens);
+  const contents = new Map(snapshot.files.map((file) => [file.path, file.content]));
+  const shown = new Set<string>();
+  for (const path of relevantFiles(snapshot.files, focus)) {
+    const tokens = estimateTokens(renderFile(path, contents.get(path) ?? ""));
+    // One that is too long leaves its place to the next: the model can look up the part it needs.
+    if (tokens > room) continue;
+    shown.add(path);
+    room -= tokens;
   }
+  const left = snapshot.files.filter((file) => !shown.has(file.path)).map((file) => file.path);
   return {
     ...snapshot,
-    files: snapshot.files.filter((file) => !dropped.has(file.path)),
-    omitted: [...snapshot.omitted, ...dropped].sort(),
+    // In the project's order, not by relevance, so similar requests start alike and reuse the provider's prompt cache.
+    files: snapshot.files.filter((file) => shown.has(file.path)),
+    omitted: [...snapshot.omitted, ...left].sort(),
     ...(listing ? { listing } : {}),
   };
+}
+
+/** About how many tokens `snapshot` takes in a prompt. */
+function snapshotTokens(snapshot: ProjectSnapshot): number {
+  return snapshot.files.reduce(
+    (sum, file) => sum + estimateTokens(renderFile(file.path, file.content)),
+    estimateTokens(snapshot.paths.join("\n")),
+  );
 }
 
 /**

@@ -158,7 +158,10 @@ and makes it fit:
   model writes a summary of the older messages, which goes out in their place. The messages stay in the chat for you.
   `/compact` in the chat box does it right away (`/compact keep the API names` says what matters most), and `/clear`
   has the model forget the conversation without touching the task.
-- **Project files.** The largest files are left out first and the model looks them up when it needs them.
+- **Project files.** A small project (up to about 12,000 tokens) is sent whole. From a larger one, LarkCode sends the
+  list of files and the contents of only those that matter to your request: the ones you or the chunk name, the ones that
+  share its words, and the files those load or are loaded by, up to about 30,000 tokens. The model looks up any other
+  file when it needs it.
 - **Designs.** An HLD or LLD that still doesn't fit is summarized for that request. The design itself doesn't change.
 
 If a request is too long even then, LarkCode sends it and says so in the chat. Set `maxContext` to what the model

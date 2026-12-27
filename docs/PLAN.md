@@ -233,8 +233,8 @@ with the HLD, and it is deleted with the plan on a restart from the spec or a ne
 `lld.md`. The app's Plan panel switches between the HLD and the LLD; the LLD shows `lld.md` above the chunks.
 
 - **SPEC.** The planner sees the request and a snapshot of the project (git's file list without ignored files, the state
-  folder or `.git/`, plus the project's env files with their values hidden; text contents up to a size budget). When the
-  budget leaves files out, the planner and chunker first explore the project on demand (`ProjectExplorer`: search with a
+  folder or `.git/`, plus the project's env files with their values hidden; text contents of the files relevant to the request, see "Context window"). When
+  files are left out, the planner and chunker first explore the project on demand (`ProjectExplorer`: search with a
   regular expression, read a file or a range of its lines, list a folder; up to three rounds, read only, the same files
   the snapshot may show), as Claude Code and Codex do, so the plan builds on code the snapshot couldn't hold. Re-plans
   and alternatives, which show only a few files, always may. On a terminal it asks up to five clarifying questions, each
@@ -898,8 +898,10 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   added to every prompt; `promptAllowance` shares it between the project (50%), the conversation (15%, 1,500 to 24,000
   tokens) and lookups (25%). `loadConversation` has the role's own model summarize the task's older turns once they pass
   their share, and saves the summary in `chat.json` (`summary`, up to a turn id) so later messages reuse it; the turns
-  stay. `snapshotFor` leaves out the largest files first (roles look them up) and lists folders when the file list is
-  too long. `fitInput`, inside `runRole`, summarizes the `spec` and `lld` of any role's input that still doesn't fit.
+  stay. `snapshotFor` sends a project of up to 12,000 tokens whole; of a larger one, only the files relevant to
+  the request (`relevantFiles`: the files it names or the chunk changes, the ones sharing its words, what those load and
+  are loaded by, and the top manifest, README and entry points), at most 30,000 tokens, without a model call. Roles look
+  the others up. It lists folders when the file list is too long. `fitInput`, inside `runRole`, summarizes the `spec` and `lld` of any role's input that still doesn't fit.
   A prompt that is too long after all that is sent with a note (`checkPromptFits`). Counts are estimates
   (`estimateTokens`); `model-call` log events carry both the estimate and the provider's count, from which
   `session.contextUsage` works out the meter.

@@ -421,16 +421,11 @@ export async function writeSpec(
     git.listFiles().then((paths) => readProjectSnapshot(paths, workingTreeReader(root))),
   ]);
   const planner = options.providerFor("planner");
-  const shown = await snapshotFor(snapshot, [planner]);
-  const explorer = snapshotExplorer((paths) => workingTreeSource(git, root, paths), shown);
-  const project = renderSnapshot(shown);
 
   let request: string;
-  let answers: QuestionAndAnswer[] = [];
   let revision: SpecPromptInput["revision"];
   if (source.kind === "request") {
     request = source.request;
-    answers = options.quick ? [] : await askQuestions(planner, { request, project }, { ...options, explorer });
   } else {
     const [savedRequest, spec] = await Promise.all([
       store.readText(HARNESS_FILES.request),
@@ -440,6 +435,15 @@ export async function writeSpec(
     const { timeoutMs: _timeoutMs, ...checks } = config.checks ?? {};
     revision = { spec, checks, feedback: source.feedback };
   }
+  const shown = await snapshotFor(
+    snapshot,
+    [planner],
+    revision ? { text: revision.feedback, background: `${request}\n${revision.spec}` } : { text: request },
+  );
+  const explorer = snapshotExplorer((paths) => workingTreeSource(git, root, paths), shown);
+  const project = renderSnapshot(shown);
+  const answers: QuestionAndAnswer[] =
+    revision || options.quick ? [] : await askQuestions(planner, { request, project }, { ...options, explorer });
 
   if (revision) narrate(`Revising the HLD with your feedback: “${clip(revision.feedback, 200)}”.`);
   else if (answers.length > 0) narrate(answersNote(answers));

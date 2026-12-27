@@ -7,6 +7,7 @@ import { listBrowsableFiles, readBrowsableFile } from "./code-browser.js";
 import { LarkCodeError } from "./errors.js";
 import { explainMessage } from "./explain-mode.js";
 import { initHarness } from "./init.js";
+import { PermissionStore } from "./permissions.js";
 import { setChatMode } from "./read-only.js";
 import { HarnessStore } from "./store.js";
 import { makeRepoWithCommit, useTempDirs } from "./test-utils.js";
@@ -70,6 +71,33 @@ describe("explainMessage", () => {
 
     expect(result.notes).toEqual({ saved: [], skipped: 0 });
     expect(explainer.requests).toHaveLength(3);
+  });
+});
+
+describe("explainMessage in a larger project", () => {
+  it("leaves unrelated files out, and takes notes on one the model read", async () => {
+    const root = await project();
+    await writeFile(join(root, "src/billing.mjs"), `export const invoices = 1;\n${"// ledger entry\n".repeat(3_000)}`);
+    const { explainer, providerFor } = explainerOnly([
+      { reply: "Looking.", notes: [], tools: [{ tool: "read", path: "src/billing.mjs", command: [] }] },
+      {
+        reply: "It holds the invoices.",
+        notes: [{ file: "src/billing.mjs", range: { startLine: 1, endLine: 1 }, kind: "line", text: "The invoices." }],
+      },
+    ]);
+    const permissions = new PermissionStore(join(await tempDir(), "permissions.json"));
+
+    const result = await explainMessage(root, "What does greet do?", {
+      providerFor,
+      tools: { permissions, home: await tempDir(), env: {} },
+    });
+
+    const first = explainer.requests[0]?.messages[0]?.content ?? "";
+    expect(first).toContain('<file path="src/main.mjs">');
+    expect(first).toContain("src/billing.mjs");
+    expect(first).not.toContain("export const invoices");
+    expect(explainer.requests[1]?.messages[0]?.content).toContain("1 | export const invoices = 1;");
+    expect(result.notes.saved).toEqual([expect.objectContaining({ file: "src/billing.mjs" })]);
   });
 });
 
