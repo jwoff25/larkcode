@@ -13,19 +13,22 @@ const FULL_PERCENT = 90;
 const RING_RADIUS = 6;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
-type Props = { harness: HarnessView };
+type Props = {
+  harness: HarnessView;
+  isOpen: boolean;
+  setOpen: (isOpen: boolean) => void;
+};
 
 /**
  * How full the chat model's context window was with the latest message: a small ring beside the chat box, with the
  * numbers, the other roles' latest prompts and what became of the older messages when it is opened. Shows nothing
- * before the first message.
+ * before the first message, unless opened with `/context`.
  */
-export function ContextMeter({ harness }: Props) {
+export function ContextMeter({ harness, isOpen, setOpen }: Props) {
   const { state, controls } = useSessionContext();
   const read = useRef(controls.read);
   read.current = controls.read;
   const [usage, setUsage] = useState<ContextUsageView | undefined>(undefined);
-  const [isOpen, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const popoverId = useId();
   const isBusy = state.busy !== undefined;
@@ -54,9 +57,18 @@ export function ContextMeter({ harness }: Props) {
     };
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
-  }, [isOpen]);
+  }, [isOpen, setOpen]);
 
-  if (!usage?.chat) return null;
+  if (!usage?.chat) {
+    return isOpen ? (
+      <div className="context-meter" ref={root}>
+        <section className="mode-popover context-popover" id={popoverId} aria-label="Context window">
+          <h3>Context window</h3>
+          <p>Nothing has been sent to the model yet. The numbers appear after your first message.</p>
+        </section>
+      </div>
+    ) : null;
+  }
   const percent = percentOf(usage.chat);
   const { summarizedTurns, recentTurns } = usage.conversation;
   return (

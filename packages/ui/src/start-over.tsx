@@ -46,7 +46,6 @@ export function startOverTargets(harness: Pick<HarnessView, "phase" | "plan">): 
  * start over from, then confirm. Everything is saved in a checkpoint first.
  */
 export function StartOverMenu({ harness, disabled }: { harness: HarnessView; disabled: boolean }) {
-  const { controls } = useSessionContext();
   const [isOpen, setOpen] = useState(false);
   const [picked, setPicked] = useState<StartOverTarget | undefined>(undefined);
   const targets = startOverTargets(harness);
@@ -58,27 +57,7 @@ export function StartOverMenu({ harness, disabled }: { harness: HarnessView; dis
   };
 
   if (choice) {
-    return (
-      <div className="start-over-confirm">
-        <p>{choice.confirm} Everything as it is now is saved in a checkpoint first.</p>
-        <div className="decision-actions">
-          <button
-            type="button"
-            className="primary"
-            disabled={disabled}
-            onClick={() => {
-              close();
-              void controls.run(RUN_LABELS[choice.to], "session.restart", { to: choice.to });
-            }}
-          >
-            Start fresh
-          </button>
-          <button type="button" onClick={close}>
-            Never mind
-          </button>
-        </div>
-      </div>
-    );
+    return <StartOverConfirm target={choice.to} disabled={disabled} onClose={close} />;
   }
 
   return (
@@ -102,6 +81,40 @@ export function StartOverMenu({ harness, disabled }: { harness: HarnessView; dis
         </span>
       ) : null}
     </span>
+  );
+}
+
+/** Asks before starting over from `target`, saying what it takes away, then does it. */
+export function StartOverConfirm({
+  target,
+  disabled,
+  onClose,
+}: {
+  target: StartOverTarget;
+  disabled: boolean;
+  onClose: () => void;
+}) {
+  const { controls } = useSessionContext();
+  return (
+    <div className="start-over-confirm">
+      <p>{CHOICES.find((c) => c.to === target)?.confirm} Everything as it is now is saved in a checkpoint first.</p>
+      <div className="decision-actions">
+        <button
+          type="button"
+          className="primary"
+          disabled={disabled}
+          onClick={() => {
+            onClose();
+            void controls.run(RUN_LABELS[target], "session.restart", { to: target });
+          }}
+        >
+          Start fresh
+        </button>
+        <button type="button" onClick={onClose}>
+          Never mind
+        </button>
+      </div>
+    </div>
   );
 }
 

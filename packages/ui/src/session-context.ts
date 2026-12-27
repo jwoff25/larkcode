@@ -1,4 +1,4 @@
-import type { HarnessView, SessionView } from "@larkcode/rpc";
+import type { HarnessView, MenuCommand, SessionView } from "@larkcode/rpc";
 import type { CodeSelection } from "@larkcode/schema";
 import { createContext, useContext } from "react";
 import type { ColorScheme, Highlighter } from "./highlight.js";
@@ -20,6 +20,8 @@ export interface SessionContextValue {
    */
   isConfirmingChange: boolean;
   setConfirmingChange(isConfirming: boolean): void;
+  /** Carries out a command as if chosen from the host's menu, such as opening Settings. */
+  runMenuCommand(command: MenuCommand): void;
   highlighter: Highlighter | undefined;
   scheme: ColorScheme;
   /** Lines the user chose to ask about in a code panel, waiting in the chat box for their question. */

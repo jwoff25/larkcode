@@ -11,12 +11,14 @@ import {
   nextChunk,
   planSession,
   projectStateDir,
+  recordChatTurn,
+  splitAtSummary,
   writeSpec,
 } from "@larkcode/core";
 import type { ModelProvider, TextRequest } from "@larkcode/providers";
 import { fakeModelServer, scriptedProvider } from "@larkcode/providers/testing";
 import type { NotificationName, NotificationParams } from "@larkcode/rpc";
-import { DEFAULT_SETUP_MODELS, type Role } from "@larkcode/schema";
+import { type ChatTurn, DEFAULT_SETUP_MODELS, type Role } from "@larkcode/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createSessionService,
@@ -1561,6 +1563,64 @@ describe("the desktop session service", () => {
       ]);
     });
   });
+  describe("compacting and clearing the conversation", () => {
+    const longTurn = (text: string): Omit<ChatTurn, "id"> => ({
+      ts: "2026-12-27T10:00:00.000Z",
+      trigger: { type: "message", text, mode: "code" },
+      route: "answer",
+      reasoning: "",
+      steps: [],
+      reply: ["word ".repeat(400)],
+      outcome: "done",
+    });
+
+    it("compacts with the planner, also in explain mode with the explainer, and says what it saved", async () => {
+      const root = await repo();
+      const { handlers, requests } = start(root, {
+        planner: [{ summary: "Use tabs." }],
+        explainer: [{ summary: "Use tabs, not spaces." }],
+      });
+      await handlers["session.init"]({ mode: "learn", provider: "anthropic" });
+      await recordChatTurn(root, longTurn("Use tabs"));
+
+      const compacted = await handlers["session.compactChat"]({ focus: "indentation" });
+
+      expect(requests.get("planner")?.at(-1)?.messages[0]?.content).toContain("keep this above all: indentation");
+      expect(compacted.view.harness?.chat.at(-1)).toMatchObject({
+        trigger: { type: "action", label: "Compact the conversation: indentation" },
+        route: "context",
+        outcome: "done",
+        reply: [expect.stringMatching(/^Compacted 1 exchange, from about /)],
+      });
+      expect((await new HarnessStore(root).readChat()).summary).toEqual({ through: "t1", text: "Use tabs." });
+
+      const again = await handlers["session.compactChat"]({});
+      expect(again.notices[0]).toContain("nothing to compact");
+
+      await handlers["session.setChatMode"]({ mode: "explain" });
+      await recordChatTurn(root, longTurn("Not spaces"));
+      await handlers["session.compactChat"]({});
+      expect((await new HarnessStore(root).readChat()).summary?.text).toBe("Use tabs, not spaces.");
+    });
+
+    it("clears what the models are told and leaves the task as it is", async () => {
+      const root = await repo();
+      const { handlers, presented } = await presentFirstChunk(root);
+
+      const cleared = await handlers["session.clearChat"]({});
+
+      const before = presented.view.harness;
+      expect(cleared.view.harness).toMatchObject({
+        phase: before?.phase,
+        chunkId: before?.chunkId,
+        plan: before?.plan,
+      });
+      expect(cleared.view.harness?.chat.length).toBe((before?.chat.length ?? 0) + 1);
+      const conversation = splitAtSummary(await new HarnessStore(root).readChat());
+      expect(conversation).toEqual({ summary: undefined, summarized: [], recent: [] });
+    });
+  });
+
   describe("explain mode", () => {
     it("explains a message, keeps its notes on the code as margin notes, and changes nothing else", async () => {
       const { handlers, presented } = await presentFirstChunk(await repo(), {

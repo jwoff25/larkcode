@@ -2,7 +2,7 @@ import { scriptedProvider } from "@larkcode/providers/testing";
 import type { ChatTurn } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { recordChatTurn } from "./chat.js";
-import { loadConversation, renderConversation, splitAtSummary } from "./chat-history.js";
+import { compactConversation, loadConversation, renderConversation, splitAtSummary } from "./chat-history.js";
 import { initHarness } from "./init.js";
 import { HarnessStore } from "./store.js";
 import { makeRepoWithCommit, useTempDirs } from "./test-utils.js";
@@ -135,5 +135,60 @@ describe("renderConversation", () => {
     expect(renderConversation({ summary: "S", recent: [{ user: "hi", reply: "yo" }] })).toBe(
       "A summary of the older part of the conversation:\nS\n\nThe conversation so far, oldest first:\nUser: hi\nLarkCode: yo",
     );
+  });
+});
+
+describe("compactConversation", () => {
+  it("summarizes every turn now, though the conversation still fits, and keeps the turns", async () => {
+    const { store } = await chatOf(4);
+    const { provider, requests } = scriptedProvider([summaryReply("They want dark mode.")]);
+    const chat = await store.readChat();
+
+    const result = await compactConversation({ store, chat, provider, role: "planner", focus: "the colours" });
+
+    expect(result).toMatchObject({ turns: 4 });
+    expect(result?.tokensAfter).toBeLessThan(result?.tokensBefore ?? 0);
+    expect(requests[0]?.messages[0]?.content).toContain("keep this above all: the colours");
+    expect(requests[0]?.messages[0]?.content).toContain("User: message 4\n");
+    const saved = await store.readChat();
+    expect(saved.turns).toHaveLength(4);
+    expect(saved.summary).toEqual({ through: "t4", text: "They want dark mode." });
+  });
+
+  it("leaves the turn that compacted out of the conversation, so compacting again does nothing", async () => {
+    const { root, store } = await chatOf(4);
+    const { provider, requests } = scriptedProvider([summaryReply("Dark mode.")]);
+    await compactConversation({ store, chat: await store.readChat(), provider, role: "planner" });
+    await recordChatTurn(
+      root,
+      turn("", { trigger: { type: "action", label: "Compact the conversation" }, route: "context" }),
+    );
+    const chat = await store.readChat();
+
+    expect(await loadConversation({ store, chat, provider, role: "planner" })).toEqual({
+      summary: "Dark mode.",
+      recent: [],
+    });
+    expect(await compactConversation({ store, chat, provider, role: "planner" })).toBeUndefined();
+    expect(requests).toHaveLength(1);
+  });
+
+  it("doesn't call the model for a conversation too short to gain from it", async () => {
+    const { root, store } = await chatOf(0);
+    await recordChatTurn(root, turn("Hi", { reply: ["Hello."] }));
+    const { provider, requests } = scriptedProvider([]);
+
+    const chat = await store.readChat();
+    expect(await compactConversation({ store, chat, provider, role: "planner" })).toBeUndefined();
+    expect(requests).toEqual([]);
+  });
+
+  it("changes nothing when the summary fails", async () => {
+    const { store } = await chatOf(4);
+    const { provider } = scriptedProvider(["no", "no", "no"]);
+
+    const chat = await store.readChat();
+    await expect(compactConversation({ store, chat, provider, role: "planner" })).rejects.toThrow();
+    expect((await store.readChat()).summary).toBeUndefined();
   });
 });

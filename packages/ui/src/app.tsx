@@ -192,6 +192,7 @@ export function App({ client, highlighter }: Props) {
     runAction,
     isConfirmingChange,
     setConfirmingChange,
+    runMenuCommand: (command) => menuCommand.current(command),
     highlighter,
     scheme,
     codeQuestion,

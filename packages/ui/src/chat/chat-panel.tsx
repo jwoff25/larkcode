@@ -1,5 +1,5 @@
 import type { HarnessView } from "@larkcode/rpc";
-import type { ChatMode, Phase } from "@larkcode/schema";
+import { assertNever, type ChatMode, type Phase } from "@larkcode/schema";
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -14,15 +14,21 @@ import { BirdLogo } from "../bird-logo.js";
 import { ChatGptPlanNote } from "../chatgpt-connection.js";
 import { DecisionCard } from "../decision-card.js";
 import { Alert, ArrowUp, Close, Lock, Paperclip, Question, Stop } from "../icons.js";
+import { guideFor } from "../phase-actions.js";
 import { openReviewQuestions, ReviewQuestionCard } from "../review-question.js";
 import { useSessionContext } from "../session-context.js";
+import { StartOverConfirm, type StartOverTarget, startOverTargets } from "../start-over.js";
+import type { ConversationCommand } from "../use-session.js";
 import { addAttachments, type PendingAttachment, PendingAttachments, readAttachmentFiles } from "./attachments.js";
 import { AttachMenu, ChatContextBar, useChatContext } from "./chat-context.js";
 import { CodeSelectionView } from "./code-selection-view.js";
 import { ContextMeter } from "./context-meter.js";
 import { ModeMenu, nextMode } from "./mode-menu.js";
 import { QueuedMessages } from "./queued-messages.js";
+import type { SlashCommand } from "./slash-commands.js";
+import { SlashMenu, slashOptionId } from "./slash-menu.js";
 import { LiveTurnView, TurnView } from "./turn-view.js";
+import { useSlashMenu } from "./use-slash-menu.js";
 
 /** What the chat box does with the text in `phase`, and what it says while empty. */
 export function composerPlaceholder(
@@ -80,7 +86,8 @@ type Props = {
  * waiting for, and the chat box with the Code / Plan / Explain mode menu.
  */
 export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Props) {
-  const { state, controls, codeQuestion, askAboutCode, clearCodeQuestion } = useSessionContext();
+  const { state, controls, runAction, runMenuCommand, codeQuestion, askAboutCode, clearCodeQuestion } =
+    useSessionContext();
   // The mode is the project's (`chat.json`), not the window's: core enforces explain mode's read-only rule.
   const mode = harness.chatMode;
   const [text, setText] = useState("");
@@ -90,6 +97,10 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
   const [attachError, setAttachError] = useState<string | undefined>(undefined);
   const [isDragging, setDragging] = useState(false);
   const chatContext = useChatContext(projectRoot);
+  const [isMeterOpen, setMeterOpen] = useState(false);
+  /** Where `/new` or a restart command asked to start over from, until the user confirms. */
+  const [startingOver, setStartingOver] = useState<StartOverTarget | undefined>(undefined);
+  const [isShowingCleared, setShowingCleared] = useState(false);
   const [isAddingRepository, setAddingRepository] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -113,13 +124,21 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
   const canSend = question !== undefined || (answering ? text.trim() !== "" : hasMessage);
   const willQueue = isBusy && question === undefined;
   const turns = harness.chat;
+  // Turns before the conversation was last cleared are out of the way, until the user asks for them.
+  const clearedCount = Math.max(
+    0,
+    turns.findLastIndex((turn) => turn.route === "context" && turn.startsOver === true),
+  );
+  const shownTurns = isShowingCleared ? turns : turns.slice(clearedCount);
   const lastTurn = turns.at(-1);
   // A failure the chat already shows as the last turn's reply needn't be repeated in the banner.
   const showError =
     state.error !== undefined && !(lastTurn?.outcome === "failed" && lastTurn.reply.at(-1) === state.error);
 
-  const setMode = (next: ChatMode) => {
-    if (next !== mode && !isBusy) void controls.run("Switching mode", "session.setChatMode", { mode: next });
+  /** Switches the chat's mode; resolves true once it is `next`. */
+  const setMode = async (next: ChatMode): Promise<boolean> => {
+    if (next === mode) return true;
+    return !isBusy && controls.run("Switching mode", "session.setChatMode", { mode: next });
   };
 
   const setAttachments = (next: PendingAttachment[]) => {
@@ -137,9 +156,66 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
     input.current?.focus();
   };
 
+  const runConversationCommand = (command: ConversationCommand) => {
+    if (command.name === "clear") setShowingCleared(false);
+    const typed = command.name === "compact" && command.focus ? `/compact ${command.focus}` : `/${command.name}`;
+    if (isBusy) controls.queueConversationCommand(typed, mode, command);
+    else void controls.runConversationCommand(command);
+  };
+
+  const runSlashCommand = async ({ effect }: SlashCommand, argument: string): Promise<void> => {
+    isNearBottom.current = true;
+    switch (effect.type) {
+      case "chat":
+        if (effect.command === "clear") runConversationCommand({ name: "clear" });
+        else runConversationCommand({ name: "compact", ...(argument ? { focus: argument } : {}) });
+        return;
+      case "context":
+        setMeterOpen(true);
+        return;
+      case "mode":
+        if ((await setMode(effect.mode)) && argument !== "") sendMessage(argument, effect.mode);
+        return;
+      case "action": {
+        const asksReason = guideFor(harness.phase).actions.some((a) => a.id === "reject" && a.asksReason);
+        if (effect.id === "reject" && argument === "" && asksReason) decision.setRejecting(true);
+        else if (effect.id === "reexplain" && argument !== "")
+          await controls.run("Explaining the chunk again", "session.reexplain", { focus: argument });
+        else await runAction(effect.id, argument === "" ? {} : { reason: argument });
+        return;
+      }
+      case "start-over":
+        setStartingOver(effect.target);
+        return;
+      case "open":
+        runMenuCommand(effect.command);
+        return;
+      case "stop":
+        await controls.cancel();
+        return;
+      case "help":
+        setText("/");
+        input.current?.focus();
+        return;
+      default:
+        assertNever(effect);
+    }
+  };
+
+  const slash = useSlashMenu({
+    text,
+    setText,
+    harness,
+    isBusy,
+    isEnabled: question === undefined && answering === undefined,
+    onRun: (command, argument) => void runSlashCommand(command, argument),
+  });
+
+  const activeCommand = slash.commands[slash.activeIndex];
+
   const send = () => {
     const message = text.trim();
-    if (!canSend) return;
+    if (!canSend || slash.submit()) return;
     setText("");
     isNearBottom.current = true;
     // An answer to the planner is text only: attached files wait in the box for the next message.
@@ -156,14 +232,19 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
       });
       return;
     }
+    sendMessage(message, mode);
+  };
+
+  /** Sends `message` with whatever is attached, or queues it while LarkCode works. */
+  const sendMessage = (message: string, messageMode: ChatMode) => {
     const extras = { attachments: attachmentsRef.current, code: codeQuestion };
     setAttachments([]);
     setAttachError(undefined);
     clearCodeQuestion();
     const said =
       message !== "" ? message : codeQuestion?.view === "terminal" ? DEFAULT_OUTPUT_QUESTION : DEFAULT_CODE_QUESTION;
-    if (isBusy) controls.queueMessage(said, mode, extras);
-    else void controls.chat(said, mode, extras);
+    if (isBusy) controls.queueMessage(said, messageMode, extras);
+    else void controls.chat(said, messageMode, extras);
   };
 
   /** Takes a queued message back into the chat box (above anything already typed) to edit and send again. */
@@ -204,6 +285,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slash.onKeyDown(event)) return;
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       send();
@@ -212,7 +294,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
       setAnsweringItem(undefined);
     } else if (event.key === "Tab" && event.shiftKey) {
       event.preventDefault();
-      setMode(nextMode(mode));
+      void setMode(nextMode(mode));
     } else if (event.key === "ArrowUp" && text === "" && !question) {
       // Like a shell's history: Up in an empty chat box takes back the last queued message.
       const last = state.queue.at(-1);
@@ -295,7 +377,12 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
           </div>
         ) : (
           <div className="chat-transcript">
-            {turns.map((turn) => (
+            {clearedCount > 0 && !isShowingCleared ? (
+              <button type="button" className="ghost chat-show-cleared" onClick={() => setShowingCleared(true)}>
+                Show {clearedCount} earlier {clearedCount === 1 ? "message" : "messages"}
+              </button>
+            ) : null}
+            {shownTurns.map((turn) => (
               <TurnView
                 key={turn.id}
                 turn={turn}
@@ -340,6 +427,15 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
           </div>
         ) : null}
         <DecisionCard projectRoot={projectRoot} harness={harness} {...decision} />
+        {startingOver && startOverTargets(harness).includes(startingOver) ? (
+          <section className="decision-card" aria-label="Start fresh">
+            <StartOverConfirm
+              target={startingOver}
+              disabled={isBusy || mode === "explain"}
+              onClose={() => setStartingOver(undefined)}
+            />
+          </section>
+        ) : null}
         {state.queue.length > 0 ? (
           <QueuedMessages
             queue={state.queue}
@@ -356,6 +452,15 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
             send();
           }}
         >
+          {slash.commands.length > 0 ? (
+            <SlashMenu
+              id={slash.menuId}
+              commands={slash.commands}
+              activeIndex={slash.activeIndex}
+              onHover={slash.setActiveIndex}
+              onPick={(command) => slash.run(command)}
+            />
+          ) : null}
           {answering ? (
             <div className="code-selection review-answer-chip">
               <span className="review-answer-chip-text">
@@ -393,6 +498,15 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
               </button>
             </p>
           ) : null}
+          {slash.problem ? (
+            <p role="alert" className="attachment-error">
+              <Alert size={12} />
+              <span>{slash.problem}</span>
+              <button type="button" className="ghost" onClick={slash.dismissProblem}>
+                Dismiss
+              </button>
+            </p>
+          ) : null}
           <label htmlFor={inputId} className="visually-hidden">
             {question || answering ? "Your answer" : "Message LarkCode"}
           </label>
@@ -411,7 +525,13 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
                     : "Ask about the selected lines, or send to have them explained…"
                   : composerPlaceholder(harness.phase, mode, question !== undefined, isBusy, attachments.length > 0)
             }
-            onChange={(event) => setText(event.target.value)}
+            aria-autocomplete="list"
+            aria-controls={activeCommand ? slash.menuId : undefined}
+            aria-activedescendant={activeCommand ? slashOptionId(slash.menuId, activeCommand) : undefined}
+            onChange={(event) => {
+              setText(event.target.value);
+              slash.reset();
+            }}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
           />
@@ -434,14 +554,14 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
               onFolder={() => void chatContext.attachFolder()}
               onRepository={() => setAddingRepository(true)}
             />
-            <ModeMenu mode={mode} onChange={setMode} disabled={isBusy} />
+            <ModeMenu mode={mode} onChange={(next) => void setMode(next)} disabled={isBusy} />
             {mode === "explain" ? (
               <span className="read-only-badge" title="Explain mode changes nothing in the project">
                 <Lock size={11} /> Read-only
               </span>
             ) : null}
             <span className="composer-hint">{isBusy && !question ? state.busy : null}</span>
-            <ContextMeter harness={harness} />
+            <ContextMeter harness={harness} isOpen={isMeterOpen} setOpen={setMeterOpen} />
             {willQueue && hasMessage ? (
               <button
                 type="submit"

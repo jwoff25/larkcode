@@ -156,6 +156,8 @@ and makes it fit:
 
 - **Conversation.** Once the task's chat takes more than its share (15% of the room, at most 24,000 tokens), the
   model writes a summary of the older messages, which goes out in their place. The messages stay in the chat for you.
+  `/compact` in the chat box does it right away (`/compact keep the API names` says what matters most), and `/clear`
+  has the model forget the conversation without touching the task.
 - **Project files.** The largest files are left out first and the model looks them up when it needs them.
 - **Designs.** An HLD or LLD that still doesn't fit is summarized for that request. The design itself doesn't change.
 

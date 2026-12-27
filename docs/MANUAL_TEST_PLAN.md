@@ -5106,6 +5106,47 @@ meter says how many exchanges are sent as a summary; every message is still in t
 **Expected:** the message is still sent. A note gives its size and says to raise the context size in Settings or choose
 another model. The meter is red and over 100%.
 
+## Slash commands in the chat (SC)
+
+### SC-1 The menu
+
+1. In a project with no task, type `/` in the chat box. Move with the arrow keys, then type `co`.
+2. Press Tab. Clear the box, type `/set` and press Enter.
+3. Type `/compcat` and press Enter. Then send `/usr/bin/env fails, why?`.
+
+**Expected:** 1. A list of commands opens above the box and narrows to those starting with "co". 2. Tab fills in
+`/compact `; `/set` and Enter opens Settings. 3. A line says there's no such command and the text stays in the box; the
+second one is sent as an ordinary message.
+
+### SC-2 Compact
+
+1. After a few exchanges in which you state a preference ("always use tabs"), send `/compact keep my preferences`.
+2. Open the context meter. Ask "What did I say about indentation?".
+3. While LarkCode answers a question, send `/compact`.
+4. Send `/compact` twice in a row.
+
+**Expected:** 1. The chat says how many exchanges were compacted and the size before and after; every message is still
+there. 2. The meter counts them as sent as a summary, and the answer knows about the tabs. 3. It waits in the queue and
+runs when the answer is done. 4. The second says there is nothing to compact.
+
+### SC-3 Clear
+
+1. With a chunk on show, send `/clear`, then ask "What did I say about indentation?".
+2. Click **Show … earlier messages**.
+
+**Expected:** 1. The earlier messages leave the chat, the answer doesn't know about the tabs, and the chunk, the HLD and
+the LLD are unchanged. 2. The messages are back on screen.
+
+### SC-4 Commands that move the session
+
+1. With a chunk on show, type `/app` and press Enter, then Enter again.
+2. On the next chunk, send `/reject too complex`.
+3. Send `/new`, then choose **Never mind**.
+4. Send `/explain`, then type `/`.
+
+**Expected:** 1. The first Enter only fills in `/approve`; the second approves. 2. The chunk is rejected with that reason.
+3. LarkCode asks before it clears the task, and nothing changes. 4. The list has no commands that change the project.
+
 ## Choosing models from a list (ML)
 
 ### ML-1 Pick a model in Settings

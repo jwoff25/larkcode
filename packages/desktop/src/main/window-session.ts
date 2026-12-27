@@ -237,6 +237,8 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     "session.revertCommit": async (params) => current()["session.revertCommit"](params),
     "session.chat": async (params) => current()["session.chat"](params),
     "session.setChatMode": async (params) => current()["session.setChatMode"](params),
+    "session.compactChat": async (params) => current()["session.compactChat"](params),
+    "session.clearChat": async (params) => current()["session.clearChat"](params),
     "session.listFiles": async (params) => current()["session.listFiles"](params),
     "session.readFile": async (params) => current()["session.readFile"](params),
     "session.readAttachment": async (params) => current()["session.readAttachment"](params),

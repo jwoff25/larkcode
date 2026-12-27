@@ -98,9 +98,19 @@ export type ChatStep = z.infer<typeof ChatStepSchema>;
  * How the chat routed a message: answered it (`answer`), did it as a quick change (`quick`), wrote a full spec
  * (`plan`), offered a full plan or a choice of how to split the work (`offer`), took it as feedback on the spec or plan under review (`feedback`),
  * explained it in explain mode (`explain`), or moved the session as asked (`session`: approved, went back to a chunk,
- * started over from the plan or the spec, ...).
+ * started over from the plan or the spec, ...). `context` marks a turn that only changed what the models are told of the
+ * conversation (compacted or cleared it), which is no part of the conversation itself.
  */
-export const ChatRouteSchema = z.enum(["answer", "quick", "plan", "offer", "feedback", "explain", "session"]);
+export const ChatRouteSchema = z.enum([
+  "answer",
+  "quick",
+  "plan",
+  "offer",
+  "feedback",
+  "explain",
+  "session",
+  "context",
+]);
 export type ChatRoute = z.infer<typeof ChatRouteSchema>;
 
 /**

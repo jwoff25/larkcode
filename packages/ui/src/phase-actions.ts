@@ -160,6 +160,37 @@ const APPROVED_CHUNK: PhaseGuide = {
   ],
 };
 
+/**
+ * The actions the decision card offers for `harness`: its phase's, less those that don't apply. Skipping is only
+ * offered where quizzes (or manual tests) are optional, and once manual tests are written, checking them off and
+ * approving is what's left.
+ */
+export function offeredActions(
+  harness: Pick<HarnessView, "phase" | "plan" | "chunkId" | "quiz" | "manualTests">,
+): SessionAction[] {
+  return guideFor(harness.phase, chunkDecision(harness)).actions.filter((action) => {
+    if (action.id === "skipQuiz") return harness.quiz?.mode !== "gated";
+    if (action.id === "skipManualTests") return harness.manualTests?.mode !== "gated";
+    if (action.id === "startManualTests") return harness.manualTests?.isWritten !== true;
+    return true;
+  });
+}
+
+/** True while an offered action waits for something else first: open review items, unchecked gated tests, an open quiz. */
+export function isActionBlocked(
+  { phase, pendingReviewItems, manualTests, quiz }: HarnessView,
+  id: SessionActionId,
+): boolean {
+  if (id === "startQuiz") return quiz?.rounds.at(-1)?.graded === false;
+  if (id !== "approve") return false;
+  if (phase === "RECONCILE") return pendingReviewItems.length > 0;
+  return (
+    phase === "VERIFY" &&
+    manualTests?.mode === "gated" &&
+    (manualTests.isWritten !== true || manualTests.tests.some((test) => !test.checked))
+  );
+}
+
 /** True when `phase` offers the action `id`, such as for a menu command. */
 export function canRun(phase: Phase, id: SessionActionId, decision: ChunkDecision = "undecided"): boolean {
   return guideFor(phase, decision).actions.some((action) => action.id === id);

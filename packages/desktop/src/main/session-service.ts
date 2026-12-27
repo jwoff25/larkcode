@@ -15,6 +15,7 @@ import {
   chatCheckpointer,
   checkManualTests,
   checkModels,
+  compactConversation,
   decideReviewItem,
   describeRequest,
   displayPath,
@@ -23,6 +24,7 @@ import {
   explainMessage,
   fixChunk,
   foldRequests,
+  formatTokens,
   forwardToChunk,
   GitHelper,
   gitignoreMessage,
@@ -382,10 +384,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const run = async (
     trigger: ChatTrigger | undefined,
     action: (ctx: ActionContext) => Promise<void>,
+    { savesWork = true }: { savesWork?: boolean } = {},
   ): Promise<ActionResult> => {
     const ctx = await exclusive(trigger ? stepLabel(trigger) : "Saving your changes", async (signal) => {
       // Explain mode changes nothing in the project, so it saves nothing to resume either.
-      const isJournaled = trigger !== undefined && !(trigger.type === "message" && trigger.mode === "explain");
+      const isJournaled =
+        savesWork && trigger !== undefined && !(trigger.type === "message" && trigger.mode === "explain");
       const context: ActionContext = {
         signal,
         notices: [],
@@ -437,6 +441,21 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   /** Runs `action` as a chat turn started by the button `label`. */
   const act = (label: string, action: (ctx: ActionContext) => Promise<void>): Promise<ActionResult> =>
     run({ type: "action", label }, action);
+
+  /**
+   * Runs `action`, which only changes what the models are told of the conversation, as a chat turn that is itself no
+   * part of it.
+   */
+  const actOnChat = (label: string, action: (ctx: ActionContext) => Promise<void>): Promise<ActionResult> =>
+    run(
+      { type: "action", label },
+      async (ctx) => {
+        if (ctx.turn) ctx.turn.route = "context";
+        await action(ctx);
+      },
+      // Work an interrupted step saved must outlive this: it is no attempt at that step.
+      { savesWork: false },
+    );
 
   /** Runs `action` as the only action in progress, with a signal that `session.cancel` aborts. */
   async function exclusive<T>(label: string, action: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -1158,6 +1177,37 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
           ctx.notices.push("Explain mode: LarkCode only explains, and changes nothing until you switch back.");
         }
       }),
+    "session.compactChat": ({ focus }) =>
+      actOnChat(
+        focus === undefined ? "Compact the conversation" : `Compact the conversation: ${focus}`,
+        async (ctx) => {
+          const store = new HarnessStore(root);
+          const role = (await isReadOnly(store)) ? "explainer" : "planner";
+          progress("Summarizing the conversation...");
+          const result = await compactConversation({
+            store,
+            chat: await store.readChat(),
+            provider: (await providers())(role),
+            role,
+            focus,
+            signal: ctx.signal,
+          });
+          ctx.notices.push(
+            result === undefined
+              ? "There's nothing to compact: the conversation is still short, or is already a summary."
+              : `Compacted ${result.turns} exchange${result.turns === 1 ? "" : "s"}, from about ` +
+                  `${formatTokens(result.tokensBefore)} tokens to ${formatTokens(result.tokensAfter)}. ` +
+                  "Your next message sends the summary instead. The messages stay here for you.",
+          );
+        },
+      ),
+    "session.clearChat": () =>
+      actOnChat("Clear the conversation", async (ctx) => {
+        markStartsOver(ctx);
+        ctx.notices.push(
+          "Cleared. I won't look back at the earlier messages. Your files, and the HLD, LLD and chunks of any task under way, are as they were.",
+        );
+      }),
     "session.listFiles": () => listBrowsableFiles(root),
     "session.readFile": ({ path }) => readBrowsableFile(root, path),
     "session.chunkCommits": async () => (await listChunkCommits(root)).map(toChunkCommitView),
@@ -1340,6 +1390,9 @@ export const EXPLAIN_MODE_ACCESS: Readonly<Record<SessionMethod, "read" | "write
   "session.writeSpec": "write",
   "session.chat": "read",
   "session.setChatMode": "read",
+  // Only what the models are told of the chat: nothing in the project or the session moves.
+  "session.compactChat": "read",
+  "session.clearChat": "read",
   "session.listFiles": "read",
   "session.readFile": "read",
   "session.chunkCommits": "read",

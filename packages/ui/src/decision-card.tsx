@@ -4,7 +4,14 @@ import { type FormEvent, useId, useState } from "react";
 import { pendingFromSaved, SavedAttachments } from "./chat/attachments.js";
 import { CodeSelectionView } from "./chat/code-selection-view.js";
 import { Close } from "./icons.js";
-import { approvedAhead, chunkDecision, guideFor, type SessionAction } from "./phase-actions.js";
+import {
+  approvedAhead,
+  chunkDecision,
+  guideFor,
+  isActionBlocked,
+  offeredActions,
+  type SessionAction,
+} from "./phase-actions.js";
 import { useSessionContext } from "./session-context.js";
 import { StartOverMenu } from "./start-over.js";
 import { useDoneDismissed } from "./use-done-dismissed.js";
@@ -70,31 +77,12 @@ function PhaseCard({
   // Approved chunks kept after this one, which changing (or rejecting) it would undo.
   const keptApproved = harness.phase === "AWAIT_DECISION" && decision === "approved" ? approvedAhead(harness) : 0;
   const isBusy = state.busy !== undefined;
-  const hasPendingReview = harness.pendingReviewItems.length > 0;
-  const hasOpenQuizRound = harness.quiz?.rounds.at(-1)?.graded === false;
   const discardId = useId();
-  const manualTests = harness.manualTests;
-  const hasOpenManualTests = manualTests?.tests.some((test) => !test.checked) === true;
-  const actions = guide.actions.filter((action) => {
-    // Skipping is only offered where quizzes (or manual tests) are optional.
-    if (action.id === "skipQuiz") return harness.quiz?.mode !== "gated";
-    if (action.id === "skipManualTests") return manualTests?.mode !== "gated";
-    // Once the tests are written, checking them off and approving is what's left.
-    if (action.id === "startManualTests") return manualTests?.isWritten !== true;
-    return true;
-  });
+  const actions = offeredActions(harness);
   if (actions.length === 0 || isDismissed) return null;
 
   const isReadOnly = harness.chatMode === "explain";
-  const isDisabled = (action: SessionAction): boolean =>
-    isBusy ||
-    isReadOnly ||
-    (action.id === "approve" && harness.phase === "RECONCILE" && hasPendingReview) ||
-    (action.id === "approve" &&
-      harness.phase === "VERIFY" &&
-      manualTests?.mode === "gated" &&
-      (manualTests.isWritten !== true || hasOpenManualTests)) ||
-    (action.id === "startQuiz" && hasOpenQuizRound);
+  const isDisabled = (action: SessionAction): boolean => isBusy || isReadOnly || isActionBlocked(harness, action.id);
 
   const index = harness.plan.chunks.findIndex((chunk) => chunk.id === harness.chunkId);
   const current = harness.presented ? harness.plan.chunks[index] : undefined;

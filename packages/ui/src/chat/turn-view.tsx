@@ -22,6 +22,7 @@ const ROUTE_LABELS: Readonly<Record<ChatRoute, string>> = {
   feedback: "Feedback",
   explain: "Explained",
   session: "Moved the session",
+  context: "Conversation",
 };
 
 /**

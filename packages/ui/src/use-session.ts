@@ -143,7 +143,12 @@ export interface QueuedMessage {
   attachments: readonly PendingAttachment[];
   /** The lines of code it asks about. */
   code?: CodeSelection;
+  /** Set when it is a command rather than a message; `text` is what the user typed. */
+  command?: ConversationCommand;
 }
+
+/** A command that changes what the models are told of the conversation. It can wait in the queue like a message. */
+export type ConversationCommand = { name: "compact"; focus?: string } | { name: "clear" };
 
 /** What a chat message carries besides its text: attached files, and the lines of code it asks about. */
 export interface MessageExtras {
@@ -189,6 +194,10 @@ export interface SessionControls {
   chat(message: string, mode: ChatMode, extras?: MessageExtras): Promise<boolean>;
   /** Adds a message to the queue, to be sent once the session is free (in order, one at a time). */
   queueMessage(message: string, mode: ChatMode, extras?: MessageExtras): void;
+  /** Compacts or clears the conversation; resolves true when it succeeded. */
+  runConversationCommand(command: ConversationCommand): Promise<boolean>;
+  /** Adds a conversation command to the queue; `text` is what the user typed. */
+  queueConversationCommand(text: string, mode: ChatMode, command: ConversationCommand): void;
   /** Takes a message off the queue, for editing or dropping; returns it, or undefined when it already left. */
   unqueueMessage(id: string): QueuedMessage | undefined;
   /** Sends the queued messages again after a failure or Stop paused them. */
@@ -363,6 +372,11 @@ export function useSession(
     await call().catch((err: unknown) => setError(messageOf(err)));
   };
 
+  const enqueue = (item: Omit<QueuedMessage, "id">): void => {
+    nextQueueId.current += 1;
+    setQueue([...queueRef.current, { id: `q${nextQueueId.current}`, ...item }]);
+  };
+
   const controls: SessionControls = {
     chooseProject: ({ inThisWindow = false } = {}) =>
       open(() => client.call("app.chooseProject", inThisWindow ? { inThisWindow } : {}), inThisWindow),
@@ -396,13 +410,17 @@ export function useSession(
         { type: "message", text: message, mode, ...(code ? { code } : {}) },
         attachments,
       ),
-    queueMessage: (message, mode, { attachments = [], code } = {}) => {
-      nextQueueId.current += 1;
-      setQueue([
-        ...queueRef.current,
-        { id: `q${nextQueueId.current}`, text: message, mode, attachments, ...(code ? { code } : {}) },
-      ]);
-    },
+    queueMessage: (message, mode, { attachments = [], code } = {}) =>
+      enqueue({ text: message, mode, attachments, ...(code ? { code } : {}) }),
+    runConversationCommand: (command) =>
+      command.name === "compact"
+        ? controls.run(
+            "Compacting the conversation",
+            "session.compactChat",
+            command.focus === undefined ? {} : { focus: command.focus },
+          )
+        : controls.run("Clearing the conversation", "session.clearChat", {}),
+    queueConversationCommand: (text, mode, command) => enqueue({ text, mode, attachments: [], command }),
     unqueueMessage: (id) => {
       const item = queueRef.current.find((queued) => queued.id === id);
       if (item) setQueue(queueRef.current.filter((queued) => queued.id !== id));
@@ -477,14 +495,15 @@ export function useSession(
   };
 
   // Sends the next queued message as soon as the session is free (one per idle moment, so they run in order).
-  const sendNext = controls.chat;
+  const { chat: sendNext, runConversationCommand } = controls;
   useEffect(() => {
     if (busy !== undefined || queuePaused || !view?.harness) return;
     const [next, ...rest] = queue;
     if (!next) return;
     setQueue(rest);
-    void sendNext(next.text, next.mode, { attachments: next.attachments, code: next.code });
-  }, [busy, queuePaused, queue, view, setQueue, sendNext]);
+    if (next.command) void runConversationCommand(next.command);
+    else void sendNext(next.text, next.mode, { attachments: next.attachments, code: next.code });
+  }, [busy, queuePaused, queue, view, setQueue, sendNext, runConversationCommand]);
 
   return [{ view, recentProjects, busy, progress, notices, error, question, live, queue, queuePaused }, controls];
 }

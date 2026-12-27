@@ -526,6 +526,19 @@ export const RPC_METHODS = {
   },
   /** Switches the chat's mode. Explain mode is read-only: until the user leaves it, nothing in the project changes. */
   "session.setChatMode": { params: z.strictObject({ mode: ChatModeSchema }), result: ActionResultSchema },
+  /**
+   * Summarizes the conversation so far for the models, keeping `focus` above all when given. The messages stay in the
+   * chat. Changes nothing else, so it works in explain mode too.
+   */
+  "session.compactChat": {
+    params: z.strictObject({ focus: z.string().trim().min(1).max(2_000).optional() }),
+    result: ActionResultSchema,
+  },
+  /**
+   * Has the models forget the conversation so far, and drops the requests in it that were never started. The messages
+   * stay in the chat, and the task, its designs and its chunks stay as they are.
+   */
+  "session.clearChat": { params: NoParamsSchema, result: ActionResultSchema },
   /** The project's files for the code browser (no LarkCode state, `.env` files or symbolic links). Changes nothing. */
   "session.listFiles": { params: NoParamsSchema, result: z.array(BrowsableFileSchema) },
   /** One file from `session.listFiles`, with its margin notes. Changes nothing. */

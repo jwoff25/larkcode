@@ -24,6 +24,8 @@ export interface Conversation {
 const RECENT_SHARE = 0.5;
 /** The share the summary may take. */
 const SUMMARY_SHARE = 0.25;
+/** A conversation shorter than this isn't worth a summary: it would save next to nothing. */
+const MIN_COMPACT_TOKENS = 400;
 /** The most one message, or one reply, may take. */
 const ENTRY_SHARE = 0.2;
 
@@ -55,13 +57,16 @@ export function currentTaskTurns(turns: readonly ChatTurn[]): readonly ChatTurn[
   return start === -1 ? turns : turns.slice(start);
 }
 
-/** The current task's turns that `chat.summary` stands in for, and those after it, which are sent in full. */
+/**
+ * The current task's turns that `chat.summary` stands in for, and those after it, which are sent in full. Turns that
+ * only compacted or cleared the conversation are in neither.
+ */
 export function splitAtSummary(chat: Chat): {
   summary: ChatSummary | undefined;
   summarized: readonly ChatTurn[];
   recent: readonly ChatTurn[];
 } {
-  const turns = currentTaskTurns(chat.turns);
+  const turns = currentTaskTurns(chat.turns).filter((turn) => turn.route !== "context");
   const through = chat.summary === undefined ? 0 : turnNumber(chat.summary.through);
   const count = turns.filter((turn) => turnNumber(turn.id) <= through).length;
   // A summary that covers none of these turns is about an earlier task.
@@ -104,13 +109,10 @@ export interface LoadConversationOptions {
  * can't be written, the oldest turns are left out of this message only.
  */
 export async function loadConversation(options: LoadConversationOptions): Promise<Conversation> {
-  const { store, chat, provider, role, signal } = options;
+  const { chat, provider, signal } = options;
   const { history: limit } = await promptAllowance(provider);
   const { summary, recent } = splitAtSummary(chat);
-  const entries = chatHistory(recent).map(({ user, reply }) => ({
-    user: clipToTokens(user, limit * ENTRY_SHARE),
-    reply: clipToTokens(reply, limit * ENTRY_SHARE),
-  }));
+  const entries = clippedHistory(recent, limit);
   const whole: Conversation = { summary: summary?.text, recent: entries };
   if (conversationTokens(whole) <= limit) return whole;
 
@@ -125,23 +127,87 @@ export async function loadConversation(options: LoadConversationOptions): Promis
     "This conversation is getting long, so I'm summarizing the older messages to make room. They stay in the chat for you.",
   );
   try {
-    const text = await summarize({
-      provider,
-      role,
-      what: "the earlier part of a conversation between a user and LarkCode",
-      text: renderConversation({ summary: summary?.text, recent: older }) ?? "",
+    const text = await saveSummary(options, {
+      through,
+      conversation: { summary: summary?.text, recent: older },
       maxTokens: Math.floor(limit * SUMMARY_SHARE),
-      signal,
     });
-    const next: ChatSummary = { through, text: text.slice(0, MAX_CHAT_SUMMARY) };
-    await store.writeChat({ ...(await store.readChat()), summary: next });
-    return { summary: next.text, recent: kept };
+    return { summary: text, recent: kept };
   } catch (err) {
     if (signal?.aborted || !(err instanceof LarkCodeError)) throw err;
     narrate(`I couldn't summarize them, so I'm answering without the oldest ones this time. ${err.message}`);
     const room = limit * SUMMARY_SHARE;
     return { summary: summary && clipToTokens(summary.text, room), recent: kept };
   }
+}
+
+/** What `compactConversation` needs. */
+export interface CompactConversationOptions extends LoadConversationOptions {
+  /** What the summary should keep above all, in the user's words. */
+  focus?: string;
+}
+
+/** What compacting did: how many exchanges the summary now covers, and the conversation's size before and after. */
+export interface CompactedConversation {
+  turns: number;
+  tokensBefore: number;
+  tokensAfter: number;
+}
+
+/**
+ * Summarizes the whole of the current task's conversation now, because the user asked to, instead of waiting for it to
+ * outgrow its share (see `loadConversation`). The turns stay in the chat. Undefined, with nothing changed, when the
+ * conversation is too short to gain from it or is already a summary.
+ * @throws LarkCodeError when the model can't write the summary.
+ */
+export async function compactConversation(
+  options: CompactConversationOptions,
+): Promise<CompactedConversation | undefined> {
+  const { history: limit } = await promptAllowance(options.provider);
+  const { summary, summarized, recent } = splitAtSummary(options.chat);
+  const through = recent.at(-1)?.id;
+  const conversation: Conversation = { summary: summary?.text, recent: clippedHistory(recent, limit) };
+  const tokensBefore = conversationTokens(conversation);
+  if (through === undefined || tokensBefore < MIN_COMPACT_TOKENS) return undefined;
+  const text = await saveSummary(options, {
+    through,
+    conversation,
+    maxTokens: Math.floor(Math.min(limit * SUMMARY_SHARE, tokensBefore / 2)),
+    focus: options.focus,
+  });
+  return {
+    turns: summarized.length + recent.length,
+    tokensBefore,
+    tokensAfter: conversationTokens({ summary: text, recent: [] }),
+  };
+}
+
+/** Has the model summarize `conversation`, and saves that as what stands in for the turns up to `through`. */
+async function saveSummary(
+  { store, provider, role, signal }: LoadConversationOptions,
+  request: { through: string; conversation: Conversation; maxTokens: number; focus?: string },
+): Promise<string> {
+  const { through, conversation, maxTokens, focus } = request;
+  const summary = await summarize({
+    provider,
+    role,
+    what: "the earlier part of a conversation between a user and LarkCode",
+    text: renderConversation(conversation) ?? "",
+    maxTokens,
+    focus,
+    signal,
+  });
+  const text = summary.slice(0, MAX_CHAT_SUMMARY);
+  await store.writeChat({ ...(await store.readChat()), summary: { through, text } });
+  return text;
+}
+
+/** `turns` as prompt context, each message and reply cut to its share of `limit` tokens. */
+function clippedHistory(turns: readonly ChatTurn[], limit: number): ChatHistoryEntry[] {
+  return chatHistory(turns).map(({ user, reply }) => ({
+    user: clipToTokens(user, limit * ENTRY_SHARE),
+    reply: clipToTokens(reply, limit * ENTRY_SHARE),
+  }));
 }
 
 function conversationTokens(conversation: Conversation): number {

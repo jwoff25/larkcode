@@ -59,6 +59,29 @@ any code, and the notes from each answer are added to the Code panel. Explain mo
 on, every button that would change something is disabled, and LarkCode itself refuses to write a project file or move
 the session, from the app, the command line (`larkcode chat-mode`) or Claude Code. Switch back to Code or Plan to act.
 
+## Slash commands
+
+Type `/` in the chat box for a list of commands, and keep typing to narrow it. Enter runs the highlighted one, Tab fills
+it in and Escape closes the list. A command that approves, rejects or otherwise moves the session is only filled in while
+its name is half typed, so press Enter again to run it. The list shows only what you can do at the current step.
+
+| Command                                          | What it does                                                      |
+| ------------------------------------------------ | ----------------------------------------------------------------- |
+| `/compact [what to keep]`                        | Summarizes the conversation to free up the model's context window |
+| `/clear`                                         | Starts a fresh conversation. The task and its designs stay        |
+| `/context`                                       | Shows how full the context window is                              |
+| `/code`, `/plan`, `/explain` `[message]`         | Switches the mode, and sends the message in it                    |
+| `/approve`, `/reject [reason]`, `/next`, `/back` | The buttons of the current step                                   |
+| `/reexplain [focus]`                             | Explains the chunk again, another way                             |
+| `/quiz`, `/skip-quiz`, `/tests`, `/skip-tests`   | The quiz and the manual tests                                     |
+| `/write-lld`, `/update-lld`                      | Writes the LLD, or updates the rest of it                         |
+| `/new`, `/restart-hld`, `/restart-lld`           | Starts a new task, or this one over from a design. Asks first     |
+| `/stop`                                          | Stops the step in progress                                        |
+| `/settings`, `/keys`, `/github`, `/terminal`     | Opens that part of the app                                        |
+
+`/compact` and `/clear` can be sent while LarkCode is working: they wait in the queue like a message. Neither deletes
+anything from the chat, but `/clear` drops requests you were offered a plan for and never started. After `/clear` the earlier messages are folded away behind **Show earlier messages**.
+
 ## Asking about specific lines
 
 In the **Changes** and **Code** panels you can ask about particular lines. Drag across the code, or click a line
