@@ -5321,7 +5321,8 @@ you get has it fixed. Most chunks have nothing to fix. 2. No review step.
 
 ## Corrections instead of rewrites (CR)
 
-Use DeepSeek as the planner, chunker and explainer, then repeat CR-1 and CR-2 with a strong model. `log.jsonl` is in the
+These hold for every model. Use DeepSeek as the planner, chunker and explainer, then repeat CR-1 and CR-2 with a strong
+model. `log.jsonl` is in the
 project's state folder.
 
 ### CR-1 A rejected answer is corrected, not written again
@@ -5345,6 +5346,15 @@ chunk needs it.
 1. Run a chunk with DeepSeek in a project of some size, then look for `stoppedInputTokens` in `log.jsonl`.
 
 **Expected:** few calls have it (it was 3 to 5 in every chunk before). **Token use** counts those tokens.
+
+### CR-3b Thinking that runs long, on the other providers
+
+1. Repeat CR-3 with a thinking model on each of Kimi, GLM, MiniMax, Ollama and OpenRouter that you have, with **Thinking
+   effort** set to low for the chunker so that the limit is reached soon.
+2. Do it with a Claude or GPT model, directly or on OpenRouter.
+
+**Expected:** 1. Some calls have `stoppedInputTokens`, none fails over a thinking setting, and the chunk arrives
+complete. The explainer answers quickly. 2. No call has `stoppedInputTokens`.
 
 ### CR-4 The design review keeps to the chunk
 

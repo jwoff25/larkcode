@@ -318,7 +318,7 @@ slicing finished code pushed the chunker towards delivering it design-first (all
 - **Replies cut off at the output limit.** The chunk prompts state the line budget as a guide (`lineBudgetLine`:
   "about N lines … don't count lines while you work"): "at most N lines" sent DeepSeek on the Token Plan, which ignores
   the thinking budget, into recounting its draft until all 32k output tokens were reasoning. After a cut-off reply,
-  `generateObject` retries with `thinking: false` (DeepSeek, Qwen and the Token Plan switch reasoning off for that
+  `generateObject` retries with `thinking: false` (reasoning off, or as low as the model goes, for that
   request) and doesn't resend the partial reply. A fix round the chunker still can't answer (`fixRoundGaveUp`) ends
   the rounds: the attempt that got furthest is shown with the `chunk-unchecked` warning instead of the step failing.
 - **Crashes inside a package** (`dependency-crash.ts`). A failed build or test whose trace lies entirely in installed
@@ -363,8 +363,13 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   whole value. The explainer's line ranges, file names and coverage are tidied without asking (`tidyExplanation`).
   Written whole on purpose: new files, replies cut off or unreadable, and the HLD and LLD when the user asks for changes
   at their review, since those are Markdown the user may have edited.
-- **Thinking limit.** For models that ignore a thinking budget the adapter stops a request that thinks too long and asks
-  again without thinking. The limit grows with the prompt (`thinkingLimitOf`), since a stop costs that prompt again. A
+- **Thinking limit** (`thinking.ts` in providers). The adapter stops a request that thinks too long and asks again with
+  the thoughts so far, once, for every model but those that pace themselves (Anthropic, OpenAI and Google, also behind
+  an OpenAI-compatible server: `isSelfPaced`). The second request turns thinking off where the model can (DeepSeek,
+  Qwen, Kimi K2.5 and K2.6, GLM up to 5.2, MiniMax M3), else down to low (`quickOptions`); a setting the server refuses
+  is dropped for the next. The limit grows with the prompt (`thinkingLimitOf`), since a stop costs that prompt again,
+  is higher for makers whose models think hard by default (Kimi, GLM, MiniMax, unknown servers) and lower in a small
+  context window. Thinking in `<think>` tags counts too (`InlineThoughts`). A
   model-call log event has `stoppedInputTokens` for such stops and `retryReason` when a reply was asked for again.
 - **Tests on every chunk** (`smokeSteps`). Once the project has a test file, its test command runs after every chunk,
   so a chunk that breaks an earlier feature is sent back. Tests that failed the same way before it are excused

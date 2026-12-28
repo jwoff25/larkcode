@@ -2,7 +2,7 @@ import type { ModelRef, ProviderKind } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ProviderRequestError } from "./errors.js";
-import { createProvider, QWEN_THINKING_BUDGET } from "./factory.js";
+import { createProvider } from "./factory.js";
 import {
   anthropicTextReply,
   anthropicToolReply,
@@ -13,6 +13,7 @@ import {
   type ReplyToolCall,
   scriptedFetch,
 } from "./testing.js";
+import { QWEN_THINKING_BUDGET } from "./thinking.js";
 import type { Message, ToolDefinition } from "./types.js";
 
 const READ_FILE: ToolDefinition = {

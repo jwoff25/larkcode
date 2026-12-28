@@ -2,9 +2,10 @@ import type { ModelRef } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ProviderConfigError } from "./errors.js";
-import { contextWindowOf, createProvider, QWEN_DEFAULT_MAX_OUTPUT_TOKENS, QWEN_THINKING_BUDGET } from "./factory.js";
+import { contextWindowOf, createProvider, QWEN_DEFAULT_MAX_OUTPUT_TOKENS } from "./factory.js";
 import { generateObject } from "./structured.js";
 import { openAiTextReply, openAiToolReply, scriptedFetch } from "./testing.js";
+import { QWEN_THINKING_BUDGET } from "./thinking.js";
 
 const KEYS = {
   DEEPSEEK_API_KEY: "sk-deepseek-test",

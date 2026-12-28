@@ -1,6 +1,7 @@
 import {
   type CreateProviderOptions,
   createProvider,
+  isSelfPaced,
   type ModelProvider,
   type ObjectResponse,
   ProviderConfigError,
@@ -112,22 +113,23 @@ export function providerForRole(config: Config, role: Role, options: RoleProvide
 const ROLES_WITHOUT_THINKING: ReadonlySet<Role> = new Set(["explainer", "quizmaster"]);
 
 /**
- * `ref` with thinking off for the explainer and quizmaster, on models where it can be switched off and the config
- * doesn't ask for it (`thinking`, `effort`, or a Qwen `thinkingBudget`). Their thinking was most of their output tokens, and output costs several times what input does.
+ * `ref` with thinking off, or as low as it goes, for the explainer and quizmaster, unless its model paces itself or the
+ * config asks for thinking (`thinking`, `effort`, or a Qwen `thinkingBudget`). Their thinking was most of their output
+ * tokens, and output costs several times what input does.
  */
 export function withRoleThinking(ref: ModelRef, role: Role): ModelRef {
-  if (!ROLES_WITHOUT_THINKING.has(role)) return ref;
+  if (!ROLES_WITHOUT_THINKING.has(role) || isSelfPaced(ref) || ref.effort !== undefined) return ref;
   switch (ref.provider) {
-    case "deepseek":
-      return ref.thinking === undefined && ref.effort === undefined ? { ...ref, thinking: false } : ref;
+    case "anthropic":
+    case "openai":
+    case "chatgpt":
+    case "google":
+      return ref;
     case "qwen":
     case "alibaba-token-plan":
-      // A thinking budget set for the role asks for thinking.
-      return ref.thinking === undefined && ref.thinkingBudget === undefined && ref.effort === undefined
-        ? { ...ref, thinking: false }
-        : ref;
+      return ref.thinking === undefined && ref.thinkingBudget === undefined ? { ...ref, thinking: false } : ref;
     default:
-      return ref;
+      return ref.thinking === undefined ? { ...ref, thinking: false } : ref;
   }
 }
 

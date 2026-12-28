@@ -11,12 +11,21 @@ import {
   type ModelRef,
   PROVIDER_ENDPOINTS,
   type ProviderKind,
-  type ThinkingEffort,
 } from "@larkcode/schema";
 import { wrapLanguageModel } from "ai";
 import { createAiSdkProvider } from "./ai-sdk.js";
 import { CHATGPT_API_URL, chatGptFetch, chatGptPlanErrors, chatGptProblem, type GetChatGptToken } from "./chatgpt.js";
 import { ProviderConfigError } from "./errors.js";
+import {
+  glmQuickOptions,
+  isSelfPaced,
+  kimiQuickOptions,
+  maxThinkingOf,
+  minimaxQuickOptions,
+  serverQuickOptions,
+  thinkingBudgetOf,
+  thinkingLimitOf,
+} from "./thinking.js";
 import type { ModelProvider } from "./types.js";
 
 // Defined with the schema so the UI can name key variables without importing the SDKs; re-exported for callers here.
@@ -60,58 +69,8 @@ export function contextWindowOf({ provider, model, maxContext }: ModelRef): numb
   return DEFAULT_MAX_CONTEXT[provider];
 }
 
-/**
- * Limits for Qwen's thinking models on Model Studio, which otherwise reason without bound: a long or looping
- * chain of thought can stream for half an hour before a chunk's JSON arrives. The thinking budget caps the
- * reasoning (a role's `thinkingBudget` overrides it); the output limit (Model Studio counts only the reply in it)
- * applies when `maxOutputTokens` isn't set. 16k tokens of thinking took minutes per call and mostly went on
- * second-guessing ("wait, actually..."), so the default is 8k.
- */
-export const QWEN_THINKING_BUDGET = 8_192;
+/** The output limit for Qwen when `maxOutputTokens` isn't set. Model Studio counts only the reply in it. */
 export const QWEN_DEFAULT_MAX_OUTPUT_TOKENS = 32_768;
-
-/** What each thinking effort allows Qwen: it takes a number of tokens rather than a level. */
-const QWEN_EFFORT_BUDGETS: Readonly<Record<ThinkingEffort, number>> = {
-  low: 2_048,
-  medium: QWEN_THINKING_BUDGET,
-  high: 16_384,
-  max: 32_768,
-};
-
-/**
- * How far past its thinking budget a model gets before LarkCode stops it. Token counts of a stream are estimates, so
- * an API that keeps to the budget itself must never be cut short by this.
- */
-const THINKING_MARGIN = 1.25;
-
-/** How many tokens a role's model may think, by its own budget or its effort. */
-function thinkingBudgetOf(ref: ModelRef): number {
-  const budget = "thinkingBudget" in ref ? ref.thinkingBudget : undefined;
-  return budget ?? QWEN_EFFORT_BUDGETS[ref.effort ?? "medium"];
-}
-
-/**
- * How much more a model may think for each token of its prompt. Stopping it costs the whole prompt again at full
- * price, and a thinking token costs about four of those, so the longer the prompt, the later it pays to stop. On real
- * chunks most steps that were stopped at the budget would have ended by themselves soon after.
- */
-const THINKING_PER_PROMPT_TOKEN = 1 / 8;
-
-/** However long the prompt, a model stops at this many times its budget: past it, it is going round in circles. */
-const MAX_THINKING_MULTIPLE = 3;
-
-/** The most `ref`'s model may think, whatever its prompt. A budget set by hand is kept to. */
-function maxThinkingOf(ref: ModelRef): number {
-  const isSetByHand = "thinkingBudget" in ref && ref.thinkingBudget !== undefined;
-  return Math.ceil(thinkingBudgetOf(ref) * (isSetByHand ? THINKING_MARGIN : MAX_THINKING_MULTIPLE));
-}
-
-/** When LarkCode stops `ref`'s model thinking (see `AiSdkProviderOptions.thinkingLimit`). */
-function thinkingLimitOf(ref: ModelRef): (promptTokens: number) => number {
-  const base = thinkingBudgetOf(ref) * THINKING_MARGIN;
-  const most = maxThinkingOf(ref);
-  return (promptTokens) => Math.min(most, Math.ceil(base + promptTokens * THINKING_PER_PROMPT_TOKEN));
-}
 
 /** The DeepSeek models that Model Studio documents a `low` reasoning effort for; the others take `high` and `max`. */
 const LOW_EFFORT_DEEPSEEK = /^deepseek-v4(\.1-flash|-flash-0731|-pro-0813)/;
@@ -136,12 +95,9 @@ function withReasoningEffort(effort: string, fetch = globalThis.fetch): typeof g
   };
 }
 
-/** Whose models pace their own thinking well: telling them to be quick only makes their answers worse. */
-const SELF_PACED_PROVIDERS: ReadonlySet<ProviderKind> = new Set(["anthropic", "openai", "chatgpt", "google"]);
-
 /** Whether `ref`'s model should think as long as it sees fit (see `ModelCapabilities.thinksFreely`). */
-function thinksFreely({ provider, effort }: ModelRef): boolean {
-  return effort === "high" || effort === "max" || (effort === undefined && SELF_PACED_PROVIDERS.has(provider));
+function thinksFreely(ref: ModelRef): boolean {
+  return ref.effort === "high" || ref.effort === "max" || (ref.effort === undefined && isSelfPaced(ref));
 }
 
 /** Whether `ref`'s model runs on the user's own computer. */
@@ -186,6 +142,8 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
     maxRequestMs: options.maxRequestMs,
     defaultMaxOutputTokens: ref.maxOutputTokens,
     effort: ref.effort,
+    thinkingLimit: thinkingLimitOf(ref, maxContext),
+    isAlwaysQuick: "thinking" in ref && ref.thinking === false,
   };
   // Every API LarkCode speaks can carry tools, and the SDK writes each one's format. Whether the model behind it can
   // use them shows when it is asked: callers go on without tools when it can't.
@@ -262,9 +220,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         ...common,
         model: deepseek(ref.model),
         capabilities: { ...base, structuredOutput: "json-mode" },
-        ...(ref.thinking === false ? { providerOptions: DEEPSEEK_NO_THINKING } : {}),
-        noThinkingOptions: DEEPSEEK_NO_THINKING,
-        thinkingLimit: thinkingLimitOf(ref),
+        quickOptions: [DEEPSEEK_NO_THINKING],
       });
     }
     case "qwen":
@@ -284,11 +240,8 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
           QWEN_DEFAULT_MAX_OUTPUT_TOKENS + (ref.model.startsWith("deepseek") ? maxThinkingOf(ref) : 0),
         model: alibaba.chatModel(ref.model),
         capabilities: { ...base, structuredOutput: "json-mode" },
-        providerOptions: {
-          alibaba: ref.thinking === false ? { enableThinking: false } : { thinkingBudget: thinkingBudgetOf(ref) },
-        },
-        noThinkingOptions: { alibaba: { enableThinking: false } },
-        thinkingLimit: thinkingLimitOf(ref),
+        providerOptions: { alibaba: { thinkingBudget: thinkingBudgetOf(ref) } },
+        quickOptions: [{ alibaba: { enableThinking: false } }],
       });
     }
     case "kimi": {
@@ -301,6 +254,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         ...common,
         model: moonshot(ref.model),
         capabilities: { ...base, structuredOutput: "json-mode" },
+        quickOptions: kimiQuickOptions(ref),
       });
     }
     case "glm":
@@ -317,6 +271,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         ...common,
         model: compatible.chatModel(ref.model),
         capabilities: { ...base, structuredOutput: ref.provider === "glm" ? "json-mode" : "prompt" },
+        quickOptions: ref.provider === "glm" ? glmQuickOptions(ref) : minimaxQuickOptions(ref),
       });
     }
     case "ollama":
@@ -332,6 +287,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         ...common,
         model: compatible.chatModel(ref.model),
         capabilities: { ...base, structuredOutput: "json-mode" },
+        quickOptions: serverQuickOptions(ref),
       });
     }
     default:

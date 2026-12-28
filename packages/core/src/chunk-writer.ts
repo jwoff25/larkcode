@@ -18,6 +18,7 @@ import { changedFiles } from "./changed-files.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, rewriteChunk } from "./chunk-code.js";
 import { generateChunk } from "./chunk-generate.js";
+import { canLoop } from "./chunk-loop.js";
 import { chunkCheckpointLabel, nextDeliveredChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { registryLookup } from "./dependency-versions.js";
 import { mocksOf, splitDesignCode } from "./design-code.js";
@@ -275,7 +276,8 @@ export async function generateForPlan(
   const designTokens = estimateTokens(design.spec + design.designCode + lld);
   const shown = await snapshotFor(snapshot, [chunker], chunkFocus(planChunk, spec), {
     reserved: designTokens,
-    isRepeated: true,
+    // A model that answers in one go pays for the project once, and can't open what is missing as it works.
+    isRepeated: chunkSettings(config).loop && canLoop(chunker),
   });
   const shownPaths = new Set(shown.files.map((file) => file.path));
   const laterChunks = plan.chunks.slice(index + 1).filter((c) => c.status === "pending" || c.status === "partial");

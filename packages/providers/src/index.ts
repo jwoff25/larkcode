@@ -6,4 +6,5 @@ export * from "./model-list.js";
 export * from "./prompt-size.js";
 export * from "./repair.js";
 export * from "./structured.js";
+export { isSelfPaced, QWEN_THINKING_BUDGET } from "./thinking.js";
 export * from "./types.js";

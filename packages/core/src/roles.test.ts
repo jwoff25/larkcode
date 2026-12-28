@@ -166,6 +166,13 @@ describe("withRoleThinking", () => {
   it("switches thinking off for the explainer and quizmaster where it can be", () => {
     expect(withRoleThinking(qwen, "explainer")).toEqual({ ...qwen, thinking: false });
     expect(withRoleThinking(deepseek, "quizmaster")).toEqual({ ...deepseek, thinking: false });
+    for (const provider of ["kimi", "glm", "minimax", "ollama"] as const) {
+      expect(withRoleThinking({ provider, model: "m" }, "explainer")).toEqual({
+        provider,
+        model: "m",
+        thinking: false,
+      });
+    }
   });
 
   it("leaves the other roles, other providers and an explicit choice alone", () => {
@@ -174,6 +181,10 @@ describe("withRoleThinking", () => {
       provider: "anthropic",
       model: "m",
     });
+    const claude = { provider: "openai-compatible", model: "anthropic/claude-x", baseUrl: "https://a.b/v1" } as const;
+    expect(withRoleThinking(claude, "explainer")).toEqual(claude);
+    const kimi = { provider: "kimi", model: "m", effort: "high" } as const;
+    expect(withRoleThinking(kimi, "explainer")).toEqual(kimi);
     expect(withRoleThinking({ ...qwen, thinking: true }, "explainer")).toEqual({ ...qwen, thinking: true });
     expect(withRoleThinking({ ...qwen, thinkingBudget: 2048 }, "explainer")).toEqual({ ...qwen, thinkingBudget: 2048 });
   });

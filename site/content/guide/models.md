@@ -76,9 +76,11 @@ prompt and check its reply.
   `minimax`). Their thinking models reason before they answer, so a reply can take minutes. LarkCode streams every reply and
   only gives up after 180 seconds with nothing received (or 30 minutes in all). Qwen models (including the Token
   Plan) get an 8,192-token thinking budget (set `thinkingBudget` on a role to change it) and, unless
-  `maxOutputTokens` is set, a 32,768-token reply limit, so a long or looping chain of thought can't run on. DeepSeek
-  models ignore a thinking budget, on Model Studio and on DeepSeek's own API, so LarkCode keeps count itself: a model
-  that thinks about a quarter past the budget is stopped and asked to answer from what it thought so far.
+  `maxOutputTokens` is set, a 32,768-token reply limit, so a long or looping chain of thought can't run on.
+- **Models that think too long.** LarkCode counts how much a model thinks and stops one that goes far past what its
+  `effort` allows, then asks it to answer from what it thought so far: with thinking off where the model can do that,
+  and at its lowest effort otherwise. This covers DeepSeek, Qwen, Kimi, GLM, MiniMax, Ollama and OpenAI-compatible
+  servers. Claude, OpenAI and Gemini models pace themselves, so they are never stopped, on OpenRouter either.
 - **Alibaba Token Plan.** Model Studio's Token Plan subscription (Personal edition, `sk-sp-…` keys) is its own
   provider, `alibaba-token-plan`, because its keys work only on its own endpoint
   (`https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`) and pay-as-you-go keys don't work there.
@@ -145,16 +147,18 @@ The sign-in works in the app and on the command line. `larkcode chatgpt models` 
 | `maxOutputTokens` | The reply limit; set it for Claude models newer than LarkCode knows, which otherwise get 4,096 |
 | `effort`          | How hard the model thinks: `low`, `medium`, `high` or `max` (see below)                        |
 | `thinkingBudget`  | Qwen and Token Plan only: the most tokens the model may think per reply (default 8,192)        |
-| `thinking`        | DeepSeek, Qwen and Token Plan: `false` switches thinking off, `true` keeps it on (see below)   |
+| `thinking`        | Not for Claude, OpenAI, ChatGPT and Gemini: `false` thinks as little as possible (see below)   |
 
 `effort` can be set for each role, so the planner can think hard while the explainer answers quickly. LarkCode sends it
 the way each provider expects, at the nearest level the model has. Left out, the model decides. On
-DeepSeek and Alibaba models it also sets how much thinking LarkCode allows per reply: 2,048 tokens for `low`, 8,192 for
-`medium` (and when left out), 16,384 for `high` and 32,768 for `max`. Models without a
+models that don't pace themselves it also sets how much thinking LarkCode counts on per reply: 2,048 tokens for `low`,
+8,192 for `medium`, 16,384 for `high` and 32,768 for `max`. Left out, that is `medium` for DeepSeek, Alibaba and Ollama
+and `high` for Kimi, GLM, MiniMax and OpenAI-compatible servers. LarkCode stops a model somewhat past that, later the
+longer the prompt. Models without a
 thinking setting ignore it, and a local or OpenAI-compatible server that doesn't know it may refuse the request: leave
 it out there.
 
-On DeepSeek, Qwen and Token Plan, the explainer and quizmaster roles think only if their entry sets `thinking: true`,
+On every model that doesn't pace itself, the explainer and quizmaster roles think only if their entry sets `thinking: true`,
 an `effort` or, on Qwen, a `thinkingBudget`: they write prose and questions about code that is already written, and their thinking was most of
 their output tokens.
 

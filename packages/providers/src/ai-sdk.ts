@@ -7,6 +7,7 @@ import {
   type LanguageModel,
   type ModelMessage,
   type OutputInterface,
+  RetryError,
   streamText,
   type TextPart,
   type ToolSet,
@@ -15,6 +16,7 @@ import {
 } from "ai";
 import { z } from "zod";
 import { errorMessage, ProviderRequestError } from "./errors.js";
+import { InlineThoughts } from "./inline-thoughts.js";
 import { estimateRequestTokens, fractionalTokens } from "./prompt-size.js";
 import { withPerCallText } from "./structured.js";
 import type {
@@ -53,13 +55,19 @@ export interface AiSdkProviderOptions {
   capabilities: ModelCapabilities;
   /** Passed through to the AI SDK as `providerOptions`. */
   providerOptions?: ProviderOptions;
-  /** Used instead of `providerOptions` for a request with `thinking: false`; unset where thinking can't be turned off. */
-  noThinkingOptions?: ProviderOptions;
+  /**
+   * Used instead of `providerOptions` for a request with `thinking: false`: what turns thinking off, or down as far as
+   * the model lets it. Tried in order, since a server may refuse a setting its model doesn't know; when all are, the
+   * request goes without. Unset or empty where a model has no such setting.
+   */
+  quickOptions?: readonly NonNullable<ProviderOptions>[];
+  /** Treats every request as one with `thinking: false`. */
+  isAlwaysQuick?: boolean;
   /**
    * About how many tokens the model may think before it answers. A model that reaches it is stopped and asked again
-   * with what it thought so far and thinking switched off, for APIs that ignore a limit of their own. Given about how
-   * many tokens the prompt is, since that is what stopping costs: it is sent again, and rarely from the cache. Needs
-   * `noThinkingOptions` and a model that streams its reasoning; unset, nothing is stopped.
+   * with what it thought so far and `quickOptions`, for APIs that have no limit of their own or ignore it. The second
+   * request is never stopped. Given about how many tokens the prompt is, since that is what stopping costs: it is sent
+   * again, and rarely from the cache. Needs a model that streams its reasoning; unset, nothing is stopped.
    */
   thinkingLimit?: (promptTokens: number) => number;
   /**
@@ -103,25 +111,40 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
   };
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-  function optionsFor(request: TextRequest): ProviderOptions {
-    const chosen = request.thinking === false ? (options.noThinkingOptions ?? providerOptions) : providerOptions;
+  const quickOptions = options.quickOptions ?? [];
+  /** Which of `quickOptions` the model takes; their number when it takes none. Known once one has worked. */
+  let accepted = 0;
+
+  function optionsFor(request: TextRequest, quick: ProviderOptions): ProviderOptions {
+    const chosen = quick ?? providerOptions;
     if (!options.usesCacheKey) return chosen;
     return { ...chosen, openai: { ...chosen?.openai, promptCacheKey: conversationKey(request) } };
   }
 
   async function generate(request: TextRequest): Promise<TextResponse> {
-    const limit =
-      request.thinking === false || !options.noThinkingOptions
-        ? undefined
-        : options.thinkingLimit?.(estimateRequestTokens(request));
-    const response = await attempt(request, limit);
+    if (request.thinking === false || options.isAlwaysQuick) return generateQuickly(request);
+    const response = await attempt(request, { thinkingLimit: options.thinkingLimit?.(estimateRequestTokens(request)) });
     return "stoppedThinking" in response ? answerFrom(response.stoppedThinking, request) : response;
+  }
+
+  /** One call with the model thinking as little as it can. */
+  async function generateQuickly(request: TextRequest): Promise<TextResponse> {
+    for (let i = accepted; ; i++) {
+      const quick = quickOptions[i];
+      try {
+        const response = (await attempt({ ...request, thinking: false }, { quick })) as TextResponse;
+        accepted = i;
+        return response;
+      } catch (err) {
+        if (quick === undefined || !mayBeSetting(err)) throw err;
+      }
+    }
   }
 
   /** Asks again after the model thought up to its limit, for an answer that builds on those thoughts. */
   async function answerFrom(thoughts: string, request: TextRequest): Promise<TextResponse> {
     const messages = withPerCallText(request.messages, stopThinkingNote(thoughts, request.tools !== undefined));
-    const response = (await attempt({ ...request, messages, thinking: false }, undefined)) as TextResponse;
+    const response = await generateQuickly({ ...request, messages });
     const { usage, turn } = response;
     const thoughtTokens = Math.ceil(fractionalTokens(thoughts));
     return {
@@ -135,10 +158,13 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
     };
   }
 
-  /** One call. With `thinkingLimit`, a model that thinks past it is stopped, and only its thoughts are returned. */
+  /**
+   * One call, with `quick` in place of the usual provider options. With `thinkingLimit`, a model that thinks past it is
+   * stopped, and only its thoughts are returned.
+   */
   async function attempt(
     request: TextRequest,
-    thinkingLimit: number | undefined,
+    { thinkingLimit, quick }: { thinkingLimit?: number; quick?: ProviderOptions },
   ): Promise<TextResponse | { stoppedThinking: string }> {
     const total = AbortSignal.timeout(options.maxRequestMs ?? MAX_REQUEST_MS);
     const idle = idleTimer(timeoutMs);
@@ -157,8 +183,8 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         maxOutputTokens: request.maxOutputTokens ?? options.defaultMaxOutputTokens,
         maxRetries: TRANSIENT_RETRIES,
         abortSignal: signal,
-        providerOptions: optionsFor(request),
-        ...reasoningSetting(options, request),
+        providerOptions: optionsFor(request, quick),
+        ...reasoningSetting(options.effort, request, quick),
         ...(request.tools ? { tools: toToolSet(request.tools) } : {}),
         // Collected and returned rather than printed, so clients decide whether to show them.
         onWarning: (event) => warnings.push(...event.warnings.map(formatWarning)),
@@ -170,22 +196,32 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
       let thoughts = "";
       let thoughtTokens = 0;
       let isAnswering = false;
+      const inline = new InlineThoughts();
+      /** Passes a piece of reasoning on. True once the model has thought past its limit. */
+      const think = (thought: string): boolean => {
+        request.onReasoning?.(thought);
+        if (thinkingLimit === undefined) return false;
+        thoughts += thought;
+        thoughtTokens += fractionalTokens(thought);
+        return !isAnswering && thoughtTokens > thinkingLimit;
+      };
       for await (const part of result.fullStream) {
         idle.reset();
         if (part.type === "tool-call") toolCalls.push(toToolCall(part));
         if (part.type === "error") throw part.error;
         if (part.type === "reasoning-delta" && part.text !== "") {
-          request.onReasoning?.(part.text);
-          if (thinkingLimit === undefined) continue;
-          thoughts += part.text;
-          thoughtTokens += fractionalTokens(part.text);
-          if (!isAnswering && thoughtTokens > thinkingLimit) {
+          if (!think(part.text)) continue;
+          overthinking.abort();
+          return { stoppedThinking: thoughts };
+        } else if (part.type === "text-delta" && part.text !== "") {
+          const { thought, text } = inline.push(part.text);
+          if (thought !== "" && think(thought)) {
             overthinking.abort();
             return { stoppedThinking: thoughts };
           }
-        } else if (part.type === "text-delta" && part.text !== "") {
+          if (text === "") continue;
           isAnswering = true;
-          request.onText?.(part.text);
+          request.onText?.(text);
         } else if (part.type === "tool-input-start") {
           isAnswering = true;
         }
@@ -271,14 +307,24 @@ function isRefusal(err: unknown): boolean {
   return APICallError.isInstance(err) && REFUSED_STATUSES.has(err.statusCode);
 }
 
+/** Statuses about the key, the account or the limits: asking again another way changes nothing. */
+const ACCOUNT_STATUSES: ReadonlySet<number | undefined> = new Set([undefined, 401, 402, 403, 429]);
+
+/** Whether a request may have failed because the model doesn't know one of its settings; some servers crash on it. */
+function mayBeSetting(err: unknown): boolean {
+  const cause = err instanceof ProviderRequestError ? err.cause : undefined;
+  const failure = RetryError.isInstance(cause) ? cause.lastError : cause;
+  return APICallError.isInstance(failure) && !ACCOUNT_STATUSES.has(failure.statusCode);
+}
+
 /** The SDK's thinking setting for a request; nothing where the model's default, or an off switch, applies. */
 function reasoningSetting(
-  { effort, noThinkingOptions }: AiSdkProviderOptions,
+  effort: ThinkingEffort | undefined,
   request: TextRequest,
+  quick: ProviderOptions,
 ): { reasoning?: ThinkingEffort } {
-  if (effort === undefined) return {};
-  if (request.thinking !== false) return { reasoning: effort };
-  return noThinkingOptions === undefined ? { reasoning: "low" } : {};
+  if (effort === undefined || quick !== undefined) return {};
+  return { reasoning: request.thinking === false ? "low" : effort };
 }
 
 /** The tools for the SDK, without anything to run them: a call ends the turn and goes back to the caller. */

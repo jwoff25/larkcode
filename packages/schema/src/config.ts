@@ -173,13 +173,14 @@ const modelRefFields = {
   maxOutputTokens: z.int().positive().optional(),
   /**
    * How hard the role's model thinks before it answers. Unset leaves it to the model, except that Qwen's budget is
-   * capped and DeepSeek and Qwen don't think in the explainer and quizmaster roles. Each provider gets it in its own
+   * capped, and models that don't pace their own thinking think as little as they can in the explainer and quizmaster
+   * roles. Each provider gets it in its own
    * terms; a server LarkCode doesn't know may refuse it.
    */
   effort: ThinkingEffortSchema.optional(),
 };
 
-/** For models whose thinking can be switched off (DeepSeek, Qwen). */
+/** For models whose thinking can be switched off, or at least down to its lowest. */
 const thinkingFields = {
   /**
    * Whether the model thinks before it answers. Unset: it does, except in the explainer and quizmaster roles, which
@@ -231,11 +232,36 @@ export const ModelRefSchema = z.discriminatedUnion("provider", [
     ...modelRefFields,
     ...qwenFields,
   }),
-  z.strictObject({ provider: z.literal("kimi"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
-  z.strictObject({ provider: z.literal("glm"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
-  z.strictObject({ provider: z.literal("minimax"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
-  z.strictObject({ provider: z.literal("ollama"), baseUrl: BaseUrlSchema.optional(), ...modelRefFields }),
-  z.strictObject({ provider: z.literal("openai-compatible"), baseUrl: BaseUrlSchema, ...modelRefFields }),
+  z.strictObject({
+    provider: z.literal("kimi"),
+    baseUrl: BaseUrlSchema.optional(),
+    ...modelRefFields,
+    ...thinkingFields,
+  }),
+  z.strictObject({
+    provider: z.literal("glm"),
+    baseUrl: BaseUrlSchema.optional(),
+    ...modelRefFields,
+    ...thinkingFields,
+  }),
+  z.strictObject({
+    provider: z.literal("minimax"),
+    baseUrl: BaseUrlSchema.optional(),
+    ...modelRefFields,
+    ...thinkingFields,
+  }),
+  z.strictObject({
+    provider: z.literal("ollama"),
+    baseUrl: BaseUrlSchema.optional(),
+    ...modelRefFields,
+    ...thinkingFields,
+  }),
+  z.strictObject({
+    provider: z.literal("openai-compatible"),
+    baseUrl: BaseUrlSchema,
+    ...modelRefFields,
+    ...thinkingFields,
+  }),
 ]);
 export type ModelRef = z.infer<typeof ModelRefSchema>;
 
