@@ -189,6 +189,14 @@ describe("applySetting", () => {
     expect(applySetting(off, "chunks.review", undefined).chunks).toEqual({ loop: true, review: true });
   });
 
+  it("turns the lean start on, and off again when unset", () => {
+    expect(settingLines(settings)).toContainEqual(["chunks.lean", "off"]);
+    const on = applySetting(settings, "chunks.lean", "on");
+    expect(on.chunks).toEqual({ loop: true, review: true, lean: true });
+    expect(settingLines(on)).toContainEqual(["chunks.lean", "on"]);
+    expect(applySetting(on, "chunks.lean", undefined).chunks?.lean).toBe(false);
+  });
+
   it("sets how hard a role's model thinks", () => {
     const withModel = applySetting(settings, "models.planner", "anthropic:claude-opus-5-5");
     const high = applySetting(withModel, "models.planner.effort", "high");

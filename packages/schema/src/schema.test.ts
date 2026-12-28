@@ -498,6 +498,15 @@ describe("project settings", () => {
     expect(builtinSkillsOn(config)).toBe(true);
   });
 
+  it("write down a lean start only while it is on, and keep it when the settings don't mention it", () => {
+    const config = defaultConfig("learn");
+    const chunks = { loop: true, review: true };
+    const on = withProjectSettings(config, { ...projectSettings(config), chunks: { ...chunks, lean: true } });
+    expect(ConfigSchema.parse(on).chunks).toEqual({ ...chunks, lean: true });
+    expect(withProjectSettings(on, { ...projectSettings(on), chunks })).toEqual(on);
+    expect(withProjectSettings(on, { ...projectSettings(on), chunks: { ...chunks, lean: false } })).toEqual(config);
+  });
+
   it("replace only those fields when applied to a config", () => {
     const config = { ...defaultConfig("learn"), layout: { preset: "minimal" as const } };
     const settings = { ...projectSettings(config), depth: "brief" as const };

@@ -175,9 +175,12 @@ function renderSkills(guidance: ProjectGuidance): string | undefined {
 /**
  * `provider` with the project's guidance (see `loadProjectGuidance`) added to the end of each request's system
  * prompt. `load` is called on every request, so edits to the files, and the skills chosen for a new task, reach
- * the next model call.
+ * the next model call. It is given the request's `omitSkills`.
  */
-export function withProjectGuidance(provider: ModelProvider, load: () => Promise<string | undefined>): ModelProvider {
+export function withProjectGuidance(
+  provider: ModelProvider,
+  load: (omitSkills?: readonly string[]) => Promise<string | undefined>,
+): ModelProvider {
   return {
     id: provider.id,
     capabilities: {
@@ -188,7 +191,7 @@ export function withProjectGuidance(provider: ModelProvider, load: () => Promise
       },
     },
     async generateText(request: TextRequest): Promise<TextResponse> {
-      const guidance = await load();
+      const guidance = await load(request.omitSkills);
       return provider.generateText(guidance ? { ...request, system: `${request.system}\n\n${guidance}` } : request);
     },
   };
@@ -203,6 +206,11 @@ export function guidedProviders(
   providerFor: (role: Role) => ModelProvider,
   options: InstructionsOptions,
 ): (role: Role) => ModelProvider {
-  const load = async () => renderProjectGuidance(await loadProjectGuidance(projectRoot, options));
+  const load = async (omitSkills: readonly string[] = []) => {
+    const guidance = await loadProjectGuidance(projectRoot, options);
+    // Only LarkCode's own: a skill the user wrote is theirs to have followed, whatever its name.
+    const isOmitted = ({ skill }: ActiveSkill) => skill.scope === "builtin" && omitSkills.includes(skill.name);
+    return renderProjectGuidance({ ...guidance, active: guidance.active.filter((active) => !isOmitted(active)) });
+  };
   return (role) => (GUIDED_ROLES.includes(role) ? withProjectGuidance(providerFor(role), load) : providerFor(role));
 }

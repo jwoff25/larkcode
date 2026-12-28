@@ -30,13 +30,7 @@ import { renderDesignCode } from "./design-code.js";
 import { isEnvFile } from "./env-files.js";
 import { LarkCodeError } from "./errors.js";
 import { refineUniquePaths } from "./file-content.js";
-import {
-  FILE_CHANGES_RULE,
-  type FileChange,
-  FileChangeSchema,
-  type WithWholeFiles,
-  withOmittedFiles,
-} from "./file-edits.js";
+import { FILE_CHANGES_RULE, type FileChange, FileChangeSchema, type WithWholeFiles } from "./file-edits.js";
 import { FilesWriter } from "./files-writer.js";
 import { diagnoseFailure, diagnosisIssue, diagnosisNote, type FixDiagnosis, fixRoundGaveUp } from "./fix-diagnosis.js";
 import { isGeneratedPath } from "./generated-files.js";
@@ -401,6 +395,8 @@ export interface CheckedChunkContext<TInput extends { problems?: ChunkProblems }
   loop?: boolean;
   /** What the chunk has cost step by step so far, when it is written in more than one go (see `LoopSpending`). */
   spending?: LoopSpending;
+  /** Set to go on with the writing an earlier call did, rather than start afresh. */
+  writing?: ChunkWriting<TInput>;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }
@@ -426,26 +422,42 @@ export async function writeCheckedChunk<TInput extends { problems?: ChunkProblem
   return (await writeCheckedChunkFiles(context)).sha;
 }
 
-/** `writeCheckedChunk`, returning the chunker's files with the commit. */
-export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkProblems }>(
+/** What writes and checks a chunk. Kept between calls, the model goes on in the same conversation (see `FilesWriter`). */
+export interface ChunkWriting<TInput extends { problems?: ChunkProblems }> {
+  writer: FilesWriter<TInput, ChunkCodeReply>;
+  worktree: ReturnType<typeof rememberingRuns>;
+}
+
+/** Sets up the writing of the chunk `context` describes. */
+export function startWriting<TInput extends { problems?: ChunkProblems }>(
   context: CheckedChunkContext<TInput>,
-): Promise<CheckedChunk> {
-  const { chunker, git, baseSha, chunk, budget, prompt, input, rounds, explorer, onProgress, signal } = context;
+): ChunkWriting<TInput> {
+  const { chunker, git, baseSha, prompt, explorer, loop, spending, problems, latestVersion, onProgress, signal } =
+    context;
   const worktree = rememberingRuns(context.worktree, git);
-  // A fix to an earlier attempt (the design review's) leaves the dependencies that attempt already settled alone.
-  let hasAskedForCurrentVersions = context.problems !== undefined;
   const writer = new FilesWriter(prompt, {
     provider: chunker,
     git,
     baseSha,
     worktree,
     explorer,
-    loop: context.loop,
-    spending: context.spending,
-    latestVersion: hasAskedForCurrentVersions ? undefined : context.latestVersion,
+    loop,
+    spending,
+    latestVersion: problems === undefined ? latestVersion : undefined,
     onChecking: () => onProgress({ type: "chunk-building" }),
     signal,
   });
+  return { writer, worktree };
+}
+
+/** `writeCheckedChunk`, returning the chunker's files with the commit. */
+export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkProblems }>(
+  context: CheckedChunkContext<TInput>,
+): Promise<CheckedChunk> {
+  const { chunker, git, baseSha, chunk, budget, prompt, input, rounds, explorer, onProgress, signal } = context;
+  const { writer, worktree } = context.writing ?? startWriting(context);
+  // A fix to an earlier attempt (the design review's) leaves the dependencies that attempt already settled alone.
+  let hasAskedForCurrentVersions = context.problems !== undefined;
   const crashWatch = new DependencyCrashWatch(context.latestVersion);
   /** The failed attempt that got furthest, delivered when none passes (see `keepFailing`). */
   let furthest: FailedAttempt | undefined;
@@ -474,9 +486,9 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
         problems = { ...problems, issues: [diagnosisIssue(diagnosis), ...problems.issues] };
       }
     }
-    let answer: ChunkCodeOutput;
+    let value: ChunkCodeOutput;
     try {
-      answer = await writer.write({ ...input, problems } as TInput);
+      value = await writer.write({ ...input, problems } as TInput);
     } catch (err) {
       // A fix round the model can't answer leaves the attempts already written: show the best of them.
       const reason = furthest !== undefined || builtWithUnused !== undefined ? fixRoundGaveUp(err) : undefined;
@@ -485,8 +497,6 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
       stopped = reason;
       break;
     }
-    // A fix often resends only the files it changed: the rest of the previous attempt stays part of the chunk.
-    const value = problems === undefined ? answer : withOmittedFiles(answer, problems.previous);
     if (problems !== undefined && diagnosis === undefined && value.diagnosis) {
       narrate(`The chunker's diagnosis: ${value.diagnosis}`);
     }

@@ -18,9 +18,10 @@ import {
   ownFileRules,
   REPLY_FILE_RULES,
   RETURN_FIXED_FILES,
+  startWriting,
   writeCheckedChunkFiles,
 } from "./chunk-code.js";
-import { type FileChangeRules, type FilesPrompt, LOOP_FILE_RULES } from "./chunk-loop.js";
+import { type FileChangeRules, type FilesPrompt, LOOP_FILE_RULES, type LoopStart } from "./chunk-loop.js";
 import { chunkLineLimit, lineBudgetLine } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
 import type { LatestVersionLookup } from "./dependency-versions.js";
@@ -31,6 +32,7 @@ import { LarkCodeError } from "./errors.js";
 import { isGeneratedPath } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 import { textsForLater } from "./later-work.js";
+import { leanDesigns, skillsNotNeeded } from "./lean-start.js";
 import { reviewChunkLogic } from "./logic-review.js";
 import { LoopSpending } from "./loop-spending.js";
 import type { ProjectExplorer } from "./project-tools.js";
@@ -57,6 +59,10 @@ export interface ChunkGeneratePromptInput {
   spec: string;
   /** The HLD's mocks (see `splitDesignCode`); unset or "" without any. */
   designCode?: string;
+  /** The numbers of the mocks the chunk builds (see `splitDesignCode`); unset when it doesn't say. */
+  neededMocks?: readonly number[];
+  /** The names of the design parts the input leaves out, for a model that can look them up (see `leanDesigns`). */
+  heldBack?: readonly string[];
   /** The approved Low Level Design, or "" for a plan that has none. */
   lld: string;
   conventions: string;
@@ -78,6 +84,9 @@ export interface ChunkGeneratePromptInput {
   problems?: ChunkProblems;
 }
 
+/** How a chunk written in a loop starts: with every design in full, or with what it needs and the rest to look up. */
+export type ChunkStart = "full" | "lean";
+
 /**
  * Tells the chunker to leave every chunk's new code reachable by the user, in any language. LarkCode checks it after
  * each attempt (see `unwiredFiles`) and sends anything nothing uses back.
@@ -91,11 +100,13 @@ export const WIRING_RULE =
 
 /**
  * The chunker's prompt for writing one chunk of a just-in-time plan against the real project. `existingPaths` are the
- * project's files before the chunk: the chunker may change its program files to wire the chunk in.
+ * project's files before the chunk: the chunker may change its program files to wire the chunk in. `start` is for a
+ * loop only: a model that answers in one reply always gets the designs in full.
  */
 export function chunkGeneratePrompt(
   chunk: PlanChunk,
   existingPaths: readonly string[] = [],
+  start: ChunkStart = "full",
 ): FilesPrompt<ChunkGeneratePromptInput, ChunkCodeReply> {
   const wiringFiles = wiringFilesOf(existingPaths);
   const options = { anyFile: chunk.wholeRequest === true, tests: existingTests(existingPaths) };
@@ -134,20 +145,54 @@ export function chunkGeneratePrompt(
       finish: FinishChunkSchema,
       pathProblem: chunkPathRule(chunk.files, wiringFiles, options),
       ...(options.anyFile ? {} : ownFileRules(chunk.files)),
+      // A small change done in one chunk has a brief for a design, all of it about the chunk.
+      ...(start === "lean" && !options.anyFile ? { start: leanStart } : {}),
     },
     render: (input) => renderChunkGenerateMessages(input),
+  };
+}
+
+function leanStart(input: ChunkGeneratePromptInput): LoopStart<ChunkGeneratePromptInput> {
+  const { designs, heldBack } = leanDesigns({ ...input, designCode: input.designCode ?? "" });
+  return {
+    input: { ...designs, heldBack: heldBack.map((part) => part.name) },
+    heldBack,
+    omitSkills: skillsNotNeeded(input),
   };
 }
 
 function renderChunkGenerateMessages(
   input: ChunkGeneratePromptInput,
 ): { role: "user" | "assistant"; content: string }[] {
-  const { spec, designCode, lld, conventions, chunk, position, laterChunks, project, files, checks, budget, problems } =
-    input;
+  const {
+    spec,
+    designCode,
+    heldBack = [],
+    lld,
+    conventions,
+    chunk,
+    position,
+    laterChunks,
+    project,
+    files,
+    checks,
+    budget,
+    problems,
+  } = input;
   const parts = [
     chunk.wholeRequest ? `${WHOLE_REQUEST_RULE}\n\nThe brief:\n${spec}` : `Approved High Level Design:\n${spec}`,
-    ...(lld.trim() === "" ? [] : [`Approved Low Level Design (follow its file structure, schemas and flows):\n${lld}`]),
+    ...(lld.trim() === ""
+      ? []
+      : [
+          `Approved Low Level Design (${heldBack.length > 0 ? "the parts every chunk follows" : "follow its file structure, schemas and flows"}):\n${lld}`,
+        ]),
     ...renderDesignCode(designCode),
+    ...(heldBack.length === 0
+      ? []
+      : [
+          "Left out above because this chunk probably doesn't need them. Read one with `read_design` if it turns out " +
+            `you do:\n${heldBack.map((name) => `- ${name}`).join("\n")}`,
+        ]),
     `Conventions:\n${conventions}`,
     `The project as it is now:\n${project}`,
     `Check commands: ${JSON.stringify(checks ?? {})}`,
@@ -226,6 +271,11 @@ export interface GenerateChunkContext {
   latestVersion?: LatestVersionLookup;
   /** Whether a model that can may write the chunk in a loop (see `FilesWriter`). Default true. */
   loop?: boolean;
+  /**
+   * `lean` starts a loop with only the designs the chunk needs, and has what the reviews find fixed in the
+   * conversation that wrote the chunk. Default `full`, where each review's fixes start a conversation of their own.
+   */
+  start?: ChunkStart;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }
@@ -253,7 +303,7 @@ export async function generateChunk(context: GenerateChunkContext): Promise<stri
     chunk: context.input.chunk,
     laterChunks: context.input.laterChunks,
     textsForLater: (sha) => textsForLater(context.git, { baseSha: context.baseSha, sha }, context.input.laterChunks),
-    before: await projectBefore(context, design),
+    before: await projectBefore({ ...context, files: context.input.files, startSha: design.startSha }),
   });
   if (issues.length === 0) return written.sha;
   narrate(
@@ -313,13 +363,25 @@ const LOGIC_FIX_NOTE =
   "Fix the ones that are right, with a test where the project has tests, and leave the code as it is for any that " +
   "is wrong. Keep everything else the chunk does.";
 
+/** What `projectBefore` needs: the chunk's files as they were at `baseSha`, and where the task began. */
+export interface ProjectBeforeContext {
+  git: GitHelper;
+  baseSha: string;
+  existingPaths?: readonly string[];
+  files: ChunkGeneratePromptInput["files"];
+  startSha: string;
+}
+
 /** The project before the chunk, for the design review (see `ReviewedChunk`). */
-async function projectBefore(
-  { git, baseSha, existingPaths = [], input }: GenerateChunkContext,
-  { startSha }: DesignReviewContext,
-): Promise<ReviewedChunk["before"]> {
+export async function projectBefore({
+  git,
+  baseSha,
+  existingPaths = [],
+  files,
+  startSha,
+}: ProjectBeforeContext): Promise<ReviewedChunk["before"]> {
   const colors = await Promise.all(
-    input.files.map(async ({ path, content }) => {
+    files.map(async ({ path, content }) => {
       const atStart = hexColorsIn((await git.tryShowFile(startSha, path)) ?? "");
       return hexColorsIn(content ?? "").filter((color) => !atStart.includes(color));
     }),
@@ -365,14 +427,14 @@ function designFixIssues(issues: readonly string[]): string[] {
 }
 
 function generateContext(context: GenerateChunkContext): CheckedChunkContext<ChunkGeneratePromptInput> {
-  const { input } = context;
-  return {
+  const { input, start } = context;
+  const checked: CheckedChunkContext<ChunkGeneratePromptInput> = {
     ...context,
     chunk: input.chunk,
     budget: input.budget,
-    prompt: chunkGeneratePrompt(input.chunk, context.existingPaths),
+    prompt: chunkGeneratePrompt(input.chunk, context.existingPaths, start),
     rounds: MAX_CHUNK_GENERATE_ROUNDS,
-    // One count for the chunk, its logic fixes and its design fixes, each of which starts a new conversation.
+    // One count for the chunk, its logic fixes and its design fixes, which may each start a new conversation.
     spending: new LoopSpending(context.chunker),
     supportCheck: "retry",
     failure: (failures) =>
@@ -380,4 +442,5 @@ function generateContext(context: GenerateChunkContext): CheckedChunkContext<Chu
       `didn't show it:\n${failures.map((i) => `  - ${i.split("\n")[0] ?? ""}`).join("\n")}\n` +
       `Run "larkcode next" to try again, or "larkcode back" to return to the previous chunk.`,
   };
+  return start === "lean" ? { ...checked, writing: startWriting(checked) } : checked;
 }

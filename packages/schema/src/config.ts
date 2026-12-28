@@ -360,10 +360,15 @@ export const ChunkSettingsSchema = z.strictObject({
   loop: z.boolean(),
   /** The planner's model reads each finished chunk for bugs and missed requirements before the user sees it. */
   review: z.boolean(),
+  /**
+   * On trial: a chunk written step by step starts with only the designs it needs and looks the rest up, and what its
+   * reviews find is fixed in the same conversation. Absent means off.
+   */
+  lean: z.boolean().optional(),
 });
 export type ChunkSettings = z.infer<typeof ChunkSettingsSchema>;
 
-/** The chunk settings of `config`: both are on unless turned off. */
+/** The chunk settings of `config`: the loop and the review are on unless turned off, the lean start only when turned on. */
 export function chunkSettings(config: { chunks?: ChunkSettings }): ChunkSettings {
   return config.chunks ?? { loop: true, review: true };
 }
@@ -444,7 +449,7 @@ export function projectSettings(config: Config): ProjectSettings {
 /**
  * `config` with `settings` in place of its own; the layout is kept. Settings without checks remove them; settings
  * without `skills`, `design` or `chunks` keep the config's. These are only written down when something in them is
- * turned off, since on is the default.
+ * turned off, since on is the default. The lean start is the other way round, and settings that don't mention it keep it.
  */
 export function withProjectSettings(config: Config, settings: ProjectSettings): Config {
   const { checks: _oldChecks, skills: oldSkills, design: oldDesign, chunks: oldChunks, ...rest } = config;
@@ -454,8 +459,15 @@ export function withProjectSettings(config: Config, settings: ProjectSettings): 
     ...others,
     ...(skills?.builtin === false ? { skills: { builtin: false } } : {}),
     ...(design?.review === false ? { design: { review: false } } : {}),
-    ...(chunks && !(chunks.loop && chunks.review) ? { chunks } : {}),
+    ...savedChunkSettings(chunks, oldChunks),
   };
+}
+
+/** The `chunks` part of a config with `chunks` set: nothing when it only says what is the default. */
+function savedChunkSettings(chunks: ChunkSettings | undefined, old: ChunkSettings | undefined): Pick<Config, "chunks"> {
+  if (chunks === undefined) return {};
+  const { loop, review, lean = old?.lean ?? false } = chunks;
+  return loop && review && !lean ? {} : { chunks: { loop, review, ...(lean ? { lean } : {}) } };
 }
 
 /**

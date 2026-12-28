@@ -124,6 +124,11 @@ export interface TextRequest {
    * that off (DeepSeek, Qwen and the Token Plan). Others ignore it.
    */
   thinking?: false;
+  /**
+   * Names of LarkCode's built-in skills this request can do without, so whatever adds the project's skills to the
+   * prompt leaves them out. Never sent.
+   */
+  omitSkills?: readonly string[];
   /** Set when the model is asked again: what was wrong with its last reply. For logs only; never sent. */
   retryReason?: string;
 }

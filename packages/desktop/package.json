@@ -9,6 +9,7 @@
   "scripts": {
     "build": "electron-vite build",
     "dev": "install-electron && node dev-app-name.mjs && electron-vite dev",
+    "replay": "install-electron && electron-vite build --config electron.vite.replay.config.ts && electron dist/replay/index.js",
     "start": "install-electron && node dev-app-name.mjs && electron-vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "vitest run --passWithNoTests",

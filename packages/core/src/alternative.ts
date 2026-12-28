@@ -45,7 +45,7 @@ import {
 import { renderDesignCode } from "./design-code.js";
 import { LarkCodeError } from "./errors.js";
 import { refineUniquePaths } from "./file-content.js";
-import { FileChangeSchema, type WithWholeFiles, withOmittedFiles } from "./file-edits.js";
+import { FileChangeSchema, type WithWholeFiles } from "./file-edits.js";
 import { FilesWriter } from "./files-writer.js";
 import { diagnoseFailure, diagnosisIssue, diagnosisNote, fixRoundGaveUp } from "./fix-diagnosis.js";
 import { isGeneratedPath } from "./generated-files.js";
@@ -237,9 +237,9 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
         problems = { ...problems, issues: [diagnosisIssue(diagnosis), ...problems.issues] };
       }
     }
-    let answer: AlternativeOutput;
+    let value: AlternativeOutput;
     try {
-      answer = await writer.write({ ...input, problems });
+      value = await writer.write({ ...input, problems });
     } catch (err) {
       // A fix round the model can't answer leaves the attempts already written: show the best of them.
       const reason = furthest === undefined ? undefined : fixRoundGaveUp(err);
@@ -248,8 +248,6 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
       stopped = reason;
       break;
     }
-    // A fix often resends only the files it changed: the rest of the previous attempt stays part of the chunk.
-    const value = problems === undefined ? answer : withOmittedFiles(answer, problems.previous);
     const missingFiles = await missingChatFileIssues(git.cwd, value.files);
     if (missingFiles.length > 0 && round < MAX_CHUNK_CODE_ROUNDS) {
       problems = { previous: value, issues: missingFiles };

@@ -5311,6 +5311,19 @@ still arrives complete and checked. A model on your own computer never gets that
 **Expected:** 1. The steps show "Reviewing the chunk's logic". If it finds something, the chat says what, and the chunk
 you get has it fixed. Most chunks have nothing to fix. 2. No review step.
 
+### LP-4b The lean start (on trial)
+
+1. In a project with a just-in-time plan and at least two mocks, run `larkcode config set chunks.lean on`, then write a
+   chunk that builds one of them.
+   - Expect the page to match its mock as well as before, and `larkcode usage` to show clearly less input than a similar
+     chunk used without it.
+   - If the model reads a part of the design it wasn't given, the steps say "Reading the design (...)".
+2. Open **Settings**, change something else and save. Run `larkcode config`: `chunks.lean` is still `on`.
+3. Run `larkcode config unset chunks.lean`: it is `off` again.
+4. Run `pnpm replay <project> --chunk "<title of a written chunk>" --dry-run`: it names the chunk and calls no model.
+   Without `--dry-run` it writes the chunk twice (this uses your plan) and prints both results. The project, its git
+   history and its LarkCode state are unchanged.
+
 ### LP-5 Thinking effort
 
 1. In Settings, under a role's **More options**, set **Thinking effort** to high, save, and open Settings again.

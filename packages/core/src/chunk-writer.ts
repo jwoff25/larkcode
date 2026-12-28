@@ -35,7 +35,7 @@ import { commitExplorer, commitSource, snapshotExplorer } from "./project-tools.
 import type { RequestFocus } from "./relevant-files.js";
 import { runRole } from "./roles.js";
 import { renderSnapshot, snapshotAt } from "./snapshot.js";
-import { snapshotFor } from "./snapshot-fit.js";
+import { LEAN_PROJECT_TOKENS, snapshotFor } from "./snapshot-fit.js";
 import { HARNESS_FILES, type HarnessStore } from "./store.js";
 import { specHasDesignDirection, uiKindOfFiles } from "./ui-skills.js";
 
@@ -274,10 +274,13 @@ export async function generateForPlan(
   const chunker = options.providerFor("chunker");
   const design = splitDesignCode(spec, planChunk);
   const designTokens = estimateTokens(design.spec + design.designCode + lld);
+  const { loop, review, lean = false } = chunkSettings(config);
+  const isLoop = loop && canLoop(chunker);
   const shown = await snapshotFor(snapshot, [chunker], chunkFocus(planChunk, spec), {
     reserved: designTokens,
     // A model that answers in one go pays for the project once, and can't open what is missing as it works.
-    isRepeated: chunkSettings(config).loop && canLoop(chunker),
+    isRepeated: isLoop,
+    ...(isLoop && lean ? { maxTokens: LEAN_PROJECT_TOKENS } : {}),
   });
   const shownPaths = new Set(shown.files.map((file) => file.path));
   const laterChunks = plan.chunks.slice(index + 1).filter((c) => c.status === "pending" || c.status === "partial");
@@ -292,10 +295,10 @@ export async function generateForPlan(
   try {
     const { baseSha: startSha } = await store.readAnswerKey();
     const designReview = await designReviewFor({ store, config, spec, planChunk, options, worktree, env, startSha });
-    const { loop, review } = chunkSettings(config);
     return await generateChunk({
       design: designReview,
       loop,
+      start: lean ? "lean" : "full",
       logicReviewer: review ? options.providerFor("planner") : undefined,
       chunker,
       git,
@@ -334,7 +337,7 @@ export async function generateForPlan(
  * UI, it is a small change done in one chunk (which should be quick), or the task has no design
  * (no design direction or design system in its HLD).
  */
-async function designReviewFor(context: {
+export async function designReviewFor(context: {
   store: HarnessStore;
   config: Config;
   spec: string;

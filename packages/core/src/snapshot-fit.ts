@@ -12,6 +12,9 @@ export const WHOLE_PROJECT_TOKENS = 12_000;
 /** The most tokens of a larger project a prompt starts with. */
 export const MAX_PROJECT_TOKENS = 30_000;
 
+/** The most of a project a chunk with a lean start gets besides its own files: enough to know its way around. */
+export const LEAN_PROJECT_TOKENS = 8_000;
+
 /** The most of the project's allowance its list of files may take before folders stand in for the files in them. */
 const LISTING_SHARE = 0.35;
 
@@ -24,6 +27,8 @@ export interface SnapshotForOptions {
    * for more of the project, but every step would pay for it, and the model can read what it turns out to need.
    */
   isRepeated?: boolean;
+  /** The most tokens of the project to send, when that should be fewer than `MAX_PROJECT_TOKENS`. */
+  maxTokens?: number;
 }
 
 /**
@@ -35,11 +40,11 @@ export async function snapshotFor(
   snapshot: ProjectSnapshot,
   providers: readonly ModelProvider[],
   focus: RequestFocus,
-  { reserved = 0, isRepeated = false }: SnapshotForOptions = {},
+  { reserved = 0, isRepeated = false, maxTokens = Number.POSITIVE_INFINITY }: SnapshotForOptions = {},
 ): Promise<ProjectSnapshot> {
   const allowances = await Promise.all(providers.map((provider) => promptAllowance(provider, reserved)));
   const scale = isRepeated ? 1 : Math.min(...providers.map(windowScale));
-  const allowed = Math.min(MAX_PROJECT_TOKENS * scale, ...allowances.map(({ project }) => project));
+  const allowed = Math.min(maxTokens, MAX_PROJECT_TOKENS * scale, ...allowances.map(({ project }) => project));
   if (snapshotTokens(snapshot) <= Math.min(allowed, WHOLE_PROJECT_TOKENS * scale)) return snapshot;
   return focusSnapshot(snapshot, focus, allowed);
 }

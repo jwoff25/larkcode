@@ -31,6 +31,7 @@ import {
   type WithWholeFiles,
 } from "./file-edits.js";
 import type { GitHelper } from "./git.js";
+import type { HeldBackPart } from "./lean-start.js";
 import type { LoopSpending } from "./loop-spending.js";
 import { commitSource, ProjectExplorer, type ProjectToolCall } from "./project-tools.js";
 import { fitInput } from "./prompt-fit.js";
@@ -98,7 +99,18 @@ export interface FilesPrompt<TInput, TOutput extends FilesReply> extends RolePro
     deleteProblem?(path: string): string | undefined;
     /** Whether `path` is one the work is about, not one it may only touch to fit its own changes in. Unset: all are. */
     isOwnFile?(path: string): boolean;
+    /** Makes the input of a loop's first request shorter. Unset: a loop starts with all of it, as one reply does. */
+    start?(input: TInput): LoopStart<TInput>;
   };
+}
+
+/** A loop's shortened first input. */
+export interface LoopStart<TInput> {
+  input: TInput;
+  /** What `input` leaves out, which the model can read with `read_design`. */
+  heldBack: readonly HeldBackPart[];
+  /** Built-in skills the work can do without (see `TextRequest.omitSkills`). */
+  omitSkills: readonly string[];
 }
 
 /** What a loop needs besides its prompt. */
@@ -144,6 +156,9 @@ const EditFileSchema = z.strictObject({
 });
 const WriteFileSchema = z.strictObject({ path: WritablePathSchema, content: z.string() });
 const DeleteFileSchema = z.strictObject({ path: WritablePathSchema });
+const ReadDesignSchema = z.strictObject({
+  part: z.string().describe("The part's name, as the list of parts gives it"),
+});
 const RunChecksSchema = z.strictObject({});
 
 const WORK_TOOLS: readonly ToolDefinition[] = [
@@ -174,6 +189,12 @@ const WORK_TOOLS: readonly ToolDefinition[] = [
     input: RunChecksSchema,
   },
 ];
+
+const READ_DESIGN_TOOL: ToolDefinition = {
+  name: "read_design",
+  description: "Returns a part of the approved designs that the request names but leaves out, in full.",
+  input: ReadDesignSchema,
+};
 
 /** Models whose API turned tools down since LarkCode started, so each isn't asked again for every chunk. */
 const withoutTools = new Set<string>();
@@ -209,6 +230,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
   private readonly repeats = new Map<string, number>();
   private checksLeft = 0;
   private hasTriedEmptyFinish = false;
+  private readonly start: LoopStart<TInput>;
 
   /**
    * @param input the prompt's input for the first request.
@@ -216,7 +238,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
    */
   constructor(
     private readonly prompt: FilesPrompt<TInput, TOutput>,
-    private readonly input: TInput,
+    input: TInput,
     private readonly context: ChunkLoopContext,
     previous: ChangedFiles = { files: [] },
   ) {
@@ -224,10 +246,22 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       ...previous.files.map((file) => [file.path, file.content] as const),
       ...(previous.deleted ?? []).map((path) => [path, undefined] as const),
     ]);
+    this.start = prompt.loop.start?.(input) ?? { input, heldBack: [], omitSkills: [] };
     this.tools = [
       ...WORK_TOOLS,
+      ...(this.start.heldBack.length === 0 ? [] : [READ_DESIGN_TOOL]),
       { name: "finish", description: "Ends your work on the chunk and hands it over.", input: prompt.loop.finish },
     ];
+  }
+
+  /** Whether the files as the conversation left them are exactly those of `attempt`. */
+  holds(attempt: ChangedFiles): boolean {
+    const deleted = attempt.deleted ?? [];
+    return (
+      this.changed.size === attempt.files.length + deleted.length &&
+      attempt.files.every(({ path, content }) => this.changed.get(path) === content) &&
+      deleted.every((path) => this.changed.has(path) && this.changed.get(path) === undefined)
+    );
   }
 
   /**
@@ -283,7 +317,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
   private async begin(): Promise<void> {
     const { provider, signal } = this.context;
     const { lookups } = await promptAllowance(provider);
-    const input = await fitInput(provider, this.prompt, this.input, { lookupTokens: lookups, signal });
+    const input = await fitInput(provider, this.prompt, this.start.input, { lookupTokens: lookups, signal });
     this.messages.push(...withPerCallText(this.prompt.render(input), "Start working on it now, with the tools."));
   }
 
@@ -302,6 +336,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
         messages: this.messages,
         tools: this.tools,
         signal,
+        ...(this.start.omitSkills.length === 0 ? {} : { omitSkills: this.start.omitSkills }),
         ...(shouldThink ? {} : { thinking: false as const }),
       });
     } catch (err) {
@@ -396,6 +431,8 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
         return this.withInput(call, WriteFileSchema, ({ path, content }) => this.write(path, content));
       case "delete_file":
         return this.withInput(call, DeleteFileSchema, ({ path }) => this.delete(path));
+      case "read_design":
+        return this.withInput(call, ReadDesignSchema, ({ part }) => this.readDesign(part));
       case "run_checks":
         return this.withInput(call, RunChecksSchema, () => this.runChecks());
       default:
@@ -420,6 +457,16 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     const { lookups } = await promptAllowance(provider);
     explorer.limitOutput(lookups, windowScale(provider));
     return { output: await explorer.run(call) };
+  }
+
+  private readDesign(name: string): CallResult {
+    const { heldBack } = this.start;
+    const part = heldBack.find((held) => held.name.toLowerCase() === name.trim().toLowerCase());
+    if (part === undefined) {
+      return failed(`There is no part called ${name}. These are the parts: ${heldBack.map((p) => p.name).join("; ")}.`);
+    }
+    report(`Reading the design (${part.name})`);
+    return { output: part.text };
   }
 
   private async change(path: string, content: string, activity: string, note = ""): Promise<CallResult> {

@@ -1,5 +1,13 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "noEmit": true },
-  "include": ["src/main", "src/preload", "src/build", "src/cli", "electron.vite.config.ts"]
+  "include": [
+    "src/main",
+    "src/preload",
+    "src/build",
+    "src/cli",
+    "src/replay",
+    "electron.vite.config.ts",
+    "electron.vite.replay.config.ts"
+  ]
 }

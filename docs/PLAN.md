@@ -346,6 +346,17 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   reviews. Past 500,000 the model gets one more step to finish, and everything after that is one reply, without
   look-ups or a separate diagnosis. Models on the user's computer (`capabilities.isLocal`) aren't counted. OpenAI
   requests carry a `prompt_cache_key` per conversation, so the steps reach the servers that hold its cached prompt.
+- **Lean start, on trial** (`lean-start.ts`, `chunks.lean`, off by default). Most of a loop's input is its first
+  request, sent again with every step. With `chunks.lean` on, a just-in-time chunk's loop starts without the mocks the
+  chunk doesn't build, the HLD's background, architecture, risks, assumptions, checks and skills, and the LLD's file
+  structure and diagrams. The request names what it leaves out, and `read_design` returns any of it, word for word. The
+  mocks the chunk builds stay whole; when its plan entry names none, all of them do. The project takes at most 8,000
+  tokens besides the chunk's own files, and a chunk that builds a mock isn't given LarkCode's built-in design skills
+  (`TextRequest.omitSkills`). What the logic and design reviews find goes back into the conversation that wrote the
+  chunk, unless that conversation went on to a fix that was dropped (`ChunkLoop.holds`). A model that answers in one
+  reply still gets the designs in full. `pnpm replay <project> --chunk <title>` writes a chunk of a real project again
+  both ways, on copies, and reports what each used, its checks, how its page differs from the mock, and its code
+  (`packages/desktop/src/replay`). It calls real models.
 - **Logic review** (`logic-review.ts`). A chunk that passed its checks is read by the planner's model for bugs and for
   things its intent or items ask for that aren't there. A bug must quote code that is really in a changed file, or it is
   dropped. What is left goes to the chunker, which may keep code it finds is right; when no fix passes the checks in 2

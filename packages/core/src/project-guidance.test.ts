@@ -153,6 +153,24 @@ describe("guidedProviders", () => {
   });
 });
 
+describe("a request that can do without a skill", () => {
+  it("isn't given LarkCode's own, and still gets the user's and the instructions", async () => {
+    const { root, options } = await guidedProject();
+    await new HarnessStore(root).writeActiveSkills({ active: ["systematic-debugging", "api-routes"] });
+    const { provider, requests } = scriptedProvider(["one", "two"]);
+    const chunker = guidedProviders(root, () => provider, options)("chunker");
+    const request = { system: "S", messages: [{ role: "user" as const, content: "hi" }] };
+
+    await chunker.generateText(request);
+    await chunker.generateText({ ...request, omitSkills: ["systematic-debugging", "api-routes"] });
+
+    expect(requests[0]?.system).toContain('<skill name="systematic-debugging">');
+    expect(requests[1]?.system).not.toContain('<skill name="systematic-debugging">');
+    expect(requests[1]?.system).toContain('<skill name="api-routes"');
+    expect(requests[1]?.system).toContain("Use pnpm, never npm.");
+  });
+});
+
 describe("writeSpec with skills", () => {
   it("shows the planner the skills, and saves the ones it chose for the models that write the task", async () => {
     const { root, options } = await guidedProject();

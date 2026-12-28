@@ -46,6 +46,7 @@ values before writing.
 | `design.review`      | `false` turns off the design review of UI chunks (see below); absent means on                                                                                             |
 | `chunks.loop`        | `false` has the chunker write each chunk in one answer instead of step by step with tools; absent means on                                                                |
 | `chunks.review`      | `false` turns off the logic review of each chunk; absent means on                                                                                                         |
+| `chunks.lean`        | On trial: `true` starts each chunk with only the designs it needs and has the model look up the rest, to use fewer tokens; absent means off                               |
 | `skills.builtin`     | `false` turns off LarkCode's built-in skills (see below); absent means on                                                                                                 |
 | `layout`             | The desktop app's panels: `{ "preset": "learner" \| "pro" \| "minimal" }`, or `{ "preset": "custom", "dock": { ... } }` saved from the app                                |
 

@@ -45,6 +45,7 @@ export const SETTING_KEYS = [
   "design.review",
   "chunks.loop",
   "chunks.review",
+  "chunks.lean",
 ] as const;
 
 /** Every setting as `[key, value]` lines, in the order `larkcode config` shows them. Unset optional fields are left out. */
@@ -76,8 +77,9 @@ export function settingLines(settings: ProjectSettings): [string, string][] {
   lines.push(["checks.preview.url", preview?.url ?? "not set"]);
   lines.push(["skills.builtin", settings.skills?.builtin === false ? "off" : "on"]);
   lines.push(["design.review", settings.design?.review === false ? "off" : "on"]);
-  const { loop, review } = chunkSettings(settings);
+  const { loop, review, lean } = chunkSettings(settings);
   lines.push(["chunks.loop", loop ? "on" : "off"], ["chunks.review", review ? "on" : "off"]);
+  lines.push(["chunks.lean", lean ? "on" : "off"]);
   return lines;
 }
 
@@ -137,6 +139,11 @@ export function applySetting(settings: ProjectSettings, key: string, value: stri
   if (section === "chunks" && (name === "loop" || name === "review") && field === undefined) {
     const isOn = value === undefined ? true : onOff(key, value);
     return { ...settings, chunks: { ...chunkSettings(settings), [name]: isOn } };
+  }
+  if (section === "chunks" && name === "lean" && field === undefined) {
+    // On trial, so unsetting turns it off.
+    const lean = value === undefined ? false : onOff(key, value);
+    return { ...settings, chunks: { ...chunkSettings(settings), lean } };
   }
   if (section === "skills" && name === "builtin" && field === undefined) {
     // Unsetting goes back to the default, on.

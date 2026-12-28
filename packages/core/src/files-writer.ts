@@ -75,8 +75,8 @@ export class FilesWriter<TInput extends { problems?: Problems }, TOutput extends
   }
 
   /**
-   * The files for `input`, whole. With `input.problems`, the attempt before corrected: a file it leaves out stays as
-   * it was in that attempt.
+   * The files for `input`, whole. With `input.problems`, the attempt before corrected: what the model leaves alone
+   * stays as it was in that attempt, which may be any earlier one.
    * @throws LarkCodeError when the model fails or never gives a usable answer.
    */
   async write(input: TInput): Promise<WithWholeFiles<TOutput>> {
@@ -88,7 +88,10 @@ export class FilesWriter<TInput extends { problems?: Problems }, TOutput extends
     }
     if (this.canLoop) {
       const context = { ...this.context, spending: this.spending };
-      this.loop ??= new ChunkLoop(this.prompt, input, context, input.problems?.previous);
+      const previous = input.problems?.previous;
+      // An attempt that was dropped since then left its changes in the conversation: start again from the one kept.
+      if (previous !== undefined && this.loop?.holds(previous) === false) this.loop = undefined;
+      this.loop ??= new ChunkLoop(this.prompt, input, context, previous);
       const outcome = await this.loop.work(input.problems?.issues);
       if (outcome.ok) return outcome.value;
       this.canLoop = false;
@@ -106,7 +109,7 @@ export class FilesWriter<TInput extends { problems?: Problems }, TOutput extends
     });
     // Only now is it clear that the tools were refused, and not the key, the credit or something else in the request.
     if (wasRefused) rememberToolsRefused(provider);
-    return answer;
+    return input.problems === undefined ? answer : withOmittedFiles(answer, input.problems.previous);
   }
 
   /** Asks in one reply for what is still missing from a chunk whose loop stopped half way, with `done` in place. */
@@ -114,7 +117,7 @@ export class FilesWriter<TInput extends { problems?: Problems }, TOutput extends
     if (done.files.length === 0 && !done.deleted) return this.write(input);
     const issues = [...(input.problems?.issues ?? []), UNFINISHED_ISSUE];
     const problems = { previous: { ...input.problems?.previous, ...done }, issues };
-    return withOmittedFiles(await this.write({ ...input, problems }), done);
+    return this.write({ ...input, problems });
   }
 }
 

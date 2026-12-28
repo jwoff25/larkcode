@@ -16,6 +16,14 @@ const MOCK_SECTION = new RegExp(
   "gm",
 );
 
+/** The text of each mock in some design code, heading and fence included, with its screen's name ("" without a heading). */
+export function mockSections(designCode: string): { screen: string; text: string }[] {
+  return [...designCode.matchAll(MOCK_SECTION)].map(([text, screen = ""]) => ({
+    screen: screen.trim(),
+    text: text.trim(),
+  }));
+}
+
 /** The screen mocks in a High Level Design, in order; none for work without a user interface. */
 export function mocksOf(spec: string): SpecMock[] {
   return [...spec.matchAll(MOCK_SECTION)].map(([, screen = "", viewport = "", html = ""]) => ({
@@ -104,7 +112,9 @@ export function withoutMocks(spec: string): Pick<SplitDesign, "spec" | "designCo
     spec: spec.replace(MOCK_SECTION, (_match, screen?: string) =>
       screen === undefined ? "_(A mock: see the design code.)_" : `### Mock: ${screen}\n\n_(See the design code.)_`,
     ),
-    designCode: [...spec.matchAll(MOCK_SECTION)].map((match) => match[0].trim()).join("\n\n"),
+    designCode: mockSections(spec)
+      .map(({ text }) => text)
+      .join("\n\n"),
   };
 }
 
@@ -140,9 +150,9 @@ export function fitDesignCode(
   maxTokens: number,
   needed?: readonly number[],
 ): { designCode: string; dropped: string[] } {
-  const mocks = [...designCode.matchAll(MOCK_SECTION)].map(([text, screen], i) => ({
-    text: text.trim(),
-    screen: screen ?? "a mock",
+  const mocks = mockSections(designCode).map(({ text, screen }, i) => ({
+    text,
+    screen: screen || "a mock",
     tokens: estimateTokens(text),
     isNeeded: needed === undefined || needed.includes(i + 1),
   }));

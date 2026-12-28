@@ -10,6 +10,7 @@ import { canLoop, MAX_LOOP_TURNS } from "./chunk-loop.js";
 import type { DeliveryEvent } from "./chunk-writer.js";
 import { MAX_UNCACHED_LOOP_TOKENS } from "./loop-spending.js";
 import { back } from "./rewind.js";
+import { renderMocks } from "./screen-mocks.js";
 import { approve } from "./session.js";
 import {
   explanationReply,
@@ -193,6 +194,94 @@ describe("a chunk written in a loop", () => {
     const outputs = chunker.requests.at(-1)?.messages.flatMap((message) => message.toolResults ?? []) ?? [];
     expect(outputs[0]?.output).toMatch(/^\(Cleared to make room/);
     expect(outputs.at(-1)?.output).toContain("some words here");
+  });
+});
+
+describe("a chunk with a lean start", () => {
+  const mocks = (["Lobby", "Editor"] as const).map((screen) => ({
+    screen,
+    html: `<h1>${screen} screen</h1>`,
+    viewport: "desktop" as const,
+    caption: `The ${screen}.`,
+  }));
+  const SPEC = [
+    "# Sums",
+    "## Description\n\nAdds numbers.",
+    "## Background\n\nPeople kept adding by hand.",
+    `## Design direction\n\n${renderMocks(mocks)}`,
+    "## House rules\n\nWritten by the user.",
+  ].join("\n\n");
+
+  /** `justInTimeProject` with the lean start on and a design of two mocks, of which the first chunk builds the Editor. */
+  async function leanProject() {
+    const project = await justInTimeProject(await tempDir());
+    const { store } = project;
+    await store.writeConfig({ ...(await store.readConfig()), chunks: { loop: true, review: true, lean: true } });
+    await store.writeText("spec.md", SPEC);
+    const plan = await store.readPlan();
+    const chunks = plan.chunks.map((chunk, i) =>
+      i === 0 ? { ...chunk, intent: "Builds the head of Mock 2." } : chunk,
+    );
+    await store.writePlan({ ...plan, chunks });
+    return project;
+  }
+
+  it("begins with the designs the chunk needs and lets the model read the rest", async () => {
+    const { root } = await leanProject();
+    const { chunker, results } = await deliver(root, [
+      uses(
+        call("read_design", { part: "high level design: background" }),
+        call("read_design", { part: "Mock 1: Lobby" }),
+        call("read_design", { part: "Mock 9" }),
+      ),
+      uses(write(SUM, SUM_V1), call("finish")),
+    ]);
+
+    const first = chunker.requests[0]?.messages[0]?.content ?? "";
+    expect(first).toContain("<h1>Editor screen</h1>");
+    expect(first).toContain("Adds numbers.");
+    expect(first).toContain("Written by the user.");
+    expect(first).not.toContain("<h1>Lobby screen</h1>");
+    expect(first).not.toContain("People kept adding by hand.");
+    expect(first).toContain("- High Level Design: Background");
+    expect(first).toContain("- Mock 1: Lobby");
+    expect(chunker.requests[0]?.omitSkills).toContain("frontend-design");
+    const [background, lobby, unknown] = results(1).map((result) => result.output);
+    expect(background).toContain("People kept adding by hand.");
+    expect(lobby).toContain("<h1>Lobby screen</h1>");
+    expect(unknown).toContain("There is no part called Mock 9");
+    expect(chunker.requests[1]?.tools).toEqual(chunker.requests[0]?.tools);
+  });
+
+  it("gives a model that turns out not to take tools the designs in full", async () => {
+    const { root } = await leanProject();
+    const { chunker } = await deliver(root, [JSON.stringify(filesReply({ [SUM]: SUM_V1 }))], { refuses: true });
+    const request = chunker.requests[0];
+    expect(request?.messages[0]?.content).toContain("<h1>Lobby screen</h1>");
+    expect(request?.messages[0]?.content).toContain("People kept adding by hand.");
+    expect(request?.messages[0]?.content).not.toContain("read_design");
+    expect(request?.omitSkills).toBeUndefined();
+  });
+
+  const reviewed = [uses(write(SUM, SUM_V1), call("finish")), uses(write(SUM, `// Adds.\n${SUM_V1}`), call("finish"))];
+
+  it("has a review's fixes made in the conversation that wrote the chunk", async () => {
+    const { root } = await leanProject();
+    const { chunker } = await deliver(root, reviewed, { logicProblem: "It needs a comment." });
+    const [first, second] = chunker.requests.map((request) => request.messages);
+    expect(second?.slice(0, first?.length)).toEqual(first);
+    expect(second?.at(-1)?.content).toContain("It needs a comment.");
+    expect(await readSum(root)).toBe(`// Adds.\n${SUM_V1}`);
+  });
+
+  it("is off by default: a review's fixes start a conversation of their own, with every design", async () => {
+    const { root, store } = await leanProject();
+    await store.writeConfig({ ...(await store.readConfig()), chunks: undefined });
+    const { chunker } = await deliver(root, reviewed, { logicProblem: "It needs a comment." });
+    expect(chunker.requests[0]?.messages[0]?.content).toContain("<h1>Lobby screen</h1>");
+    expect(chunker.requests[0]?.omitSkills).toBeUndefined();
+    expect(chunker.requests[1]?.messages[0]?.content).toContain("<h1>Lobby screen</h1>");
+    expect(chunker.requests[1]?.messages.some((message) => message.toolResults !== undefined)).toBe(false);
   });
 });
 
