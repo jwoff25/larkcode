@@ -52,7 +52,7 @@ import { diagnoseFailure, diagnosisIssue, diagnosisNote, fixRoundGaveUp } from "
 import { isGeneratedPath } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
-import { renderFile } from "./snapshot.js";
+import { renderCurrentFile } from "./snapshot.js";
 import { writingGuide } from "./writing-guide.js";
 
 /** The chunker's alternative to a rejected chunk: a different approach, and the files that implement it. */
@@ -140,7 +140,7 @@ function renderAlternativeMessages(input: AlternativePromptInput): { role: "user
       lineBudgetLine(limit),
     ...rejected.map(({ attempt, patch }, i) => renderAttempt(attempt, patch, i + 1)),
     ...files.map((file) =>
-      file.current === undefined ? `${file.path} doesn't exist yet.` : `Now:\n${renderFile(file.path, file.current)}`,
+      file.current === undefined ? `${file.path} doesn't exist yet.` : renderCurrentFile(file.path, file.current),
     ),
     laterChunks.length === 0
       ? "This is the last chunk."

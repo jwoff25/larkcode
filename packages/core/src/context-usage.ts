@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
-import { DEFAULT_MAX_CONTEXT } from "@larkcode/providers";
+import { contextWindowOf } from "@larkcode/providers";
 import type { Chat, Config, LogEvent, Role } from "@larkcode/schema";
 import { splitAtSummary } from "./chat-history.js";
+import { withKnownWindows } from "./model-windows.js";
 import { HarnessStore } from "./store.js";
 
 /** The calls that answer a chat message: the planner's read of it, or the explainer's answer in explain mode. */
@@ -53,7 +54,7 @@ export function contextUsage(config: Config, events: readonly LogEvent[], chat: 
 function toContextUse(config: Config, event: Extract<LogEvent, { type: "model-call" }>): ContextUse | undefined {
   const ref = config.models[event.role];
   if (!ref) return undefined;
-  const maxContext = ref.maxContext ?? DEFAULT_MAX_CONTEXT[ref.provider];
+  const maxContext = contextWindowOf(ref);
   const { inputTokens, promptTokens: estimate } = event;
   // A local server that cut the prompt to its window reports only what was left, so an estimate over the window wins.
   const isCut = estimate !== undefined && estimate > maxContext && (inputTokens ?? 0) <= maxContext;
@@ -73,10 +74,13 @@ function toContextUse(config: Config, event: Extract<LogEvent, { type: "model-ca
  * What fills the project's models' context windows. Changes nothing.
  * @throws HarnessValidationError when LarkCode's state has a bad file.
  */
-export async function readContextUsage(projectRoot: string): Promise<ContextUsage> {
+export async function readContextUsage(
+  projectRoot: string,
+  env: Readonly<Record<string, string | undefined>>,
+): Promise<ContextUsage> {
   const store = new HarnessStore(resolve(projectRoot));
   const [config, events, chat] = await Promise.all([store.readConfig(), store.readLog(), store.readChat()]);
-  return contextUsage(config, events, chat);
+  return contextUsage(await withKnownWindows(config, env), events, chat);
 }
 
 /** The share of the window a prompt took, as a whole percentage; over 100 when it didn't fit. */

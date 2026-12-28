@@ -14,6 +14,7 @@ import {
   providerForRole,
   showPath,
   trustQuestion,
+  withModelWindows,
 } from "@larkcode/core";
 import type { ModelProvider } from "@larkcode/providers";
 import type { Role } from "@larkcode/schema";
@@ -51,7 +52,7 @@ export function stateFile(store: HarnessStore, file: string, io: Io): string {
  * code get the project's AGENTS.md / CLAUDE.md instructions and skills (see `guidedProviders`).
  */
 export async function providersFor(store: HarnessStore, io: Io): Promise<(role: Role) => ModelProvider> {
-  const config = await store.readConfig();
+  const config = await withModelWindows(await store.readConfig(), { env: io.env, fetch: io.fetch });
   const trust = cliEndpointTrust(io);
   // The log is innermost, so it measures the whole prompt, instructions and skills included.
   return guidedProviders(

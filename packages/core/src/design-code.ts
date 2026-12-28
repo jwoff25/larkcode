@@ -73,48 +73,91 @@ export const DESIGN_PLAN_RULE =
 export interface SplitDesign {
   /** The HLD with each mock's code replaced by a pointer to the design code. */
   spec: string;
-  /** The mocks in full, the ones the chunk names first; "" when the HLD has none. */
+  /** The mocks in full, in the HLD's order; "" when the HLD has none. */
   designCode: string;
+  /** The numbers of the mocks the chunk builds, which are never left out; unset when it doesn't say, so all of them. */
+  neededMocks?: readonly number[];
 }
 
 /**
  * Takes the mocks out of `spec`, so that a model with a small context window can be given a summary of the text without
- * losing the design code to it (see `fitInput`). The mocks `chunk` names come first: they are the last to be cut.
+ * losing the design code to it (see `fitInput`). The mocks keep their order, whichever `chunk` needs, so every chunk's
+ * request starts the same and the provider's prompt cache covers them.
  */
 export function splitDesignCode(
   spec: string,
-  chunk: Pick<PlanChunk, "title" | "intent"> & Partial<Pick<PlanChunk, "items">>,
+  chunk: Pick<PlanChunk, "title" | "intent"> & Partial<Pick<PlanChunk, "items" | "verify">>,
 ): SplitDesign {
-  const words = [chunk.title, chunk.intent, ...(chunk.items ?? []).map((item) => item.detail)].join("\n").toLowerCase();
-  const sections = [...spec.matchAll(MOCK_SECTION)].map((match, i) => ({
-    text: match[0].trim(),
-    isNamed: new RegExp(`\\bmock ${i + 1}\\b`).test(words) || (!!match[1] && words.includes(match[1].toLowerCase())),
-  }));
-  const ordered = [...sections.filter((s) => s.isNamed), ...sections.filter((s) => !s.isNamed)];
+  const words = [chunk.title, chunk.intent, ...(chunk.items ?? []).map((item) => item.detail), chunk.verify ?? ""]
+    .join("\n")
+    .toLowerCase();
+  const named = mockNumbersIn(words);
+  const neededMocks = mocksOf(spec).flatMap(({ screen }, i) =>
+    named.has(i + 1) || (screen !== "" && words.includes(screen.toLowerCase())) ? [i + 1] : [],
+  );
+  return { ...withoutMocks(spec), ...(neededMocks.length === 0 ? {} : { neededMocks }) };
+}
+
+/** `spec` with a pointer in place of each mock's code, and that code on its own. */
+export function withoutMocks(spec: string): Pick<SplitDesign, "spec" | "designCode"> {
   return {
     spec: spec.replace(MOCK_SECTION, (_match, screen?: string) =>
       screen === undefined ? "_(A mock: see the design code.)_" : `### Mock: ${screen}\n\n_(See the design code.)_`,
     ),
-    designCode: ordered.map((section) => section.text).join("\n\n"),
+    designCode: [...spec.matchAll(MOCK_SECTION)].map((match) => match[0].trim()).join("\n\n"),
   };
 }
+
+/** "mock 2", "mocks 1, 2 and 3" or "mocks 1–3", in lower case. */
+const MOCK_NUMBERS = /\bmocks?\s+(\d+(?:(?:\s*(?:,\s*and|,|and|&|or|to|through|[-–—])\s*)(?:mock\s+)?\d+)*)/g;
+const NUMBER_OR_RANGE = /(\d+)(?:\s*(?:to|through|[-–—])\s*(?:mock\s+)?(\d+))?/g;
+
+/** The numbers of the mocks a chunk's `words` name. */
+function mockNumbersIn(words: string): Set<number> {
+  const numbers = new Set<number>();
+  for (const [, list = ""] of words.matchAll(MOCK_NUMBERS)) {
+    for (const [, first, last = first] of list.matchAll(NUMBER_OR_RANGE)) {
+      // A design has a handful of mocks: a larger number is a size that follows the mock's name.
+      for (let n = Number(first); n <= Math.min(Number(last), MAX_MOCK_NUMBER); n++) numbers.add(n);
+    }
+  }
+  return numbers;
+}
+
+const MAX_MOCK_NUMBER = 50;
 
 /** The design code and how to use it, as parts of a prompt; nothing when there is none. */
 export function renderDesignCode(designCode: string | undefined): string[] {
   return designCode ? [`${DESIGN_CODE_RULE}\n\nThe design code:\n\n${designCode}`] : [];
 }
 
-/** As many of `designCode`'s mocks, whole and from the first, as fit in `maxTokens`, and the names of the rest. */
-export function fitDesignCode(designCode: string, maxTokens: number): { designCode: string; dropped: string[] } {
+/**
+ * `designCode` in about `maxTokens`: the mocks in `needed` always and whole, however long, and of the others, whole and
+ * from the first, as many as still fit. `dropped` names the rest. Without `needed`, all of them are.
+ */
+export function fitDesignCode(
+  designCode: string,
+  maxTokens: number,
+  needed?: readonly number[],
+): { designCode: string; dropped: string[] } {
+  const mocks = [...designCode.matchAll(MOCK_SECTION)].map(([text, screen], i) => ({
+    text: text.trim(),
+    screen: screen ?? "a mock",
+    tokens: estimateTokens(text),
+    isNeeded: needed === undefined || needed.includes(i + 1),
+  }));
+  let room = maxTokens;
+  for (const mock of mocks) if (mock.isNeeded) room -= mock.tokens;
   const kept: string[] = [];
   const dropped: string[] = [];
-  let tokens = 0;
-  for (const match of designCode.matchAll(MOCK_SECTION)) {
-    const size = estimateTokens(match[0]);
-    if (tokens + size <= maxTokens) {
-      kept.push(match[0].trim());
-      tokens += size;
-    } else dropped.push(match[1] ?? "a mock");
+  for (const { text, screen, tokens, isNeeded } of mocks) {
+    if (!isNeeded && tokens > room) {
+      dropped.push(screen);
+      continue;
+    }
+    kept.push(text);
+    if (!isNeeded) room -= tokens;
   }
+  if (dropped.length > 0) kept.push(`(Mocks left out because this chunk doesn't build them: ${dropped.join(", ")}.)`);
   return { designCode: kept.join("\n\n"), dropped };
 }

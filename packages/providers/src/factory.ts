@@ -25,7 +25,7 @@ export { DEFAULT_API_KEY_ENV };
 /** Where a local Ollama server serves its OpenAI-style API. */
 export const OLLAMA_DEFAULT_BASE_URL = "http://localhost:11434/v1";
 
-/** Context window assumed when `maxContext` isn't set. Unknown servers get a small, safe default. */
+/** Context window assumed when neither `maxContext` nor the model says (see `contextWindowOf`). Unknown servers get a small, safe default. */
 export const DEFAULT_MAX_CONTEXT: Readonly<Record<ProviderKind, number>> = {
   anthropic: 200_000,
   openai: 128_000,
@@ -44,6 +44,21 @@ export const DEFAULT_MAX_CONTEXT: Readonly<Record<ProviderKind, number>> = {
   ollama: 8_192,
   "openai-compatible": 8_192,
 };
+
+/**
+ * Model Studio's models with a 1M window, by its documentation, among many with less: the Token Plan and Qwen's own API
+ * serve several makers' models, so one size for each provider would leave most of the window unused.
+ */
+const MODEL_STUDIO_1M =
+  /^(qwen4-(max|35b-a3b)|qwen3\.8-(max|flash)|qwen3\.7-(max|plus|flash)|qwen3\.[56]-(plus|flash)|qwen3-coder-flash|qwen-(plus|flash)(?!-character)|deepseek-v4(\.\d+)?-(flash|pro)|glm-5\.[234]|kimi-k3)(?![\d.])/i;
+const MODEL_STUDIO_PROVIDERS: ReadonlySet<ProviderKind> = new Set(["qwen", "alibaba-token-plan"]);
+
+/** The context window LarkCode counts on for `ref`: the one set by hand, the model's own, or its provider's default. */
+export function contextWindowOf({ provider, model, maxContext }: ModelRef): number {
+  if (maxContext !== undefined) return maxContext;
+  if (MODEL_STUDIO_PROVIDERS.has(provider) && MODEL_STUDIO_1M.test(model)) return 1_000_000;
+  return DEFAULT_MAX_CONTEXT[provider];
+}
 
 /**
  * Limits for Qwen's thinking models on Model Studio, which otherwise reason without bound: a long or looping
@@ -146,7 +161,7 @@ export interface CreateProviderOptions {
 export function createProvider(ref: ModelRef, options: CreateProviderOptions): ModelProvider {
   const id = `${ref.provider}:${ref.model}`;
   const apiKey = resolveApiKey(ref, options.env);
-  const maxContext = ref.maxContext ?? DEFAULT_MAX_CONTEXT[ref.provider];
+  const maxContext = contextWindowOf(ref);
   const common = {
     id,
     timeoutMs: options.timeoutMs,

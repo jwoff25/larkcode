@@ -10,7 +10,7 @@ import type { Role } from "@larkcode/schema";
 import { modelName, narrate } from "./activity.js";
 import { summarize } from "./compaction.js";
 import { promptRoom } from "./context-window.js";
-import { fitDesignCode } from "./design-code.js";
+import { fitDesignCode, withoutMocks } from "./design-code.js";
 import { LarkCodeError } from "./errors.js";
 import type { RolePrompt } from "./role-call.js";
 
@@ -41,8 +41,9 @@ export interface FitInputOptions {
 
 /**
  * `input`, with its designs (the string fields `spec` and `lld`) summarized by the role's own model as far as it takes
- * for the prompt to fit the model's context window, then without the mocks there is still no room for. Unchanged when it fits, and when there is nothing to shorten or the
- * summary fails: the request is then sent as it is.
+ * for the prompt to fit the model's context window, then without the mocks its chunk doesn't build. The mocks it needs
+ * always go in, whole. Unchanged when it fits, and when there is nothing to shorten or the summary fails: the request
+ * is then sent as it is.
  */
 export async function fitInput<TInput>(
   provider: ModelProvider,
@@ -54,14 +55,14 @@ export async function fitInput<TInput>(
   const excess = (messages: readonly Message[]) =>
     estimateTokens(prompt.system) + estimateSchemaTokens(prompt.schema) + estimateMessageTokens(messages) - room;
   let fitted = input;
-  for (const { field, text } of designsOf(input)) {
+  for (const { field, text, mocks } of designsOf(input, prompt.role)) {
     const over = excess(prompt.render(fitted));
     if (over <= 0) return fitted;
     const tokens = estimateTokens(text);
     const maxTokens = Math.floor(Math.max(tokens * MIN_SUMMARY_SHARE, tokens - over));
     try {
       const summary = await designSummary({ provider, role: prompt.role, field, text, maxTokens, signal });
-      fitted = { ...fitted, [field]: summary };
+      fitted = { ...fitted, [field]: mocks === "" ? summary : `${summary}\n\nThe mocks, in full:\n\n${mocks}` };
     } catch (err) {
       if (signal?.aborted || !(err instanceof LarkCodeError)) throw err;
       narrate(`I couldn't summarize the ${DESIGN_FIELDS[field]}, so I'm sending all of it. ${err.message}`);
@@ -71,33 +72,46 @@ export async function fitInput<TInput>(
 }
 
 /**
- * `input` with whole mocks taken out of its design code (the string field `designCode`) when it is still `over` tokens
- * too long. Design code is never summarized: a model can only carry over exact values it can see.
+ * `input` with the mocks its chunk doesn't build (not in `neededMocks`) taken out of its design code (the string field
+ * `designCode`) as far as it takes when it is still `over` tokens too long. The mocks it builds stay whole even when the
+ * prompt is then too long, which the user is told (see `checkPromptFits`): a model can only carry over exact values it
+ * can see, and a screen built without its mock is wrong.
  */
 function fitDesignCodeInput<TInput>(input: TInput, over: number): TInput {
   if (over <= 0 || typeof input !== "object" || input === null) return input;
-  const { designCode } = input as { designCode?: unknown };
+  const { designCode, neededMocks } = input as { designCode?: unknown; neededMocks?: readonly number[] };
   if (typeof designCode !== "string" || designCode === "") return input;
-  const fitted = fitDesignCode(designCode, estimateTokens(designCode) - over);
+  const fitted = fitDesignCode(designCode, estimateTokens(designCode) - over, neededMocks);
+  if (fitted.dropped.length === 0) return input;
   narrate(
-    `The model's context window has no room for ${fitted.dropped.length === 1 ? "one mock" : `${fitted.dropped.length} mocks`} ` +
-      `(${fitted.dropped.join(", ")}), so this request leaves ${fitted.dropped.length === 1 ? "it" : "them"} out and the ` +
-      "design may not be followed exactly. A model with a larger context window avoids this.",
+    `To fit the model's context window, this request leaves out the mocks this chunk doesn't build ` +
+      `(${fitted.dropped.join(", ")}). The ones it builds are in it in full.`,
   );
   return { ...input, designCode: fitted.designCode };
 }
 
+/** Roles that write the design, the plan or the code: they need the HLD's mocks word for word. */
+const ROLES_FOLLOWING_MOCKS: ReadonlySet<Role> = new Set(["planner", "chunker"]);
+
+/** A design in a role's input: the text to summarize, and the mocks taken out of it to go back in whole. */
+interface DesignText {
+  field: DesignField;
+  text: string;
+  mocks: string;
+}
+
 /** The designs in a role's input worth summarizing, longest first. */
-function designsOf(input: unknown): { field: DesignField; text: string }[] {
+function designsOf(input: unknown, role: Role): DesignText[] {
   if (typeof input !== "object" || input === null) return [];
   const { spec, lld } = input as Partial<Record<DesignField, unknown>>;
-  return [
-    { field: "spec" as const, text: spec },
-    { field: "lld" as const, text: lld },
-  ]
-    .flatMap(({ field, text }) =>
-      typeof text === "string" && estimateTokens(text) >= MIN_DESIGN_TOKENS ? [{ field, text }] : [],
-    )
+  const designs: DesignText[] = [];
+  if (typeof spec === "string") {
+    const split = ROLES_FOLLOWING_MOCKS.has(role) ? withoutMocks(spec) : { spec, designCode: "" };
+    designs.push({ field: "spec", text: split.spec, mocks: split.designCode });
+  }
+  if (typeof lld === "string") designs.push({ field: "lld", text: lld, mocks: "" });
+  return designs
+    .filter(({ text }) => estimateTokens(text) >= MIN_DESIGN_TOKENS)
     .sort((a, b) => b.text.length - a.text.length);
 }
 

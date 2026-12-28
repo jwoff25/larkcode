@@ -1,4 +1,4 @@
-import type { ModelProvider } from "@larkcode/providers";
+import { estimateTokens, type ModelProvider } from "@larkcode/providers";
 import {
   type AnswerKey,
   type Chunk,
@@ -270,7 +270,9 @@ export async function generateForPlan(
     Promise.all(planChunk.files.map(async (path) => ({ path, content: await git.tryShowFile(baseSha, path) }))),
   ]);
   const chunker = options.providerFor("chunker");
-  const shown = await snapshotFor(snapshot, [chunker], chunkFocus(planChunk, spec));
+  const design = splitDesignCode(spec, planChunk);
+  const designTokens = estimateTokens(design.spec + design.designCode + lld);
+  const shown = await snapshotFor(snapshot, [chunker], chunkFocus(planChunk, spec), designTokens);
   const shownPaths = new Set(shown.files.map((file) => file.path));
   const laterChunks = plan.chunks.slice(index + 1).filter((c) => c.status === "pending" || c.status === "partial");
   const env = scrubEnv(options.env, apiKeyEnvNames(config));
@@ -283,10 +285,10 @@ export async function generateForPlan(
   });
   try {
     const { baseSha: startSha } = await store.readAnswerKey();
-    const design = await designReviewFor({ store, config, spec, planChunk, options, worktree, env, startSha });
+    const designReview = await designReviewFor({ store, config, spec, planChunk, options, worktree, env, startSha });
     const { loop, review } = chunkSettings(config);
     return await generateChunk({
-      design,
+      design: designReview,
       loop,
       logicReviewer: review ? options.providerFor("planner") : undefined,
       chunker,
@@ -294,7 +296,7 @@ export async function generateForPlan(
       worktree,
       baseSha,
       input: {
-        ...splitDesignCode(spec, planChunk),
+        ...design,
         lld,
         conventions,
         chunk: planChunk,

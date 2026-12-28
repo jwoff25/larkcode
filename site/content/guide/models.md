@@ -141,7 +141,7 @@ The sign-in works in the app and on the command line. `larkcode chatgpt models` 
 | `model`           | The model's id at that provider                                                                |
 | `baseUrl`         | Another endpoint, such as a proxy; must not contain a username or password                     |
 | `apiKeyEnv`       | Read the key from this variable instead of the default (local servers: adds a key)             |
-| `maxContext`      | The model's context window, in tokens                                                          |
+| `maxContext`      | The model's context window, in tokens; leave it out to use what the provider lists             |
 | `maxOutputTokens` | The reply limit; set it for Claude models newer than LarkCode knows, which otherwise get 4,096 |
 | `effort`          | How hard the model thinks: `low`, `medium`, `high` or `max` (see below)                        |
 | `thinkingBudget`  | Qwen and Token Plan only: the most tokens the model may think per reply (default 8,192)        |
@@ -187,7 +187,14 @@ and makes it fit:
   512,000 or more.
 - **Designs.** An HLD or LLD that still doesn't fit is summarized for that request. The design itself doesn't change.
 
-If a request is too long even then, LarkCode sends it and says so in the chat. Set `maxContext` to what the model
+- **Screen mocks.** The mocks a chunk builds always go in whole, because the design is followed from their code. The
+  project's files give way to them first. Only mocks the chunk doesn't build can be left out, and the chat says so.
+
+LarkCode takes each model's window from its provider's list of models, or from the public models.dev list when the
+provider doesn't say, and remembers it for a week in `model-windows.json` in your LarkCode folder. A `maxContext` you
+set always wins. Ollama isn't asked, since its window depends on how you run it.
+
+If a request is too long even then, LarkCode sends it and says so in the chat. If you set `maxContext`, make it what the model
 really takes: too low and LarkCode leaves out more than it has to, too high and a local server may cut the prompt
 without telling anyone. For Ollama, set it to the model's `num_ctx`.
 

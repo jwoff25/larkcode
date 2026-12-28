@@ -31,7 +31,7 @@ import type { GitHelper } from "./git.js";
 import { reviewChunkLogic } from "./logic-review.js";
 import { LoopSpending } from "./loop-spending.js";
 import type { ProjectExplorer } from "./project-tools.js";
-import { renderFile } from "./snapshot.js";
+import { renderCurrentFile } from "./snapshot.js";
 import { uiKindOfFiles } from "./ui-skills.js";
 import { writingGuide } from "./writing-guide.js";
 
@@ -159,7 +159,7 @@ function renderChunkGenerateMessages(
     ...files.map((file) => {
       if (file.content === undefined) return `${file.path} doesn't exist yet.`;
       if (file.isInProject) return `${file.path} is shown above, in the project as it is now.`;
-      return `Now:\n${renderFile(file.path, file.content)}`;
+      return renderCurrentFile(file.path, file.content);
     }),
   ];
   const messages: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: parts.join("\n\n") }];

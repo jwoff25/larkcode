@@ -57,6 +57,7 @@ export * from "./manual-tests-prompt.js";
 export * from "./margin-notes.js";
 export * from "./model-check.js";
 export * from "./model-list.js";
+export * from "./model-windows.js";
 export * from "./outline-plan.js";
 export * from "./page-audit.js";
 export * from "./permissions.js";

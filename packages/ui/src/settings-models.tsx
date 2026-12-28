@@ -280,7 +280,7 @@ function ModelRow({ role, fields, loadModels, errors, onChange, onUseForEveryRol
               label="Context window (tokens)"
               value={fields.maxContext}
               inputMode="numeric"
-              placeholder="provider's default"
+              placeholder="what the provider lists"
               error={errors[`${key}.maxContext`]}
               onChange={(maxContext) => change({ maxContext })}
             />

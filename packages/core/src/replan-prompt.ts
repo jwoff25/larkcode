@@ -6,7 +6,7 @@ import { designCodeRuleFor } from "./design-code.js";
 import type { FileContent } from "./git.js";
 import { nextFreeChunkId, type ReplanOutput, type ReplanShape, replanOutputSchema } from "./replan-plan.js";
 import type { RolePrompt } from "./roles.js";
-import { renderFile } from "./snapshot.js";
+import { renderCurrentFile, renderFile } from "./snapshot.js";
 import { writingGuide } from "./writing-guide.js";
 
 /** Input to the re-plan prompt. */
@@ -85,7 +85,7 @@ function renderReplanMessages(input: ReplanPromptInput): { role: "user" | "assis
         `Chunk ${chunkId} as planned before the change:\n${files.map((f) => renderFile(f.path, f.content)).join("\n\n")}`,
     ),
     ...current.map(({ path, content }) =>
-      content === undefined ? `${path} doesn't exist now.` : `Now:\n${renderFile(path, content)}`,
+      content === undefined ? `${path} doesn't exist now.` : renderCurrentFile(path, content),
     ),
     `New chunk ids start at ${nextFreeChunkId(shape)}.`,
     `Line budget per chunk (lines added plus removed): aim for ${budget.targetMin} to ${budget.targetMax}. A chunk ` +

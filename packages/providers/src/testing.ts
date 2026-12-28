@@ -154,6 +154,8 @@ export function fakeModelServer(reply: (request: RecordedRequest) => string): {
   const requests: RecordedRequest[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const request = recordRequest(input, init);
+    // Without a body it isn't a model call, but a look at the server's list of models, which it doesn't have.
+    if (request.body === undefined) return jsonResponse({ error: { message: "no list of models here" } }, 404);
     requests.push(request);
     const text = reply(request);
     if (request.url.endsWith("/messages")) return replyResponse(request, anthropicTextReply(text));

@@ -37,7 +37,7 @@ import { isGeneratedPath } from "./generated-files.js";
 import type { FileContent, GitHelper } from "./git.js";
 import type { LoopSpending } from "./loop-spending.js";
 import type { ProjectExplorer } from "./project-tools.js";
-import { isPrivatePath, renderFile } from "./snapshot.js";
+import { isPrivatePath, renderCurrentFile, renderFile } from "./snapshot.js";
 import { type UnusedSupport, unusedSupport, unusedSupportIssues } from "./support-usage.js";
 import { undeclaredPackageIssues, undeclaredPackages } from "./undeclared-packages.js";
 import { unwiredFileIssues, unwiredFilesInCommit, unwiredWarning } from "./wiring.js";
@@ -243,10 +243,8 @@ function renderChunkCodeMessages(input: ChunkCodePromptInput): { role: "user" | 
         `The user rejected this approach for the chunk; don't repeat it: ${attempt.summary} (${attempt.reason ?? "no reason given"})`,
     ),
     ...files.flatMap((file) => [
-      file.current === undefined ? `${file.path} doesn't exist yet.` : `Now:\n${renderFile(file.path, file.current)}`,
-      file.planned === undefined
-        ? `The plan doesn't create ${file.path} in this chunk.`
-        : `Planned after this chunk:\n${renderFile(file.path, file.planned)}`,
+      file.current === undefined ? `${file.path} doesn't exist yet.` : renderCurrentFile(file.path, file.current),
+      ...(isGeneratedPath(file.path) ? [] : [renderPlannedFile(file)]),
     ]),
   ];
   const messages: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: parts.join("\n\n") }];
@@ -259,6 +257,11 @@ function renderChunkCodeMessages(input: ChunkCodePromptInput): { role: "user" | 
       content: `That chunk didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\n${RETURN_FIXED_FILES}`,
     },
   ];
+}
+
+function renderPlannedFile({ path, planned }: ChunkFileState): string {
+  if (planned === undefined) return `The plan doesn't create ${path} in this chunk.`;
+  return `Planned after this chunk:\n${renderFile(path, planned)}`;
 }
 
 /** A diff cut to `MAX_DEPARTURE_DIFF_CHARS` for a prompt, saying where it was cut. */

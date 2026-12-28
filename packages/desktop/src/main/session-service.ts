@@ -94,6 +94,7 @@ import {
   withActivity,
   withAttachments,
   withCodeSelection,
+  withModelWindows,
   withoutCliGuidance,
   writeSpec,
 } from "@larkcode/core";
@@ -264,11 +265,19 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       const providerFor = options.providerFor;
       return (role) => journaled(providerFor(role));
     }
-    const config = await new HarnessStore(root).readConfig();
     const environment = await env();
+    const config = await sizedConfig(environment);
     const guided = guidedRoleProviders(config, environment);
     return (role) => journaled(guided(role));
   };
+
+  /** The project's config, with the context window each model's provider lists for it. */
+  const sizedConfig = async (environment: Readonly<Record<string, string | undefined>>): Promise<Config> =>
+    withModelWindows(await new HarnessStore(root).readConfig(), {
+      env: environment,
+      fetch: options.fetch,
+      trustFile: options.trustFile,
+    });
 
   /** The model for each role; the roles that design and write code get the project's instructions and skills. */
   const guidedRoleProviders = (config: Config, environment: Readonly<Record<string, string | undefined>>) => {
@@ -290,10 +299,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     if (prefetching) return;
     const controller = new AbortController();
     const done = (async () => {
-      const store = new HarnessStore(root);
-      const [config, environment] = await Promise.all([store.readConfig(), env()]);
-      const guided = guidedRoleProviders(config, environment);
-      const providerFor = options.providerFor ?? guided;
+      const environment = await env();
+      const providerFor = options.providerFor ?? guidedRoleProviders(await sizedConfig(environment), environment);
       await prefetchNextChunk(root, {
         providerFor,
         env: environment,
@@ -1224,7 +1231,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       return changedSinceApproval(new GitHelper(root), cursor.chunkId);
     },
     "session.tokenUsage": () => readTokenUsage(root),
-    "session.contextUsage": () => readContextUsage(root),
+    "session.contextUsage": async () => readContextUsage(root, await env()),
     "session.revertCommit": async ({ sha, files }) => {
       const commit = (await listChunkCommits(root)).find((c) => c.sha === sha);
       const title = commit?.title ?? sha.slice(0, 7);

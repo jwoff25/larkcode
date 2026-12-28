@@ -18,14 +18,16 @@ const LISTING_SHARE = 0.35;
 /**
  * `snapshot` as the models about to be asked something get it: a small project whole, and of a larger one only the
  * files that matter to `focus`, within what the smallest context window among `providers` allows. The other files stay
- * in the list, and roles look them up when they need them.
+ * in the list, and roles look them up when they need them. `reserved` is how many tokens the prompt's designs take
+ * (see `promptAllowance`).
  */
 export async function snapshotFor(
   snapshot: ProjectSnapshot,
   providers: readonly ModelProvider[],
   focus: RequestFocus,
+  reserved = 0,
 ): Promise<ProjectSnapshot> {
-  const allowances = await Promise.all(providers.map(promptAllowance));
+  const allowances = await Promise.all(providers.map((provider) => promptAllowance(provider, reserved)));
   const scale = Math.min(...providers.map(windowScale));
   const allowed = Math.min(MAX_PROJECT_TOKENS * scale, ...allowances.map(({ project }) => project));
   if (snapshotTokens(snapshot) <= Math.min(allowed, WHOLE_PROJECT_TOKENS * scale)) return snapshot;

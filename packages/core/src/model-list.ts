@@ -45,7 +45,8 @@ export async function listModels(source: ModelSource, options: ModelListOptions)
   }
 }
 
-async function accountModels(source: ModelSource, options: ModelListOptions): Promise<ListedModel[]> {
+/** The provider's own list for the user's key or sign-in; throws when it can't be read. */
+export async function accountModels(source: ModelSource, options: ModelListOptions): Promise<ListedModel[]> {
   if (source.provider === "chatgpt") {
     return new ChatGptAccount(defaultChatGptFile(options.env), { fetch: options.fetch }).models();
   }

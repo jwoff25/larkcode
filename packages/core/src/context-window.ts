@@ -45,6 +45,9 @@ const MIN_HISTORY_TOKENS = 1_500;
 /** How a prompt's room is split between the parts that grow with the project and the conversation. */
 const SHARES = { project: 0.5, history: 0.15, lookups: 0.25 } as const;
 
+/** The least of the shared room the project gets, however long the designs are: its file list, and the chunk's files. */
+const MIN_PROJECT_SHARE = 0.1;
+
 /** How many tokens each growing part of a prompt may take on one model. */
 export interface PromptAllowance {
   /** The project's file list and contents. */
@@ -66,13 +69,17 @@ export async function promptRoom({ capabilities }: ModelProvider): Promise<numbe
   return Math.max(0, maxContext - reply - added);
 }
 
-/** `promptRoom` split between the parts of a prompt that can be made smaller. */
-export async function promptAllowance(provider: ModelProvider): Promise<PromptAllowance> {
+/**
+ * `promptRoom` split between the parts of a prompt that can be made smaller. `reserved` is what the prompt's designs
+ * take: the project gives way to them, because a model can look up a file it wasn't sent, but not a design.
+ */
+export async function promptAllowance(provider: ModelProvider, reserved = 0): Promise<PromptAllowance> {
   const room = await promptRoom(provider);
   const shared = room - Math.min(INSTRUCTION_TOKENS, Math.floor(room / 3));
   const maxHistory = Math.min(LARGEST_HISTORY_TOKENS, MAX_HISTORY_TOKENS * windowScale(provider));
+  const left = shared * (1 - SHARES.lookups) - reserved;
   return {
-    project: Math.floor(shared * SHARES.project),
+    project: Math.floor(Math.max(shared * MIN_PROJECT_SHARE, Math.min(shared * SHARES.project, left))),
     history: Math.floor(Math.min(maxHistory, Math.max(MIN_HISTORY_TOKENS, shared * SHARES.history))),
     lookups: Math.floor(shared * SHARES.lookups),
   };

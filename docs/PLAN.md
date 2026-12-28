@@ -932,8 +932,12 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   one, only the files relevant to the request (`relevantFiles`: the files it names or the chunk changes, the ones
   sharing its words, what those load and are loaded by, and the top manifest, README and entry points), at most 30,000
   tokens, without a model call. Above a 128,000-token window these limits grow with it, up to 4 times (`windowScale`).
-  Roles look the others up. It lists folders when the file list is too long. `fitInput`, inside `runRole`, summarizes
-  the `spec` and `lld` of any role's input that still doesn't fit. A prompt that is too long after all that is sent
+  Roles look the others up. It lists folders when the file list is too long. A chunk's project files give way to its designs (`promptAllowance`'s `reserved`), and
+  generated files such as lockfiles are named without their contents (`renderCurrentFile`). `fitInput`, inside `runRole`,
+  summarizes the `spec` and `lld` of any role's input that still doesn't fit, with the HLD's mocks kept word for word
+  for the planner and chunker. The mocks a chunk names (`neededMocks`; all of them when it names none) are never left
+  out. A model's window is its `maxContext`, else what its provider or models.dev lists (`withModelWindows`, cached for a
+  week in `model-windows.json` in the user's folder), else `contextWindowOf`'s default. A prompt that is too long after all that is sent
   with a note (`checkPromptFits`). Counts are estimates (`estimateTokens`); `model-call` log events carry both the
   estimate and the provider's count, from which `session.contextUsage` works out the meter.
 - **Queued messages.** A message sent while something runs is queued in the renderer (`useSession` `queue`), shown

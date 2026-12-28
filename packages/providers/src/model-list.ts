@@ -40,7 +40,7 @@ const NOT_TEXT =
 
 const tokenCount = z.number().int().positive().nullish().catch(undefined);
 
-/** The list most providers share: OpenAI's, with the extra fields Anthropic and Kimi add. */
+/** The list most providers share: OpenAI's, with the extra fields Anthropic, Kimi, OpenRouter and vLLM add. */
 const ModelsReplySchema = z.object({
   data: z.array(
     z.object({
@@ -49,6 +49,7 @@ const ModelsReplySchema = z.object({
       created: z.number().nullish(),
       max_input_tokens: tokenCount,
       context_length: tokenCount,
+      max_model_len: tokenCount,
     }),
   ),
 });
@@ -103,7 +104,9 @@ export async function listProviderModels(source: ModelSource, options: ListModel
   const reply = await getJson(provider, pageUrl, headers, options);
   return parseReply(provider, ModelsReplySchema, reply)
     .data.toSorted((a, b) => (b.created ?? 0) - (a.created ?? 0))
-    .map((model) => listed(model.id, model.display_name, model.max_input_tokens ?? model.context_length))
+    .map((model) =>
+      listed(model.id, model.display_name, model.max_input_tokens ?? model.context_length ?? model.max_model_len),
+    )
     .filter(writesText);
 }
 

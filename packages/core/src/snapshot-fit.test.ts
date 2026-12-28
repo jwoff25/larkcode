@@ -63,6 +63,20 @@ describe("folderListing", () => {
 describe("snapshotFor", () => {
   const large = scriptedProvider([], { maxContext: 128_000 }).provider;
 
+  it("gives way to the designs, but keeps room for some files", async () => {
+    const provider = scriptedProvider([], { maxContext: 48_000 }).provider;
+    const files = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`cart${i}.ts`, 1_800]));
+    const sent = async (reserved: number) =>
+      (await snapshotFor(snapshotOf(files), [provider], { text: "", files: Object.keys(files) }, reserved)).files
+        .length;
+
+    const [alone, withDesigns, crowded] = [await sent(0), await sent(15_000), await sent(500_000)];
+
+    expect(withDesigns).toBeLessThan(alone);
+    expect(crowded).toBeLessThan(withDesigns);
+    expect(crowded).toBeGreaterThan(0);
+  });
+
   it("sends a small project whole", async () => {
     const snapshot = snapshotOf({ "a.ts": 300, "b.ts": 300 });
     expect(await snapshotFor(snapshot, [large], { text: "a.ts" })).toBe(snapshot);

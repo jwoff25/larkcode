@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { isBinaryContent } from "./binary-content.js";
 import { hideIfEnvFile, isEnvFile, readHiddenEnvFile } from "./env-files.js";
 import { hasErrorCode } from "./errors.js";
-import { isGeneratedFile } from "./generated-files.js";
+import { isGeneratedFile, isGeneratedPath } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 import { HARNESS_DIR } from "./store.js";
 
@@ -127,6 +127,13 @@ export function renderSnapshot(
     );
   }
   return sections.join("\n\n");
+}
+
+/** A file a chunk may change, as it is now. One that a tool writes, such as a lockfile, is named without its contents. */
+export function renderCurrentFile(path: string, content: string): string {
+  if (isGeneratedPath(path))
+    return `${path} exists. A tool writes it, so its contents aren't shown: never write it yourself.`;
+  return `Now:\n${renderFile(path, content)}`;
 }
 
 /** One file as prompt text, between markers that are unlikely to appear in code. */

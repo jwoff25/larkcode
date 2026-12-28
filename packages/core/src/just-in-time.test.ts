@@ -326,6 +326,24 @@ describe("just-in-time delivery", () => {
     expect(request).toContain("src/sum.mjs is shown above, in the project as it is now.");
   });
 
+  it("names a lockfile the chunk lists without sending its contents", async () => {
+    const { root, store } = await justInTimeProject(await tempDir());
+    await writeFile(join(root, "package-lock.json"), '{"lockfileVersion": 3, "packages": {"left-pad": {}}}\n');
+    const plan = await store.readPlan();
+    const chunks = plan.chunks.map((c, i) => (i === 0 ? { ...c, files: [...c.files, "package-lock.json"] } : c));
+    await store.writePlan({ ...plan, chunks });
+    const { chunker, providerFor } = deliveryModels(
+      [EXPLAIN_1],
+      [{ files: [{ path: "src/sum.mjs", content: SUM_V1 }] }],
+    );
+
+    await nextChunk(root, { providerFor, env });
+
+    const request = chunker.requests[0]?.messages[0]?.content ?? "";
+    expect(request).toContain("package-lock.json exists. A tool writes it");
+    expect(request).not.toContain("left-pad");
+  });
+
   it("sends back a chunk that breaks an existing test, though it changes no test, and lets it update that test", async () => {
     const { root } = await justInTimeProject(await tempDir());
     await mkdir(join(root, "src"));

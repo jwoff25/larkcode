@@ -2,12 +2,7 @@ import type { ModelRef } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ProviderConfigError } from "./errors.js";
-import {
-  createProvider,
-  DEFAULT_MAX_CONTEXT,
-  QWEN_DEFAULT_MAX_OUTPUT_TOKENS,
-  QWEN_THINKING_BUDGET,
-} from "./factory.js";
+import { contextWindowOf, createProvider, QWEN_DEFAULT_MAX_OUTPUT_TOKENS, QWEN_THINKING_BUDGET } from "./factory.js";
 import { generateObject } from "./structured.js";
 import { openAiTextReply, openAiToolReply, scriptedFetch } from "./testing.js";
 
@@ -76,7 +71,7 @@ describe("createProvider: Chinese model makers", () => {
       });
 
       expect(result.value).toEqual({ answer: "42" });
-      expect(provider.capabilities.maxContext).toBe(DEFAULT_MAX_CONTEXT[ref.provider]);
+      expect(provider.capabilities.maxContext).toBe(contextWindowOf(ref));
       expect(requests[0]?.url).toBe(url);
       expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${key}`);
       expect(requests[0]?.body).toMatchObject({ model: ref.model });
@@ -333,5 +328,25 @@ describe("createProvider: Chinese model makers", () => {
           "apiKeyEnv in the project's config.json.",
       ),
     );
+  });
+});
+
+describe("contextWindowOf", () => {
+  it.each([
+    ["deepseek-v4.1-flash-1214", 1_000_000],
+    ["deepseek-v4-pro", 1_000_000],
+    ["qwen3.8-max", 1_000_000],
+    ["qwen-plus-latest", 1_000_000],
+    ["glm-5.3", 1_000_000],
+    ["qwen-plus-character", 128_000],
+    ["qwen3.5-27b", 128_000],
+    ["MiniMax-M2.5", 128_000],
+  ])("knows %s on Model Studio has %i tokens", (model, tokens) => {
+    expect(contextWindowOf({ provider: "alibaba-token-plan", model })).toBe(tokens);
+  });
+
+  it("goes by a size set by hand first", () => {
+    const ref = { provider: "alibaba-token-plan", model: "deepseek-v4.1-flash", maxContext: 64_000 } as const;
+    expect(contextWindowOf(ref)).toBe(64_000);
   });
 });

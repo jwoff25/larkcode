@@ -5139,6 +5139,24 @@ sent; in Explain mode its notes are on the right lines. No message ever says the
 **Expected:** the message is still sent. A note gives its size and says to raise the context size in Settings or choose
 another model. The meter is red and over 100%.
 
+### CX-7 The window comes from the provider
+
+1. In Settings, pick a model with a window that isn't its provider's usual one, such as `deepseek-v4.1-flash-1214` on
+   Alibaba Token Plan, and leave **Context window** empty. Save, send a message and open the meter.
+2. Set **Context window** to 64000 for that role, save, send another message and open the meter.
+
+**Expected:** 1. The meter shows the model's real window (1M here), and `model-windows.json` in LarkCode's folder lists
+it. 2. The meter shows 64k.
+
+### CX-8 Mocks are never left out of the chunk that builds them
+
+1. With an HLD that has three mocks and a chunk that names Mock 1, set the chunker's context window to 40000 and write
+   the chunk.
+2. Repeat with a chunk that lists `package-lock.json`, with the window left empty.
+
+**Expected:** 1. The screen matches Mock 1. The chat may say that mocks this chunk doesn't build were left out, never
+Mock 1. 2. The chunk's first request (`larkcode usage`) isn't bigger by the size of the lockfile.
+
 ## Slash commands in the chat (SC)
 
 ### SC-1 The menu

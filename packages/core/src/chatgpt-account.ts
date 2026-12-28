@@ -42,7 +42,14 @@ const AccountFileSchema = z.strictObject({
 type AccountFile = z.infer<typeof AccountFileSchema>;
 
 const ModelsReplySchema = z.object({
-  models: z.array(z.object({ slug: z.string().min(1), display_name: z.string().optional(), visibility: z.string() })),
+  models: z.array(
+    z.object({
+      slug: z.string().min(1),
+      display_name: z.string().optional(),
+      visibility: z.string(),
+      context_window: z.int().positive().nullish().catch(undefined),
+    }),
+  ),
 });
 
 /** Whether a ChatGPT account is signed in, and whose it is or was. */
@@ -56,6 +63,8 @@ export interface ChatGptStatus {
 export interface ChatGptModel {
   id: string;
   name: string;
+  /** The most tokens it reads, when the list says. */
+  contextWindow?: number;
 }
 
 /** Where the ChatGPT sign-in is kept: `chatgpt.json` in the user's LarkCode folder (see `userConfigDir`). */
@@ -189,7 +198,11 @@ export class ChatGptAccount {
     if (!parsed.success) throw new LarkCodeError("ChatGPT's list of models wasn't what LarkCode expected.");
     return parsed.data.models
       .filter((model) => model.visibility === "list")
-      .map((model) => ({ id: model.slug, name: model.display_name ?? model.slug }));
+      .map((model) => ({
+        id: model.slug,
+        name: model.display_name ?? model.slug,
+        ...(model.context_window ? { contextWindow: model.context_window } : {}),
+      }));
   }
 
   #now(): number {

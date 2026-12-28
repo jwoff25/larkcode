@@ -24,7 +24,7 @@ export async function usageCommand(args: string[], io: Io): Promise<number> {
   io.out(`Tokens used since ${(usage.since ?? "").slice(0, 16).replace("T", " ")}:`);
   for (const role of usage.byRole) io.out(`  ${role.role.padEnd(11)} ${describeTotals(role)}`);
   io.out(`  ${"total".padEnd(11)} ${describeTotals(usage.total)}`);
-  for (const line of describeContext(await readContextUsage(root))) io.out(line);
+  for (const line of describeContext(await readContextUsage(root, io.env))) io.out(line);
   return 0;
 }
 
