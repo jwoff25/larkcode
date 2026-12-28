@@ -9,7 +9,7 @@ import {
   QWEN_THINKING_BUDGET,
 } from "./factory.js";
 import { generateObject } from "./structured.js";
-import { openAiTextReply, scriptedFetch } from "./testing.js";
+import { openAiTextReply, openAiToolReply, scriptedFetch } from "./testing.js";
 
 const KEYS = {
   DEEPSEEK_API_KEY: "sk-deepseek-test",
@@ -184,6 +184,88 @@ describe("createProvider: Chinese model makers", () => {
 
   it("keeps Qwen's default thinking budget at 8k tokens, half the 16k that let replies second-guess for minutes", () => {
     expect(QWEN_THINKING_BUDGET).toBe(8_192);
+  });
+
+  describe("a DeepSeek model, which ignores the thinking budget", () => {
+    const tokenPlan = { provider: "alibaba-token-plan", model: "deepseek-v4.1-flash-1214" } as const;
+    const thinkingReply = (chars: number) => ({ body: openAiToolReply([], "wait ".repeat(chars / 5)) });
+    const request = { system: "S", messages: [{ role: "user" as const, content: "Hi" }] };
+    const editFile = { name: "edit_file", description: "Edits a file.", input: z.strictObject({ path: z.string() }) };
+
+    it.each([tokenPlan, { provider: "deepseek", model: "deepseek-v4-pro" } as const])(
+      "is stopped at the limit and answers from what it thought so far: $provider",
+      async (ref) => {
+        const { fetch, requests } = scriptedFetch([thinkingReply(60_000), { body: openAiTextReply("done") }]);
+        const reply = await createProvider(ref, { env: KEYS, fetch }).generateText(request);
+
+        expect(reply.text).toBe("done");
+        expect(requests).toHaveLength(2);
+        const retry = requests[1]?.body as { messages: Array<{ content: unknown }> };
+        expect(retry).toMatchObject(
+          ref.provider === "deepseek" ? { thinking: { type: "disabled" } } : { enable_thinking: false },
+        );
+        const asked = JSON.stringify(retry.messages.at(-1)?.content);
+        expect(asked).toMatch(/Hi\\n\\nYou have already thought about this.*wait wait/);
+        // The thinking of the stopped call is counted, though the API never reported it.
+        expect(reply.usage.outputTokens).toBeGreaterThan(QWEN_THINKING_BUDGET);
+      },
+    );
+
+    it("isn't stopped while it keeps to the limit", async () => {
+      const { fetch, requests } = scriptedFetch([thinkingReply(QWEN_THINKING_BUDGET * 3)]);
+      await createProvider(tokenPlan, { env: KEYS, fetch }).generateText(request);
+      expect(requests).toHaveLength(1);
+    });
+
+    it("keeps its thoughts with the tools it then calls, so it doesn't think them again next turn", async () => {
+      const call = { id: "c1", name: "edit_file", input: { path: "a.ts" } };
+      const { fetch, requests } = scriptedFetch([
+        thinkingReply(60_000),
+        { body: openAiToolReply([call]) },
+        { body: openAiTextReply("ok") },
+      ]);
+      const provider = createProvider(tokenPlan, { env: KEYS, fetch });
+      const { toolCalls = [], turn } = await provider.generateText({ ...request, tools: [editFile] });
+      expect(toolCalls).toMatchObject([call]);
+      await provider.generateText({
+        ...request,
+        tools: [editFile],
+        messages: [
+          ...request.messages,
+          { role: "assistant", content: "", toolCalls, turn },
+          { role: "user", content: "", toolResults: [{ id: "c1", name: "edit_file", output: "Done" }] },
+        ],
+      });
+
+      const { messages = [] } = (requests[2]?.body ?? {}) as { messages?: Array<Record<string, unknown>> };
+      expect(messages.find((m) => m.role === "assistant")).toMatchObject({
+        reasoning_content: expect.stringContaining("wait wait"),
+        tool_calls: [{ id: "c1" }],
+      });
+    });
+
+    it("gets its effort in its own terms, and room for its thinking in the output limit", async () => {
+      const bodyFor = async (ref: ModelRef, thinking?: false) => {
+        const { fetch, requests } = scriptedFetch([{ body: openAiTextReply("ok") }]);
+        await createProvider(ref, { env: KEYS, fetch }).generateText({
+          ...request,
+          ...(thinking === false && { thinking }),
+        });
+        return requests[0]?.body as Record<string, unknown>;
+      };
+      expect((await bodyFor(tokenPlan)).max_tokens).toBeGreaterThan(QWEN_DEFAULT_MAX_OUTPUT_TOKENS);
+      expect(await bodyFor(tokenPlan)).not.toHaveProperty("reasoning_effort");
+      expect(await bodyFor({ ...tokenPlan, effort: "low" })).toMatchObject({ reasoning_effort: "low" });
+      expect(await bodyFor({ ...tokenPlan, effort: "low" }, false)).not.toHaveProperty("reasoning_effort");
+      expect(await bodyFor({ ...tokenPlan, effort: "max" })).toMatchObject({ reasoning_effort: "max" });
+      // This one has no low effort, and Qwen goes by its thinking budget.
+      expect(await bodyFor({ ...tokenPlan, model: "deepseek-v4-pro", effort: "low" })).not.toHaveProperty(
+        "reasoning_effort",
+      );
+      expect(await bodyFor({ ...tokenPlan, model: "qwen3.8-max", effort: "high" })).not.toHaveProperty(
+        "reasoning_effort",
+      );
+    });
   });
 
   it("sends DeepSeek's rejected reply back with its reasoning field when it retries", async () => {

@@ -63,6 +63,46 @@ const QWEN_EFFORT_BUDGETS: Readonly<Record<ThinkingEffort, number>> = {
   max: 32_768,
 };
 
+/**
+ * How far past its thinking budget a model gets before LarkCode stops it. Token counts of a stream are estimates, so
+ * an API that keeps to the budget itself must never be cut short by this.
+ */
+const THINKING_MARGIN = 1.25;
+
+/** How many tokens a role's model may think, by its own budget or its effort. */
+function thinkingBudgetOf(ref: ModelRef): number {
+  const budget = "thinkingBudget" in ref ? ref.thinkingBudget : undefined;
+  return budget ?? QWEN_EFFORT_BUDGETS[ref.effort ?? "medium"];
+}
+
+/** When LarkCode stops `ref`'s model thinking (see `AiSdkProviderOptions.thinkingLimit`). */
+function thinkingLimitOf(ref: ModelRef): number {
+  return Math.ceil(thinkingBudgetOf(ref) * THINKING_MARGIN);
+}
+
+/** The DeepSeek models that Model Studio documents a `low` reasoning effort for; the others take `high` and `max`. */
+const LOW_EFFORT_DEEPSEEK = /^deepseek-v4(\.1-flash|-flash-0731|-pro-0813)/;
+
+/**
+ * The `reasoning_effort` Model Studio takes for a DeepSeek model, which ignores the thinking budget its Qwen models
+ * keep to. Undefined leaves the model's default, `high`.
+ */
+function deepSeekEffort({ model, effort }: ModelRef): string | undefined {
+  if (!model.startsWith("deepseek-v4")) return undefined;
+  if (effort === "low") return LOW_EFFORT_DEEPSEEK.test(model) ? effort : undefined;
+  return effort === "high" || effort === "max" ? effort : undefined;
+}
+
+/** `fetch`, adding `reasoning_effort` to requests that let the model think: the Alibaba adapter has no setting for it. */
+function withReasoningEffort(effort: string, fetch = globalThis.fetch): typeof globalThis.fetch {
+  return (input, init) => {
+    if (typeof init?.body !== "string") return fetch(input, init);
+    const body = JSON.parse(init.body) as Record<string, unknown>;
+    if (body.enable_thinking === false) return fetch(input, init);
+    return fetch(input, { ...init, body: JSON.stringify({ ...body, reasoning_effort: effort }) });
+  };
+}
+
 /** Whose models pace their own thinking well: telling them to be quick only makes their answers worse. */
 const SELF_PACED_PROVIDERS: ReadonlySet<ProviderKind> = new Set(["anthropic", "openai", "chatgpt", "google"]);
 
@@ -180,28 +220,31 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         capabilities: { ...base, structuredOutput: "json-mode" },
         ...(ref.thinking === false ? { providerOptions: DEEPSEEK_NO_THINKING } : {}),
         noThinkingOptions: DEEPSEEK_NO_THINKING,
+        thinkingLimit: thinkingLimitOf(ref),
       });
     }
     case "qwen":
     case "alibaba-token-plan": {
       // The Token Plan serves the same Model Studio API from its own endpoint.
+      const effort = deepSeekEffort(ref);
       const alibaba = createAlibaba({
         apiKey,
         baseURL: ref.baseUrl ?? PROVIDER_ENDPOINTS[ref.provider]?.global,
-        fetch: options.fetch,
+        fetch: effort === undefined ? options.fetch : withReasoningEffort(effort, options.fetch),
       });
       return createAiSdkProvider({
         ...common,
-        defaultMaxOutputTokens: ref.maxOutputTokens ?? QWEN_DEFAULT_MAX_OUTPUT_TOKENS,
+        // DeepSeek's output limit counts its thinking too, so the reply gets the same room as on Qwen.
+        defaultMaxOutputTokens:
+          ref.maxOutputTokens ??
+          QWEN_DEFAULT_MAX_OUTPUT_TOKENS + (ref.model.startsWith("deepseek") ? thinkingLimitOf(ref) : 0),
         model: alibaba.chatModel(ref.model),
         capabilities: { ...base, structuredOutput: "json-mode" },
         providerOptions: {
-          alibaba:
-            ref.thinking === false
-              ? { enableThinking: false }
-              : { thinkingBudget: ref.thinkingBudget ?? QWEN_EFFORT_BUDGETS[ref.effort ?? "medium"] },
+          alibaba: ref.thinking === false ? { enableThinking: false } : { thinkingBudget: thinkingBudgetOf(ref) },
         },
         noThinkingOptions: { alibaba: { enableThinking: false } },
+        thinkingLimit: thinkingLimitOf(ref),
       });
     }
     case "kimi": {

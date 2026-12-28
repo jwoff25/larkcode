@@ -16,9 +16,14 @@ const IMAGE_TOKENS = 1_600;
  * Chinese, count as one token each.
  */
 export function estimateTokens(text: string): number {
+  return Math.ceil(fractionalTokens(text));
+}
+
+/** `estimateTokens` without rounding up, to add up over the small pieces of a stream. */
+export function fractionalTokens(text: string): number {
   let nonAscii = 0;
   for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) > 127) nonAscii += 1;
-  return Math.ceil((text.length - nonAscii) / ASCII_CHARS_PER_TOKEN + nonAscii);
+  return (text.length - nonAscii) / ASCII_CHARS_PER_TOKEN + nonAscii;
 }
 
 /** About how many tokens a list of messages is, images included. */

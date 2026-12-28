@@ -14,6 +14,8 @@ import {
 } from "ai";
 import { z } from "zod";
 import { errorMessage, ProviderRequestError } from "./errors.js";
+import { fractionalTokens } from "./prompt-size.js";
+import { withPerCallText } from "./structured.js";
 import type {
   FinishReason,
   JsonResponseFormat,
@@ -53,6 +55,12 @@ export interface AiSdkProviderOptions {
   /** Used instead of `providerOptions` for a request with `thinking: false`; unset where thinking can't be turned off. */
   noThinkingOptions?: ProviderOptions;
   /**
+   * About how many tokens the model may think before it answers. A model that reaches it is stopped and asked again
+   * with what it thought so far and thinking switched off, for APIs that ignore a limit of their own. Needs
+   * `noThinkingOptions` and a model that streams its reasoning; unset, nothing is stopped.
+   */
+  thinkingLimit?: number;
+  /**
    * How hard the model thinks. The SDK turns it into each API's own setting, and into the nearest level a model it
    * knows supports. Unset leaves the model's default.
    */
@@ -89,9 +97,34 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   async function generate(request: TextRequest): Promise<TextResponse> {
+    const limit = request.thinking === false || !options.noThinkingOptions ? undefined : options.thinkingLimit;
+    const response = await attempt(request, limit);
+    return "stoppedThinking" in response ? answerFrom(response.stoppedThinking, request) : response;
+  }
+
+  /** Asks again after the model thought up to its limit, for an answer that builds on those thoughts. */
+  async function answerFrom(thoughts: string, request: TextRequest): Promise<TextResponse> {
+    const messages = withPerCallText(request.messages, stopThinkingNote(thoughts, request.tools !== undefined));
+    const response = (await attempt({ ...request, messages, thinking: false }, undefined)) as TextResponse;
+    const { usage, turn } = response;
+    return {
+      ...response,
+      // The stopped call reports no usage, but its thinking is billed.
+      usage: { ...usage, outputTokens: (usage.outputTokens ?? 0) + Math.ceil(fractionalTokens(thoughts)) },
+      // Sent back with the tools' results, so the model doesn't think it all through again.
+      ...(turn === undefined ? {} : { turn: withThoughts(turn as ModelMessage[], thoughts) }),
+    };
+  }
+
+  /** One call. With `thinkingLimit`, a model that thinks past it is stopped, and only its thoughts are returned. */
+  async function attempt(
+    request: TextRequest,
+    thinkingLimit: number | undefined,
+  ): Promise<TextResponse | { stoppedThinking: string }> {
     const total = AbortSignal.timeout(options.maxRequestMs ?? MAX_REQUEST_MS);
     const idle = idleTimer(timeoutMs);
-    const signals = [total, idle.signal, ...(request.signal ? [request.signal] : [])];
+    const overthinking = new AbortController();
+    const signals = [total, idle.signal, overthinking.signal, ...(request.signal ? [request.signal] : [])];
     const signal = AbortSignal.any(signals);
     const warnings: string[] = [];
     try {
@@ -115,12 +148,28 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         ...(request.json ? { output: rawJsonOutput(request.json, capabilities) } : {}),
       });
       const toolCalls: ToolCall[] = [];
+      let thoughts = "";
+      let thoughtTokens = 0;
+      let isAnswering = false;
       for await (const part of result.fullStream) {
         idle.reset();
         if (part.type === "tool-call") toolCalls.push(toToolCall(part));
         if (part.type === "error") throw part.error;
-        if (part.type === "reasoning-delta" && part.text !== "") request.onReasoning?.(part.text);
-        else if (part.type === "text-delta" && part.text !== "") request.onText?.(part.text);
+        if (part.type === "reasoning-delta" && part.text !== "") {
+          request.onReasoning?.(part.text);
+          if (thinkingLimit === undefined) continue;
+          thoughts += part.text;
+          thoughtTokens += fractionalTokens(part.text);
+          if (!isAnswering && thoughtTokens > thinkingLimit) {
+            overthinking.abort();
+            return { stoppedThinking: thoughts };
+          }
+        } else if (part.type === "text-delta" && part.text !== "") {
+          isAnswering = true;
+          request.onText?.(part.text);
+        } else if (part.type === "tool-input-start") {
+          isAnswering = true;
+        }
       }
       const [text, finishReason, usage] = await Promise.all([result.text, result.finishReason, result.totalUsage]);
       if (options.requiresCompletion && INCOMPLETE_REASONS.has(finishReason)) {
@@ -164,6 +213,25 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
   }
 
   return { id, capabilities, generateText: generate };
+}
+
+function stopThinkingNote(thoughts: string, hasTools: boolean): string {
+  return (
+    "You have already thought about this, up to the limit on thinking. Your thoughts so far:\n" +
+    `<thoughts>\n${thoughts}\n</thoughts>\n` +
+    "Now act on them without thinking further: keep what they settle, and take the simplest option that fits the " +
+    `request for anything still open. ${hasTools ? "Call the tools for your next step." : "Give the answer asked for above."}`
+  );
+}
+
+/** `turn` with `thoughts` as the reasoning that led to it. */
+function withThoughts(turn: readonly ModelMessage[], thoughts: string): ModelMessage[] {
+  return turn.map((message, i) => {
+    if (i > 0 || message.role !== "assistant") return message;
+    const content =
+      typeof message.content === "string" ? [{ type: "text" as const, text: message.content }] : message.content;
+    return { ...message, content: [{ type: "reasoning" as const, text: thoughts }, ...content] };
+  });
 }
 
 /** HTTP statuses that say the request itself is the problem, not the key, the limits or the server. */

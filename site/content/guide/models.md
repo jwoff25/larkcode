@@ -76,7 +76,9 @@ prompt and check its reply.
   `minimax`). Their thinking models reason before they answer, so a reply can take minutes. LarkCode streams every reply and
   only gives up after 180 seconds with nothing received (or 30 minutes in all). Qwen models (including the Token
   Plan) get an 8,192-token thinking budget (set `thinkingBudget` on a role to change it) and, unless
-  `maxOutputTokens` is set, a 32,768-token reply limit, so a long or looping chain of thought can't run on.
+  `maxOutputTokens` is set, a 32,768-token reply limit, so a long or looping chain of thought can't run on. DeepSeek
+  models ignore a thinking budget, on Model Studio and on DeepSeek's own API, so LarkCode keeps count itself: a model
+  that thinks about a quarter past the budget is stopped and asked to answer from what it thought so far.
 - **Alibaba Token Plan.** Model Studio's Token Plan subscription (Personal edition, `sk-sp-…` keys) is its own
   provider, `alibaba-token-plan`, because its keys work only on its own endpoint
   (`https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`) and pay-as-you-go keys don't work there.
@@ -146,7 +148,9 @@ The sign-in works in the app and on the command line. `larkcode chatgpt models` 
 | `thinking`        | DeepSeek, Qwen and Token Plan: `false` switches thinking off, `true` keeps it on (see below)   |
 
 `effort` can be set for each role, so the planner can think hard while the explainer answers quickly. LarkCode sends it
-the way each provider expects, at the nearest level the model has. Left out, the model decides. Models without a
+the way each provider expects, at the nearest level the model has. Left out, the model decides. On
+DeepSeek and Alibaba models it also sets how much thinking LarkCode allows per reply: 2,048 tokens for `low`, 8,192 for
+`medium` (and when left out), 16,384 for `high` and 32,768 for `max`. Models without a
 thinking setting ignore it, and a local or OpenAI-compatible server that doesn't know it may refuse the request: leave
 it out there.
 
