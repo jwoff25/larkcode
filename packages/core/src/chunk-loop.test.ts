@@ -1,12 +1,13 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ProviderRequestError, type TextResponse, type ToolCall } from "@larkcode/providers";
+import { type ModelProvider, ProviderRequestError, type TextResponse, type ToolCall } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import type { Role } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { withActivity } from "./activity.js";
 import { canLoop, MAX_LOOP_TURNS } from "./chunk-loop.js";
 import type { DeliveryEvent } from "./chunk-writer.js";
+import { MAX_UNCACHED_LOOP_TOKENS } from "./loop-spending.js";
 import {
   explanationReply,
   filesReply,
@@ -35,16 +36,22 @@ const write = (path: string, content: string) => call("write_file", { path, cont
 async function deliver(
   root: string,
   replies: Array<string | Partial<TextResponse>>,
-  { refuses = false, id = `fake:loop-${++calls}`, maxContext = 200_000 } = {},
+  { refuses = false, id = `fake:loop-${++calls}`, maxContext = 200_000, isLocal = false, logicProblem = "" } = {},
 ) {
   const chunker = scriptedProvider(replies, { toolCalls: true, maxContext });
   const explainer = scriptedProvider([explanationReply(SUM, 1, true)]);
   const asked = { withTools: 0 };
-  const provider = passingLogicReviews(
+  const reviewing = logicProblem === "" ? passingLogicReviews : (reviewed: ModelProvider) => reviewed;
+  const provider = reviewing(
     skippingExplore({
       ...chunker.provider,
+      capabilities: { ...chunker.provider.capabilities, isLocal },
       id,
       generateText: async (request) => {
+        if (logicProblem !== "" && request.json?.name === "logic_review") {
+          const problem = { kind: "missing", file: SUM, quote: "", problem: logicProblem, evidence: "the intent" };
+          return { text: JSON.stringify({ problems: [problem] }), usage: {}, finishReason: "stop", warnings: [] };
+        }
         if (request.tools) asked.withTools += 1;
         if (request.tools && refuses) {
           throw new ProviderRequestError(id, "request failed: no tools here", { isRefused: true });
@@ -166,6 +173,90 @@ describe("a chunk written in a loop", () => {
     const outputs = chunker.requests.at(-1)?.messages.flatMap((message) => message.toolResults ?? []) ?? [];
     expect(outputs[0]?.output).toMatch(/^\(Cleared to make room/);
     expect(outputs.at(-1)?.output).toContain("some words here");
+  });
+});
+
+describe("a chunk whose repeated input isn't cached", () => {
+  const HALF = "export const half = true;\n";
+  /** Two of these pass the limit. */
+  const costly = { usage: { inputTokens: MAX_UNCACHED_LOOP_TOKENS * 0.6, cacheReadTokens: 0 } };
+  const cached = { usage: { inputTokens: 200_000, cacheReadTokens: 195_000 } };
+  const look = (n: number) => uses(call("search", { pattern: `x${n}` }));
+  const saying = (notes: string[]) => notes.filter((note) => note.includes("in one go instead of step by step"));
+
+  it("gives the model one more step, in the same conversation, once the chunk passes the limit", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { chunker, notes } = await deliver(root, [
+      { ...look(1), ...costly },
+      { ...look(2), ...costly },
+      { ...uses(write(SUM, SUM_V1), call("finish")), ...costly },
+    ]);
+    expect(chunker.requests).toHaveLength(3);
+    expect(chunker.requests[1]?.messages.at(-1)?.content).toBe("");
+    expect(chunker.requests[2]?.messages.at(-1)?.content).toContain("This is your last step");
+    expect(saying(notes)).toEqual([expect.stringContaining("600k input tokens at full price")]);
+    expect(await readSum(root)).toBe(SUM_V1);
+  });
+
+  it("asks for the rest in one answer when that step doesn't finish, keeping what was done", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { chunker } = await deliver(root, [
+      { ...uses(write(SUM, HALF)), ...costly },
+      { ...look(1), ...costly },
+      { ...look(2), ...costly },
+      JSON.stringify(filesReply({ [SUM]: SUM_V1 })),
+    ]);
+    expect(chunker.requests).toHaveLength(4);
+    const last = chunker.requests[3];
+    expect(last?.tools).toBeUndefined();
+    expect(last?.messages.map((message) => message.content).join("\n")).toContain(JSON.stringify(HALF).slice(1, -1));
+    expect(last?.messages.at(-1)?.content).toContain("You were stopped before you said the chunk was complete");
+    expect(await readSum(root)).toBe(SUM_V1);
+  });
+
+  it("has later fixes answered in one reply too, without looking at the project again", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { chunker, notes } = await deliver(root, [
+      { ...look(1), ...costly },
+      { ...uses(write(SUM, `${SUM_V1}export const MAX_TERMS = 10;\n`), call("finish")), ...costly },
+      JSON.stringify(filesReply({ [SUM]: SUM_V1 })),
+    ]);
+    expect(chunker.requests).toHaveLength(3);
+    expect(chunker.requests[2]?.tools).toBeUndefined();
+    expect(chunker.requests[2]?.messages.at(-1)?.content).toContain("MAX_TERMS");
+    expect(saying(notes)).toHaveLength(1);
+    expect(await readSum(root)).toBe(SUM_V1);
+  });
+
+  it("counts a review's fixes together with the chunk", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { chunker } = await deliver(
+      root,
+      [
+        { ...look(1), ...costly },
+        { ...uses(write(SUM, SUM_V1), call("finish")), ...costly },
+        JSON.stringify(filesReply({ [SUM]: `// Adds.\n${SUM_V1}` })),
+      ],
+      { logicProblem: "It needs a comment." },
+    );
+    expect(chunker.requests).toHaveLength(3);
+    expect(chunker.requests[2]?.tools).toBeUndefined();
+    expect(await readSum(root)).toBe(`// Adds.\n${SUM_V1}`);
+  });
+
+  it.each([
+    ["the provider's cache serves the repeated part", cached, false],
+    ["the model runs on the user's computer", costly, true],
+  ])("goes on step by step when %s", async (_, usage, isLocal) => {
+    const { root } = await justInTimeProject(await tempDir());
+    const steps = [...Array.from({ length: 6 }, (_, n) => look(n)), uses(write(SUM, SUM_V1), call("finish"))];
+    const { chunker, notes } = await deliver(
+      root,
+      steps.map((step) => ({ ...step, ...usage })),
+      { isLocal },
+    );
+    expect(chunker.requests).toHaveLength(7);
+    expect(saying(notes)).toEqual([]);
   });
 });
 

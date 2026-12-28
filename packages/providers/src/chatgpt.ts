@@ -97,15 +97,24 @@ function streamedMessage(value: unknown): string | undefined {
 /**
  * A `fetch` that sends the AI SDK's Responses API requests as the user's ChatGPT plan takes them: with the sign-in's
  * token, `store: false`, and without the fields OpenAI refuses there. A refused token is replaced and the request
- * sent once more.
+ * sent once more. The cache key only saves tokens and isn't documented for plans, so a plan that refuses it gets the
+ * request without it.
  */
 export function chatGptFetch(getToken: GetChatGptToken, fetch?: typeof globalThis.fetch): typeof globalThis.fetch {
+  let takesCacheKey = true;
   return async (input, init) => {
-    const send = (token: string) => {
+    const send = async (token: string): Promise<Response> => {
       const headers = new Headers(init?.headers);
       headers.set("authorization", `Bearer ${token}`);
       // The token is for OpenAI alone, so a redirect is an error rather than somewhere to follow with it.
-      return (fetch ?? globalThis.fetch)(input, { ...init, headers, body: planBody(init?.body), redirect: "error" });
+      const post = (body: RequestInit["body"]) =>
+        (fetch ?? globalThis.fetch)(input, { ...init, headers, body, redirect: "error" });
+      const body = planBody(init?.body);
+      if (!takesCacheKey) return post(withoutFields(body, [CACHE_KEY_FIELD]));
+      const response = await post(body);
+      if (response.status !== 400 || !(await response.clone().text()).includes(CACHE_KEY_FIELD)) return response;
+      takesCacheKey = false;
+      return post(withoutFields(body, [CACHE_KEY_FIELD]));
     };
     const token = await getToken();
     const response = await send(token);
@@ -130,10 +139,20 @@ export const chatGptPlanErrors: LanguageModelMiddleware = {
   },
 };
 
+/** Names the conversation a request belongs to, so OpenAI finds its cached start. */
+const CACHE_KEY_FIELD = "prompt_cache_key";
+
 function planBody(body: RequestInit["body"]): RequestInit["body"] {
+  return withoutFields(body, UNSUPPORTED_FIELDS, { store: false, stream: true });
+}
+
+/** A JSON `body` without the fields in `names`, and with `added`. */
+function withoutFields(
+  body: RequestInit["body"],
+  names: readonly string[],
+  added: Record<string, unknown> = {},
+): RequestInit["body"] {
   if (typeof body !== "string") return body;
-  const fields = Object.entries(JSON.parse(body) as Record<string, unknown>).filter(
-    ([name]) => !UNSUPPORTED_FIELDS.some((unsupported) => unsupported === name),
-  );
-  return JSON.stringify({ ...Object.fromEntries(fields), store: false, stream: true });
+  const fields = Object.entries(JSON.parse(body) as Record<string, unknown>).filter(([name]) => !names.includes(name));
+  return JSON.stringify({ ...Object.fromEntries(fields), ...added });
 }

@@ -17,6 +17,7 @@ import { promptAllowance, promptRoom, windowScale } from "./context-window.js";
 import { hideIfEnvFile } from "./env-files.js";
 import { applyEdits, FileEditSchema, type FilesReply, type WithWholeFiles } from "./file-edits.js";
 import type { FileContent, GitHelper } from "./git.js";
+import type { LoopSpending } from "./loop-spending.js";
 import { commitSource, ProjectExplorer, type ProjectToolCall } from "./project-tools.js";
 import { fitInput } from "./prompt-fit.js";
 import { type RolePrompt, roleFailure } from "./role-call.js";
@@ -88,15 +89,21 @@ export interface ChunkLoopContext {
   /** The commit the changes apply to. */
   baseSha: string;
   worktree: Pick<CheckWorktree, "run" | "commandFor">;
+  /** What the chunk has cost so far; once it is spent, the model gets one more request to finish. */
+  spending: LoopSpending;
   /** Called before the model's checks run. */
   onChecking: () => void;
   signal?: AbortSignal;
 }
 
-/** How a stretch of a loop ended: with the files it changed, or the reason the model can't work this way. */
+/**
+ * How a stretch of a loop ended: with the files it changed, or the reason it can't go on this way. `spent` comes with
+ * the files of the unfinished chunk.
+ */
 export type LoopOutcome<TOutput extends FilesReply> =
   | { ok: true; value: WithWholeFiles<TOutput> }
-  | { ok: false; reason: "refused" | "stuck" };
+  | { ok: false; reason: "refused" | "stuck" }
+  | { ok: false; reason: "spent"; files: FileContent[] };
 
 const ReadFileSchema = z.strictObject({
   path: z.string().describe("The file, relative to the project"),
@@ -199,17 +206,21 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     this.checksLeft = MAX_LOOP_CHECKS;
     if (this.messages.length === 0) await this.begin();
     else if (problems) this.say(problemsText(problems));
+    const { spending } = this.context;
     let wasted = 0;
     let shouldThink = true;
+    let isLastRequest = false;
     for (let turn = 1; turn <= MAX_LOOP_TURNS && wasted < MAX_WASTED_TURNS; turn++) {
       if (!(await this.makeRoom())) break;
       const reply = await this.ask(shouldThink);
       if (reply === "refused") return { ok: false, reason: "refused" };
+      spending.add(reply.usage);
       const wasCutOff = reply.finishReason === "length";
       shouldThink = !wasCutOff;
       const text = withoutThinking(reply.text).trim();
       const calls = reply.toolCalls ?? [];
       if (calls.length === 0) {
+        if (isLastRequest) return { ok: false, reason: "spent", files: this.files() };
         wasted += 1;
         // An empty assistant turn is refused by some APIs.
         this.messages.push({ role: "assistant", content: wasCutOff || text === "" ? "(no tool called)" : text });
@@ -220,6 +231,13 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       if (text !== "") narrate(text);
       const { finished, isWasted } = await this.runCalls(calls);
       if (finished) return { ok: true, value: this.result(finished) };
+      if (isLastRequest) return { ok: false, reason: "spent", files: this.files() };
+      if (spending.isSpent) {
+        spending.tell();
+        isLastRequest = true;
+        this.say(LAST_REQUEST_NOTE);
+        continue;
+      }
       this.say(wasCutOff ? CUT_OFF_NOTE : turn === MAX_LOOP_TURNS - LAST_CALL_TURNS ? LAST_CALL_NOTE : "");
       wasted = isWasted ? wasted + 1 : 0;
     }
@@ -468,6 +486,10 @@ const LAST_CALL_TURNS = 5;
 
 const NO_TOOL_NOTE = "Keep working with the tools. If the chunk is complete, call finish.";
 const LAST_CALL_NOTE = "Only a few steps are left. Complete the most important part, then call finish.";
+const LAST_REQUEST_NOTE =
+  "This is your last step: the chunk has used up its tokens. Make every change that is still missing in this one " +
+  "reply, with as many `edit_file` and `write_file` calls as it takes, and end the same reply with `finish`. Don't " +
+  "read, search or check anything more: LarkCode runs the checks afterwards.";
 const CUT_OFF_NOTE =
   "Your reply was cut off at the output limit. Do less in one reply: write a long file's first part with " +
   "write_file, then add the rest with edit_file.";

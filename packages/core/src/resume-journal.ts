@@ -68,8 +68,8 @@ export class ResumeJournal {
         const saved = this.reuse(key, "reply");
         if (saved) {
           if (saved.reasoning) request.onReasoning?.(saved.reasoning);
-          const { text, finishReason, toolCalls, turn } = saved;
-          return { text, finishReason, usage: {}, warnings: [], ...(toolCalls ? { toolCalls, turn } : {}) };
+          const { text, finishReason, usage = {}, toolCalls, turn } = saved;
+          return { text, finishReason, usage, warnings: [], ...(toolCalls ? { toolCalls, turn } : {}) };
         }
         let reasoning = "";
         const response: TextResponse = await provider.generateText({
@@ -83,6 +83,7 @@ export class ResumeJournal {
           kind: "reply",
           text: response.text,
           finishReason: response.finishReason,
+          usage: response.usage,
           ...(reasoning ? { reasoning } : {}),
           ...(response.toolCalls ? { toolCalls: [...response.toolCalls], turn: response.turn } : {}),
         });

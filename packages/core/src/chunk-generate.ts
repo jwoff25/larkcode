@@ -29,6 +29,7 @@ import { LarkCodeError } from "./errors.js";
 import { isGeneratedPath } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 import { reviewChunkLogic } from "./logic-review.js";
+import { LoopSpending } from "./loop-spending.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import { renderFile } from "./snapshot.js";
 import { uiKindOfFiles } from "./ui-skills.js";
@@ -365,6 +366,8 @@ function generateContext(context: GenerateChunkContext): CheckedChunkContext<Chu
     budget: input.budget,
     prompt: chunkGeneratePrompt(input.chunk, context.existingPaths),
     rounds: MAX_CHUNK_GENERATE_ROUNDS,
+    // One count for the chunk, its logic fixes and its design fixes, each of which starts a new conversation.
+    spending: new LoopSpending(context.chunker),
     supportCheck: "retry",
     failure: (failures) =>
       `"${input.chunk.title}" didn't pass its checks after ${MAX_CHUNK_GENERATE_ROUNDS} attempts, so LarkCode ` +

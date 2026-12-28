@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { assertNever, type ThinkingEffort } from "@larkcode/schema";
 import {
   APICallError,
@@ -78,6 +79,11 @@ export interface AiSdkProviderOptions {
    * DeepSeek, Qwen) need no marks.
    */
   cacheMarker?: ProviderOptions;
+  /**
+   * For OpenAI: names each conversation in `prompt_cache_key`, so its requests go to the servers that hold its cached
+   * prompt. Without it, most steps of one chunk missed the cache although each began exactly like the one before.
+   */
+  usesCacheKey?: boolean;
   /** A plain-language message for an API error this provider knows, or undefined for the error's own message. */
   explainError?: (err: unknown) => string | undefined;
   /** Fails a reply whose stream ended before the API said it was complete, instead of returning what arrived. */
@@ -95,6 +101,12 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
     ...(options.defaultMaxOutputTokens === undefined ? {} : { maxOutput: options.defaultMaxOutputTokens }),
   };
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+  function optionsFor(request: TextRequest): ProviderOptions {
+    const chosen = request.thinking === false ? (options.noThinkingOptions ?? providerOptions) : providerOptions;
+    if (!options.usesCacheKey) return chosen;
+    return { ...chosen, openai: { ...chosen?.openai, promptCacheKey: conversationKey(request) } };
+  }
 
   async function generate(request: TextRequest): Promise<TextResponse> {
     const limit = request.thinking === false || !options.noThinkingOptions ? undefined : options.thinkingLimit;
@@ -138,7 +150,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         maxOutputTokens: request.maxOutputTokens ?? options.defaultMaxOutputTokens,
         maxRetries: TRANSIENT_RETRIES,
         abortSignal: signal,
-        providerOptions: request.thinking === false ? (options.noThinkingOptions ?? providerOptions) : providerOptions,
+        providerOptions: optionsFor(request),
         ...reasoningSetting(options, request),
         ...(request.tools ? { tools: toToolSet(request.tools) } : {}),
         // Collected and returned rather than printed, so clients decide whether to show them.
@@ -222,6 +234,17 @@ function stopThinkingNote(thoughts: string, hasTools: boolean): string {
     "Now act on them without thinking further: keep what they settle, and take the simplest option that fits the " +
     `request for anything still open. ${hasTools ? "Call the tools for your next step." : "Give the answer asked for above."}`
   );
+}
+
+/** The same for every request of one conversation: a hash of how it starts. */
+function conversationKey({ system, messages }: TextRequest): string {
+  const first = messages[0];
+  const start = first?.content.slice(0, first.stablePrefixLength) ?? "";
+  const hash = createHash("sha256")
+    .update(JSON.stringify([system, start]))
+    .digest("hex");
+  // OpenAI takes at most 64 characters.
+  return `larkcode-${hash.slice(0, 32)}`;
 }
 
 /** `turn` with `thoughts` as the reasoning that led to it. */

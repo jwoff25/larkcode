@@ -255,6 +255,28 @@ describe("createProvider: google", () => {
   });
 });
 
+describe("createProvider: what repeated input costs", () => {
+  it("sends OpenAI a cache key, but not another server behind a custom address", async () => {
+    const { fetch, requests } = scriptedFetch([{ body: openAiTextReply("ok") }, { body: openAiTextReply("ok") }]);
+    const ref: ModelRef = { provider: "openai", model: "gpt-6.2-sol", apiKeyEnv: "KEY" };
+    await createProvider(ref, { env: { KEY: "k" }, fetch }).generateText(textRequest);
+    const proxied = { ...ref, baseUrl: "https://proxy.example.com/v1" };
+    await createProvider(proxied, { env: { KEY: "k" }, fetch }).generateText(textRequest);
+
+    expect(requests[0]?.body).toHaveProperty("prompt_cache_key", expect.stringMatching(/^larkcode-/));
+    expect(requests[1]?.body).not.toHaveProperty("prompt_cache_key");
+  });
+
+  it.each<[string, ModelRef, boolean]>([
+    ["Ollama on this computer", localOllama, true],
+    ["a compatible server on this computer", ollama, true],
+    ["Ollama elsewhere", { ...localOllama, baseUrl: "https://gpu.example.com/v1" }, false],
+    ["a compatible server elsewhere", { ...ollama, baseUrl: "https://router.example.com/v1" }, false],
+  ])("knows whether the model is local: %s", (_, ref, isLocal) => {
+    expect(createProvider(ref, { env: {} }).capabilities.isLocal).toBe(isLocal);
+  });
+});
+
 describe("createProvider: ollama", () => {
   it("calls the local server by default, without a key, in JSON mode", async () => {
     const { fetch, requests } = scriptedFetch([{ body: openAiTextReply('{"answer":"42"}') }]);

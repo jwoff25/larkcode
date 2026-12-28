@@ -38,6 +38,15 @@ export const ResumeEntrySchema = z.discriminatedUnion("kind", [
     kind: z.literal("reply"),
     text: z.string(),
     finishReason: z.enum(["stop", "length", "content-filter", "tool-calls", "error", "interrupted", "other"]),
+    /** The reply's token counts, so a chunk that goes on still knows what it has cost. */
+    usage: z
+      .strictObject({
+        inputTokens: z.number().optional(),
+        outputTokens: z.number().optional(),
+        cacheReadTokens: z.number().optional(),
+        cacheWriteTokens: z.number().optional(),
+      })
+      .optional(),
     reasoning: z.string().max(MAX_RESUME_REASONING).optional(),
     /** The tools the reply called, and the whole turn as its provider recorded it. */
     toolCalls: z

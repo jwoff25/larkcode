@@ -35,6 +35,7 @@ import { FilesWriter } from "./files-writer.js";
 import { diagnoseFailure, diagnosisIssue, diagnosisNote, type FixDiagnosis, fixRoundGaveUp } from "./fix-diagnosis.js";
 import { isGeneratedPath } from "./generated-files.js";
 import type { FileContent, GitHelper } from "./git.js";
+import type { LoopSpending } from "./loop-spending.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import { isPrivatePath, renderFile } from "./snapshot.js";
 import { type UnusedSupport, unusedSupport, unusedSupportIssues } from "./support-usage.js";
@@ -374,6 +375,8 @@ export interface CheckedChunkContext<TInput extends { problems?: ChunkProblems }
   latestVersion?: LatestVersionLookup;
   /** Whether a model that can may write the chunk in a loop (see `FilesWriter`). Default true. */
   loop?: boolean;
+  /** What the chunk has cost step by step so far, when it is written in more than one go (see `LoopSpending`). */
+  spending?: LoopSpending;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }
@@ -412,6 +415,7 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     worktree,
     explorer,
     loop: context.loop,
+    spending: context.spending,
     onChecking: () => onProgress({ type: "chunk-building" }),
     signal,
   });
@@ -437,7 +441,7 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
   for (let round = 1; round <= rounds; round++) {
     onProgress({ type: "chunk-rewriting", round });
     let diagnosis: FixDiagnosis | undefined;
-    if (problems !== undefined && needsDiagnosis && !writer.isLooping) {
+    if (problems !== undefined && needsDiagnosis && writer.needsDiagnosis) {
       // As the chat does it: follow the error into the project, say what's wrong, then write the fix.
       diagnosis = await diagnoseFailure(chunker, prompt, { ...input, problems } as TInput, { signal, explorer });
       if (diagnosis !== undefined) {

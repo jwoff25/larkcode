@@ -229,7 +229,7 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
   let needsDiagnosis = false;
   for (let round = 1; round <= MAX_CHUNK_CODE_ROUNDS; round++) {
     onProgress({ type: "chunk-rewriting", round });
-    if (problems !== undefined && needsDiagnosis && !writer.isLooping) {
+    if (problems !== undefined && needsDiagnosis && writer.needsDiagnosis) {
       // As the chat does it: follow the error into the project, say what's wrong, then write the fix.
       const diagnosis = await diagnoseFailure(chunker, alternativePrompt, { ...input, problems }, { signal, explorer });
       if (diagnosis !== undefined) {

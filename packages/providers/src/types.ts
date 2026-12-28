@@ -88,6 +88,8 @@ export interface ModelCapabilities {
    * shouldn't hurry it. Unset: no.
    */
   thinksFreely?: boolean;
+  /** True for a model on the user's own computer, whose tokens cost nothing. Unset: no. */
+  isLocal?: boolean;
 }
 
 /** Asks the model for JSON matching `schema`; `name` is a short identifier some APIs show the model. */

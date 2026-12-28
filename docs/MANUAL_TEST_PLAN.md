@@ -5271,6 +5271,16 @@ until the chunk is shown.
 
 **Expected:** the steps it had finished aren't asked for again; it goes on from where it stopped.
 
+### LP-3b Tokens on a ChatGPT plan or OpenAI
+
+1. With GPT-6.2 Sol on a ChatGPT plan as the chunker, write a chunk that takes ten steps or more. Then open **Token use**
+   in Settings, or run `larkcode usage`.
+2. Do the same with a provider that doesn't cache prompts.
+
+**Expected:** 1. Most of the chunker's input is cached (over 80%), and nothing about the token limit shows. 2. Once the
+chunk has used 500,000 input tokens at full price, the chat says so once, and the model finishes in one go. The chunk
+still arrives complete and checked. A model on your own computer never gets that message.
+
 ### LP-4 The logic review
 
 1. Ask for a small function whose request has a detail that is easy to miss, such as "ignoring case", and use a cheap

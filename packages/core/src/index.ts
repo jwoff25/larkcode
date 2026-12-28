@@ -51,6 +51,7 @@ export * from "./instructions.js";
 export * from "./kept-chunks.js";
 export * from "./layout.js";
 export * from "./logic-review.js";
+export * from "./loop-spending.js";
 export * from "./manual-tests.js";
 export * from "./manual-tests-prompt.js";
 export * from "./margin-notes.js";

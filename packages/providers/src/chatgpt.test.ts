@@ -89,6 +89,41 @@ describe("chatgpt provider", () => {
     ]);
   });
 
+  it("names each conversation with a cache key, the same for all its steps", async () => {
+    const { provider, requests } = setup();
+    const start = { role: "user" as const, content: "Write the chunk.", stablePrefixLength: 16 };
+    const later = [
+      { role: "assistant" as const, content: "Done." },
+      { role: "user" as const, content: "Fix it." },
+    ];
+    const ask = (content: string, messages = [{ ...start, content }]) =>
+      provider.generateText({ system: "s", messages });
+
+    await ask("Write the chunk.");
+    await ask("Write the chunk. Hurry.");
+    await provider.generateText({ system: "s", messages: [start, ...later] });
+    await ask("Something else entirely.");
+
+    const keys = requests.map((request) => (request.body as { prompt_cache_key: string }).prompt_cache_key);
+    expect(keys[0]).toMatch(/^larkcode-[0-9a-f]{32}$/);
+    expect(keys.slice(1, 3)).toEqual([keys[0], keys[0]]);
+    expect(keys[3]).not.toBe(keys[0]);
+  });
+
+  it("goes on without the cache key when the plan refuses it", async () => {
+    const message = "Unsupported parameter: prompt_cache_key";
+    const respond = ({ body }: { body: unknown }) =>
+      JSON.stringify(body).includes("prompt_cache_key")
+        ? Response.json({ error: { message } }, { status: 400 })
+        : responsesStream("ok");
+    const { ask, requests } = setup({ respond });
+
+    expect((await ask()).text).toBe("ok");
+    expect((await ask()).text).toBe("ok");
+
+    expect(requests.map(({ body }) => JSON.stringify(body).includes("prompt_cache_key"))).toEqual([true, false, false]);
+  });
+
   it("renews a refused token and sends the request again", async () => {
     const { ask, refused, getToken, requests } = setup();
     refused.add("saved");

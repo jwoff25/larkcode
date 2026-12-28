@@ -340,7 +340,11 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   runs per stretch, 4 replies in a row that get nowhere, the same call 3 times; older tool output is cleared once the
   conversation takes 75% of the prompt's room. `FilesWriter` falls back to the one-reply way below, for good in that
   chunk, when the API refuses the tools (then also for the model's later chunks, until LarkCode restarts) or the model
-  gets nowhere. `chunks.loop` in `config.json` turns loops off.
+  gets nowhere. `chunks.loop` in `config.json` turns loops off. Every step sends the whole conversation again, so
+  `LoopSpending` counts the input tokens the provider's prompt cache didn't serve, over the chunk and the fixes for its
+  reviews. Past 500,000 the model gets one more step to finish, and everything after that is one reply, without
+  look-ups or a separate diagnosis. Models on the user's computer (`capabilities.isLocal`) aren't counted. OpenAI
+  requests carry a `prompt_cache_key` per conversation, so the steps reach the servers that hold its cached prompt.
 - **Logic review** (`logic-review.ts`). A chunk that passed its checks is read by the planner's model for bugs and for
   things its intent or items ask for that aren't there. A bug must quote code that is really in a changed file, or it is
   dropped. What is left goes to the chunker, which may keep code it finds is right; when no fix passes the checks in 2

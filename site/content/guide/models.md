@@ -166,6 +166,10 @@ this, for the models that do. A model that doesn't, or that gets nowhere this wa
 instead, and LarkCode runs the checks and sends back what fails; the chat says when that happens. Models with a context
 window under 32,000 tokens always work that way. Turn it off with `larkcode config set chunks.loop off`.
 
+Every step sends the conversation so far again, which is cheap while the provider's prompt cache serves the repeated
+part. When a chunk has used 500,000 input tokens at full price, LarkCode says so and has the model finish in one go
+instead. Models on your own computer have no such limit.
+
 ## Context windows
 
 The ring beside the chat box shows how much of the model's context window your last message took. Open it for the

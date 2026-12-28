@@ -111,6 +111,14 @@ function thinksFreely({ provider, effort }: ModelRef): boolean {
   return effort === "high" || effort === "max" || (effort === undefined && SELF_PACED_PROVIDERS.has(provider));
 }
 
+/** Whether `ref`'s model runs on the user's own computer. */
+function isLocal({ provider, baseUrl }: ModelRef): boolean {
+  const url = baseUrl ?? (provider === "ollama" ? OLLAMA_DEFAULT_BASE_URL : undefined);
+  return url !== undefined && LOCAL_HOSTS.has(new URL(url).hostname);
+}
+
+const LOCAL_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
 /** OpenAI's models may reason silently for minutes, so a ChatGPT plan call may stay quiet longer than others. */
 const CHATGPT_TIMEOUT_MS = 10 * 60_000;
 
@@ -148,7 +156,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
   };
   // Every API LarkCode speaks can carry tools, and the SDK writes each one's format. Whether the model behind it can
   // use them shows when it is asked: callers go on without tools when it can't.
-  const base = { maxContext, toolCalls: true, thinksFreely: thinksFreely(ref) };
+  const base = { maxContext, toolCalls: true, thinksFreely: thinksFreely(ref), isLocal: isLocal(ref) };
   switch (ref.provider) {
     case "anthropic": {
       const anthropic = createAnthropic({ apiKey, baseURL: ref.baseUrl, fetch: options.fetch });
@@ -170,6 +178,8 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         capabilities: { ...base, structuredOutput: "native" },
         // Strict mode rejects schemas with optional fields; generateObject validates the reply anyway.
         providerOptions: { openai: { strictJsonSchema: false } },
+        // Other servers behind a custom address may not know the field.
+        usesCacheKey: ref.baseUrl === undefined,
       });
     }
     case "chatgpt": {
@@ -196,6 +206,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
             reasoningSummary: "auto",
           },
         },
+        usesCacheKey: true,
         explainError: chatGptProblem,
         requiresCompletion: true,
       });

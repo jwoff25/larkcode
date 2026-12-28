@@ -46,6 +46,19 @@ describe("ResumeJournal", () => {
     expect(again.reusedCount).toBe(2);
   });
 
+  it("replays a reply's token counts, so a chunk that goes on knows what it has cost", async () => {
+    const { root } = await project();
+    const usage = { inputTokens: 900, outputTokens: 20, cacheReadTokens: 100 };
+    const first = new AbortController();
+    const journal = await ResumeJournal.open(root, { trigger: PLAN, signal: first.signal });
+    await ask(journal.provider(scriptedProvider([{ text: "one", usage }]).provider), "a");
+    first.abort();
+    await journal.finish();
+
+    const again = await ResumeJournal.open(root, { trigger: PLAN, signal: new AbortController().signal });
+    expect((await ask(again.provider(scriptedProvider([]).provider), "a")).usage).toEqual(usage);
+  });
+
   it("keys replies by model, so another model is asked afresh", async () => {
     const { root } = await project();
     const interrupted = new AbortController();
