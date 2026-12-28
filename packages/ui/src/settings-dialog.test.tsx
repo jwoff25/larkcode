@@ -218,6 +218,23 @@ describe("the Settings dialog", () => {
     );
   });
 
+  it("sets a role's thinking effort, and turns the loop and the logic review off", async () => {
+    const save = vi.fn(async () => result(sessionView()));
+    await openApp(sessionView(), { "session.saveSettings": save });
+    const dialog = await openSettings();
+    const planner = within(dialog).getByRole("region", { name: "planner model" });
+
+    fireEvent.change(within(planner).getByLabelText("Thinking effort"), { target: { value: "high" } });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Let models that can work step by step/ }));
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Review each chunk's logic/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0]).toMatchObject([
+      { settings: { chunks: { loop: false, review: false }, models: { planner: { effort: "high" } } } },
+    ]);
+  });
+
   it("turns the design review off, and sets the preview page", async () => {
     const save = vi.fn(async () => result(sessionView()));
     await openApp(sessionView(), { "session.saveSettings": save });

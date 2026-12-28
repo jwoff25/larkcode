@@ -131,7 +131,8 @@ How you last arranged a project's panels is also remembered on your computer unt
 Choose **Settings…** (in the header, or LarkCode → Settings… on macOS, File → Settings… elsewhere, ⌘/Ctrl + ,) to
 change the open project's settings without editing `config.json` by hand: explanation depth, whether quizzes
 and manual tests are off, optional or required, the quiz pass mark, the chunk size, and the model for each role
-(provider, model name, base URL, and under **More options** the API key variable, context window and output limit).
+(provider, model name, base URL, and under **More options** the API key variable, context window, output limit and
+thinking effort). **Writing chunks** turns step-by-step work and the logic review on or off.
 **Use this model for every role** copies one role's model to the others. Fields are checked before anything is saved,
 and invalid ones are marked with what to fix. Saving keeps everything else in the file (mode, checks, layout) and
 reports what changed. Changes apply from the next step; a new chunk size suits the next plan best, since the current

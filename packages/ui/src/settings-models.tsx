@@ -10,6 +10,7 @@ import {
   RoleSchema,
   type SetupProvider,
   SetupProviderSchema,
+  ThinkingEffortSchema,
 } from "@larkcode/schema";
 import { useRef, useState } from "react";
 import { SelectField, TextField } from "./form-fields.js";
@@ -201,6 +202,14 @@ function EveryRoleRow({
   );
 }
 
+const EFFORT_LABELS: Readonly<Record<string, string>> = {
+  "": "automatic",
+  low: "low: quick and cheap",
+  medium: "medium",
+  high: "high: slower, more careful",
+  max: "max: slowest, costs most",
+};
+
 type ModelRowProps = {
   role: Role;
   fields: ModelFields;
@@ -285,6 +294,13 @@ function ModelRow({ role, fields, loadModels, errors, onChange, onUseForEveryRol
                 onChange={(maxOutputTokens) => change({ maxOutputTokens })}
               />
             )}
+            <SelectField
+              label="Thinking effort"
+              value={fields.effort}
+              options={["", ...ThinkingEffortSchema.options]}
+              labels={EFFORT_LABELS}
+              onChange={(effort) => change({ effort: ThinkingEffortSchema.safeParse(effort).data ?? "" })}
+            />
           </div>
         </details>
       ) : null}

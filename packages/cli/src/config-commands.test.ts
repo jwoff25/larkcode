@@ -179,6 +179,26 @@ describe("applySetting", () => {
     expect(() => applySetting(settings, "skills.builtin", "maybe")).toThrow(/takes on or off, not "maybe"/);
   });
 
+  it("turns step-by-step chunks and the logic review off and on, one at a time", () => {
+    const off = applySetting(settings, "chunks.review", "off");
+
+    expect(off.chunks).toEqual({ loop: true, review: false });
+    expect(settingLines(off)).toContainEqual(["chunks.review", "off"]);
+    expect(settingLines(off)).toContainEqual(["chunks.loop", "on"]);
+    expect(applySetting(off, "chunks.loop", "off").chunks).toEqual({ loop: false, review: false });
+    expect(applySetting(off, "chunks.review", undefined).chunks).toEqual({ loop: true, review: true });
+  });
+
+  it("sets how hard a role's model thinks", () => {
+    const withModel = applySetting(settings, "models.planner", "anthropic:claude-opus-5-5");
+    const high = applySetting(withModel, "models.planner.effort", "high");
+
+    expect(high.models.planner).toMatchObject({ effort: "high" });
+    expect(settingLines(high)).toContainEqual(["models.planner.effort", "high"]);
+    expect(applySetting(high, "models.planner.effort", undefined).models.planner).not.toHaveProperty("effort");
+    expect(() => applySetting(withModel, "models.planner.effort", "huge")).toThrow(/low, medium, high, max/);
+  });
+
   it("turns the design review off and on, and shows the setting", () => {
     const off = applySetting(settings, "design.review", "off");
 

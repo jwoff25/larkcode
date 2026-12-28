@@ -9,6 +9,8 @@ import { errorMessage } from "./errors.js";
 import type { GitHelper, GrepMatch } from "./git.js";
 import { type FileReader, isPrivatePath, type ProjectSnapshot, workingTreeReader } from "./snapshot.js";
 
+// The limits below suit an ordinary context window; `ProjectExplorer.limitOutput` raises them for a larger one.
+
 /** Most rounds of tools a role may ask for before it answers. */
 export const MAX_EXPLORE_ROUNDS = 3;
 
@@ -109,6 +111,8 @@ export class ProjectExplorer {
   /** How many tool calls, and characters of their output, may run in all (raised by `lookAgain`). */
   private callLimit = MAX_EXPLORE_CALLS;
   private charLimit = MAX_EXPLORE_TOTAL_CHARS;
+  /** How far the limits on calls and output reach past the ordinary ones (see `windowScale`). */
+  private scale = 1;
   /** The most characters all looks together may show, on a model with a small context window (see `limitOutput`). */
   private maxChars = Number.POSITIVE_INFINITY;
   /** What the next look is for, added to the explore guide (see `lookAgain`). */
@@ -128,10 +132,13 @@ export class ProjectExplorer {
 
   /**
    * Keeps everything the tools show within about `maxTokens`, for the model about to be asked: its context window may
-   * have less room than the usual limits allow.
+   * have less room than the usual limits allow. `scale` raises those limits for a larger one (see `windowScale`).
    */
-  limitOutput(maxTokens: number): void {
+  limitOutput(maxTokens: number, scale = 1): void {
     this.maxChars = maxTokens * CHARS_PER_TOKEN;
+    this.callLimit = Math.floor((this.callLimit / this.scale) * scale);
+    this.charLimit = (this.charLimit / this.scale) * scale;
+    this.scale = scale;
   }
 
   /** About how many tokens the tools' output adds to `role`'s next request: what they found, or may still find. */
@@ -180,8 +187,8 @@ export class ProjectExplorer {
   lookAgain(role: Role, focus: string): void {
     this.explored.delete(role);
     this.focus = focus;
-    this.callLimit = this.results.length + MAX_FIX_LOOK_CALLS;
-    this.charLimit = this.outputChars + MAX_FIX_LOOK_CHARS;
+    this.callLimit = this.results.length + Math.floor(MAX_FIX_LOOK_CALLS * this.scale);
+    this.charLimit = this.outputChars + MAX_FIX_LOOK_CHARS * this.scale;
   }
 
   /** `messages` with what the tools found added to the last user message; unchanged when nothing ran. */
@@ -212,6 +219,12 @@ export class ProjectExplorer {
     const room = this.maxChars - this.outputChars;
     if (output.length <= room) return output;
     return `${output.slice(0, Math.max(0, room))}\n... (cut: no room for more in this request)`;
+  }
+
+  private cut(text: string, hint: string): string {
+    const most = Math.floor(MAX_EXPLORE_OUTPUT_CHARS * this.scale);
+    if (text.length <= most) return text;
+    return `${text.slice(0, most)}\n... (cut: ${text.length - most} more characters; ${hint})`;
   }
 
   private isSpent(): boolean {
@@ -257,7 +270,7 @@ export class ProjectExplorer {
     const end = Math.min(last, lines.length);
     if (first > lines.length) return `${path} has only ${lines.length} lines.`;
     const numbered = lines.slice(first - 1, end).map((line, i) => `${first + i}| ${line}`);
-    const text = cut(numbered.join("\n"), "set startLine and endLine to read the rest");
+    const text = this.cut(numbered.join("\n"), "set startLine and endLine to read the rest");
     return `${path}, lines ${first}-${end} of ${lines.length}:\n${text}`;
   }
 
@@ -278,7 +291,7 @@ export class ProjectExplorer {
     if (matches.length === 0) return "No matches.";
     const shown = matches.slice(0, MAX_SEARCH_MATCHES).map((m) => `${m.path}:${m.line}: ${m.text.trim()}`);
     const more = matches.length - shown.length;
-    return cut(
+    return this.cut(
       `${shown.join("\n")}${more > 0 ? `\n... and ${more} more matches: narrow the path or pattern` : ""}`,
       "narrow the path or pattern",
     );
@@ -371,9 +384,4 @@ function normalisePath(path: string): string {
     .split(/[\\/]+/)
     .filter((part) => part !== "" && part !== ".");
   return parts.join("/");
-}
-
-function cut(text: string, hint: string): string {
-  if (text.length <= MAX_EXPLORE_OUTPUT_CHARS) return text;
-  return `${text.slice(0, MAX_EXPLORE_OUTPUT_CHARS)}\n... (cut: ${text.length - MAX_EXPLORE_OUTPUT_CHARS} more characters; ${hint})`;
 }

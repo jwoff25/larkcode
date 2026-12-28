@@ -138,7 +138,7 @@ export function extractJson(text: string): ParseResult<unknown> {
 }
 
 /** `text` without leading `<think>…</think>` blocks; an unclosed one (a reply cut off mid-thought) is left as it is. */
-function withoutThinking(text: string): string {
+export function withoutThinking(text: string): string {
   return text.replace(/^(?:\s*<think>[\s\S]*?<\/think>)+/, "");
 }
 

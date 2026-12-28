@@ -2,6 +2,7 @@ import { LarkCodeError } from "@larkcode/core";
 import {
   applyModePreset,
   type CheckCommands,
+  chunkSettings,
   DepthSchema,
   EnvVarNameSchema,
   formatCommandLine,
@@ -14,11 +15,12 @@ import {
   QuizModeSchema,
   type Role,
   RoleSchema,
+  ThinkingEffortSchema,
 } from "@larkcode/schema";
 import type { z } from "zod";
 
 /** A model's fields that `models.<role>.<field>` sets, besides `provider` and `model`. */
-const MODEL_OPTIONS = ["baseUrl", "apiKeyEnv", "maxContext", "maxOutputTokens"] as const;
+const MODEL_OPTIONS = ["baseUrl", "apiKeyEnv", "maxContext", "maxOutputTokens", "effort"] as const;
 type ModelOption = (typeof MODEL_OPTIONS)[number];
 const CHECK_COMMANDS = ["setup", "build", "test"] as const satisfies readonly (keyof CheckCommands)[];
 const BUDGET_FIELDS = ["targetMin", "targetMax", "boilerplateMax"] as const;
@@ -41,6 +43,8 @@ export const SETTING_KEYS = [
   "checks.preview.url",
   "skills.builtin",
   "design.review",
+  "chunks.loop",
+  "chunks.review",
 ] as const;
 
 /** Every setting as `[key, value]` lines, in the order `larkcode config` shows them. Unset optional fields are left out. */
@@ -72,6 +76,8 @@ export function settingLines(settings: ProjectSettings): [string, string][] {
   lines.push(["checks.preview.url", preview?.url ?? "not set"]);
   lines.push(["skills.builtin", settings.skills?.builtin === false ? "off" : "on"]);
   lines.push(["design.review", settings.design?.review === false ? "off" : "on"]);
+  const { loop, review } = chunkSettings(settings);
+  lines.push(["chunks.loop", loop ? "on" : "off"], ["chunks.review", review ? "on" : "off"]);
   return lines;
 }
 
@@ -127,6 +133,10 @@ export function applySetting(settings: ProjectSettings, key: string, value: stri
   }
   if (section === "design" && name === "review" && field === undefined) {
     return { ...settings, design: { review: value === undefined ? true : onOff(key, value) } };
+  }
+  if (section === "chunks" && (name === "loop" || name === "review") && field === undefined) {
+    const isOn = value === undefined ? true : onOff(key, value);
+    return { ...settings, chunks: { ...chunkSettings(settings), [name]: isOn } };
   }
   if (section === "skills" && name === "builtin" && field === undefined) {
     // Unsetting goes back to the default, on.
@@ -210,6 +220,8 @@ function modelOption(field: ModelOption, key: string, value: string): string | n
     case "maxContext":
     case "maxOutputTokens":
       return wholeNumber(key, value);
+    case "effort":
+      return choice(ThinkingEffortSchema, key, value);
   }
 }
 

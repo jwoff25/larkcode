@@ -313,6 +313,32 @@ export function SettingsDialog({ settings, onClose }: Props) {
           </fieldset>
 
           <fieldset>
+            <legend>Writing chunks</legend>
+            <p className="muted">
+              A model that can use tools works on a chunk step by step: it reads the code it needs, makes its changes on
+              a copy, and builds and tests them until they pass. Any other model writes the chunk in one answer. The
+              logic review then has the planner model look for bugs and missed requirements, and the chunker fixes what
+              it finds before you see the chunk. It costs one more model call for each chunk.
+            </p>
+            <label className="radio">
+              <input
+                type="checkbox"
+                checked={form.chunkLoop}
+                onChange={(event) => update({ chunkLoop: event.target.checked })}
+              />
+              Let models that can work step by step
+            </label>
+            <label className="radio">
+              <input
+                type="checkbox"
+                checked={form.chunkReview}
+                onChange={(event) => update({ chunkReview: event.target.checked })}
+              />
+              Review each chunk's logic
+            </label>
+          </fieldset>
+
+          <fieldset>
             <legend>Skills</legend>
             <p className="muted">
               The models that design and write code follow your AGENTS.md and CLAUDE.md files, and use your own skills

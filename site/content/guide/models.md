@@ -141,12 +141,26 @@ The sign-in works in the app and on the command line. `larkcode chatgpt models` 
 | `apiKeyEnv`       | Read the key from this variable instead of the default (local servers: adds a key)             |
 | `maxContext`      | The model's context window, in tokens                                                          |
 | `maxOutputTokens` | The reply limit; set it for Claude models newer than LarkCode knows, which otherwise get 4,096 |
+| `effort`          | How hard the model thinks: `low`, `medium`, `high` or `max` (see below)                        |
 | `thinkingBudget`  | Qwen and Token Plan only: the most tokens the model may think per reply (default 8,192)        |
 | `thinking`        | DeepSeek, Qwen and Token Plan: `false` switches thinking off, `true` keeps it on (see below)   |
 
-The explainer and quizmaster roles think only if their entry says `thinking: true` (or, on Qwen, sets a
-`thinkingBudget`): they write prose and questions about code that is already written, and their thinking was most of
+`effort` can be set for each role, so the planner can think hard while the explainer answers quickly. LarkCode sends it
+the way each provider expects, at the nearest level the model has. Left out, the model decides. Models without a
+thinking setting ignore it, and a local or OpenAI-compatible server that doesn't know it may refuse the request: leave
+it out there.
+
+On DeepSeek, Qwen and Token Plan, the explainer and quizmaster roles think only if their entry sets `thinking: true`,
+an `effort` or, on Qwen, a `thinkingBudget`: they write prose and questions about code that is already written, and their thinking was most of
 their output tokens.
+
+## Models that can use tools
+
+A chunker model that can call tools works on each chunk step by step: it searches and reads the project, makes its
+changes on a copy, builds and tests them, and fixes what fails until it is done. All of LarkCode's providers support
+this, for the models that do. A model that doesn't, or that gets nowhere this way, writes the chunk in one answer
+instead, and LarkCode runs the checks and sends back what fails; the chat says when that happens. Models with a context
+window under 32,000 tokens always work that way. Turn it off with `larkcode config set chunks.loop off`.
 
 ## Context windows
 
@@ -154,14 +168,15 @@ The ring beside the chat box shows how much of the model's context window your l
 numbers of every role; `larkcode usage` prints them too. LarkCode compares each request with the model's `maxContext`
 and makes it fit:
 
-- **Conversation.** Once the task's chat takes more than its share (15% of the room, at most 24,000 tokens), the
+- **Conversation.** Once the task's chat takes more than its share (15% of the room, at most 24,000 tokens, and up to 60,000 on a model with a larger window), the
   model writes a summary of the older messages, which goes out in their place. The messages stay in the chat for you.
   `/compact` in the chat box does it right away (`/compact keep the API names` says what matters most), and `/clear`
   has the model forget the conversation without touching the task.
 - **Project files.** A small project (up to about 12,000 tokens) is sent whole. From a larger one, LarkCode sends the
   list of files and the contents of only those that matter to your request: the ones you or the chunk name, the ones that
   share its words, and the files those load or are loaded by, up to about 30,000 tokens. The model looks up any other
-  file when it needs it.
+  file when it needs it. Above a 128,000-token window these limits grow with it, up to four times on a window of
+  512,000 or more.
 - **Designs.** An HLD or LLD that still doesn't fit is summarized for that request. The design itself doesn't change.
 
 If a request is too long even then, LarkCode sends it and says so in the chat. Set `maxContext` to what the model

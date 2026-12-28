@@ -53,6 +53,8 @@ larkcode config set depth brief quiz.passThreshold 70%
 larkcode config set models.planner anthropic:claude-opus-5-5
 larkcode config set models.all openai-compatible:qwen3 models.all.baseUrl http://localhost:1234/v1
 larkcode config set models.explainer.maxOutputTokens 16000
+larkcode config set models.planner.effort high    # low, medium, high or max
+larkcode config set chunks.review off             # no logic review of each chunk
 larkcode config set checks.build "npm run build" checks.timeoutMs 120000
 larkcode config unset models.explainer.apiKeyEnv
 ```

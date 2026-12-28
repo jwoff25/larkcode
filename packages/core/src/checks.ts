@@ -100,6 +100,27 @@ export function smokeSteps(projectFiles: readonly string[]): CheckStep[] {
   return mayHaveTests ? ["build", "test"] : ["build"];
 }
 
+/**
+ * `worktree`, running the same steps on the same files only once: a chunk's checks are asked for by the model that
+ * writes it and again by LarkCode when it hands the chunk over. `runAgain` still runs for real.
+ */
+export function rememberingRuns(
+  worktree: CheckWorktree,
+  git: Pick<GitHelper, "treeOf">,
+): Pick<CheckWorktree, "run" | "runAgain" | "commandFor"> {
+  const outcomes = new Map<string, Promise<CheckOutcome>>();
+  return {
+    run: async (sha, steps) => {
+      const key = `${await git.treeOf(sha)} ${steps.join(" ")}`;
+      const outcome = outcomes.get(key) ?? worktree.run(sha, steps);
+      outcomes.set(key, outcome);
+      return outcome;
+    },
+    runAgain: (sha, steps) => worktree.runAgain(sha, steps),
+    commandFor: (step) => worktree.commandFor(step),
+  };
+}
+
 /** What went wrong in a failed smoke test, as the end of "After this chunk ...". */
 export function smokeProblem(outcome: Extract<CheckOutcome, { ok: false }>): string {
   return outcome.step === "test" ? "the tests fail" : "the project doesn't build";

@@ -39,6 +39,11 @@ export const ResumeEntrySchema = z.discriminatedUnion("kind", [
     text: z.string(),
     finishReason: z.enum(["stop", "length", "content-filter", "tool-calls", "error", "interrupted", "other"]),
     reasoning: z.string().max(MAX_RESUME_REASONING).optional(),
+    /** The tools the reply called, and the whole turn as its provider recorded it. */
+    toolCalls: z
+      .array(z.strictObject({ id: z.string(), name: z.string(), input: z.unknown(), problem: z.string().optional() }))
+      .optional(),
+    turn: z.unknown().optional(),
   }),
   z.strictObject({ kind: z.literal("check"), outcome: SavedCheckOutcomeSchema }),
   z.strictObject({ kind: z.literal("answer"), answer: z.string() }),

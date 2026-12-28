@@ -297,7 +297,9 @@ export class GitHelper {
         const path = prefix + file.path;
         entries.push(`${modes.get(path) ?? REGULAR_FILE_MODE} ${blob}\t${path}`);
       }
-      await this.git(["update-index", "--index-info"], { env, input: `${entries.join("\n")}\n` });
+      if (entries.length > 0) {
+        await this.git(["update-index", "--index-info"], { env, input: `${entries.join("\n")}\n` });
+      }
       const tree = await this.git(["write-tree"], { env });
       return await this.git(["commit-tree", "--no-gpg-sign", tree, "-p", base, "-m", message], { env });
     } finally {

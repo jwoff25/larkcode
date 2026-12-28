@@ -25,8 +25,11 @@ async function project(): Promise<string> {
   return root;
 }
 
-const explainerOnly = (replies: unknown[]) => {
-  const explainer = scriptedProvider(replies.map((r) => JSON.stringify(r)));
+const explainerOnly = (replies: unknown[], options?: { maxContext: number }) => {
+  const explainer = scriptedProvider(
+    replies.map((r) => JSON.stringify(r)),
+    options,
+  );
   return { explainer, providerFor: (_role: Role) => explainer.provider };
 };
 
@@ -78,13 +81,18 @@ describe("explainMessage in a larger project", () => {
   it("leaves unrelated files out, and takes notes on one the model read", async () => {
     const root = await project();
     await writeFile(join(root, "src/billing.mjs"), `export const invoices = 1;\n${"// ledger entry\n".repeat(3_000)}`);
-    const { explainer, providerFor } = explainerOnly([
-      { reply: "Looking.", notes: [], tools: [{ tool: "read", path: "src/billing.mjs", command: [] }] },
-      {
-        reply: "It holds the invoices.",
-        notes: [{ file: "src/billing.mjs", range: { startLine: 1, endLine: 1 }, kind: "line", text: "The invoices." }],
-      },
-    ]);
+    const { explainer, providerFor } = explainerOnly(
+      [
+        { reply: "Looking.", notes: [], tools: [{ tool: "read", path: "src/billing.mjs", command: [] }] },
+        {
+          reply: "It holds the invoices.",
+          notes: [
+            { file: "src/billing.mjs", range: { startLine: 1, endLine: 1 }, kind: "line", text: "The invoices." },
+          ],
+        },
+      ],
+      { maxContext: 128_000 },
+    );
     const permissions = new PermissionStore(join(await tempDir(), "permissions.json"));
 
     const result = await explainMessage(root, "What does greet do?", {

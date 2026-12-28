@@ -22,7 +22,7 @@ export function loggingCalls(provider: ModelProvider, role: Role, log: LogSink):
           ts: new Date().toISOString(),
           type: "model-call",
           role,
-          name: request.json?.name ?? "text",
+          name: request.json?.name ?? (request.tools ? "tools" : "text"),
           ms: Date.now() - startedAt,
           outcome,
           model: provider.id,

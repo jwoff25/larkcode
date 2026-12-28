@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   type Checks,
+  chunkSettings,
   formatCommandLine,
   type ModelRef,
   type ProjectSettings,
@@ -96,6 +97,8 @@ export function describeSettingsChanges(before: ProjectSettings, after: ProjectS
   compare("Preview", previewText(before.checks), previewText(after.checks));
   compare("Built-in skills", builtinSkillsText(before), builtinSkillsText(after));
   compare("Design review", designReviewText(before), designReviewText(after));
+  compare("Step-by-step chunks", onOffText(chunkSettings(before).loop), onOffText(chunkSettings(after).loop));
+  compare("Logic review", onOffText(chunkSettings(before).review), onOffText(chunkSettings(after).review));
   return changes;
 }
 
@@ -124,6 +127,10 @@ function builtinSkillsText(settings: ProjectSettings): string {
   return settings.skills?.builtin === false ? "off" : "on";
 }
 
+function onOffText(isOn: boolean): string {
+  return isOn ? "on" : "off";
+}
+
 function capitalise(word: string): string {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
@@ -144,6 +151,7 @@ function modelText(ref: ModelRef | undefined): string {
     ref.apiKeyEnv === undefined ? undefined : `key ${ref.apiKeyEnv}`,
     ref.maxContext === undefined ? undefined : `context ${ref.maxContext}`,
     ref.maxOutputTokens === undefined ? undefined : `output ${ref.maxOutputTokens}`,
+    ref.effort === undefined ? undefined : `effort ${ref.effort}`,
   ].filter((option) => option !== undefined);
   return `${ref.provider} ${ref.model}${options.length > 0 ? ` (${options.join(", ")})` : ""}`;
 }

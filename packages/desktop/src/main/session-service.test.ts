@@ -85,13 +85,15 @@ function models(
     if (existing) return existing;
     const scripted = scriptedProvider((replies[role] ?? []).map((reply) => JSON.stringify(reply)));
     requests.set(role, scripted.requests);
-    // A request to look around the project before answering gets no tools, so tests script only the answers.
+    // Looking around the project gets no tools and a logic review no problems, so tests script only the answers.
+    const automatic: Record<string, string> = { explore: '{"tools":[]}', logic_review: '{"problems":[]}' };
     const provider: ModelProvider = {
       ...scripted.provider,
-      generateText: (request) =>
-        request.json?.name === "explore"
-          ? Promise.resolve({ text: '{"tools":[]}', usage: {}, finishReason: "stop", warnings: [] })
-          : scripted.provider.generateText(request),
+      generateText: (request) => {
+        const text = automatic[request.json?.name ?? ""];
+        if (text === undefined) return scripted.provider.generateText(request);
+        return Promise.resolve({ text, usage: {}, finishReason: "stop", warnings: [] });
+      },
     };
     providers.set(role, provider);
     return provider;

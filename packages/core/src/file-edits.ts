@@ -72,7 +72,7 @@ export function resolveChange(change: FileChange, current: string | undefined): 
 }
 
 /** A model's reply that changes files, and the same reply with every file's whole new contents. */
-interface FilesReply {
+export interface FilesReply {
   files: FileChange[];
 }
 export type WithWholeFiles<T extends FilesReply> = Omit<T, "files"> & { files: FileContent[] };

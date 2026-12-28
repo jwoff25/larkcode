@@ -79,6 +79,7 @@ export const SETTINGS: ProjectSettings = {
   models: { planner: { provider: "anthropic", model: "claude-sonnet-4-5" } },
   skills: { builtin: true },
   design: { review: true },
+  chunks: { loop: true, review: true },
 };
 
 /** A finished chat turn started by a message; override any field. */

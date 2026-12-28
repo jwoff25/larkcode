@@ -1,13 +1,18 @@
-import { assertNever } from "@larkcode/schema";
+import { assertNever, type ThinkingEffort } from "@larkcode/schema";
 import {
+  APICallError,
   asSchema,
+  jsonSchema,
   type LanguageModel,
   type ModelMessage,
   type OutputInterface,
   streamText,
   type TextPart,
+  type ToolSet,
+  tool,
   type Warning,
 } from "ai";
+import { z } from "zod";
 import { errorMessage, ProviderRequestError } from "./errors.js";
 import type {
   FinishReason,
@@ -17,6 +22,8 @@ import type {
   ModelProvider,
   TextRequest,
   TextResponse,
+  ToolCall,
+  ToolDefinition,
 } from "./types.js";
 
 /**
@@ -45,6 +52,11 @@ export interface AiSdkProviderOptions {
   providerOptions?: ProviderOptions;
   /** Used instead of `providerOptions` for a request with `thinking: false`; unset where thinking can't be turned off. */
   noThinkingOptions?: ProviderOptions;
+  /**
+   * How hard the model thinks. The SDK turns it into each API's own setting, and into the nearest level a model it
+   * knows supports. Unset leaves the model's default.
+   */
+  effort?: ThinkingEffort;
   /** Overrides `DEFAULT_TIMEOUT_MS`: how long the call may go without sending anything. */
   timeoutMs?: number;
   /** Overrides `MAX_REQUEST_MS`, for tests. */
@@ -94,14 +106,18 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         maxRetries: TRANSIENT_RETRIES,
         abortSignal: signal,
         providerOptions: request.thinking === false ? (options.noThinkingOptions ?? providerOptions) : providerOptions,
+        ...reasoningSetting(options, request),
+        ...(request.tools ? { tools: toToolSet(request.tools) } : {}),
         // Collected and returned rather than printed, so clients decide whether to show them.
         onWarning: (event) => warnings.push(...event.warnings.map(formatWarning)),
         // Errors are thrown from the stream below instead of logged.
         onError: () => {},
         ...(request.json ? { output: rawJsonOutput(request.json, capabilities) } : {}),
       });
+      const toolCalls: ToolCall[] = [];
       for await (const part of result.fullStream) {
         idle.reset();
+        if (part.type === "tool-call") toolCalls.push(toToolCall(part));
         if (part.type === "error") throw part.error;
         if (part.type === "reasoning-delta" && part.text !== "") request.onReasoning?.(part.text);
         else if (part.type === "text-delta" && part.text !== "") request.onText?.(part.text);
@@ -120,6 +136,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         },
         finishReason,
         warnings,
+        ...(toolCalls.length === 0 ? {} : { toolCalls, turn: assistantTurn(await result.responseMessages) }),
       };
     } catch (err) {
       if (idle.signal.aborted) {
@@ -139,6 +156,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
       if (request.signal?.aborted) throw new ProviderRequestError(id, "request was aborted", { cause: err });
       throw new ProviderRequestError(id, `request failed: ${options.explainError?.(err) ?? errorMessage(err)}`, {
         cause: err,
+        isRefused: isRefusal(err),
       });
     } finally {
       idle.stop();
@@ -146,6 +164,56 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
   }
 
   return { id, capabilities, generateText: generate };
+}
+
+/** HTTP statuses that say the request itself is the problem, not the key, the limits or the server. */
+const REFUSED_STATUSES: ReadonlySet<number | undefined> = new Set([400, 404, 422, 501]);
+
+function isRefusal(err: unknown): boolean {
+  return APICallError.isInstance(err) && REFUSED_STATUSES.has(err.statusCode);
+}
+
+/** The SDK's thinking setting for a request; nothing where the model's default, or an off switch, applies. */
+function reasoningSetting(
+  { effort, noThinkingOptions }: AiSdkProviderOptions,
+  request: TextRequest,
+): { reasoning?: ThinkingEffort } {
+  if (effort === undefined) return {};
+  if (request.thinking !== false) return { reasoning: effort };
+  return noThinkingOptions === undefined ? { reasoning: "low" } : {};
+}
+
+/** The tools for the SDK, without anything to run them: a call ends the turn and goes back to the caller. */
+function toToolSet(definitions: readonly ToolDefinition[]): ToolSet {
+  return Object.fromEntries(
+    definitions.map(({ name, description, input }) => [
+      name,
+      // No validation here: the caller checks each call and tells the model what is wrong with it.
+      tool({ description, inputSchema: jsonSchema(z.toJSONSchema(input, { io: "input" }) as JsonSchema) }),
+    ]),
+  );
+}
+
+type JsonSchema = Extract<Parameters<typeof jsonSchema>[0], { type?: unknown }>;
+
+function toToolCall(part: {
+  toolCallId: string;
+  toolName: string;
+  input: unknown;
+  invalid?: boolean;
+  error?: unknown;
+}): ToolCall {
+  return {
+    id: part.toolCallId,
+    name: part.toolName,
+    input: part.input,
+    ...(part.invalid ? { problem: errorMessage(part.error) } : {}),
+  };
+}
+
+/** The assistant's part of a reply. The SDK also answers calls it can't parse itself, which is the caller's to do. */
+function assistantTurn(messages: readonly ModelMessage[]): ModelMessage[] {
+  return messages.filter((message) => message.role === "assistant");
 }
 
 /**
@@ -156,17 +224,60 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
 export function toModelMessages(messages: readonly Message[], cacheMarker?: ProviderOptions): ModelMessage[] {
   const first = messages.findIndex((m) => m.role === "user");
   const last = messages.findLastIndex((m) => m.role === "user");
-  return messages.map((message, i) =>
+  return messages.flatMap((message, i) =>
     toModelMessage(message, cacheMarker !== undefined && (i === first || i === last) ? cacheMarker : undefined),
   );
 }
 
 /**
- * A message in the AI SDK's shape: a user message with images becomes its text followed by one part per image. With
+ * A message in the AI SDK's shape. Tool results become a message of their own, ahead of the user's text, if any; an
+ * assistant turn that called tools is sent back as the provider recorded it.
+ */
+export function toModelMessage(message: Message, cacheMarker?: ProviderOptions): ModelMessage[] {
+  if (message.role === "assistant") return assistantMessages(message);
+  const results = message.toolResults ?? [];
+  if (results.length === 0) return [userMessage(message, cacheMarker)];
+  const hasText = message.content !== "" || (message.images?.length ?? 0) > 0;
+  return [
+    {
+      role: "tool",
+      content: results.map(({ id, name, output, isError }) => ({
+        type: "tool-result" as const,
+        toolCallId: id,
+        toolName: name,
+        output: { type: isError ? ("error-text" as const) : ("text" as const), value: output },
+      })),
+      // The marker on the message applies to its last part.
+      ...(cacheMarker && !hasText ? { providerOptions: cacheMarker } : {}),
+    },
+    ...(hasText ? [userMessage(message, cacheMarker)] : []),
+  ];
+}
+
+function assistantMessages({ content, toolCalls = [], turn }: Message): ModelMessage[] {
+  if (Array.isArray(turn)) return turn as ModelMessage[];
+  if (toolCalls.length === 0) return [{ role: "assistant", content }];
+  return [
+    {
+      role: "assistant",
+      content: [
+        ...(content === "" ? [] : [{ type: "text" as const, text: content }]),
+        ...toolCalls.map(({ id, name, input }) => ({
+          type: "tool-call" as const,
+          toolCallId: id,
+          toolName: name,
+          input,
+        })),
+      ],
+    },
+  ];
+}
+
+/**
+ * A user message in the AI SDK's shape: one with images becomes its text followed by one part per image. With
  * `cacheMarker`, the text is split where its stable part ends (all of it, when unset) and that part is marked.
  */
-export function toModelMessage(message: Message, cacheMarker?: ProviderOptions): ModelMessage {
-  if (message.role === "assistant") return { role: "assistant", content: message.content };
+function userMessage(message: Message, cacheMarker?: ProviderOptions): ModelMessage {
   const images = message.images ?? [];
   if (images.length === 0 && cacheMarker === undefined) return { role: "user", content: message.content };
   return {

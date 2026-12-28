@@ -4,6 +4,7 @@ import {
   type Chunk,
   type ClassifiedItem,
   type Config,
+  chunkSettings,
   type Plan,
   type PlanChunk,
   type Proposal,
@@ -215,6 +216,7 @@ async function completion(
         departures,
         budget: config.budget,
       },
+      loop: chunkSettings(config).loop,
       onProgress: (event) => options.onProgress?.(event),
       signal: options.signal,
     });

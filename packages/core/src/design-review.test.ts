@@ -81,6 +81,8 @@ async function uiProject(): Promise<{ root: string; store: Awaited<ReturnType<ty
   const spec = await project.store.readText(HARNESS_FILES.spec);
   await project.store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", SPEC_DESIGN));
   await project.store.writeDesign({ system: SYSTEM, references: [] });
+  // Only the design review is under test here.
+  await project.store.writeConfig({ ...(await project.store.readConfig()), chunks: { loop: true, review: false } });
   return project;
 }
 

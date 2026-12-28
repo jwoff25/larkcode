@@ -1,0 +1,101 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { ProviderRequestError } from "@larkcode/providers";
+import { scriptedProvider } from "@larkcode/providers/testing";
+import { describe, expect, it } from "vitest";
+import { withActivity } from "./activity.js";
+import type { LogicProblem } from "./logic-review.js";
+import {
+  diagnosingFixes,
+  explanationReply,
+  filesReply,
+  justInTimeProject,
+  presentChunk,
+  SUM_V1,
+  skippingExplore,
+} from "./test-fixtures.js";
+import { useTempDirs } from "./test-utils.js";
+
+const tempDir = useTempDirs();
+const SUM = "src/sum.mjs";
+const WRONG = "export const sum = (a, b) => a - b;\n";
+const BUG: LogicProblem = {
+  kind: "bug",
+  file: SUM,
+  quote: "sum = (a, b) =>  a - b",
+  problem: "It subtracts.",
+  evidence: "sum(1, 2) gives -1.",
+};
+
+/** Delivers the first chunk: the chunker answers with `chunks` in order, the reviewer finds `problems` in it. */
+async function deliver(root: string, chunks: string[], problems: LogicProblem[] | "fails") {
+  const chunker = scriptedProvider(chunks.map((content) => JSON.stringify(filesReply({ [SUM]: content }))));
+  const explainer = scriptedProvider([explanationReply(SUM, 1, true)]);
+  const reviewer = scriptedProvider([JSON.stringify({ problems })]);
+  if (problems === "fails") {
+    reviewer.provider.generateText = async () => {
+      throw new ProviderRequestError("fake:model", "request failed: overloaded");
+    };
+  }
+  const providers = { explainer: explainer.provider, planner: reviewer.provider };
+  const chunkerProvider = diagnosingFixes(skippingExplore(chunker.provider));
+  const notes: string[] = [];
+  await withActivity(
+    (activity) => activity.isNote && notes.push(activity.message),
+    () =>
+      presentChunk(root, {
+        providerFor: (role) => (role === "explainer" || role === "planner" ? providers[role] : chunkerProvider),
+        env: process.env,
+      }),
+  );
+  return { chunker, reviewer, notes, code: await readFile(join(root, SUM), "utf8") };
+}
+
+describe("the logic review of a chunk", () => {
+  it("shows the reviewer the chunk's code and what comes later, and has the chunker fix a real bug", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { chunker, reviewer, notes, code } = await deliver(root, [WRONG, SUM_V1], [BUG]);
+
+    const request = reviewer.requests[0]?.messages[0]?.content ?? "";
+    expect(request).toContain(`+${WRONG}`);
+    expect(request).toContain("Later chunks, not part of this review:");
+    const fix = chunker.requests[1]?.messages.at(-1)?.content;
+    expect(fix).toContain("Bug in src/sum.mjs, at `sum = (a, b) => a - b`: It subtracts. How it shows: sum(1, 2)");
+    expect(fix).toContain("leave the code as it is for any that is wrong");
+    expect(notes[0]).toMatch(/^The logic review found a problem in this chunk/);
+    expect(code).toBe(SUM_V1);
+  });
+
+  it("ignores a bug whose quoted code isn't in the chunk", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const madeUp = [
+      { ...BUG, quote: "sum = eval(a)" },
+      { ...BUG, quote: "" },
+      { ...BUG, file: "src/other.mjs" },
+    ];
+    const { chunker, code } = await deliver(root, [WRONG], madeUp);
+    expect(chunker.requests).toHaveLength(1);
+    expect(code).toBe(WRONG);
+  });
+
+  it("keeps the chunk as it was when no fix passes the checks", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const broken = 'import "./missing.mjs";\n';
+    const missing: LogicProblem = { ...BUG, kind: "missing", quote: "", problem: "No total.", evidence: "Add a total" };
+    const { chunker, notes, code } = await deliver(root, [SUM_V1, broken, broken], [missing]);
+    expect(chunker.requests[1]?.messages.at(-1)?.content).toContain("Missing from the chunk, in src/sum.mjs");
+    expect(notes.at(-1)).toContain("you get the chunk as it was before them");
+    expect(code).toBe(SUM_V1);
+  });
+
+  it("goes on without it when the reviewer fails, and skips it when turned off", async () => {
+    const first = await justInTimeProject(await tempDir());
+    const { notes, code } = await deliver(first.root, [SUM_V1], "fails");
+    expect(notes).toEqual([expect.stringMatching(/The logic review of this chunk didn't work \(.*overloaded\)/)]);
+    expect(code).toBe(SUM_V1);
+
+    const { root, store } = await justInTimeProject(await tempDir());
+    await store.writeConfig({ ...(await store.readConfig()), chunks: { loop: true, review: false } });
+    expect((await deliver(root, [WRONG], [BUG])).reviewer.requests).toHaveLength(0);
+  });
+});

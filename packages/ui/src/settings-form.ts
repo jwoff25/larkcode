@@ -1,5 +1,6 @@
 import {
   type Checks,
+  chunkSettings,
   DEFAULT_SETUP_MODELS,
   formatCommandLine,
   type ManualTestMode,
@@ -18,6 +19,7 @@ import {
   RoleSchema,
   type SetupProvider,
   SetupProviderSchema,
+  type ThinkingEffort,
 } from "@larkcode/schema";
 
 /** One role's model as the Settings dialog edits it: every field as typed. An empty provider means "not set". */
@@ -28,6 +30,10 @@ export type ModelFields = {
   apiKeyEnv: string;
   maxContext: string;
   maxOutputTokens: string;
+  /** How hard the model thinks; empty leaves it to the model. */
+  effort: ThinkingEffort | "";
+  /** Settings only `config.json` offers (`thinking`, `thinkingBudget`), kept as they are for the same provider. */
+  unshown?: Pick<ModelRef & { provider: "qwen" }, "thinking" | "thinkingBudget">;
 };
 
 /** The check commands as typed, one command line each, and the time limit in seconds. Empty means not set. */
@@ -59,6 +65,10 @@ export type SettingsForm = {
   builtinSkills: boolean;
   /** Whether UI chunks are screenshotted, checked and reviewed. */
   designReview: boolean;
+  /** Whether models that can use tools write chunks step by step. */
+  chunkLoop: boolean;
+  /** Whether a second model reads each chunk for bugs. */
+  chunkReview: boolean;
 };
 
 /** A form field's key, such as `targetMin` or `models.planner.baseUrl`; `budget` is the budget as a whole. */
@@ -74,6 +84,7 @@ const EMPTY_MODEL: ModelFields = {
   apiKeyEnv: "",
   maxContext: "",
   maxOutputTokens: "",
+  effort: "",
 };
 
 /** The form's starting fields for `settings`. */
@@ -97,6 +108,8 @@ export function toSettingsForm(settings: ProjectSettings): SettingsForm {
     checks: toCheckFields(settings.checks),
     builtinSkills: settings.skills?.builtin !== false,
     designReview: settings.design?.review !== false,
+    chunkLoop: chunkSettings(settings).loop,
+    chunkReview: chunkSettings(settings).review,
   };
 }
 
@@ -138,9 +151,10 @@ export function withProvider(fields: ModelFields, provider: ModelFields["provide
   const oldDefault = isSetupProvider(fields.provider) ? DEFAULT_SETUP_MODELS[fields.provider] : undefined;
   const isUntouched = fields.model.trim() === "" || fields.model === oldDefault;
   const model = isUntouched ? (isSetupProvider(provider) ? DEFAULT_SETUP_MODELS[provider] : "") : fields.model;
+  const { unshown: _old, ...kept } = fields;
   // What a ChatGPT plan model can't have; the dialog hides these fields for it, so they mustn't linger.
-  if (provider === "chatgpt") return { ...fields, provider, model, baseUrl: "", apiKeyEnv: "", maxOutputTokens: "" };
-  return { ...fields, provider, model };
+  if (provider === "chatgpt") return { ...kept, provider, model, baseUrl: "", apiKeyEnv: "", maxOutputTokens: "" };
+  return { ...(provider === fields.provider ? fields : kept), provider, model };
 }
 
 /**
@@ -170,7 +184,7 @@ export function isSameForm(a: SettingsForm, b: SettingsForm): boolean {
 
 /** True when both forms' models have the same fields for every role. */
 export function haveSameModels(a: Record<Role, ModelFields>, b: Record<Role, ModelFields>): boolean {
-  const keys = ["provider", "model", "baseUrl", "apiKeyEnv", "maxContext", "maxOutputTokens"] as const;
+  const keys = ["provider", "model", "baseUrl", "apiKeyEnv", "maxContext", "maxOutputTokens", "effort"] as const;
   return RoleSchema.options.every((role) => keys.every((key) => a[role][key] === b[role][key]));
 }
 
@@ -187,6 +201,20 @@ function toModelFields(ref: ModelRef | undefined): ModelFields {
     apiKeyEnv: ref.apiKeyEnv ?? "",
     maxContext: ref.maxContext === undefined ? "" : String(ref.maxContext),
     maxOutputTokens: ref.maxOutputTokens === undefined ? "" : String(ref.maxOutputTokens),
+    effort: ref.effort ?? "",
+    ...unshownSettings(ref),
+  };
+}
+
+function unshownSettings(ref: ModelRef): Pick<ModelFields, "unshown"> {
+  const thinking = "thinking" in ref ? ref.thinking : undefined;
+  const thinkingBudget = "thinkingBudget" in ref ? ref.thinkingBudget : undefined;
+  if (thinking === undefined && thinkingBudget === undefined) return {};
+  return {
+    unshown: {
+      ...(thinking === undefined ? {} : { thinking }),
+      ...(thinkingBudget === undefined ? {} : { thinkingBudget }),
+    },
   };
 }
 
@@ -243,6 +271,8 @@ export function parseSettingsForm(form: SettingsForm): ParsedSettingsForm {
       ...(apiKeyEnv === "" ? {} : { apiKeyEnv }),
       ...(maxContext === undefined ? {} : { maxContext }),
       ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
+      ...(fields.effort === "" ? {} : { effort: fields.effort }),
+      ...fields.unshown,
     };
   }
   const checks = parseCheckFields(form.checks, errors);
@@ -258,6 +288,7 @@ export function parseSettingsForm(form: SettingsForm): ParsedSettingsForm {
     ...(checks === undefined ? {} : { checks }),
     skills: { builtin: form.builtinSkills },
     design: { review: form.designReview },
+    chunks: { loop: form.chunkLoop, review: form.chunkReview },
   });
   if (parsed.success) return { ok: true, settings: parsed.data };
   for (const issue of parsed.error.issues) {

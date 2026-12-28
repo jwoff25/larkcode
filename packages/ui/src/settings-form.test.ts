@@ -50,6 +50,7 @@ describe("the settings form", () => {
           apiKeyEnv: "",
           maxContext: "8192",
           maxOutputTokens: " ",
+          effort: "",
         },
       },
     });
@@ -147,6 +148,30 @@ describe("the settings form", () => {
     expect(parseSettingsForm(fields)).toEqual({
       ok: false,
       errors: { "checks.previewUrl": "Enter the address the dev server serves, such as http://localhost:{port}/." },
+    });
+  });
+
+  it("keeps a model's thinking settings: its effort, and those the dialog doesn't show until its provider changes", () => {
+    const planner = { provider: "qwen", model: "qwen3.8-max", effort: "high", thinkingBudget: 9000 } as const;
+    const fields = toSettingsForm({ ...SETTINGS, models: { ...SETTINGS.models, planner } });
+    expect(fields.models.planner.effort).toBe("high");
+    expect(parseSettingsForm(fields)).toMatchObject({ ok: true, settings: { models: { planner } } });
+
+    const moved = withProvider(fields.models.planner, "anthropic");
+    const parsed = parseSettingsForm({ ...fields, models: { ...fields.models, planner: moved } });
+    expect(parsed.ok && parsed.settings.models.planner).toEqual({
+      provider: "anthropic",
+      model: moved.model,
+      effort: "high",
+    });
+  });
+
+  it("turns the loop and the logic review off", () => {
+    expect(parseSettingsForm(form({ chunkLoop: false }))).toMatchObject({
+      settings: { chunks: { loop: false, review: true } },
+    });
+    expect(parseSettingsForm(form({ chunkReview: false }))).toMatchObject({
+      settings: { chunks: { loop: true, review: false } },
     });
   });
 

@@ -217,7 +217,7 @@ export function deliveryModels(
 } {
   const explainer = scriptedProvider(explainerReplies);
   const chunker = scriptedProvider(chunkerReplies.map((r) => JSON.stringify(r)));
-  const chunkerProvider = diagnosingFixes(skippingExplore(chunker.provider));
+  const chunkerProvider = passingLogicReviews(diagnosingFixes(skippingExplore(chunker.provider)));
   return {
     explainer,
     chunker,
@@ -235,6 +235,20 @@ export function skippingExplore(provider: ModelProvider): ModelProvider {
     generateText: (request) =>
       request.json?.name === "explore"
         ? Promise.resolve({ text: '{"tools":[]}', usage: {}, finishReason: "stop", warnings: [] })
+        : provider.generateText(request),
+  };
+}
+
+/**
+ * `provider`, answering every logic review (see `logic-review.ts`) with no problems, without using up or recording a
+ * scripted reply, so delivery tests script only the chunks they check.
+ */
+export function passingLogicReviews(provider: ModelProvider): ModelProvider {
+  return {
+    ...provider,
+    generateText: (request) =>
+      request.json?.name === "logic_review"
+        ? Promise.resolve({ text: '{"problems":[]}', usage: {}, finishReason: "stop", warnings: [] })
         : provider.generateText(request),
   };
 }

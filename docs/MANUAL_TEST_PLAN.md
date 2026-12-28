@@ -2101,7 +2101,7 @@ opens it (the reasoning shows the model's thinking where the model streams it, t
 
 **Expected:** each turn is labelled `Quick change` and ends with one chunk that does everything asked for. The steps go
 from reading the project straight to `Doing it in one chunk: ...`, then writing, checking and explaining it: no
-clarifying questions, no HLD, no LLD, no design review. It takes about as long as writing any one chunk. The chunk
+clarifying questions, no HLD, no LLD, no design review (one short logic review). It takes about as long as writing any one chunk. The chunk
 waits for your decision with the usual card above the chat box (Approve, Reject…, Re-explain, Back) and Changes in
 front. The Plan tab's HLD holds only your request and what it takes, marked as a small change, and its LLD holds only
 the one chunk, listing the files it really changed.
@@ -5227,3 +5227,44 @@ and what you get either keeps the old behaviour working or updates the test to m
 1. Break a test by hand and commit it. Ask for an unrelated change.
 
 **Expected:** the chunk is shown after one attempt, with a note that the tests already failed the same way before it.
+
+## Step-by-step chunks, effort and the logic review (LP)
+
+### LP-1 A chunk written step by step
+
+1. With a strong model as the chunker, start a chunk in a project with a build and a test command.
+2. Do the same with a cheaper model that can use tools, and with one from each provider you have a key for.
+
+**Expected:** while the chunk is written, the chat lists what the model reads, edits and runs, with a sentence now and
+then on what it found. If its own check run fails, it fixes the cause and runs the checks again. Your files don't change
+until the chunk is shown.
+
+### LP-2 A model that can't use tools
+
+1. Set the chunker to an Ollama model without tool support, with a context window of 32,000 or more, and start a chunk.
+2. Start the next chunk.
+
+**Expected:** 1. The chat says the model doesn't take tools, and the chunk still arrives. 2. No such line this time.
+
+### LP-3 Stopping and going on
+
+1. Press Stop while the chunker works step by step, then choose to continue the step.
+
+**Expected:** the steps it had finished aren't asked for again; it goes on from where it stopped.
+
+### LP-4 The logic review
+
+1. Ask for a small function whose request has a detail that is easy to miss, such as "ignoring case", and use a cheap
+   chunker with a strong planner.
+2. Turn **Review each chunk's logic** off in Settings and ask for another change.
+
+**Expected:** 1. The steps show "Reviewing the chunk's logic". If it finds something, the chat says what, and the chunk
+you get has it fixed. Most chunks have nothing to fix. 2. No review step.
+
+### LP-5 Thinking effort
+
+1. In Settings, under a role's **More options**, set **Thinking effort** to high, save, and open Settings again.
+2. Run a step with that role, then the same with low.
+
+**Expected:** 1. It is kept, and `larkcode config` shows it. 2. High takes longer and uses more output tokens (see
+**Token use**) on a model that thinks; a model that doesn't works as before.

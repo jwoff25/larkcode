@@ -1,12 +1,15 @@
 import { estimateTokens, type ModelProvider } from "@larkcode/providers";
-import { promptAllowance } from "./context-window.js";
+import { promptAllowance, windowScale } from "./context-window.js";
 import { type RequestFocus, relevantFiles } from "./relevant-files.js";
 import { type ProjectSnapshot, renderFile } from "./snapshot.js";
 
-/** A project up to this many tokens is sent whole: looking files up would cost more than sending them. */
+/**
+ * A project up to this many tokens is sent whole: looking files up would cost more than sending them. More on a model
+ * with a large context window (see `windowScale`), as is the limit below.
+ */
 export const WHOLE_PROJECT_TOKENS = 12_000;
 
-/** The most tokens of a larger project a prompt starts with, however large the model's context window. */
+/** The most tokens of a larger project a prompt starts with. */
 export const MAX_PROJECT_TOKENS = 30_000;
 
 /** The most of the project's allowance its list of files may take before folders stand in for the files in them. */
@@ -23,8 +26,9 @@ export async function snapshotFor(
   focus: RequestFocus,
 ): Promise<ProjectSnapshot> {
   const allowances = await Promise.all(providers.map(promptAllowance));
-  const allowed = Math.min(MAX_PROJECT_TOKENS, ...allowances.map(({ project }) => project));
-  if (snapshotTokens(snapshot) <= Math.min(allowed, WHOLE_PROJECT_TOKENS)) return snapshot;
+  const scale = Math.min(...providers.map(windowScale));
+  const allowed = Math.min(MAX_PROJECT_TOKENS * scale, ...allowances.map(({ project }) => project));
+  if (snapshotTokens(snapshot) <= Math.min(allowed, WHOLE_PROJECT_TOKENS * scale)) return snapshot;
   return focusSnapshot(snapshot, focus, allowed);
 }
 

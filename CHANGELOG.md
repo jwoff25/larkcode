@@ -7,8 +7,19 @@ project uses [semantic versioning](https://semver.org/) (before 1.0, minor versi
 
 The first public release.
 
+### Added
+
+- Models that can use tools write each chunk step by step: they read the code they need, make their changes on a copy,
+  and build and test them until they pass. Models that can't still write the chunk in one answer.
+- A logic review of each chunk: the planner's model looks for bugs and missed requirements before you see it, and the
+  chunker fixes what it finds.
+- Thinking effort for each role, in Settings and as `models.<role>.effort`.
+
 ### Changed
 
+- Models with a large context window get more of the project, longer look-ups and more of the conversation.
+- Only models that tend to overthink are told to think quickly.
+- Saving Settings keeps a model's `thinking` and `thinkingBudget`, which the dialog doesn't show.
 - Models change a file with small edits instead of writing all of it again, so a chunk in a long file is quicker and
   cheaper and can't lose code it didn't mean to touch. When an edit doesn't match the file, LarkCode asks for that file
   in full.

@@ -330,6 +330,21 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   manifest or trace is a major release behind, and is told to upgrade it or work around it. The same package crashing
   again ends the step with a plain explanation instead of spending the remaining rounds rewriting code that isn't at
   fault; the attempt is still delivered, marked as failing. The answer key gets the same handling.
+- **Chunks written in a loop** (`chunk-loop.ts`, `files-writer.ts`). A chunker whose API takes tools
+  (`capabilities.toolCalls`) and whose window is at least 32,000 tokens works on a chunk, a rewrite, an alternative or
+  a review's fix step by step: `read_file`, `search`, `list_files`, `edit_file`, `write_file`, `run_checks` and
+  `finish`. Its changes live in memory and in git objects, and its checks run in the check worktree, so nothing reaches
+  the user's folder before LarkCode's own checks have passed on what it hands over (the same budget, path, wiring,
+  package and base comparison checks as ever; a check run on the same tree is reused, see `rememberingRuns`). Problems
+  LarkCode finds go back into the same conversation, without a separate diagnosis. Limits: 40 requests and 8 check
+  runs per stretch, 4 replies in a row that get nowhere, the same call 3 times; older tool output is cleared once the
+  conversation takes 75% of the prompt's room. `FilesWriter` falls back to the one-reply way below, for good in that
+  chunk, when the API refuses the tools (then also for the model's later chunks, until LarkCode restarts) or the model
+  gets nowhere. `chunks.loop` in `config.json` turns loops off.
+- **Logic review** (`logic-review.ts`). A chunk that passed its checks is read by the planner's model for bugs and for
+  things its intent or items ask for that aren't there. A bug must quote code that is really in a changed file, or it is
+  dropped. What is left goes to the chunker, which may keep code it finds is right; when no fix passes the checks in 2
+  rounds, the chunk stays as it was. A failed review never stops the chunk. `chunks.review` turns it off.
 - **Small edits** (`file-edits.ts`). The chunker returns each file it changes in a chunk, a rewrite or an alternative
   as `edits` (`{find, replace}`, applied in order, each `find` exactly once in the file) or, for a new or mostly changed
   file, as whole `content`. `runFilesRole` applies the edits to the previous attempt's version of the file, else the
@@ -353,8 +368,8 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   next.config.ts and the like; never env files, generated files or dot-folders). The failure it gets is the command,
   exit code, failure lines, and the output's last 8,000 characters plus its first 3,000 when it was cut
   (`CommandResult.head`). When no round passes, `writeCheckedChunkFiles` and `writeAlternative` deliver the attempt
-  that got furthest with a `chunk-unchecked` warning instead of failing the step; only the design review's fix,
-  which has a passing chunk to fall back to, still gives up (`keepFailing: false`).
+  that got furthest with a `chunk-unchecked` warning instead of failing the step; only the design review's fix
+  and the logic review's, which have a passing chunk to fall back to, still give up (`keepFailing: false`).
 - **Prefetch.** While the user reviews chunk N, the desktop app writes and explains chunk N+1 in the background
   (`prefetchNextChunk`) on chunk N as presented, and saves it as `chunks/NNN/prefetch.json` with its commit under
   `refs/larkcode/prefetch/NNN`. `nextChunk` uses it only when the approved project has exactly the prefetch's base
@@ -885,7 +900,8 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   `SMALL_CHANGE_MAX_LINES` (200) lines; `unsure` when the planner says so or its route and line count disagree. In
   Code mode a quick change runs `startSmallChange`: no HLD, no LLD and no further planning call. The triage's brief
   stands in for `spec.md`, and the plan is one `wholeRequest` chunk that may change any project file, has a 200-line
-  budget and skips the design review, so the only model calls left are the chunker's and the explainer's. An unsure or
+  budget and skips the design review, so the only model calls left are the
+  chunker's, the explainer's and the planner's logic review. An unsure or
   a big request gets an **offer** (`session.takeOffer({ turnId, choice })`): `one-chunk` (unsure only) does the same
   from the saved brief, `split` runs `startSplitChange` (a short HLD and an LLD with one chunk for each feature, both
   approved without a stop), `plan` drafts a full plan. The user can also choose in words (session actions `one-chunk`,
@@ -904,17 +920,18 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   streams the same from notifications, with the planner's questions answered in the chat box. Above the box, a card
   shows what LarkCode is waiting for with the phase's actions; the box has the Code / Plan / Explain mode menu
   (Shift+Tab cycles; the mode is the project's, saved in `chat.json`) and a stop button while something runs.
-- **Context window.** `promptRoom` is a model's `maxContext` less room for the reply and for the instructions and skills
-  added to every prompt; `promptAllowance` shares it between the project (50%), the conversation (15%, 1,500 to 24,000
-  tokens) and lookups (25%). `loadConversation` has the role's own model summarize the task's older turns once they pass
-  their share, and saves the summary in `chat.json` (`summary`, up to a turn id) so later messages reuse it; the turns
-  stay. `snapshotFor` sends a project of up to 12,000 tokens whole; of a larger one, only the files relevant to
-  the request (`relevantFiles`: the files it names or the chunk changes, the ones sharing its words, what those load and
-  are loaded by, and the top manifest, README and entry points), at most 30,000 tokens, without a model call. Roles look
-  the others up. It lists folders when the file list is too long. `fitInput`, inside `runRole`, summarizes the `spec` and `lld` of any role's input that still doesn't fit.
-  A prompt that is too long after all that is sent with a note (`checkPromptFits`). Counts are estimates
-  (`estimateTokens`); `model-call` log events carry both the estimate and the provider's count, from which
-  `session.contextUsage` works out the meter.
+- **Context window.** `promptRoom` is a model's `maxContext` less room for the reply and for the instructions and
+  skills added to every prompt; `promptAllowance` shares it between the project (50%), the conversation (15%, 1,500 to
+  24,000 tokens, 60,000 on a large window) and lookups (25%). `loadConversation` has the role's own model summarize
+  the task's older turns once they pass their share, and saves the summary in `chat.json` (`summary`, up to a turn id)
+  so later messages reuse it; the turns stay. `snapshotFor` sends a project of up to 12,000 tokens whole; of a larger
+  one, only the files relevant to the request (`relevantFiles`: the files it names or the chunk changes, the ones
+  sharing its words, what those load and are loaded by, and the top manifest, README and entry points), at most 30,000
+  tokens, without a model call. Above a 128,000-token window these limits grow with it, up to 4 times (`windowScale`).
+  Roles look the others up. It lists folders when the file list is too long. `fitInput`, inside `runRole`, summarizes
+  the `spec` and `lld` of any role's input that still doesn't fit. A prompt that is too long after all that is sent
+  with a note (`checkPromptFits`). Counts are estimates (`estimateTokens`); `model-call` log events carry both the
+  estimate and the provider's count, from which `session.contextUsage` works out the meter.
 - **Queued messages.** A message sent while something runs is queued in the renderer (`useSession` `queue`), shown
   above the chat box, and sent with the mode it was written in once the session is idle, one per idle moment, so the
   backend still runs one action at a time. Each can be taken back into the box (Edit, or Up in an empty box) or
@@ -1216,7 +1233,7 @@ function generateObject<T>(
 ```
 
 - Adapters are thin: one request per call, behind the Vercel AI SDK. `generateObject` appends the JSON Schema after the request (the end of the last user message, so the system prompt and the request stay the same whatever the call returns, and the provider's prompt cache covers them; Anthropic gets explicit cache breakpoints on the system prompt and the stable part of the first and last user messages), asks the API for JSON (natively where supported), parses the reply (tolerating code fences and surrounding prose), validates it with zod, and on failure sends the problem back to the model, up to 3 attempts. Transient API errors (429, 5xx) are retried by the SDK; every call accepts an `AbortSignal`. Replies are streamed, so the timeout is on silence (180 s with nothing received, before or during the reply) with a 30-minute cap per call: slow thinking models that keep streaming reasoning are never cut off.
-- Shipped in M1: `anthropic`, `openai`, and `openai-compatible` (LM Studio, vLLM, OpenRouter, …; needs `baseUrl`); M9 added `google` and `ollama` (see "Launch (M9)"). A model entry is `{ provider, model, baseUrl?, apiKeyEnv?, maxContext?, maxOutputTokens? }` (Qwen and the Token Plan also take `thinkingBudget?`, default 8,192 tokens; DeepSeek, Qwen and the Token Plan take `thinking?`, and the explainer and quizmaster default to thinking off); `baseUrl` may not contain credentials. `chatgpt` runs on the user's ChatGPT plan: `ChatGptAccount` (core) signs in with OpenAI's Sign in with ChatGPT OAuth flow for open-source apps (dynamic client, PKCE, loopback callback, checked ID token) and keeps the rotating tokens in `chatgpt.json` in the user's config folder under a file lock, shared by the app and CLI; the provider uses the Responses API with `store: false` and takes no `baseUrl`, `apiKeyEnv` or `maxOutputTokens`. There is no Claude equivalent: Anthropic doesn't allow third-party apps to offer Claude.ai login. `openai` uses the official OpenAI adapter on Chat Completions (so reasoning models get `max_completion_tokens` and the developer role); `openai-compatible` uses the generic adapter in JSON mode. Later: `deepseek`, `qwen` and `kimi` use the official AI SDK adapters (DeepSeek's thinking models need `reasoning_content` echoed on assistant turns); `glm` and `minimax` use the generic adapter (MiniMax with the JSON request in the prompt only, as it documents no JSON mode). `PROVIDER_ENDPOINTS` in the schema lists each provider's global and mainland-China endpoints; `--region china` (CLI) or the Region field (app) sets `baseUrl` to the China one, and the provider's own endpoints skip the endpoint trust prompt.
+- Shipped in M1: `anthropic`, `openai`, and `openai-compatible` (LM Studio, vLLM, OpenRouter, …; needs `baseUrl`); M9 added `google` and `ollama` (see "Launch (M9)"). A model entry is `{ provider, model, baseUrl?, apiKeyEnv?, maxContext?, maxOutputTokens? }` (plus `effort?`: `low` to `max`, which the AI SDK turns into each API's own thinking setting and `QWEN_EFFORT_BUDGETS` into Qwen's budget; Qwen and the Token Plan also take `thinkingBudget?`, default 8,192 tokens; DeepSeek, Qwen and the Token Plan take `thinking?`, and the explainer and quizmaster default to thinking off); `baseUrl` may not contain credentials. `chatgpt` runs on the user's ChatGPT plan: `ChatGptAccount` (core) signs in with OpenAI's Sign in with ChatGPT OAuth flow for open-source apps (dynamic client, PKCE, loopback callback, checked ID token) and keeps the rotating tokens in `chatgpt.json` in the user's config folder under a file lock, shared by the app and CLI; the provider uses the Responses API with `store: false` and takes no `baseUrl`, `apiKeyEnv` or `maxOutputTokens`. There is no Claude equivalent: Anthropic doesn't allow third-party apps to offer Claude.ai login. `openai` uses the official OpenAI adapter on Chat Completions (so reasoning models get `max_completion_tokens` and the developer role); `openai-compatible` uses the generic adapter in JSON mode. Later: `deepseek`, `qwen` and `kimi` use the official AI SDK adapters (DeepSeek's thinking models need `reasoning_content` echoed on assistant turns); `glm` and `minimax` use the generic adapter (MiniMax with the JSON request in the prompt only, as it documents no JSON mode). `PROVIDER_ENDPOINTS` in the schema lists each provider's global and mainland-China endpoints; `--region china` (CLI) or the Region field (app) sets `baseUrl` to the China one, and the provider's own endpoints skip the endpoint trust prompt. Tool calls (`TextRequest.tools`, `Message.toolResults`) go through the AI SDK's adapters, which write each API's own format, so no provider needs code of its own; a reply that calls tools comes with its `turn`, sent back unchanged because thinking models need their signed reasoning returned. A 400, 404, 422 or 501 answer is `ProviderRequestError.isRefused`, and callers go on without tools. Looking around before an answer and the chat's tools are still asked for in JSON. Prompts tell a model to think briefly (`DECISIVE_THINKING_RULE`) unless it paces itself or its effort is high or max (`thinksFreely`).
 - Core runs every role through `runRole(provider, rolePrompt, input)`, where a `RolePrompt` bundles the role's system prompt, how its input becomes messages, and its output schema. `larkcode check-models` runs a small planner-style prompt on each configured model.
 - In `config.json`, each role can use a different model (for example a strong model for planner and reconciler, a cheap or local one for explainer and quizmaster).
 - API keys come from environment variables or the OS keychain, never from the state folder.

@@ -9,7 +9,7 @@ import {
 } from "@larkcode/providers";
 import type { Config, ModelRef, Role } from "@larkcode/schema";
 import { ChatGptAccount, defaultChatGptFile } from "./chatgpt-account.js";
-import { promptAllowance } from "./context-window.js";
+import { promptAllowance, windowScale } from "./context-window.js";
 import { type EndpointTrust, gateProvider, keyedEndpoint } from "./endpoint-trust.js";
 import { LarkCodeError } from "./errors.js";
 import { type ExploreOutput, ExploreOutputSchema, type ProjectExplorer } from "./project-tools.js";
@@ -51,7 +51,7 @@ export async function runRole<TInput, TOutput>(
   options: RunRoleOptions = {},
 ): Promise<ObjectResponse<TOutput>> {
   const { explorer } = options;
-  explorer?.limitOutput((await promptAllowance(provider)).lookups);
+  explorer?.limitOutput((await promptAllowance(provider)).lookups, windowScale(provider));
   let messages = prompt.render(
     await fitInput(provider, prompt, input, {
       lookupTokens: explorer?.expectedTokens(prompt.role),
@@ -113,17 +113,19 @@ const ROLES_WITHOUT_THINKING: ReadonlySet<Role> = new Set(["explainer", "quizmas
 
 /**
  * `ref` with thinking off for the explainer and quizmaster, on models where it can be switched off and the config
- * doesn't ask for it (`thinking`, or a Qwen `thinkingBudget`). Their thinking was most of their output tokens, and output costs several times what input does.
+ * doesn't ask for it (`thinking`, `effort`, or a Qwen `thinkingBudget`). Their thinking was most of their output tokens, and output costs several times what input does.
  */
 export function withRoleThinking(ref: ModelRef, role: Role): ModelRef {
   if (!ROLES_WITHOUT_THINKING.has(role)) return ref;
   switch (ref.provider) {
     case "deepseek":
-      return ref.thinking === undefined ? { ...ref, thinking: false } : ref;
+      return ref.thinking === undefined && ref.effort === undefined ? { ...ref, thinking: false } : ref;
     case "qwen":
     case "alibaba-token-plan":
       // A thinking budget set for the role asks for thinking.
-      return ref.thinking === undefined && ref.thinkingBudget === undefined ? { ...ref, thinking: false } : ref;
+      return ref.thinking === undefined && ref.thinkingBudget === undefined && ref.effort === undefined
+        ? { ...ref, thinking: false }
+        : ref;
     default:
       return ref;
   }

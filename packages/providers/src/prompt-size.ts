@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { schemaInstructions } from "./structured.js";
 import type { Message, TextRequest } from "./types.js";
 
@@ -23,13 +24,22 @@ export function estimateTokens(text: string): number {
 /** About how many tokens a list of messages is, images included. */
 export function estimateMessageTokens(messages: readonly Message[]): number {
   let total = 0;
-  for (const { content, images } of messages) total += estimateTokens(content) + (images?.length ?? 0) * IMAGE_TOKENS;
+  for (const { content, images, toolCalls = [], toolResults = [] } of messages) {
+    total += estimateTokens(content) + (images?.length ?? 0) * IMAGE_TOKENS;
+    for (const { input } of toolCalls) total += estimateTokens(JSON.stringify(input) ?? "");
+    for (const { output } of toolResults) total += estimateTokens(output);
+  }
   return total;
 }
 
 /** About how many tokens a request's prompt is. */
-export function estimateRequestTokens(request: Pick<TextRequest, "system" | "messages">): number {
-  return estimateTokens(request.system) + estimateMessageTokens(request.messages);
+export function estimateRequestTokens(request: Pick<TextRequest, "system" | "messages" | "tools">): number {
+  const tools = (request.tools ?? []).map(({ name, description, input }) => name + description + schemaText(input));
+  return estimateTokens(request.system) + estimateMessageTokens(request.messages) + estimateTokens(tools.join(""));
+}
+
+function schemaText(schema: z.ZodType): string {
+  return JSON.stringify(z.toJSONSchema(schema, { io: "input" }));
 }
 
 /** About how many tokens `generateObject` adds to a request to ask for `schema`. */

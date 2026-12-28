@@ -9,10 +9,14 @@ export class ProviderRequestError extends Error {
   constructor(
     readonly providerId: string,
     message: string,
-    options?: ErrorOptions,
+    options?: ErrorOptions & { isRefused?: boolean },
   ) {
     super(`${providerId}: ${message}`, options);
+    this.isRefused = options?.isRefused ?? false;
   }
+
+  /** True when the API turned this request down as it is (a feature the model lacks, say), so sending it again is no use. */
+  readonly isRefused: boolean;
 }
 
 /** Why one attempt at structured output was rejected. */

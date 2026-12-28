@@ -44,6 +44,8 @@ values before writing.
 | `checks.timeoutMs`   | Time limit for each check command                                                                                                                                         |
 | `checks.preview`     | How the design review opens a web UI: `{ "url": "index.html" }`, or `{ "command": [...], "url": "http://localhost:{port}/" }` for a dev server (`{port}` is a free port)  |
 | `design.review`      | `false` turns off the design review of UI chunks (see below); absent means on                                                                                             |
+| `chunks.loop`        | `false` has the chunker write each chunk in one answer instead of step by step with tools; absent means on                                                                |
+| `chunks.review`      | `false` turns off the logic review of each chunk; absent means on                                                                                                         |
 | `skills.builtin`     | `false` turns off LarkCode's built-in skills (see below); absent means on                                                                                                 |
 | `layout`             | The desktop app's panels: `{ "preset": "learner" \| "pro" \| "minimal" }`, or `{ "preset": "custom", "dock": { ... } }` saved from the app                                |
 

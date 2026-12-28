@@ -156,6 +156,10 @@ const BaseUrlSchema = z.url().refine((url) => {
   return username === "" && password === "";
 }, "must not contain a username or password; put the key in an environment variable and name it with apiKeyEnv");
 
+/** How hard a model thinks before it answers, from quickest to most thorough. */
+export const ThinkingEffortSchema = z.enum(["low", "medium", "high", "max"]);
+export type ThinkingEffort = z.infer<typeof ThinkingEffortSchema>;
+
 const modelRefFields = {
   model: z.string().min(1),
   /** Reads the API key from this variable instead of the provider's default one. The key itself is never stored. */
@@ -167,6 +171,12 @@ const modelRefFields = {
    * recognise that default is 4,096, which is too small for long outputs.
    */
   maxOutputTokens: z.int().positive().optional(),
+  /**
+   * How hard the role's model thinks before it answers. Unset leaves it to the model, except that Qwen's budget is
+   * capped and DeepSeek and Qwen don't think in the explainer and quizmaster roles. Each provider gets it in its own
+   * terms; a server LarkCode doesn't know may refuse it.
+   */
+  effort: ThinkingEffortSchema.optional(),
 };
 
 /** For models whose thinking can be switched off (DeepSeek, Qwen). */
@@ -318,6 +328,20 @@ export function designReviewOn(config: Pick<Config, "design">): boolean {
   return config.design?.review ?? true;
 }
 
+/** The `chunks` settings: how the model writes each chunk, and whether a second look follows. */
+export const ChunkSettingsSchema = z.strictObject({
+  /** Models that can use tools work on a chunk step by step, running the checks as they go, instead of in one reply. */
+  loop: z.boolean(),
+  /** The planner's model reads each finished chunk for bugs and missed requirements before the user sees it. */
+  review: z.boolean(),
+});
+export type ChunkSettings = z.infer<typeof ChunkSettingsSchema>;
+
+/** The chunk settings of `config`: both are on unless turned off. */
+export function chunkSettings(config: { chunks?: ChunkSettings }): ChunkSettings {
+  return config.chunks ?? { loop: true, review: true };
+}
+
 /** `config.json`: mode, depth, quiz and manual test settings, budget and per-role models. */
 export const ConfigSchema = z.strictObject({
   version: z.literal(HARNESS_FORMAT_VERSION),
@@ -347,6 +371,8 @@ export const ConfigSchema = z.strictObject({
   skills: SkillSettingsSchema.optional(),
   /** Design review: `review` turns the screenshot, checks and review of UI chunks on or off. Absent means on. */
   design: DesignSettingsSchema.optional(),
+  /** How chunks are written and reviewed. Absent means both of its settings are on. */
+  chunks: ChunkSettingsSchema.optional(),
 });
 export type Config = z.infer<typeof ConfigSchema>;
 
@@ -368,6 +394,8 @@ export const ProjectSettingsSchema = z.strictObject({
   skills: SkillSettingsSchema.optional(),
   /** Absent keeps the config's own (design review on unless turned off). */
   design: DesignSettingsSchema.optional(),
+  /** Absent keeps the config's own (both on unless turned off). */
+  chunks: ChunkSettingsSchema.optional(),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
 
@@ -383,22 +411,24 @@ export function projectSettings(config: Config): ProjectSettings {
     ...(config.checks === undefined ? {} : { checks: config.checks }),
     skills: { builtin: builtinSkillsOn(config) },
     design: { review: designReviewOn(config) },
+    chunks: chunkSettings(config),
   };
 }
 
 /**
  * `config` with `settings` in place of its own; the layout is kept. Settings without checks remove them; settings
- * without `skills` or `design` keep the config's. Built-in skills and the design review are only written down when
+ * without `skills`, `design` or `chunks` keep the config's. These are only written down when something in them is
  * turned off, since on is the default.
  */
 export function withProjectSettings(config: Config, settings: ProjectSettings): Config {
-  const { checks: _oldChecks, skills: oldSkills, design: oldDesign, ...rest } = config;
-  const { skills = oldSkills, design = oldDesign, ...others } = settings;
+  const { checks: _oldChecks, skills: oldSkills, design: oldDesign, chunks: oldChunks, ...rest } = config;
+  const { skills = oldSkills, design = oldDesign, chunks = oldChunks, ...others } = settings;
   return {
     ...rest,
     ...others,
     ...(skills?.builtin === false ? { skills: { builtin: false } } : {}),
     ...(design?.review === false ? { design: { review: false } } : {}),
+    ...(chunks && !(chunks.loop && chunks.review) ? { chunks } : {}),
   };
 }
 

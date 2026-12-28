@@ -15,8 +15,26 @@ const DEFAULT_REPLY_TOKENS = 16_000;
 /** Tokens of a prompt taken up by the role's own instructions, the output schema and the task's details. */
 const INSTRUCTION_TOKENS = 8_000;
 
-/** The most the conversation takes before its older part is summarized, however large the model's context window. */
+/**
+ * The most the conversation takes before its older part is summarized, on a model with an ordinary context window;
+ * more on a larger one (see `windowScale`).
+ */
 export const MAX_HISTORY_TOKENS = 24_000;
+
+/** The most it takes on any model: it is sent again with every message. */
+const LARGEST_HISTORY_TOKENS = 60_000;
+
+/** The window the fixed limits (on history, project text and look-ups) were chosen for, and how far they grow past it. */
+const ORDINARY_WINDOW = 128_000;
+const MAX_WINDOW_SCALE = 4;
+
+/**
+ * How much further than on an ordinary model the limits reach on `provider`'s: 1 up to a 128k context window, growing
+ * with the window to 4. Not further: models find things less well in a very full prompt, and every token costs.
+ */
+export function windowScale({ capabilities }: ModelProvider): number {
+  return Math.min(MAX_WINDOW_SCALE, Math.max(1, capabilities.maxContext / ORDINARY_WINDOW));
+}
 
 /**
  * The least the conversation gets, however small the window: any less and nearly every message would start with
@@ -52,9 +70,10 @@ export async function promptRoom({ capabilities }: ModelProvider): Promise<numbe
 export async function promptAllowance(provider: ModelProvider): Promise<PromptAllowance> {
   const room = await promptRoom(provider);
   const shared = room - Math.min(INSTRUCTION_TOKENS, Math.floor(room / 3));
+  const maxHistory = Math.min(LARGEST_HISTORY_TOKENS, MAX_HISTORY_TOKENS * windowScale(provider));
   return {
     project: Math.floor(shared * SHARES.project),
-    history: Math.min(MAX_HISTORY_TOKENS, Math.max(MIN_HISTORY_TOKENS, Math.floor(shared * SHARES.history))),
+    history: Math.floor(Math.min(maxHistory, Math.max(MIN_HISTORY_TOKENS, shared * SHARES.history))),
     lookups: Math.floor(shared * SHARES.lookups),
   };
 }

@@ -267,7 +267,10 @@ describe("createProvider: ollama", () => {
     expect(requests[0]?.headers.has("authorization")).toBe(false);
     expect(requests[0]?.body).toMatchObject({ model: "qwen3", response_format: { type: "json_object" } });
     expect(provider.id).toBe("ollama:qwen3");
-    expect(provider.capabilities).toEqual({ maxContext: DEFAULT_MAX_CONTEXT.ollama, structuredOutput: "json-mode" });
+    expect(provider.capabilities).toMatchObject({
+      maxContext: DEFAULT_MAX_CONTEXT.ollama,
+      structuredOutput: "json-mode",
+    });
   });
 
   it("uses baseUrl and apiKeyEnv for a remote server", async () => {
@@ -309,11 +312,11 @@ describe("createProvider: configuration", () => {
   it("names the provider and model in its id, and reports capabilities", () => {
     const provider = createProvider(ollama, { env: {} });
     expect(provider.id).toBe("openai-compatible:llama3");
-    expect(provider.capabilities).toEqual({
+    expect(provider.capabilities).toMatchObject({
       maxContext: DEFAULT_MAX_CONTEXT["openai-compatible"],
       structuredOutput: "json-mode",
     });
-    expect(createProvider({ ...anthropic, maxContext: 1_000_000 }, { env: KEYS }).capabilities).toEqual({
+    expect(createProvider({ ...anthropic, maxContext: 1_000_000 }, { env: KEYS }).capabilities).toMatchObject({
       maxContext: 1_000_000,
       structuredOutput: "native",
     });

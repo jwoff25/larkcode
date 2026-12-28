@@ -1,5 +1,6 @@
 import { ModelRefSchema } from "@larkcode/schema";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import type { GetChatGptToken } from "./chatgpt.js";
 import { createProvider } from "./factory.js";
 import { eventStream, type FakeChatGptOptions, fakeChatGpt, responsesStream } from "./testing.js";
@@ -46,6 +47,45 @@ describe("chatgpt provider", () => {
       "user",
       "assistant",
       "user",
+    ]);
+  });
+
+  it("sends tool calls back with the reasoning they came with, as the plan stores nothing", async () => {
+    const reasoning = { type: "reasoning", id: "rs_1", encrypted_content: "sealed", summary: [] };
+    const call = { type: "function_call", id: "fc_1", call_id: "call_1", name: "read_file" };
+    const args = '{"path":"a.ts"}';
+    const events = [
+      { type: "response.created", response: { id: "resp_1", created_at: 0, model: "gpt-test" } },
+      { type: "response.output_item.added", output_index: 0, item: reasoning },
+      { type: "response.output_item.done", output_index: 0, item: reasoning },
+      { type: "response.output_item.added", output_index: 1, item: { ...call, arguments: "" } },
+      { type: "response.function_call_arguments.delta", item_id: "fc_1", output_index: 1, delta: args },
+      { type: "response.output_item.done", output_index: 1, item: { ...call, arguments: args, status: "completed" } },
+      { type: "response.completed", response: { id: "resp_1", usage: { input_tokens: 5, output_tokens: 2 } } },
+    ];
+    const respond = vi.fn(() => responsesStream("Nothing.")).mockImplementationOnce(() => eventStream(events));
+    const { provider, requests } = setup({ respond });
+    const tools = [{ name: "read_file", description: "Reads a file.", input: z.strictObject({ path: z.string() }) }];
+    const question = { role: "user" as const, content: "What is in a.ts?" };
+
+    const first = await provider.generateText({ system: "s", messages: [question], tools });
+    const second = await provider.generateText({
+      system: "s",
+      messages: [
+        question,
+        { role: "assistant", content: first.text, toolCalls: first.toolCalls, turn: first.turn },
+        { role: "user", content: "", toolResults: [{ id: "call_1", name: "read_file", output: "export {};" }] },
+      ],
+      tools,
+    });
+
+    expect(first.toolCalls).toEqual([{ id: "call_1", name: "read_file", input: { path: "a.ts" } }]);
+    expect(second.text).toBe("Nothing.");
+    const body = requests[1]?.body as { input: unknown[] };
+    expect(body.input.slice(-3)).toMatchObject([
+      { type: "reasoning", encrypted_content: "sealed" },
+      { type: "function_call", call_id: "call_1", name: "read_file", arguments: args },
+      { type: "function_call_output", call_id: "call_1", output: "export {};" },
     ]);
   });
 

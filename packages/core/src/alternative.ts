@@ -12,6 +12,7 @@ import {
   failureSummary,
   isDependencyManifest,
   newTestFailure,
+  rememberingRuns,
   smokeProblem,
   smokeSteps,
 } from "./checks.js";
@@ -20,10 +21,12 @@ import {
   type ChunkFileState,
   EXISTING_TESTS_RULE,
   MAX_CHUNK_CODE_ROUNDS,
+  REPLY_FILE_RULES,
   reportPreExisting,
   truncateDiff,
   withOmittedFiles,
 } from "./chunk-code.js";
+import { type FileChangeRules, type FilesPrompt, LOOP_FILE_RULES } from "./chunk-loop.js";
 import {
   CHUNK_TITLE_RULE,
   checkBudget,
@@ -43,17 +46,12 @@ import {
 } from "./dependency-versions.js";
 import { renderDesignCode } from "./design-code.js";
 import { LarkCodeError } from "./errors.js";
-import {
-  currentFileReader,
-  FILE_CHANGES_RULE,
-  FileChangeSchema,
-  runFilesRole,
-  type WithWholeFiles,
-} from "./file-edits.js";
+import { FileChangeSchema, type WithWholeFiles } from "./file-edits.js";
+import { FilesWriter } from "./files-writer.js";
 import { diagnoseFailure, diagnosisIssue, diagnosisNote, fixRoundGaveUp } from "./fix-diagnosis.js";
+import { isGeneratedPath } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
-import type { RolePrompt } from "./roles.js";
 import { renderFile } from "./snapshot.js";
 import { writingGuide } from "./writing-guide.js";
 
@@ -94,33 +92,41 @@ export interface AlternativePromptInput {
   problems?: { previous: AlternativeOutput; issues: readonly string[] };
 }
 
+/** The chunker's instructions for an alternative or a fix. */
+const alternativeSystem = (rules: FileChangeRules) =>
+  "You are the chunker in LarkCode, a coding harness that delivers a planned implementation to a human in small " +
+  "chunks, each reviewed before the next.\n\n" +
+  "The user sent this chunk back. Usually they rejected the way it was written: write it again with a genuinely " +
+  "different approach that answers their reason. When the newest attempt is marked as a fix, they found a problem " +
+  "in it instead (an error, something that doesn't work when they try it): keep its approach and code, and fix " +
+  "the problem. A fix may change any file of the project the problem lies in, an earlier chunk's file too; read it " +
+  "first. Rules:\n" +
+  "- Never repeat a rejected approach, and never return a fixed chunk unchanged.\n" +
+  "- Do what the chunk is for, so the project keeps moving towards the spec. You may change the chunk's title, " +
+  "intent and files to fit the new approach, but keep what later chunks rely on working where you can.\n" +
+  `- ${rules.change}\n` +
+  "- Aim for the line budget, and leave the project building.\n" +
+  `- ${EXISTING_TESTS_RULE}\n` +
+  "- Follow the conventions the user's edits taught.\n" +
+  "- Keep the project runnable: if the chunk adds to the program's entry point (the server, CLI or app file the " +
+  "user runs), the new approach still wires its work in, so the user can run it after this chunk.\n" +
+  CHUNK_TITLE_RULE +
+  "\n\n" +
+  `${CODE_CRAFT_RULES}\n\n` +
+  writingGuide("code");
+
 /** The chunker's prompt for a different approach to a chunk the user rejected. */
-export const alternativePrompt: RolePrompt<AlternativePromptInput, AlternativeReply> = {
+export const alternativePrompt: FilesPrompt<AlternativePromptInput, AlternativeReply> = {
   role: "chunker",
   name: "chunk_alternative",
-  system:
-    "You are the chunker in LarkCode, a coding harness that delivers a planned implementation to a human in small " +
-    "chunks, each reviewed before the next.\n\n" +
-    "The user sent this chunk back. Usually they rejected the way it was written: write it again with a genuinely " +
-    "different approach that answers their reason. When the newest attempt is marked as a fix, they found a problem " +
-    "in it instead (an error, something that doesn't work when they try it): keep its approach and code, and fix " +
-    "the problem. A fix may change any file of the project the problem lies in, an earlier chunk's file too; read it " +
-    "first. Rules:\n" +
-    "- Never repeat a rejected approach, and never return a fixed chunk unchanged.\n" +
-    "- Do what the chunk is for, so the project keeps moving towards the spec. You may change the chunk's title, " +
-    "intent and files to fit the new approach, but keep what later chunks rely on working where you can.\n" +
-    `- ${FILE_CHANGES_RULE}\n` +
-    "- Aim for the line budget, and leave the project building.\n" +
-    `- ${EXISTING_TESTS_RULE}\n` +
-    "- Follow the conventions the user's edits taught.\n" +
-    "- Keep the project runnable: if the chunk adds to the program's entry point (the server, CLI or app file the " +
-    "user runs), the new approach still wires its work in, so the user can run it after this chunk.\n" +
-    CHUNK_TITLE_RULE +
-    "\n\n" +
-    `${CODE_CRAFT_RULES}\n\n` +
-    writingGuide("code"),
+  system: alternativeSystem(REPLY_FILE_RULES),
   schema: AlternativeReplySchema,
   render: (input) => renderAlternativeMessages(input),
+  loop: {
+    system: alternativeSystem(LOOP_FILE_RULES),
+    finish: AlternativeReplySchema.omit({ files: true }),
+    pathProblem: (path) => (isGeneratedPath(path) ? `${path} is generated, so a chunk can't change it` : undefined),
+  },
 };
 
 function renderAlternativeMessages(input: AlternativePromptInput): { role: "user" | "assistant"; content: string }[] {
@@ -185,6 +191,8 @@ export interface WriteAlternativeContext {
   explorer?: ProjectExplorer;
   /** Looks up packages' current versions, so an alternative that adds one at an old major version is sent back once. */
   latestVersion?: LatestVersionLookup;
+  /** Whether a model that can may write it in a loop (see `FilesWriter`). Default true. */
+  loop?: boolean;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }
@@ -197,7 +205,18 @@ export interface WriteAlternativeContext {
  * @throws LarkCodeError when the chunker fails or no alternative passes after the last round.
  */
 export async function writeAlternative(context: WriteAlternativeContext): Promise<CheckedAlternative> {
-  const { chunker, git, worktree, baseSha, input, explorer, latestVersion, onProgress, signal } = context;
+  const { chunker, git, baseSha, input, explorer, latestVersion, onProgress, signal } = context;
+  const worktree = rememberingRuns(context.worktree, git);
+  const writer = new FilesWriter(alternativePrompt, {
+    provider: chunker,
+    git,
+    baseSha,
+    worktree,
+    explorer,
+    loop: context.loop,
+    onChecking: () => onProgress({ type: "chunk-building" }),
+    signal,
+  });
   let hasAskedForCurrentVersions = false;
   const crashWatch = new DependencyCrashWatch(latestVersion);
   let problems: AlternativePromptInput["problems"];
@@ -210,7 +229,7 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
   let needsDiagnosis = false;
   for (let round = 1; round <= MAX_CHUNK_CODE_ROUNDS; round++) {
     onProgress({ type: "chunk-rewriting", round });
-    if (problems !== undefined && needsDiagnosis) {
+    if (problems !== undefined && needsDiagnosis && !writer.isLooping) {
       // As the chat does it: follow the error into the project, say what's wrong, then write the fix.
       const diagnosis = await diagnoseFailure(chunker, alternativePrompt, { ...input, problems }, { signal, explorer });
       if (diagnosis !== undefined) {
@@ -220,12 +239,7 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
     }
     let answer: AlternativeOutput;
     try {
-      answer = await runFilesRole(
-        chunker,
-        alternativePrompt,
-        { ...input, problems },
-        { signal, explorer, readCurrent: currentFileReader(git, baseSha, problems?.previous.files) },
-      );
+      answer = await writer.write({ ...input, problems });
     } catch (err) {
       // A fix round the model can't answer leaves the attempts already written: show the best of them.
       const reason = furthest === undefined ? undefined : fixRoundGaveUp(err);

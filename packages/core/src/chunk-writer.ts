@@ -4,6 +4,7 @@ import {
   type Chunk,
   type ChunkSource,
   type Config,
+  chunkSettings,
   designReviewOn,
   isJustInTime,
   type Plan,
@@ -283,8 +284,11 @@ export async function generateForPlan(
   try {
     const { baseSha: startSha } = await store.readAnswerKey();
     const design = await designReviewFor({ store, config, spec, planChunk, options, worktree, env, startSha });
+    const { loop, review } = chunkSettings(config);
     return await generateChunk({
       design,
+      loop,
+      logicReviewer: review ? options.providerFor("planner") : undefined,
       chunker,
       git,
       worktree,
@@ -434,6 +438,7 @@ async function rewriteForUserChanges(
   });
   try {
     return await rewriteChunk({
+      loop: chunkSettings(config).loop,
       chunker: options.providerFor("chunker"),
       git,
       worktree,
@@ -503,6 +508,7 @@ async function alternativeForChunk(
   });
   try {
     return await writeAlternative({
+      loop: chunkSettings(config).loop,
       chunker: options.providerFor("chunker"),
       git,
       worktree,

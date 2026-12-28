@@ -11,6 +11,7 @@ import {
   type ModelRef,
   PROVIDER_ENDPOINTS,
   type ProviderKind,
+  type ThinkingEffort,
 } from "@larkcode/schema";
 import { wrapLanguageModel } from "ai";
 import { createAiSdkProvider } from "./ai-sdk.js";
@@ -54,6 +55,22 @@ export const DEFAULT_MAX_CONTEXT: Readonly<Record<ProviderKind, number>> = {
 export const QWEN_THINKING_BUDGET = 8_192;
 export const QWEN_DEFAULT_MAX_OUTPUT_TOKENS = 32_768;
 
+/** What each thinking effort allows Qwen: it takes a number of tokens rather than a level. */
+const QWEN_EFFORT_BUDGETS: Readonly<Record<ThinkingEffort, number>> = {
+  low: 2_048,
+  medium: QWEN_THINKING_BUDGET,
+  high: 16_384,
+  max: 32_768,
+};
+
+/** Whose models pace their own thinking well: telling them to be quick only makes their answers worse. */
+const SELF_PACED_PROVIDERS: ReadonlySet<ProviderKind> = new Set(["anthropic", "openai", "chatgpt", "google"]);
+
+/** Whether `ref`'s model should think as long as it sees fit (see `ModelCapabilities.thinksFreely`). */
+function thinksFreely({ provider, effort }: ModelRef): boolean {
+  return effort === "high" || effort === "max" || (effort === undefined && SELF_PACED_PROVIDERS.has(provider));
+}
+
 /** OpenAI's models may reason silently for minutes, so a ChatGPT plan call may stay quiet longer than others. */
 const CHATGPT_TIMEOUT_MS = 10 * 60_000;
 
@@ -87,14 +104,18 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
     timeoutMs: options.timeoutMs,
     maxRequestMs: options.maxRequestMs,
     defaultMaxOutputTokens: ref.maxOutputTokens,
+    effort: ref.effort,
   };
+  // Every API LarkCode speaks can carry tools, and the SDK writes each one's format. Whether the model behind it can
+  // use them shows when it is asked: callers go on without tools when it can't.
+  const base = { maxContext, toolCalls: true, thinksFreely: thinksFreely(ref) };
   switch (ref.provider) {
     case "anthropic": {
       const anthropic = createAnthropic({ apiKey, baseURL: ref.baseUrl, fetch: options.fetch });
       return createAiSdkProvider({
         ...common,
         model: anthropic(ref.model),
-        capabilities: { maxContext, structuredOutput: "native" },
+        capabilities: { ...base, structuredOutput: "native" },
         // Anthropic caches a prompt only up to a marked breakpoint; reads then cost a tenth of the input price.
         cacheMarker: { anthropic: { cacheControl: { type: "ephemeral" } } },
       });
@@ -106,7 +127,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
       return createAiSdkProvider({
         ...common,
         model: openai.chat(ref.model),
-        capabilities: { maxContext, structuredOutput: "native" },
+        capabilities: { ...base, structuredOutput: "native" },
         // Strict mode rejects schemas with optional fields; generateObject validates the reply anyway.
         providerOptions: { openai: { strictJsonSchema: false } },
       });
@@ -124,7 +145,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         ...common,
         timeoutMs: options.timeoutMs ?? CHATGPT_TIMEOUT_MS,
         model: wrapLanguageModel({ model: openai.responses(ref.model), middleware: chatGptPlanErrors }),
-        capabilities: { maxContext, structuredOutput: "native" },
+        capabilities: { ...base, structuredOutput: "native" },
         providerOptions: {
           openai: {
             store: false,
@@ -146,7 +167,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         model: google(ref.model),
         // JSON mode rather than a response schema: Gemini accepts only a subset of JSON Schema and rejects some of
         // what zod emits. The schema still goes in the prompt and generateObject validates the reply.
-        capabilities: { maxContext, structuredOutput: "json-mode" },
+        capabilities: { ...base, structuredOutput: "json-mode" },
       });
     }
     case "deepseek": {
@@ -156,7 +177,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
       return createAiSdkProvider({
         ...common,
         model: deepseek(ref.model),
-        capabilities: { maxContext, structuredOutput: "json-mode" },
+        capabilities: { ...base, structuredOutput: "json-mode" },
         ...(ref.thinking === false ? { providerOptions: DEEPSEEK_NO_THINKING } : {}),
         noThinkingOptions: DEEPSEEK_NO_THINKING,
       });
@@ -173,12 +194,12 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         ...common,
         defaultMaxOutputTokens: ref.maxOutputTokens ?? QWEN_DEFAULT_MAX_OUTPUT_TOKENS,
         model: alibaba.chatModel(ref.model),
-        capabilities: { maxContext, structuredOutput: "json-mode" },
+        capabilities: { ...base, structuredOutput: "json-mode" },
         providerOptions: {
           alibaba:
             ref.thinking === false
               ? { enableThinking: false }
-              : { thinkingBudget: ref.thinkingBudget ?? QWEN_THINKING_BUDGET },
+              : { thinkingBudget: ref.thinkingBudget ?? QWEN_EFFORT_BUDGETS[ref.effort ?? "medium"] },
         },
         noThinkingOptions: { alibaba: { enableThinking: false } },
       });
@@ -192,7 +213,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
       return createAiSdkProvider({
         ...common,
         model: moonshot(ref.model),
-        capabilities: { maxContext, structuredOutput: "json-mode" },
+        capabilities: { ...base, structuredOutput: "json-mode" },
       });
     }
     case "glm":
@@ -208,7 +229,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
       return createAiSdkProvider({
         ...common,
         model: compatible.chatModel(ref.model),
-        capabilities: { maxContext, structuredOutput: ref.provider === "glm" ? "json-mode" : "prompt" },
+        capabilities: { ...base, structuredOutput: ref.provider === "glm" ? "json-mode" : "prompt" },
       });
     }
     case "ollama":
@@ -223,7 +244,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
       return createAiSdkProvider({
         ...common,
         model: compatible.chatModel(ref.model),
-        capabilities: { maxContext, structuredOutput: "json-mode" },
+        capabilities: { ...base, structuredOutput: "json-mode" },
       });
     }
     default:

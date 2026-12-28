@@ -63,6 +63,47 @@ export function openAiTextReply(text: string, finishReason = "stop"): unknown {
   };
 }
 
+/** One tool call in a canned reply. */
+export interface ReplyToolCall {
+  id: string;
+  name: string;
+  input: Record<string, unknown>;
+}
+
+/** An Anthropic reply that calls tools. */
+export function anthropicToolReply(calls: readonly ReplyToolCall[]): unknown {
+  return {
+    ...(anthropicTextReply("", "tool_use") as object),
+    content: calls.map((call) => ({ type: "tool_use", ...call })),
+  };
+}
+
+/** An OpenAI Chat Completions reply that calls tools, with the `reasoning_content` DeepSeek and others add. */
+export function openAiToolReply(calls: readonly ReplyToolCall[], reasoning?: string): unknown {
+  const reply = openAiTextReply("", "tool_calls") as { choices: Array<{ message: Record<string, unknown> }> };
+  const message = {
+    role: "assistant",
+    content: null,
+    ...(reasoning === undefined ? {} : { reasoning_content: reasoning }),
+    tool_calls: calls.map(({ id, name, input }, index) => ({
+      index,
+      id,
+      type: "function",
+      function: { name, arguments: JSON.stringify(input) },
+    })),
+  };
+  return { ...reply, choices: [{ ...reply.choices[0], message }] };
+}
+
+/** A Gemini reply that calls tools, with the thought signature its thinking models add. */
+export function geminiToolReply(calls: readonly ReplyToolCall[], thoughtSignature = "sig"): unknown {
+  const parts = calls.map(({ name, input }) => ({ functionCall: { name, args: input }, thoughtSignature }));
+  return {
+    ...(geminiTextReply("") as object),
+    candidates: [{ content: { role: "model", parts }, finishReason: "STOP" }],
+  };
+}
+
 /** A Gemini `generateContent` reply with one candidate. */
 export function geminiTextReply(text: string, finishReason = "STOP"): unknown {
   return {
@@ -74,10 +115,13 @@ export function geminiTextReply(text: string, finishReason = "STOP"): unknown {
 /** A context window no test prompt fills, so nothing is compacted unless a test asks for a smaller one. */
 export const ROOMY_CONTEXT = 1_000_000;
 
-/** A `ModelProvider` that replies with scripted responses in order and records each request. */
+/**
+ * A `ModelProvider` that replies with scripted responses in order and records each request. It takes no tools unless
+ * `toolCalls` is set.
+ */
 export function scriptedProvider(
   replies: Array<string | Partial<TextResponse>>,
-  { maxContext = ROOMY_CONTEXT }: { maxContext?: number } = {},
+  { maxContext = ROOMY_CONTEXT, toolCalls = false }: { maxContext?: number; toolCalls?: boolean } = {},
 ): {
   provider: ModelProvider;
   requests: TextRequest[];
@@ -86,7 +130,7 @@ export function scriptedProvider(
   const queue = [...replies];
   const provider: ModelProvider = {
     id: "fake:model",
-    capabilities: { maxContext, structuredOutput: "native" },
+    capabilities: { maxContext, structuredOutput: "native", toolCalls },
     async generateText(request) {
       // Snapshot the messages: the caller may append to its array after this call returns.
       requests.push({ ...request, messages: [...request.messages] });

@@ -31,7 +31,8 @@ describe("promptRoom", () => {
 describe("promptAllowance", () => {
   it("shares a small window out, and caps the conversation on a large one", async () => {
     expect(await promptAllowance(provider(32_000))).toEqual({ project: 8_000, history: 2_400, lookups: 4_000 });
-    expect((await promptAllowance(provider(1_000_000))).history).toBe(24_000);
+    expect((await promptAllowance(provider(1_000_000))).history).toBe(60_000);
+    expect((await promptAllowance(provider(256_000))).history).toBeLessThan(60_000);
     expect((await promptAllowance(provider(8_000))).history).toBe(1_500);
   });
 });

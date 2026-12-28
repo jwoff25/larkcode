@@ -129,7 +129,8 @@ in `config.json`:
 Then run `larkcode check-models`, or check one model without editing the config:
 `larkcode check-models --provider anthropic --model claude-sonnet-4-5`.
 
-Each entry can also set `apiKeyEnv`, `baseUrl` (no credentials in it), `maxContext` and `maxOutputTokens`. Set
+Each entry can also set `apiKeyEnv`, `baseUrl` (no credentials in it), `maxContext`, `maxOutputTokens` and `effort` (how
+hard the model thinks: `low`, `medium`, `high` or `max`). Set
 `maxOutputTokens` for Claude models newer than the bundled SDK knows about: without it their replies are capped at
 4,096 tokens, and `check-models` prints a warning saying so. Qwen and Token Plan entries also take `thinkingBudget`
 (default 8,192 tokens of thinking per reply). DeepSeek, Qwen and Token Plan entries take `thinking: false|true`;

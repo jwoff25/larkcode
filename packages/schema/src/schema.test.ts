@@ -469,6 +469,7 @@ describe("project settings", () => {
       models: {},
       skills: { builtin: true },
       design: { review: true },
+      chunks: { loop: true, review: true },
     });
   });
 
@@ -543,6 +544,7 @@ describe("applyModePreset", () => {
       checks,
       skills: { builtin: true },
       design: { review: true },
+      chunks: { loop: true, review: true },
     });
   });
 

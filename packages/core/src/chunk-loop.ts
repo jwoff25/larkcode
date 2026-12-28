@@ -1,0 +1,502 @@
+import {
+  estimateRequestTokens,
+  type Message,
+  type ModelProvider,
+  ProviderRequestError,
+  type ToolCall,
+  type ToolDefinition,
+  type ToolResult,
+  withoutThinking,
+  withPerCallText,
+} from "@larkcode/providers";
+import { z } from "zod";
+import { narrate, reportActivity, reportingCalls, uniqueActivityKey } from "./activity.js";
+import { WritablePathSchema } from "./answer-key.js";
+import { type CheckStep, type CheckWorktree, compareWithBase, describeFailure, smokeSteps } from "./checks.js";
+import { promptAllowance, promptRoom, windowScale } from "./context-window.js";
+import { hideIfEnvFile } from "./env-files.js";
+import { applyEdits, FileEditSchema, type FilesReply, type WithWholeFiles } from "./file-edits.js";
+import type { FileContent, GitHelper } from "./git.js";
+import { commitSource, ProjectExplorer, type ProjectToolCall } from "./project-tools.js";
+import { fitInput } from "./prompt-fit.js";
+import { type RolePrompt, roleFailure } from "./role-call.js";
+
+/** The smallest context window a loop makes sense in: every look and check it makes stays in the conversation. */
+export const MIN_LOOP_CONTEXT = 32_000;
+
+/** The most requests one stretch of the loop may take: until the model first finishes, or after each set of problems. */
+export const MAX_LOOP_TURNS = 40;
+
+/** The most times the model may run the checks in one stretch. Each run can take minutes. */
+export const MAX_LOOP_CHECKS = 8;
+
+/** How many replies in a row may get nowhere (no tool called, or only calls that failed) before LarkCode steps in. */
+const MAX_WASTED_TURNS = 4;
+
+/** How much of the prompt's room the conversation may fill before older tool output is cleared from it. */
+const FULL_SHARE = 0.75;
+
+/** How many of the latest tool results are kept whole when older ones are cleared. */
+const KEPT_RESULTS = 6;
+
+/** Tool output shorter than this isn't worth clearing. */
+const MIN_CLEARED_CHARS = 400;
+
+const CLEARED_OUTPUT = "(Cleared to make room. Call the tool again if you still need it.)";
+
+/** Where a loop's rules differ from a one-reply prompt's, for prompts that serve both. */
+export interface FileChangeRules {
+  /** How the model changes a file, as one rule. */
+  change: string;
+  /** What it does when there is nothing to change, as the end of a sentence. */
+  nothingToDo: string;
+}
+
+export const LOOP_FILE_RULES: FileChangeRules = {
+  change:
+    "Change files with the tools: `edit_file` for a file that exists (small edits, each `find` copied exactly from " +
+    "the file, without line numbers, and appearing only once in it), `write_file` for a new file or one that " +
+    "changes almost entirely. Read a file you haven't seen before you change it.",
+  nothingToDo: "change nothing and call `finish`",
+};
+
+/** How a loop works, for the end of a prompt's instructions. */
+export const LOOP_GUIDE =
+  "You work with tools, in as many steps as the work needs. Start with what you don't know: search for the code yours " +
+  "builds on and read it. Then make the changes, call `run_checks`, read what fails, fix the cause, and check again " +
+  "until everything passes. Call several tools at once when they don't depend on each other. You work on a copy: the " +
+  "user sees nothing until you finish. Where the text above talks about returning files, change them with the tools " +
+  "instead. Before a step that decides something, say in a sentence what you found or what you are about to do; the " +
+  "user reads it as you work. When the chunk is complete and the checks pass, call `finish`.";
+
+/** A prompt that asks for changes to files, which a model can answer in one reply or work on in a loop. */
+export interface FilesPrompt<TInput, TOutput extends FilesReply> extends RolePrompt<TInput, TOutput> {
+  loop: {
+    /** The instructions when the model works in a loop. */
+    system: string;
+    /** What the model gives when it finishes: the reply's fields other than its files. */
+    finish: z.ZodType<Omit<TOutput, "files">>;
+    /** Why the model may not change `path`, or undefined when it may. */
+    pathProblem(path: string): string | undefined;
+  };
+}
+
+/** What a loop needs besides its prompt. */
+export interface ChunkLoopContext {
+  provider: ModelProvider;
+  git: GitHelper;
+  /** The commit the changes apply to. */
+  baseSha: string;
+  worktree: Pick<CheckWorktree, "run" | "commandFor">;
+  /** Called before the model's checks run. */
+  onChecking: () => void;
+  signal?: AbortSignal;
+}
+
+/** How a stretch of a loop ended: with the files it changed, or the reason the model can't work this way. */
+export type LoopOutcome<TOutput extends FilesReply> =
+  | { ok: true; value: WithWholeFiles<TOutput> }
+  | { ok: false; reason: "refused" | "stuck" };
+
+const ReadFileSchema = z.strictObject({
+  path: z.string().describe("The file, relative to the project"),
+  start_line: z.int().min(1).nullish().describe("The first line to read; leave out for the whole file"),
+  end_line: z.int().min(1).nullish().describe("The last line to read"),
+});
+const SearchSchema = z.strictObject({
+  pattern: z.string().min(1).describe("An extended regular expression, matched ignoring case"),
+  path: z.string().nullish().describe("The folder or file to search; leave out for the whole project"),
+});
+const ListFilesSchema = z.strictObject({
+  path: z.string().nullish().describe("The folder to list; leave out for the project's top"),
+});
+const EditFileSchema = z.strictObject({
+  path: WritablePathSchema,
+  edits: z.array(FileEditSchema).min(1).describe("Applied in order; `find` must appear exactly once in the file"),
+});
+const WriteFileSchema = z.strictObject({ path: WritablePathSchema, content: z.string() });
+const RunChecksSchema = z.strictObject({});
+
+const WORK_TOOLS: readonly ToolDefinition[] = [
+  { name: "read_file", description: "Returns a file's text with line numbers.", input: ReadFileSchema },
+  { name: "search", description: "Finds the lines that match a pattern, with their files.", input: SearchSchema },
+  { name: "list_files", description: "Lists a folder's files and folders.", input: ListFilesSchema },
+  {
+    name: "edit_file",
+    description: "Changes parts of a file that exists. Nothing changes when an edit doesn't fit the file.",
+    input: EditFileSchema,
+  },
+  {
+    name: "write_file",
+    description: "Creates a file, or replaces all of one, with `content`.",
+    input: WriteFileSchema,
+  },
+  {
+    name: "run_checks",
+    description:
+      "Installs dependencies if they changed, then runs the project's build and tests on your changes and returns " +
+      "what fails. Run it once a set of changes belongs together, not after every edit.",
+    input: RunChecksSchema,
+  },
+];
+
+/** Models whose API turned tools down since LarkCode started, so each isn't asked again for every chunk. */
+const withoutTools = new Set<string>();
+
+/** Remembers that `provider`'s API turned a loop down but answered the same request without tools. */
+export function rememberToolsRefused(provider: ModelProvider): void {
+  withoutTools.add(provider.id);
+}
+
+/** Whether `provider`'s model can be given a loop: its API takes tools, and its context window has room for one. */
+export function canLoop(provider: ModelProvider): boolean {
+  const { toolCalls, maxContext } = provider.capabilities;
+  return toolCalls === true && maxContext >= MIN_LOOP_CONTEXT && !withoutTools.has(provider.id);
+}
+
+/**
+ * One chunk being written by a model that works in a loop: it looks at the project, changes files, runs the checks and
+ * goes on until it says it is done. Its changes live in memory and in git objects, never in the user's folder. When
+ * LarkCode then finds problems, `work` picks up the same conversation, so the model still knows what it read and tried.
+ */
+export class ChunkLoop<TInput, TOutput extends FilesReply> {
+  private readonly messages: Message[] = [];
+  /** The results of the latest calls, sent with whatever is said to the model next. */
+  private pending: ToolResult[] = [];
+  /** The files changed so far, whole. */
+  private readonly changed: Map<string, string>;
+  /** The commit that holds `changed`, until the next change. */
+  private commit: string | undefined;
+  private readonly tools: readonly ToolDefinition[];
+  /** The calls made since the files last changed, to notice a model going round in circles. */
+  private readonly repeats = new Map<string, number>();
+  private checksLeft = 0;
+  private hasTriedEmptyFinish = false;
+
+  /**
+   * @param input the prompt's input for the first request.
+   * @param previous files an earlier attempt already changed, which `input` tells the model about.
+   */
+  constructor(
+    private readonly prompt: FilesPrompt<TInput, TOutput>,
+    private readonly input: TInput,
+    private readonly context: ChunkLoopContext,
+    previous: readonly FileContent[] = [],
+  ) {
+    this.changed = new Map(previous.map((file) => [file.path, file.content]));
+    this.tools = [
+      ...WORK_TOOLS,
+      { name: "finish", description: "Ends your work on the chunk and hands it over.", input: prompt.loop.finish },
+    ];
+  }
+
+  /**
+   * Has the model work until it finishes. `problems` are what LarkCode found wrong with what it handed over last;
+   * leave them out the first time.
+   * @throws LarkCodeError when a model call fails for a reason other than the tools.
+   */
+  async work(problems?: readonly string[]): Promise<LoopOutcome<TOutput>> {
+    this.checksLeft = MAX_LOOP_CHECKS;
+    if (this.messages.length === 0) await this.begin();
+    else if (problems) this.say(problemsText(problems));
+    let wasted = 0;
+    let shouldThink = true;
+    for (let turn = 1; turn <= MAX_LOOP_TURNS && wasted < MAX_WASTED_TURNS; turn++) {
+      if (!(await this.makeRoom())) break;
+      const reply = await this.ask(shouldThink);
+      if (reply === "refused") return { ok: false, reason: "refused" };
+      const wasCutOff = reply.finishReason === "length";
+      shouldThink = !wasCutOff;
+      const text = withoutThinking(reply.text).trim();
+      const calls = reply.toolCalls ?? [];
+      if (calls.length === 0) {
+        wasted += 1;
+        // An empty assistant turn is refused by some APIs.
+        this.messages.push({ role: "assistant", content: wasCutOff || text === "" ? "(no tool called)" : text });
+        this.say(wasCutOff ? CUT_OFF_NOTE : NO_TOOL_NOTE);
+        continue;
+      }
+      this.messages.push({ role: "assistant", content: text, toolCalls: calls, turn: reply.turn });
+      if (text !== "") narrate(text);
+      const { finished, isWasted } = await this.runCalls(calls);
+      if (finished) return { ok: true, value: this.result(finished) };
+      this.say(wasCutOff ? CUT_OFF_NOTE : turn === MAX_LOOP_TURNS - LAST_CALL_TURNS ? LAST_CALL_NOTE : "");
+      wasted = isWasted ? wasted + 1 : 0;
+    }
+    // Out of turns, or it stopped calling tools: what it has done may still be the whole chunk, which the checks tell.
+    const unsaid = this.prompt.loop.finish.safeParse({});
+    if (this.changed.size > 0 && unsaid.success) return { ok: true, value: this.result(unsaid.data) };
+    return { ok: false, reason: "stuck" };
+  }
+
+  private async begin(): Promise<void> {
+    const { provider, signal } = this.context;
+    const { lookups } = await promptAllowance(provider);
+    const input = await fitInput(provider, this.prompt, this.input, { lookupTokens: lookups, signal });
+    this.messages.push(...withPerCallText(this.prompt.render(input), "Start working on it now, with the tools."));
+  }
+
+  /** Adds a user message with the pending tool results and `text`. */
+  private say(text: string): void {
+    this.messages.push({ role: "user", content: text, toolResults: this.pending });
+    this.pending = [];
+  }
+
+  private async ask(shouldThink: boolean) {
+    const { provider, signal } = this.context;
+    const { role } = this.prompt;
+    try {
+      return await reportingCalls(provider, role).generateText({
+        system: this.system(),
+        messages: this.messages,
+        tools: this.tools,
+        signal,
+        ...(shouldThink ? {} : { thinking: false as const }),
+      });
+    } catch (err) {
+      if (!(err instanceof ProviderRequestError && err.isRefused)) throw roleFailure(role, err);
+      return "refused" as const;
+    }
+  }
+
+  private system(): string {
+    const { thinksFreely } = this.context.provider.capabilities;
+    return `${this.prompt.loop.system}\n\n${LOOP_GUIDE}${thinksFreely ? "" : `\n\n${BRISK_STEPS_RULE}`}`;
+  }
+
+  /** Runs one reply's calls in order. `finished` holds what the model said on finishing, when it did. */
+  private async runCalls(
+    calls: readonly ToolCall[],
+  ): Promise<{ finished?: Omit<TOutput, "files">; isWasted: boolean }> {
+    let finished: Omit<TOutput, "files"> | undefined;
+    let failures = 0;
+    for (const call of calls) {
+      let result: CallResult;
+      if (call.name === "finish") {
+        const end = this.finish(call, failures);
+        if ("value" in end) finished = end.value;
+        result = end;
+      } else {
+        result = await this.runCall(call);
+      }
+      if (result.isError) failures += 1;
+      this.pending.push({ id: call.id, name: call.name, ...pickResult(result) });
+    }
+    return { finished, isWasted: failures === calls.length };
+  }
+
+  private finish(call: ToolCall, failures: number): CallResult & { value?: Omit<TOutput, "files"> } {
+    const parsed = this.prompt.loop.finish.safeParse(call.input);
+    if (call.problem !== undefined || !parsed.success) return invalidCall(call, parsed.error);
+    if (failures > 0) return failed("Not finished: another call in this reply failed. Deal with that first.");
+    if (this.changed.size === 0 && !this.hasTriedEmptyFinish) {
+      this.hasTriedEmptyFinish = true;
+      return failed(
+        "You haven't changed any file. If you looked and the project already does everything the chunk asks, call " +
+          "finish again. Otherwise make the changes first.",
+      );
+    }
+    return { output: "Handed over.", value: parsed.data };
+  }
+
+  /** Runs one tool. A call that can't be run comes back as an error for the model to correct. */
+  private async runCall(call: ToolCall): Promise<CallResult> {
+    if (call.problem !== undefined) return invalidCall(call);
+    const key = `${call.name} ${JSON.stringify(call.input)}`;
+    const times = (this.repeats.get(key) ?? 0) + 1;
+    this.repeats.set(key, times);
+    if (times > MAX_REPEATS) {
+      return failed("You have made this exact call several times and nothing has changed since. Try something else.");
+    }
+    switch (call.name) {
+      case "read_file":
+        return this.withInput(call, ReadFileSchema, ({ path, start_line, end_line }) => {
+          const lines = { startLine: start_line ?? (end_line ? 1 : 0), endLine: end_line ?? 0 };
+          return this.look({ tool: "read", path, pattern: "", ...lines }, `Reading \`${path}\``);
+        });
+      case "search":
+        return this.withInput(call, SearchSchema, ({ pattern, path }) =>
+          this.look(
+            { tool: "search", path: path ?? "", pattern, startLine: 0, endLine: 0 },
+            `Searching for \`${pattern}\``,
+          ),
+        );
+      case "list_files":
+        return this.withInput(call, ListFilesSchema, ({ path }) =>
+          this.look(
+            { tool: "list", path: path ?? "", pattern: "", startLine: 0, endLine: 0 },
+            `Listing ${path ? `\`${path}\`` : "the project"}`,
+          ),
+        );
+      case "edit_file":
+        return this.withInput(call, EditFileSchema, async ({ path, edits }) => {
+          const current = await this.currentFile(path);
+          if (current === undefined) return failed(`${path} doesn't exist. Create it with write_file.`);
+          const result = applyEdits(current, edits);
+          if (!result.ok) {
+            return failed(`Nothing changed: ${result.problem}. Read the file again and copy \`find\` exactly.`);
+          }
+          return this.change(path, result.content, `Editing \`${path}\``);
+        });
+      case "write_file":
+        return this.withInput(call, WriteFileSchema, ({ path, content }) =>
+          this.change(path, content, `Writing \`${path}\``),
+        );
+      case "run_checks":
+        return this.withInput(call, RunChecksSchema, () => this.runChecks());
+      default:
+        return failed(`There is no tool called ${call.name}.`);
+    }
+  }
+
+  private async withInput<T>(
+    call: ToolCall,
+    schema: z.ZodType<T>,
+    run: (input: T) => Promise<CallResult> | CallResult,
+  ): Promise<CallResult> {
+    const parsed = schema.safeParse(call.input);
+    return parsed.success ? run(parsed.data) : invalidCall(call, parsed.error);
+  }
+
+  private async look(call: ProjectToolCall, activity: string): Promise<CallResult> {
+    report(activity);
+    const { git, provider } = this.context;
+    const sha = await this.currentCommit();
+    const explorer = new ProjectExplorer(commitSource(git, sha, await git.listFilesAt(sha)), { isComplete: false });
+    const { lookups } = await promptAllowance(provider);
+    explorer.limitOutput(lookups, windowScale(provider));
+    return { output: await explorer.run(call) };
+  }
+
+  private change(path: string, content: string, activity: string): CallResult {
+    const problem = this.prompt.loop.pathProblem(path);
+    if (problem !== undefined) return failed(problem);
+    report(activity);
+    this.changed.set(path, content);
+    this.commit = undefined;
+    this.repeats.clear();
+    return { output: `Done: ${path} now has ${content.split("\n").length} lines.` };
+  }
+
+  private async runChecks(): Promise<CallResult> {
+    if (this.checksLeft === 0) {
+      return failed("No check runs left. Finish what you are sure of and call finish: LarkCode checks it once more.");
+    }
+    this.checksLeft -= 1;
+    const { git, baseSha, worktree, onChecking } = this.context;
+    const sha = await this.currentCommit();
+    onChecking();
+    const steps: CheckStep[] = ["setup", ...smokeSteps(await git.listFilesAt(sha))];
+    const outcome = await worktree.run(sha, steps);
+    if (outcome.ok) {
+      const ran = outcome.passed.filter((step) => worktree.commandFor(step) !== undefined);
+      if (ran.length === 0) return { output: "The project has no check commands set up, so nothing ran." };
+      return { output: `Everything passes (${ran.join(", ")}).` };
+    }
+    const comparison = await compareWithBase(
+      worktree,
+      { sha: baseSha, files: await git.listFilesAt(baseSha) },
+      outcome,
+    );
+    if (comparison.kind === "pre-existing") {
+      return {
+        output:
+          `The ${outcome.step} command fails, but it failed the same way before this chunk, so it doesn't count ` +
+          `against it. Leave it unless the chunk is meant to fix it.\n${describeFailure(outcome)}`,
+      };
+    }
+    return { output: describeFailure(outcome, comparison.kind === "added" ? comparison.lines : undefined) };
+  }
+
+  /** What a file holds now, with an env file's values hidden; undefined when it doesn't exist. */
+  private async currentFile(path: string): Promise<string | undefined> {
+    const { git, baseSha } = this.context;
+    return this.changed.get(path) ?? (await hideIfEnvFile(git.cwd, path, await git.tryShowFile(baseSha, path)));
+  }
+
+  private async currentCommit(): Promise<string> {
+    const { git, baseSha } = this.context;
+    if (this.changed.size === 0) return baseSha;
+    this.commit ??= await git.commitFiles({
+      base: baseSha,
+      files: this.files(),
+      message: "LarkCode: chunk in progress",
+    });
+    return this.commit;
+  }
+
+  private files(): FileContent[] {
+    return [...this.changed].map(([path, content]) => ({ path, content }));
+  }
+
+  private result(said: Omit<TOutput, "files">): WithWholeFiles<TOutput> {
+    return { ...said, files: this.files() };
+  }
+
+  /**
+   * Keeps the conversation within the model's context window by clearing older tool output, a good part at a time so
+   * the provider's prompt cache isn't lost on every turn. False when it is too full even so.
+   */
+  private async makeRoom(): Promise<boolean> {
+    const { provider } = this.context;
+    const room = await promptRoom(provider);
+    const size = () => estimateRequestTokens({ system: this.system(), messages: this.messages, tools: this.tools });
+    if (size() <= room * FULL_SHARE) return true;
+    const withResults = this.messages.flatMap((message, i) => ((message.toolResults?.length ?? 0) > 0 ? [i] : []));
+    for (const i of withResults.slice(0, -KEPT_RESULTS)) {
+      const message = this.messages[i];
+      if (!message) continue;
+      this.messages[i] = {
+        ...message,
+        toolResults: message.toolResults?.map((result) =>
+          result.output.length < MIN_CLEARED_CHARS ? result : { ...result, output: CLEARED_OUTPUT },
+        ),
+      };
+    }
+    return size() <= room;
+  }
+}
+
+/** What came of one call. */
+type CallResult = Pick<ToolResult, "output" | "isError">;
+
+/** How many times the same call may be made before anything changes. */
+const MAX_REPEATS = 3;
+
+/** How many turns before the last the model is told to wrap up. */
+const LAST_CALL_TURNS = 5;
+
+const NO_TOOL_NOTE = "Keep working with the tools. If the chunk is complete, call finish.";
+const LAST_CALL_NOTE = "Only a few steps are left. Complete the most important part, then call finish.";
+const CUT_OFF_NOTE =
+  "Your reply was cut off at the output limit. Do less in one reply: write a long file's first part with " +
+  "write_file, then add the rest with edit_file.";
+
+/** For models that otherwise think in circles (see `DECISIVE_THINKING_RULE`). */
+const BRISK_STEPS_RULE =
+  "Think briefly between steps: decide the next step from what you know, take it, and learn from its result. Don't " +
+  "reopen a decision unless a result contradicts it.";
+
+function problemsText(problems: readonly string[]): string {
+  return (
+    `LarkCode checked what you handed over, and it isn't right yet:\n${problems.map((p) => `- ${p}`).join("\n")}\n\n` +
+    "Your changes are still in place. Work out the cause before you change anything: it may be in this chunk's code, " +
+    "another file, a package or its version, or a tool's configuration. Fix it where it lies, check, and call finish."
+  );
+}
+
+function pickResult({ output, isError }: CallResult): CallResult {
+  return { output, ...(isError ? { isError } : {}) };
+}
+
+function failed(output: string): CallResult {
+  return { output, isError: true };
+}
+
+function invalidCall(call: ToolCall, error?: z.ZodError): CallResult {
+  return failed(`This call to ${call.name} can't be run: ${call.problem ?? (error ? z.prettifyError(error) : "")}`);
+}
+
+function report(message: string): void {
+  reportActivity({ key: uniqueActivityKey("loop"), message, done: true });
+}

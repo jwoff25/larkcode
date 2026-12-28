@@ -61,7 +61,7 @@ describe("folderListing", () => {
 });
 
 describe("snapshotFor", () => {
-  const large = scriptedProvider([]).provider;
+  const large = scriptedProvider([], { maxContext: 128_000 }).provider;
 
   it("sends a small project whole", async () => {
     const snapshot = snapshotOf({ "a.ts": 300, "b.ts": 300 });
@@ -79,6 +79,12 @@ describe("snapshotFor", () => {
 
     expect(shown.files.map((f) => f.path)).toEqual(["a.ts"]);
     expect(notes).toEqual([]);
+  });
+
+  it("sends more to a model with a larger context window", async () => {
+    const snapshot = snapshotOf({ "a.ts": 300, "b.ts": 40_000, "c.ts": 40_000 });
+    const { provider } = scriptedProvider([], { maxContext: 400_000 });
+    expect(await snapshotFor(snapshot, [provider], { text: "Fix a.ts" })).toBe(snapshot);
   });
 
   it("stays within the smallest window among the models", async () => {

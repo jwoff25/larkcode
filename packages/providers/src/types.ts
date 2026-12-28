@@ -8,6 +8,34 @@ export interface MessageImage {
   data: string;
 }
 
+/** A tool a model may call while it works. The caller runs it: providers only pass calls and results along. */
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  /** What the tool takes: an object. The model is given its JSON Schema; callers validate each call against it. */
+  input: z.ZodType;
+}
+
+/** One tool call a model made. */
+export interface ToolCall {
+  /** The provider's id for the call, which its result must carry. */
+  id: string;
+  name: string;
+  /** The arguments as the model gave them, not validated. */
+  input: unknown;
+  /** Set when the API layer couldn't make sense of the call: a tool that doesn't exist, or arguments that aren't JSON. */
+  problem?: string;
+}
+
+/** What came of one tool call, for the model. */
+export interface ToolResult {
+  /** The `ToolCall.id` it answers. */
+  id: string;
+  name: string;
+  output: string;
+  isError?: boolean;
+}
+
 /** One turn of a conversation. System instructions travel separately, in `TextRequest.system`. */
 export interface Message {
   role: "user" | "assistant";
@@ -23,6 +51,12 @@ export interface Message {
    * request marks it (Anthropic) mark the cache there; the others cache any repeated prefix on their own.
    */
   stablePrefixLength?: number;
+  /** For assistant messages: the tools the model called in this turn. The next user message must hold their results. */
+  toolCalls?: readonly ToolCall[];
+  /** For assistant messages: the turn as its provider recorded it (`TextResponse.turn`), sent back unchanged. */
+  turn?: unknown;
+  /** For user messages: the results of the tools the model called in the turn before. They go ahead of `content`. */
+  toolResults?: readonly ToolResult[];
 }
 
 /**
@@ -44,6 +78,16 @@ export interface ModelCapabilities {
    */
   addedPromptTokens?: () => Promise<number>;
   structuredOutput: StructuredOutputSupport;
+  /**
+   * Whether requests may carry `tools`. Unset: no. The model behind a server may still refuse them, which shows as a
+   * `ProviderRequestError` with `isRefused`.
+   */
+  toolCalls?: boolean;
+  /**
+   * True for a model that decides well for itself how long to think, or that the user asked to think hard, so prompts
+   * shouldn't hurry it. Unset: no.
+   */
+  thinksFreely?: boolean;
 }
 
 /** Asks the model for JSON matching `schema`; `name` is a short identifier some APIs show the model. */
@@ -58,6 +102,8 @@ export interface TextRequest {
   messages: readonly Message[];
   /** When set, the model is asked to answer with JSON. The reply is still returned as raw text: callers validate it. */
   json?: JsonResponseFormat;
+  /** Tools the model may call instead of (or as well as) answering. Only for providers with `capabilities.toolCalls`. */
+  tools?: readonly ToolDefinition[];
   maxOutputTokens?: number;
   /** Aborts the request. The provider also applies its own timeout. */
   signal?: AbortSignal;
@@ -97,6 +143,13 @@ export interface TextResponse {
   text: string;
   usage: TokenUsage;
   finishReason: FinishReason;
+  /** The tools the model called, in order. Unset or empty when it called none. */
+  toolCalls?: readonly ToolCall[];
+  /**
+   * Set along with `toolCalls`: the whole turn in the provider's own terms, for `Message.turn`. Thinking models need
+   * their signed or hidden reasoning sent back with their tool calls. Plain JSON, so it can be saved.
+   */
+  turn?: unknown;
   /** Non-fatal notes from the API layer, such as an unsupported setting or a capped output limit. */
   warnings: readonly string[];
 }

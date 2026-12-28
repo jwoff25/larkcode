@@ -9,12 +9,16 @@ import {
   type ChunkCodeReply,
   type ChunkProblems,
   chunkCodeOutputSchema,
+  chunkPathRule,
   DEPENDENCY_FILE_RULE,
   EXISTING_TESTS_RULE,
   existingTests,
+  FinishChunkSchema,
+  REPLY_FILE_RULES,
   RETURN_FIXED_FILES,
   writeCheckedChunkFiles,
 } from "./chunk-code.js";
+import { type FileChangeRules, type FilesPrompt, LOOP_FILE_RULES } from "./chunk-loop.js";
 import { chunkLineLimit, lineBudgetLine } from "./chunk-plan.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
 import type { LatestVersionLookup } from "./dependency-versions.js";
@@ -22,11 +26,10 @@ import { renderDesignCode } from "./design-code.js";
 import { type DesignReviewContext, type ReviewedChunk, reviewChunkDesign } from "./design-review.js";
 import { hexColorsIn } from "./design-system.js";
 import { LarkCodeError } from "./errors.js";
-import { FILE_CHANGES_RULE } from "./file-edits.js";
 import { isGeneratedPath } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
+import { reviewChunkLogic } from "./logic-review.js";
 import type { ProjectExplorer } from "./project-tools.js";
-import type { RolePrompt } from "./roles.js";
 import { renderFile } from "./snapshot.js";
 import { uiKindOfFiles } from "./ui-skills.js";
 import { writingGuide } from "./writing-guide.js";
@@ -39,11 +42,11 @@ import { writingGuide } from "./writing-guide.js";
 export const MAX_CHUNK_GENERATE_ROUNDS = 3;
 
 /**
- * How many times the chunker may fix what the design review found: one fix, plus one more if that fix doesn't build.
- * The review runs once, so it adds a model call, a page load and at most these rounds to a UI chunk. A page that still
+ * How many times the chunker may fix what a review (of the logic, or the design) found: one fix, plus one more if that fix doesn't build.
+ * The design review runs once, so it adds a model call, a page load and at most these rounds to a UI chunk. A page that still
  * differs from its mock after that is measured again (no model call) and gets the same rounds once more.
  */
-export const MAX_DESIGN_FIX_ROUNDS = 2;
+export const MAX_REVIEW_FIX_ROUNDS = 2;
 
 /** Input to the just-in-time chunk prompt. */
 export interface ChunkGeneratePromptInput {
@@ -89,38 +92,43 @@ export const WIRING_RULE =
 export function chunkGeneratePrompt(
   chunk: PlanChunk,
   existingPaths: readonly string[] = [],
-): RolePrompt<ChunkGeneratePromptInput, ChunkCodeReply> {
+): FilesPrompt<ChunkGeneratePromptInput, ChunkCodeReply> {
+  const wiringFiles = wiringFilesOf(existingPaths);
+  const options = { anyFile: chunk.wholeRequest === true, tests: existingTests(existingPaths) };
+  const system = (rules: FileChangeRules) =>
+    "You are the chunker in LarkCode, a coding harness that delivers an implementation to a human in small " +
+    "chunks, each reviewed and explained before the next.\n\n" +
+    "Write the code for one chunk of the plan, on top of the project exactly as it is now. Rules:\n" +
+    "- Do exactly what the chunk's intent and items say: add or change each item, in its file, as its detail " +
+    "describes. Nothing from a later chunk: no type, constant, config value, dependency or function that a later " +
+    "chunk's items add, and no type or constant this chunk's own code doesn't use.\n" +
+    "- The project must build after this chunk, and its tests must pass: LarkCode runs the check commands on the " +
+    "result and sends any failure back to you. Before you answer, check every import against the project's real " +
+    "exports and paths, every call against the real signatures, and that nothing is left unused (strict " +
+    "compilers fail on an unused import, variable or parameter). A function a later chunk finishes may be a " +
+    "stub that compiles.\n" +
+    "- Keep the code already in the project, follow its style and naming, and extend files rather than rewrite " +
+    "them.\n" +
+    `- ${rules.change}\n` +
+    "- Only change the chunk's files, plus what the wiring and test rules below need. Aim for the line budget; " +
+    "tests don't count against it.\n" +
+    `- ${EXISTING_TESTS_RULE}\n` +
+    `- ${WIRING_RULE}\n` +
+    `- ${DEPENDENCY_FILE_RULE}\n` +
+    "- Follow the conventions the user's edits taught.\n" +
+    `- If the project already does everything the chunk asks, ${rules.nothingToDo}.\n\n` +
+    `${CODE_CRAFT_RULES}\n\n` +
+    writingGuide("code");
   return {
     role: "chunker",
     name: "chunk_code",
-    system:
-      "You are the chunker in LarkCode, a coding harness that delivers an implementation to a human in small " +
-      "chunks, each reviewed and explained before the next.\n\n" +
-      "Write the code for one chunk of the plan, on top of the project exactly as it is now. Rules:\n" +
-      "- Do exactly what the chunk's intent and items say: add or change each item, in its file, as its detail " +
-      "describes. Nothing from a later chunk: no type, constant, config value, dependency or function that a later " +
-      "chunk's items add, and no type or constant this chunk's own code doesn't use.\n" +
-      "- The project must build after this chunk, and its tests must pass: LarkCode runs the check commands on the " +
-      "result and sends any failure back to you. Before you answer, check every import against the project's real " +
-      "exports and paths, every call against the real signatures, and that nothing is left unused (strict " +
-      "compilers fail on an unused import, variable or parameter). A function a later chunk finishes may be a " +
-      "stub that compiles.\n" +
-      "- Keep the code already in the project, follow its style and naming, and extend files rather than rewrite " +
-      "them.\n" +
-      `- ${FILE_CHANGES_RULE}\n` +
-      "- Only change the chunk's files, plus what the wiring and test rules below need. Aim for the line budget; " +
-      "tests don't count against it.\n" +
-      `- ${EXISTING_TESTS_RULE}\n` +
-      `- ${WIRING_RULE}\n` +
-      `- ${DEPENDENCY_FILE_RULE}\n` +
-      "- Follow the conventions the user's edits taught.\n" +
-      "- If the project already does everything the chunk asks, return the chunk's files with empty `edits`.\n\n" +
-      `${CODE_CRAFT_RULES}\n\n` +
-      writingGuide("code"),
-    schema: chunkCodeOutputSchema(chunk.files, wiringFilesOf(existingPaths), {
-      anyFile: chunk.wholeRequest === true,
-      tests: existingTests(existingPaths),
-    }),
+    system: system(REPLY_FILE_RULES),
+    schema: chunkCodeOutputSchema(chunk.files, wiringFiles, options),
+    loop: {
+      system: system(LOOP_FILE_RULES),
+      finish: FinishChunkSchema,
+      pathProblem: chunkPathRule(chunk.files, wiringFiles, options),
+    },
     render: (input) => renderChunkGenerateMessages(input),
   };
 }
@@ -206,8 +214,12 @@ export interface GenerateChunkContext {
   existingPaths?: readonly string[];
   /** Set for a chunk that changes a web UI: its design is reviewed, and what the review finds is fixed once. */
   design?: DesignReviewContext;
+  /** The model that reads the finished chunk for bugs and missed requirements. Unset: none does. */
+  logicReviewer?: ModelProvider;
   /** Looks up packages' current versions, so a chunk that adds one at an old major version is sent back once. */
   latestVersion?: LatestVersionLookup;
+  /** Whether a model that can may write the chunk in a loop (see `FilesWriter`). Default true. */
+  loop?: boolean;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }
@@ -216,16 +228,17 @@ export interface GenerateChunkContext {
  * Writes one just-in-time chunk on top of `baseSha` and checks it: the build (and tests, when it changes one) must
  * pass, every type, enum and SCREAMING_CASE constant it adds must be used by its own code, and every new code file must
  * be wired into the program (see `unwiredFiles`), changing an existing file for that if need be. Problems go back to the
- * chunker, up to `MAX_CHUNK_GENERATE_ROUNDS`. A chunk that never builds is never returned. With `design`, a chunk that
+ * chunker, up to `MAX_CHUNK_GENERATE_ROUNDS`. With `logicReviewer`, a chunk that passes is read for bugs, and what is
+ * found is fixed (see `reviewedLogic`). With `design`, a chunk that
  * passes then has its design reviewed (see `reviewChunkDesign`), and the chunker fixes what the review found in up to
- * `MAX_DESIGN_FIX_ROUNDS` (twice when the page still differs from its mock); a fix that never builds is dropped for the
+ * `MAX_REVIEW_FIX_ROUNDS` (twice when the page still differs from its mock); a fix that never builds is dropped for the
  * chunk as it was. Returns the commit (objects
  * only), which is `baseSha`'s tree unchanged when the project already does what the chunk asks.
  * @throws LarkCodeError when the chunker fails or no attempt builds after the last round.
  */
 export async function generateChunk(context: GenerateChunkContext): Promise<string> {
   const checked = generateContext(context);
-  const written = await writeCheckedChunkFiles(checked);
+  const written = await reviewedLogic(context, checked, await writeCheckedChunkFiles(checked));
   const { design } = context;
   if (!design || written.sha === context.baseSha) return written.sha;
   const { issues, remaining } = await reviewChunkDesign(design, {
@@ -259,6 +272,40 @@ export async function generateChunk(context: GenerateChunkContext): Promise<stri
   }
 }
 
+/**
+ * `written` after its logic review: with what the reviewer found fixed, or as it was when it found nothing, when no fix
+ * passes the checks, or when the chunk doesn't pass them itself (its errors are the user's to see first).
+ */
+async function reviewedLogic(
+  { logicReviewer, git, baseSha, input, signal }: GenerateChunkContext,
+  checked: CheckedChunkContext<ChunkGeneratePromptInput>,
+  written: CheckedChunk,
+): Promise<CheckedChunk> {
+  if (!logicReviewer || written.isFailing || written.sha === baseSha) return written;
+  const { spec, lld, chunk, laterChunks } = input;
+  const issues = await reviewChunkLogic(
+    { reviewer: logicReviewer, signal },
+    { spec, lld, chunk, laterChunks, files: written.output.files, patch: await git.diff(baseSha, written.sha, ["."]) },
+  );
+  if (issues.length === 0) return written;
+  narrate(
+    `The logic review found ${issues.length === 1 ? "a problem" : `${issues.length} problems`} in this chunk, which ` +
+      `I'm sending back to the chunker:\n${issues.map((issue) => `- ${issue}`).join("\n")}`,
+  );
+  try {
+    return await fixReviewed(checked, written, [...issues, LOGIC_FIX_NOTE]);
+  } catch (err) {
+    if (!(err instanceof LarkCodeError) || signal?.aborted) throw err;
+    narrate("The fixes for the logic review didn't pass the checks, so you get the chunk as it was before them.");
+    return written;
+  }
+}
+
+const LOGIC_FIX_NOTE =
+  "These come from another model's review of the chunk, which passes its checks. Look at each one in the code first. " +
+  "Fix the ones that are right, with a test where the project has tests, and leave the code as it is for any that " +
+  "is wrong. Keep everything else the chunk does.";
+
 /** The project before the chunk, for the design review (see `ReviewedChunk`). */
 async function projectBefore(
   { git, baseSha, existingPaths = [], input }: GenerateChunkContext,
@@ -278,18 +325,26 @@ async function projectBefore(
   };
 }
 
-/** Has the chunker fix `issues` in a chunk that already passed its checks; throws when no fix passes them too. */
 function fixDesign(
+  checked: CheckedChunkContext<ChunkGeneratePromptInput>,
+  written: CheckedChunk,
+  issues: readonly string[],
+): Promise<CheckedChunk> {
+  return fixReviewed(checked, written, designFixIssues(issues));
+}
+
+/** Has the chunker fix `issues` in a chunk that already passed its checks; throws when no fix passes them too. */
+function fixReviewed(
   checked: CheckedChunkContext<ChunkGeneratePromptInput>,
   written: CheckedChunk,
   issues: readonly string[],
 ): Promise<CheckedChunk> {
   return writeCheckedChunkFiles({
     ...checked,
-    rounds: MAX_DESIGN_FIX_ROUNDS,
-    // A design fix that doesn't pass falls back to the chunk as it passed before the review.
+    rounds: MAX_REVIEW_FIX_ROUNDS,
+    // A fix that doesn't pass falls back to the chunk as it passed before the review.
     keepFailing: false,
-    problems: { previous: written.output, issues: designFixIssues(issues) },
+    problems: { previous: written.output, issues },
   });
 }
 

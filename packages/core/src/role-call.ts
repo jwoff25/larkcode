@@ -28,13 +28,22 @@ export interface RolePrompt<TInput, TOutput> {
 }
 
 /**
- * Added to every role's instructions. Thinking models (Qwen, DeepSeek) otherwise reason in circles ("wait, but...",
+ * Added to a role's instructions (see `thinkingRule`). Some thinking models (Qwen, DeepSeek) otherwise reason in circles ("wait, but...",
  * "actually...") for minutes before they answer, which made planning and chunking slow.
  */
 export const DECISIVE_THINKING_RULE =
   "Think efficiently. Everything you need is in this request: work from it, and don't speculate about files or " +
   "output you can't see. Decide each question once, from the facts given, and move on; don't reopen a decision " +
   "you have made unless a fact here contradicts it. Once you know what to answer, stop thinking and answer.";
+
+/** The part of `DECISIVE_THINKING_RULE` that suits a model that paces its own thinking (see `thinksFreely`). */
+export const GROUNDED_RULE =
+  "Everything you need is in this request: work from it, and don't guess about files or output you can't see.";
+
+/** How `provider`'s model is told to think: to be quick, unless it paces itself or the user asked it to think hard. */
+export function thinkingRule({ capabilities }: ModelProvider): string {
+  return capabilities.thinksFreely ? GROUNDED_RULE : DECISIVE_THINKING_RULE;
+}
 
 /** Per-call options for `callRole`. */
 export interface CallRoleOptions {
@@ -57,7 +66,7 @@ export async function callRole<TInput, TOutput>(
   options: CallRoleOptions = {},
 ): Promise<ObjectResponse<TOutput>> {
   const request = {
-    system: `${prompt.system}\n\n${DECISIVE_THINKING_RULE}`,
+    system: `${prompt.system}\n\n${thinkingRule(provider)}`,
     messages: withImages(messages, options.images ?? []),
   };
   const overflow = await checkPromptFits(provider, { ...request, schema: prompt.schema });
@@ -70,17 +79,19 @@ export async function callRole<TInput, TOutput>(
       signal: options.signal,
     });
   } catch (err) {
-    if (err instanceof ProviderRequestError || err instanceof StructuredOutputError) {
-      const imageHint =
-        err instanceof ProviderRequestError && (options.images?.length ?? 0) > 0
-          ? " The message had images attached: if this model can't read images, choose one that can for the " +
-            `${prompt.role} role in Settings, or send the message without them.`
-          : "";
-      const sizeHint = overflow === undefined ? "" : ` ${contextHint(overflow)}`;
-      throw new LarkCodeError(`The ${prompt.role} model failed. ${err.message}${imageHint}${sizeHint}`, { cause: err });
-    }
-    throw err;
+    const imageHint =
+      err instanceof ProviderRequestError && (options.images?.length ?? 0) > 0
+        ? " The message had images attached: if this model can't read images, choose one that can for the " +
+          `${prompt.role} role in Settings, or send the message without them.`
+        : "";
+    throw roleFailure(prompt.role, err, `${imageHint}${overflow === undefined ? "" : ` ${contextHint(overflow)}`}`);
   }
+}
+
+/** A failed model call as an error for the user, with `hint` after what went wrong; any other error as it is. */
+export function roleFailure(role: Role, err: unknown, hint = ""): unknown {
+  if (!(err instanceof ProviderRequestError || err instanceof StructuredOutputError)) return err;
+  return new LarkCodeError(`The ${role} model failed. ${err.message}${hint}`, { cause: err });
 }
 
 /** `messages` with `images` added to the last user message, which is the one that carries the user's request. */
