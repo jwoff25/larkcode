@@ -2853,7 +2853,7 @@ Every interface arrives in the same chunk as a class that implements it, even if
 
 **Expected:** 1. The chunk also adds that function's unit tests (a test file that grows chunk by chunk), never a later
 chunk. A chunk with a lot of test code isn't flagged or split because of its tests. 2. Progress shows each chunk being
-checked; a chunk that changes a test file also runs the tests, and a plan whose tests fail at a chunk is retried with
+checked; once the project has a test file, every chunk also runs the tests, and a plan whose tests fail at a chunk is retried with
 "After chunk NNN the tests fail" in the feedback.
 
 ### HP-4 Unit tests are marked and linked in the Changes tab
@@ -5202,3 +5202,28 @@ reached; then the models you have pulled.
 2. `larkcode models`.
 
 **Expected:** 1. The models, then only the ones that match. 2. No role's model changed.
+
+## Small edits and tests on every chunk (SE)
+
+### SE-1 A small change in a long file
+
+1. In a project with a file of 500 lines or more, ask in the chat for a change to one function in it.
+2. Do it with a strong model as the chunker, then with a cheap one.
+
+**Expected:** Changes shows only the lines the request needs, and the rest of the file is untouched. The chunk arrives
+much sooner than writing the whole file would take. If the chat says "Some edits to … didn't match the file, so I'm
+asking for that file again", the chunk still arrives complete.
+
+### SE-2 A chunk that breaks an older test
+
+1. In a project with passing tests and a test command in Settings, ask for a change that alters what a tested function
+   returns, without mentioning the test.
+
+**Expected:** the chat shows the test command running. If the tests fail, the chunk goes back with "the tests fail",
+and what you get either keeps the old behaviour working or updates the test to match what you asked for.
+
+### SE-3 Tests that already failed
+
+1. Break a test by hand and commit it. Ask for an unrelated change.
+
+**Expected:** the chunk is shown after one attempt, with a note that the tests already failed the same way before it.

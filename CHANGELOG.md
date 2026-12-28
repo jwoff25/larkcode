@@ -9,6 +9,12 @@ The first public release.
 
 ### Changed
 
+- Models change a file with small edits instead of writing all of it again, so a chunk in a long file is quicker and
+  cheaper and can't lose code it didn't mean to touch. When an edit doesn't match the file, LarkCode asks for that file
+  in full.
+- The project's tests run after every chunk, not only one that changes a test, so a chunk that breaks an earlier feature
+  goes back to be fixed before you see it. Tests that already failed aren't held against it.
+- A chunk's own files are sent to the model once, not twice.
 - Models get only the project files a request needs, instead of as much of the project as fits: the files it names or
   the chunk changes, the ones that match its words, and what those load. They look up anything else. The "whole project
   doesn't fit" message is gone.

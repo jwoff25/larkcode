@@ -161,6 +161,7 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
       git,
       worktree,
       baseSha,
+      hasPassingTests: answerKey.checks.test !== "failed",
       input: {
         spec,
         project,

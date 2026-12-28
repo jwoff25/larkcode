@@ -1,8 +1,8 @@
 import type { ModelProvider } from "@larkcode/providers";
-import type { Attempt, Budget, PlanChunk } from "@larkcode/schema";
+import { type Attempt, type Budget, isTestFile, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
-import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
+import { refineUniquePaths } from "./answer-key.js";
 import { missingChatFileIssues } from "./chat-files.js";
 import {
   type CheckOutcome,
@@ -11,13 +11,16 @@ import {
   describeFailure,
   failureSummary,
   isDependencyManifest,
+  newTestFailure,
   smokeProblem,
   smokeSteps,
 } from "./checks.js";
 import {
   type ChunkCodeEvent,
   type ChunkFileState,
+  EXISTING_TESTS_RULE,
   MAX_CHUNK_CODE_ROUNDS,
+  reportPreExisting,
   truncateDiff,
   withOmittedFiles,
 } from "./chunk-code.js";
@@ -40,22 +43,32 @@ import {
 } from "./dependency-versions.js";
 import { renderDesignCode } from "./design-code.js";
 import { LarkCodeError } from "./errors.js";
+import {
+  currentFileReader,
+  FILE_CHANGES_RULE,
+  FileChangeSchema,
+  runFilesRole,
+  type WithWholeFiles,
+} from "./file-edits.js";
 import { diagnoseFailure, diagnosisIssue, diagnosisNote, fixRoundGaveUp } from "./fix-diagnosis.js";
 import type { GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
-import { type RolePrompt, runRole } from "./roles.js";
+import type { RolePrompt } from "./roles.js";
 import { renderFile } from "./snapshot.js";
 import { writingGuide } from "./writing-guide.js";
 
 /** The chunker's alternative to a rejected chunk: a different approach, and the files that implement it. */
-export const AlternativeOutputSchema = z.strictObject({
+export const AlternativeReplySchema = z.strictObject({
   /** One sentence on how this approach differs from the rejected ones. */
   approach: z.string().min(1),
   title: z.string().min(1).max(100),
   intent: z.string().min(1),
-  files: z.array(FileContentSchema).min(1).superRefine(refineUniquePaths),
+  files: z.array(FileChangeSchema).min(1).superRefine(refineUniquePaths),
 });
-export type AlternativeOutput = z.infer<typeof AlternativeOutputSchema>;
+export type AlternativeReply = z.infer<typeof AlternativeReplySchema>;
+
+/** An `AlternativeReply` with its edits applied: the full new contents of each file. */
+export type AlternativeOutput = WithWholeFiles<AlternativeReply>;
 
 /** A rejected approach as the chunker sees it: the attempt, and its code when LarkCode still has it. */
 export interface RejectedApproach {
@@ -82,7 +95,7 @@ export interface AlternativePromptInput {
 }
 
 /** The chunker's prompt for a different approach to a chunk the user rejected. */
-export const alternativePrompt: RolePrompt<AlternativePromptInput, AlternativeOutput> = {
+export const alternativePrompt: RolePrompt<AlternativePromptInput, AlternativeReply> = {
   role: "chunker",
   name: "chunk_alternative",
   system:
@@ -96,8 +109,9 @@ export const alternativePrompt: RolePrompt<AlternativePromptInput, AlternativeOu
     "- Never repeat a rejected approach, and never return a fixed chunk unchanged.\n" +
     "- Do what the chunk is for, so the project keeps moving towards the spec. You may change the chunk's title, " +
     "intent and files to fit the new approach, but keep what later chunks rely on working where you can.\n" +
-    "- Return the full new contents of each file you change. Aim for the line budget, and leave the project " +
-    "building.\n" +
+    `- ${FILE_CHANGES_RULE}\n` +
+    "- Aim for the line budget, and leave the project building.\n" +
+    `- ${EXISTING_TESTS_RULE}\n` +
     "- Follow the conventions the user's edits taught.\n" +
     "- Keep the project runnable: if the chunk adds to the program's entry point (the server, CLI or app file the " +
     "user runs), the new approach still wires its work in, so the user can run it after this chunk.\n" +
@@ -105,7 +119,7 @@ export const alternativePrompt: RolePrompt<AlternativePromptInput, AlternativeOu
     "\n\n" +
     `${CODE_CRAFT_RULES}\n\n` +
     writingGuide("code"),
-  schema: AlternativeOutputSchema,
+  schema: AlternativeReplySchema,
   render: (input) => renderAlternativeMessages(input),
 };
 
@@ -133,7 +147,7 @@ function renderAlternativeMessages(input: AlternativePromptInput): { role: "user
     { role: "assistant", content: JSON.stringify(problems.previous) },
     {
       role: "user",
-      content: `That alternative didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\nReturn a corrected one. A file you leave out stays as it was in your previous answer.`,
+      content: `That alternative didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\nReturn a corrected one. A file you leave out stays as it was in your previous answer, so copy any edit's \`find\` text from the file as that answer left it.`,
     },
   ];
 }
@@ -177,7 +191,7 @@ export interface WriteAlternativeContext {
 
 /**
  * Has the chunker write a different approach to a rejected chunk, commits it on `baseSha` (objects only), and checks
- * that it changes something, differs from every rejected attempt and passes setup and build.
+ * that it changes something, differs from every rejected attempt and passes setup, build and tests.
  * Problems go back to the chunker, up to `MAX_CHUNK_CODE_ROUNDS`. The line budget is best effort and never costs a
  * round: an oversized alternative that builds is kept, marked `overBudget`.
  * @throws LarkCodeError when the chunker fails or no alternative passes after the last round.
@@ -206,7 +220,12 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
     }
     let answer: AlternativeOutput;
     try {
-      answer = (await runRole(chunker, alternativePrompt, { ...input, problems }, { signal, explorer })).value;
+      answer = await runFilesRole(
+        chunker,
+        alternativePrompt,
+        { ...input, problems },
+        { signal, explorer, readCurrent: currentFileReader(git, baseSha, problems?.previous.files) },
+      );
     } catch (err) {
       // A fix round the model can't answer leaves the attempts already written: show the best of them.
       const reason = furthest === undefined ? undefined : fixRoundGaveUp(err);
@@ -266,13 +285,22 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
     }
     if (issues.length === 0) {
       onProgress({ type: "chunk-building" });
-      const steps: CheckStep[] = ["setup", ...smokeSteps(files)];
+      const steps: CheckStep[] = ["setup", ...smokeSteps(await git.listFilesAt(sha))];
       let outcome = await worktree.run(sha, steps);
       // A crash inside a package may be a flake: one more run tells.
       if (!outcome.ok && outcome.step !== "setup" && findDependencyCrash(outcome.result.output) !== undefined) {
         outcome = await worktree.runAgain(sha, steps);
       }
-      if (outcome.ok) {
+      // A fix that changes a test may be about that very failure, so only then is an old one not excused.
+      const canExcuse = !(isFixing(input.chunk) && files.some(isTestFile));
+      let failure: string | undefined;
+      if (!outcome.ok) {
+        failure = canExcuse
+          ? await newTestFailure(worktree, { sha: baseSha, files: await git.listFilesAt(baseSha) }, outcome)
+          : describeFailure(outcome);
+      }
+      if (outcome.ok || failure === undefined) {
+        if (!outcome.ok) reportPreExisting(outcome, onProgress);
         if (sizes.oversize.length > 0) {
           onProgress({ type: "chunk-oversize", chunks: sizes.oversize, message: oversizeWarning(sizes.oversize) });
         }
@@ -294,7 +322,7 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
         }
         if (verdict.issue !== undefined) issues.push(verdict.issue);
       }
-      issues.push(`After this chunk ${smokeProblem(outcome)}. ${describeFailure(outcome)}`);
+      issues.push(`After this chunk ${smokeProblem(outcome)}. ${failure}`);
       needsDiagnosis = true;
       const order = ["setup", "build", "test"];
       if (furthest === undefined || order.indexOf(outcome.step) >= order.indexOf(furthest.outcome.step)) {

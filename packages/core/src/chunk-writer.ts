@@ -270,6 +270,7 @@ export async function generateForPlan(
   ]);
   const chunker = options.providerFor("chunker");
   const shown = await snapshotFor(snapshot, [chunker], chunkFocus(planChunk, spec));
+  const shownPaths = new Set(shown.files.map((file) => file.path));
   const laterChunks = plan.chunks.slice(index + 1).filter((c) => c.status === "pending" || c.status === "partial");
   const env = scrubEnv(options.env, apiKeyEnvNames(config));
   const worktree = new CheckWorktree(git, {
@@ -296,7 +297,7 @@ export async function generateForPlan(
         position: { index: index + 1, total: plan.chunks.length },
         laterChunks,
         project: renderSnapshot(shown),
-        files,
+        files: files.map((file) => ({ ...file, isInProject: shownPaths.has(file.path) })),
         checks: config.checks,
         budget: config.budget,
       },

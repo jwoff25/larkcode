@@ -8,9 +8,12 @@ export type FileKind = "code" | "test" | "config";
 /** Folders whose files are tests, at any depth (`src/test/java/...` in Maven and Gradle layouts too). */
 const TEST_FOLDERS = new Set(["test", "tests", "__tests__", "__test__", "spec", "specs", "e2e"]);
 
-/** File names that mark a test: `x.test.ts`, `x.spec.js`, `x_test.go`, `test_x.py`, `XTest.java`, `x_spec.rb`. */
+/**
+ * File names that mark a test: `x.test.ts`, `x.spec.js`, `x_test.go`, `test_x.py`, `XTest.java`, `x_spec.rb`,
+ * and a single `test.js` or `tests.py`.
+ */
 const TEST_NAME_PATTERN =
-  /(?:\.(?:test|spec|e2e)\.[^./]+$|_(?:test|spec)\.[^./]+$|^test_[^/]+\.py$|(?:Tests?|Spec|IT)\.(?:java|kt|kts|scala|groovy|cs|fs|swift|m|php)$)/;
+  /(?:\.(?:test|spec|e2e)\.[^./]+$|_(?:test|spec)\.[^./]+$|^test_[^/]+\.py$|^tests?\.(?:[cm]?[jt]s|py)$|(?:Tests?|Spec|IT)\.(?:java|kt|kts|scala|groovy|cs|fs|swift|m|php)$)/;
 
 /** Folders of resources and assets: whatever is in them is not code. */
 const RESOURCE_FOLDERS = new Set(["resources", "assets", "static", "public", "images", "img", "fonts", "media"]);

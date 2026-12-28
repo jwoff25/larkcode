@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CheckWorktree } from "./checks.js";
 import type { PlannedChunk } from "./chunk-plan.js";
 import { LarkCodeError } from "./errors.js";
-import { GitHelper } from "./git.js";
+import { type FileContent, GitHelper } from "./git.js";
 import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
 import { type PlanEvent, writePlan } from "./write-plan.js";
 
@@ -43,9 +43,17 @@ const withEmptyChunk = {
 /** a.mjs, then b.mjs: within budget. */
 const split = { chunks: [planned("001", ["src/a.mjs"]), planned("002", ["src/b.mjs"])] };
 
-async function plan(replies: unknown[], checks?: { build?: string[]; test?: string[] }, key = answerKey) {
+async function plan(
+  replies: unknown[],
+  checks?: { build?: string[]; test?: string[] },
+  key = answerKey,
+  existing: FileContent[] = [],
+) {
   const root = await makeRepoWithCommit(await tempDir());
   const gitHelper = new GitHelper(root);
+  const head = git(root, "rev-parse", "HEAD");
+  const baseSha =
+    existing.length === 0 ? head : await gitHelper.commitFiles({ base: head, files: existing, message: "existing" });
   const worktree = new CheckWorktree(gitHelper, { checks, env: { PATH: process.env.PATH ?? "" } });
   const chunker = scriptedProvider(replies.map((r) => JSON.stringify(r)));
   const events: PlanEvent[] = [];
@@ -54,7 +62,7 @@ async function plan(replies: unknown[], checks?: { build?: string[]; test?: stri
       chunker: chunker.provider,
       git: gitHelper,
       worktree,
-      baseSha: git(root, "rev-parse", "HEAD"),
+      baseSha,
       input: { spec: "# Spec", project: "", answerKey: key, budget },
       onProgress: (e) => events.push(e),
     }).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
@@ -154,7 +162,7 @@ describe("writePlan", () => {
     expect(chunker.requests[1]?.messages.at(-1)?.content).toContain("over its budget of 4");
   });
 
-  it("smoke-tests a chunk that changes a test file by running the tests, and doesn't count test lines", async () => {
+  it("smoke-tests a chunk by running the tests once there are any, and doesn't count test lines", async () => {
     const withTests = [
       answerKey[0] ?? { path: "src/a.mjs", content: "" },
       { path: "test/a.test.mjs", content: lines("t") },
@@ -186,11 +194,20 @@ describe("writePlan", () => {
     expect(events.some((e) => e.type === "plan-oversize")).toBe(false);
   });
 
-  it("doesn't run the tests after a chunk that changes no test file", async () => {
+  it("doesn't run the tests while the project has none", async () => {
     const { result } = await plan([split], { build: [node, "-e", "1"], test: [node, "-e", "process.exit(1)"] });
     expect(result).not.toBeInstanceOf(Error);
     if (result instanceof Error) return;
     expect(result.stages.map((s) => s.build)).toEqual(["passed", "passed"]);
+  });
+
+  it("doesn't blame a chunk for tests that failed the same way before the plan", async () => {
+    const failing = { test: [node, "-e", "console.log('FAIL old.test.mjs'); process.exit(1)"] };
+    const { result, chunker } = await plan([split], failing, answerKey, [
+      { path: "old.test.mjs", content: "// fails\n" },
+    ]);
+    expect(result).not.toBeInstanceOf(Error);
+    expect(chunker.requests).toHaveLength(1);
   });
 
   it("still fails when every attempt has a chunk that changes nothing", async () => {

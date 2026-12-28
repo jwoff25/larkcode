@@ -78,4 +78,54 @@ describe("writeAlternative", () => {
       await worktree.dispose();
     }
   });
+
+  it("sends back an alternative that breaks an existing test, applying the fix's edits to its last attempt", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const gitHelper = new GitHelper(root);
+    const test =
+      "if (require('fs').readFileSync('src/b.mjs', 'utf8').includes('broken')) throw new Error('b is broken')";
+    const worktree = new CheckWorktree(gitHelper, {
+      checks: { test: [process.execPath, "-e", test] },
+      env: { PATH: process.env.PATH ?? "" },
+    });
+    const baseSha = await gitHelper.commitFiles({
+      base: git(root, "rev-parse", "HEAD"),
+      files: [
+        { path: "src/b.mjs", content: "export const b = 1;\n" },
+        { path: "src/b.test.mjs", content: "// checks b\n" },
+      ],
+      message: "b",
+    });
+    const reply = (find: string, replace: string) =>
+      JSON.stringify({
+        approach: "Another way.",
+        title: "Change b",
+        intent: "b.",
+        files: [{ path: "src/b.mjs", edits: [{ find, replace }] }],
+      });
+    const chunker = scriptedProvider([reply("b = 1", "b = 'broken'"), diagnosisReply(), reply("'broken'", "2")]);
+    try {
+      const result = await writeAlternative({
+        chunker: chunker.provider,
+        git: gitHelper,
+        worktree,
+        baseSha,
+        input: {
+          spec: "# Spec",
+          conventions: "# Conventions",
+          chunk,
+          rejected: [],
+          files: [],
+          laterChunks: [],
+          budget: { targetMin: 1, targetMax: 10, boilerplateMax: 15 },
+        },
+        onProgress: () => {},
+      });
+
+      expect(chunker.requests.at(-1)?.messages.at(-1)?.content).toContain("After this chunk the tests fail");
+      expect(git(root, "show", `${result.appliedSha}:src/b.mjs`)).toBe("export const b = 2;");
+    } finally {
+      await worktree.dispose();
+    }
+  });
 });

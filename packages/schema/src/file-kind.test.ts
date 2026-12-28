@@ -7,6 +7,8 @@ describe("fileKind", () => {
     "src/engine.spec.js",
     "web/__tests__/app.tsx",
     "pkg/server_test.go",
+    "test.mjs",
+    "shop/tests.py",
     "tests/test_engine.py",
     "app/test_engine.py",
     "src/test/java/com/acme/EngineTest.java",

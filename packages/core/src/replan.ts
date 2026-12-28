@@ -112,7 +112,8 @@ export async function replan(projectRoot: string, options: ReplanOptions): Promi
     cache: options.checkCache,
     onRun: logCheckRun(store),
   });
-  const context = { git, worktree, baseSha: request.baseSha, remaining, stageOf };
+  const hasPassingTests = answerKey.checks.test !== "failed";
+  const context = { git, worktree, baseSha: request.baseSha, hasPassingTests, remaining, stageOf };
 
   try {
     const previous = request.proposal;

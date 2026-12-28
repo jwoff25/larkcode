@@ -90,11 +90,14 @@ export function isDependencyManifest(path: string): boolean {
 export type CheckStep = "setup" | "build" | "test";
 
 /**
- * The checks a chunk's result must pass, as a programmer's smoke test after writing it: the build, and the tests too
- * when the chunk changes a test file (its unit tests ship with the code they test).
+ * The checks a chunk's result must pass: the build, then the tests, so a chunk that breaks an earlier feature is
+ * caught even when it changes no test itself. `projectFiles` are the project's files after the chunk; while none of
+ * them is a test the tests are skipped, as many test runners fail when they find nothing to run. Rust keeps unit tests
+ * inside its code files, and `cargo test` passes without any, so a Cargo project always runs them.
  */
-export function smokeSteps(files: readonly string[]): CheckStep[] {
-  return files.some(isTestFile) ? ["build", "test"] : ["build"];
+export function smokeSteps(projectFiles: readonly string[]): CheckStep[] {
+  const mayHaveTests = projectFiles.some((path) => isTestFile(path) || /(?:^|\/)Cargo\.toml$/.test(path));
+  return mayHaveTests ? ["build", "test"] : ["build"];
 }
 
 /** What went wrong in a failed smoke test, as the end of "After this chunk ...". */
@@ -542,19 +545,37 @@ export type BaseComparison =
 /**
  * Runs the checks that failed on a chunk against the commit it applies to, to tell failures the chunk caused from
  * ones the project already had (a test that times out on this machine, a package that was already broken). The run is
- * cached by tree like any other, so it costs one run per base at most.
+ * cached by tree like any other, so it costs one run per base at most. Failed tests are the chunk's when the base has
+ * none in `base.files`: its test command then fails for want of tests, which says nothing about the chunk's.
  */
 export async function compareWithBase(
   worktree: Pick<CheckWorktree, "run" | "commandFor">,
-  baseSha: string,
+  base: { sha: string; files: readonly string[] },
   failed: Extract<CheckOutcome, { ok: false }>,
 ): Promise<BaseComparison> {
+  if (failed.step === "test" && !smokeSteps(base.files).includes("test")) return { kind: "new" };
   const order: CheckStep[] = ["setup", "build", "test"];
   const steps = order.slice(0, order.indexOf(failed.step) + 1);
-  const base = await runChecks(worktree, baseSha, steps);
-  if (base.ok || base.step !== failed.step) return { kind: "new" };
-  const lines = newFailureLines(failed.result, base.result);
+  const before = await runChecks(worktree, base.sha, steps);
+  if (before.ok || before.step !== failed.step) return { kind: "new" };
+  const lines = newFailureLines(failed.result, before.result);
   return lines.length === 0 ? { kind: "pre-existing" } : { kind: "added", lines };
+}
+
+/**
+ * A failed test run without what `base`, the project before the plan or chunk, already failed: undefined when the
+ * run names nothing new, else the failure described with only its new lines. Setup and build failures are never
+ * excused here.
+ */
+export async function newTestFailure(
+  worktree: Pick<CheckWorktree, "run" | "commandFor">,
+  base: { sha: string; files: readonly string[] },
+  failed: Extract<CheckOutcome, { ok: false }>,
+): Promise<string | undefined> {
+  if (failed.step !== "test") return describeFailure(failed);
+  const comparison = await compareWithBase(worktree, base, failed);
+  if (comparison.kind === "pre-existing") return undefined;
+  return describeFailure(failed, comparison.kind === "added" ? comparison.lines : undefined);
 }
 
 /** How a check command ended, for a progress line: "passed", "failed (exit code 1)", "timed out". */

@@ -1,8 +1,8 @@
 import type { ModelProvider } from "@larkcode/providers";
-import { type Budget, fileKind, type PlanChunk } from "@larkcode/schema";
+import { type Budget, fileKind, isTestFile, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
-import { FileContentSchema, refineUniquePaths } from "./answer-key.js";
+import { refineUniquePaths } from "./answer-key.js";
 import { missingChatFileIssues } from "./chat-files.js";
 import {
   type CheckOutcome,
@@ -28,11 +28,12 @@ import {
 import { renderDesignCode } from "./design-code.js";
 import { isEnvFile } from "./env-files.js";
 import { LarkCodeError } from "./errors.js";
+import { currentFileReader, FILE_CHANGES_RULE, type FileChange, FileChangeSchema, runFilesRole } from "./file-edits.js";
 import { diagnoseFailure, diagnosisIssue, diagnosisNote, type FixDiagnosis, fixRoundGaveUp } from "./fix-diagnosis.js";
 import { isGeneratedPath } from "./generated-files.js";
 import type { FileContent, GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
-import { type RolePrompt, runRole } from "./roles.js";
+import type { RolePrompt } from "./roles.js";
 import { isPrivatePath, renderFile } from "./snapshot.js";
 import { type UnusedSupport, unusedSupport, unusedSupportIssues } from "./support-usage.js";
 import { undeclaredPackageIssues, undeclaredPackages } from "./undeclared-packages.js";
@@ -44,11 +45,27 @@ export const MAX_CHUNK_CODE_ROUNDS = 3;
 /** The longest diff of the user's departures from the plan that goes into a prompt; the rest is cut. */
 export const MAX_DEPARTURE_DIFF_CHARS = 20_000;
 
-/** The chunker's rewrite of one chunk: the full new contents of each file it changes. */
-export interface ChunkCodeOutput {
-  files: FileContent[];
+/** The chunker's reply for one chunk: each file it changes, as small edits or whole. */
+export interface ChunkCodeReply {
+  files: FileChange[];
   /** On a fix: what the chunker found the failure's cause to be, before it changed anything. */
   diagnosis?: string;
+}
+
+/** A `ChunkCodeReply` with its edits applied: the full new contents of each file. */
+export interface ChunkCodeOutput extends Omit<ChunkCodeReply, "files"> {
+  files: FileContent[];
+}
+
+/** Tells the chunker what to do about the project's existing tests, which run after every chunk. */
+export const EXISTING_TESTS_RULE =
+  "LarkCode runs all the project's tests after the chunk, not only the chunk's own. When one fails because the chunk " +
+  "is meant to change the behaviour it checks, update that test, even in a file the chunk doesn't list. Otherwise the " +
+  "chunk broke something: fix the code. Never delete, skip or loosen a test to make it pass.";
+
+/** The test files among `paths`, which any chunk may update (see `EXISTING_TESTS_RULE`). */
+export function existingTests(paths: readonly string[]): string[] {
+  return paths.filter((path) => isTestFile(path) && !isGeneratedPath(path) && !isPrivatePath(path));
 }
 
 /**
@@ -83,20 +100,21 @@ export const DEPENDENCY_FILE_RULE =
   "(such as tsconfig.json, next.config.ts or vite.config.ts) may change in any chunk too. Never write a lockfile.";
 
 /**
- * The rewrite's output schema for one plan chunk: whole files, each one the chunk lists, a dependency manifest, or one
- * of `wiringFiles` (existing program files the chunk may change to wire its new code in). With `anyFile` (a small
+ * The rewrite's output schema for one plan chunk: files as edits or whole, each one the chunk lists, a dependency
+ * manifest, a test in `tests` (see `EXISTING_TESTS_RULE`), or one of `wiringFiles` (existing program files the chunk
+ * may change to wire its new code in). With `anyFile` (a small
  * change done in one chunk), any project file but LarkCode's own, git's and generated ones.
  */
 export function chunkCodeOutputSchema(
   allowedFiles: readonly string[],
   wiringFiles: readonly string[] = [],
-  { anyFile = false }: { anyFile?: boolean } = {},
-): z.ZodType<ChunkCodeOutput> {
-  const allowed = new Set([...allowedFiles, ...wiringFiles]);
+  { anyFile = false, tests = [] }: { anyFile?: boolean; tests?: readonly string[] } = {},
+): z.ZodType<ChunkCodeReply> {
+  const allowed = new Set([...allowedFiles, ...wiringFiles, ...tests]);
   return z.strictObject({
     diagnosis: z.string().optional(),
     files: z
-      .array(FileContentSchema)
+      .array(FileChangeSchema)
       .min(1)
       .superRefine(refineUniquePaths)
       .superRefine((files, ctx) => {
@@ -118,6 +136,7 @@ export function chunkCodeOutputSchema(
               message:
                 `${file.path} isn't one of this chunk's files (${allowedFiles.join(", ")})` +
                 (wiringFiles.length > 0 ? ", an existing program file" : "") +
+                (tests.length > 0 ? ", an existing test" : "") +
                 ", a dependency manifest or a tool's config file",
             });
           }
@@ -148,8 +167,14 @@ export interface ChunkCodePromptInput {
   problems?: ChunkProblems;
 }
 
-/** The chunker's prompt for rewriting one chunk on top of the user's own changes. */
-export function chunkCodePrompt(chunk: PlanChunk): RolePrompt<ChunkCodePromptInput, ChunkCodeOutput> {
+/**
+ * The chunker's prompt for rewriting one chunk on top of the user's own changes. `existingPaths` are the project's
+ * files before the chunk: the chunker may update the tests among them.
+ */
+export function chunkCodePrompt(
+  chunk: PlanChunk,
+  existingPaths: readonly string[] = [],
+): RolePrompt<ChunkCodePromptInput, ChunkCodeReply> {
   return {
     role: "chunker",
     name: "chunk_code",
@@ -160,13 +185,14 @@ export function chunkCodePrompt(chunk: PlanChunk): RolePrompt<ChunkCodePromptInp
       "fit. Write this chunk's code on top of the project as it is now. Rules:\n" +
       "- The user's changes win. Keep them, follow their style and naming, and never undo them.\n" +
       "- Do what the chunk's intent says, using the planned contents as your guide, adapted to the real code.\n" +
-      "- Return the full new contents of each file you change. Only change the chunk's files. Stay within the " +
-      "line budget, and leave the project building.\n" +
+      `- ${FILE_CHANGES_RULE}\n` +
+      "- Only change the chunk's files. Stay within the line budget, and leave the project building.\n" +
+      `- ${EXISTING_TESTS_RULE}\n` +
       `- ${DEPENDENCY_FILE_RULE}\n` +
       "- Follow the conventions the user's edits taught.\n" +
-      "- If the project already does everything the intent asks, return the chunk's files unchanged.\n\n" +
+      "- If the project already does everything the intent asks, return the chunk's files with empty `edits`.\n\n" +
       CODE_CRAFT_RULES,
-    schema: chunkCodeOutputSchema(chunk.files),
+    schema: chunkCodeOutputSchema(chunk.files, [], { tests: existingTests(existingPaths) }),
     render: (input) => renderChunkCodeMessages(input),
   };
 }
@@ -266,7 +292,7 @@ export async function rewriteChunk(context: RewriteChunkContext): Promise<string
     ...context,
     chunk: input.chunk,
     budget: input.budget,
-    prompt: chunkCodePrompt(input.chunk),
+    prompt: chunkCodePrompt(input.chunk, await context.git.listFilesAt(context.baseSha)),
     rounds: MAX_CHUNK_CODE_ROUNDS,
     supportCheck: "off",
     failure: (failures) =>
@@ -290,7 +316,7 @@ export interface CheckedChunkContext<TInput extends { problems?: ChunkProblems }
   baseSha: string;
   chunk: PlanChunk;
   budget: Budget;
-  prompt: RolePrompt<TInput, ChunkCodeOutput>;
+  prompt: RolePrompt<TInput, ChunkCodeReply>;
   input: Omit<TInput, "problems">;
   rounds: number;
   /**
@@ -326,8 +352,8 @@ export interface CheckedChunk {
 
 /**
  * The write-commit-check loop behind every chunk the chunker writes: asks for the chunk's files, commits them on
- * `baseSha` (objects only), then checks them (support usage when asked, then the setup, build and, for a chunk that
- * changes a test, test commands). Problems go back to the chunker for up to `rounds` attempts. Returns the commit,
+ * `baseSha` (objects only), then checks them (support usage when asked, then the setup, build and, once the
+ * project has tests, test commands). Problems go back to the chunker for up to `rounds` attempts. Returns the commit,
  * which is `baseSha`'s tree unchanged when the chunker found the project already does what the chunk asks.
  * @throws LarkCodeError when the chunker fails or no attempt builds after the last round.
  */
@@ -375,7 +401,11 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     }
     let answer: ChunkCodeOutput;
     try {
-      answer = (await runRole(chunker, prompt, { ...input, problems } as TInput, { signal, explorer })).value;
+      answer = await runFilesRole(chunker, prompt, { ...input, problems } as TInput, {
+        signal,
+        explorer,
+        readCurrent: currentFileReader(git, baseSha, problems?.previous.files),
+      });
     } catch (err) {
       // A fix round the model can't answer leaves the attempts already written: show the best of them.
       const reason = furthest !== undefined || builtWithUnused !== undefined ? fixRoundGaveUp(err) : undefined;
@@ -436,7 +466,7 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
       }
     }
     onProgress({ type: "chunk-building" });
-    const steps: CheckStep[] = ["setup", ...smokeSteps(value.files.map((f) => f.path))];
+    const steps: CheckStep[] = ["setup", ...smokeSteps(paths)];
     let outcome = await worktree.run(sha, steps);
     // A crash inside a package may be a flake (a font or schema it downloads, say): one more run tells.
     const firstCrash = outcome.ok || outcome.step === "setup" ? undefined : findDependencyCrash(outcome.result.output);
@@ -452,7 +482,9 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     }
     const crash = outcome.ok || outcome.step === "setup" ? undefined : findDependencyCrash(outcome.result.output);
     // A failure the project already had isn't this chunk's to fix: asking again only burns a round.
-    const comparison = outcome.ok ? undefined : await compareWithBase(worktree, baseSha, outcome);
+    const comparison = outcome.ok
+      ? undefined
+      : await compareWithBase(worktree, { sha: baseSha, files: await git.listFilesAt(baseSha) }, outcome);
     // Once an attempt's install has passed, a later one that fails it broke it (by dropping a dependency fix, say):
     // that failure is the chunk's, not the project's.
     const breaksSetup = !outcome.ok && outcome.step === "setup" && hasSetupPassed;
@@ -593,7 +625,8 @@ export const RETURN_FIXED_FILES =
   "the code; the version in the dependency manifest; the config file; or, for the environment, change the project " +
   "so it no longer depends on it (for example, stop downloading something at build time). Don't rewrite working " +
   "code to dodge an error that comes from somewhere else.\n" +
-  "Return corrected files. A file you leave out stays as it was in your previous answer, so send the ones you change.";
+  "Return corrected files. A file you leave out stays as it was in your previous answer, so send only the ones you " +
+  "change, and copy any edit's `find` text from the file as your previous answer left it.";
 
 /**
  * A fix attempt with the previous attempt's files it left out added back, so resending only the corrected files
@@ -616,7 +649,8 @@ function setupFixRequest(failed: FailedCheck): string {
   );
 }
 
-function reportPreExisting(failed: FailedCheck | undefined, onProgress: (event: ChunkCodeEvent) => void): void {
+/** Says that a check already failed the same way before the chunk; nothing when `failed` is undefined. */
+export function reportPreExisting(failed: FailedCheck | undefined, onProgress: (event: ChunkCodeEvent) => void): void {
   if (failed === undefined) return;
   const what = failed.step === "test" ? "The tests" : failed.step === "build" ? "The build" : "Setup";
   onProgress({

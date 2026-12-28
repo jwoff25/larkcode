@@ -6,10 +6,12 @@ import {
   type CheckedChunk,
   type CheckedChunkContext,
   type ChunkCodeEvent,
-  type ChunkCodeOutput,
+  type ChunkCodeReply,
   type ChunkProblems,
   chunkCodeOutputSchema,
   DEPENDENCY_FILE_RULE,
+  EXISTING_TESTS_RULE,
+  existingTests,
   RETURN_FIXED_FILES,
   writeCheckedChunkFiles,
 } from "./chunk-code.js";
@@ -20,6 +22,7 @@ import { renderDesignCode } from "./design-code.js";
 import { type DesignReviewContext, type ReviewedChunk, reviewChunkDesign } from "./design-review.js";
 import { hexColorsIn } from "./design-system.js";
 import { LarkCodeError } from "./errors.js";
+import { FILE_CHANGES_RULE } from "./file-edits.js";
 import { isGeneratedPath } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
@@ -57,8 +60,11 @@ export interface ChunkGeneratePromptInput {
   laterChunks: readonly PlanChunk[];
   /** The project as it is now, as prompt text (see `renderSnapshot`). */
   project: string;
-  /** The chunk's files as they are now; `content` is undefined for a file the chunk creates. */
-  files: readonly { path: string; content: string | undefined }[];
+  /**
+   * The chunk's files as they are now; `content` is undefined for a file the chunk creates. `isInProject` says that
+   * `project` already shows the file, so its contents aren't sent twice.
+   */
+  files: readonly { path: string; content: string | undefined; isInProject?: boolean }[];
   checks: CheckCommands | undefined;
   budget: Budget;
   /** Set on a retry: the previous attempt and what was wrong with it. */
@@ -83,7 +89,7 @@ export const WIRING_RULE =
 export function chunkGeneratePrompt(
   chunk: PlanChunk,
   existingPaths: readonly string[] = [],
-): RolePrompt<ChunkGeneratePromptInput, ChunkCodeOutput> {
+): RolePrompt<ChunkGeneratePromptInput, ChunkCodeReply> {
   return {
     role: "chunker",
     name: "chunk_code",
@@ -101,16 +107,19 @@ export function chunkGeneratePrompt(
       "stub that compiles.\n" +
       "- Keep the code already in the project, follow its style and naming, and extend files rather than rewrite " +
       "them.\n" +
-      "- Return the full new contents of each file you change. Only change the chunk's files, plus what the " +
-      "wiring rule below needs. Aim for the line budget; tests don't count against it.\n" +
+      `- ${FILE_CHANGES_RULE}\n` +
+      "- Only change the chunk's files, plus what the wiring and test rules below need. Aim for the line budget; " +
+      "tests don't count against it.\n" +
+      `- ${EXISTING_TESTS_RULE}\n` +
       `- ${WIRING_RULE}\n` +
       `- ${DEPENDENCY_FILE_RULE}\n` +
       "- Follow the conventions the user's edits taught.\n" +
-      "- If the project already does everything the chunk asks, return the chunk's files unchanged.\n\n" +
+      "- If the project already does everything the chunk asks, return the chunk's files with empty `edits`.\n\n" +
       `${CODE_CRAFT_RULES}\n\n` +
       writingGuide("code"),
     schema: chunkCodeOutputSchema(chunk.files, wiringFilesOf(existingPaths), {
       anyFile: chunk.wholeRequest === true,
+      tests: existingTests(existingPaths),
     }),
     render: (input) => renderChunkGenerateMessages(input),
   };
@@ -138,9 +147,11 @@ function renderChunkGenerateMessages(
     laterChunks.length === 0
       ? "This is the last chunk of the plan."
       : `Later chunks (leave their items for them):\n${laterChunks.map(renderLaterChunk).join("\n")}`,
-    ...files.map((file) =>
-      file.content === undefined ? `${file.path} doesn't exist yet.` : `Now:\n${renderFile(file.path, file.content)}`,
-    ),
+    ...files.map((file) => {
+      if (file.content === undefined) return `${file.path} doesn't exist yet.`;
+      if (file.isInProject) return `${file.path} is shown above, in the project as it is now.`;
+      return `Now:\n${renderFile(file.path, file.content)}`;
+    }),
   ];
   const messages: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: parts.join("\n\n") }];
   if (!problems) return messages;

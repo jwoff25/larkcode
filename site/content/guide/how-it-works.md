@@ -22,7 +22,7 @@ constant, so nothing arrives before the code that needs it. The LLD and the chun
 minute or two, and you approve them together.
 
 Each chunk's code is written when you reach it from the LLD, against your project as it is then, your own edits included.
-LarkCode builds it (and runs the tests when it changes one) and only shows it once it passes. While you review a
+LarkCode builds it (and runs all the project's tests, once it has any) and only shows it once it passes. While you review a
 chunk, the desktop app writes the next one in the background, so it is usually ready when you approve. Each check
 runs in a temporary git worktree with API keys and other credentials removed from the environment, because it runs
 code a model wrote.

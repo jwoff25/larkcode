@@ -1,6 +1,6 @@
 import type { ModelProvider } from "@larkcode/providers";
 import type { Budget, ChunkId, PlanChunk, PlanDiffEntry, ReplanProposal, Stage } from "@larkcode/schema";
-import { type CheckWorktree, describeFailure, smokeProblem, smokeSteps } from "./checks.js";
+import { type CheckWorktree, newTestFailure, smokeProblem, smokeSteps } from "./checks.js";
 import { type BudgetCheck, checkBudget, type OversizeChunk, oversizeWarning, withOverBudget } from "./chunk-plan.js";
 import { LarkCodeError } from "./errors.js";
 import type { ChunkLines, FileContent, GitHelper } from "./git.js";
@@ -23,6 +23,8 @@ export interface ReplanStageContext {
   worktree: CheckWorktree;
   /** The approved checkpoint the new stages chain from. */
   baseSha: string;
+  /** False when the answer key already fails its own tests: no split of it can pass them, so stages only build. */
+  hasPassingTests?: boolean;
   /** Every chunk after the trigger in the old plan. */
   remaining: readonly PlanChunk[];
   /** Each remaining chunk's stage commit in the old plan. */
@@ -39,7 +41,7 @@ export interface StagedReplan {
 /**
  * Commits each entry of the re-plan as a stage chained from the base: a kept chunk writes its files as the old plan
  * had them after it (a skipped chunk writes nothing: the user's code stands), a new chunk writes its contents. Then
- * runs setup and the build on the stages in order, stopping at the first failure.
+ * runs setup, the build and the tests on the stages in order, stopping at the first failure.
  */
 export async function buildReplanStages(
   context: ReplanStageContext,
@@ -47,7 +49,7 @@ export async function buildReplanStages(
   onProgress?: (event: ReplanEvent) => void,
 ): Promise<StagedReplan> {
   const staged = await commitReplanStages(context, output);
-  const failure = await checkReplanStages(context.worktree, staged, onProgress);
+  const failure = await checkReplanStages(context, staged, onProgress);
   return toStaged(context, output, staged, failure);
 }
 
@@ -87,7 +89,7 @@ export async function writeReplan(context: WriteReplanContext): Promise<WrittenR
     const sizes = newChunkSizes(value, staged, input.budget);
     const issues = [...sizes.empty];
     if (issues.length === 0) {
-      const failure = await checkReplanStages(context.worktree, staged, onProgress);
+      const failure = await checkReplanStages(context, staged, onProgress);
       if (failure === undefined) {
         if (sizes.oversize.length > 0) {
           onProgress({ type: "replan-oversize", chunks: sizes.oversize, message: oversizeWarning(sizes.oversize) });
@@ -183,7 +185,7 @@ async function keptFiles(
 }
 
 async function checkReplanStages(
-  worktree: CheckWorktree,
+  { git, worktree, baseSha, hasPassingTests = true }: ReplanStageContext,
   staged: readonly CommittedStage[],
   onProgress?: (event: ReplanEvent) => void,
 ): Promise<StagedReplan["failure"]> {
@@ -191,12 +193,15 @@ async function checkReplanStages(
   for (const [i, stage] of staged.entries()) {
     onProgress?.({ type: "replan-checking", chunkId: stage.chunkId, title: stage.title, total: staged.length });
     // The worktree also reruns setup by itself whenever a stage changes the dependency manifests.
-    const steps = smokeSteps(stage.files);
+    const steps = hasPassingTests ? smokeSteps(await git.listFilesAt(stage.sha)) : (["build"] as const);
     const outcome = await worktree.run(stage.sha, i === 0 ? ["setup", ...steps] : steps);
-    if (!outcome.ok) {
+    const failure = outcome.ok
+      ? undefined
+      : await newTestFailure(worktree, { sha: baseSha, files: await git.listFilesAt(baseSha) }, outcome);
+    if (!outcome.ok && failure !== undefined) {
       return {
         chunkId: stage.chunkId,
-        message: `After chunk ${stage.chunkId} ${smokeProblem(outcome)}. ${describeFailure(outcome)}`,
+        message: `After chunk ${stage.chunkId} ${smokeProblem(outcome)}. ${failure}`,
       };
     }
   }

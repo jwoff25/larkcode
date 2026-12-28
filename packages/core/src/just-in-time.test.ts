@@ -303,6 +303,45 @@ describe("just-in-time delivery", () => {
     expect(await store.readCursor()).toMatchObject({ phase: "DONE" });
   });
 
+  it("applies small edits, and sends a file the project already shows only once", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    await mkdir(join(root, "src"));
+    await writeFile(join(root, "src", "sum.mjs"), "// Mine, keep me.\nexport const one = 1;\n");
+    const edited = {
+      files: [
+        {
+          path: "src/sum.mjs",
+          edits: [{ find: "export const one = 1;\n", replace: `export const one = 1;\n${SUM_V1}` }],
+        },
+      ],
+    };
+    const { chunker, providerFor } = deliveryModels([EXPLAIN_1], [edited]);
+
+    await presentChunk(root, { providerFor, env });
+
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(`// Mine, keep me.\nexport const one = 1;\n${SUM_V1}`);
+    const request = chunker.requests[0]?.messages[0]?.content ?? "";
+    expect(request.split("// Mine, keep me.")).toHaveLength(2);
+    expect(request).toContain("src/sum.mjs is shown above, in the project as it is now.");
+  });
+
+  it("sends back a chunk that breaks an existing test, though it changes no test, and lets it update that test", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    await mkdir(join(root, "src"));
+    await writeFile(join(root, "src", "sum.mjs"), "export const one = 1;\n");
+    const oneTest = 'import { one } from "./src/sum.mjs";\nif (one !== 1) throw new Error("one is wrong");\n';
+    await writeFile(join(root, "test.mjs"), oneTest);
+    const breaks = filesReply({ "src/sum.mjs": `export const one = 2;\n${SUM_V1}` });
+    const updatesTest = { files: [{ path: "test.mjs", edits: [{ find: "one !== 1", replace: "one !== 2" }] }] };
+    const { chunker, providerFor } = deliveryModels([EXPLAIN_1], [breaks, updatesTest]);
+
+    await presentChunk(root, { providerFor, env });
+
+    expect(chunker.requests.at(-1)?.messages.at(-1)?.content).toContain("After this chunk the tests fail");
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(`export const one = 2;\n${SUM_V1}`);
+    expect(await readProjectFile(root, "test.mjs")).toContain("one !== 2");
+  });
+
   it("shows the attempt that got furthest, marked as failing, when no attempt builds", async () => {
     const { root, store } = await justInTimeProject(await tempDir());
     const broken = filesReply({ "src/sum.mjs": 'import "./missing.mjs";\n' });

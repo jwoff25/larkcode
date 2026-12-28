@@ -1,10 +1,11 @@
 import type { ModelProvider } from "@larkcode/providers";
 import type { Budget, CheckStatus, ChunkId, PlanChunk, Stage } from "@larkcode/schema";
 import {
+  type CheckStep,
   type CheckWorktree,
-  describeFailure,
   failureSummary,
   isEnvironmentFailure,
+  newTestFailure,
   runChecks,
   smokeProblem,
   smokeSteps,
@@ -43,6 +44,8 @@ export interface WritePlanContext {
   git: GitHelper;
   worktree: CheckWorktree;
   baseSha: string;
+  /** False when the answer key already fails its own tests: no split of it can pass them, so stages only build. */
+  hasPassingTests?: boolean;
   input: Omit<ChunkPlanPromptInput, "problems">;
   /** Lets the chunker look at project files the request leaves out. */
   explorer?: ProjectExplorer;
@@ -88,7 +91,7 @@ export async function writePlan(context: WritePlanContext): Promise<CheckedPlan>
     );
     const issues = [...sizes.empty];
     if (issues.length === 0) {
-      const failure = await buildStages(worktree, value.chunks, staged, onProgress);
+      const failure = await buildStages(context, value.chunks, staged, onProgress);
       if (failure === undefined) {
         warnOversize(sizes, onProgress);
         return toCheckedPlan(value.chunks, staged, worktree.hasCommand("build"), input.budget);
@@ -178,11 +181,11 @@ interface StageFailure {
 }
 
 /**
- * Smoke-tests every stage in order, as a programmer would after writing each chunk: the build, plus the tests for a
- * chunk that changes a test file. Returns the first failure, if any.
+ * Smoke-tests every stage in order, as a programmer would after writing each chunk: the build, plus the tests once the
+ * project has any. Returns the first failure, if any, leaving out tests that already failed at `baseSha`.
  */
 async function buildStages(
-  worktree: CheckWorktree,
+  { git, worktree, baseSha, hasPassingTests = true }: WritePlanContext,
   chunks: readonly PlannedChunk[],
   staged: readonly { sha: string }[],
   onProgress: (event: PlanEvent) => void,
@@ -191,11 +194,15 @@ async function buildStages(
   for (const [i, stage] of staged.entries()) {
     const chunkId = chunkIdAt(i);
     onProgress({ type: "plan-checking", chunkId, title: chunks[i]?.title ?? chunkId, total: chunks.length });
-    const outcome = await runChecks(worktree, stage.sha, smokeSteps(chunks[i]?.files ?? []));
-    if (!outcome.ok) {
+    const steps: CheckStep[] = hasPassingTests ? smokeSteps(await git.listFilesAt(stage.sha)) : ["build"];
+    const outcome = await runChecks(worktree, stage.sha, steps);
+    const failure = outcome.ok
+      ? undefined
+      : await newTestFailure(worktree, { sha: baseSha, files: await git.listFilesAt(baseSha) }, outcome);
+    if (!outcome.ok && failure !== undefined) {
       return {
         index: i,
-        message: `After chunk ${chunkId} ${smokeProblem(outcome)}. ${describeFailure(outcome)}`,
+        message: `After chunk ${chunkId} ${smokeProblem(outcome)}. ${failure}`,
         summary: failureSummary(outcome),
         isEnvironment: isEnvironmentFailure(outcome),
       };

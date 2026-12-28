@@ -330,6 +330,16 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   manifest or trace is a major release behind, and is told to upgrade it or work around it. The same package crashing
   again ends the step with a plain explanation instead of spending the remaining rounds rewriting code that isn't at
   fault; the attempt is still delivered, marked as failing. The answer key gets the same handling.
+- **Small edits** (`file-edits.ts`). The chunker returns each file it changes in a chunk, a rewrite or an alternative
+  as `edits` (`{find, replace}`, applied in order, each `find` exactly once in the file) or, for a new or mostly changed
+  file, as whole `content`. `runFilesRole` applies the edits to the previous attempt's version of the file, else the
+  one the chunk applies to, so everything after it works on whole files. When an edit doesn't match, the model is shown
+  the file and asked for it again in full; the rest of its reply stands and no check round is spent. The up-front
+  answer key, re-plans and the reconciler's bug fixes still return whole files.
+- **Tests on every chunk** (`smokeSteps`). Once the project has a test file, its test command runs after every chunk,
+  so a chunk that breaks an earlier feature is sent back. Tests that failed the same way before it are excused
+  (`compareWithBase`, `newTestFailure`), and a chunk meant to change tested behaviour may update that test, wherever it
+  is (`EXISTING_TESTS_RULE`).
 - **Fix rounds** (`fix-diagnosis.ts`, `RETURN_FIXED_FILES`). A fix round after a failed check works as the chat
   does: it looks first, then diagnoses, then writes. The chunker looks at the project again with the error in hand
   (`ProjectExplorer.lookAgain`, a fresh allowance of 12 tool calls and 60k characters, focused by `FIX_LOOK_FOCUS` on

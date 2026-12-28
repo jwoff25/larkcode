@@ -30,10 +30,11 @@ const node = process.execPath;
 const opts = (cwd: string) => ({ cwd, env: { PATH: process.env.PATH }, timeoutMs: 30_000 });
 
 describe("smokeSteps", () => {
-  it("runs the tests too when a chunk changes a test file", () => {
+  it("runs the tests too as soon as the project has any", () => {
     expect(smokeSteps(["src/a.ts"])).toEqual(["build"]);
     expect(smokeSteps(["src/a.ts", "src/a.test.ts"])).toEqual(["build", "test"]);
     expect(smokeSteps(["src/test/java/AppTest.java"])).toEqual(["build", "test"]);
+    expect(smokeSteps(["src/main.rs", "Cargo.toml"])).toEqual(["build", "test"]);
   });
 });
 
@@ -406,6 +407,7 @@ describe("failure lines", () => {
 });
 
 describe("compareWithBase", () => {
+  const base = { sha: "base", files: ["src/slow.ts", "src/slow.test.ts"] };
   const worktreeAnswering = (outcome: CheckOutcome) => {
     const runs: { sha: string; steps: readonly string[] }[] = [];
     return {
@@ -423,14 +425,14 @@ describe("compareWithBase", () => {
   it("blames the chunk when the base passes, running the base only up to the failed step", async () => {
     const { worktree, runs } = worktreeAnswering({ ok: true, passed: ["build"], skipped: [] });
 
-    expect(await compareWithBase(worktree, "base", failed("FAIL a", "build"))).toEqual({ kind: "new" });
+    expect(await compareWithBase(worktree, base, failed("FAIL a", "build"))).toEqual({ kind: "new" });
     expect(runs).toEqual([{ sha: "base", steps: ["setup", "build"] }]);
   });
 
   it("calls a failure pre-existing when the base fails the same step with the same failures", async () => {
     const { worktree } = worktreeAnswering(failed("FAIL src/slow.test.ts (20001ms)\nunrelated noise"));
 
-    expect(await compareWithBase(worktree, "base", failed("FAIL src/slow.test.ts (20950ms)"))).toEqual({
+    expect(await compareWithBase(worktree, base, failed("FAIL src/slow.test.ts (20950ms)"))).toEqual({
       kind: "pre-existing",
     });
   });
@@ -438,16 +440,23 @@ describe("compareWithBase", () => {
   it("names only the failures the chunk added when the base already failed", async () => {
     const { worktree } = worktreeAnswering(failed("FAIL src/slow.test.ts"));
 
-    expect(await compareWithBase(worktree, "base", failed("FAIL src/slow.test.ts\nFAIL src/new.test.ts"))).toEqual({
+    expect(await compareWithBase(worktree, base, failed("FAIL src/slow.test.ts\nFAIL src/new.test.ts"))).toEqual({
       kind: "added",
       lines: ["FAIL src/new.test.ts"],
     });
   });
 
+  it("blames the chunk when the base has no tests, as its test command fails for want of any", async () => {
+    const { worktree, runs } = worktreeAnswering(failed(""));
+
+    expect(await compareWithBase(worktree, { sha: "base", files: ["src/a.ts"] }, failed(""))).toEqual({ kind: "new" });
+    expect(runs).toEqual([]);
+  });
+
   it("blames the chunk when the base fails an earlier step, since the two runs can't be compared", async () => {
     const { worktree } = worktreeAnswering(failed("error TS1: broken", "build"));
 
-    expect(await compareWithBase(worktree, "base", failed("FAIL src/a.test.ts"))).toEqual({ kind: "new" });
+    expect(await compareWithBase(worktree, base, failed("FAIL src/a.test.ts"))).toEqual({ kind: "new" });
   });
 });
 
