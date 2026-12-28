@@ -90,9 +90,27 @@ function thinkingBudgetOf(ref: ModelRef): number {
   return budget ?? QWEN_EFFORT_BUDGETS[ref.effort ?? "medium"];
 }
 
+/**
+ * How much more a model may think for each token of its prompt. Stopping it costs the whole prompt again at full
+ * price, and a thinking token costs about four of those, so the longer the prompt, the later it pays to stop. On real
+ * chunks most steps that were stopped at the budget would have ended by themselves soon after.
+ */
+const THINKING_PER_PROMPT_TOKEN = 1 / 8;
+
+/** However long the prompt, a model stops at this many times its budget: past it, it is going round in circles. */
+const MAX_THINKING_MULTIPLE = 3;
+
+/** The most `ref`'s model may think, whatever its prompt. A budget set by hand is kept to. */
+function maxThinkingOf(ref: ModelRef): number {
+  const isSetByHand = "thinkingBudget" in ref && ref.thinkingBudget !== undefined;
+  return Math.ceil(thinkingBudgetOf(ref) * (isSetByHand ? THINKING_MARGIN : MAX_THINKING_MULTIPLE));
+}
+
 /** When LarkCode stops `ref`'s model thinking (see `AiSdkProviderOptions.thinkingLimit`). */
-function thinkingLimitOf(ref: ModelRef): number {
-  return Math.ceil(thinkingBudgetOf(ref) * THINKING_MARGIN);
+function thinkingLimitOf(ref: ModelRef): (promptTokens: number) => number {
+  const base = thinkingBudgetOf(ref) * THINKING_MARGIN;
+  const most = maxThinkingOf(ref);
+  return (promptTokens) => Math.min(most, Math.ceil(base + promptTokens * THINKING_PER_PROMPT_TOKEN));
 }
 
 /** The DeepSeek models that Model Studio documents a `low` reasoning effort for; the others take `high` and `max`. */
@@ -263,7 +281,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         // DeepSeek's output limit counts its thinking too, so the reply gets the same room as on Qwen.
         defaultMaxOutputTokens:
           ref.maxOutputTokens ??
-          QWEN_DEFAULT_MAX_OUTPUT_TOKENS + (ref.model.startsWith("deepseek") ? thinkingLimitOf(ref) : 0),
+          QWEN_DEFAULT_MAX_OUTPUT_TOKENS + (ref.model.startsWith("deepseek") ? maxThinkingOf(ref) : 0),
         model: alibaba.chatModel(ref.model),
         capabilities: { ...base, structuredOutput: "json-mode" },
         providerOptions: {

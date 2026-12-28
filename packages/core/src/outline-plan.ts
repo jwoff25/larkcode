@@ -10,7 +10,6 @@ import {
   SUPPORT_ITEM_KINDS,
 } from "@larkcode/schema";
 import { z } from "zod";
-import { refineUniquePaths } from "./answer-key.js";
 import {
   CHUNK_TITLE_RULE,
   chunkIdAt,
@@ -22,6 +21,7 @@ import {
 } from "./chunk-plan.js";
 import { DESIGN_PLAN_RULE, mocksOf } from "./design-code.js";
 import { type EntryPoint, renderEntryPoints } from "./entry-points.js";
+import { refineUniquePaths } from "./file-content.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { isPrivatePath } from "./snapshot.js";

@@ -63,6 +63,7 @@ export function replanPrompt(shape: ReplanShape): RolePrompt<ReplanPromptInput, 
       writingGuide("plan"),
     schema: replanOutputSchema(shape),
     render: (input) => renderReplanMessages(input),
+    draftOf: ({ problems, revision }) => problems?.previous ?? revision?.previous,
   };
 }
 
@@ -104,7 +105,7 @@ function renderReplanMessages(input: ReplanPromptInput): { role: "user" | "assis
     { role: "assistant", content: JSON.stringify(problems.previous) },
     {
       role: "user",
-      content: `That re-plan didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\nReturn a corrected one.`,
+      content: `That re-plan didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\nCorrect it.`,
     },
   ];
 }

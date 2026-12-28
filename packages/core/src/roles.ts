@@ -83,7 +83,7 @@ export async function runRole<TInput, TOutput>(
     }
     messages = explorer.withFindings(messages);
   }
-  return callRole(provider, prompt, messages, options);
+  return callRole(provider, prompt, messages, { ...options, draft: prompt.draftOf?.(input) });
 }
 
 /** How providers are built from the config: where keys come from, and who allows custom endpoints. */

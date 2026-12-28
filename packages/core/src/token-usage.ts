@@ -5,7 +5,7 @@ import { HarnessStore } from "./store.js";
 /** Token counts summed over some model calls. A provider that reports no count adds nothing to it. */
 export interface UsageTotals {
   calls: number;
-  /** Every input token, cached or not. */
+  /** Every input token, cached or not, with an estimate for requests stopped at the thinking limit. */
   inputTokens: number;
   /** The input tokens read from the provider's prompt cache, which cost a fraction of the rest. */
   cacheReadTokens: number;
@@ -33,7 +33,7 @@ export function summarizeTokenUsage(events: readonly LogEvent[]): TokenUsageSumm
     byRole.set(event.role, role);
     for (const totals of [total, role]) {
       totals.calls += 1;
-      totals.inputTokens += event.inputTokens ?? 0;
+      totals.inputTokens += (event.inputTokens ?? 0) + (event.stoppedInputTokens ?? 0);
       totals.cacheReadTokens += event.cacheReadTokens ?? 0;
       totals.outputTokens += event.outputTokens ?? 0;
     }

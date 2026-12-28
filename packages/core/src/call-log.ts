@@ -1,6 +1,6 @@
 import type { ModelProvider, TextRequest, TextResponse, TokenUsage } from "@larkcode/providers";
 import { estimateRequestTokens } from "@larkcode/providers";
-import type { Role } from "@larkcode/schema";
+import { MAX_RETRY_REASON, type Role } from "@larkcode/schema";
 import type { CheckRun } from "./checks.js";
 import type { HarnessStore } from "./store.js";
 
@@ -28,6 +28,8 @@ export function loggingCalls(provider: ModelProvider, role: Role, log: LogSink):
           model: provider.id,
           promptTokens: estimateRequestTokens(request),
           ...definedCounts(response?.usage ?? {}),
+          ...(response?.stopped ? { stoppedInputTokens: response.stopped.inputTokens } : {}),
+          ...(request.retryReason === undefined ? {} : { retryReason: request.retryReason.slice(0, MAX_RETRY_REASON) }),
         });
       let response: TextResponse;
       try {

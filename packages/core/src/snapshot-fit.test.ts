@@ -61,13 +61,27 @@ describe("folderListing", () => {
 });
 
 describe("snapshotFor", () => {
+  it("sends only what a request sent again at every step needs, however large the context window", async () => {
+    const { provider } = scriptedProvider([], { maxContext: 1_000_000 });
+    const files = Object.fromEntries([
+      ["cart.ts", 1_800],
+      ...Array.from({ length: 60 }, (_, i) => [`x${i}.ts`, 1_800]),
+    ]);
+    const snapshot = snapshotOf(files);
+
+    expect(await snapshotFor(snapshot, [provider], { text: "Fix cart.ts" })).toBe(snapshot);
+    const repeated = await snapshotFor(snapshot, [provider], { text: "Fix cart.ts" }, { isRepeated: true });
+    expect(repeated.files.map((file) => file.path)).toContain("cart.ts");
+    expect(repeated.files.length).toBeLessThan(5);
+  });
+
   const large = scriptedProvider([], { maxContext: 128_000 }).provider;
 
   it("gives way to the designs, but keeps room for some files", async () => {
     const provider = scriptedProvider([], { maxContext: 48_000 }).provider;
     const files = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`cart${i}.ts`, 1_800]));
     const sent = async (reserved: number) =>
-      (await snapshotFor(snapshotOf(files), [provider], { text: "", files: Object.keys(files) }, reserved)).files
+      (await snapshotFor(snapshotOf(files), [provider], { text: "", files: Object.keys(files) }, { reserved })).files
         .length;
 
     const [alone, withDesigns, crowded] = [await sent(0), await sent(15_000), await sent(500_000)];

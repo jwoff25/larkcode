@@ -14,8 +14,12 @@ const hunks: Hunk[] = [
   { id: "h2", file: "src/b.ts", patch: "+b\n" },
 ];
 const style = (ids: string[]) => ({ hunks: ids, category: "style", summary: "s", confidence: 0.9, convention: "c" });
-type Extra = Omit<ReconcilerSchemaOptions, "hunks" | "laterChunkIds">;
-const schema = (extra: Extra = {}) => reconcilerOutputSchema({ hunks, laterChunkIds: ["003"], ...extra });
+const editedFiles = [
+  { path: "src/a.ts", content: "export const a = 1;\nexport const kept = 2;\n" },
+  { path: "src/b.ts", content: "b\n" },
+];
+type Extra = Partial<Omit<ReconcilerSchemaOptions, "hunks" | "laterChunkIds">>;
+const schema = (extra: Extra = {}) => reconcilerOutputSchema({ hunks, laterChunkIds: ["003"], editedFiles, ...extra });
 const issues = (value: unknown, extra: Extra = {}) => {
   const result = schema(extra).safeParse(value);
   return result.success ? [] : result.error.issues.map((i) => i.message);
@@ -79,6 +83,28 @@ describe("reconcilerOutputSchema", () => {
   });
 });
 
+describe("a bug's fix", () => {
+  const bug = (files: object[]) => ({
+    items: [
+      { hunks: ["h1"], category: "bug", summary: "s", confidence: 0.9, problem: "p", fix: { files } },
+      style(["h2"]),
+    ],
+  });
+
+  it("comes as small edits, applied to the user's file", () => {
+    const value = schema().parse(bug([{ path: "src/a.ts", edits: [{ find: "a = 1", replace: "a = 2" }] }]));
+    expect(value.items[0]).toMatchObject({
+      fix: { files: [{ path: "src/a.ts", content: "export const a = 2;\nexport const kept = 2;\n" }] },
+    });
+  });
+
+  it("is sent back when an edit doesn't fit the file", () => {
+    expect(issues(bug([{ path: "src/a.ts", edits: [{ find: "a = 9", replace: "a = 2" }] }]))).toEqual([
+      `edit 1's find text isn't in the file: "a = 9"`,
+    ]);
+  });
+});
+
 describe("reconcilePrompt", () => {
   const input = (overrides: Partial<ReconcilePromptInput>): ReconcilePromptInput => ({
     spec: "spec",
@@ -102,7 +128,7 @@ describe("reconcilePrompt", () => {
     ...overrides,
   });
   const render = (value: ReconcilePromptInput) =>
-    reconcilePrompt({ hunks: value.hunks, laterChunkIds: [] })
+    reconcilePrompt({ hunks: value.hunks, editedFiles: value.editedFiles, laterChunkIds: [] })
       .render(value)
       .map((m) => m.content)
       .join("\n");

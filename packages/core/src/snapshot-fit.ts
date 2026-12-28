@@ -15,20 +15,30 @@ export const MAX_PROJECT_TOKENS = 30_000;
 /** The most of the project's allowance its list of files may take before folders stand in for the files in them. */
 const LISTING_SHARE = 0.35;
 
+/** Options for `snapshotFor`. */
+export interface SnapshotForOptions {
+  /** How many tokens the prompt's designs take (see `promptAllowance`). */
+  reserved?: number;
+  /**
+   * True for a prompt that is sent again with every step of a loop, such as a chunk's. A large context window has room
+   * for more of the project, but every step would pay for it, and the model can read what it turns out to need.
+   */
+  isRepeated?: boolean;
+}
+
 /**
  * `snapshot` as the models about to be asked something get it: a small project whole, and of a larger one only the
  * files that matter to `focus`, within what the smallest context window among `providers` allows. The other files stay
- * in the list, and roles look them up when they need them. `reserved` is how many tokens the prompt's designs take
- * (see `promptAllowance`).
+ * in the list, and roles look them up when they need them.
  */
 export async function snapshotFor(
   snapshot: ProjectSnapshot,
   providers: readonly ModelProvider[],
   focus: RequestFocus,
-  reserved = 0,
+  { reserved = 0, isRepeated = false }: SnapshotForOptions = {},
 ): Promise<ProjectSnapshot> {
   const allowances = await Promise.all(providers.map((provider) => promptAllowance(provider, reserved)));
-  const scale = Math.min(...providers.map(windowScale));
+  const scale = isRepeated ? 1 : Math.min(...providers.map(windowScale));
   const allowed = Math.min(MAX_PROJECT_TOKENS * scale, ...allowances.map(({ project }) => project));
   if (snapshotTokens(snapshot) <= Math.min(allowed, WHOLE_PROJECT_TOKENS * scale)) return snapshot;
   return focusSnapshot(snapshot, focus, allowed);

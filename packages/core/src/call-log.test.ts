@@ -1,5 +1,6 @@
 import { ProviderRequestError } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
+import { MAX_RETRY_REASON } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { logCheckRun, loggingCalls } from "./call-log.js";
 import { HarnessStore } from "./store.js";
@@ -36,6 +37,20 @@ describe("loggingCalls", () => {
     const [event] = await store.readLog();
     expect(event).toMatchObject({ model: provider.id, inputTokens: 1000, outputTokens: 50, cacheReadTokens: 800 });
     expect(event).not.toHaveProperty("cacheWriteTokens");
+  });
+
+  it("records why a reply was asked for again, and a request stopped at the thinking limit", async () => {
+    const store = new HarnessStore(await tempDir());
+    const { provider } = scriptedProvider([{ text: "ok", stopped: { inputTokens: 900, outputTokens: 40 } }]);
+
+    await loggingCalls(provider, "explainer", store).generateText({
+      system: "S",
+      messages: [],
+      retryReason: "x".repeat(MAX_RETRY_REASON + 1),
+    });
+
+    const [event] = await store.readLog();
+    expect(event).toMatchObject({ stoppedInputTokens: 900, retryReason: "x".repeat(MAX_RETRY_REASON) });
   });
 
   it("records a failed request too, then rethrows it", async () => {

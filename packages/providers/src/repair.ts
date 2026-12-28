@@ -1,0 +1,178 @@
+import { z } from "zod";
+
+/**
+ * The shortest rejected reply (in characters) worth correcting in place. Anything shorter costs about as much to
+ * correct as to write again.
+ */
+export const MIN_REPAIR_CHARS = 2_000;
+
+/** More problems than this mean the reply is wrong as a whole, so it is written again. */
+export const MAX_REPAIR_ISSUES = 25;
+
+/** The most of a value quoted next to the problem with it. */
+const MAX_QUOTED_CHARS = 400;
+
+/** Corrections to a JSON value: what a model sends instead of the whole value when most of it was right. */
+export const RepairSchema = z.strictObject({
+  changes: z
+    .array(
+      z.strictObject({
+        /** Where, as a JSON Pointer: `/chunks/2/title`. `-` as the last part adds to the end of an array. */
+        path: z.string(),
+        action: z.enum(["set", "remove", "replace"]),
+        /** For `replace`: the part of the text at `path` that changes, which must appear in it exactly once. */
+        find: z.string().nullish(),
+        /**
+         * For `set`, the new value, written as JSON: a string, so APIs that enforce a schema accept any value. For
+         * `replace`, the text that goes in place of `find`.
+         */
+        value: z.string().nullish(),
+      }),
+    )
+    .min(1),
+});
+export type Repair = z.infer<typeof RepairSchema>;
+type Change = Repair["changes"][number];
+
+/** Tells the model how to send corrections, once it has been told what is wrong. */
+export const REPAIR_INSTRUCTIONS =
+  "Everything else in your answer is kept as it is, so don't write it again. Send only the corrections, as a single " +
+  'JSON object and nothing else: {"changes": [{"path": ..., "action": ..., "find": ..., "value": ...}]}.\n' +
+  '- path is a JSON Pointer to what changes, such as "/items/2/name". List positions count from 0, "/items/-" adds to ' +
+  'the end of a list, and "" is the whole answer. Every path refers to your answer as it is now, before these ' +
+  "corrections.\n" +
+  '- action "set" puts value there, written as JSON inside a string: "\\"some text\\"", "12", "null" or ' +
+  '"{\\"a\\": 1}".\n' +
+  '- action "replace" changes part of a long text: find is copied exactly from the text at path, with enough around it ' +
+  "to appear there only once, and value is the plain text to put in its place.\n" +
+  '- action "remove" takes the field or list entry away; leave out find and value.\n' +
+  "- Keep each correction as small as it can be: the wrong field, not the object around it.";
+
+/** `value` with a repair's changes made: the removals last, from the end of each list. */
+export type RepairResult = { ok: true; value: unknown } | { ok: false; error: string };
+
+/**
+ * Applies `repair` to a copy of `value`. `reads` says how to take a `value` that reads as JSON but not as text, such
+ * as `12`: as that number, or as the text "12" (models often forget the quotes inside the string). Pure.
+ */
+export function applyRepair(value: unknown, repair: Repair, reads: "json" | "text" = "json"): RepairResult {
+  const root = { value: structuredClone(value) };
+  const steps = repair.changes.map((change) => ({ change, parts: pointerParts(change.path) }));
+  const edits = steps.filter(({ change }) => change.action !== "remove");
+  const removals = steps
+    .filter(({ change }) => change.action === "remove")
+    .sort((a, b) => comparePaths(b.parts, a.parts));
+  for (const { change, parts } of [...edits, ...removals]) {
+    const problem = applyChange(root, parts, change, reads);
+    if (problem !== undefined)
+      return { ok: false, error: `The correction to "${change.path}" can't be made: ${problem}` };
+  }
+  return { ok: true, value: root.value };
+}
+
+function applyChange(
+  root: { value: unknown },
+  parts: readonly string[],
+  change: Change,
+  reads: "json" | "text",
+): string | undefined {
+  const parent = parts.length === 0 ? root : valueAt(root.value, parts.slice(0, -1));
+  const key = parts.at(-1) ?? "value";
+  if (change.action === "remove") return removeAt(parent, key);
+  if (change.action === "set") return setAt(parent, key, readValue(change.value, reads));
+  const text = valueAt(parent, [key]);
+  if (typeof text !== "string") return "there is no text at that path";
+  const find = change.find ?? "";
+  const start = find === "" ? -1 : text.indexOf(find);
+  if (start === -1) return "its find text isn't there";
+  if (text.includes(find, start + 1)) return "its find text is there more than once";
+  return setAt(parent, key, text.slice(0, start) + (change.value ?? "") + text.slice(start + find.length));
+}
+
+function setAt(parent: unknown, key: string, next: unknown): string | undefined {
+  if (Array.isArray(parent)) {
+    const index = key === "-" ? parent.length : listIndex(key);
+    if (index === undefined || index > parent.length) return `the list has ${parent.length} entries`;
+    parent[index] = next;
+    return undefined;
+  }
+  if (!isRecord(parent)) return "there is nothing at that path";
+  // Defined rather than assigned, so a key such as `__proto__` is only ever a plain field.
+  Object.defineProperty(parent, key, { value: next, writable: true, enumerable: true, configurable: true });
+  return undefined;
+}
+
+function removeAt(parent: unknown, key: string): string | undefined {
+  if (Array.isArray(parent)) {
+    const index = listIndex(key);
+    if (index === undefined || index >= parent.length) return `the list has ${parent.length} entries`;
+    parent.splice(index, 1);
+    return undefined;
+  }
+  if (!isRecord(parent)) return "there is nothing at that path";
+  delete parent[key];
+  return undefined;
+}
+
+function listIndex(key: string): number | undefined {
+  return /^\d+$/.test(key) ? Number(key) : undefined;
+}
+
+/** What is at `path` in `value`, or undefined. */
+export function valueAt(value: unknown, path: readonly PropertyKey[]): unknown {
+  let current = value;
+  for (const key of path) {
+    if (Array.isArray(current)) current = current[Number(key)];
+    else if (isRecord(current) && Object.hasOwn(current, key)) current = current[String(key)];
+    else return undefined;
+  }
+  return current;
+}
+
+/** The problems with `value`, each with where it is as a JSON Pointer and what is there now. */
+export function describeIssues(value: unknown, issues: readonly z.core.$ZodIssue[]): string {
+  return issues
+    .map((issue) => {
+      const pointer = issue.path.map((key) => `/${String(key).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
+      const current = issue.path.length === 0 ? undefined : JSON.stringify(valueAt(value, issue.path));
+      const quoted = current === undefined || current.length > MAX_QUOTED_CHARS ? "" : ` (now ${current})`;
+      return `- ${pointer === "" ? "the whole answer" : `"${pointer}"`}${quoted}: ${issue.message}`;
+    })
+    .join("\n");
+}
+
+function readValue(value: string | null | undefined, reads: "json" | "text"): unknown {
+  if (value === undefined || value === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return reads === "text" && !isContainer(parsed) && typeof parsed !== "string" ? value : parsed;
+  } catch {
+    // Text without its quotes: models often write "new title" rather than "\"new title\"".
+    return value;
+  }
+}
+
+/** The keys a JSON Pointer names. Models also write it without the leading slash, or as a URI fragment. */
+function pointerParts(pointer: string): string[] {
+  const path = pointer.replace(/^#?\/?/, "");
+  return path === "" ? [] : path.split("/").map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~"));
+}
+
+/** Orders paths so that, in reverse, the last entry of a list comes first and children come before their parent. */
+function comparePaths(a: readonly string[], b: readonly string[]): number {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const [left = "", right = ""] = [a[i], b[i]];
+    if (left === right) continue;
+    const difference = Number(left) - Number(right);
+    return Number.isNaN(difference) ? (left < right ? -1 : 1) : difference;
+  }
+  return a.length - b.length;
+}
+
+function isContainer(value: unknown): boolean {
+  return typeof value === "object" && value !== null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return isContainer(value) && !Array.isArray(value);
+}

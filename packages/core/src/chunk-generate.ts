@@ -1,6 +1,7 @@
 import type { ModelProvider } from "@larkcode/providers";
 import { type Budget, type CheckCommands, fileKind, type PlanChunk, type PlanItem } from "@larkcode/schema";
 import { narrate } from "./activity.js";
+import { changedFiles } from "./changed-files.js";
 import type { CheckWorktree } from "./checks.js";
 import {
   type CheckedChunk,
@@ -14,6 +15,7 @@ import {
   EXISTING_TESTS_RULE,
   existingTests,
   FinishChunkSchema,
+  ownFileRules,
   REPLY_FILE_RULES,
   RETURN_FIXED_FILES,
   writeCheckedChunkFiles,
@@ -28,6 +30,7 @@ import { hexColorsIn } from "./design-system.js";
 import { LarkCodeError } from "./errors.js";
 import { isGeneratedPath } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
+import { textsForLater } from "./later-work.js";
 import { reviewChunkLogic } from "./logic-review.js";
 import { LoopSpending } from "./loop-spending.js";
 import type { ProjectExplorer } from "./project-tools.js";
@@ -111,8 +114,9 @@ export function chunkGeneratePrompt(
     "- Keep the code already in the project, follow its style and naming, and extend files rather than rewrite " +
     "them.\n" +
     `- ${rules.change}\n` +
-    "- Only change the chunk's files, plus what the wiring and test rules below need. Aim for the line budget; " +
-    "tests don't count against it.\n" +
+    "- Only change the chunk's files, plus what the wiring and test rules below need. Any other problem you come " +
+    "across, such as an old bug or a test that fails now and then in code the chunk doesn't touch, stays as it is: " +
+    "the user didn't ask for it here. Aim for the line budget; tests don't count against it.\n" +
     `- ${EXISTING_TESTS_RULE}\n` +
     `- ${WIRING_RULE}\n` +
     `- ${DEPENDENCY_FILE_RULE}\n` +
@@ -129,6 +133,7 @@ export function chunkGeneratePrompt(
       system: system(LOOP_FILE_RULES),
       finish: FinishChunkSchema,
       pathProblem: chunkPathRule(chunk.files, wiringFiles, options),
+      ...(options.anyFile ? {} : ownFileRules(chunk.files)),
     },
     render: (input) => renderChunkGenerateMessages(input),
   };
@@ -247,6 +252,7 @@ export async function generateChunk(context: GenerateChunkContext): Promise<stri
     files: written.output.files,
     chunk: context.input.chunk,
     laterChunks: context.input.laterChunks,
+    textsForLater: (sha) => textsForLater(context.git, { baseSha: context.baseSha, sha }, context.input.laterChunks),
     before: await projectBefore(context, design),
   });
   if (issues.length === 0) return written.sha;
@@ -286,7 +292,7 @@ async function reviewedLogic(
   const { spec, lld, chunk, laterChunks } = input;
   const issues = await reviewChunkLogic(
     { reviewer: logicReviewer, signal },
-    { spec, lld, chunk, laterChunks, files: written.output.files, patch: await git.diff(baseSha, written.sha, ["."]) },
+    { spec, lld, chunk, laterChunks, files: await changedFiles(git, baseSha, written.sha) },
   );
   if (issues.length === 0) return written;
   narrate(

@@ -28,6 +28,11 @@ describe("summarizeTokenUsage", () => {
     });
   });
 
+  it("counts what was sent in requests stopped at the thinking limit", () => {
+    const { total } = summarizeTokenUsage([call("chunker", { inputTokens: 1000, stoppedInputTokens: 900 })]);
+    expect(total.inputTokens).toBe(1900);
+  });
+
   it("is empty for a log with no model calls", () => {
     expect(summarizeTokenUsage([])).toEqual({
       total: { calls: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 },

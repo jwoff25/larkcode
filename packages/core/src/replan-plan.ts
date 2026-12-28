@@ -1,7 +1,7 @@
 import { type ChunkId, ChunkIdSchema, type Drift, type PlanChunk, type PlanDiffEntry } from "@larkcode/schema";
 import { z } from "zod";
-import { FileContentSchema, refineUniquePaths, WritablePathSchema } from "./answer-key.js";
 import { chunkIdAt, type PlanIssue } from "./chunk-plan.js";
+import { FileContentSchema, refineUniquePaths, WritablePathSchema } from "./file-content.js";
 
 /** How many re-plans the chunker may write before LarkCode gives up: the first try plus two fixes. */
 export const MAX_REPLAN_ROUNDS = 3;

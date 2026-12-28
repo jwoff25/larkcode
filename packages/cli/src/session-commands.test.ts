@@ -37,7 +37,7 @@ const chunk = (id: string, files: string[], dependsOn: string[] = []) => ({
 /** An explanation that annotates line 1 of the first file the explainer is shown. */
 function explanation(body: string): string {
   // body is JSON, so the newline before the path shows up as the two characters "\n".
-  const file = /\\n([\w./-]+) after the chunk:/.exec(body)?.[1] ?? "unknown";
+  const file = /\\n([\w./-]+)(?:, a new file| after the chunk)\b/.exec(body)?.[1] ?? "unknown";
   return JSON.stringify({
     summary: `Adds ${file}.`,
     annotations: [{ file, range: { startLine: 1, endLine: 1 }, kind: "block", text: `Starts ${file}.` }],

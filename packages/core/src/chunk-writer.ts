@@ -14,6 +14,7 @@ import {
 import { narrate } from "./activity.js";
 import { type RejectedApproach, repeatsRejected, writeAlternative } from "./alternative.js";
 import { logCheckRun } from "./call-log.js";
+import { changedFiles } from "./changed-files.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, rewriteChunk } from "./chunk-code.js";
 import { generateChunk } from "./chunk-generate.js";
@@ -170,7 +171,7 @@ export async function writeChunk(
     }));
   }
 
-  const files = await explainedFiles(git, base.sha, appliedSha);
+  const files = await changedFiles(git, base.sha, appliedSha);
   const changes = files.map((f) => ({ file: f.path, patch: f.patch }));
   // Until it is written, a small change done in one chunk only guesses its files.
   if (planChunk.wholeRequest) {
@@ -272,7 +273,10 @@ export async function generateForPlan(
   const chunker = options.providerFor("chunker");
   const design = splitDesignCode(spec, planChunk);
   const designTokens = estimateTokens(design.spec + design.designCode + lld);
-  const shown = await snapshotFor(snapshot, [chunker], chunkFocus(planChunk, spec), designTokens);
+  const shown = await snapshotFor(snapshot, [chunker], chunkFocus(planChunk, spec), {
+    reserved: designTokens,
+    isRepeated: true,
+  });
   const shownPaths = new Set(shown.files.map((file) => file.path));
   const laterChunks = plan.chunks.slice(index + 1).filter((c) => c.status === "pending" || c.status === "partial");
   const env = scrubEnv(options.env, apiKeyEnvNames(config));
@@ -536,16 +540,4 @@ async function alternativeForChunk(
   } finally {
     await worktree.dispose();
   }
-}
-
-/** Each file that differs between the two commits, with its contents afterwards and its diff. */
-export async function explainedFiles(git: GitHelper, baseSha: string, appliedSha: string): Promise<ExplainedFile[]> {
-  const paths = await git.changedFiles(baseSha, appliedSha, PROJECT_PATHSPEC);
-  return Promise.all(
-    paths.map(async (path) => ({
-      path,
-      content: await git.tryShowFile(appliedSha, path),
-      patch: await git.diff(baseSha, appliedSha, [path]),
-    })),
-  );
 }

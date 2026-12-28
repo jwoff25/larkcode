@@ -2,7 +2,6 @@ import type { ModelProvider } from "@larkcode/providers";
 import { type Budget, fileKind, isTestFile, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
-import { refineUniquePaths } from "./answer-key.js";
 import { missingChatFileIssues } from "./chat-files.js";
 import {
   type CheckOutcome,
@@ -30,11 +29,18 @@ import {
 import { renderDesignCode } from "./design-code.js";
 import { isEnvFile } from "./env-files.js";
 import { LarkCodeError } from "./errors.js";
-import { FILE_CHANGES_RULE, type FileChange, FileChangeSchema } from "./file-edits.js";
+import { refineUniquePaths } from "./file-content.js";
+import {
+  FILE_CHANGES_RULE,
+  type FileChange,
+  FileChangeSchema,
+  type WithWholeFiles,
+  withOmittedFiles,
+} from "./file-edits.js";
 import { FilesWriter } from "./files-writer.js";
 import { diagnoseFailure, diagnosisIssue, diagnosisNote, type FixDiagnosis, fixRoundGaveUp } from "./fix-diagnosis.js";
 import { isGeneratedPath } from "./generated-files.js";
-import type { FileContent, GitHelper } from "./git.js";
+import type { GitHelper } from "./git.js";
 import type { LoopSpending } from "./loop-spending.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import { isPrivatePath, renderCurrentFile, renderFile } from "./snapshot.js";
@@ -55,10 +61,8 @@ export interface ChunkCodeReply {
   diagnosis?: string;
 }
 
-/** A `ChunkCodeReply` with its edits applied: the full new contents of each file. */
-export interface ChunkCodeOutput extends Omit<ChunkCodeReply, "files"> {
-  files: FileContent[];
-}
+/** A `ChunkCodeReply` with its edits applied: the full new contents of each file, and the files taken out. */
+export type ChunkCodeOutput = WithWholeFiles<ChunkCodeReply>;
 
 /** Tells the chunker what to do about the project's existing tests, which run after every chunk. */
 export const EXISTING_TESTS_RULE =
@@ -158,6 +162,22 @@ export function chunkPathRule(
   };
 }
 
+/** What sets a chunk's own files apart in a loop: only they may be deleted or written over whole. */
+export function ownFileRules(
+  files: readonly string[],
+): Pick<FilesPrompt<unknown, ChunkCodeReply>["loop"], "deleteProblem" | "isOwnFile"> {
+  // A chunk with any of these may need to change them freely, whether or not its plan lists them.
+  const isOwnFile = (path: string) =>
+    files.includes(path) || isDependencyFileForAnyChunk(path) || isToolConfigFile(path);
+  return {
+    isOwnFile,
+    deleteProblem: (path) =>
+      files.includes(path) || isToolConfigFile(path)
+        ? undefined
+        : `${path} isn't one of this chunk's files, so it can't be deleted here`,
+  };
+}
+
 /** How a chunk's prompt has the model work: in one reply, or in a loop with tools. */
 export const REPLY_FILE_RULES: FileChangeRules = {
   change: FILE_CHANGES_RULE,
@@ -223,6 +243,7 @@ export function chunkCodePrompt(
       system: system(LOOP_FILE_RULES),
       finish: FinishChunkSchema,
       pathProblem: chunkPathRule(chunk.files, [], { tests }),
+      ...ownFileRules(chunk.files),
     },
     render: (input) => renderChunkCodeMessages(input),
   };
@@ -411,6 +432,8 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
 ): Promise<CheckedChunk> {
   const { chunker, git, baseSha, chunk, budget, prompt, input, rounds, explorer, onProgress, signal } = context;
   const worktree = rememberingRuns(context.worktree, git);
+  // A fix to an earlier attempt (the design review's) leaves the dependencies that attempt already settled alone.
+  let hasAskedForCurrentVersions = context.problems !== undefined;
   const writer = new FilesWriter(prompt, {
     provider: chunker,
     git,
@@ -419,11 +442,10 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     explorer,
     loop: context.loop,
     spending: context.spending,
+    latestVersion: hasAskedForCurrentVersions ? undefined : context.latestVersion,
     onChecking: () => onProgress({ type: "chunk-building" }),
     signal,
   });
-  // A fix to an earlier attempt (the design review's) leaves the dependencies that attempt already settled alone.
-  let hasAskedForCurrentVersions = context.problems !== undefined;
   const crashWatch = new DependencyCrashWatch(context.latestVersion);
   /** The failed attempt that got furthest, delivered when none passes (see `keepFailing`). */
   let furthest: FailedAttempt | undefined;
@@ -474,7 +496,8 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
       needsDiagnosis = false;
       continue;
     }
-    const sha = await git.commitFiles({ base: baseSha, files: value.files, message: `LarkCode: chunk ${chunk.id}` });
+    const { files, deleted } = value;
+    const sha = await git.commitFiles({ base: baseSha, files, deleted, message: `LarkCode: chunk ${chunk.id}` });
     const lines = await git.chunkLines(baseSha, sha);
     // No change means the project already has the chunk's code: the caller skips the chunk.
     if (lines.total === 0) return { sha, output: value };
@@ -500,6 +523,8 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     const undeclared = undeclaredPackageIssues(
       await undeclaredPackages(changed, (path) => git.tryShowFile(sha, path), paths),
     );
+    // A looping model was told as it added them.
+    hasAskedForCurrentVersions ||= writer.hasCheckedVersions;
     // Before any check runs: a chunk built on an old release can fail in ways no change to its code fixes.
     if (!hasAskedForCurrentVersions && round < rounds && context.latestVersion !== undefined) {
       hasAskedForCurrentVersions = true;
@@ -676,16 +701,6 @@ export const RETURN_FIXED_FILES =
   "code to dodge an error that comes from somewhere else.\n" +
   "Return corrected files. A file you leave out stays as it was in your previous answer, so send only the ones you " +
   "change, and copy any edit's `find` text from the file as your previous answer left it.";
-
-/**
- * A fix attempt with the previous attempt's files it left out added back, so resending only the corrected files
- * doesn't drop the rest of the chunk (such as its package.json, which would leave nothing to install).
- */
-export function withOmittedFiles<T extends ChunkCodeOutput>(fix: T, previous: ChunkCodeOutput): T {
-  const sent = new Set(fix.files.map((file) => file.path));
-  const kept = previous.files.filter((file) => !sent.has(file.path));
-  return kept.length === 0 ? fix : { ...fix, files: [...fix.files, ...kept] };
-}
 
 /** What the chunker is told when the project's setup command failed before its chunk as well. */
 function setupFixRequest(failed: FailedCheck): string {

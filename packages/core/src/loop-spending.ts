@@ -1,4 +1,4 @@
-import type { ModelProvider, TokenUsage } from "@larkcode/providers";
+import type { ModelProvider, StoppedThinking, TokenUsage } from "@larkcode/providers";
 import { modelName, narrate } from "./activity.js";
 import { formatTokens } from "./token-usage.js";
 
@@ -16,6 +16,8 @@ export const MAX_UNCACHED_LOOP_TOKENS = 500_000;
 export class LoopSpending {
   private uncachedTokens = 0;
   private hasTold = false;
+  /** The size of the last request, and whether the cache served most of it. */
+  private last = { inputTokens: 0, isCached: false };
 
   constructor(private readonly provider: ModelProvider) {}
 
@@ -24,8 +26,19 @@ export class LoopSpending {
     return !this.provider.capabilities.isLocal && this.uncachedTokens > MAX_UNCACHED_LOOP_TOKENS;
   }
 
-  add({ inputTokens = 0, cacheReadTokens = 0 }: TokenUsage): void {
+  /**
+   * Counts one reply, with the request that was stopped at the thinking limit before it, if any. A stopped request
+   * reports no counts: where the cache works, it served what the request before had already sent.
+   */
+  add({ inputTokens = 0, cacheReadTokens = 0 }: TokenUsage, stopped?: StoppedThinking): void {
+    if (stopped) {
+      const cached = this.last.isCached ? this.last.inputTokens : 0;
+      this.uncachedTokens += Math.max(0, stopped.inputTokens - cached);
+    }
     this.uncachedTokens += Math.max(0, inputTokens - cacheReadTokens);
+    // The request after a stopped one can't use the cache, which says nothing about whether the cache works.
+    const isCached = stopped ? this.last.isCached : cacheReadTokens > inputTokens / 2;
+    this.last = { inputTokens, isCached };
   }
 
   /** Tells the user, once per chunk, why the model stops working step by step. */

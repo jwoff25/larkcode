@@ -243,7 +243,13 @@ async function classify(
   const shownHunks = hunks.map((h) =>
     generated.has(h.file) ? { ...h, patch: generatedDiffSummary(h.file, h.patch) } : h,
   );
-  const prompt = reconcilePrompt({ hunks: shownHunks, laterChunkIds: later.map((c) => c.id), answer, ownAnswer });
+  const prompt = reconcilePrompt({
+    hunks: shownHunks,
+    editedFiles: contents,
+    laterChunkIds: later.map((c) => c.id),
+    answer,
+    ownAnswer,
+  });
   const { value } = await runRole(
     options.providerFor("reconciler"),
     prompt,

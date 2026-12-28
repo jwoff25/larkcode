@@ -2,7 +2,6 @@ import type { ModelProvider } from "@larkcode/providers";
 import { type Attempt, type Budget, isTestFile, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
-import { refineUniquePaths } from "./answer-key.js";
 import { missingChatFileIssues } from "./chat-files.js";
 import {
   type CheckOutcome,
@@ -24,7 +23,6 @@ import {
   REPLY_FILE_RULES,
   reportPreExisting,
   truncateDiff,
-  withOmittedFiles,
 } from "./chunk-code.js";
 import { type FileChangeRules, type FilesPrompt, LOOP_FILE_RULES } from "./chunk-loop.js";
 import {
@@ -46,7 +44,8 @@ import {
 } from "./dependency-versions.js";
 import { renderDesignCode } from "./design-code.js";
 import { LarkCodeError } from "./errors.js";
-import { FileChangeSchema, type WithWholeFiles } from "./file-edits.js";
+import { refineUniquePaths } from "./file-content.js";
+import { FileChangeSchema, type WithWholeFiles, withOmittedFiles } from "./file-edits.js";
 import { FilesWriter } from "./files-writer.js";
 import { diagnoseFailure, diagnosisIssue, diagnosisNote, fixRoundGaveUp } from "./fix-diagnosis.js";
 import { isGeneratedPath } from "./generated-files.js";
@@ -214,6 +213,7 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
     worktree,
     explorer,
     loop: context.loop,
+    latestVersion,
     onChecking: () => onProgress({ type: "chunk-building" }),
     signal,
   });
@@ -259,10 +259,11 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
     const sha = await git.commitFiles({
       base: baseSha,
       files: value.files,
+      deleted: value.deleted,
       message: `LarkCode: chunk ${input.chunk.id}`,
     });
     const lines = await git.chunkLines(baseSha, sha);
-    const files = value.files.map((f) => f.path);
+    const files = [...value.files.map((f) => f.path), ...(value.deleted ?? [])];
     const sizes = checkBudget([input.chunk], [lines], input.budget);
     const planChunk = withOverBudget(
       { ...input.chunk, title: value.title, intent: value.intent, files, estLines: lines.total },
@@ -277,6 +278,8 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
           : "That is the approach the user rejected. Write a different one.",
       );
     }
+    // A looping model was told as it added them.
+    hasAskedForCurrentVersions ||= writer.hasCheckedVersions;
     if (issues.length === 0 && !hasAskedForCurrentVersions && round < MAX_CHUNK_CODE_ROUNDS && latestVersion) {
       hasAskedForCurrentVersions = true;
       const manifests = await Promise.all(

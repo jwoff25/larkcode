@@ -1,8 +1,8 @@
 import type { ModelProvider } from "@larkcode/providers";
 import { z } from "zod";
 import { narrate } from "./activity.js";
-import { WritablePathSchema } from "./answer-key.js";
 import { hideIfEnvFile } from "./env-files.js";
+import { WritablePathSchema } from "./file-content.js";
 import type { FileContent, GitHelper } from "./git.js";
 import { type RolePrompt, type RunRoleOptions, runRole } from "./roles.js";
 import { renderFile } from "./snapshot.js";
@@ -64,6 +64,29 @@ export function applyEdits(content: string, edits: readonly FileEdit[]): EditRes
   return { ok: true, content: result };
 }
 
+/** What came of applying the edits that fit: the file with them made, and what was wrong with the others. */
+export interface PartialEditResult {
+  content: string;
+  /** How many of the edits were made. */
+  applied: number;
+  problems: string[];
+}
+
+/**
+ * `applyEdits`, leaving out the edits that don't fit rather than all of them, so only those have to be written again.
+ * Pure.
+ */
+export function applyFittingEdits(content: string, edits: readonly FileEdit[]): PartialEditResult {
+  let result = content;
+  const problems: string[] = [];
+  edits.forEach((edit, i) => {
+    const next = applyEdits(result, [edit]);
+    if (next.ok) result = next.content;
+    else problems.push(next.problem.replace("edit 1", `edit ${i + 1}`));
+  });
+  return { content: result, applied: edits.length - problems.length, problems };
+}
+
 /** A changed file as whole contents, from what it holds now (undefined when it doesn't exist). Pure. */
 export function resolveChange(change: FileChange, current: string | undefined): EditResult {
   if (typeof change.content === "string") return { ok: true, content: change.content };
@@ -75,19 +98,38 @@ export function resolveChange(change: FileChange, current: string | undefined): 
 export interface FilesReply {
   files: FileChange[];
 }
-export type WithWholeFiles<T extends FilesReply> = Omit<T, "files"> & { files: FileContent[] };
+export type WithWholeFiles<T extends FilesReply> = Omit<T, "files"> & ChangedFiles;
 
-/** A file whose edits couldn't be applied. */
+/** Changes to a project: the files written, whole, and the paths of those taken out. */
+export interface ChangedFiles {
+  files: FileContent[];
+  deleted?: string[];
+}
+
+/**
+ * A fix attempt with what the previous attempt changed and it left out added back, so resending only the corrected
+ * files doesn't drop the rest of the work (such as a chunk's package.json, which would leave nothing to install).
+ */
+export function withOmittedFiles<T extends ChangedFiles>(fix: T, previous: ChangedFiles): T {
+  const written = new Set(fix.files.map((file) => file.path));
+  const deleted = [...new Set([...(previous.deleted ?? []), ...(fix.deleted ?? [])])].filter((p) => !written.has(p));
+  const kept = previous.files.filter((file) => !written.has(file.path) && !deleted.includes(file.path));
+  if (kept.length === 0 && deleted.length === (fix.deleted?.length ?? 0)) return fix;
+  return { ...fix, files: [...fix.files, ...kept], ...(deleted.length > 0 ? { deleted } : {}) };
+}
+
+/** A file whose edits couldn't all be applied. */
 interface FailedChange {
   path: string;
+  /** The file with the edits that did fit; undefined when it doesn't exist. */
   current: string | undefined;
-  problem: string;
+  problems: string[];
 }
 
 /**
  * `runRole` for a prompt whose reply changes files: applies the reply's edits to what `readCurrent` says each file
  * holds and returns whole files. When some edits don't fit their file (a misquoted line, usually), the model is shown
- * those files and asked for them again, in full; the rest of its reply stands.
+ * those files and asked for those edits again; the rest of its reply stands.
  * @throws LarkCodeError as `runRole` does, also when the model can't correct its edits.
  */
 export async function runFilesRole<TInput, TOutput extends FilesReply>(
@@ -104,12 +146,16 @@ export async function runFilesRole<TInput, TOutput extends FilesReply>(
     const current = typeof change.content === "string" ? undefined : await readCurrent(change.path);
     const result = resolveChange(change, current);
     if (result.ok) files.push({ path: change.path, content: result.content });
-    else failed.push({ path: change.path, current, problem: result.problem });
+    else if (current === undefined) failed.push({ path: change.path, current, problems: [result.problem] });
+    else {
+      const { content, problems } = applyFittingEdits(current, change.edits ?? []);
+      failed.push({ path: change.path, current: content, problems });
+    }
   }
   if (failed.length > 0) {
     narrate(
-      `Some edits to ${failed.map((file) => `\`${file.path}\``).join(", ")} didn't match the file, so I'm asking for ` +
-        `${failed.length === 1 ? "that file" : "those files"} again.`,
+      `Some edits to ${failed.map((file) => `\`${file.path}\``).join(", ")} didn't match the file, so I'm asking for those ` +
+        "edits again.",
     );
     const again = await runRole(provider, correctionPrompt(prompt, value, failed), input, roleOptions);
     const resend = new Map(again.value.files.map((change) => [change.path, change]));
@@ -127,14 +173,17 @@ export async function runFilesRole<TInput, TOutput extends FilesReply>(
 export function currentFileReader(
   git: GitHelper,
   baseSha: string,
-  previous: readonly FileContent[] = [],
+  previous: ChangedFiles = { files: [] },
 ): (path: string) => Promise<string | undefined> {
-  const attempted = new Map(previous.map((file) => [file.path, file.content]));
+  const attempted = new Map(previous.files.map((file) => [file.path, file.content]));
+  const deleted = new Set(previous.deleted);
   return async (path) =>
-    attempted.get(path) ?? (await hideIfEnvFile(git.cwd, path, await git.tryShowFile(baseSha, path)));
+    deleted.has(path)
+      ? undefined
+      : (attempted.get(path) ?? (await hideIfEnvFile(git.cwd, path, await git.tryShowFile(baseSha, path))));
 }
 
-/** `prompt` asked again after `reply`, for only the files whose edits `failed`; its schema checks that they now apply. */
+/** `prompt` asked again after `reply`, for only the edits that `failed`; its schema checks that they now apply. */
 function correctionPrompt<TInput, TOutput extends FilesReply>(
   prompt: RolePrompt<TInput, TOutput>,
   reply: TOutput,
@@ -148,7 +197,11 @@ function correctionPrompt<TInput, TOutput extends FilesReply>(
         const result = change && resolveChange(change, current);
         if (result?.ok) continue;
         const problem = result?.problem ?? "it is missing from files";
-        ctx.addIssue({ code: "custom", path: ["files"], message: `${path}: ${problem}. Send its full content` });
+        ctx.addIssue({
+          code: "custom",
+          path: ["files"],
+          message: `${path}: ${problem}. Copy it exactly, or send the full content`,
+        });
       }
     }),
     render: (input) => [
@@ -157,10 +210,11 @@ function correctionPrompt<TInput, TOutput extends FilesReply>(
       {
         role: "user",
         content:
-          `These edits couldn't be applied:\n${failed.map((f) => `- ${f.path}: ${f.problem}`).join("\n")}\n\n` +
-          "Your other files are fine: don't send them again. For each file listed here, return its full new contents " +
-          "in `content`, with every change you meant to make to it. Only for a file too long to send whole, return " +
-          "`edits` again, all of them, copied from the text below.\n\n" +
+          `These edits couldn't be applied:\n${failed.flatMap((f) => f.problems.map((problem) => `- ${f.path}: ${problem}`)).join("\n")}\n\n` +
+          "All your other edits and files are in: don't send them again. For each file listed here, return only the " +
+          "edits that are still missing, in `edits`, with each `find` copied exactly from the file as it is below. " +
+          "Return empty `edits` for a file that needs nothing more, and full `content` only for one that doesn't " +
+          "exist yet.\n\n" +
           failed
             .map(({ path, current }) =>
               current === undefined ? `${path} doesn't exist yet.` : `Now:\n${renderFile(path, current)}`,

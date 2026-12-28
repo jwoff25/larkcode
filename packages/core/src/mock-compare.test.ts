@@ -113,6 +113,14 @@ describe("mockDifferences", () => {
     });
   });
 
+  it("leaves the elements a later chunk styles for that chunk", () => {
+    const page = capture({ texts: [textStyle({ size: 12 }), textStyle({ text: "Leave", size: 12 })] });
+    const mocks = rendered("Lobby", { texts: [textStyle(), textStyle({ text: "Leave" })] });
+    const [text] = mockDifferences(page, mocks, { isForLater: (shown) => shown === "Leave" });
+    expect(text).toContain('"Join" (button.join)');
+    expect(text).not.toContain("Leave");
+  });
+
   it("says nothing without a mock", () => {
     expect(mockDifferences(capture({ texts: [textStyle()] }), undefined)).toEqual([]);
   });

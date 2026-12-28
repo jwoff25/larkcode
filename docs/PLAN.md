@@ -313,7 +313,7 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   (Maven Central `maven-metadata.xml`, names `group:artifact`, `${property}` versions filled in). Go modules are left out:
   their major versions live in the import path. Packages the manifest already had are left alone, calendar versions
   (2025.1) aren't majors, a lookup that fails counts as unknown, and `LARKCODE_NO_REGISTRY=1` turns lookups off (the
-  test suites set it). The answer key (answer-key chunking) gets the same check. Each fix round's answer is merged over the previous attempt (`withOmittedFiles`), so a fix
+  test suites set it). A chunk written in a loop hears it right after it writes the manifest instead. The answer key (answer-key chunking) gets the same check. Each fix round's answer is merged over the previous attempt (`withOmittedFiles`), so a fix
   that resends only the file it corrected no longer drops the rest of the chunk.
 - **Replies cut off at the output limit.** The chunk prompts state the line budget as a guide (`lineBudgetLine`:
   "about N lines … don't count lines while you work"): "at most N lines" sent DeepSeek on the Token Plan, which ignores
@@ -332,8 +332,9 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   fault; the attempt is still delivered, marked as failing. The answer key gets the same handling.
 - **Chunks written in a loop** (`chunk-loop.ts`, `files-writer.ts`). A chunker whose API takes tools
   (`capabilities.toolCalls`) and whose window is at least 32,000 tokens works on a chunk, a rewrite, an alternative or
-  a review's fix step by step: `read_file`, `search`, `list_files`, `edit_file`, `write_file`, `run_checks` and
-  `finish`. Its changes live in memory and in git objects, and its checks run in the check worktree, so nothing reaches
+  a review's fix step by step: `read_file`, `search`, `list_files`, `edit_file`, `write_file`, `delete_file`,
+  `run_checks` and `finish`. `edit_file` makes the edits that fit and asks only for the others. Files outside the
+  chunk's own may be edited where the chunk needs it, but not written whole or deleted (tool config files may be). Its changes live in memory and in git objects, and its checks run in the check worktree, so nothing reaches
   the user's folder before LarkCode's own checks have passed on what it hands over (the same budget, path, wiring,
   package and base comparison checks as ever; a check run on the same tree is reused, see `rememberingRuns`). Problems
   LarkCode finds go back into the same conversation, without a separate diagnosis. Limits: 40 requests and 8 check
@@ -352,9 +353,19 @@ slicing finished code pushed the chunker towards delivering it design-first (all
 - **Small edits** (`file-edits.ts`). The chunker returns each file it changes in a chunk, a rewrite or an alternative
   as `edits` (`{find, replace}`, applied in order, each `find` exactly once in the file) or, for a new or mostly changed
   file, as whole `content`. `runFilesRole` applies the edits to the previous attempt's version of the file, else the
-  one the chunk applies to, so everything after it works on whole files. When an edit doesn't match, the model is shown
-  the file and asked for it again in full; the rest of its reply stands and no check round is spent. The up-front
-  answer key, re-plans and the reconciler's bug fixes still return whole files.
+  one the chunk applies to, so everything after it works on whole files. When an edit doesn't match, the edits that did
+  are kept, and the model is shown the file and asked for the failed ones; no check round is spent. The answer key's fix
+  rounds and the reconciler's bug fixes work the same way.
+- **Corrections instead of rewrites** (`repair.ts` in providers). When a reply of 2,000 characters or more is readable
+  but fails its schema, or a prompt asks for an earlier answer to be corrected (`RolePrompt.draftOf`: the HLD draft, the
+  chunk plan, a re-plan), the model returns only the changes (`<name>_repair`: JSON Pointer paths to set, remove or
+  replace text in), and the corrected whole is validated as ever. A correction that can't be used falls back to the
+  whole value. The explainer's line ranges, file names and coverage are tidied without asking (`tidyExplanation`).
+  Written whole on purpose: new files, replies cut off or unreadable, and the HLD and LLD when the user asks for changes
+  at their review, since those are Markdown the user may have edited.
+- **Thinking limit.** For models that ignore a thinking budget the adapter stops a request that thinks too long and asks
+  again without thinking. The limit grows with the prompt (`thinkingLimitOf`), since a stop costs that prompt again. A
+  model-call log event has `stoppedInputTokens` for such stops and `retryReason` when a reply was asked for again.
 - **Tests on every chunk** (`smokeSteps`). Once the project has a test file, its test command runs after every chunk,
   so a chunk that breaks an earlier feature is sent back. Tests that failed the same way before it are excused
   (`compareWithBase`, `newTestFailure`), and a chunk meant to change tested behaviour may update that test, wherever it
@@ -456,7 +467,7 @@ edits before approving: AWAIT_DECISION → RECONCILE → CHECKPOINT.
   done, and a bug fix to rewrite only files its hunks touch (never the state folder or `.git/`); problems go back
   to the model through the usual retry. An item below 0.7 confidence becomes a question for the user, with the
   reconciler's guess kept so confirming it costs no model call.
-- **Proposals, never silent fixes.** A bug comes with a fix (whole files from the reconciler) and an unfinished change
+- **Proposals, never silent fixes.** A bug comes with a fix (edits or whole files from the reconciler) and an unfinished change
   (partial) with a completion (the chunker rewrites the chunk on top of the edits, in the user's style, within the
   line budget; a fix gets the chunk's `targetMax` budget too). Both are committed on `editsSha` (objects only) and must pass setup and build in a temporary
   worktree; one that doesn't is not offered, and the item says why. Nothing is written until the user runs
@@ -1083,6 +1094,9 @@ at before the user sees them:
   `design.review` in `config.json` (absent means on; Settings or `larkcode config set design.review off`) turns it
   off, but for the mock comparison. Cost per UI chunk: a page load per viewport and mock, one planner call with 2 to 7
   images, and at most two chunker calls (four when the page still differs from its mock).
+- **What is left alone**: elements a later chunk's intent or items name (`textsForLater`) aren't measured or restyled,
+  and the reviewer is told what later chunks do. A mocked screen of the chunk's that the opened page doesn't show is
+  named to the user as not measured.
 - **Automatic checks** (`auditIssues`): a blank page, console errors, text below WCAG AA contrast (computed colours,
   blended over the real background), a page wider than a phone, controls under 24 px, images without alt, and, with
   a design system, fonts, font sizes and colours that aren't in it.

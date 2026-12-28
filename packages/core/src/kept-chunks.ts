@@ -79,8 +79,12 @@ export async function takeKeptChunk(
   const { appliedSha } = kept.chunk;
   const chunkFiles = new Set(kept.chunk.changes.map((change) => change.file));
   const paths = (await git.changedFiles(kept.baseSha, appliedSha, PROJECT_PATHSPEC)).filter((p) => chunkFiles.has(p));
-  const files = await Promise.all(paths.map(async (path) => ({ path, content: await git.showFile(appliedSha, path) })));
-  const moved = await git.commitFiles({ base: baseSha, files, message: `LarkCode: chunk ${chunkId}` });
+  const after = await Promise.all(
+    paths.map(async (path) => ({ path, content: await git.tryShowFile(appliedSha, path) })),
+  );
+  const files = after.flatMap(({ path, content }) => (content === undefined ? [] : [{ path, content }]));
+  const deleted = after.filter((file) => file.content === undefined).map((file) => file.path);
+  const moved = await git.commitFiles({ base: baseSha, files, deleted, message: `LarkCode: chunk ${chunkId}` });
   return { chunk: { ...kept.chunk, baseSha, appliedSha: moved }, isApproved: kept.approved === true };
 }
 

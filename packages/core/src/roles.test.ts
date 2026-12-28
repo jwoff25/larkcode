@@ -23,6 +23,26 @@ const echoPrompt: RolePrompt<{ topic: string }, { summary: string }> = {
 };
 
 describe("runRole", () => {
+  it("lets the model correct the parts of a long earlier answer that are wrong", async () => {
+    const earlier = { title: "Wrong", body: "x".repeat(3_000) };
+    const prompt: RolePrompt<{ previous: typeof earlier }, typeof earlier> = {
+      role: "planner",
+      name: "note",
+      system: "Write a note.",
+      schema: z.strictObject({ title: z.string(), body: z.string() }),
+      draftOf: ({ previous }) => previous,
+      render: () => [{ role: "user", content: "The title is wrong. Correct it." }],
+    };
+    const { provider, requests } = scriptedProvider([
+      JSON.stringify({ changes: [{ path: "/title", action: "set", value: '"Right"' }] }),
+    ]);
+
+    const { value } = await runRole(provider, prompt, { previous: earlier });
+
+    expect(value).toEqual({ ...earlier, title: "Right" });
+    expect(requests).toHaveLength(1);
+  });
+
   it("renders the input, validates the output and returns it", async () => {
     const { provider, requests } = scriptedProvider(['{"summary":"Short."}']);
 

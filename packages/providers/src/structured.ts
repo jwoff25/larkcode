@@ -1,5 +1,13 @@
 import { z } from "zod";
 import { type RejectedAttempt, StructuredOutputError } from "./errors.js";
+import {
+  applyRepair,
+  describeIssues,
+  MAX_REPAIR_ISSUES,
+  MIN_REPAIR_CHARS,
+  REPAIR_INSTRUCTIONS,
+  RepairSchema,
+} from "./repair.js";
 import type { Message, ModelProvider, TextResponse, TokenUsage } from "./types.js";
 
 /** Attempts per `generateObject` call: the first try plus two retries with feedback. */
@@ -16,6 +24,11 @@ export interface ObjectRequest<T> {
   maxAttempts?: number;
   maxOutputTokens?: number;
   signal?: AbortSignal;
+  /**
+   * The answer the messages ask the model to correct, when they do: an earlier answer with what is wrong with it. A
+   * long one is corrected in place, from the changes the model sends, instead of written again.
+   */
+  draft?: unknown;
   /** Receives the model's reasoning as it streams, on every attempt (see `TextRequest.onReasoning`). */
   onReasoning?: (delta: string) => void;
 }
@@ -34,10 +47,18 @@ export interface ObjectResponse<T> {
 /** Parse outcome for one reply; `error` is written for the model, since it is sent back as retry feedback. */
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
+/** A reply that is JSON but doesn't match the schema, and is mostly right: the model corrects it in place. */
+interface Draft {
+  value: unknown;
+  /** Empty for an earlier answer that matches the schema but has to change for another reason. */
+  issues: readonly z.core.$ZodIssue[];
+}
+
 /**
  * Asks `provider` for JSON matching `request.schema` and returns the parsed value. Invalid replies are sent back to
  * the model with the validation errors, up to `maxAttempts` calls in total. Weak models then fail loudly instead of
- * drifting quietly.
+ * drifting quietly. For a long reply with a few problems the model is asked for the corrections only, which core
+ * applies: writing it all again costs as much as the first time, and may break what was right.
  * @throws StructuredOutputError when no attempt produced a valid value.
  * @throws ProviderRequestError when a call fails; API errors are not retried here (adapters retry transient ones).
  */
@@ -52,7 +73,11 @@ export async function generateObject<T>(
   const { system } = request;
   // The contract goes after the request rather than in the system prompt, so a role's system prompt and request read
   // the same whatever it is asked to return, and the provider's prompt cache covers both (see `stablePrefixLength`).
-  const messages: Message[] = withPerCallText(request.messages, schemaInstructions(request.schema));
+  let draft = startingDraft(request.draft);
+  const messages: Message[] = withPerCallText(
+    request.messages,
+    draft ? draftInstructions(request.schema) : schemaInstructions(request.schema),
+  );
   const rejected: RejectedAttempt[] = [];
   let usage: TokenUsage = {};
   const warnings = new Set<string>();
@@ -61,21 +86,27 @@ export async function generateObject<T>(
   // DeepSeek on the Token Plan, which ignores the thinking budget) does the same on a plain retry, so the retries
   // answer without thinking first.
   let isThinkingOff = false;
+  let retryReason: string | undefined;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const response = await provider.generateText({
       system,
       messages,
-      json: { name: request.name, schema: request.schema },
+      json: draft
+        ? { name: `${request.name}_repair`, schema: RepairSchema }
+        : { name: request.name, schema: request.schema },
       maxOutputTokens: request.maxOutputTokens,
       signal: request.signal,
       onReasoning: request.onReasoning,
       ...(isThinkingOff ? { thinking: false as const } : {}),
+      ...(retryReason === undefined ? {} : { retryReason }),
     });
     usage = addUsage(usage, response.usage);
     for (const warning of response.warnings) warnings.add(warning);
-    const parsed = parseReply(response, request.schema);
+    const parsed = draft ? parseRepair(response, draft, request.schema) : parseDraft(response, request.schema);
     if (parsed.ok) return { value: parsed.value, attempts: attempt, usage, warnings: [...warnings] };
 
+    draft = parsed.draft;
+    retryReason = parsed.error;
     rejected.push({ text: response.text, problem: parsed.error });
     const isCutOff = response.finishReason === "length";
     if (isCutOff) isThinkingOff = true;
@@ -83,15 +114,83 @@ export async function generateObject<T>(
     // back: it is only the start of an answer, and resending it fills the context the retry needs.
     const sentBack = isCutOff ? "" : response.text.trim();
     messages.push({ role: "assistant", content: sentBack || (isCutOff ? "(reply cut off)" : "(empty reply)") });
-    messages.push({ role: "user", content: isCutOff ? CUT_OFF_FEEDBACK : retryFeedback(parsed.error) });
+    messages.push({ role: "user", content: feedbackFor(parsed, isCutOff) });
   }
   throw new StructuredOutputError(provider.id, rejected);
 }
 
+/** What was wrong with a reply, with the draft to correct when only parts of it were. */
+type Rejection = { ok: false; error: string; draft?: Draft };
+
+/** `parseReply`, keeping a reply that is worth correcting in place. */
+function parseDraft<T>(response: TextResponse, schema: z.ZodType<T>): { ok: true; value: T } | Rejection {
+  const parsed = parseReply(response, schema);
+  if (parsed.ok || response.finishReason === "length") return parsed;
+  const json = extractJson(response.text);
+  if (!json.ok || response.text.length < MIN_REPAIR_CHARS) return parsed;
+  return checkDraft(json.value, schema);
+}
+
+/** Applies a reply's corrections to `draft`. Also takes the whole value, which some models send anyway. */
+function parseRepair<T>(
+  response: TextResponse,
+  draft: Draft,
+  schema: z.ZodType<T>,
+): { ok: true; value: T } | Rejection {
+  if (response.finishReason === "length") return parseReply(response, schema) as Rejection;
+  const json = extractJson(response.text);
+  if (!json.ok) return json;
+  const repair = RepairSchema.safeParse(json.value);
+  if (!repair.success) {
+    const whole = schema.safeParse(json.value);
+    return whole.success
+      ? { ok: true, value: whole.data }
+      : { ok: false, error: `The corrections can't be read:\n${z.prettifyError(repair.error)}` };
+  }
+  const applied = applyRepair(draft.value, repair.data);
+  if (!applied.ok) return applied;
+  const checked = checkDraft(applied.value, schema);
+  if (checked.ok) return checked;
+  // A value such as `2024` may have been meant as text.
+  const asText = applyRepair(draft.value, repair.data, "text");
+  const text = asText.ok ? schema.safeParse(asText.value) : undefined;
+  return text?.success ? { ok: true, value: text.data } : checked;
+}
+
+/** `value` checked against `schema`; one with few enough problems comes back as a draft to correct. */
+function checkDraft<T>(value: unknown, schema: z.ZodType<T>): { ok: true; value: T } | Rejection {
+  const result = schema.safeParse(value);
+  if (result.success) return { ok: true, value: result.data };
+  const { issues } = result.error;
+  const isRepairable = typeof value === "object" && value !== null && issues.length <= MAX_REPAIR_ISSUES;
+  return { ok: false, error: mismatch(result.error), ...(isRepairable ? { draft: { value, issues } } : {}) };
+}
+
+function mismatch(error: z.ZodError): string {
+  return `The JSON does not match the schema:\n${z.prettifyError(error)}`;
+}
+
+/** `value` as a draft to correct, when there is one and it is long enough to be worth it. */
+function startingDraft(value: unknown): Draft | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  return JSON.stringify(value).length < MIN_REPAIR_CHARS ? undefined : { value, issues: [] };
+}
+
+/** The output contract for correcting an earlier answer. */
+function draftInstructions(schema: z.ZodType): string {
+  return (
+    `Your answer, with the corrections made, must still match this JSON Schema:\n${jsonSchemaText(schema)}\n\n` +
+    REPAIR_INSTRUCTIONS
+  );
+}
+
 /** The output contract sent after the request: JSON only, matching this schema. */
 export function schemaInstructions(schema: z.ZodType): string {
-  const jsonSchema = JSON.stringify(z.toJSONSchema(schema, { io: "input" }));
-  return `Respond with a single JSON value that matches this JSON Schema, and nothing else: no prose, no Markdown code fences.\n${jsonSchema}`;
+  return `Respond with a single JSON value that matches this JSON Schema, and nothing else: no prose, no Markdown code fences.\n${jsonSchemaText(schema)}`;
+}
+
+function jsonSchemaText(schema: z.ZodType): string {
+  return JSON.stringify(z.toJSONSchema(schema, { io: "input" }));
 }
 
 /**
@@ -117,7 +216,7 @@ export function parseReply<T>(response: TextResponse, schema: z.ZodType<T>): Par
   if (!json.ok) return json;
   const result = schema.safeParse(json.value);
   if (result.success) return { ok: true, value: result.data };
-  return { ok: false, error: `The JSON does not match the schema:\n${z.prettifyError(result.error)}` };
+  return { ok: false, error: mismatch(result.error) };
 }
 
 /**
@@ -163,8 +262,12 @@ export const CUT_OFF_FEEDBACK =
   "working it out. Answer now with the JSON value only: decide quickly, don't recount or second-guess, and keep " +
   "every text field short.";
 
-function retryFeedback(problem: string): string {
-  return `${problem}\n\nSend the corrected JSON value only.`;
+/** What a rejected reply is answered with: the problems, and whether to correct it in place or write it again. */
+function feedbackFor({ error, draft }: Rejection, isCutOff: boolean): string {
+  if (isCutOff) return CUT_OFF_FEEDBACK;
+  if (draft)
+    return `Parts of your answer don't fit:\n${describeIssues(draft.value, draft.issues)}\n\n${REPAIR_INSTRUCTIONS}`;
+  return `${error}\n\nSend the corrected JSON value only, the whole of it and not only what changes.`;
 }
 
 /** Sums token counts; a count stays undefined only while no call has reported it. */

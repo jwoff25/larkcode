@@ -1,7 +1,14 @@
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { applyEdits, type FileChange, FileChangeSchema, resolveChange, runFilesRole } from "./file-edits.js";
+import {
+  applyEdits,
+  type FileChange,
+  FileChangeSchema,
+  resolveChange,
+  runFilesRole,
+  withOmittedFiles,
+} from "./file-edits.js";
 import type { RolePrompt } from "./roles.js";
 
 const FILE = "const a = 1;\nconst b = 2;\nconst c = 2;\n";
@@ -95,7 +102,22 @@ describe("runFilesRole", () => {
     expect(requests).toHaveLength(1);
   });
 
-  it("asks again, in full, for only the file whose edits don't match, and keeps the rest", async () => {
+  it("asks again for only the edits that don't match, and keeps the others in the same file", async () => {
+    const fits = { find: FILE.split("\n")[0] ?? "", replace: "// first" };
+    const { result, requests } = await run(
+      { note: "first", files: [{ path: "a.ts", edits: [fits, ...misquoted.edits] }] },
+      { note: "second", files: [{ path: "a.ts", edits: [] }] },
+    );
+
+    expect(result.files).toEqual([{ path: "a.ts", content: FILE.replace(fits.find, "// first") }]);
+    const correction = requests[1]?.messages.at(-1)?.content;
+    expect(correction).toContain("a.ts: edit 2's find text isn't in the file");
+    expect(correction).not.toContain("edit 1's");
+    // The file as it is with the edit that fit.
+    expect(correction).toContain('<file path="a.ts">\n// first');
+  });
+
+  it("takes the whole file instead, and shows only the file whose edits don't match", async () => {
     const { result, requests } = await run(
       { note: "first", files: [good, misquoted] },
       { note: "second", files: [{ path: "a.ts", content: "whole\n" }] },
@@ -118,8 +140,25 @@ describe("runFilesRole", () => {
     const again = { note: "n", files: [misquoted] };
     const { result, requests } = await run(again, again, { note: "n", files: [{ path: "a.ts", content: "whole\n" }] });
     expect(result.files).toEqual([{ path: "a.ts", content: "whole\n" }]);
-    expect(requests[2]?.messages.at(-1)?.content).toContain("Send its full content");
+    expect(requests[2]?.messages.at(-1)?.content).toContain("or send the full content");
 
     await expect(run(again, again, again, again)).rejects.toThrow(/The chunker model failed/);
+  });
+});
+
+describe("withOmittedFiles", () => {
+  const file = (path: string, content = path) => ({ path, content });
+
+  it("keeps what the attempt before wrote and deleted, unless the fix changes it", () => {
+    const previous = { files: [file("a"), file("b"), file("c")], deleted: ["old", "back"] };
+    expect(withOmittedFiles({ files: [file("a", "fixed"), file("back")], deleted: ["c"] }, previous)).toEqual({
+      files: [file("a", "fixed"), file("back"), file("b")],
+      deleted: ["old", "c"],
+    });
+  });
+
+  it("returns a fix that leaves nothing out as it is", () => {
+    const fix = { files: [file("a")] };
+    expect(withOmittedFiles(fix, { files: [file("a", "old")] })).toBe(fix);
   });
 });

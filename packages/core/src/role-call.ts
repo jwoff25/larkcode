@@ -25,6 +25,11 @@ export interface RolePrompt<TInput, TOutput> {
    * wouldn't fit the model's context window (see `fitInput`).
    */
   render(input: TInput): Message[];
+  /**
+   * The earlier answer that `render`'s messages ask to have corrected, if they do. A long one is corrected in place,
+   * from the changes the model sends, instead of written again (see `ObjectRequest.draft`).
+   */
+  draftOf?(input: TInput): TOutput | undefined;
 }
 
 /**
@@ -34,7 +39,8 @@ export interface RolePrompt<TInput, TOutput> {
 export const DECISIVE_THINKING_RULE =
   "Think efficiently. Everything you need is in this request: work from it, and don't speculate about files or " +
   "output you can't see. Decide each question once, from the facts given, and move on; don't reopen a decision " +
-  "you have made unless a fact here contradicts it. Once you know what to answer, stop thinking and answer.";
+  "you have made unless a fact here contradicts it. Don't draft the answer or any code in your thoughts: you would " +
+  "write it twice. Once you know what to answer, stop thinking and answer.";
 
 /** The part of `DECISIVE_THINKING_RULE` that suits a model that paces its own thinking (see `thinksFreely`). */
 export const GROUNDED_RULE =
@@ -52,6 +58,8 @@ export interface CallRoleOptions {
   maxAttempts?: number;
   /** Images the user attached, sent with the prompt's last user message. */
   images?: readonly MessageImage[];
+  /** The earlier answer to correct, from the prompt's `draftOf`. */
+  draft?: unknown;
 }
 
 /**
@@ -77,6 +85,7 @@ export async function callRole<TInput, TOutput>(
       schema: prompt.schema,
       maxAttempts: options.maxAttempts,
       signal: options.signal,
+      draft: options.draft,
     });
   } catch (err) {
     const imageHint =

@@ -59,7 +59,7 @@ function reply(request: RecordedRequest): string {
     return JSON.stringify({ chunks: [planned("001", ["src/sum.mjs"]), planned("002", ["src/main.mjs"], ["001"])] });
   }
   if (body.includes("You are the explainer")) {
-    const file = /\\n([\w./-]+) after the chunk:/.exec(body)?.[1] ?? "unknown";
+    const file = /\\n([\w./-]+)(?:, a new file| after the chunk)\b/.exec(body)?.[1] ?? "unknown";
     return JSON.stringify({
       summary: `Adds ${file}.`,
       annotations: [{ file, range: { startLine: 1, endLine: 1 }, kind: "block", text: `Starts ${file}.` }],

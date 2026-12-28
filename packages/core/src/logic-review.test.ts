@@ -57,7 +57,9 @@ describe("the logic review of a chunk", () => {
     const { chunker, reviewer, notes, code } = await deliver(root, [WRONG, SUM_V1], [BUG]);
 
     const request = reviewer.requests[0]?.messages[0]?.content ?? "";
-    expect(request).toContain(`+${WRONG}`);
+    expect(request).toContain(`New file. <file path="src/sum.mjs">\n${WRONG}`);
+    // Once: the diff of a new file is the same text again.
+    expect(request.split(WRONG)).toHaveLength(2);
     expect(request).toContain("Later chunks, not part of this review:");
     const fix = chunker.requests[1]?.messages.at(-1)?.content;
     expect(fix).toContain("Bug in src/sum.mjs, at `sum = (a, b) => a - b`: It subtracts. How it shows: sum(1, 2)");

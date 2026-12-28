@@ -4,6 +4,7 @@ import { ProviderRequestError } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { DesignSystemSchema } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
+import { withActivity } from "./activity.js";
 import { DESIGN_CODE_RULE } from "./design-code.js";
 import { designDirectionOf, viewportsFor } from "./design-review.js";
 import { DESKTOP_VIEWPORT, MOBILE_VIEWPORT, type PageAudit, type PageRenderer } from "./page-audit.js";
@@ -73,10 +74,12 @@ describe("viewportsFor", () => {
 });
 
 /** A just-in-time project whose first chunk writes the page `index.html`, with a design in its HLD. */
-async function uiProject(): Promise<{ root: string; store: Awaited<ReturnType<typeof justInTimeProject>>["store"] }> {
+async function uiProject(
+  detail = "score page",
+): Promise<{ root: string; store: Awaited<ReturnType<typeof justInTimeProject>>["store"] }> {
   const project = await justInTimeProject(await tempDir(), {
     design: LLD_DESIGN,
-    chunks: [outlined("001", ["index.html"], [item("score page", "index.html")])],
+    chunks: [outlined("001", ["index.html"], [item(detail, "index.html")])],
   });
   const spec = await project.store.readText(HARNESS_FILES.spec);
   await project.store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", SPEC_DESIGN));
@@ -287,6 +290,39 @@ describe("the design review of a just-in-time UI chunk", () => {
     expect(review?.images?.map((image) => image.data)).toEqual(["desktop", "mobile", "mobile"]);
     expect(review?.content).toContain("3. The approved mock “Score” at the mobile width");
     expect(chunker.requests).toHaveLength(1);
+  });
+
+  it("says which of the chunk's mocked screens the opened page didn't show", async () => {
+    const { root, store } = await uiProject("The pages of mocks 1 and 2");
+    const mock = (screen: string) => ({ screen, viewport: "desktop" as const, caption: "A screen.", html: PAGE_V2 });
+    const mocks = renderMocks([mock("Score"), mock("Room settings")]);
+    const spec = await store.readText(HARNESS_FILES.spec);
+    await store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", `${mocks}\n\n## Architecture`));
+    const chunker = scriptedProvider([JSON.stringify(filesReply({ "index.html": PAGE_V2 }))]);
+    const planner = scriptedProvider([JSON.stringify({ summary: "Like the mock.", problems: [] })]);
+    const explainer = scriptedProvider([explanationReply("index.html", 1, false)]);
+    const page = ["Score", "Home team", "Away team"].map((text) => textStyle({ text }));
+    const room = ["Room settings", "Rounds", "Timer"].map((text) => textStyle({ text }));
+    const said: string[] = [];
+
+    await withActivity(
+      (activity) => {
+        said.push(activity.message);
+      },
+      () =>
+        presentChunk(root, {
+          providerFor: (role) =>
+            role === "explainer"
+              ? explainer.provider
+              : skippingExplore(role === "planner" ? planner.provider : chunker.provider),
+          env: process.env,
+          renderPage: renderer([{ texts: page }, { texts: page }, { texts: room }]),
+        }),
+    );
+
+    expect(said.filter((text) => text.includes("wasn't measured"))).toEqual([
+      expect.stringContaining("doesn't show “Room settings”, so"),
+    ]);
   });
 
   it("keeps the chunk as it was when the reviewer can't read images", async () => {

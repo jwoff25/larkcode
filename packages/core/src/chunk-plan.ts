@@ -1,8 +1,8 @@
 import { type Budget, type ChunkId, ChunkIdSchema, type Plan, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
-import { FileContentSchema, refineUniquePaths, WritablePathSchema } from "./answer-key.js";
 import { type EntryPoint, renderEntryPoints } from "./entry-points.js";
 import { ENV_FILES_RULE } from "./env-files.js";
+import { FileContentSchema, refineUniquePaths, WritablePathSchema } from "./file-content.js";
 import type { ChunkLines, FileContent } from "./git.js";
 import type { RolePrompt } from "./roles.js";
 import { renderFile } from "./snapshot.js";
@@ -376,6 +376,7 @@ export function chunkPlanPrompt(answerKeyPaths: readonly string[]): RolePrompt<C
       writingGuide("plan"),
     schema: chunkPlanOutputSchema(answerKeyPaths),
     render: (input) => renderPlanMessages(input),
+    draftOf: ({ problems }) => problems?.previous,
   };
 }
 
@@ -416,7 +417,7 @@ function renderPlanMessages(input: ChunkPlanPromptInput): { role: "user" | "assi
     { role: "assistant", content: JSON.stringify(problems.previous) },
     {
       role: "user",
-      content: `That plan didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\nReturn a corrected plan.`,
+      content: `That plan didn't pass LarkCode's checks:\n${problems.issues.map((i) => `- ${i}`).join("\n")}\n\nCorrect it.`,
     },
   ];
 }

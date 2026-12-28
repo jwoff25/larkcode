@@ -1,7 +1,7 @@
 import { lstat, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { WritablePathSchema } from "./answer-key.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
+import { WritablePathSchema } from "./file-content.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { atomicWrite, HarnessStore } from "./store.js";
 

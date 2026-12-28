@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
 import type { Chunk, Role } from "@larkcode/schema";
+import { changedFiles } from "./changed-files.js";
 import { currentChunk, nextDeliveredChunk } from "./chunk-state.js";
-import { explainedFiles } from "./chunk-writer.js";
 import { explainPrompt } from "./explain.js";
 import { describeFiles } from "./file-summaries.js";
 import { GitHelper } from "./git.js";
@@ -37,7 +37,7 @@ export async function reexplainChunk(projectRoot: string, options: ReexplainOpti
     store.readConfig(),
     store.readText(HARNESS_FILES.spec),
   ]);
-  const files = await explainedFiles(new GitHelper(root, { signal: options.signal }), chunk.baseSha, chunk.appliedSha);
+  const files = await changedFiles(new GitHelper(root, { signal: options.signal }), chunk.baseSha, chunk.appliedSha);
   const nextPlanChunk = nextDeliveredChunk(plan, index);
   const focus = options.focus?.trim();
   // The code is the same, so the summaries are still compared with how they read before the chunk.

@@ -10,6 +10,9 @@ import { ModeSchema, RoleSchema } from "./config.js";
 import { PhaseSchema } from "./cursor.js";
 import { DriftSchema } from "./replan.js";
 
+/** The longest `retryReason` kept in the log. */
+export const MAX_RETRY_REASON = 2_000;
+
 const base = { ts: z.iso.datetime() };
 
 /** LarkCode's state was created (or recreated with `--force`). */
@@ -107,6 +110,10 @@ export const ModelCallEventSchema = z.strictObject({
   cacheReadTokens: z.int().nonnegative().optional(),
   /** The input tokens written to the provider's prompt cache. */
   cacheWriteTokens: z.int().nonnegative().optional(),
+  /** Set when the model reached its thinking limit and was asked again: about how many tokens the first request sent. */
+  stoppedInputTokens: z.int().nonnegative().optional(),
+  /** Set when the model was asked again: what was wrong with its last reply. */
+  retryReason: z.string().max(MAX_RETRY_REASON).optional(),
 });
 
 /** One check command run in the temporary worktree, with how long it took and how it ended. */

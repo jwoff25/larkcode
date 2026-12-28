@@ -3,7 +3,7 @@ import type { DesignFile, PlanChunk, Preview } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate, trackActivity } from "./activity.js";
 import type { CheckWorktree } from "./checks.js";
-import type { SpecMock } from "./design-code.js";
+import { mocksOf, type SpecMock, splitDesignCode } from "./design-code.js";
 import { offPaletteIssues, renderDesignSystem } from "./design-system.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
 import { captureMocks, type MockCapture, mockDifferences, mockShownBy, withoutApproved } from "./mock-compare.js";
@@ -52,7 +52,7 @@ export interface DesignReviewInput {
   /** The HLD's design direction and design system, as Markdown. */
   direction: string;
   chunk: Pick<PlanChunk, "title" | "intent">;
-  laterChunks: readonly Pick<PlanChunk, "title">[];
+  laterChunks: readonly Pick<PlanChunk, "title" | "intent">[];
   /** What the screenshots are, in the order the images are attached. */
   images: readonly string[];
   /** What the automatic checks already found, so the reviewer doesn't repeat it. */
@@ -78,7 +78,8 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
     "- Look closely at every icon and illustration. A drawing that doesn't read as its subject, has parts that are " +
     "detached, misplaced or cut off, or clashes in style with the rest is major. Fix it by simplifying it, using an " +
     "icon library or removing it, never by adding detail.\n" +
-    "- Judge only what this chunk built. Later chunks add the parts listed under them: never ask for those.\n" +
+    "- Judge only what this chunk built. Later chunks add or restyle the parts listed under them: never ask for those, " +
+    "even when this chunk's shared styles made an old part look half done.\n" +
     "- The user accepted the page as it was before this chunk, and may have changed it by hand to differ from the " +
     "mock. When you have screenshots of it, never report anything that already looked that way in them, nor new parts " +
     "that follow a change seen there, unless restyling it is what this chunk is for.\n" +
@@ -98,7 +99,7 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
         `This chunk: ${chunk.title}\nIntent: ${chunk.intent}`,
         laterChunks.length === 0
           ? "This is the last chunk of the plan."
-          : `Later chunks (not built yet):\n${laterChunks.map((c) => `- ${c.title}`).join("\n")}`,
+          : `Later chunks (not built yet):\n${laterChunks.map((c) => `- ${c.title}: ${c.intent}`).join("\n")}`,
         automatic.length === 0
           ? "The automatic checks found nothing."
           : `The automatic checks already found:\n${automatic.map((issue) => `- ${issue}`).join("\n")}`,
@@ -154,6 +155,11 @@ export interface ReviewedChunk {
   files: readonly { path: string; content: string }[];
   chunk: PlanChunk;
   laterChunks: readonly PlanChunk[];
+  /**
+   * Tells which of the page's texts, at a commit of this chunk, a later chunk is there to style (see
+   * `textsForLater`); differences on those aren't this chunk's to fix. Unset: none are.
+   */
+  textsForLater?: (sha: string) => Promise<(text: string) => boolean>;
   /** The project before the chunk, whose look is the user's to change: the review never asks to undo it. */
   before: {
     sha: string;
@@ -197,20 +203,23 @@ export async function reviewChunkDesign(
     return earlierCaptures;
   };
   /** What differs from the mocks because of the chunk. The page before it is only opened when something differs. */
-  const newDifferences = async (pages: readonly PageCapture[]) => {
+  const newDifferences = async (pages: readonly PageCapture[], sha: string) => {
+    const isForLater = await reviewed.textsForLater?.(sha);
     const compare = (earlier: EarlierCaptures) =>
       pages.flatMap((page) =>
         mockDifferences(page, mockShownBy(page, mocks), {
           before: sameWidth(earlier.before, page),
           start: sameWidth(earlier.start, page),
+          isForLater,
         }),
       );
     return compare(NO_EARLIER_PAGES).length === 0 ? [] : compare(await earlierPages());
   };
   const remaining = async (sha: string) =>
-    mocks.length === 0 ? [] : newDifferences(await capturePreview(context, renderPage, sha));
+    mocks.length === 0 ? [] : newDifferences(await capturePreview(context, renderPage, sha), sha);
 
-  const differences = await newDifferences(captures);
+  noteUnseenMocks(context.spec, reviewed.chunk, captures, mocks);
+  const differences = await newDifferences(captures, reviewed.sha);
   if (reviewer === undefined) return { issues: differences, remaining };
   // The reviewer has to see what was already there, or it would ask to undo the user's own changes.
   const { before, start } = await earlierPages();
@@ -227,6 +236,26 @@ export async function reviewChunkDesign(
     automatic,
   });
   return { issues: [...automatic, ...looked], remaining };
+}
+
+/** Tells the user which mocked screens this chunk builds that the opened page didn't show, so weren't measured. */
+function noteUnseenMocks(
+  spec: string,
+  chunk: PlanChunk,
+  captures: readonly PageCapture[],
+  mocks: readonly MockCapture[],
+): void {
+  if (mocks.length === 0) return;
+  const all = mocksOf(spec);
+  const seen = new Set(captures.map((capture) => mockShownBy(capture, mocks)?.mock.screen));
+  const unseen = (splitDesignCode(spec, chunk).neededMocks ?? [])
+    .map((number) => all[number - 1]?.screen ?? "")
+    .filter((screen) => screen !== "" && !seen.has(screen));
+  if (unseen.length === 0) return;
+  narrate(
+    `The page I opened doesn't show ${[...new Set(unseen)].map((screen) => `“${screen}”`).join(" or ")}, so that part of ` +
+      "the chunk wasn't measured against its mock. Compare it yourself when you try the chunk.",
+  );
 }
 
 /** What a design review found. */

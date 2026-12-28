@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type ModelProvider, ProviderRequestError, type TextResponse, type ToolCall } from "@larkcode/providers";
@@ -8,6 +9,8 @@ import { withActivity } from "./activity.js";
 import { canLoop, MAX_LOOP_TURNS } from "./chunk-loop.js";
 import type { DeliveryEvent } from "./chunk-writer.js";
 import { MAX_UNCACHED_LOOP_TOKENS } from "./loop-spending.js";
+import { back } from "./rewind.js";
+import { approve } from "./session.js";
 import {
   explanationReply,
   filesReply,
@@ -103,6 +106,23 @@ describe("a chunk written in a loop", () => {
     expect(events.some((event) => event.type === "chunk-rewrite-failed")).toBe(false);
     expect(chunker.requests[0]?.system).toContain("`edit_file`");
     expect(chunker.requests[0]?.system).not.toContain("with either `edits` or `content`");
+  });
+
+  it("takes a file out of the project, and again when the kept chunk comes back", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    await writeFile(join(root, "tailwind.config.ts"), "export default {};\n");
+    const { presented } = await deliver(root, [
+      uses(write(SUM, SUM_V1), call("delete_file", { path: "tailwind.config.ts" }), call("finish")),
+    ]);
+    const isThere = () => existsSync(join(root, "tailwind.config.ts"));
+    expect(presented.chunk.changes.map((change) => change.file)).toEqual([SUM, "tailwind.config.ts"]);
+    expect(isThere()).toBe(false);
+
+    await back(root);
+    expect(isThere()).toBe(true);
+    await approve(root);
+    await presentChunk(root, { providerFor: () => scriptedProvider([]).provider, env: process.env });
+    expect(isThere()).toBe(false);
   });
 
   it("goes on in the same conversation when LarkCode finds the handed-over chunk wrong", async () => {

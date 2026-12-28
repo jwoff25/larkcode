@@ -4,5 +4,6 @@ export * from "./errors.js";
 export * from "./factory.js";
 export * from "./model-list.js";
 export * from "./prompt-size.js";
+export * from "./repair.js";
 export * from "./structured.js";
 export * from "./types.js";

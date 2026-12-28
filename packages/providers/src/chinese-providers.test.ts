@@ -203,8 +203,25 @@ describe("createProvider: Chinese model makers", () => {
         expect(asked).toMatch(/Hi\\n\\nYou have already thought about this.*wait wait/);
         // The thinking of the stopped call is counted, though the API never reported it.
         expect(reply.usage.outputTokens).toBeGreaterThan(QWEN_THINKING_BUDGET);
+        expect(reply.stopped?.inputTokens).toBeGreaterThan(0);
+        expect(reply.stopped?.outputTokens).toBeGreaterThan(QWEN_THINKING_BUDGET);
       },
     );
+
+    it("may think longer about a long prompt, which costs more to send again, up to a point", async () => {
+      const calls = async (promptChars: number, thoughtChars: number, ref: ModelRef = tokenPlan) => {
+        const { fetch, requests } = scriptedFetch([thinkingReply(thoughtChars), { body: openAiTextReply("done") }]);
+        const messages = [{ role: "user" as const, content: "x".repeat(promptChars) }];
+        await createProvider(ref, { env: KEYS, fetch }).generateText({ system: "S", messages });
+        return requests.length;
+      };
+      // 60,000 characters are about 16,700 tokens of thought; 300,000 about 83,000 of prompt.
+      expect(await calls(100, 60_000)).toBe(2);
+      expect(await calls(300_000, 60_000)).toBe(1);
+      expect(await calls(3_000_000, 100_000)).toBe(2);
+      // A budget set by hand is kept to.
+      expect(await calls(300_000, 60_000, { ...tokenPlan, thinkingBudget: QWEN_THINKING_BUDGET })).toBe(2);
+    });
 
     it("isn't stopped while it keeps to the limit", async () => {
       const { fetch, requests } = scriptedFetch([thinkingReply(QWEN_THINKING_BUDGET * 3)]);

@@ -4888,6 +4888,9 @@ I'm asking the chunker to start on the current versions instead." No build ran f
 `package.json` uses the newest major versions. It asks only once per chunk: if the chunker keeps an old version, the
 chunk is checked as it is.
 
+A chunker that writes step by step hears it right after it writes `package.json`: its next step changes the version,
+with no separate line in the chat.
+
 ### DV-2 Packages you already chose are left alone
 
 1. In a project whose `package.json` already pins an old version (such as `"next": "^14.0.0"`), work through a chunk
@@ -5249,7 +5252,7 @@ reached; then the models you have pulled.
 
 **Expected:** Changes shows only the lines the request needs, and the rest of the file is untouched. The chunk arrives
 much sooner than writing the whole file would take. If the chat says "Some edits to … didn't match the file, so I'm
-asking for that file again", the chunk still arrives complete.
+asking for those again", the chunk still arrives complete.
 
 ### SE-2 A chunk that breaks an older test
 
@@ -5315,3 +5318,44 @@ you get has it fixed. Most chunks have nothing to fix. 2. No review step.
 
 **Expected:** 1. It is kept, and `larkcode config` shows it. 2. High takes longer and uses more output tokens (see
 **Token use**) on a model that thinks; a model that doesn't works as before.
+
+## Corrections instead of rewrites (CR)
+
+Use DeepSeek as the planner, chunker and explainer, then repeat CR-1 and CR-2 with a strong model. `log.jsonl` is in the
+project's state folder.
+
+### CR-1 A rejected answer is corrected, not written again
+
+1. Work through three or more chunks of a project with a UI, then look for `retryReason` in `log.jsonl`.
+
+**Expected:** a call that was asked again says why. For a long answer, such as an explanation or a chunk plan, the next
+call has far fewer output tokens than the first (hundreds, not thousands). No explanation is written three times.
+
+### CR-2 The chunker edits instead of rewriting
+
+1. Ask for a change to a few lines of a long file, and to remove a config file that is no longer used.
+2. Look at the steps and at Changes.
+
+**Expected:** the steps edit the long file and never write it whole. The unused file is really gone from the project
+once the chunk is shown, and comes back when you go back past the chunk. Files outside the chunk change only where the
+chunk needs it.
+
+### CR-3 Thinking that runs long
+
+1. Run a chunk with DeepSeek in a project of some size, then look for `stoppedInputTokens` in `log.jsonl`.
+
+**Expected:** few calls have it (it was 3 to 5 in every chunk before). **Token use** counts those tokens.
+
+### CR-4 The design review keeps to the chunk
+
+1. In a project with three mocks and a chunk for each screen, let the first chunk change the global styles only.
+2. Work on to a chunk that builds a screen the start page doesn't show.
+
+**Expected:** 1. The review doesn't have the first chunk build or restyle what a later chunk is for. What it does build
+matches its mock exactly. 2. The chat says that screen wasn't measured against its mock.
+
+### CR-5 A bug fix in your own edit
+
+1. Put a one-line bug into a long file by hand, then approve the chunk.
+
+**Expected:** the fix the review offers changes only the lines around the bug.

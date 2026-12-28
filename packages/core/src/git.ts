@@ -273,15 +273,21 @@ export class GitHelper {
   }
 
   /**
-   * Builds a commit whose tree is `base`'s tree with `files` written over it, and whose parent is `base`. Uses a
-   * throwaway index and writes objects only, so the working tree, HEAD and staging area are untouched. Files that
-   * already exist keep their mode. Paths are relative to `cwd`, which may be below the repository's top. A
+   * Builds a commit whose tree is `base`'s tree with `files` written over it and `deleted` taken out, and whose
+   * parent is `base`. Uses a throwaway index and writes objects only, so the working tree, HEAD and staging area are
+   * untouched. Files that already exist keep their mode. Paths are relative to `cwd`, which may be below the repository's top. A
    * file whose content stands for a file from the chat (`chatFileStandIn`) or for a binary file (`showFile`) gets that
    * file's bytes. Returns the new commit's sha; point a ref at it to keep it.
    * @throws LarkCodeError when a file stands for a chat file there is none of.
    */
-  async commitFiles(options: { base: string; files: readonly FileContent[]; message: string }): Promise<string> {
-    const { base, files, message } = options;
+  async commitFiles(options: {
+    base: string;
+    files: readonly FileContent[];
+    /** Files to take out of `base`'s tree; one it doesn't have is ignored. */
+    deleted?: readonly string[];
+    message: string;
+  }): Promise<string> {
+    const { base, files, deleted = [], message } = options;
     const [{ gitDir, prefix }, identity, modes] = await Promise.all([
       this.paths(),
       this.identityEnv(),
@@ -291,7 +297,7 @@ export class GitHelper {
     try {
       const env = { ...identity, GIT_INDEX_FILE: tmpIndex };
       await this.git(["read-tree", base], { env });
-      const entries: string[] = [];
+      const entries = deleted.map((path) => indexInfoLine({ path: prefix + path, entry: undefined }));
       for (const file of files) {
         const blob = await this.blobFor(file);
         const path = prefix + file.path;

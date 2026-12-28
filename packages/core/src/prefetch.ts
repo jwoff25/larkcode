@@ -7,8 +7,9 @@ import {
   type PlanChunk,
   PREFETCH_REF_PREFIX,
 } from "@larkcode/schema";
+import { changedFiles } from "./changed-files.js";
 import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
-import { type ChunkWriterOptions, explainChunk, explainedFiles, generateForPlan } from "./chunk-writer.js";
+import { type ChunkWriterOptions, explainChunk, generateForPlan } from "./chunk-writer.js";
 import { GitHelper } from "./git.js";
 import { chunkAsApproved, EDIT_CHECK_LABEL } from "./kept-chunks.js";
 import { isReadOnly } from "./read-only.js";
@@ -69,7 +70,7 @@ export async function prefetchNextChunk(projectRoot: string, options: PrefetchOp
     onProgress: options.onProgress ?? (() => {}),
   });
   if (!(await git.hasChanges(baseSha, sha, PROJECT_PATHSPEC))) return { outcome: "discarded" };
-  const files = await explainedFiles(git, baseSha, sha);
+  const files = await changedFiles(git, baseSha, sha);
   const explanation = await explainChunk({ ...context, spec, config, planChunk: next, files });
 
   // The user may have gone back or changed the plan while the chunk was written. If they approved the current chunk,

@@ -124,6 +124,16 @@ export interface TextRequest {
    * that off (DeepSeek, Qwen and the Token Plan). Others ignore it.
    */
   thinking?: false;
+  /** Set when the model is asked again: what was wrong with its last reply. For logs only; never sent. */
+  retryReason?: string;
+}
+
+/** A call that was stopped because the model reached its thinking limit, before it was asked again to answer. */
+export interface StoppedThinking {
+  /** About how many tokens were sent, by LarkCode's own estimate: a stopped call reports no counts. */
+  inputTokens: number;
+  /** About how many tokens the model had thought. */
+  outputTokens: number;
 }
 
 /** Token counts for one or more calls. Some providers don't report them, so all are optional. */
@@ -152,6 +162,8 @@ export interface TextResponse {
    * their signed or hidden reasoning sent back with their tool calls. Plain JSON, so it can be saved.
    */
   turn?: unknown;
+  /** Set when this reply took a second request, because the model reached its thinking limit in the first. */
+  stopped?: StoppedThinking;
   /** Non-fatal notes from the API layer, such as an unsupported setting or a capped output limit. */
   warnings: readonly string[];
 }

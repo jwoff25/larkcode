@@ -11,12 +11,26 @@ import {
 } from "@larkcode/providers";
 import { z } from "zod";
 import { narrate, reportActivity, reportingCalls, uniqueActivityKey } from "./activity.js";
-import { WritablePathSchema } from "./answer-key.js";
-import { type CheckStep, type CheckWorktree, compareWithBase, describeFailure, smokeSteps } from "./checks.js";
+import {
+  type CheckStep,
+  type CheckWorktree,
+  compareWithBase,
+  describeFailure,
+  isDependencyManifest,
+  smokeSteps,
+} from "./checks.js";
 import { promptAllowance, promptRoom, windowScale } from "./context-window.js";
+import { type LatestVersionLookup, outdatedAddedDependencies, outdatedDependencyIssue } from "./dependency-versions.js";
 import { hideIfEnvFile } from "./env-files.js";
-import { applyEdits, FileEditSchema, type FilesReply, type WithWholeFiles } from "./file-edits.js";
-import type { FileContent, GitHelper } from "./git.js";
+import { WritablePathSchema } from "./file-content.js";
+import {
+  applyFittingEdits,
+  type ChangedFiles,
+  FileEditSchema,
+  type FilesReply,
+  type WithWholeFiles,
+} from "./file-edits.js";
+import type { GitHelper } from "./git.js";
 import type { LoopSpending } from "./loop-spending.js";
 import { commitSource, ProjectExplorer, type ProjectToolCall } from "./project-tools.js";
 import { fitInput } from "./prompt-fit.js";
@@ -57,7 +71,8 @@ export const LOOP_FILE_RULES: FileChangeRules = {
   change:
     "Change files with the tools: `edit_file` for a file that exists (small edits, each `find` copied exactly from " +
     "the file, without line numbers, and appearing only once in it), `write_file` for a new file or one that " +
-    "changes almost entirely. Read a file you haven't seen before you change it.",
+    "changes almost entirely, `delete_file` for one the chunk replaces or no longer needs (never leave an empty stub). " +
+    "Read a file you haven't seen before you change it.",
   nothingToDo: "change nothing and call `finish`",
 };
 
@@ -79,6 +94,10 @@ export interface FilesPrompt<TInput, TOutput extends FilesReply> extends RolePro
     finish: z.ZodType<Omit<TOutput, "files">>;
     /** Why the model may not change `path`, or undefined when it may. */
     pathProblem(path: string): string | undefined;
+    /** Why the model may not delete `path`, although it may change it. Unset: it may. */
+    deleteProblem?(path: string): string | undefined;
+    /** Whether `path` is one the work is about, not one it may only touch to fit its own changes in. Unset: all are. */
+    isOwnFile?(path: string): boolean;
   };
 }
 
@@ -91,6 +110,8 @@ export interface ChunkLoopContext {
   worktree: Pick<CheckWorktree, "run" | "commandFor">;
   /** What the chunk has cost so far; once it is spent, the model gets one more request to finish. */
   spending: LoopSpending;
+  /** Looks up packages' current versions; unset, none are. */
+  latestVersion?: LatestVersionLookup;
   /** Called before the model's checks run. */
   onChecking: () => void;
   signal?: AbortSignal;
@@ -98,12 +119,12 @@ export interface ChunkLoopContext {
 
 /**
  * How a stretch of a loop ended: with the files it changed, or the reason it can't go on this way. `spent` comes with
- * the files of the unfinished chunk.
+ * what is done of the unfinished chunk.
  */
 export type LoopOutcome<TOutput extends FilesReply> =
   | { ok: true; value: WithWholeFiles<TOutput> }
   | { ok: false; reason: "refused" | "stuck" }
-  | { ok: false; reason: "spent"; files: FileContent[] };
+  | { ok: false; reason: "spent"; done: ChangedFiles };
 
 const ReadFileSchema = z.strictObject({
   path: z.string().describe("The file, relative to the project"),
@@ -122,6 +143,7 @@ const EditFileSchema = z.strictObject({
   edits: z.array(FileEditSchema).min(1).describe("Applied in order; `find` must appear exactly once in the file"),
 });
 const WriteFileSchema = z.strictObject({ path: WritablePathSchema, content: z.string() });
+const DeleteFileSchema = z.strictObject({ path: WritablePathSchema });
 const RunChecksSchema = z.strictObject({});
 
 const WORK_TOOLS: readonly ToolDefinition[] = [
@@ -130,13 +152,19 @@ const WORK_TOOLS: readonly ToolDefinition[] = [
   { name: "list_files", description: "Lists a folder's files and folders.", input: ListFilesSchema },
   {
     name: "edit_file",
-    description: "Changes parts of a file that exists. Nothing changes when an edit doesn't fit the file.",
+    description:
+      "Changes parts of a file that exists. An edit that doesn't fit the file is reported; the others are made.",
     input: EditFileSchema,
   },
   {
     name: "write_file",
     description: "Creates a file, or replaces all of one, with `content`.",
     input: WriteFileSchema,
+  },
+  {
+    name: "delete_file",
+    description: "Deletes a file the chunk replaces or no longer needs.",
+    input: DeleteFileSchema,
   },
   {
     name: "run_checks",
@@ -170,8 +198,10 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
   private readonly messages: Message[] = [];
   /** The results of the latest calls, sent with whatever is said to the model next. */
   private pending: ToolResult[] = [];
-  /** The files changed so far, whole. */
-  private readonly changed: Map<string, string>;
+  /** The files changed so far, whole; undefined for one that is deleted. */
+  private readonly changed: Map<string, string | undefined>;
+  /** Packages the model has been told are old, and files it has been told aren't the chunk's: once is enough. */
+  private readonly toldAbout = new Set<string>();
   /** The commit that holds `changed`, until the next change. */
   private commit: string | undefined;
   private readonly tools: readonly ToolDefinition[];
@@ -188,9 +218,12 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     private readonly prompt: FilesPrompt<TInput, TOutput>,
     private readonly input: TInput,
     private readonly context: ChunkLoopContext,
-    previous: readonly FileContent[] = [],
+    previous: ChangedFiles = { files: [] },
   ) {
-    this.changed = new Map(previous.map((file) => [file.path, file.content]));
+    this.changed = new Map([
+      ...previous.files.map((file) => [file.path, file.content] as const),
+      ...(previous.deleted ?? []).map((path) => [path, undefined] as const),
+    ]);
     this.tools = [
       ...WORK_TOOLS,
       { name: "finish", description: "Ends your work on the chunk and hands it over.", input: prompt.loop.finish },
@@ -214,13 +247,13 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       if (!(await this.makeRoom())) break;
       const reply = await this.ask(shouldThink);
       if (reply === "refused") return { ok: false, reason: "refused" };
-      spending.add(reply.usage);
+      spending.add(reply.usage, reply.stopped);
       const wasCutOff = reply.finishReason === "length";
       shouldThink = !wasCutOff;
       const text = withoutThinking(reply.text).trim();
       const calls = reply.toolCalls ?? [];
       if (calls.length === 0) {
-        if (isLastRequest) return { ok: false, reason: "spent", files: this.files() };
+        if (isLastRequest) return { ok: false, reason: "spent", done: this.changes() };
         wasted += 1;
         // An empty assistant turn is refused by some APIs.
         this.messages.push({ role: "assistant", content: wasCutOff || text === "" ? "(no tool called)" : text });
@@ -231,7 +264,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       if (text !== "") narrate(text);
       const { finished, isWasted } = await this.runCalls(calls);
       if (finished) return { ok: true, value: this.result(finished) };
-      if (isLastRequest) return { ok: false, reason: "spent", files: this.files() };
+      if (isLastRequest) return { ok: false, reason: "spent", done: this.changes() };
       if (spending.isSpent) {
         spending.tell();
         isLastRequest = true;
@@ -350,16 +383,19 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
         return this.withInput(call, EditFileSchema, async ({ path, edits }) => {
           const current = await this.currentFile(path);
           if (current === undefined) return failed(`${path} doesn't exist. Create it with write_file.`);
-          const result = applyEdits(current, edits);
-          if (!result.ok) {
-            return failed(`Nothing changed: ${result.problem}. Read the file again and copy \`find\` exactly.`);
-          }
-          return this.change(path, result.content, `Editing \`${path}\``);
+          const { content, applied, problems } = applyFittingEdits(current, edits);
+          const done = applied === 0 ? undefined : await this.change(path, content, `Editing \`${path}\``);
+          if (done?.isError || (done && problems.length === 0)) return done;
+          const made = applied === 0 ? "Nothing changed" : `${applied} of ${edits.length} edits are made`;
+          return failed(
+            `${made}; ${problems.join("; ")}. Read that part of the file again, copy \`find\` exactly, and send ` +
+              `only what is missing.${done ? `\n${done.output}` : ""}`,
+          );
         });
       case "write_file":
-        return this.withInput(call, WriteFileSchema, ({ path, content }) =>
-          this.change(path, content, `Writing \`${path}\``),
-        );
+        return this.withInput(call, WriteFileSchema, ({ path, content }) => this.write(path, content));
+      case "delete_file":
+        return this.withInput(call, DeleteFileSchema, ({ path }) => this.delete(path));
       case "run_checks":
         return this.withInput(call, RunChecksSchema, () => this.runChecks());
       default:
@@ -386,14 +422,70 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     return { output: await explorer.run(call) };
   }
 
-  private change(path: string, content: string, activity: string): CallResult {
+  private async change(path: string, content: string, activity: string, note = ""): Promise<CallResult> {
     const problem = this.prompt.loop.pathProblem(path);
     if (problem !== undefined) return failed(problem);
     report(activity);
+    this.set(path, content);
+    const notes = [note, this.scopeNote(path), await this.versionNote(path, content)].filter((text) => text !== "");
+    return { output: [`Done: ${path} now has ${content.split("\n").length} lines.`, ...notes].join("\n") };
+  }
+
+  /** `write_file`: refused for a file that is only the chunk's to fit in with, since it would be rewritten whole. */
+  private async write(path: string, content: string): Promise<CallResult> {
+    const current = await this.currentFile(path);
+    const isOwn = this.prompt.loop.isOwnFile?.(path) ?? true;
+    if (current !== undefined && !isOwn && this.prompt.loop.pathProblem(path) === undefined) {
+      return failed(`${path} isn't one of the chunk's files, so change only the lines it needs, with edit_file.`);
+    }
+    const note = current !== undefined && isMostlyTheSame(current, content) ? REWRITE_NOTE : "";
+    return this.change(path, content, `Writing \`${path}\``, note);
+  }
+
+  private async delete(path: string): Promise<CallResult> {
+    const { git, baseSha } = this.context;
+    const { pathProblem, deleteProblem } = this.prompt.loop;
+    if ((await this.currentFile(path)) === undefined) return failed(`${path} doesn't exist.`);
+    const isInBase = (await git.tryShowFile(baseSha, path)) !== undefined;
+    // A file this chunk made is always its own to take back.
+    const problem = isInBase ? (pathProblem(path) ?? deleteProblem?.(path)) : undefined;
+    if (problem !== undefined) return failed(problem);
+    report(`Deleting \`${path}\``);
+    this.set(path, undefined);
+    if (!isInBase) this.changed.delete(path);
+    return { output: `Done: ${path} is deleted. Anything that still imports it has to change too.` };
+  }
+
+  private set(path: string, content: string | undefined): void {
     this.changed.set(path, content);
     this.commit = undefined;
     this.repeats.clear();
-    return { output: `Done: ${path} now has ${content.split("\n").length} lines.` };
+  }
+
+  /** Says, the first time, that a file isn't the chunk's own; "" when it is. */
+  private scopeNote(path: string): string {
+    if (this.prompt.loop.isOwnFile?.(path) !== false || !this.isNews(path)) return "";
+    return (
+      `${path} isn't one of the chunk's files. Keep only what the chunk's own code needs there, and leave any other ` +
+      "problem you see in it for the user."
+    );
+  }
+
+  /** Says which packages a manifest now adds at an old major version, each once; "" when none. */
+  private async versionNote(path: string, content: string): Promise<string> {
+    const { git, baseSha, latestVersion } = this.context;
+    if (latestVersion === undefined || !isDependencyManifest(path)) return "";
+    const before = await git.tryShowFile(baseSha, path);
+    const outdated = (await outdatedAddedDependencies([{ path, before, after: content }], latestVersion)).filter(
+      (dep) => this.isNews(`${dep.registry}:${dep.name}`),
+    );
+    return outdated.length === 0 ? "" : outdatedDependencyIssue(outdated);
+  }
+
+  private isNews(topic: string): boolean {
+    if (this.toldAbout.has(topic)) return false;
+    this.toldAbout.add(topic);
+    return true;
   }
 
   private async runChecks(): Promise<CallResult> {
@@ -429,7 +521,8 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
   /** What a file holds now, with an env file's values hidden; undefined when it doesn't exist. */
   private async currentFile(path: string): Promise<string | undefined> {
     const { git, baseSha } = this.context;
-    return this.changed.get(path) ?? (await hideIfEnvFile(git.cwd, path, await git.tryShowFile(baseSha, path)));
+    if (this.changed.has(path)) return this.changed.get(path);
+    return await hideIfEnvFile(git.cwd, path, await git.tryShowFile(baseSha, path));
   }
 
   private async currentCommit(): Promise<string> {
@@ -437,18 +530,20 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     if (this.changed.size === 0) return baseSha;
     this.commit ??= await git.commitFiles({
       base: baseSha,
-      files: this.files(),
+      ...this.changes(),
       message: "LarkCode: chunk in progress",
     });
     return this.commit;
   }
 
-  private files(): FileContent[] {
-    return [...this.changed].map(([path, content]) => ({ path, content }));
+  private changes(): ChangedFiles {
+    const files = [...this.changed].flatMap(([path, content]) => (content === undefined ? [] : [{ path, content }]));
+    const deleted = [...this.changed].flatMap(([path, content]) => (content === undefined ? [path] : []));
+    return { files, ...(deleted.length > 0 ? { deleted } : {}) };
   }
 
   private result(said: Omit<TOutput, "files">): WithWholeFiles<TOutput> {
-    return { ...said, files: this.files() };
+    return { ...said, ...this.changes() };
   }
 
   /**
@@ -497,7 +592,23 @@ const CUT_OFF_NOTE =
 /** For models that otherwise think in circles (see `DECISIVE_THINKING_RULE`). */
 const BRISK_STEPS_RULE =
   "Think briefly between steps: decide the next step from what you know, take it, and learn from its result. Don't " +
-  "reopen a decision unless a result contradicts it.";
+  "reopen a decision unless a result contradicts it. Don't draft code in your thoughts, not even part of a file: work " +
+  "out what it must do, then write it once, in the tool call.";
+
+const REWRITE_NOTE =
+  "Most of that file was already there. Next time send only what changes, with edit_file: it is quicker and can't " +
+  "change the rest by accident.";
+
+/** A file shorter than this is no trouble to write again. */
+const MIN_REWRITE_LINES = 40;
+
+/** Whether a long file was written again although at least three quarters of its lines stay. */
+function isMostlyTheSame(before: string, after: string): boolean {
+  const lines = before.split("\n");
+  if (lines.length < MIN_REWRITE_LINES) return false;
+  const kept = new Set(after.split("\n"));
+  return lines.filter((line) => kept.has(line)).length >= lines.length * 0.75;
+}
 
 function problemsText(problems: readonly string[]): string {
   return (

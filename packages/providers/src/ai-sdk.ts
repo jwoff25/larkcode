@@ -15,7 +15,7 @@ import {
 } from "ai";
 import { z } from "zod";
 import { errorMessage, ProviderRequestError } from "./errors.js";
-import { fractionalTokens } from "./prompt-size.js";
+import { estimateRequestTokens, fractionalTokens } from "./prompt-size.js";
 import { withPerCallText } from "./structured.js";
 import type {
   FinishReason,
@@ -57,10 +57,11 @@ export interface AiSdkProviderOptions {
   noThinkingOptions?: ProviderOptions;
   /**
    * About how many tokens the model may think before it answers. A model that reaches it is stopped and asked again
-   * with what it thought so far and thinking switched off, for APIs that ignore a limit of their own. Needs
+   * with what it thought so far and thinking switched off, for APIs that ignore a limit of their own. Given about how
+   * many tokens the prompt is, since that is what stopping costs: it is sent again, and rarely from the cache. Needs
    * `noThinkingOptions` and a model that streams its reasoning; unset, nothing is stopped.
    */
-  thinkingLimit?: number;
+  thinkingLimit?: (promptTokens: number) => number;
   /**
    * How hard the model thinks. The SDK turns it into each API's own setting, and into the nearest level a model it
    * knows supports. Unset leaves the model's default.
@@ -109,7 +110,10 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
   }
 
   async function generate(request: TextRequest): Promise<TextResponse> {
-    const limit = request.thinking === false || !options.noThinkingOptions ? undefined : options.thinkingLimit;
+    const limit =
+      request.thinking === false || !options.noThinkingOptions
+        ? undefined
+        : options.thinkingLimit?.(estimateRequestTokens(request));
     const response = await attempt(request, limit);
     return "stoppedThinking" in response ? answerFrom(response.stoppedThinking, request) : response;
   }
@@ -119,10 +123,13 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
     const messages = withPerCallText(request.messages, stopThinkingNote(thoughts, request.tools !== undefined));
     const response = (await attempt({ ...request, messages, thinking: false }, undefined)) as TextResponse;
     const { usage, turn } = response;
+    const thoughtTokens = Math.ceil(fractionalTokens(thoughts));
     return {
       ...response,
       // The stopped call reports no usage, but its thinking is billed.
-      usage: { ...usage, outputTokens: (usage.outputTokens ?? 0) + Math.ceil(fractionalTokens(thoughts)) },
+      usage: { ...usage, outputTokens: (usage.outputTokens ?? 0) + thoughtTokens },
+      // Its input isn't added: callers read `inputTokens` as the size of the prompt.
+      stopped: { inputTokens: estimateRequestTokens(request), outputTokens: thoughtTokens },
       // Sent back with the tools' results, so the model doesn't think it all through again.
       ...(turn === undefined ? {} : { turn: withThoughts(turn as ModelMessage[], thoughts) }),
     };

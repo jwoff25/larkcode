@@ -1,5 +1,5 @@
 import type { ModelProvider } from "@larkcode/providers";
-import { type CheckCommands, type CheckStatus, ProjectPathSchema } from "@larkcode/schema";
+import type { CheckCommands, CheckStatus } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
 import { missingChatFileIssues } from "./chat-files.js";
@@ -24,10 +24,19 @@ import {
 } from "./dependency-versions.js";
 import { designCodeRuleFor } from "./design-code.js";
 import { ENV_FILES_RULE } from "./env-files.js";
+import { refineUniquePaths } from "./file-content.js";
+import {
+  currentFileReader,
+  FILE_CHANGES_RULE,
+  type FileChange,
+  FileChangeSchema,
+  runFilesRole,
+  withOmittedFiles,
+} from "./file-edits.js";
 import type { FileContent, GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
-import { type RolePrompt, runRole } from "./roles.js";
-import { isPrivatePath, renderFile } from "./snapshot.js";
+import type { RolePrompt } from "./roles.js";
+import { renderFile } from "./snapshot.js";
 import { writingGuide } from "./writing-guide.js";
 
 /** How many times the planner may write the answer key before LarkCode gives up: the first try plus two fixes. */
@@ -36,33 +45,13 @@ export const MAX_ANSWER_KEY_ROUNDS = 3;
 /** The checks the answer key must pass, in order. */
 const ANSWER_KEY_STEPS: readonly CheckStep[] = ["setup", "build", "test"];
 
-/**
- * A path a model may write: inside the project and outside LarkCode's state and git's folders. Env files are fine: the
- * model sees and writes their values hidden (see env-files.ts).
- */
-export const WritablePathSchema = ProjectPathSchema.refine(
-  (path) => !isPrivatePath(path),
-  "must not be inside a .harness or .git folder",
-);
-
-/** One whole file, as a model writes it. */
-export const FileContentSchema = z.strictObject({ path: WritablePathSchema, content: z.string() });
-
-/** A zod refinement that reports any path listed twice in an array of `{ path }`. */
-export function refineUniquePaths(files: readonly { path: string }[], ctx: z.RefinementCtx): void {
-  const seen = new Set<string>();
-  files.forEach((file, i) => {
-    if (seen.has(file.path))
-      ctx.addIssue({ code: "custom", path: [i, "path"], message: `${file.path} is listed twice` });
-    seen.add(file.path);
-  });
-}
-
-/** The planner's reference implementation: every file it adds or changes, in full. */
+/** The planner's reference implementation: every file it adds or changes, as small edits or whole. */
 export const AnswerKeyOutputSchema = z.strictObject({
-  files: z.array(FileContentSchema).min(1).superRefine(refineUniquePaths),
+  files: z.array(FileChangeSchema).min(1).superRefine(refineUniquePaths),
 });
-export type AnswerKeyOutput = z.infer<typeof AnswerKeyOutputSchema>;
+export interface AnswerKeyOutput {
+  files: FileChange[];
+}
 
 /** Input to the answer-key prompt. */
 export interface AnswerKeyPromptInput {
@@ -71,7 +60,7 @@ export interface AnswerKeyPromptInput {
   project: string;
   checks: CheckCommands | undefined;
   /** Set on a retry: the previous attempt and how its checks failed. */
-  failure?: { files: readonly FileContent[]; problem: string };
+  failure?: { files: FileContent[]; problem: string };
 }
 
 /** Asks the planner for the complete reference implementation of the approved spec. */
@@ -82,7 +71,8 @@ export const answerKeyPrompt: RolePrompt<AnswerKeyPromptInput, AnswerKeyOutput> 
     "You are the planner in LarkCode, a coding harness that designs a whole solution first, then delivers it to a " +
     "human in small, reviewed chunks with explanations.\n\n" +
     "Write the complete reference implementation (the answer key) of the approved spec: every file you add or " +
-    "change, each in full. Files you don't list stay as they are. Include the tests the spec calls for. The answer " +
+    `change. Files you don't list stay as they are. ${FILE_CHANGES_RULE} ` +
+    "Include the tests the spec calls for. The answer " +
     "key is checked by running the project's setup, build and test commands in a fresh copy of the project, and it " +
     "must pass them. It is hidden from the user and is later delivered in small chunks, so write code a person " +
     "will read and learn from, idiomatic for the project. Never write files inside a .git folder. " +
@@ -104,7 +94,7 @@ export const answerKeyPrompt: RolePrompt<AnswerKeyPromptInput, AnswerKeyOutput> 
       { role: "assistant" as const, content: failure.files.map((f) => renderFile(f.path, f.content)).join("\n\n") },
       {
         role: "user" as const,
-        content: `Those files failed a check.\n${failure.problem}\n\nFix the problem and return the complete set of files again.`,
+        content: `Those files failed a check.\n${failure.problem}\n\nFix the problem and return only the files you change to do it. The others stay as they are above, and so do the parts of a file you leave alone.`,
       },
     ];
   },
@@ -157,7 +147,13 @@ export async function writeAnswerKey(context: WriteAnswerKeyContext): Promise<Ch
   let stopped: string | undefined;
   for (let round = 1; round <= MAX_ANSWER_KEY_ROUNDS; round++) {
     onProgress({ type: "answer-key-writing", round });
-    const { value } = await runRole(planner, answerKeyPrompt, { ...input, failure }, { signal, explorer });
+    const answer = await runFilesRole(
+      planner,
+      answerKeyPrompt,
+      { ...input, failure },
+      { signal, explorer, readCurrent: currentFileReader(git, baseSha, failure) },
+    );
+    const value = failure === undefined ? answer : withOmittedFiles(answer, failure);
     const missingFiles = await missingChatFileIssues(git.cwd, value.files);
     if (missingFiles.length > 0 && round < MAX_ANSWER_KEY_ROUNDS) {
       failure = { files: value.files, problem: missingFiles.join("\n") };

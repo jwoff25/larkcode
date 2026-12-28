@@ -5,12 +5,16 @@ import {
   FileSummarySchema,
   FolderPurposeSchema,
   isNewFile,
+  type LineRangeSchema,
   type PlanChunk,
   TOP_FOLDER,
+  type UnitTest,
   UnitTestSchema,
   WhyNoteSchema,
 } from "@larkcode/schema";
 import { z } from "zod";
+import { CHANGE_MARKS, markChanges } from "./changed-lines.js";
+import { withoutMocks } from "./design-code.js";
 import type { RolePrompt } from "./roles.js";
 import { writingGuide } from "./writing-guide.js";
 
@@ -46,6 +50,7 @@ const ExplanationShapeSchema = z.strictObject({
 });
 export type Explanation = z.output<typeof ExplanationShapeSchema>;
 type ExplanationInput = z.input<typeof ExplanationShapeSchema>;
+type LineRange = z.infer<typeof LineRangeSchema>;
 
 /** A file the chunk changed, as it reads afterwards, with its diff. */
 export interface ExplainedFile {
@@ -55,67 +60,105 @@ export interface ExplainedFile {
   patch: string;
 }
 
+/** The changed files a chunk's notes can point into, by path, each with its text and line count. */
+type NotedFiles = ReadonlyMap<string, { content: string; lines: number }>;
+
+/**
+ * Fixes the slips in an explanation that have one obvious fix, so they don't cost another model call: a range that
+ * runs past the end of its file stops there, notes on files or folders the chunk didn't change are dropped (unless that
+ * leaves no annotation), tested code outside the chunk loses its lines and tested code inside it without lines gets
+ * the ones its name is on, and the last chunk has no `next`. Pure.
+ */
+function tidyExplanation(
+  value: Explanation,
+  files: NotedFiles,
+  folders: readonly string[],
+  hasNext: boolean,
+): Explanation {
+  const clamped = <T extends { file: string; range: LineRange }>(note: T): T[] => {
+    const lines = files.get(note.file)?.lines ?? 0;
+    if (note.range.startLine > lines) return [];
+    return [{ ...note, range: { ...note.range, endLine: Math.min(note.range.endLine, lines) } }];
+  };
+  const annotations = value.annotations.flatMap(clamped);
+  return {
+    ...value,
+    annotations: annotations.length > 0 ? annotations : value.annotations,
+    unitTests: value.unitTests.flatMap(clamped).map((test) => ({ ...test, covers: tidyCovers(test.covers, files) })),
+    filePurposes: value.filePurposes.filter((entry) => files.has(entry.file)),
+    folderPurposes: value.folderPurposes.filter((entry) => folders.includes(entry.folder)),
+    next: hasNext ? value.next : null,
+  };
+}
+
+function tidyCovers(covers: UnitTest["covers"], files: NotedFiles): UnitTest["covers"] {
+  const file = files.get(covers.file);
+  if (!file) return { ...covers, range: null };
+  if (covers.range !== null && covers.range.startLine <= file.lines) {
+    return { ...covers, range: { ...covers.range, endLine: Math.min(covers.range.endLine, file.lines) } };
+  }
+  const line = lineNaming(covers.name, file.content);
+  return { ...covers, range: line === undefined ? covers.range : { startLine: line, endLine: line } };
+}
+
+/** The line that declares `name` in `content`, or else the first that mentions it; undefined when none does. */
+function lineNaming(name: string, content: string): number | undefined {
+  // "Store.save()" is declared as "save".
+  const identifier = name.match(/[\p{L}\p{N}_$]+/gu)?.at(-1);
+  if (identifier === undefined) return undefined;
+  const lines = content.split("\n");
+  const escaped = identifier.replaceAll("$", "\\$");
+  const mention = new RegExp(`(?<![\\p{L}\\p{N}_$])${escaped}(?![\\p{L}\\p{N}_$])`, "u");
+  const declaration = new RegExp(
+    `\\b(?:function\\*?|class|const|let|var|def|fn|func|fun|interface|type|struct|enum|trait)\\s+${escaped}(?![\\p{L}\\p{N}_$])`,
+    "u",
+  );
+  const declared = lines.findIndex((line) => declaration.test(line));
+  const index = declared === -1 ? lines.findIndex((line) => mention.test(line)) : declared;
+  return index === -1 ? undefined : index + 1;
+}
+
 /**
  * The explanation's schema for one chunk: annotations and unit tests must point at real lines of files the chunk
  * changed, file and folder purposes may only describe what the chunk touches, and `next` is null exactly when this is
- * the last chunk.
+ * the last chunk. What `tidyExplanation` can put right by itself never fails it.
  */
 export function explanationSchema(
   files: readonly ExplainedFile[],
   hasNext: boolean,
 ): z.ZodType<Explanation, ExplanationInput> {
-  const lineCounts = new Map(
-    files.flatMap((f) => (f.content === undefined ? [] : [[f.path, countLines(f.content)] as const])),
+  const noted: NotedFiles = new Map(
+    files.flatMap(({ path, content }) =>
+      content === undefined ? [] : [[path, { content, lines: countLines(content) }] as const],
+    ),
   );
+  const lineCounts = new Map([...noted].map(([path, { lines }]) => [path, lines]));
+  const folders = touchedFolders(files);
   const changed = [...lineCounts.keys()];
-  return ExplanationShapeSchema.superRefine((value, ctx) => {
-    const flag = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path, message });
-    const checkRange = (path: (string | number)[], file: string, range: { endLine: number }) => {
-      const lines = lineCounts.get(file);
-      if (lines !== undefined && range.endLine > lines) {
-        flag(path, `${file} has lines 1 to ${lines}; the range must be inside that`);
-      }
-    };
-    value.annotations.forEach((annotation, i) => {
-      if (!lineCounts.has(annotation.file)) {
-        flag(["annotations", i, "file"], `annotate only files this chunk changed: ${changed.join(", ")}`);
-      }
-      checkRange(["annotations", i, "range"], annotation.file, annotation.range);
-    });
-    value.unitTests.forEach((test, i) => {
-      if (!lineCounts.has(test.file)) {
-        flag(["unitTests", i, "file"], `list only tests in files this chunk changed: ${changed.join(", ")}`);
-      }
-      checkRange(["unitTests", i, "range"], test.file, test.range);
-      const { covers } = test;
-      if (covers.range === null) {
-        if (lineCounts.has(covers.file)) {
+  return ExplanationShapeSchema.transform((value) => tidyExplanation(value, noted, folders, hasNext)).superRefine(
+    (value, ctx) => {
+      const flag = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path, message });
+      const checkRange = (path: (string | number)[], file: string, range: { endLine: number }) => {
+        const lines = lineCounts.get(file);
+        if (lines !== undefined && range.endLine > lines) {
+          flag(path, `${file} has lines 1 to ${lines}; the range must be inside that`);
+        }
+      };
+      value.annotations.forEach((annotation, i) => {
+        if (!lineCounts.has(annotation.file)) {
+          flag(["annotations", i, "file"], `annotate only files this chunk changed: ${changed.join(", ")}`);
+        }
+        checkRange(["annotations", i, "range"], annotation.file, annotation.range);
+      });
+      value.unitTests.forEach(({ covers }, i) => {
+        if (covers.range !== null) checkRange(["unitTests", i, "covers", "range"], covers.file, covers.range);
+        else if (lineCounts.has(covers.file)) {
           flag(["unitTests", i, "covers", "range"], `${covers.file} is in this chunk, so give the tested code's lines`);
         }
-      } else if (!lineCounts.has(covers.file)) {
-        flag(["unitTests", i, "covers", "range"], `${covers.file} isn't in this chunk, so its range must be null`);
-      } else {
-        checkRange(["unitTests", i, "covers", "range"], covers.file, covers.range);
-      }
-    });
-    value.filePurposes.forEach((entry, i) => {
-      if (!lineCounts.has(entry.file)) {
-        flag(["filePurposes", i, "file"], `describe only files this chunk changed: ${changed.join(", ")}`);
-      }
-    });
-    const folders = touchedFolders(files);
-    value.folderPurposes.forEach((entry, i) => {
-      if (!folders.includes(entry.folder)) {
-        flag(["folderPurposes", i, "folder"], `describe only these folders: ${folders.join(", ")}`);
-      }
-    });
-    if (hasNext !== (value.next !== null)) {
-      flag(
-        ["next"],
-        hasNext ? "describe how the next chunk connects to this one" : "this is the last chunk, so next must be null",
-      );
-    }
-  });
+      });
+      if (hasNext && value.next === null) flag(["next"], "describe how the next chunk connects to this one");
+    },
+  );
 }
 
 /** Input to the explainer's prompt. */
@@ -178,7 +221,8 @@ function renderExplainInput(input: ExplainPromptInput): string {
       ? "Depth: teach. The reader is learning: explain concepts, name the language features used, and be thorough."
       : "Depth: brief. The reader is experienced: short notes on intent and non-obvious choices only.";
   const parts = [
-    `Approved spec:\n${spec}`,
+    // The code is already written, so the mocks it was written from would only add to the prompt.
+    `Approved spec:\n${withoutMocks(spec).spec}`,
     style,
     `Chunk ${position.index} of ${position.total} (${chunk.id}): ${chunk.title}\nIntent: ${chunk.intent}`,
     ...files.map(renderChangedFile),
@@ -199,11 +243,14 @@ function renderExplainInput(input: ExplainPromptInput): string {
   return parts.join("\n\n");
 }
 
-/** A changed file as the explainer reads it: its numbered lines after the chunk, and its diff. */
-export function renderChangedFile(file: ExplainedFile): string {
-  return file.content === undefined
-    ? `The chunk deletes ${file.path}.\nDiff:\n${file.patch}`
-    : `${file.path} after the chunk:\n${numberLines(file.content)}\n\nDiff:\n${file.patch}`;
+/** A changed file as the explainer reads it: its numbered lines after the chunk, with what the chunk changed marked. */
+export function renderChangedFile({ path, content, patch }: ExplainedFile): string {
+  if (content === undefined) return `The chunk deletes ${path}.\nDiff:\n${patch}`;
+  if (isNewFile(patch)) return `${path}, a new file:\n${numberLines(content)}`;
+  const marked = markChanges({ content, patch }, true);
+  return marked === undefined
+    ? `${path} after the chunk:\n${numberLines(content)}\n\nDiff:\n${patch}`
+    : `${path} after the chunk (${CHANGE_MARKS}, so they have no number):\n${marked}`;
 }
 
 /** What each changed file's summary said before the chunk, or that it is new or has none. */

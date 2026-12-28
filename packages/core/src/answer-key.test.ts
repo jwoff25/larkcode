@@ -51,7 +51,7 @@ describe("answerKeyPrompt", () => {
       {
         role: "user",
         content:
-          "Those files failed a check.\nThe test command failed.\n\nFix the problem and return the complete set of files again.",
+          "Those files failed a check.\nThe test command failed.\n\nFix the problem and return only the files you change to do it. The others stay as they are above, and so do the parts of a file you leave alone.",
       },
     ]);
   });
@@ -99,6 +99,18 @@ describe("writeAnswerKey", () => {
     expect(planner.requests[1]?.messages.at(-1)?.content).toContain("next ^15.1.0 (newest 16.5.3)");
     expect(notes.join("\n")).toContain("The answer key adds older releases than the current ones");
     expect(git(root, "show", `${result.sha}:package.json`)).toContain("^16.5.3");
+  });
+
+  it("has only what changes sent back after a failed check, as small edits", async () => {
+    const build = "process.exit(require('fs').readFileSync('a.txt', 'utf8').includes('right') ? 0 : 1)";
+    const { root, result, planner } = await write(build, [
+      { files: [{ path: "a.txt", content: "one\nwrong\n" }, file("b.txt"), { path: "README.md", edits: [] }] },
+      { files: [{ path: "a.txt", edits: [{ find: "wrong", replace: "right" }] }] },
+    ]);
+
+    expect(planner.requests).toHaveLength(2);
+    expect(git(root, "show", `${result.sha}:a.txt`)).toBe("one\nright");
+    expect(result.files.map((f) => f.path).sort()).toEqual(["README.md", "a.txt", "b.txt"]);
   });
 
   it("stops asking for fixes when the same package keeps crashing, and keeps the answer key", async () => {

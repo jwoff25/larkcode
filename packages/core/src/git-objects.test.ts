@@ -29,6 +29,18 @@ describe("GitHelper.commitFiles", () => {
     expect(git(root, "status", "--porcelain")).toBe("");
   });
 
+  it("takes deleted files out of the tree, ignoring ones it doesn't have", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const files = [{ path: "src/new.ts", content: "x\n" }];
+    const sha = await new GitHelper(root).commitFiles({
+      base: "HEAD",
+      files,
+      deleted: ["README.md", "no"],
+      message: "m",
+    });
+    expect(git(root, "ls-tree", "-r", "--name-only", sha)).toBe("src/new.ts");
+  });
+
   it("keeps the mode of a file it overwrites", async () => {
     const root = await makeRepoWithCommit(await tempDir());
     await writeFile(join(root, "run.sh"), "#!/bin/sh\n");

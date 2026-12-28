@@ -105,6 +105,8 @@ export interface EarlierPages {
   before?: PageCapture;
   /** The page when the task began: the look the mocks may be there to replace, so its differences aren't accepted. */
   start?: PageCapture;
+  /** Whether a text on the page is one a later chunk is there to style, so it may differ for now. */
+  isForLater?: (text: string) => boolean;
 }
 
 /**
@@ -115,7 +117,7 @@ export interface EarlierPages {
 export function mockDifferences(
   capture: PageCapture,
   shown: MockCapture | undefined,
-  { before, start }: EarlierPages = {},
+  { before, start, isForLater }: EarlierPages = {},
 ): string[] {
   if (shown === undefined) return [];
   const phrases = (page: PageCapture | undefined) =>
@@ -124,6 +126,7 @@ export function mockDifferences(
   const accepted = new Set(phrases(before).filter((difference) => !atStart.has(difference)));
   const styledBefore = before === undefined ? new Map<string, TextStyle>() : stylesByText(textsOf(before));
   const differences = differingElements(capture, shown).flatMap(({ actual, differences: all }) => {
+    if (isForLater?.(actual.text)) return [];
     const earlier = styledBefore.get(textKey(actual));
     if (earlier !== undefined && styleDifferences(actual, earlier).length === 0) return [];
     const found = all.filter((difference) => !accepted.has(difference));

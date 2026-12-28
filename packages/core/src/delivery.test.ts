@@ -55,7 +55,7 @@ describe("nextChunk and approve: the approval loop", () => {
     expect(await store.readCursor()).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "001" });
     expect((await store.readPlan()).chunks.map((c) => c.status)).toEqual(["presented", "pending", "pending"]);
     // The explainer sees the file with line numbers, at the configured depth (learn mode teaches).
-    expect(explainer.requests[0]?.messages[0]?.content).toContain("src/sum.mjs after the chunk:\n1 | export const sum");
+    expect(explainer.requests[0]?.messages[0]?.content).toContain("src/sum.mjs, a new file:\n1 | export const sum");
     expect(explainer.requests[0]?.messages[0]?.content).toContain("Depth: teach.");
 
     const firstApproval = await approve(root);

@@ -285,6 +285,7 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     "only those whose descriptions fit this work, and none when there is no list or none fits.\n\n" +
     writingGuide("spec"),
   schema: SpecDraftSchema,
+  draftOf: ({ missing }) => missing?.draft,
   render: ({ request, project, answers, revision, quick, missing, references }) => {
     const parts = [`Request: ${request}`, project, ...(references ? [references] : [])];
     if (quick) {
@@ -313,7 +314,7 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
       { role: "assistant", content: JSON.stringify(missing.draft) },
       {
         role: "user",
-        content: `${missing.problem} Return the whole HLD again with that fixed.`,
+        content: `${missing.problem} Fix that, and leave the rest of the HLD as it is.`,
       },
     ];
   },

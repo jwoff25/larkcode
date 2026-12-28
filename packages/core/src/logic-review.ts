@@ -1,10 +1,12 @@
 import { estimateTokens, type ModelProvider } from "@larkcode/providers";
-import { fileKind, type PlanChunk } from "@larkcode/schema";
+import { fileKind, isNewFile, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate, trackActivity } from "./activity.js";
+import { CHANGE_MARKS, markChanges } from "./changed-lines.js";
 import { clipToTokens, promptAllowance } from "./context-window.js";
 import { LarkCodeError } from "./errors.js";
-import type { FileContent } from "./git.js";
+import type { ExplainedFile } from "./explain.js";
+import { isGeneratedPath } from "./generated-files.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { renderFile } from "./snapshot.js";
 
@@ -34,14 +36,15 @@ export interface LogicReviewInput {
   chunk: PlanChunk;
   /** The chunks after this one, whose work must not count as missing. */
   laterChunks: readonly PlanChunk[];
-  /** The chunk's diff. */
-  patch: string;
-  /** The files the chunk changed, as it leaves them. */
-  files: readonly FileContent[];
+  /** The files the chunk changed. */
+  files: readonly ExplainedFile[];
 }
 
+/** What the prompt gets instead of the files: each as text, in as much detail as there is room for. */
+type LogicPromptInput = Omit<LogicReviewInput, "files"> & { files: readonly string[] };
+
 /** Has a second model read a chunk's code for what the build and tests can't tell. */
-export const logicReviewPrompt: RolePrompt<LogicReviewInput, z.infer<typeof LogicReviewSchema>> = {
+export const logicReviewPrompt: RolePrompt<LogicPromptInput, z.infer<typeof LogicReviewSchema>> = {
   role: "planner",
   name: "logic_review",
   system:
@@ -58,7 +61,7 @@ export const logicReviewPrompt: RolePrompt<LogicReviewInput, z.infer<typeof Logi
     "the code had before this chunk. If it depends on code you can't see, assume that code is right. Most chunks " +
     "are fine: an empty list is the usual answer, and a false alarm costs more than it helps.",
   schema: LogicReviewSchema,
-  render: ({ spec, lld, chunk, laterChunks, patch, files }) => [
+  render: ({ spec, lld, chunk, laterChunks, files }) => [
     {
       role: "user",
       content: [
@@ -71,8 +74,7 @@ export const logicReviewPrompt: RolePrompt<LogicReviewInput, z.infer<typeof Logi
         laterChunks.length === 0
           ? "This is the last chunk."
           : `Later chunks, not part of this review:\n${laterChunks.map((c) => `- ${c.title}: ${c.intent}`).join("\n")}`,
-        `What the chunk changes:\n${patch}`,
-        `The changed files as they are now:\n${files.map((file) => renderFile(file.path, file.content)).join("\n\n")}`,
+        `What the chunk changes:\n\n${files.join("\n\n")}`,
       ].join("\n\n"),
     },
   ],
@@ -94,17 +96,11 @@ export async function reviewChunkLogic(context: LogicReviewContext, input: Logic
   const code = input.files.filter((file) => fileKind(file.path) === "code");
   if (code.length === 0) return [];
   const { project } = await promptAllowance(reviewer);
-  const files = filesWithin(code, project);
   try {
     const { value } = await trackActivity("Reviewing the chunk's logic", () =>
-      runRole(
-        reviewer,
-        logicReviewPrompt,
-        { ...input, files, patch: clipToTokens(input.patch, Math.floor(project / 2)) },
-        { signal },
-      ),
+      runRole(reviewer, logicReviewPrompt, { ...input, files: renderWithin(input.files, project) }, { signal }),
     );
-    return value.problems.filter((problem) => isGrounded(problem, input.files)).map(describeProblem);
+    return value.problems.filter((problem) => isGrounded(problem, code)).map(describeProblem);
   } catch (err) {
     if (signal?.aborted || !(err instanceof LarkCodeError)) throw err;
     narrate(`The logic review of this chunk didn't work (${err.message.split("\n")[0]}), so I went on without it.`);
@@ -112,21 +108,38 @@ export async function reviewChunkLogic(context: LogicReviewContext, input: Logic
   }
 }
 
-/** The `files` that fit in half of `maxTokens` together, whole; the diff still shows what changed in the others. */
-function filesWithin(files: readonly FileContent[], maxTokens: number): FileContent[] {
-  let room = maxTokens / 2;
-  return files.filter((file) => {
-    const tokens = estimateTokens(renderFile(file.path, file.content));
-    if (tokens > room) return false;
-    room -= tokens;
-    return true;
+/**
+ * The changed files as prompt text in about `maxTokens` together, each once: a code file whole with its changes marked
+ * while there is room, and otherwise only its diff.
+ */
+function renderWithin(files: readonly ExplainedFile[], maxTokens: number): string[] {
+  let room = maxTokens;
+  return files.map((file) => {
+    const whole = fileKind(file.path) === "code" ? renderWhole(file) : undefined;
+    const text = whole !== undefined && estimateTokens(whole) <= room / 2 ? whole : renderDiff(file, room / 2);
+    room = Math.max(0, room - estimateTokens(text));
+    return text;
   });
 }
 
-function isGrounded({ kind, file, quote }: LogicProblem, files: readonly FileContent[]): boolean {
+function renderWhole({ path, content, patch }: ExplainedFile): string | undefined {
+  if (content === undefined) return undefined;
+  if (isNewFile(patch)) return `New file. ${renderFile(path, content)}`;
+  const marked = markChanges({ content, patch }, false);
+  return marked && `Changed file, whole; ${CHANGE_MARKS}. ${renderFile(path, marked)}`;
+}
+
+function renderDiff({ path, patch }: ExplainedFile, maxTokens: number): string {
+  if (isGeneratedPath(path)) return `${path} changed too; it is generated, so it isn't shown.`;
+  return `Diff of ${path}:\n${clipToTokens(patch, Math.floor(maxTokens))}`;
+}
+
+function isGrounded({ kind, file, quote }: LogicProblem, files: readonly ExplainedFile[]): boolean {
   if (kind === "missing") return true;
   const content = files.find(({ path }) => path === file)?.content;
-  return content !== undefined && quote.trim() !== "" && squash(content).includes(squash(quote));
+  if (content === undefined || quote.trim() === "") return false;
+  // Quoted from the text with the changes marked, a line may still have its mark.
+  return [quote, quote.replace(/^[+ ] /gm, "")].some((text) => squash(content).includes(squash(text)));
 }
 
 /** `text` with runs of whitespace as one space: models often reindent what they quote. */

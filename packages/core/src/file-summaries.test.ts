@@ -57,7 +57,7 @@ describe("describeFiles", () => {
     expect(summaries[1]).toEqual({ file: "b.ts", summary: "Keeps people.", before: "Keeps rooms." });
     expect(requests).toHaveLength(1);
     expect(JSON.stringify(requests[0]?.messages)).toContain("- b.ts: Keeps rooms.");
-    expect(JSON.stringify(requests[0]?.messages)).not.toContain("a.ts after the chunk");
+    expect(JSON.stringify(requests[0]?.messages)).not.toContain("a.ts, a new file");
   });
 
   it("keeps the earlier summary, or leaves the file out, when the model can't write one", async () => {

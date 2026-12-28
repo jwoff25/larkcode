@@ -233,3 +233,65 @@ describe("addUsage", () => {
     });
   });
 });
+
+describe("generateObject correcting a long reply in place", () => {
+  const steps = Array.from({ length: 60 }, (_, i) => ({ title: `Step ${i} of a rather long plan`, estLines: i + 1 }));
+  const wrong = JSON.stringify({ steps: steps.map((step, i) => (i === 7 ? { ...step, estLines: "eight" } : step)) });
+  const fix = (value: string, path = "/steps/7/estLines") =>
+    JSON.stringify({ changes: [{ path, action: "set", value }] });
+
+  it("asks for only the corrections, and applies them", async () => {
+    const { provider, requests } = scriptedProvider([wrong, fix("8")]);
+
+    const result = await generateObject(provider, request());
+
+    expect(result.value).toEqual({ steps });
+    expect(result.attempts).toBe(2);
+    expect(requests[1]?.json?.name).toBe("steps_repair");
+    const feedback = requests[1]?.messages.at(-1)?.content;
+    expect(feedback).toContain('- "/steps/7/estLines" (now "eight"):');
+    expect(feedback).toContain("don't write it again");
+    expect(requests[1]?.retryReason).toContain("steps[7].estLines");
+    expect(requests[0]?.retryReason).toBeUndefined();
+  });
+
+  it("goes on correcting what is still wrong afterwards", async () => {
+    const { provider, requests } = scriptedProvider([wrong, fix("-8"), fix("8")]);
+    expect((await generateObject(provider, request())).value).toEqual({ steps });
+    expect(requests[2]?.messages.at(-1)?.content).toContain('"/steps/7/estLines" (now -8)');
+  });
+
+  it("takes the whole value from a model that sends it anyway", async () => {
+    const { provider } = scriptedProvider([wrong, JSON.stringify({ steps })]);
+    expect((await generateObject(provider, request())).value).toEqual({ steps });
+  });
+
+  it.each([
+    ["can't be read", "I fixed it!"],
+    ["don't fit", fix("8", "/steps/700/estLines")],
+  ])("asks for the whole value when the corrections %s", async (_name, reply) => {
+    const { provider, requests } = scriptedProvider([wrong, reply, JSON.stringify({ steps })]);
+    expect((await generateObject(provider, request())).value).toEqual({ steps });
+    expect(requests[2]?.json?.name).toBe("steps");
+    expect(requests[2]?.messages.at(-1)?.content).toContain("the whole of it");
+  });
+
+  it("asks for a reply that is wrong all over again in full", async () => {
+    const allWrong = JSON.stringify({ steps: steps.map((step) => ({ ...step, estLines: "?" })) });
+    const { provider, requests } = scriptedProvider([allWrong, JSON.stringify({ steps })]);
+    await generateObject(provider, request());
+    expect(requests[1]?.json?.name).toBe("steps");
+  });
+
+  it("corrects an earlier answer the request brings along, but has a short one written again", async () => {
+    const { provider, requests } = scriptedProvider([fix("99"), valid]);
+
+    const long = await generateObject(provider, { ...request(), draft: { steps } });
+    await generateObject(provider, { ...request(), draft: JSON.parse(valid) });
+
+    expect(long.value.steps[7]).toEqual({ ...steps[7], estLines: 99 });
+    expect(long.attempts).toBe(1);
+    expect(requests[0]?.messages[0]?.content).toContain("must still match this JSON Schema");
+    expect(requests[1]?.json?.name).toBe("steps");
+  });
+});
