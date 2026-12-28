@@ -108,8 +108,8 @@ async function dropKept(store: HarnessStore, git: GitHelper, chunkId: ChunkId): 
   await git.deleteRefs(`${PREFETCH_REF_PREFIX}${chunkId}`);
 }
 
-/** The checkpoint label `changedSinceApproval` takes to compare the project with an approval. */
-const EDIT_CHECK_LABEL = "edit-check";
+/** The checkpoint label for a look at whether the user has edited the project: each look replaces the last. */
+export const EDIT_CHECK_LABEL = "edit-check";
 
 /**
  * Whether the project differs from how it was when the user approved chunk `chunkId`, which they went back to look

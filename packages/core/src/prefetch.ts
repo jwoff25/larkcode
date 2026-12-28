@@ -10,12 +10,26 @@ import {
 import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { type ChunkWriterOptions, explainChunk, explainedFiles, generateForPlan } from "./chunk-writer.js";
 import { GitHelper } from "./git.js";
-import { chunkAsApproved } from "./kept-chunks.js";
+import { chunkAsApproved, EDIT_CHECK_LABEL } from "./kept-chunks.js";
 import { isReadOnly } from "./read-only.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 
 /** The phases a presented chunk waits in, when the next one can be written in the background. */
 const WAITING_PHASES: readonly Phase[] = ["QUIZ", "VERIFY", "AWAIT_DECISION"];
+
+/** What a chunk written ahead of time was written from. */
+export interface PrefetchBase {
+  /** The plan entry as it read when the writing started. */
+  planChunk: PlanChunk;
+  /** The project it is written on. */
+  baseSha: string;
+}
+
+/** Options for `prefetchNextChunk`. */
+export interface PrefetchOptions extends ChunkWriterOptions {
+  /** Called when there is a chunk to write, before any model is asked (see `isPrefetchUsable`). */
+  onStarted?: (base: PrefetchBase) => void;
+}
 
 /** What `prefetchNextChunk` did: wrote the next chunk ahead of time, or why it didn't. */
 export type PrefetchResult =
@@ -28,11 +42,12 @@ export type PrefetchResult =
  * Writes and explains the next chunk of a just-in-time plan in the background, while the user reviews the current
  * one, so it is ready the moment they approve. It is written on the current chunk as presented and saved as
  * `chunks/NNN/prefetch.json`; `nextChunk` uses it only when the project is still exactly that and the plan entry
- * unchanged (no edits, quick changes or re-plans in between), and writes the chunk afresh otherwise. Never moves the
+ * unchanged (no edits, quick changes or re-plans in between), and writes the chunk afresh otherwise. The user may
+ * approve the current chunk before this is done: the client then waits for it and calls `nextChunk`. Never moves the
  * session, and never touches the working tree.
  * @throws LarkCodeError when a model or check fails; the prefetch is then simply missing.
  */
-export async function prefetchNextChunk(projectRoot: string, options: ChunkWriterOptions): Promise<PrefetchResult> {
+export async function prefetchNextChunk(projectRoot: string, options: PrefetchOptions): Promise<PrefetchResult> {
   const root = resolve(projectRoot);
   const now = options.now ?? (() => new Date());
   const store = new HarnessStore(root);
@@ -41,6 +56,7 @@ export async function prefetchNextChunk(projectRoot: string, options: ChunkWrite
   const target = await prefetchTarget(store, git, cursor);
   if (target.outcome === "not-needed") return target;
   const { plan, index, next, baseSha } = target;
+  options.onStarted?.({ planChunk: next, baseSha });
 
   const [config, spec] = await Promise.all([store.readConfig(), store.readText(HARNESS_FILES.spec)]);
   const context = { root, store, git, plan, index: index + 1, options, now };
@@ -56,9 +72,11 @@ export async function prefetchNextChunk(projectRoot: string, options: ChunkWrite
   const files = await explainedFiles(git, baseSha, sha);
   const explanation = await explainChunk({ ...context, spec, config, planChunk: next, files });
 
-  // The user may have approved, gone back or changed the plan while the chunk was written.
+  // The user may have gone back or changed the plan while the chunk was written. If they approved the current chunk,
+  // the session now waits for exactly this one.
   const after = await store.readCursor();
-  if (after.chunkId !== cursor.chunkId || !WAITING_PHASES.includes(after.phase)) return { outcome: "discarded" };
+  const isStillWaiting = after.chunkId === cursor.chunkId && WAITING_PHASES.includes(after.phase);
+  if (!isStillWaiting && !isNextUp(after, next)) return { outcome: "discarded" };
   await git.updateRef(`${PREFETCH_REF_PREFIX}${next.id}`, sha);
   await store.writePrefetch({
     chunkId: next.id,
@@ -75,6 +93,29 @@ export async function prefetchNextChunk(projectRoot: string, options: ChunkWrite
     },
   });
   return { outcome: "prefetched", chunk: next };
+}
+
+/** Whether the session is about to write `planChunk`: the user has approved the chunk before it. */
+function isNextUp(cursor: Cursor, planChunk: PlanChunk): boolean {
+  return cursor.phase === "GENERATE_CHUNK" && cursor.chunkId === planChunk.id;
+}
+
+/**
+ * Whether `nextChunk` could still use the chunk being written on `base`. False once the session is about to write a
+ * chunk and it is another one, its plan entry changed, or the user edited the project: waiting for it would be for
+ * nothing. `nextChunk` checks the same again when it takes the chunk.
+ */
+export async function isPrefetchUsable(projectRoot: string, { planChunk, baseSha }: PrefetchBase): Promise<boolean> {
+  const root = resolve(projectRoot);
+  const store = new HarnessStore(root);
+  const cursor = await store.readCursor();
+  if (WAITING_PHASES.includes(cursor.phase)) return true;
+  if (!isNextUp(cursor, planChunk)) return false;
+  const entry = (await store.readPlan()).chunks.find((c) => c.id === planChunk.id);
+  if (JSON.stringify(entry) !== JSON.stringify(planChunk)) return false;
+  const git = new GitHelper(root);
+  const now = await git.checkpoint(EDIT_CHECK_LABEL, `LarkCode: looking for edits before chunk ${planChunk.id}`);
+  return !(await git.hasChanges(baseSha, now.sha, PROJECT_PATHSPEC));
 }
 
 /**

@@ -40,6 +40,10 @@ The first public release.
   Code commands are `/lc-*`, and LarkCode's git refs live under `refs/larkcode/`. Projects started before the rename
   move their refs over the first time any command runs, and rerunning the installer (or the app's Install Command
   Line Tool…) replaces the old `stepwise` launcher.
+- Approving a chunk while the next one is still being written keeps that work. LarkCode used to wait for it, throw it
+  away and write the chunk again.
+- DeepSeek models stop thinking at the limit LarkCode sets. They ignore the setting Qwen models follow, so one reply
+  could think for minutes and come back cut off.
 
 ### Added
 

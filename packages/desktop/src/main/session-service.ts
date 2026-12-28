@@ -33,6 +33,7 @@ import {
   HarnessStore,
   hasProviderKey,
   initHarness,
+  isPrefetchUsable,
   isReadOnly,
   type KeyedEndpoint,
   LarkCodeError,
@@ -51,6 +52,7 @@ import {
   type PermissionQuestion,
   PermissionStore,
   PhaseError,
+  type PrefetchBase,
   planSession,
   prefetchNextChunk,
   providerForRole,
@@ -209,7 +211,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   /** The notices of the action in progress, which become its reply in the chat. */
   let notices: string[] | undefined;
   /** The next chunk being written in the background while the user reviews the current one. */
-  let prefetching: { controller: AbortController; done: Promise<void> } | undefined;
+  let prefetching: { controller: AbortController; done: Promise<void>; base?: PrefetchBase } | undefined;
 
   /** Tells the client about a step of the action in progress, and records it in the action's chat turn. */
   const progress = (message: string): void => {
@@ -297,6 +299,9 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         env: environment,
         signal: controller.signal,
         renderPage: options.renderPage,
+        onStarted: (base) => {
+          if (prefetching?.controller === controller) prefetching.base = base;
+        },
       });
     })()
       .catch((err: unknown) => {
@@ -495,7 +500,9 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   };
 
   const presentNext = async (ctx: ActionContext): Promise<void> => {
-    // A chunk being written in the background is likely the one about to be presented: let it finish and use it.
+    // A chunk being written in the background is likely the one about to be presented: let it finish and use it,
+    // unless the user's edits or a new plan mean it no longer fits.
+    if (prefetching?.base && !(await isPrefetchUsable(root, prefetching.base))) stopPrefetch();
     if (prefetching) {
       progress("Finishing the chunk LarkCode started writing while you reviewed the last one...");
       await prefetching.done;

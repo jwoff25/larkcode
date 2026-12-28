@@ -557,6 +557,117 @@ describe("the desktop session service", () => {
     expect(approved.view.harness?.presented?.chunk.id).toBe("002");
   });
 
+  describe("approving while the next chunk is still being written", () => {
+    const item = (name: string, file: string) => ({
+      kind: "function",
+      name,
+      file,
+      action: "add",
+      detail: `Exports ${name}.`,
+    });
+    const outlined = (id: string, name: string, dependsOn: string[]) => {
+      const { intermediate: _, ...chunk } = planned(id, `src/${name}.mjs`, dependsOn);
+      return { ...chunk, estLines: 2, items: [item(name, `src/${name}.mjs`)] };
+    };
+    const OUTLINE = {
+      design: {
+        overview: "Two constants.",
+        fileStructure: "src/\n  a.mjs\n  b.mjs",
+        diagrams: [
+          ...SPEC_DRAFT.diagrams,
+          { kind: "sequence", title: "Use", caption: "Use it.", mermaid: "sequenceDiagram\n  User->>main: 1" },
+        ],
+        dataSchemas: "Nothing is stored.",
+      },
+      chunks: [outlined("001", "a", []), outlined("002", "b", ["001"])],
+    };
+    const fileReply = (path: string, content: string) => ({ files: [{ path, content }] });
+
+    /** A project showing chunk 001 of a just-in-time plan, opened with chunk 002's writer held until `release`. */
+    async function reviewing(replies: Partial<Record<Role, unknown[]>>) {
+      const root = await repo();
+      const providerFor = models({
+        planner: [SPEC_DRAFT],
+        chunker: [OUTLINE, fileReply("src/a.mjs", A)],
+        explainer: [explanation("src/a.mjs", 1, true)],
+      });
+      await initHarness(root, { mode: "pro" });
+      await writeSpec(root, { kind: "request", request: "export two constants" }, { providerFor });
+      await approve(root);
+      await planSession(root, { providerFor, env: process.env });
+      await approve(root);
+      await nextChunk(root, { providerFor, env: process.env });
+
+      const requests = new Map<Role, TextRequest[]>();
+      const scripted = models(replies, requests);
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let onWriting = () => {};
+      const writing = new Promise<void>((resolve) => {
+        onWriting = resolve;
+      });
+      let isFirst = true;
+      const service = createSessionService({
+        projectRoot: root,
+        env: async () => process.env,
+        trustFile: join(root, "..", "trusted-endpoints.json"),
+        providerFor: (role) => ({
+          ...scripted(role),
+          generateText: async (request) => {
+            if (role === "chunker" && request.json?.name === "chunk_code" && isFirst) {
+              isFirst = false;
+              onWriting();
+              await held;
+            }
+            return scripted(role).generateText(request);
+          },
+        }),
+        notify: (name, params) => {
+          if (name === "session.progress" && JSON.stringify(params).includes("Finishing the chunk")) release();
+        },
+      });
+      services.push(service);
+      await writing;
+      return { root, handlers: service.handlers, requests };
+    }
+
+    it("waits for that chunk and shows it, without writing it again", async () => {
+      const { root, handlers, requests } = await reviewing({
+        chunker: [fileReply("src/b.mjs", B)],
+        explainer: [explanation("src/b.mjs", 2, false)],
+      });
+
+      const approved = await handlers["session.approve"]({});
+
+      expect(approved.view.harness?.presented?.chunk.id).toBe("002");
+      expect(await readFile(join(root, "src", "b.mjs"), "utf8")).toBe(B);
+      expect(requests.get("chunker")).toHaveLength(1);
+      expect(requests.get("explainer")).toHaveLength(1);
+    });
+
+    it("doesn't wait for that chunk when the user's edits mean it no longer fits", async () => {
+      const { root, handlers } = await reviewing({
+        reconciler: [
+          {
+            items: [
+              { hunks: ["h1"], category: "style", summary: "A comment.", confidence: 0.9, convention: "Comment." },
+            ],
+          },
+        ],
+        chunker: [fileReply("src/b.mjs", B)],
+        explainer: [explanation("src/b.mjs", 2, false)],
+      });
+      await writeFile(join(root, "src", "a.mjs"), `// The first constant.\n${A}`);
+
+      // The held writer is never released, so this only ends because nothing waits for it.
+      const approved = await handlers["session.approve"]({});
+
+      expect(approved.view.harness?.presented?.chunk.id).toBe("002");
+    });
+  });
+
   it("asks the planner's clarifying questions and waits for the answers", async () => {
     const root = await repo();
     let handlersRef: SessionService["handlers"] | undefined;

@@ -2079,6 +2079,15 @@ check-models passes with no trust question. 3. Passes on DeepSeek through the pl
 **Expected:** each chunk arrives within a few minutes. None fails with "request took longer than 30 min". If one ever
 does, the message says the model may be stuck repeating itself and suggests a lower `maxOutputTokens`.
 
+### CN-10 DeepSeek's thinking stops at its limit
+
+1. Put the planner and chunker on `alibaba-token-plan:deepseek-v4.1-flash-1214` and have a UI chunk written whose
+   design review finds problems.
+2. Look at the `model-call` lines in the project's `log.jsonl`.
+
+**Expected:** no call spends minutes thinking and ends at the output limit (`outputTokens` 32768). A call that thinks
+past about 10,000 tokens goes on to an edit or an answer, in the same step.
+
 ## Chat panel (CH)
 
 The desktop app's chat replaces the old request form: it answers questions, does small changes in one chunk, and
@@ -2998,6 +3007,16 @@ then ask the chat to fix it or reject the chunk with the problem (DV-9).
 **Expected:** the next chunk appears within a few seconds, with no `Writing` or `Building` steps; `chunks/`
 of that chunk had a `prefetch.json` before the approval and has none after. Approving at once instead shows
 `Finishing the chunk LarkCode started writing while you reviewed the last one...` and then the chunk.
+
+### JT-4b Approving early doesn't write the next chunk twice (desktop app)
+
+1. Approve a chunk within a few seconds of it appearing, while the next one is still being written.
+2. When the next chunk appears, look at the end of the project's `log.jsonl`.
+3. Do it again, but edit one of the chunk's files before you approve.
+
+**Expected:** the chat says it is finishing the chunk it already started, and `log.jsonl` has one set of chunker calls
+for it, not two. With an edit, LarkCode doesn't wait for the old version: it starts a new one right after the review of
+your edit.
 
 ### JT-5 Your edits are respected
 

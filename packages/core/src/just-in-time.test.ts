@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { ModelProvider } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX, PREFETCH_REF_PREFIX } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
@@ -8,7 +9,7 @@ import type { DeliveryEvent } from "./chunk-writer.js";
 import { nextChunk } from "./delivery.js";
 import { lldIssues, outlineIssues, outlineOutputSchema, repairOutlineChunks } from "./outline-plan.js";
 import { type PlanningEvent, planSession } from "./planning.js";
-import { canPrefetchNextChunk, prefetchNextChunk } from "./prefetch.js";
+import { canPrefetchNextChunk, isPrefetchUsable, type PrefetchBase, prefetchNextChunk } from "./prefetch.js";
 import { back } from "./rewind.js";
 import { approve } from "./session.js";
 import { HARNESS_FILES } from "./store.js";
@@ -509,6 +510,60 @@ describe("prefetchNextChunk", () => {
     expect(explainer.requests).toHaveLength(2);
     expect(await store.tryReadPrefetch("002")).toBeUndefined();
     expect(git(root, "for-each-ref", PREFETCH_REF_PREFIX)).toBe("");
+  });
+
+  it("keeps the chunk when the user approves the current one while it is being written", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { chunker, explainer, providerFor } = deliveryModels([EXPLAIN_1, EXPLAIN_2], [CHUNK_1, CHUNK_2]);
+    await presentChunk(root, { providerFor, env });
+    let base: PrefetchBase | undefined;
+    const approvingMeanwhile = (role: Parameters<typeof providerFor>[0]): ModelProvider => {
+      const provider = providerFor(role);
+      if (role !== "explainer") return provider;
+      return {
+        ...provider,
+        generateText: async (request) => {
+          await approve(root);
+          return provider.generateText(request);
+        },
+      };
+    };
+
+    const prefetched = await prefetchNextChunk(root, {
+      providerFor: approvingMeanwhile,
+      env,
+      onStarted: (started) => {
+        base = started;
+      },
+    });
+
+    expect(prefetched).toMatchObject({ outcome: "prefetched", chunk: { id: "002" } });
+    if (!base) throw new Error("the prefetch never said what it was written on");
+    expect(await isPrefetchUsable(root, base)).toBe(true);
+    const second = await presentChunk(root, { providerFor, env });
+    expect(second.chunk.id).toBe("002");
+    expect(await readProjectFile(root, "src/main.mjs")).toBe(MAIN);
+    expect(chunker.requests).toHaveLength(2);
+    expect(explainer.requests).toHaveLength(2);
+  });
+
+  it("isn't worth waiting for once the user has edited the project and approved", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { providerFor } = deliveryModels([EXPLAIN_1, EXPLAIN_2], [CHUNK_1, CHUNK_2]);
+    await presentChunk(root, { providerFor, env });
+    const bases: PrefetchBase[] = [];
+    await prefetchNextChunk(root, { providerFor, env, onStarted: (started) => bases.push(started) });
+    const [base] = bases;
+    if (!base) throw new Error("the prefetch never said what it was written on");
+    // Still under review: nothing is decided yet, so it goes on.
+    expect(await isPrefetchUsable(root, base)).toBe(true);
+    await approve(root);
+    expect(await isPrefetchUsable(root, base)).toBe(true);
+    expect(await isPrefetchUsable(root, { ...base, planChunk: { ...base.planChunk, title: "Another" } })).toBe(false);
+
+    await writeFile(join(root, "src", "sum.mjs"), `// Adds.\n${SUM_V1}`);
+
+    expect(await isPrefetchUsable(root, base)).toBe(false);
   });
 
   it("isn't written again in the background for a chunk kept when the user went back", async () => {
