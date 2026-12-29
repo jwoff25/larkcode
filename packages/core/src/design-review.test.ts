@@ -161,6 +161,7 @@ describe("the design review of a just-in-time UI chunk", () => {
     const review = planner.requests[0];
     expect(review?.messages[0]?.images?.map((image) => image.data)).toEqual(["desktop", "mobile"]);
     expect(review?.messages[0]?.content).toContain("Calm and paper-like.");
+    expect(review?.system).toContain("A screen or part that a later chunk removes or replaces only has to stay usable");
     const fix = chunker.requests[1]?.messages.at(-1)?.content ?? "";
     expect(fix).toContain("index.html uses colours that aren't in the design system's palette: #3b82f6.");
     expect(fix).toContain("Text is too faint to read at the mobile width (390px)");

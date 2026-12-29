@@ -1159,7 +1159,8 @@ at before the user sees them:
   off, but for the mock comparison. Cost per UI chunk: a page load per viewport and mock, one planner call with 2 to 7
   images, and at most two chunker calls (four when the page still differs from its mock).
 - **What is left alone**: elements a later chunk's intent or items name (`textsForLater`) aren't measured or restyled,
-  and the reviewer is told what later chunks do. A mocked screen of the chunk's that the opened page doesn't show is
+  and the reviewer is told what later chunks do. A screen a later chunk removes only has to stay usable: polishing the
+  old lobby of a game that was about to lose it took two minutes. A mocked screen of the chunk's that the opened page doesn't show is
   named to the user as not measured.
 - **Automatic checks** (`auditIssues`): a blank page, console errors, text below WCAG AA contrast (computed colours,
   blended over the real background), a page wider than a phone, controls under 24 px, images without alt, and, with

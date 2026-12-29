@@ -110,6 +110,8 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
     "icon library or removing it, never by adding detail.\n" +
     "- Judge only what this chunk built. Later chunks add or restyle the parts listed under them: never ask for those, " +
     "even when this chunk's shared styles made an old part look half done.\n" +
+    "- A screen or part that a later chunk removes or replaces only has to stay usable: report it when it can't be " +
+    "read or used, never for how it looks.\n" +
     "- The user accepted the page as it was before this chunk, and may have changed it by hand to differ from the " +
     "mock. When you have screenshots of it, never report anything that already looked that way in them, nor new parts " +
     "that follow a change seen there, unless restyling it is what this chunk is for.\n" +
