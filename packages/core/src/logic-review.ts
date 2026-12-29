@@ -143,7 +143,7 @@ const thoroughLogicReviewPrompt: RolePrompt<LogicPromptInput, { problems: Provab
     `${logicReviewPrompt.system}\n\n` +
     "Fill in `requirements` first. List each thing this chunk has to do, from its intent, its items and the parts of " +
     "the design about it, including limits, error cases, formats and what must stay as it was. For each, take one " +
-    "concrete input that code easily gets wrong (empty, the boundary itself, a duplicate, a bad value, a second call) " +
+    "concrete input that code easily gets wrong (empty, null for an option, the boundary itself, a duplicate, a bad value, a second call) " +
     "and follow it through the code, line by line, to its actual result. Compare that with the requirement's words, " +
     "not with what the code seems to intend or what its tests expect: they were written by the same author. Every " +
     "requirement that isn't met is also a problem.\n\n" +

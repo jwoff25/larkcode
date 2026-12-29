@@ -177,4 +177,6 @@ test("stops quietly at the last days of the calendar", () => {
     "9999-10-31",
   ]);
   assert.deepEqual(days("9990-02-28", { every: "year", interval: 7 }), ["9990-02-28", "9997-02-28"]);
+  assert.deepEqual(days("2026-06-15", { every: "year", interval: 5 }, "9999-12-31"), []);
+  assert.deepEqual(days("2026-06-15", { every: "month", interval: 5 }, "9999-12-31"), []);
 });
