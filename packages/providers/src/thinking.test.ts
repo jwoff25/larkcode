@@ -52,7 +52,7 @@ describe("the thinking limit", () => {
     },
   );
 
-  it("leaves the thinking on when the request keeps to the prompt cache, and turns it off if that isn't enough", async () => {
+  it("tells a model whose prompt is cached to decide in the last tool result, with its thinking off", async () => {
     const ref = { provider: "glm", model: "glm-5.2" } as const;
     const tools = [{ name: "search", description: "Searches.", input: z.strictObject({}) }];
     const toolCalls = [{ id: "c1", name: "search", input: {} }];
@@ -71,20 +71,12 @@ describe("the thinking limit", () => {
     const reply = await once.provider.generateText(cached);
     const [first, second] = once.bodies() as Array<{ messages: Array<{ role: string; content: string }> }>;
     expect(once.bodies()).toHaveLength(2);
-    // The same request but for the end of the last tool result, so the cache serves all before it.
-    expect({ ...second, messages: second?.messages.slice(0, -1) }).toEqual({
-      ...first,
-      messages: first?.messages.slice(0, -1),
-    });
+    expect(reply.text).toBe("done");
+    expect(second).toMatchObject(off);
+    // The same conversation but for the end of the last tool result.
+    expect(second?.messages.slice(0, -1)).toEqual(first?.messages.slice(0, -1));
     expect(second?.messages.at(-1)).toMatchObject({ role: "tool" });
     expect(second?.messages.at(-1)?.content).toMatch(/^found\n\nYou have already thought about this/);
-
-    const twice = connect(ref, [thinking(200_000), thinking(100_000), done]);
-    const later = await twice.provider.generateText(cached);
-    expect(later.text).toBe("done");
-    expect(twice.bodies()).toHaveLength(3);
-    expect(twice.bodies()[2]).toMatchObject(off);
-    expect(later.stopped?.inputTokens).toBeGreaterThan((reply.stopped?.inputTokens ?? 0) * 2);
   });
 
   it("asks a model without any thinking setting again as it is, once", async () => {
@@ -117,10 +109,10 @@ describe("the thinking limit", () => {
     expect(limit({ provider: "ollama", model: "qwen3" }, 2_048)).toBe(1_000);
   });
 
-  it("lets a model whose prompt is cached think for half its budget at a time, whatever the prompt", () => {
+  it("lets a model whose prompt is cached think for most of its budget, whatever the prompt", () => {
     const limit = thinkingLimitOf({ provider: "qwen", model: "qwen4-max" }, maxContext);
-    expect(limit?.(2_000, true)).toBe(4_096);
-    expect(limit?.(80_000, true)).toBe(4_096);
+    expect(limit?.(2_000, true)).toBe(6_144);
+    expect(limit?.(80_000, true)).toBe(6_144);
     expect(limit?.(80_000, false)).toBeGreaterThan(15_000);
   });
 
@@ -129,7 +121,7 @@ describe("the thinking limit", () => {
     expect(limit({ provider: "kimi", model: "kimi-k3.1-pro" })).toBe(10_240);
     expect(limit({ provider: "alibaba-token-plan", model: "deepseek-v4.1-flash" })).toBe(10_240);
     // Told a number of tokens, not an effort.
-    expect(limit({ provider: "qwen", model: "qwen4-max" })).toBe(1_024);
+    expect(limit({ provider: "qwen", model: "qwen4-max" })).toBe(1_536);
   });
 
   it("stops a request that asked for less sooner, unless the user chose the effort", async () => {

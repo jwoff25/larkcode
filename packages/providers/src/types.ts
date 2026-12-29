@@ -132,9 +132,8 @@ export interface TextRequest {
   /** With `effort`, where it applies: stop the model's thinking after about this many tokens, if not sooner. */
   maxThinkingTokens?: number;
   /**
-   * `true` when most of this request is in the provider's prompt cache, or soon will be: a model stopped at its thinking
-   * limit, which then comes earlier, is first asked again with the same settings. Turning its thinking off reads faster, but many APIs keep a
-   * separate cache for that, so the whole prompt is paid for again. Never sent.
+   * `true` when most of this request is in the provider's prompt cache, or soon will be: the thinking limit then comes
+   * earlier, as it costs little to ask again. Never sent.
    */
   keepsCache?: boolean;
   /**

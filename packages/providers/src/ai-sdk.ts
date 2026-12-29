@@ -67,8 +67,7 @@ export interface AiSdkProviderOptions {
    * About how many tokens the model may think before it answers. A model that reaches it is stopped and asked again
    * with what it thought so far and `quickOptions`, for APIs that have no limit of their own or ignore it. The second
    * request is never stopped. Given about how many tokens the prompt is, since that is what stopping costs: it is sent
-   * again, and rarely from the cache. `isCached` says that it will be (see `TextRequest.keepsCache`): that request is asked
-   * again with its thinking on, under the same limit, before it is turned off. Needs a model that streams its reasoning; unset, nothing is stopped.
+   * again, and rarely from the cache. `isCached` says that it will be (see `TextRequest.keepsCache`). Needs a model that streams its reasoning; unset, nothing is stopped.
    */
   thinkingLimit?: (promptTokens: number, isCached: boolean) => number;
   /**
@@ -127,7 +126,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
     const response = await attempt(request, { thinkingLimit: limitFor(request) });
     if (!("stoppedThinking" in response)) return response;
     const stopped = { thoughts: response.stoppedThinking, inputTokens: estimateRequestTokens(request) };
-    return request.keepsCache ? answerFromCache(stopped, request) : answerFrom(stopped, request);
+    return answerFrom(stopped, request);
   }
 
   function limitFor(request: TextRequest): number | undefined {
@@ -151,23 +150,9 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
 
   /** Asks again after the model thought up to its limit, for an answer that builds on those thoughts. */
   async function answerFrom(stopped: Stopped, request: TextRequest): Promise<TextResponse> {
-    const messages = withPerCallText(request.messages, stopThinkingNote(stopped.thoughts, request.tools !== undefined));
+    const note = stopThinkingNote(stopped.thoughts, request.tools !== undefined);
+    const messages = request.keepsCache ? withNote(request.messages, note) : withPerCallText(request.messages, note);
     return withStopped(await generateQuickly({ ...request, messages }), stopped);
-  }
-
-  /** `answerFrom` with thinking left on, so the prompt cache still serves the request; off after all if it goes on. */
-  async function answerFromCache(stopped: Stopped, request: TextRequest): Promise<TextResponse> {
-    const messages = withNote(request.messages, stopThinkingNote(stopped.thoughts, request.tools !== undefined));
-    const again = { ...request, messages };
-    const response = await attempt(again, { thinkingLimit: limitFor(again) });
-    if (!("stoppedThinking" in response)) return withStopped(response, stopped);
-    return answerFrom(
-      {
-        thoughts: `${stopped.thoughts}\n${response.stoppedThinking}`,
-        inputTokens: stopped.inputTokens + estimateRequestTokens(again),
-      },
-      request,
-    );
   }
 
   /** `response` with what the calls stopped before it cost, and their thoughts in its turn. */

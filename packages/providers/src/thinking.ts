@@ -58,6 +58,9 @@ const THINKING_PER_PROMPT_TOKEN = 1 / 8;
 /** However long the prompt, a model stops at this many times its budget: past it, it is going round in circles. */
 const MAX_THINKING_MULTIPLE = 3;
 
+/** How much of its budget a model may use before it is stopped when its prompt is cached. */
+const CACHED_SHARE = 0.75;
+
 /** The least a model may think before it is stopped, however full its context window. */
 const MIN_THINKING = 1_000;
 
@@ -93,10 +96,11 @@ export function thinkingLimitOf(ref: ModelRef, maxContext: number): AiSdkProvide
   const base = budget * THINKING_MARGIN;
   const most = isEffortEnough ? base : maxThinkingOf(ref);
   return (promptTokens, isCached) => {
-    // A cached prompt costs little to send again, so there the model is told halfway that it is time to decide.
+    // A cached prompt costs little to send again, so there the model is told sooner that it is time to decide. Given
+    // half its budget twice, it mostly used up both.
     const limit =
       isCached && !isEffortEnough
-        ? Math.ceil(budget / 2)
+        ? Math.ceil(budget * CACHED_SHARE)
         : Math.min(most, Math.ceil(base + promptTokens * THINKING_PER_PROMPT_TOKEN));
     return Math.min(limit, Math.max(MIN_THINKING, Math.floor((maxContext - promptTokens) / 3)));
   };

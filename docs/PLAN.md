@@ -372,8 +372,8 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   (`openEarlierPages`). The explanation is
   written while the reviews run, and again only when they change the chunk (`explainingAhead`). To keep the prompt cache, whatever LarkCode says
   goes into the last tool result, a reply without a tool call counts as `finish` once the checks have passed, and a
-  model is stopped halfway through its thinking budget and asked again with thinking on, for the other half
-  (`TextRequest.keepsCache`), as a cached prompt costs little to send again. A model that
+  model is stopped at three quarters of its thinking budget and told to act on its thoughts (`TextRequest.keepsCache`),
+  as a cached prompt costs little to send again. A model that
   answers in one reply still gets the designs in full. `pnpm replay <project> --chunk <title>` writes a chunk of a real project again
   both ways, on copies, and reports what each used, its checks, how its page differs from the mock, and its code
   (`packages/desktop/src/replay`). It calls real models. `pnpm bench <project>` does the same with the small projects in
