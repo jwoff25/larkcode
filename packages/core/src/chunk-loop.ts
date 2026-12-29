@@ -3,15 +3,17 @@ import {
   type Message,
   type ModelProvider,
   ProviderRequestError,
+  type TextResponse,
   type ToolCall,
   type ToolDefinition,
   type ToolResult,
+  withNote,
   withoutThinking,
   withPerCallText,
   withResultNote,
 } from "@larkcode/providers";
 import { z } from "zod";
-import { narrate, reportActivity, reportingCalls, uniqueActivityKey } from "./activity.js";
+import { modelName, narrate, reportActivity, reportingCalls, uniqueActivityKey } from "./activity.js";
 import {
   type CheckStep,
   type CheckWorktree,
@@ -297,7 +299,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       if (calls.length === 0) {
         const unsaid = this.unsaidFinish();
         if (unsaid !== undefined && !wasCutOff && text !== "") {
-          this.messages.push({ role: "assistant", content: text });
+          // Left out of the conversation, which then still ends in tool results that a review's problems can go into.
           narrate(text);
           return { ok: true, value: this.result(unsaid) };
         }
@@ -343,15 +345,19 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
 
   /** Adds a user message with the pending tool results and `text`. */
   private say(text: string): void {
-    if (this.prompt.loop.isFrugal && this.pending.length > 0 && text !== "") {
+    const { isFrugal } = this.prompt.loop;
+    if (isFrugal && this.pending.length > 0 && text !== "") {
       this.messages.push({ role: "user", content: "", toolResults: withResultNote(this.pending, text) });
+    } else if (isFrugal && this.pending.length === 0 && this.messages.at(-1)?.role === "user") {
+      this.messages.push(...withNote(this.messages.splice(0), text));
     } else {
       this.messages.push({ role: "user", content: text, toolResults: this.pending });
     }
     this.pending = [];
   }
 
-  private async ask(shouldThink: boolean) {
+  /** The model's next reply. A model that goes silent is asked once more, as its work so far would be lost. */
+  private async ask(shouldThink: boolean, isRetry = false): Promise<TextResponse | "refused"> {
     const { provider, signal } = this.context;
     const { role } = this.prompt;
     try {
@@ -365,8 +371,10 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
         ...(this.prompt.loop.isFrugal ? { keepsCache: true } : {}),
       });
     } catch (err) {
-      if (!(err instanceof ProviderRequestError && err.isRefused)) throw roleFailure(role, err);
-      return "refused" as const;
+      if (err instanceof ProviderRequestError && err.isRefused) return "refused";
+      if (!(err instanceof ProviderRequestError && err.hasStalled) || isRetry) throw roleFailure(role, err);
+      narrate(`${modelName(provider.id)} stopped answering, so I'm asking it again.`);
+      return this.ask(shouldThink, true);
     }
   }
 

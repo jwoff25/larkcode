@@ -371,9 +371,9 @@ describe("request failures", () => {
 
   it("times out a request that never answers", async () => {
     const provider = createProvider(openai, { env: KEYS, fetch: hangingFetch, timeoutMs: 20 });
-    await expect(provider.generateText(textRequest)).rejects.toThrow(
-      "openai:gpt-4.1: no reply for 0.02s; the model stopped responding",
-    );
+    const failure = provider.generateText(textRequest);
+    await expect(failure).rejects.toThrow("openai:gpt-4.1: no reply for 0.02s; the model stopped responding");
+    await expect(failure).rejects.toMatchObject({ hasStalled: true });
   });
 
   it("streams the reply, so a slow model that keeps sending outlasts the no-reply timeout", async () => {

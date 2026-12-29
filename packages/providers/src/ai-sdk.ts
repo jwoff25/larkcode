@@ -44,7 +44,7 @@ export const MAX_REQUEST_MS = 30 * 60_000;
 const TRANSIENT_RETRIES = 2;
 
 /** How much a model stopped at its thinking limit may still think when it is asked again with thinking on. */
-const LAST_THOUGHTS_TOKENS = 1_500;
+const LAST_THOUGHTS_TOKENS = 4_000;
 
 /** What a reply ends with when the stream stopped without the API saying it was done. */
 const INCOMPLETE_REASONS: ReadonlySet<FinishReason> = new Set(["interrupted", "other", "error"]);
@@ -270,6 +270,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
       if (idle.signal.aborted) {
         throw new ProviderRequestError(id, `no reply for ${formatSeconds(timeoutMs)}; the model stopped responding`, {
           cause: err,
+          hasStalled: true,
         });
       }
       if (total.aborted) {

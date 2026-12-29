@@ -79,7 +79,7 @@ describe("the thinking limit", () => {
     expect(second?.messages.at(-1)).toMatchObject({ role: "tool" });
     expect(second?.messages.at(-1)?.content).toMatch(/^found\n\nYou have already thought about this/);
 
-    const twice = connect(ref, [thinking(200_000), thinking(50_000), done]);
+    const twice = connect(ref, [thinking(200_000), thinking(100_000), done]);
     const later = await twice.provider.generateText(cached);
     expect(later.text).toBe("done");
     expect(twice.bodies()).toHaveLength(3);

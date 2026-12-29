@@ -1,4 +1,4 @@
-import type { ModelProvider } from "@larkcode/providers";
+import { type ModelProvider, ProviderRequestError } from "@larkcode/providers";
 import { type Budget, type CheckCommands, fileKind, type PlanChunk, type PlanItem } from "@larkcode/schema";
 import { narrate } from "./activity.js";
 import { changedFiles } from "./changed-files.js";
@@ -351,8 +351,18 @@ async function reviewedDesign(
 function narrateDesignIssues(issues: readonly string[]): void {
   narrate(
     `The design review found ${issues.length === 1 ? "one thing" : `${issues.length} things`} to fix in this ` +
-      "chunk. I'm sending them back to the chunker.",
+      `chunk. I'm sending them back to the chunker:\n${issues.map((issue) => `- ${headline(issue)}`).join("\n")}`,
   );
+}
+
+/** The first line of an issue, whose details are for the model, without the colon that leads to them. */
+function headline(issue: string): string {
+  return (issue.split("\n")[0] ?? "").replace(/:$/, "");
+}
+
+/** Why a review's fixes were dropped, to follow "The fixes". */
+function whyDropped(err: LarkCodeError): string {
+  return err.cause instanceof ProviderRequestError ? `couldn't be finished (${err.message})` : "didn't pass the checks";
 }
 
 /**
@@ -373,12 +383,12 @@ async function fixedAfterReview(
       return (await fixReviewed(checked, fixed, designFixIssues(left))).sha;
     } catch (err) {
       if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
-      narrate("The last design fixes didn't pass the checks, so I kept the version before them.");
+      narrate(`The last design fixes ${whyDropped(err)}, so I kept the version before them.`);
       return fixed.sha;
     }
   } catch (err) {
     if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
-    narrate("The fixes didn't pass the checks, so you get the chunk as it was before the design review.");
+    narrate(`The fixes ${whyDropped(err)}, so you get the chunk as it was before the design review.`);
     return written.sha;
   }
 }

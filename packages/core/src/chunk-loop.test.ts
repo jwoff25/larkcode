@@ -46,7 +46,14 @@ const write = (path: string, content: string) => call("write_file", { path, cont
 async function deliver(
   root: string,
   replies: Array<string | Partial<TextResponse>>,
-  { refuses = false, id = `fake:loop-${++calls}`, maxContext = 200_000, isLocal = false, logicProblem = "" } = {},
+  {
+    refuses = false,
+    id = `fake:loop-${++calls}`,
+    maxContext = 200_000,
+    isLocal = false,
+    logicProblem = "",
+    stalls = (): boolean => false,
+  } = {},
 ) {
   const chunker = scriptedProvider(replies, { toolCalls: true, maxContext });
   const explainer = scriptedProvider([explanationReply(SUM, 1, true)]);
@@ -63,6 +70,9 @@ async function deliver(
           reviews.push(request);
           const problem = { kind: "missing", file: SUM, quote: "", problem: logicProblem, evidence: "the intent" };
           return { text: JSON.stringify({ problems: [problem] }), usage: {}, finishReason: "stop", warnings: [] };
+        }
+        if (request.tools && stalls()) {
+          throw new ProviderRequestError("fake:model", "no reply for 180s", { hasStalled: true });
         }
         if (request.tools) asked.withTools += 1;
         if (request.tools && refuses) {
@@ -205,6 +215,32 @@ describe("a chunk written in a loop", () => {
   });
 });
 
+describe("a model that goes silent", () => {
+  /** A chunker whose request `n` and the `times - 1` after it stall. */
+  async function stalling(n: number, times: number) {
+    const { root } = await justInTimeProject(await tempDir());
+    let asked = 0;
+    const stalls = () => {
+      asked += 1;
+      return asked >= n && asked < n + times;
+    };
+    const replies = [uses(write(SUM, SUM_V1)), uses(call("finish"))];
+    return { root, delivered: deliver(root, replies, { stalls }) };
+  }
+
+  it("is asked once more, with its work so far kept", async () => {
+    const { root, delivered } = await stalling(2, 1);
+    const { notes } = await delivered;
+    expect(notes).toContainEqual(expect.stringContaining("stopped answering, so I'm asking it again"));
+    expect(await readSum(root)).toBe(SUM_V1);
+  });
+
+  it("fails the chunk when it stays silent", async () => {
+    const { delivered } = await stalling(2, 2);
+    await expect(delivered).rejects.toThrow("The chunker model failed. fake:model: no reply");
+  });
+});
+
 describe("a chunk with a lean start", () => {
   const mocks = (["Lobby", "Editor"] as const).map((screen) => ({
     screen,
@@ -303,6 +339,36 @@ describe("a chunk with a lean start", () => {
     ]);
     expect(presented).toBeDefined();
     expect(chunker.requests).toHaveLength(4);
+    expect(await readSum(root)).toBe(SUM_V1);
+  });
+
+  it("goes on in the same conversation after such a reply, with the review's problems in the last tool result", async () => {
+    const { root } = await leanProject();
+    const { chunker } = await deliver(
+      root,
+      [
+        uses(write(SUM, SUM_V1), call("run_checks")),
+        "All done.",
+        uses(write(SUM, `// Adds.\n${SUM_V1}`), call("finish")),
+      ],
+      { logicProblem: "It needs a comment." },
+    );
+    const [before, after] = chunker.requests.slice(1).map((request) => request.messages);
+    expect(after).toHaveLength(before?.length ?? 0);
+    const [resultBefore, resultAfter] = [before, after].map(
+      (messages) => messages?.at(-1)?.toolResults?.at(-1)?.output,
+    );
+    expect(resultAfter?.startsWith(resultBefore ?? "-")).toBe(true);
+    expect(resultAfter).toContain("It needs a comment.");
+    expect(await readSum(root)).toBe(`// Adds.\n${SUM_V1}`);
+  });
+
+  it("keeps the chunk from before the fixes when the model goes silent, and says so", async () => {
+    const { root } = await leanProject();
+    let asked = 0;
+    const stalls = () => ++asked > 1;
+    const { notes } = await deliver(root, reviewed, { logicProblem: "It needs a comment.", stalls });
+    expect(notes).toContainEqual(expect.stringMatching(/^The fixes couldn't be finished \(.*no reply for 180s\)/));
     expect(await readSum(root)).toBe(SUM_V1);
   });
 

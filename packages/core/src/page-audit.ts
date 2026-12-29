@@ -258,7 +258,8 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
     const large = size >= 24 || (bold && size >= 18.5);
     const needed = large ? ${MIN_LARGE_TEXT_CONTRAST} : ${MIN_TEXT_CONTRAST};
     const r = ratio(color, back);
-    if (r < needed) {
+    // What a drawing's text sits on is another shape, not this background.
+    if (r < needed && !el.ownerSVGElement) {
       result.lowContrast.push({ element: describe(el), text: text.slice(0, 40), color: hex(color), background: hex(back), ratio: Math.round(r * 100) / 100, needed });
     }
   }
