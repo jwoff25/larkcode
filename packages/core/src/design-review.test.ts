@@ -233,7 +233,8 @@ describe("the design review of a just-in-time UI chunk", () => {
     { keep: "after", bugs: 0, kept: 2 },
     { keep: "before", bugs: 0, kept: 1 },
     { keep: "before then after", bugs: 0, kept: 3 },
-    { keep: "before", bugs: 1, kept: 3 },
+    { keep: "before", bugs: 1, kept: 2 },
+    { keep: "before then after", bugs: 1, kept: 3 },
   ])(
     "with a lean start, fixes both reviews' findings at once, looks again, and keeps the page $keep the last fix ($bugs bugs left)",
     async ({ keep, bugs, kept }) => {
@@ -308,7 +309,7 @@ describe("the design review of a just-in-time UI chunk", () => {
       expect(secondLook).toContain("This is your second look.");
       expect(secondLook).toContain("the margin: It is off.");
       expect(await readFile(join(root, "index.html"), "utf8")).toBe(versions[kept]);
-      expect(compared).toHaveLength(keep !== "after" && bugs === 0 ? 2 : 1);
+      expect(compared).toHaveLength(keep !== "after" ? 2 : 1);
       expect(compared[0]).toContain("After the changes, at the mobile width (390px)");
     },
   );

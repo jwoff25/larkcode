@@ -361,7 +361,7 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   code, and what they still find gets one more fix. As no review follows that one, the reviewer compares the page before
   and after it (`spoiled`). When the page got worse, the chunker tries once more on the version before,
   which is kept when that doesn't help, with what is still open told to the user; or, when the fix also dealt with bugs,
-  the chunker puts right what it spoiled. The page's audit also finds texts that are there but hidden behind something
+  the chunker puts right what it spoiled, and that is compared as well before it is kept. The page's audit also finds texts that are there but hidden behind something
   else (`covered` in `page-audit.ts`). The logic review is `thorough` too: it lists each requirement
   and traces a tricky input through the code for it, and proves a problem with a test file, which LarkCode runs: one
   whose test passes is dropped. Each problem also names the words of the design it breaks, which the chunker checks

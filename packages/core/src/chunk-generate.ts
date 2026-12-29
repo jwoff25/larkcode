@@ -470,7 +470,11 @@ async function fixedAfterReview(
       }
       kept = last;
       narrate("The last fixes made the page look worse, so the chunker puts that right.");
-      return (await fixReviewed(checked, last, designFixIssues(worse))).sha;
+      const repaired = await fixReviewed(checked, last, designFixIssues(worse));
+      // A small repair can take the page apart too, and nothing else looks at it before the user does.
+      if (repaired.sha !== last.sha && (await spoiled(repaired.sha)).length === 0) return repaired.sha;
+      narrate(`That didn't put it right, so I kept the version before it. ${stillOpen(worse)}`);
+      return last.sha;
     } catch (err) {
       if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
       narrate(
