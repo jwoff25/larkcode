@@ -5459,6 +5459,14 @@ line, and a chunk over the line budget isn't made shorter.
 
 **Expected:** LarkCode finds the failure and fixes it before showing the chunk.
 
+### CR-11 The design review sees screens behind a step
+
+1. In the desktop app, with a web project that has a preview command, reach a chunk that builds a screen the first page
+   doesn't show (behind a sign-in, say), whose HLD has a mock.
+
+**Expected:** the steps say "Preparing the screens the first page doesn't show", the design review's summary is about that
+screen, and no file with `larkcode-preview` in its name is in the chunk or the project.
+
 ## Notifications (NT)
 
 ### NT-1 A chunk, a quiz and manual tests while you are in another app

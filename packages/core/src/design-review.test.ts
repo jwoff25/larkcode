@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ProviderRequestError } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { DesignSystemSchema } from "@larkcode/schema";
@@ -325,6 +326,74 @@ describe("the design review of a just-in-time UI chunk", () => {
       expect(compared[0]).toContain("After the changes, at the mobile width (390px)");
     },
   );
+
+  it("opens the states the first page doesn't show on a throwaway page, again after a fix, and never delivers it", async () => {
+    const { root, store } = await uiProject();
+    await writeFile(join(root, "index.html"), "<main>Home</main>\n");
+    await writeFile(join(root, "game.js"), "// nothing yet\n");
+    const plan = await store.readPlan();
+    await store.writePlan({ chunks: plan.chunks.map((chunk) => ({ ...chunk, files: ["index.html", "game.js"] })) });
+    await store.writeConfig({ ...(await store.readConfig()), chunks: { loop: true, review: false, lean: true } });
+    const chunker = scriptedProvider([
+      JSON.stringify(filesReply({ "game.js": "// Live debate\n" })),
+      JSON.stringify(filesReply({ "game.js": "// Live debate, wider\n" })),
+    ]);
+    const preview = (content: string) => ({
+      preview: {
+        files: [{ path: "larkcode-preview.html", content }],
+        states: [{ name: "live debate", path: "larkcode-preview.html?state=live" }],
+      },
+    });
+    const previews = [preview("<main></main>"), preview("<main>Live stage</main>")];
+    const problems = [[{ where: "the stage", problem: "Too narrow.", fix: "Widen it.", severity: "major" }], []];
+    const asked: { name: string; content: string }[] = [];
+    const planner = scriptedProvider([]);
+    planner.provider.generateText = async (request) => {
+      const name = request.json?.name ?? "";
+      asked.push({ name, content: request.messages[0]?.content ?? "" });
+      const reply =
+        name === "state_preview"
+          ? previews.shift()
+          : { widths: [], summary: "Looked.", problems: problems.shift() ?? [] };
+      return { text: JSON.stringify(reply), usage: {}, finishReason: "stop", warnings: [] };
+    };
+    const explanation = explanationReply("game.js", 1, false);
+    const urls: string[] = [];
+    // Shows the text of whichever file is opened.
+    const page: PageRenderer = {
+      capture: async (url, { viewports }) => {
+        urls.push(url);
+        const { pathname } = new URL(url);
+        const text = /<main>(.*)<\/main>/.exec(await readFile(fileURLToPath(`file://${pathname}`), "utf8"))?.[1] ?? "";
+        return viewports.map((viewport) => ({
+          viewport,
+          screenshot: { mediaType: "image/png", data: text },
+          audit: { ...AUDIT, width: viewport.width, texts: text === "" ? [] : [textStyle({ text })] },
+          consoleErrors: text === "" ? ["stage is not defined"] : [],
+        }));
+      },
+    };
+
+    await presentChunk(root, {
+      providerFor: (role) =>
+        role === "explainer"
+          ? scriptedProvider([explanation, explanation]).provider
+          : skippingExplore(role === "planner" ? planner.provider : chunker.provider),
+      env: process.env,
+      renderPage: page,
+    });
+
+    const named = (name: string) => asked.filter((request) => request.name === name).map(({ content }) => content);
+    expect(named("state_preview")).toHaveLength(2);
+    expect(named("state_preview")[1]).toContain("- stage is not defined");
+    expect(named("design_review")).toHaveLength(2);
+    expect(named("design_review")[0]).toContain("1. Screenshot of the state “live debate”, opened on its own");
+    expect(named("design_review")[0]).not.toContain("The page before this chunk");
+    expect(chunker.requests.at(-1)?.messages.at(-1)?.content).toContain("the stage: Too narrow.");
+    expect(urls.filter((url) => url.endsWith("larkcode-preview.html?state=live"))).toHaveLength(3);
+    expect(await readFile(join(root, "game.js"), "utf8")).toBe("// Live debate, wider\n");
+    await expect(readFile(join(root, "larkcode-preview.html"))).rejects.toThrow();
+  });
 
   it("never sends back what the page already looked like before the chunk, such as the user's own edits", async () => {
     const { root, store } = await uiProject();

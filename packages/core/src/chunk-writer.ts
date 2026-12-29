@@ -28,7 +28,7 @@ import { LarkCodeError } from "./errors.js";
 import { type ExplainedFile, explainPrompt } from "./explain.js";
 import { describeFiles, fileSummariesBefore } from "./file-summaries.js";
 import { isLockfile } from "./generated-files.js";
-import type { Checkpoint, GitHelper } from "./git.js";
+import { type Checkpoint, GitHelper } from "./git.js";
 import { dropKeptAfter, takeKeptChunk } from "./kept-chunks.js";
 import { withLockfiles } from "./lockfiles.js";
 import type { PageRenderer } from "./page-audit.js";
@@ -431,6 +431,7 @@ export async function designReviewFor(context: {
   if (design.system === null && !specHasDesignDirection(spec)) return undefined;
   return {
     reviewer: isReviewed ? options.providerFor("planner") : undefined,
+    git: new GitHelper(store.projectRoot, { signal: options.signal }),
     mocks,
     startSha,
     renderPage: options.renderPage,

@@ -466,7 +466,8 @@ undoes one step.
   back to the chunker, up to three rounds. Either way the result is a commit on the base snapshot (`appliedSha`),
   objects only.
 - **Tests that fail by chance.** When a chunk's tests fail and no failure is in a test the chunk changed, they run once
-  more (`rememberingRuns`). If they then pass, the user gets a note and the model hears nothing of it.
+  more (`rememberingRuns`). If they then pass, the user gets a note, and the model is told to act only if its own changes
+  can be the cause.
 - **Checks a chunk names.** When a chunk's `verify` names one of the project's check scripts (`npm run smoke`, say), it
   runs after the build and tests (`namedChecks`), so the user isn't handed a chunk that fails its own check list. Only
   scripts called check, e2e, lint, smoke, test, typecheck or verify; one that can't run in the copy is only noted.
@@ -1175,6 +1176,11 @@ at before the user sees them:
   and the reviewer is told what later chunks do. A screen a later chunk removes only has to stay usable: polishing the
   old lobby of a game that was about to lose it took two minutes. A mocked screen of the chunk's that the opened page doesn't show is
   named to the user as not measured.
+- **Screens the first page doesn't show** (`state-preview.ts`, thorough reviews with a reviewer): when the opened page
+  reads as it did before the chunk, or lacks a mocked screen the chunk builds, the planner model writes a throwaway page
+  that renders the chunk's real components with made-up data, at up to 3 paths (`state_preview`; one retry when it is
+  blank). It is committed on top of the chunk's commit, opened in the check worktree and forgotten: every file of it has
+  `larkcode-preview` in its path, and none reaches the user. The same states are opened again after each fix.
 - **Automatic checks** (`auditIssues`): a blank page, console errors, text below WCAG AA contrast (computed colours,
   blended over the real background), a page wider than a phone, controls under 24 px, images without alt, and, with
   a design system, fonts, font sizes and colours that aren't in it. What a dev server draws over the page (Next's

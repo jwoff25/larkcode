@@ -523,6 +523,8 @@ export type PageAudit = z.infer<typeof PageAuditSchema>;
 /** A page as a renderer captured it at one viewport. */
 export interface PageCapture {
   viewport: Viewport;
+  /** The state of the chunk's screens it shows, when it is one of a `StatePreview`'s pages. */
+  state?: string;
   screenshot: MessageImage;
   /** The JSON `PAGE_AUDIT_SCRIPT` returned, not yet parsed. */
   audit: unknown;

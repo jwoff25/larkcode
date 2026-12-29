@@ -6,6 +6,7 @@ import type { CheckWorktree } from "./checks.js";
 import { mocksOf, type SpecMock, splitDesignCode } from "./design-code.js";
 import { offPaletteIssues, renderDesignSystem } from "./design-system.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
+import type { GitHelper } from "./git.js";
 import { captureMocks, type MockCapture, mockDifferences, mockShownBy, withoutApproved } from "./mock-compare.js";
 import { placementDifferences } from "./mock-placement.js";
 import {
@@ -21,6 +22,7 @@ import {
 import { detectStaticPreview, PreviewError, startPreview } from "./preview-server.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { viewsOf } from "./screen-mocks.js";
+import { readsTheSame, type StatePreview, showsSomething, writeStatePreview } from "./state-preview.js";
 import { DESIGN_DIRECTION_HEADING } from "./ui-skills.js";
 import { writingGuide } from "./writing-guide.js";
 
@@ -263,6 +265,7 @@ export function viewportsFor(spec: string): Viewport[] {
 export interface DesignReviewContext {
   /** The model that looks at the screenshots (the planner's); unset to only compare the page with the mocks. */
   reviewer: ModelProvider | undefined;
+  git: GitHelper;
   /** The project when the task began. */
   startSha: string;
   /** The HLD's screen mocks, which the page is measured against. */
@@ -333,8 +336,8 @@ export async function reviewChunkDesign(
         ]);
   const codeOnly = { issues: sourceIssues, remaining: async () => [], spoiled: async () => [] };
   if (!renderPage) return codeOnly;
-  const captures = await capturePreview(context, renderPage, reviewed.sha);
-  if (captures.length === 0) return codeOnly;
+  const opened = await capturePreview(context, renderPage, reviewed.sha);
+  if (opened.length === 0) return codeOnly;
   const mocks = await renderedMocks(context, renderPage);
 
   let earlierCaptures: Promise<EarlierCaptures> | undefined;
@@ -353,14 +356,30 @@ export async function reviewChunkDesign(
           start: sameWidth(earlier.start, page),
           isForLater,
         };
-        return [
+        return onItsPage(page, [
           ...mockDifferences(page, shown, pagesBefore),
           ...(isThorough ? placementDifferences(page, shown, pagesBefore) : []),
-        ];
+        ]);
       });
     return compare(NO_EARLIER_PAGES).length === 0 ? [] : compare(await earlierPages());
   };
   const spoiled = async () => [];
+  const hidden =
+    isThorough && reviewer !== undefined
+      ? await hiddenStates({ ...context, reviewer }, renderPage, {
+          reviewed,
+          opened,
+          mocks,
+          before: (await earlierPages()).before,
+        })
+      : undefined;
+  const captures = hidden?.captures ?? opened;
+  /** Opens the same pages again at a fix's commit. */
+  const captureAgain = async (sha: string) => {
+    if (hidden === undefined) return capturePreview(context, renderPage, sha);
+    const shown = await captureStates(context, renderPage, sha, hidden.preview);
+    return [...(hidden.withFirstPage ? await capturePreview(context, renderPage, sha) : []), ...shown];
+  };
   const measureAgain = async (sha: string) =>
     mocks.length === 0 ? [] : newDifferences(await capturePreview(context, renderPage, sha), sha);
 
@@ -368,12 +387,13 @@ export async function reviewChunkDesign(
   const differences = await newDifferences(captures, reviewed.sha);
   if (reviewer === undefined) return { issues: differences, remaining: measureAgain, spoiled };
   // The reviewer has to see what was already there, or it would ask to undo the user's own changes.
-  const { before, start } = await earlierPages();
-  const accepted = before.map((page) => ({ ...page, audit: withoutApproved(page.audit, start) }));
+  const { before: allBefore, start } = await earlierPages();
+  const before = hidden === undefined || hidden.withFirstPage ? allBefore : [];
+  const accepted = allBefore.map((page) => ({ ...page, audit: withoutApproved(page.audit, start) }));
   const approved = [...mocks.map((mock) => mock.capture), ...accepted];
   const auditOf = (pages: readonly PageCapture[]) =>
     pages.flatMap((capture) =>
-      auditIssues({ ...capture, audit: withoutApproved(capture.audit, approved) }, design.system),
+      onItsPage(capture, auditIssues({ ...capture, audit: withoutApproved(capture.audit, approved) }, design.system)),
     );
   const automatic = [...differences, ...sourceIssues, ...auditOf(captures)];
   const look = { ...context, reviewer };
@@ -382,7 +402,7 @@ export async function reviewChunkDesign(
   if (!isThorough) return { issues, remaining: measureAgain, spoiled };
   let last: { pages: readonly PageCapture[]; found: readonly string[] } = { pages: captures, found: automatic };
   const lookAgain = async (sha: string) => {
-    const pages = await capturePreview(context, renderPage, sha);
+    const pages = await captureAgain(sha);
     if (pages.length === 0) return [];
     const found = [...(await newDifferences(pages, sha)), ...auditOf(pages)];
     last = { pages, found };
@@ -390,7 +410,7 @@ export async function reviewChunkDesign(
     return [...found, ...(await lookAtScreenshots(look, reviewed, seen))];
   };
   const spoiledSinceLook = async (sha: string) => {
-    const after = await capturePreview(context, renderPage, sha);
+    const after = await captureAgain(sha);
     if (after.length === 0) return [];
     const [different, seen] = await Promise.all([
       newDifferences(after, sha),
@@ -415,17 +435,28 @@ function noteUnseenMocks(
   captures: readonly PageCapture[],
   mocks: readonly MockCapture[],
 ): void {
-  if (mocks.length === 0) return;
+  const unseen = unseenMocks(spec, chunk, captures, mocks);
+  if (unseen.length === 0) return;
+  narrate(
+    `The page I opened doesn't show ${unseen.map((screen) => `“${screen}”`).join(" or ")}, so that part of ` +
+      "the chunk wasn't measured against its mock. Compare it yourself when you try the chunk.",
+  );
+}
+
+/** The names of the mocked screens `chunk` builds that none of `captures` shows. */
+function unseenMocks(
+  spec: string,
+  chunk: PlanChunk,
+  captures: readonly PageCapture[],
+  mocks: readonly MockCapture[],
+): string[] {
+  if (mocks.length === 0) return [];
   const all = mocksOf(spec);
   const seen = new Set(captures.map((capture) => mockShownBy(capture, mocks)?.mock.screen));
   const unseen = (splitDesignCode(spec, chunk).neededMocks ?? [])
     .map((number) => all[number - 1]?.screen ?? "")
     .filter((screen) => screen !== "" && !seen.has(screen));
-  if (unseen.length === 0) return;
-  narrate(
-    `The page I opened doesn't show ${[...new Set(unseen)].map((screen) => `“${screen}”`).join(" or ")}, so that part of ` +
-      "the chunk wasn't measured against its mock. Compare it yourself when you try the chunk.",
-  );
+  return [...new Set(unseen)];
 }
 
 /** What a design review found. */
@@ -444,7 +475,88 @@ export interface ChunkDesignReview {
 }
 
 function sameWidth(captures: readonly PageCapture[], capture: PageCapture): PageCapture | undefined {
-  return captures.find((c) => c.viewport.name === capture.viewport.name);
+  return captures.find((c) => c.viewport.name === capture.viewport.name && c.state === capture.state);
+}
+
+/** `issues` with the state they were found in, for a page of a `StatePreview`. */
+function onItsPage(capture: PageCapture, issues: readonly string[]): string[] {
+  return issues.map((issue) => (capture.state === undefined ? issue : `In the state “${capture.state}”: ${issue}`));
+}
+
+/** Pages with states of the chunk's screens that the project's first page doesn't show. */
+interface HiddenStates {
+  preview: StatePreview;
+  captures: PageCapture[];
+  /** Whether the first page belongs to the review too: it changed as well. */
+  withFirstPage: boolean;
+}
+
+/**
+ * When the first page reads as it did before the chunk, or doesn't show a mocked screen the chunk builds, has the model
+ * write a preview of what is missing and opens it. Without this, the review of a screen behind a match or a sign-in
+ * looked at an unchanged home page and found nothing. Undefined when there is nothing to show or it can't be shown.
+ */
+async function hiddenStates(
+  context: DesignReviewContext & { reviewer: ModelProvider },
+  renderPage: PageRenderer,
+  {
+    reviewed,
+    opened,
+    mocks,
+    before,
+  }: {
+    reviewed: ReviewedChunk;
+    opened: readonly PageCapture[];
+    mocks: readonly MockCapture[];
+    before: readonly PageCapture[];
+  },
+): Promise<HiddenStates | undefined> {
+  const { git, reviewer, signal } = context;
+  const isUnchanged = readsTheSame(opened, before);
+  if (!isUnchanged && unseenMocks(context.spec, reviewed.chunk, opened, mocks).length === 0) return undefined;
+  const { sha, chunk, files } = reviewed;
+  const address = context.preview?.url ?? "index.html";
+  const writing = { writer: reviewer, git, sha, chunk, files, address, signal };
+  try {
+    return await trackActivity("Preparing the screens the first page doesn't show", async () => {
+      let preview = await writeStatePreview(writing);
+      for (let attempt = 1; preview !== undefined; attempt++) {
+        const all = await openPreview(context, renderPage, sha, preview);
+        const shown = (all ?? []).filter(showsSomething);
+        if (shown.length > 0) {
+          return { preview, captures: isUnchanged ? shown : [...opened, ...shown], withFirstPage: !isUnchanged };
+        }
+        if (attempt === 2) break;
+        const errors = [...new Set((all ?? []).flatMap((capture) => capture.consoleErrors))].slice(0, 5);
+        preview = await writeStatePreview(writing, {
+          files: preview.files,
+          errors: errors.length > 0 ? errors : ["The page was blank or not found."],
+        });
+      }
+      return undefined;
+    });
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    narrate(
+      `I couldn't show the screens this chunk adds, so the design review only saw the first page: ${reason(err)}`,
+    );
+    return undefined;
+  }
+}
+
+/** A preview's pages with the chunk at `sha`, but for those that no longer show anything; empty when none can open. */
+async function captureStates(
+  context: DesignReviewContext,
+  renderPage: PageRenderer,
+  sha: string,
+  preview: StatePreview,
+): Promise<PageCapture[]> {
+  try {
+    return ((await openPreview(context, renderPage, sha, preview)) ?? []).filter(showsSomething);
+  } catch (err) {
+    if (context.signal?.aborted) throw err;
+    return [];
+  }
 }
 
 /** The page before the chunk and when the task began, at each viewport; empty when there was none or it can't open. */
@@ -523,27 +635,44 @@ async function capturePreview(
   }
 }
 
-/** Captures the project's page at `sha`, at each viewport; undefined when LarkCode doesn't know how to open it. */
+/** Captures the project's page at `sha`, or those of `states`, at each viewport; undefined when LarkCode doesn't know how to open it. */
 async function openPreview(
   context: DesignReviewContext,
   renderPage: PageRenderer,
   sha: string,
+  states?: StatePreview,
 ): Promise<PageCapture[] | undefined> {
-  const projectDir = await context.worktree.prepare(sha);
+  const shownSha =
+    states === undefined
+      ? sha
+      : await context.git.commitFiles({ base: sha, files: states.files, message: "LarkCode: preview" });
+  const projectDir = await context.worktree.prepare(shownSha);
   const preview = context.preview ?? (await detectStaticPreview(projectDir));
   if (!preview) return undefined;
   return trackActivity("Opening the page and taking screenshots", async () => {
     const running = await startPreview(preview, { projectDir, env: context.env, signal: context.signal });
     try {
-      return await renderPage.capture(running.url, {
-        viewports: viewportsFor(context.spec),
-        script: PAGE_AUDIT_SCRIPT,
-        signal: context.signal,
-      });
+      const capture = (url: string) =>
+        renderPage.capture(url, {
+          viewports: viewportsFor(context.spec),
+          script: PAGE_AUDIT_SCRIPT,
+          signal: context.signal,
+        });
+      if (states === undefined) return await capture(running.url);
+      const pages: PageCapture[] = [];
+      for (const { name, path } of states.states) {
+        const captured = await capture(new URL(path, running.url).href);
+        pages.push(...captured.map((page) => ({ ...page, state: name })));
+      }
+      return pages;
     } finally {
       await running.stop();
     }
   });
+}
+
+function inState({ state }: PageCapture): string {
+  return state === undefined ? "" : ` in the state “${state}”`;
 }
 
 function reason(err: unknown): string {
@@ -579,7 +708,11 @@ async function lookAtScreenshots(
           chunk: reviewed.chunk,
           laterChunks: reviewed.laterChunks,
           images: [
-            ...captures.map((c) => `Screenshot at the ${c.viewport.name} width (${c.viewport.width}px)`),
+            ...captures.map(
+              (c) =>
+                `Screenshot ${c.state === undefined ? "" : `of the state “${c.state}”, opened on its own with made-up data, `}` +
+                `at the ${c.viewport.name} width (${c.viewport.width}px)`,
+            ),
             ...earlier.map((c) => `The page before this chunk, at the ${c.viewport.name} width`),
             ...shown.map((m) => `The approved mock “${m.mock.screen}” at the ${m.capture.viewport.name} width`),
             ...references.map(() => "A design reference the user gave"),
@@ -633,8 +766,12 @@ async function spoiledBetween(
         {
           direction: directionFor(context),
           images: [
-            ...before.map((c) => `Before the changes, at the ${c.viewport.name} width (${c.viewport.width}px)`),
-            ...after.map((c) => `After the changes, at the ${c.viewport.name} width (${c.viewport.width}px)`),
+            ...before.map(
+              (c) => `Before the changes${inState(c)}, at the ${c.viewport.name} width (${c.viewport.width}px)`,
+            ),
+            ...after.map(
+              (c) => `After the changes${inState(c)}, at the ${c.viewport.name} width (${c.viewport.width}px)`,
+            ),
             ...shown.map((m) => `The approved mock “${m.mock.screen}” at the ${m.capture.viewport.name} width`),
           ],
         },

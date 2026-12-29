@@ -151,6 +151,11 @@ function differingElements(capture: PageCapture, shown: MockCapture): { actual: 
   });
 }
 
+/** The texts a captured page shows. */
+export function textsShownOn(capture: PageCapture): string[] {
+  return textsOf(capture).map((style) => style.text);
+}
+
 function textsOf(capture: PageCapture): TextStyle[] {
   const audit = PageAuditSchema.safeParse(capture.audit);
   return audit.success ? audit.data.texts : [];
