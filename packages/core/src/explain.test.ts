@@ -107,11 +107,9 @@ describe("explanationSchema", () => {
     expect(found?.covers.range).toEqual({ startLine: 3, endLine: 3 });
   });
 
-  it("asks again for tested code whose lines it can't find", () => {
-    const result = explanationSchema(files, true).safeParse(
-      explanation({ unitTests: [test({ name: "missing", range: null })] }),
-    );
-    expect(result.error?.issues[0]?.message).toMatch(/give the tested code's lines/);
+  it("leaves tested code whose lines it can't find without them", () => {
+    const unitTests = [test({ name: "missing", range: null })];
+    expect(tidied({ unitTests }).unitTests).toEqual(unitTests);
   });
 
   it("accepts file and folder purposes for what the chunk touches, and defaults them to none", () => {

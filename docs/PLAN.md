@@ -445,6 +445,10 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   change direction goes straight to the next chunk; the change goes into the spec's decisions log, which every later
   chunk is written from. Answer-key plans still re-plan (section 5).
 
+- **A broken explanation never costs the chunk** (`explain-fallback.ts`). When the explainer's answers don't fit the
+  schema after every retry, the chunk is shown with the parts that did, or with only its intent, and the user is told
+  to ask for the explanation again. An API that fails still fails the step.
+
 ### Chunk by chunk (M3)
 
 `larkcode approve` on the plan writes and shows chunk 001; after that, each `larkcode approve` approves the current

@@ -1516,7 +1516,7 @@ function toModelCheckView(result: ModelCheckResult): ModelCheckView {
   };
 }
 
-const RETRY_HINT = "Use Next to try again.";
+const RETRY_HINT = "Type “next” in the chat to try again.";
 
 /**
  * An action's error for the app: a step at the wrong phase says where the session is and what to do in the app, and

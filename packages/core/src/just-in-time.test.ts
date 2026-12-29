@@ -572,6 +572,32 @@ describe("prefetchNextChunk", () => {
     expect(git(root, "for-each-ref", PREFETCH_REF_PREFIX)).toBe("");
   });
 
+  it("shows a checked chunk whose explanation never comes out right with the parts that did", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const broken = JSON.stringify({ ...JSON.parse(EXPLAIN_1), next: "main", fileSummaries: [{ file: 1 }] });
+    const { chunker, providerFor } = deliveryModels([broken, broken, broken, "no", "no", "no"], [CHUNK_1]);
+
+    const { chunk } = await presentChunk(root, { providerFor, env });
+
+    expect(chunk).toMatchObject({
+      id: "001",
+      summary: "Adds code to src/sum.mjs.",
+      next: { title: expect.any(String) },
+    });
+    expect(chunk.annotations).toHaveLength(1);
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_V1);
+    expect(chunker.requests).toHaveLength(1);
+  });
+
+  it("shows it with what the chunk is for when there is nothing to keep", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { providerFor } = deliveryModels(Array(6).fill("not JSON"), [CHUNK_1]);
+
+    const { chunk } = await presentChunk(root, { providerFor, env });
+
+    expect(chunk).toMatchObject({ id: "001", annotations: [], summary: expect.stringMatching(/\w/) });
+  });
+
   it("keeps the chunk when the user approves the current one while it is being written", async () => {
     const { root } = await justInTimeProject(await tempDir());
     const { chunker, explainer, providerFor } = deliveryModels([EXPLAIN_1, EXPLAIN_2], [CHUNK_1, CHUNK_2]);

@@ -67,7 +67,7 @@ type NotedFiles = ReadonlyMap<string, { content: string; lines: number }>;
  * Fixes the slips in an explanation that have one obvious fix, so they don't cost another model call: a range that
  * runs past the end of its file stops there, notes on files or folders the chunk didn't change are dropped (unless that
  * leaves no annotation), tested code outside the chunk loses its lines and tested code inside it without lines gets
- * the ones its name is on, and the last chunk has no `next`. Pure.
+ * the ones its name is on, if any, and the last chunk has no `next`. Pure.
  */
 function tidyExplanation(
   value: Explanation,
@@ -118,6 +118,22 @@ function lineNaming(name: string, content: string): number | undefined {
   return index === -1 ? undefined : index + 1;
 }
 
+function notedFiles(files: readonly ExplainedFile[]): NotedFiles {
+  return new Map(
+    files.flatMap(({ path, content }) =>
+      content === undefined ? [] : [[path, { content, lines: countLines(content) }] as const],
+    ),
+  );
+}
+
+/** `value` with what doesn't fit the chunk's `files` put right or left out, even when no annotation is left. */
+export function tidyFor(files: readonly ExplainedFile[], value: Explanation): Explanation {
+  const noted = notedFiles(files);
+  const tidied = tidyExplanation(value, noted, touchedFolders(files), true);
+  const fits = ({ file, range }: { file: string; range: LineRange }) => range.endLine <= (noted.get(file)?.lines ?? 0);
+  return { ...tidied, annotations: tidied.annotations.filter(fits) };
+}
+
 /**
  * The explanation's schema for one chunk: annotations and unit tests must point at real lines of files the chunk
  * changed, file and folder purposes may only describe what the chunk touches, and `next` is null exactly when this is
@@ -127,11 +143,7 @@ export function explanationSchema(
   files: readonly ExplainedFile[],
   hasNext: boolean,
 ): z.ZodType<Explanation, ExplanationInput> {
-  const noted: NotedFiles = new Map(
-    files.flatMap(({ path, content }) =>
-      content === undefined ? [] : [[path, { content, lines: countLines(content) }] as const],
-    ),
-  );
+  const noted = notedFiles(files);
   const lineCounts = new Map([...noted].map(([path, { lines }]) => [path, lines]));
   const folders = touchedFolders(files);
   const changed = [...lineCounts.keys()];
@@ -152,9 +164,6 @@ export function explanationSchema(
       });
       value.unitTests.forEach(({ covers }, i) => {
         if (covers.range !== null) checkRange(["unitTests", i, "covers", "range"], covers.file, covers.range);
-        else if (lineCounts.has(covers.file)) {
-          flag(["unitTests", i, "covers", "range"], `${covers.file} is in this chunk, so give the tested code's lines`);
-        }
       });
       if (hasNext && value.next === null) flag(["next"], "describe how the next chunk connects to this one");
     },

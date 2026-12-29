@@ -27,6 +27,7 @@ import { loadReferenceImages } from "./design-references.js";
 import { type DesignReviewContext, MAX_REVIEW_REFERENCES } from "./design-review.js";
 import { LarkCodeError } from "./errors.js";
 import { type ExplainedFile, explainPrompt } from "./explain.js";
+import { explanationWithout } from "./explain-fallback.js";
 import { describeFiles, fileSummariesBefore } from "./file-summaries.js";
 import { isLockfile } from "./generated-files.js";
 import { type Checkpoint, GitHelper } from "./git.js";
@@ -294,7 +295,7 @@ export async function explainChunk(
   const paths = files.map((f) => f.path);
   const summariesBefore = await fileSummariesBefore(store, plan, index, paths);
   const nextPlanChunk = nextDeliveredChunk(plan, index);
-  const { value: explanation } = await runRole(
+  const explanation = await runRole(
     explainer,
     explainPrompt(files, nextPlanChunk !== undefined),
     {
@@ -307,6 +308,9 @@ export async function explainChunk(
       summariesBefore,
     },
     { signal: options.signal },
+  ).then(
+    ({ value }) => value,
+    (err: unknown) => explanationWithout(err, { intent: planChunk.intent, files }),
   );
   const fileSummaries = await describeFiles(explainer, {
     files,
@@ -323,10 +327,15 @@ export async function explainChunk(
     folderPurposes: explanation.folderPurposes,
     fileSummaries,
     next:
-      nextPlanChunk === undefined || explanation.next === null
+      nextPlanChunk === undefined
         ? null
-        : { title: nextPlanChunk.title, ...explanation.next },
+        : { title: nextPlanChunk.title, ...(explanation.next ?? nextAsPlanned(nextPlanChunk)) },
   };
+}
+
+/** What the plan says about the next chunk, when the explainer didn't. */
+function nextAsPlanned({ intent }: PlanChunk): Pick<NonNullable<Chunk["next"]>, "summary" | "connectsVia"> {
+  return { summary: intent, connectsVia: "It is the next step of the plan." };
 }
 
 /** A chunk's commit, and the one its writer left, which differs when LarkCode then updated the lockfiles. */

@@ -15,7 +15,7 @@ import {
   splitAtSummary,
   writeSpec,
 } from "@larkcode/core";
-import type { ModelProvider, TextRequest } from "@larkcode/providers";
+import { type ModelProvider, ProviderRequestError, type TextRequest } from "@larkcode/providers";
 import { fakeModelServer, scriptedProvider } from "@larkcode/providers/testing";
 import type { NotificationName, NotificationParams } from "@larkcode/rpc";
 import { type ChatTurn, DEFAULT_SETUP_MODELS, type Role } from "@larkcode/schema";
@@ -75,6 +75,9 @@ const explanation = (file: string, endLine: number, hasNext: boolean) => ({
   next: hasNext ? { summary: "More code.", connectsVia: "the exports" } : null,
 });
 
+/** A scripted reply that stands for a call the model's API fails. */
+const API_DOWN = "the API is down";
+
 /** A provider per role, each answering with its own scripted replies in order; `requests` collects what each was sent. */
 function models(
   replies: Partial<Record<Role, unknown[]>>,
@@ -92,7 +95,12 @@ function models(
       ...scripted.provider,
       generateText: (request) => {
         const text = automatic[request.json?.name ?? ""];
-        if (text === undefined) return scripted.provider.generateText(request);
+        if (text === undefined) {
+          return scripted.provider.generateText(request).then((reply) => {
+            if (reply.text === JSON.stringify(API_DOWN)) throw new ProviderRequestError("fake:model", API_DOWN);
+            return reply;
+          });
+        }
         return Promise.resolve({ text, usage: {}, finishReason: "stop", warnings: [] });
       },
     };
@@ -741,13 +749,13 @@ describe("the desktop session service", () => {
 
   it("keeps a decision and reports the failure when the step after it fails", async () => {
     const root = await repo();
-    // The explainer never gives a valid explanation of chunk 002, so presenting it fails after chunk 001 is approved.
-    const { handlers } = await presentFirstChunk(root, { explainer: ["not an explanation", "still not", "nope"] });
+    // Nobody can explain chunk 002, so presenting it fails after chunk 001 is approved.
+    const { handlers } = await presentFirstChunk(root, { explainer: [API_DOWN] });
 
     const result = await handlers["session.approve"]({});
 
     expect(result.notices[0]).toBe("Approved **Add src/a.mjs**.");
-    expect(result.notices.at(-1)).toBe("Your approval is saved. Use Next to try again.");
+    expect(result.notices.at(-1)).toBe("Your approval is saved. Type “next” in the chat to try again.");
     expect(result.view.harness?.plan.chunks[0]?.status).toBe("approved");
   });
 

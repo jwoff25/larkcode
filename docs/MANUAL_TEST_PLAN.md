@@ -5477,6 +5477,13 @@ screen, and no file with `larkcode-preview` in its name is in the chunk or the p
 **Expected:** the next chunk shows within seconds, has the fix under it, and the log has no `chunker` calls for it after
 the fix. If the fix changes something the next chunk's tests rely on, it is written again instead.
 
+### CR-13 A chunk the explainer can't explain
+
+1. In Settings, give the explainer a very small local model, then show the next chunk.
+
+**Expected:** the chunk always shows. When parts of the explanation were unusable, a note in the chat says so and to ask
+for it again; asking "explain this chunk again" with a better model fills in the notes.
+
 ## Notifications (NT)
 
 ### NT-1 A chunk, a quiz and manual tests while you are in another app

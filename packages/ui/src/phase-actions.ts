@@ -72,9 +72,9 @@ export function guideFor(phase: Phase, decision: ChunkDecision = "undecided"): P
       };
     case "ALTERNATIVE":
       return {
-        title: "Different approach",
-        hint: "You rejected the chunk. LarkCode can write a different approach, or you can go back.",
-        actions: [{ id: "next", label: "Show a different approach" }, BACK],
+        title: "Another try",
+        hint: "The chunk you sent back is out of your files. LarkCode can write it again with what you asked for, or you can go back.",
+        actions: [{ id: "next", label: "Write it again" }, BACK],
       };
     case "AWAIT_DECISION":
       return {
