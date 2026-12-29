@@ -426,6 +426,8 @@ export class CheckWorktree {
   private projectDir: string | undefined;
   /** The dependency manifests (path and blob id) the setup command last ran against in this worktree. */
   private setUpFor: string | undefined;
+  /** How many runs someone waits for are going on: nothing starts ahead in the same folder meanwhile. */
+  private active = 0;
   /** The setup of `runAhead`, which every run waits for. */
   private starting: Promise<unknown> = Promise.resolve();
   /** The checks `runAhead` goes on with, which a run stops. */
@@ -468,8 +470,13 @@ export class CheckWorktree {
    * whose earlier setup came from the cache, or a chunk that adds a package), and is skipped when it already has.
    */
   private async runUncached(sha: string, requested: readonly CheckStep[]): Promise<CheckOutcome> {
-    await this.stopAhead();
-    return this.runNow(sha, requested);
+    this.active += 1;
+    try {
+      await this.stopAhead();
+      return await this.runNow(sha, requested);
+    } finally {
+      this.active -= 1;
+    }
   }
 
   private async stopAhead(): Promise<void> {
@@ -488,6 +495,7 @@ export class CheckWorktree {
    * install and stops the rest. Undefined when it was stopped or couldn't run: whoever needs the outcome runs it again.
    */
   async runAhead(sha: string, steps: readonly CheckStep[]): Promise<CheckOutcome | undefined> {
+    if (this.active > 0) return undefined;
     const setup = this.runNow(sha, ["setup"]).catch(() => undefined);
     this.starting = setup;
     const stop = new AbortController();

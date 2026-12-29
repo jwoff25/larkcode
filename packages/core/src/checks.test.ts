@@ -324,6 +324,17 @@ describe("CheckWorktree setup", () => {
     }
   });
 
+  it("starts nothing ahead while another run uses the worktree", async () => {
+    const { worktree, v1, sameDeps } = await project();
+    try {
+      const run = worktree.run(sameDeps, ["build"]);
+      expect(await worktree.runAhead(v1, ["build"])).toBeUndefined();
+      expect((await run).ok).toBe(true);
+    } finally {
+      await worktree.dispose();
+    }
+  });
+
   it("goes on when setup started ahead fails, and can be disposed of while it runs", async () => {
     const { worktree, v1 } = await project();
     void worktree.runAhead("0000000000000000000000000000000000000000", []);
