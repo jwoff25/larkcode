@@ -5327,7 +5327,7 @@ you get has it fixed. Most chunks have nothing to fix. 2. No review step.
 4. Run `pnpm replay <project> --chunk "<title of a written chunk>" --dry-run`: it names the chunk and calls no model.
    Without `--dry-run` it writes the chunk twice (this uses your plan) and prints both results. The project, its git
    history and its LarkCode state are unchanged.
-5. Run `pnpm bench <project> --dry-run`: it names the four tasks in `bench/`. Without `--dry-run` it writes each with the
+5. Run `pnpm bench <project> --dry-run`: it names the tasks in `bench/`. Without `--dry-run` it writes each with the
    project's models (this uses your plan) and prints how many hidden tests each passed. The project is unchanged.
 
 ### LP-5 Thinking effort

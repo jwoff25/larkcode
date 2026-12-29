@@ -3,7 +3,7 @@ import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HarnessStore, loggingCalls } from "@larkcode/core";
+import { HarnessStore, loggingCalls, runCommand } from "@larkcode/core";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import type { Role } from "@larkcode/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -12,6 +12,7 @@ import { benchTasks, runBench, scoreFolder, scoreOf, setUpTask } from "./bench.j
 const BENCH_DIR = fileURLToPath(new URL("../../../../bench", import.meta.url));
 const MODELS = { chunker: { provider: "ollama" as const, model: "test" } };
 const tasks = await benchTasks(BENCH_DIR);
+const PYTHON_TASKS = new Set(["log-cli", "repeating-events"]);
 const python = hasPython();
 
 let configDir: string | undefined;
@@ -39,7 +40,7 @@ const env = { ...process.env, NODE_OPTIONS: undefined, NODE_TEST_CONTEXT: undefi
 
 describe("the tasks in bench/", () => {
   it.each(tasks)("%s: its hidden tests tell the project before the chunk from a finished one", async (task) => {
-    if (task === "log-cli" && !python) return;
+    if (PYTHON_TASKS.has(task) && !python) return;
     const taskDir = join(BENCH_DIR, task);
     const project = join(dir, "project");
     await cp(join(taskDir, "project"), project, { recursive: true });
@@ -58,8 +59,15 @@ describe("setUpTask", () => {
     process.env.LARKCODE_CONFIG_DIR = join(dir, "config");
     const root = join(dir, task);
     await setUpTask(join(BENCH_DIR, task), root, MODELS);
-    const plan = await new HarnessStore(root).readPlan();
+    const store = new HarnessStore(root);
+    const [plan, { checks }] = await Promise.all([store.readPlan(), store.readConfig()]);
     expect(plan.chunks).toHaveLength(1);
+    // Or a chunk could never pass them.
+    const check = async () => (await runCommand(checks?.test ?? [], { cwd: root, env, timeoutMs: 20_000 })).exitCode;
+    if (PYTHON_TASKS.has(task) && !python) return;
+    expect(await check()).toBe(0);
+    await cp(join(BENCH_DIR, task, "solution"), root, { recursive: true });
+    expect(await check()).toBe(0);
   });
 });
 

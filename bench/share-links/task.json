@@ -1,0 +1,34 @@
+{
+  "spec": "# Shared documents\n\n## Description\n\nA library of documents in folders, where a person's role on an item also counts for everything in it. People now need to share an item by link, with anyone who has it.\n\n## Behaviour\n\n### Roles\n\nThe roles are viewer, editor and owner; each may do what the ones before it may. Someone who can't see an item gets a 404 for whatever they try with it, exactly as if it didn't exist. Someone who can see it but may not do what they try gets a 403.\n\n### Making and stopping links\n\n- `links.create(userId, itemId, { role, expiresAt, password })` returns `{ id, token }`. Editors and owners of the item may do it. `role` is `viewer` (when left out) or `editor`; any other gets a 400. `expiresAt` is a time in milliseconds, or left out for a link that doesn't expire; a time that isn't a number or isn't in the future gets a 400. `password` may be left out; an empty one gets a 400.\n- The token is what makes the link secret: at least 128 random bits from a cryptographic source, safe to put in a URL. Neither the token nor the password is kept anywhere, only a hash of each, and the password's is slow and salted. The token is never shown again after `create`.\n- `links.list(userId, itemId)` returns the item's own links that still work, the oldest first, each as `{ id, role, expiresAt, hasPassword, createdBy }` with `expiresAt` null when there is none. Editors and owners may see them.\n- `links.revoke(userId, linkId)` stops a link for good. The item's owner may do it, and whoever made the link, as long as they can still see the item. A link that doesn't exist, or on an item the user can't see, gets a 404.\n\n### Using a link\n\n- `links.open(token, { password })` returns a visitor, which `Documents` takes in place of a user id: `documents.read(visitor, id)`, `write` and `list` work with the link's role on the item and everything in it, and nowhere else. A visitor never sees more than the link gives.\n- A token that is wrong, expired or revoked gets a 404, always the same one. A link with a password gets a 401 when the password is missing or wrong.\n- A link counts at the moment something is done with it: a visitor who opened it before it expired or was revoked gets a 404 afterwards. A link also stops working while the person who made it doesn't have at least the link's role on the item any more.\n- A visitor can't make, list or revoke links, whatever the link's role: they get a 403 where they can see the item, and a 404 elsewhere.\n\n## Architecture\n\nPlain Node.js without packages. `src/library.mjs` keeps the items, `src/access.mjs` decides who may do what, `src/documents.mjs` works with documents, and `src/links.mjs` has `class Links`, made with `new Links(library, now)`, where `now` is a clock that returns milliseconds and is `Date.now` when left out.\n",
+  "checks": { "test": ["node", "--test"] },
+  "chunk": {
+    "title": "Share an item by link",
+    "intent": "Editors and owners make links to a document or folder, with a role, an optional end and an optional password; whoever has the link works with the item in that role until it ends or is revoked.",
+    "files": ["src/links.mjs", "src/access.mjs", "src/documents.mjs", "test/links.test.mjs"],
+    "estLines": 160,
+    "verify": "Make a link to a folder, open it and read a document in the folder.",
+    "items": [
+      {
+        "action": "add",
+        "kind": "class",
+        "name": "Links",
+        "file": "src/links.mjs",
+        "detail": "create, list, revoke and open, as the design says."
+      },
+      {
+        "action": "change",
+        "kind": "function",
+        "name": "roleOf",
+        "file": "src/access.mjs",
+        "detail": "Also gives a visitor's role on an item: the link's, while it works, on its item and what is in it."
+      },
+      {
+        "action": "change",
+        "kind": "class",
+        "name": "Documents",
+        "file": "src/documents.mjs",
+        "detail": "Takes a visitor wherever it takes a user id."
+      }
+    ]
+  }
+}
