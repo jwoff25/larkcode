@@ -102,7 +102,7 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
     "type scale and weights, use of the palette and the kit's components, consistency, empty and error states, " +
     "and whether it looks distinctive and finished rather than like a generic generated page. When the " +
     "direction has screen mocks (HTML pages in mock blocks), the finished screens must look the same: any " +
-    "visible difference in layout, spacing, type, colour or wording that isn't real data or a part still to come is major, and its fix is the mock's own " +
+    "visible difference in layout, spacing, type, colour or wording that isn't real data (names, numbers and topics in a mock are samples, and a field it shows filled in starts empty) or a part still to come is major, and its fix is the mock's own " +
     "value. Never ask for anything the mock doesn't show. When " +
     "design references are attached, compare the look with them.\n" +
     "- Look closely at every icon and illustration. A drawing that doesn't read as its subject, has parts that are " +

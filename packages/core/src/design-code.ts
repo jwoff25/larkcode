@@ -55,6 +55,8 @@ export const DESIGN_CODE_RULE =
   "and wire in behaviour. In another styling system (Tailwind, CSS modules, SwiftUI, Qt, a terminal library) use " +
   "the exact equivalent, with an arbitrary value such as p-[18px] where no token matches. When a component kit is " +
   "used, override its defaults until it looks like the mock.\n" +
+  "- Names, numbers, topics and messages in a mock are samples: never ship one as a default, a prefilled field or " +
+  "fixed text. A field is empty until the user, or what the product knows of them, fills it.\n" +
   "- Load the real fonts the mock names, since the mock itself could only fall back.\n" +
   "- A terminal mock is a grid of characters: copy its text, box drawing, ASCII art, spacing and alignment character " +
   "for character, and its colours as the terminal's equivalents. Keep art in a literal that preserves spaces and " +
