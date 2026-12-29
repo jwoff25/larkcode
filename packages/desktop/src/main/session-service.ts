@@ -124,6 +124,7 @@ import {
   type Role,
 } from "@larkcode/schema";
 import { describeProgress, isWarningEvent, type ProgressEvent } from "./progress-messages.js";
+import type { ReadyStep } from "./ready-notice.js";
 import { readSessionView } from "./session-view.js";
 
 /** The `session.*` methods of the RPC contract. */
@@ -135,6 +136,8 @@ export interface SessionServiceOptions {
   projectRoot: string;
   /** Sends progress and questions to the client. */
   notify: RpcServer["notify"];
+  /** Called when an action ends with something new for the user: a chunk to review, a quiz or manual tests. */
+  onReady?: (step: ReadyStep) => void;
   /**
    * The environment, read afresh for each action (keys saved in the app join it): API keys are read from it, and
    * check commands run with it (credentials removed).
@@ -180,6 +183,8 @@ export interface SessionService {
 interface ActionContext {
   signal: AbortSignal;
   notices: string[];
+  /** What the action finished that now waits for the user, if anything (see `SessionServiceOptions.onReady`). */
+  ready?: ReadyStep;
   /** The chat turn the action is recorded as; undefined for actions the chat doesn't show (settings, layout). */
   turn: ChatTurnBuilder | undefined;
   /** Saves the action's finished work so it can be resumed if it is interrupted; undefined when it isn't saved. */
@@ -438,6 +443,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     });
     // Whatever the step was, if the session now waits on the user, the next chunk can be written meanwhile.
     void startPrefetchIfWaiting();
+    if (ctx.ready) options.onReady?.(ctx.ready);
     return { notices: forUi(ctx.notices), view: await readSessionView(root) };
   };
 
@@ -538,6 +544,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         `**${result.planChunk.title}** (${result.position} of ${result.total}) is in your files. ` +
           "Review it in the Changes tab, then approve it, reject it or go back.",
       );
+      const { position, total } = result;
+      ctx.ready = { kind: "chunk", title: result.planChunk.title, position, total };
     }
     if (isJustInTime(await new HarnessStore(root).readAnswerKey())) startPrefetch();
   };
@@ -1001,6 +1009,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         ? `**${result.reached.title}** is back in your files${result.reached.status === "approved" ? ", still approved" : ""}.`
         : `Stopped at **${result.reached.title}**, which waits for your decision.`,
     );
+    if (result.reached.status !== "approved") {
+      const { chunks } = await new HarnessStore(root).readPlan();
+      const position = chunks.findIndex((c) => c.id === result.reached.id) + 1;
+      ctx.ready = { kind: "chunk", title: result.reached.title, position, total: chunks.length };
+    }
   };
 
   /**
@@ -1073,7 +1086,9 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 
   const takeQuiz = async (ctx: ActionContext): Promise<void> => {
     const state = await startQuiz(root, { providerFor: await providers(), onProgress, signal: ctx.signal });
-    if (state.isNew) ctx.notices.push("Answer the questions in the Quiz panel.");
+    if (!state.isNew) return;
+    ctx.notices.push("Answer the questions in the Quiz panel.");
+    ctx.ready = { kind: "quiz", chunkTitle: await currentChunkTitle() };
   };
 
   const skipTheQuiz = async (ctx: ActionContext): Promise<void> => {
@@ -1093,6 +1108,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         ? "Nothing to test by hand in this chunk yet: approve it when you're ready."
         : "Try each test in the Manual tests panel and check it off when it works.",
     );
+    ctx.ready = { kind: "manual-tests", chunkTitle: await currentChunkTitle(), count: manualTests.tests.length };
   };
 
   const skipTheManualTests = async (ctx: ActionContext): Promise<void> => {
@@ -1117,6 +1133,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   /** What to call a chunk in notices and labels: its title, which says what it is for. */
   const chunkTitle = async (id: string): Promise<string> =>
     chunkName(await new HarnessStore(root).readPlan().catch(() => ({ chunks: [] })), id);
+
+  /** The title of the chunk on show. */
+  const currentChunkTitle = async (): Promise<string> => {
+    const { chunkId } = await new HarnessStore(root).readCursor();
+    return chunkId === null ? "This chunk" : chunkTitle(chunkId);
+  };
 
   /** The chat label of the Approve button in the current phase. */
   const approveLabel = async (): Promise<string> => {

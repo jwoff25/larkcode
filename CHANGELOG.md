@@ -14,6 +14,8 @@ The first public release.
 - A logic review of each chunk: the planner's model looks for bugs and missed requirements before you see it, and the
   chunker fixes what it finds.
 - Thinking effort for each role, in Settings and as `models.<role>.effort`.
+- A system notification when a chunk, a quiz or manual tests are ready while the app is in the background. Click it to go
+  to the project.
 
 ### Changed
 

@@ -5410,3 +5410,25 @@ matches its mock exactly. 2. The chat says that screen wasn't measured against i
 1. Put a one-line bug into a long file by hand, then approve the chunk.
 
 **Expected:** the fix the review offers changes only the lines around the bug.
+
+## Notifications (NT)
+
+### NT-1 A chunk, a quiz and manual tests while you are in another app
+
+1. In a project with quizzes and manual tests on, approve the LLD, then switch to another app before the first chunk is
+   written. If the OS asks whether LarkCode may send notifications, allow it.
+2. Click the notification.
+3. Take the quiz, and switch away while it is written. Do the same with the manual tests.
+4. Minimize the window while the next chunk is written, then click its notification.
+
+**Expected:** each time, one notification names what is ready, the project and the chunk. Clicking it brings the
+project's window to the front, also when it was minimized.
+
+### NT-2 No notification when you don't need one
+
+1. Stay in LarkCode while a chunk is written.
+2. Switch away while a chunk is written, wait for the notification, then come back without clicking it.
+3. Switch away while the HLD is written.
+
+**Expected:** 1. No notification. 2. It is gone from the notification center. 3. No notification: only chunks, quizzes
+and manual tests send one.

@@ -998,6 +998,11 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   backend still runs one action at a time. Each can be taken back into the box (Edit, or Up in an empty box) or
   removed. A failure or Stop pauses the queue until Resume, so queued messages never run on into a state the user
   didn't expect. The queue is per window and is dropped when the window switches project.
+- **Notifications.** When an action ends with a new chunk, quiz or set of manual tests, the session service reports it
+  (`onReady`) and the window shows a system notification if no LarkCode window has the focus (`ready-notice.ts`).
+  Clicking it brings the project's window to the front. A window has one notification at a time, taken away when it gets
+  the focus. There is no setting: the OS's own notification settings turn them off. macOS shows them only for a signed
+  app (`dev-app-name.mjs` signs the one run from source); where it refuses, the Dock icon bounces instead.
 
 - **Attachments.** The chat box takes images (PNG, JPEG, GIF, WebP, up to 5 MB) and UTF-8 text files (up to 256 KB each,
   512 KB in all), at most 10 per message, from the paperclip button, a paste (a screenshot; copied text still pastes as

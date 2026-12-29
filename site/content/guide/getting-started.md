@@ -59,6 +59,8 @@ larkcode doctor                 # checks the setup and says how to fix anything 
    questions, read the spec, edit it if you like, and approve it. **Explain** mode is read-only: ask about the spec,
    the plan or the code, and nothing changes until you switch back. You can keep typing while LarkCode works: a message
    sent then is queued above the chat box and goes, in order, once LarkCode is free (edit or remove it until then).
+   When a chunk, a quiz or manual tests are ready while you are in another app, LarkCode sends a notification; click it
+   to go to the project.
 5. For a full plan, LarkCode writes a hidden reference solution and a plan of small chunks. Approve the plan, then work
    through the chunks: read each one, run it, change it if you want, and approve it. Each turn's reasoning and steps
    sit collapsed in the chat; open them to see what LarkCode thought and did. Approved chunks' explanations stay

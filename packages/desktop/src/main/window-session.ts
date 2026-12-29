@@ -1,5 +1,5 @@
 import { realpath, stat } from "node:fs/promises";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import {
   type ChatGptAccount,
   defaultPermissionsFile,
@@ -19,6 +19,7 @@ import { createApiKeyHandlers, createLayoutFileHandlers, type LayoutFileDialogs,
 import { createChatGptHandlers } from "./chatgpt-settings.js";
 import { createGitHubHandlers } from "./github-settings.js";
 import type { OpenProjects } from "./open-projects.js";
+import type { ReadyStep } from "./ready-notice.js";
 import type { RecentProjectsStore } from "./recent-projects.js";
 import { createSessionService, type SessionHandlers, type SessionService } from "./session-service.js";
 import { createTerminalHost, type SpawnPty } from "./terminal-host.js";
@@ -26,6 +27,8 @@ import { createTerminalHost, type SpawnPty } from "./terminal-host.js";
 /** What one window needs from its host. */
 export interface WindowSessionOptions {
   notify: RpcServer["notify"];
+  /** Called when a step ends with something new for the user in the project called `projectName`. */
+  onReady?: (step: ReadyStep, projectName: string) => void;
   /** The environment the app was started from. */
   env: Readonly<Record<string, string | undefined>>;
   /** API keys saved in the app; shared by all windows. */
@@ -171,6 +174,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     service = createSessionService({
       projectRoot: root,
       notify: options.notify,
+      onReady: (step) => options.onReady?.(step, basename(root) || root),
       env: () => modelEnv(options.env, options.apiKeys, options.cliKeys),
       providerFor: options.providerFor,
       trustFile: options.trustFile,

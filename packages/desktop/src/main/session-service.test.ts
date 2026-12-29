@@ -20,6 +20,7 @@ import { fakeModelServer, scriptedProvider } from "@larkcode/providers/testing";
 import type { NotificationName, NotificationParams } from "@larkcode/rpc";
 import { type ChatTurn, DEFAULT_SETUP_MODELS, type Role } from "@larkcode/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ReadyStep } from "./ready-notice.js";
 import {
   createSessionService,
   EXPLAIN_MODE_ACCESS,
@@ -125,12 +126,14 @@ type Sent = { [N in NotificationName]: { name: N; params: NotificationParams<N> 
 
 function start(root: string, replies: Partial<Record<Role, unknown[]>>, onSent: (sent: Sent) => void = () => {}) {
   const sent: Sent[] = [];
+  const ready: ReadyStep[] = [];
   const requests = new Map<Role, TextRequest[]>();
   const service = createSessionService({
     projectRoot: root,
     env: async () => process.env,
     providerFor: models(replies, requests),
     trustFile: join(root, "..", "trusted-endpoints.json"),
+    onReady: (step) => ready.push(step),
     notify: (name, params) => {
       // The service only ever sends a name together with that name's params.
       const notification = { name, params } as Sent;
@@ -148,7 +151,7 @@ function start(root: string, replies: Partial<Record<Role, unknown[]>>, onSent: 
       return result;
     },
   };
-  return { handlers, sent, requests, service: { ...service, handlers } };
+  return { handlers, sent, ready, requests, service: { ...service, handlers } };
 }
 
 /** Sets the project to plan from an answer key (`chunking: "answer-key"`). */
@@ -403,7 +406,7 @@ describe("the desktop session service", () => {
 
   it("drives the whole loop: init, spec, plan, every chunk, then back", async () => {
     const root = await repo();
-    const { handlers, sent } = start(root, {
+    const { handlers, sent, ready } = start(root, {
       planner: [NO_QUESTIONS, SPEC_DRAFT, ANSWER_KEY],
       chunker: [PLAN],
       explainer: [explanation("src/a.mjs", 1, true), explanation("src/b.mjs", 2, false)],
@@ -454,6 +457,11 @@ describe("the desktop session service", () => {
         "you left them. If you change this chunk, the approved ones after it are written again and need approving again.",
     ]);
     expect(back.view.harness?.phase).toBe("AWAIT_DECISION");
+    // Each new chunk is announced once; the designs, the end of the plan and an approved chunk reopened aren't.
+    expect(ready).toEqual([
+      { kind: "chunk", title: "Add src/a.mjs", position: 1, total: 2 },
+      { kind: "chunk", title: "Add src/b.mjs", position: 2, total: 2 },
+    ]);
 
     const commits = await handlers["session.chunkCommits"]({});
     expect(commits.map((c) => [c.chunkId, c.title, c.files.map((f) => f.path)])).toEqual([
@@ -760,7 +768,7 @@ describe("the desktop session service", () => {
       explanation: "a is 1.",
     };
     const retry = { ...question, prompt: "What does a hold?", choices: [...question.choices].reverse(), correct: 1 };
-    const { handlers, presented, sent } = await presentFirstChunk(
+    const { handlers, presented, sent, ready } = await presentFirstChunk(
       root,
       {
         quizmaster: [
@@ -789,6 +797,10 @@ describe("the desktop session service", () => {
       },
     ]);
     expect(sent.map((s) => s.params)).toContainEqual({ message: "Writing the quiz..." });
+    expect(ready.at(-1)).toEqual({ kind: "quiz", chunkTitle: "Add src/a.mjs" });
+    const announced = ready.length;
+    await handlers["session.startQuiz"]({});
+    expect(ready).toHaveLength(announced);
 
     const failed = await handlers["session.submitQuiz"]({ answers: ["B"] });
     expect(failed.notices).toEqual(["Not passed yet: 0%, and 80% passes. Ask for new questions in the Quiz panel."]);
@@ -819,7 +831,7 @@ describe("the desktop session service", () => {
       ],
       testData: [{ path: "input.txt", content: "a\n" }],
     };
-    const { handlers, sent } = start(root, {
+    const { handlers, sent, ready } = start(root, {
       planner: [NO_QUESTIONS, SPEC_DRAFT, ANSWER_KEY],
       chunker: [PLAN],
       explainer: [explanation("src/a.mjs", 1, true), tests, explanation("src/b.mjs", 2, false)],
@@ -847,6 +859,7 @@ describe("the desktop session service", () => {
       testData: [join(projectStateDir(root), "test-data", "input.txt")],
     });
     expect(sent.map((s) => s.params)).toContainEqual({ message: "Writing manual tests..." });
+    expect(ready.at(-1)).toEqual({ kind: "manual-tests", chunkTitle: "Add src/a.mjs", count: 1 });
 
     const checked = await handlers["session.checkManualTests"]({ numbers: [1], checked: true });
     expect(checked.view.harness?.manualTests?.tests[0]?.checked).toBe(true);

@@ -20,11 +20,13 @@ import {
   ipcMain,
   Menu,
   type MenuItemConstructorOptions,
+  Notification,
   safeStorage,
   shell,
 } from "electron";
 import contextMenu from "electron-context-menu";
 import electronUpdater from "electron-updater";
+import { APP_ID } from "../build/builder-config.js";
 import { RPC_CHANNEL } from "../shared/ipc.js";
 import { ApiKeyStore, safeStorageCipher } from "./api-key-store.js";
 import { sourceRunIconPath } from "./app-icon.js";
@@ -34,6 +36,7 @@ import { OpenProjects } from "./open-projects.js";
 import { OpenWindowsStore } from "./open-windows-store.js";
 import { createElectronPageRenderer } from "./page-renderer.js";
 import { lazyNodePtySpawn } from "./pty-loader.js";
+import { createReadyNotifier, type Notice } from "./ready-notice.js";
 import { RecentProjectsStore } from "./recent-projects.js";
 import { fileLog, watchRenderer } from "./renderer-watch.js";
 import { startUpdates, updatePolicy } from "./updates.js";
@@ -55,6 +58,8 @@ const SOURCE_RUN_ICON = sourceRunIconPath(app.isPackaged, new URL(".", import.me
 const connections = new Map<number, { deliver: (message: unknown) => void; notify: RpcServer["notify"] }>();
 
 app.setName(APP_NAME);
+// Windows shows notifications only from an app it can identify; the installer's Start menu shortcut has the same id.
+if (process.platform === "win32") app.setAppUserModelId(app.isPackaged ? APP_ID : process.execPath);
 /** Shared by every window, so two windows never write the list at once or open the same project. */
 const recents = new RecentProjectsStore(join(app.getPath("userData"), "recent-projects.json"), (problem) =>
   console.warn(problem),
@@ -113,6 +118,22 @@ function showOpenFailure(projectRoot: string, message: string): void {
   dialog.showErrorBox(`${projectRoot} couldn't be opened`, message);
 }
 
+/**
+ * Shows a system notification and returns a function that takes it away. When the OS refuses it (macOS does for an
+ * unsigned app), the reason goes to the app log and the Dock icon bounces once instead.
+ */
+function showNotification({ title, body }: Notice, onClick: () => void): () => void {
+  if (!Notification.isSupported()) return () => {};
+  const notification = new Notification({ title, body });
+  notification.on("click", onClick);
+  notification.on("failed", (_event, error) => {
+    appLog.write(`couldn't show a notification: ${error}`);
+    app.dock?.bounce("informational");
+  });
+  notification.show();
+  return () => notification.close();
+}
+
 /** Opens a window; with `projectRoot`, it opens that project, and `onOpenFailed` hears why if it can't. */
 function createWindow(projectRoot?: string, onOpenFailed = showOpenFailure): BrowserWindow {
   const window = new BrowserWindow({
@@ -141,10 +162,24 @@ function createWindow(projectRoot?: string, onOpenFailed = showOpenFailure): Bro
     },
   };
 
+  const focusWindow = (): void => {
+    if (window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  };
+  const readyNotifier = createReadyNotifier({
+    isAppFocused: () => BrowserWindow.getFocusedWindow() !== null,
+    show: showNotification,
+    focusWindow,
+  });
+  window.on("focus", () => readyNotifier.clear());
+
   let notify: RpcServer["notify"] = () => {};
   const session = createWindowSession({
     renderPage: pageRenderer,
     notify: (name, params) => notify(name, params),
+    onReady: readyNotifier.notify,
     env: process.env,
     apiKeys,
     cliKeys,
@@ -178,12 +213,7 @@ function createWindow(projectRoot?: string, onOpenFailed = showOpenFailure): Bro
       },
     },
     setTitle: (title) => window.setTitle(title),
-    focusWindow: () => {
-      if (window.isDestroyed()) return;
-      if (window.isMinimized()) window.restore();
-      window.show();
-      window.focus();
-    },
+    focusWindow,
     openInNewWindow: (root) => void createWindow(root),
     spawnPty,
     platform: process.platform,
@@ -269,6 +299,7 @@ function createWindow(projectRoot?: string, onOpenFailed = showOpenFailure): Bro
     if (wasQuitting) app.quit();
   };
   window.on("closed", () => {
+    readyNotifier.clear();
     session.dispose();
     server.close();
     connections.delete(webContentsId);
