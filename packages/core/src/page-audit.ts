@@ -16,6 +16,9 @@ export const TABLET_VIEWPORT: Viewport = { name: "tablet", width: 820, height: 1
 /** A phone-sized window (an iPhone's CSS width). */
 export const MOBILE_VIEWPORT: Viewport = { name: "mobile", width: 390, height: 844 };
 
+/** Every window size a page can be checked at, widest first. */
+export const VIEWPORTS: readonly Viewport[] = [DESKTOP_VIEWPORT, TABLET_VIEWPORT, MOBILE_VIEWPORT];
+
 /** How far out of proportion a picture may be shown before it looks wrong. */
 const MAX_STRETCH = 1.4;
 
@@ -92,6 +95,7 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
     imagesWithoutAlt: 0,
     stretched: [],
     covered: [],
+    overlapping: [],
     colors: {},
     fonts: {},
     fontSizes: {},
@@ -301,6 +305,64 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
       window.scrollTo({ left: scroll[0], top: scroll[1], behavior: "instant" });
     }
   };
+  /** Records texts drawn right on top of each other, so that neither can be read. */
+  const findOverlaps = (elements) => {
+    const hidden = new Set(result.covered.map((item) => item.text));
+    const lines = [];
+    for (const el of elements) {
+      const text = ownText(el);
+      if (!text || hidden.has(text.slice(0, 40)) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      // What opens over the page is meant to be on top of it.
+      if (el.closest("dialog, [role=dialog], [role=alertdialog], [popover]")) continue;
+      for (let node = el; node; node = node.parentElement) {
+        if (["fixed", "sticky"].includes(getComputedStyle(node).position)) { node = null; break; }
+        if (node === document.body) { lines.push(...linesOf(el, text)); break; }
+      }
+      if (lines.length > 600) break;
+    }
+    for (let i = 0; i < lines.length && result.overlapping.length < 20; i++) {
+      for (let j = i + 1; j < lines.length; j++) {
+        const [a, b] = [lines[i], lines[j]];
+        if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+        const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (width < 6 || height < 0.35 * Math.min(a.bottom - a.top, b.bottom - b.top)) continue;
+        if (result.overlapping.some((item) => item.text === a.text && item.over === b.text)) continue;
+        result.overlapping.push({ element: describe(a.el), text: a.text, over: b.text });
+      }
+    }
+  };
+  /** Where the letters of each line of an element's own text are: its box without the room above and below them. */
+  const linesOf = (el, text) => {
+    const size = parseFloat(getComputedStyle(el).fontSize) || 16;
+    const clip = { left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity };
+    for (let node = el; node && node !== document.body; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.overflowX === "visible" && style.overflowY === "visible" && style.clipPath === "none" && style.clip === "auto") continue;
+      const box = node.getBoundingClientRect();
+      for (const side of ["left", "top"]) clip[side] = Math.max(clip[side], box[side]);
+      for (const side of ["right", "bottom"]) clip[side] = Math.min(clip[side], box[side]);
+    }
+    const found = [];
+    for (const node of el.childNodes) {
+      if (node.nodeType !== 3 || !node.textContent.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) {
+        if (rect.width < 4 || rect.height < 4) continue;
+        const middle = rect.top + rect.height / 2;
+        const half = Math.min(rect.height, size * 0.8) / 2;
+        const line = {
+          left: Math.max(rect.left, clip.left),
+          right: Math.min(rect.right, clip.right),
+          top: Math.max(middle - half, clip.top),
+          bottom: Math.min(middle + half, clip.bottom),
+        };
+        if (line.right - line.left > 4 && line.bottom - line.top > 4) found.push({ el, text: text.slice(0, 40), ...line });
+      }
+    }
+    return found;
+  };
   const elements = [...document.querySelectorAll("body *")].slice(0, MAX_ELEMENTS);
   for (const el of elements) {
     if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "META", "LINK", "BR"].includes(el.tagName)) continue;
@@ -372,6 +434,7 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
   }
   placeUses();
   lookBehindTexts(elements);
+  findOverlaps(elements);
   result.lowContrast = result.lowContrast.slice(0, 20);
   result.smallTargets = result.smallTargets.slice(0, 20);
   return JSON.stringify(result);
@@ -444,6 +507,8 @@ export const PageAuditSchema = z.object({
   stretched: z.array(z.object({ element: z.string(), times: z.number() })).optional(),
   /** Texts behind something else, and what hides them. Unset in an audit without them. */
   covered: z.array(z.object({ element: z.string(), text: z.string(), by: z.string() })).optional(),
+  /** Texts drawn on top of each other. Unset in an audit without them. */
+  overlapping: z.array(z.object({ element: z.string(), text: z.string(), over: z.string() })).optional(),
   colors: CountsSchema,
   fonts: CountsSchema,
   fontSizes: CountsSchema,
@@ -486,7 +551,7 @@ const MAX_LISTED = 5;
 
 /**
  * What the automatic checks found wrong with a captured page, as instructions the chunker can act on: a blank page,
- * errors in the console, text hidden behind something else, text below WCAG AA contrast, a page wider than a phone, tap targets under 24 px, images
+ * errors in the console, text hidden behind something else or on top of other text, text below WCAG AA contrast, a page wider than a phone, tap targets under 24 px, images
  * without alt text, and (with a design system) fonts, sizes and colours that aren't in it.
  */
 export function auditIssues(capture: PageCapture, system: DesignSystem | null): string[] {
@@ -549,6 +614,15 @@ export function auditIssues(capture: PageCapture, system: DesignSystem | null): 
         .slice(0, MAX_LISTED)
         .map((item) => `  ${item.element} "${item.text}" is behind ${item.by}`)
         .join("\n")}\nPut it where it belongs, or bring it to the front; if it shouldn't show here, don't render it.`,
+    );
+  }
+  const { overlapping = [] } = audit;
+  if (overlapping.length > 0) {
+    issues.push(
+      `Texts are on top of each other ${at}, so they can't be read:\n${overlapping
+        .slice(0, MAX_LISTED)
+        .map((item) => `  ${item.element} "${item.text}" and "${item.over}"`)
+        .join("\n")}\nGive each its own place.`,
     );
   }
   if (audit.imagesWithoutAlt > 0) {

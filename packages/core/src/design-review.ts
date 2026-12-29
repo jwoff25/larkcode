@@ -15,7 +15,7 @@ import {
   PAGE_AUDIT_SCRIPT,
   type PageCapture,
   type PageRenderer,
-  TABLET_VIEWPORT,
+  VIEWPORTS,
   type Viewport,
 } from "./page-audit.js";
 import { detectStaticPreview, PreviewError, startPreview } from "./preview-server.js";
@@ -198,6 +198,8 @@ const DesignCompareSchema = z.strictObject({
   keep: z.enum(["before", "after"]),
   /** What the changes made worse, each with its fix. */
   spoiled: z.array(z.string().trim().min(1).max(500)).max(MAX_DESIGN_PROBLEMS),
+  /** What the version to keep still gets wrong, for the user: no fix follows. */
+  stillWrong: z.array(z.string().trim().min(1).max(300)).max(MAX_DESIGN_PROBLEMS).default([]),
 });
 
 /** Has the planner say whether the last fixes, which no review follows, made the page worse. */
@@ -216,7 +218,10 @@ const designComparePrompt: RolePrompt<DesignCompareInput, z.infer<typeof DesignC
     "which one is closer. Then give `keep`: `before` when the changes made the page worse overall at any width " +
     "without making up for it, otherwise `after`. A part of the approved picture that the changes hid or took out is " +
     "worse than one in slightly the wrong place. In `spoiled`, list what the changes made worse, each with where it is " +
-    "and the specific fix that keeps what they did right; nothing that was already wrong before them.",
+    "and the specific fix that keeps what they did right; nothing that was already wrong before them. In `stillWrong`, " +
+    "list what the version you keep still gets clearly wrong next to the approved picture, also when both versions do: " +
+    "a missing or doubled part, a drawing at the wrong size, an empty or bare area. The user reads those, so say in " +
+    "plain words what to look at and at which width.",
   schema: DesignCompareSchema,
   render: ({ direction, images }) => [
     {
@@ -246,7 +251,7 @@ export function designDirectionOf(spec: string): string {
  */
 export function viewportsFor(spec: string): Viewport[] {
   const views: readonly string[] = viewsOf(spec);
-  const supported = [DESKTOP_VIEWPORT, TABLET_VIEWPORT, MOBILE_VIEWPORT].filter(({ name }) => views.includes(name));
+  const supported = VIEWPORTS.filter(({ name }) => views.includes(name));
   if (supported.length > 0) return supported;
   const isDesktopApp = /\b(?:electron|tauri|desktop app(?:lication)?s?)\b/i.test(spec);
   return isDesktopApp ? [DESKTOP_VIEWPORT] : [DESKTOP_VIEWPORT, MOBILE_VIEWPORT];
@@ -638,7 +643,15 @@ async function spoiledBetween(
       `I compared the page before and after the last fixes, and it is ${value.keep === "after" ? "no worse" : "worse"} for ` +
         `them:\n${value.widths.map(({ width, why }) => `- ${width}: ${why}`).join("\n")}`,
     );
-    if (value.keep === "after") return [];
+    if (value.keep === "after") {
+      if (value.stillWrong.length > 0) {
+        narrate(
+          "The rounds of fixes are used up, and this is still different from the approved design, so have a look at it " +
+            `yourself:\n${value.stillWrong.map((problem) => `- ${problem}`).join("\n")}`,
+        );
+      }
+      return [];
+    }
     const spoiled = value.spoiled.length > 0 ? value.spoiled : value.widths.map(({ width, why }) => `${width}: ${why}`);
     return spoiled.map((problem) => `The last fixes made this worse: ${problem}`);
   } catch (err) {

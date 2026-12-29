@@ -83,6 +83,14 @@ describe("auditIssues", () => {
     );
   });
 
+  it("reports texts on top of each other", () => {
+    const overlapping = [{ element: "p.plate", text: "For", over: "Start the debate" }];
+    const [issue] = auditIssues(capture({ overlapping }), system);
+    expect(issue).toMatch(
+      /^Texts are on top of each other at the mobile width[\s\S]*p\.plate "For" and "Start the debate"/,
+    );
+  });
+
   it("reports a blank page, and nothing else about it", () => {
     expect(auditIssues(capture({ textLength: 0, colors: { "#ff0000": 1 } }), system)).toEqual([
       "The page renders blank at the mobile width (390px): nothing visible is on it. Check that the UI is mounted.",

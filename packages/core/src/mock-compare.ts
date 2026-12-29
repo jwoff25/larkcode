@@ -254,6 +254,7 @@ export function withoutApproved(audit: unknown, approvedPages: readonly PageCapt
   const faint = new Set(approved.flatMap((a) => a.lowContrast.map(contrastPair)));
   const stretched = new Set(approved.flatMap((a) => (a.stretched ?? []).map((item) => item.element)));
   const covered = new Set(approved.flatMap((a) => (a.covered ?? []).map((item) => item.text)));
+  const overlapping = new Set(approved.flatMap((a) => (a.overlapping ?? []).map(overlapKey)));
   const page = parsed.data;
   return {
     ...page,
@@ -263,7 +264,12 @@ export function withoutApproved(audit: unknown, approvedPages: readonly PageCapt
     lowContrast: page.lowContrast.filter((item) => !faint.has(contrastPair(item))),
     stretched: page.stretched?.filter((item) => !stretched.has(item.element)),
     covered: page.covered?.filter((item) => !covered.has(item.text)),
+    overlapping: page.overlapping?.filter((item) => !overlapping.has(overlapKey(item))),
   } satisfies PageAudit;
+}
+
+function overlapKey(item: { text: string; over: string }): string {
+  return [item.text, item.over].sort().join("|");
 }
 
 function contrastPair(item: { color: string; background: string }): string {

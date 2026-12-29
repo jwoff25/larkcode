@@ -222,6 +222,12 @@ const RUN_TEST_GUIDE =
   "from before (`before`) and then on yours: every difference must be one the chunk asks for. New code needs no " +
   "throwaway tests: write the project's own, and run the checks.";
 
+/**
+ * How many steps a model that was stopped at its thinking limit takes without thinking, or until it runs something.
+ * Free to think again right away, it thought up to the limit once more after half of its stops, for one small edit each.
+ */
+const MAX_ACTING_STEPS = 4;
+
 const READ_DESIGN_TOOL: ToolDefinition = {
   name: "read_design",
   description: "Returns a part of the approved designs that the request names but leaves out, in full.",
@@ -317,6 +323,8 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     const { spending } = this.context;
     let wasted = 0;
     let shouldThink = true;
+    /** Steps left without thinking, for a model that already thought up to the limit and now carries that out. */
+    let stepsToAct = 0;
     let isLastRequest = false;
     for (let turn = 1; turn <= MAX_LOOP_TURNS && wasted < MAX_WASTED_TURNS; turn++) {
       if (!(await this.makeRoom())) break;
@@ -331,9 +339,13 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       }
       spending.add(reply.usage, reply.stopped);
       const wasCutOff = reply.finishReason === "length";
-      shouldThink = !wasCutOff;
+      if (reply.stopped) stepsToAct = MAX_ACTING_STEPS;
       const text = withoutThinking(reply.text).trim();
       const calls = reply.toolCalls ?? [];
+      // What a check or a test says is new, and worth thinking about.
+      if (calls.some(({ name }) => name === "run_checks" || name === "run_test")) stepsToAct = 0;
+      shouldThink = !wasCutOff && stepsToAct === 0;
+      stepsToAct = Math.max(0, stepsToAct - 1);
       if (calls.length === 0) {
         const unsaid = this.unsaidFinish();
         if (unsaid !== undefined && !wasCutOff && text !== "") {

@@ -39,9 +39,15 @@ describe("loggingCalls", () => {
     expect(event).not.toHaveProperty("cacheWriteTokens");
   });
 
-  it("records why a reply was asked for again, and a request stopped at the thinking limit", async () => {
+  it("records why a reply was asked for again, what it called, and a request stopped at the thinking limit", async () => {
     const store = new HarnessStore(await tempDir());
-    const { provider } = scriptedProvider([{ text: "ok", stopped: { inputTokens: 900, outputTokens: 40 } }]);
+    const { provider } = scriptedProvider([
+      {
+        text: "ok",
+        stopped: { inputTokens: 900, outputTokens: 40 },
+        toolCalls: [{ id: "1", name: "edit_file", input: {} }],
+      },
+    ]);
 
     await loggingCalls(provider, "explainer", store).generateText({
       system: "S",
@@ -50,7 +56,11 @@ describe("loggingCalls", () => {
     });
 
     const [event] = await store.readLog();
-    expect(event).toMatchObject({ stoppedInputTokens: 900, retryReason: "x".repeat(MAX_RETRY_REASON) });
+    expect(event).toMatchObject({
+      stoppedInputTokens: 900,
+      tools: ["edit_file"],
+      retryReason: "x".repeat(MAX_RETRY_REASON),
+    });
   });
 
   it("records a failed request too, then rethrows it", async () => {

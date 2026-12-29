@@ -294,7 +294,7 @@ function stopThinkingNote(thoughts: string, hasTools: boolean): string {
     "You have already thought about this, up to the limit on thinking. Your thoughts so far:\n" +
     `<thoughts>\n${thoughts}\n</thoughts>\n` +
     "Now act on them without thinking further: keep what they settle, and take the simplest option that fits the " +
-    `request for anything still open. ${hasTools ? "Call the tools for your next step." : "Give the answer asked for above."}`
+    `request for anything still open. ${hasTools ? "Call the tools for everything you have decided on, all in this one reply: each file to read and each edit to make." : "Give the answer asked for above."}`
   );
 }
 

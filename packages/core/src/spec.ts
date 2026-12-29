@@ -18,6 +18,7 @@ import { collectDesignReferences, loadReferenceImages } from "./design-reference
 import { DESIGN_REFERENCE_RULE, DESIGN_SYSTEM_RULE, renderDesignSystem } from "./design-system.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
+import { reviewMocks } from "./mock-review.js";
 import type { PageRenderer } from "./page-audit.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { type ProjectExplorer, snapshotExplorer, workingTreeSource } from "./project-tools.js";
@@ -511,6 +512,15 @@ export async function writeSpec(
       if (!(err instanceof LarkCodeError) || options.signal?.aborted) throw err;
     }
   }
+  if (!options.quick && options.renderPage) {
+    draft = await withReviewedMocks(draft, {
+      renderPage: options.renderPage,
+      planner,
+      signal: options.signal,
+      fix: async (problem) =>
+        (await runRole(planner, specDraftPrompt, { ...input, missing: { draft, problem } }, roleOptions)).value,
+    });
+  }
   // The planner may leave the design skills out; a task with a user interface follows them anyway.
   const uiSkills =
     draft.designDirection.trim() === ""
@@ -531,6 +541,46 @@ export async function writeSpec(
   ]);
   if (cursor.phase === "SPEC") await moveTo(store, cursor, "SPEC_REVIEW", { now });
   return { draft, answers, specPath: store.path(HARNESS_FILES.spec) };
+}
+
+/**
+ * `draft` with what is wrong with its mocks fixed, once the planner has seen them (see `reviewMocks`). What a fix leaves
+ * wrong is told to the user, who approves the mocks next.
+ */
+async function withReviewedMocks(
+  draft: SpecDraft,
+  {
+    renderPage,
+    planner,
+    signal,
+    fix,
+  }: {
+    renderPage: PageRenderer;
+    planner: ModelProvider;
+    signal: AbortSignal | undefined;
+    fix: (problem: string) => Promise<SpecDraft>;
+  },
+): Promise<SpecDraft> {
+  if (draft.mocks.length === 0) return draft;
+  const context = { renderPage, direction: draft.designDirection, signal };
+  const issues = await reviewMocks(draft.mocks, { ...context, reviewer: planner });
+  if (issues.length === 0) return draft;
+  const listed = (found: readonly string[]) => found.map((issue) => `- ${issue}`).join("\n");
+  narrate(`I looked at the mocks in every view, and the planner is putting these right:\n${listed(issues)}`);
+  try {
+    const fixed = await fix(
+      `The mocks were opened in each of their views. This is wrong with them:\n${listed(issues)}\n` +
+        "Change only what settles these, in the view each is about.",
+    );
+    if (mockProblems(fixed) !== undefined) return draft;
+    const left = await reviewMocks(fixed.mocks, context);
+    if (left.length > 0) narrate(`Still open in the mocks, so look at these before you approve:\n${listed(left)}`);
+    return fixed;
+  } catch (err) {
+    if (!(err instanceof LarkCodeError) || signal?.aborted) throw err;
+    narrate("The planner couldn't fix the mocks, so look at the points above before you approve.");
+    return draft;
+  }
 }
 
 /**

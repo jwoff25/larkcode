@@ -420,6 +420,33 @@ describe("a chunk with a lean start", () => {
   });
 });
 
+describe("a chunk whose model was stopped at the thinking limit", () => {
+  const stopped = { stopped: { inputTokens: 1_000, outputTokens: 6_000 } };
+  const look = (n: number) => uses(call("search", { pattern: `x${n}` }));
+  const thinks = (requests: readonly TextRequest[]) => requests.map((request) => request.thinking !== false);
+
+  it("carries out what it thought before it thinks again, until something is run", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { chunker } = await deliver(root, [
+      { ...look(1), ...stopped },
+      uses(write(SUM, SUM_V1)),
+      uses(call("run_checks")),
+      uses(call("finish")),
+    ]);
+    expect(thinks(chunker.requests)).toEqual([true, false, false, true]);
+  });
+
+  it("may think again after a few steps", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { chunker } = await deliver(root, [
+      { ...look(1), ...stopped },
+      ...[2, 3, 4, 5].map(look),
+      uses(write(SUM, SUM_V1), call("finish")),
+    ]);
+    expect(thinks(chunker.requests)).toEqual([true, false, false, false, false, true]);
+  });
+});
+
 describe("a chunk whose repeated input isn't cached", () => {
   const HALF = "export const half = true;\n";
   /** Two of these pass the limit. */

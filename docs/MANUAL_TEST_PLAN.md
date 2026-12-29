@@ -4816,6 +4816,14 @@ have desktop and mobile only. 3. For the phone app it asks whether to support ta
 about views. 4. It doesn't ask, and the mocks show a desktop only. 5. It asks which screen sizes the design is
 for, then draws every mock in those.
 
+### HM-1c The planner checks its mocks in every view
+
+1. In the desktop app, ask for a web page with an illustration, for desktop and phone, with a cheap planner model.
+
+**Expected:** before the HLD is shown, the steps say "Opening the mocks in every view" and "Looking at the mocks in every
+view". If something is wrong, the chat lists it and the HLD has it fixed; what is still measured as wrong is listed
+as "Still open in the mocks". No mock in the HLD has texts on top of each other.
+
 ### HM-2 Look at a mock at full size
 
 1. Click a desktop mock, then click it again. Repeat with the keyboard (Tab to it, press Enter).

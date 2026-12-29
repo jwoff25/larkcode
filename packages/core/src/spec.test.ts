@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { describe, expect, it } from "vitest";
+import { withActivity } from "./activity.js";
 import { viewportsFor } from "./design-review.js";
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
@@ -279,6 +280,66 @@ describe("writeSpec", () => {
     const spec = await store.readText(HARNESS_FILES.spec);
     expect(spec).toContain("**Views:** desktop, mobile\n\n### Mock 1: Count\n\n```mock desktop mobile\n");
     expect(viewportsFor(spec).map((viewport) => viewport.name)).toEqual(["desktop", "mobile"]);
+  });
+
+  it("has the planner look at its mocks in every view, and fix what is wrong before the user sees them", async () => {
+    const { root, store } = await project();
+    const mock = (html: string) => ({
+      screen: "Count",
+      caption: "The count.",
+      views: ["desktop", "mobile"],
+      html: `<style>@media (max-width: 600px) {}</style>${html}`,
+    });
+    const page = (html: string) =>
+      JSON.stringify({ ...draft, designDirection: "Slate.", views: ["desktop", "mobile"], mocks: [mock(html)] });
+    const seen = { picture: "“Count”, mobile view", problem: "White stripes.", fix: "Fill the wall." };
+    const { provider, requests } = scriptedProvider([
+      page("<p>first</p>"),
+      JSON.stringify({ pictures: [], problems: [seen] }),
+      page("<p>second</p>"),
+    ]);
+    // The measured fault is on the phone, and one is left after the fix.
+    let opened = 0;
+    const renderPage: PageRenderer = {
+      capture: async (_url, { viewports }) =>
+        viewports.map((viewport) => ({
+          viewport,
+          screenshot: { mediaType: "image/png", data: PNG_BASE64 },
+          audit: {
+            ...{
+              width: viewport.width,
+              scrollWidth: viewport.width,
+              textLength: 9,
+              mediaCount: 0,
+              imagesWithoutAlt: 0,
+            },
+            ...{ lowContrast: [], smallTargets: [], texts: [] },
+            ...{ colors: {}, fonts: {}, fontSizes: {}, radii: {}, spacings: {} },
+            overlapping: ++opened % 2 === 0 ? [{ element: "p", text: `For ${opened}`, over: "Start" }] : [],
+          },
+          consoleErrors: [],
+        })),
+    };
+    const notes: string[] = [];
+
+    await withActivity(
+      (activity) => activity.isNote && notes.push(activity.message),
+      () =>
+        writeSpec(
+          root,
+          { kind: "request", request: "a page that counts words" },
+          { providerFor: only(provider), renderPage },
+        ),
+    );
+
+    expect(requests).toHaveLength(3);
+    expect(requests[1]?.messages[0]?.images).toHaveLength(2);
+    expect(requests[1]?.messages[0]?.content).toContain("1. “Count”, desktop view\n2. “Count”, mobile view");
+    const fix = requests[2]?.messages.at(-1)?.content;
+    expect(fix).toContain("Mock “Count”: Texts are on top of each other at the mobile width (390px)");
+    expect(fix).toContain("White stripes. Fix: Fill the wall.");
+    expect(await store.readText(HARNESS_FILES.spec)).toContain("<p>second</p>");
+    expect(notes.find((note) => note.startsWith("Still open in the mocks"))).toContain('"For 4" and "Start"');
   });
 
   it("asks for the views when it revises an HLD that has mocks but doesn't say, unless the feedback does", async () => {

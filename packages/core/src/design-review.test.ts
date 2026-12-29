@@ -263,7 +263,12 @@ describe("the design review of a just-in-time UI chunk", () => {
         if (request.json?.name === "design_compare") {
           compared.push(request.messages[0]?.content ?? "");
           return {
-            text: JSON.stringify({ widths: [], keep: verdicts.shift() ?? keep, spoiled: ["The lamp is gone."] }),
+            text: JSON.stringify({
+              widths: [],
+              keep: verdicts.shift() ?? keep,
+              spoiled: ["The lamp is gone."],
+              stillWrong: ["No floor on the phone."],
+            }),
             usage: {},
             finishReason: "stop",
             warnings: [],
@@ -288,15 +293,21 @@ describe("the design review of a just-in-time UI chunk", () => {
       // The page, its mock, and the page after each fix.
       const page = renderer([at(90), at(10), at(10), at(10), at(10)]);
 
-      await presentChunk(root, {
-        providerFor: (role) =>
-          role === "explainer"
-            ? explainer.provider
-            : skippingExplore(role === "planner" ? planner.provider : chunker.provider),
-        env: process.env,
-        renderPage: page,
-      });
+      const notes: string[] = [];
+      await withActivity(
+        (activity) => activity.isNote && notes.push(activity.message),
+        () =>
+          presentChunk(root, {
+            providerFor: (role) =>
+              role === "explainer"
+                ? explainer.provider
+                : skippingExplore(role === "planner" ? planner.provider : chunker.provider),
+            env: process.env,
+            renderPage: page,
+          }),
+      );
 
+      expect(notes.some((note) => note.includes("- No floor on the phone."))).toBe(keep !== "before");
       expect(chunker.requests).toHaveLength(keep === "after" ? 3 : 4);
       if (keep !== "after") expect(chunker.requests[3]?.messages.at(-1)?.content).toContain("worse: The lamp is gone.");
       const [first, second] = chunker.requests.slice(1).map((request) => request.messages.at(-1)?.content);

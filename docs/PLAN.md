@@ -374,7 +374,8 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   written while the reviews run, and again only when they change the chunk (`explainingAhead`). To keep the prompt cache, whatever LarkCode says
   goes into the last tool result, a reply without a tool call counts as `finish` once the checks have passed, and a
   model is stopped at three quarters of its thinking budget and told to act on its thoughts (`TextRequest.keepsCache`),
-  as a cached prompt costs little to send again. A model that
+  as a cached prompt costs little to send again. After such a stop it works without thinking for up to four steps, or until
+  it runs a check or a test (`MAX_ACTING_STEPS`): free to think again at once, it used up the limit again for each small edit. A model that
   answers in one reply still gets the designs in full. `pnpm replay <project> --chunk <title>` writes a chunk of a real project again
   both ways, on copies, and reports what each used, its checks, how its page differs from the mock, and its code
   (`packages/desktop/src/replay`). It calls real models. With `--phone-design <file>` the copies get the
@@ -1107,6 +1108,10 @@ at before the user sees them:
   (`mockPicture`: DOMParser, scripts, frames, links, metas and `on*` attributes removed, a frame style that sizes
   the page to its viewport, XMLSerializer to XHTML), so nothing in it runs or loads and the app's CSP is unchanged.
   It fits the panel and toggles to full size on click; its HTML is under **Mock HTML**.
+- **Mock review** (`mock-review.ts`): with a page renderer, `writeSpec` opens each mock in each of its views before the
+  user sees the HLD, measures it (`auditIssues`: also texts on top of each other, `overlapping`), and shows the planner
+  the pictures (`mock_review`). What is wrong goes back to the planner once, as small corrections; what is then still
+  measured is told to the user. A chunker copies a mock with its mistakes, so they are cheapest to fix here.
 - **Views**: `spec_questions` has a field of its own for the question which views to support (`VIEWS_QUESTION_RULE`), so
   it isn't lost among the others, and LarkCode asks it itself when an HLD is revised that has mocks but no views; the HLD keeps the answer as `views`, a "**Views:**" line in the design direction. A
   mock is one page for all of them, with media queries, rather than a page for each: that costs a planner far less, and

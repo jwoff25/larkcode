@@ -29,6 +29,7 @@ export function loggingCalls(provider: ModelProvider, role: Role, log: LogSink):
           promptTokens: estimateRequestTokens(request),
           ...definedCounts(response?.usage ?? {}),
           ...(response?.stopped ? { stoppedInputTokens: response.stopped.inputTokens } : {}),
+          ...(response?.toolCalls ? { tools: response.toolCalls.map(({ name }) => name) } : {}),
           ...(request.retryReason === undefined ? {} : { retryReason: request.retryReason.slice(0, MAX_RETRY_REASON) }),
         });
       let response: TextResponse;
