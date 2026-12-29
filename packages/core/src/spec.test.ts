@@ -35,6 +35,9 @@ async function project(): Promise<{ root: string; store: HarnessStore }> {
 const only = (provider: ModelProvider) => () => provider;
 const draft = specDraftFixture({ build: ["node", "build.mjs"], test: ["node", "--test"] });
 
+/** `draft`, long enough that correcting it beats writing it again. */
+const longDraft = { ...draft, background: "Teachers count words by hand today. ".repeat(80).trim() };
+
 describe("writeSpec", () => {
   it("asks the planner's questions, writes spec.md, request.md and the checks, and moves to SPEC_REVIEW", async () => {
     const { root, store } = await project();
@@ -208,6 +211,33 @@ describe("writeSpec", () => {
     expect(await store.readText(HARNESS_FILES.spec)).toMatch(/^# Word counter v2\n/);
     expect((await store.readConfig()).checks).toEqual({ test: ["node", "--test"], timeoutMs: 5000 });
     expect((await store.readCursor()).phase).toBe("SPEC_REVIEW");
+  });
+
+  it("corrects its own HLD in place when the user gives feedback without editing it", async () => {
+    const { root, store } = await project();
+    await writeSpec(
+      root,
+      { kind: "request", request: "count words" },
+      { providerFor: only(scriptedProvider([JSON.stringify(longDraft)]).provider) },
+    );
+    const correction = { changes: [{ path: "/title", action: "set", value: '"Word and line counter"' }] };
+    const { provider, requests } = scriptedProvider([JSON.stringify(correction), JSON.stringify(correction)]);
+
+    const { draft: revised } = await writeSpec(
+      root,
+      { kind: "feedback", feedback: "also count lines" },
+      { providerFor: only(provider) },
+    );
+
+    expect(requests[0]?.json?.name).toBe("spec_repair");
+    expect(requests[0]?.messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+    expect(requests[0]?.messages.at(-1)?.content).toContain("Their feedback: also count lines");
+    expect(revised.title).toBe("Word and line counter");
+    expect(revised.background).toBe(longDraft.background);
+    expect(await store.readText(HARNESS_FILES.spec)).toMatch(/^# Word and line counter\n/);
+    // The corrected HLD is the one the next feedback starts from.
+    await writeSpec(root, { kind: "feedback", feedback: "again" }, { providerFor: only(provider) });
+    expect(requests[1]?.messages[1]?.content).toContain("Word and line counter");
   });
 
   it("asks once more when a full HLD leaves out its architecture diagram", async () => {

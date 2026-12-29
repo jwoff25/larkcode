@@ -19,12 +19,12 @@ export const RepairSchema = z.strictObject({
       z.strictObject({
         /** Where, as a JSON Pointer: `/chunks/2/title`. `-` as the last part adds to the end of an array. */
         path: z.string(),
-        action: z.enum(["set", "remove", "replace"]),
+        action: z.enum(["set", "insert", "remove", "replace"]),
         /** For `replace`: the part of the text at `path` that changes, which must appear in it exactly once. */
         find: z.string().nullish(),
         /**
-         * For `set`, the new value, written as JSON: a string, so APIs that enforce a schema accept any value. For
-         * `replace`, the text that goes in place of `find`.
+         * For `set` and `insert`, the new value, written as JSON: a string, so APIs that enforce a schema accept any
+         * value. For `replace`, the text that goes in place of `find`.
          */
         value: z.string().nullish(),
       }),
@@ -45,10 +45,11 @@ export const REPAIR_INSTRUCTIONS =
   '"{\\"a\\": 1}".\n' +
   '- action "replace" changes part of a long text: find is copied exactly from the text at path, with enough around it ' +
   "to appear there only once, and value is the plain text to put in its place.\n" +
+  '- action "insert" adds value, written the same way, to a list before the entry at path, which stays.\n' +
   '- action "remove" takes the field or list entry away; leave out find and value.\n' +
   "- Keep each correction as small as it can be: the wrong field, not the object around it.";
 
-/** `value` with a repair's changes made: the removals last, from the end of each list. */
+/** `value` with a repair's changes made: those that move list entries last, from the end of each list. */
 export type RepairResult = { ok: true; value: unknown } | { ok: false; error: string };
 
 /**
@@ -58,11 +59,17 @@ export type RepairResult = { ok: true; value: unknown } | { ok: false; error: st
 export function applyRepair(value: unknown, repair: Repair, reads: "json" | "text" = "json"): RepairResult {
   const root = { value: structuredClone(value) };
   const steps = repair.changes.map((change) => ({ change, parts: pointerParts(change.path) }));
-  const edits = steps.filter(({ change }) => change.action !== "remove");
-  const removals = steps
-    .filter(({ change }) => change.action === "remove")
-    .sort((a, b) => comparePaths(b.parts, a.parts));
-  for (const { change, parts } of [...edits, ...removals]) {
+  const movesEntries = ({ change }: (typeof steps)[number]) => change.action === "insert" || change.action === "remove";
+  // Backwards, so every path still names the entry it did before the corrections. Reversing first keeps several
+  // inserts at one place in the order given; where an entry is replaced by others, it goes before they come.
+  const moves = steps
+    .filter(movesEntries)
+    .reverse()
+    .sort(
+      (a, b) =>
+        comparePaths(b.parts, a.parts) || Number(a.change.action === "insert") - Number(b.change.action === "insert"),
+    );
+  for (const { change, parts } of [...steps.filter((step) => !movesEntries(step)), ...moves]) {
     const problem = applyChange(root, parts, change, reads);
     if (problem !== undefined)
       return { ok: false, error: `The correction to "${change.path}" can't be made: ${problem}` };
@@ -79,6 +86,7 @@ function applyChange(
   const parent = parts.length === 0 ? root : valueAt(root.value, parts.slice(0, -1));
   const key = parts.at(-1) ?? "value";
   if (change.action === "remove") return removeAt(parent, key);
+  if (change.action === "insert") return insertAt(parent, key, readValue(change.value, reads));
   if (change.action === "set") return setAt(parent, key, readValue(change.value, reads));
   const text = valueAt(parent, [key]);
   if (typeof text !== "string") return "there is no text at that path";
@@ -99,6 +107,14 @@ function setAt(parent: unknown, key: string, next: unknown): string | undefined 
   if (!isRecord(parent)) return "there is nothing at that path";
   // Defined rather than assigned, so a key such as `__proto__` is only ever a plain field.
   Object.defineProperty(parent, key, { value: next, writable: true, enumerable: true, configurable: true });
+  return undefined;
+}
+
+function insertAt(parent: unknown, key: string, next: unknown): string | undefined {
+  if (!Array.isArray(parent)) return "there is no list at that path";
+  const index = key === "-" ? parent.length : listIndex(key);
+  if (index === undefined || index > parent.length) return `the list has ${parent.length} entries`;
+  parent.splice(index, 0, next);
   return undefined;
 }
 

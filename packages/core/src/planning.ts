@@ -19,7 +19,7 @@ import { registryLookup } from "./dependency-versions.js";
 import { type EntryPoint, findEntryPoints, missingEntryPoints } from "./entry-points.js";
 import { LarkCodeError } from "./errors.js";
 import { type FileContent, GitHelper } from "./git.js";
-import { type OutlineEvent, renderLld, writeOutline } from "./outline-plan.js";
+import { type OutlineEvent, type OutlinePromptInput, outlineBehind, renderLld, writeOutline } from "./outline-plan.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { commitSource, type ProjectExplorer, snapshotExplorer } from "./project-tools.js";
 import { assertNotReadOnly } from "./read-only.js";
@@ -211,8 +211,8 @@ async function outlineSession(
 ): Promise<PlanSessionResult> {
   const { git, baseSha, spec, project, snapshot, explorer, budget, now, feedback, fresh, quick, signal } = context;
   const revising = cursor.phase === "PLAN_REVIEW" && feedback !== undefined;
-  const revision =
-    revising && !fresh ? { lld: await store.readLld(), plan: await store.readPlan(), feedback } : undefined;
+  const drafts = await store.readDesignDrafts();
+  const revision = revising && !fresh ? await currentOutline(store, drafts.lld, specTitle(spec), feedback) : undefined;
   const guidance = revising && fresh ? feedback : undefined;
   narrate(
     revising
@@ -244,12 +244,25 @@ async function outlineSession(
     store.writePlan(plan),
     store.writeAnswerKey(answerKey),
     store.writeText(HARNESS_FILES.lld, renderLld(design, specTitle(spec))),
+    store.writeDesignDrafts({ ...drafts, lld: design }),
   ]);
   if (cursor.phase === "PLAN_REVIEW") return { plan, answerKey };
   // A just-in-time plan has no answer key to write: ANSWER_KEY passes straight through PLAN.
   const atPlan = cursor.phase === "ANSWER_KEY" ? await moveTo(store, cursor, "PLAN", { now }) : cursor;
   await moveTo(store, atPlan, "PLAN_REVIEW", { now });
   return { plan, answerKey };
+}
+
+/** The LLD and chunks the user gave `feedback` on, with the outline behind them when they are as it left them. */
+async function currentOutline(
+  store: HarnessStore,
+  design: unknown,
+  title: string,
+  feedback: string,
+): Promise<OutlinePromptInput["revision"]> {
+  const [lld, plan] = await Promise.all([store.readLld(), store.readPlan()]);
+  const previous = outlineBehind(design, lld, title, plan);
+  return { lld, plan, feedback, ...(previous ? { previous } : {}) };
 }
 
 /** The HLD's title: its first heading, for the LLD's own. */

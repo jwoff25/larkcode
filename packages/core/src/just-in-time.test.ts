@@ -88,8 +88,48 @@ describe("just-in-time planning", () => {
 
     expect(events.map((e) => e.type)).toEqual(["plan-outlining"]);
     expect(chunker.requests[1]?.messages.at(-1)?.content).toMatch(/constant STATUS in src\/types\.mjs must be used/);
-    expect(chunker.requests[0]?.messages[0]?.content).toContain("split it differently");
+    expect(chunker.requests[0]?.messages.at(-1)?.content).toContain("split it differently");
     expect((await store.readPlan()).chunks).toHaveLength(2);
+  });
+});
+
+describe("feedback on the LLD", () => {
+  it("is answered with corrections to the outline, unless the user edited the LLD", async () => {
+    const { root, store } = await justInTimeProject(await tempDir());
+    await store.writeCursor({ ...(await store.readCursor()), phase: "PLAN_REVIEW", chunkId: null });
+    const [first, ...rest] = OUTLINE.chunks;
+    if (!first) throw new Error("the outline has no chunks");
+    const added = {
+      ...first,
+      id: "009",
+      title: "Greet first",
+      files: ["src/greet.mjs"],
+      dependsOn: [],
+      items: [item("greet", "src/greet.mjs")],
+    };
+    const correction = { changes: [{ path: "/chunks/0", action: "insert", value: JSON.stringify(added) }] };
+    const chunker = scriptedProvider([
+      JSON.stringify({ ...OUTLINE, design: { ...OUTLINE.design, overview: "One module. ".repeat(200) } }),
+      JSON.stringify(correction),
+      JSON.stringify(OUTLINE),
+    ]);
+    const options = { providerFor: () => chunker.provider, env };
+    await planSession(root, { ...options, feedback: "start again", fresh: true });
+
+    await planSession(root, { ...options, feedback: "greet people first" });
+
+    expect(chunker.requests[1]?.json?.name).toBe("chunk_plan_repair");
+    expect(chunker.requests[1]?.messages.at(-1)?.content).toContain("Their feedback: greet people first");
+    const { chunks } = await store.readPlan();
+    expect(chunks.map((c) => c.title)).toEqual(["Greet first", first.title, ...rest.map((c) => c.title)]);
+    expect(chunks.map((c) => c.id)).toEqual(["001", "002", "003"]);
+    expect(chunks[2]?.dependsOn).toEqual(["002"]);
+
+    await store.writeText(HARNESS_FILES.lld, `${await store.readText(HARNESS_FILES.lld)}\nUSER EDIT\n`);
+    await planSession(root, { ...options, feedback: "back to two" });
+
+    expect(chunker.requests[2]?.json?.name).toBe("chunk_plan");
+    expect(chunker.requests[2]?.messages[0]?.content).toContain("USER EDIT");
   });
 });
 

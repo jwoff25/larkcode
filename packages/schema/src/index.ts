@@ -8,6 +8,7 @@ export * from "./common.js";
 export * from "./config.js";
 export * from "./cursor.js";
 export * from "./design.js";
+export * from "./design-drafts.js";
 export * from "./env-values.js";
 export * from "./file-kind.js";
 export * from "./file-summaries.js";

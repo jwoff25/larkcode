@@ -1,4 +1,4 @@
-import type { ModelProvider } from "@larkcode/providers";
+import type { Message, ModelProvider } from "@larkcode/providers";
 import {
   type Budget,
   ChunkIdSchema,
@@ -25,7 +25,7 @@ import { refineUniquePaths } from "./file-content.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { isPrivatePath } from "./snapshot.js";
-import { DIAGRAM_RULES, FLOW_DIAGRAM_KINDS, renderFigures, SpecDiagramSchema } from "./spec.js";
+import { DIAGRAM_RULES, FLOW_DIAGRAM_KINDS, REVISE_IN_PLACE_RULE, renderFigures, SpecDiagramSchema } from "./spec.js";
 import { writingGuide } from "./writing-guide.js";
 
 /** One chunk of a just-in-time plan, as the chunker outlines it: what it adds, item by item, but no code. */
@@ -150,14 +150,35 @@ export const JUST_IN_TIME_ORDER_RULE =
   "- Unit tests go in the same chunk as the code they test, never a later one.\n" +
   "- Every chunk must leave the project building and its tests passing.";
 
+/** Tells the chunker how chunk ids work when it corrects an outline. */
+const RENUMBERING_NOTE =
+  "The chunks' order is their order in the list. Give a new chunk an id no chunk has, and name chunks by the ids " +
+  "they have now in dependsOn: LarkCode renumbers them all afterwards.";
+
+/**
+ * The outline that `lld` and `plan` were made from, given its `design`, or undefined when the design isn't the one
+ * `lld` shows (the user edited it) or the plan wasn't outlined chunk by chunk.
+ */
+export function outlineBehind(design: unknown, lld: string, title: string, plan: Plan): OutlineOutput | undefined {
+  const parsed = LldDesignSchema.safeParse(design);
+  if (!parsed.success || renderLld(parsed.data, title) !== lld) return undefined;
+  const chunks = plan.chunks.map(({ status: _status, attempts: _attempts, overBudget: _overBudget, ...chunk }) =>
+    OutlinedChunkSchema.safeParse(chunk),
+  );
+  return chunks.every((chunk) => chunk.success)
+    ? { design: parsed.data, chunks: chunks.map((chunk) => chunk.data) }
+    : undefined;
+}
+
 /** Input to the outline prompt. */
 export interface OutlinePromptInput {
   spec: string;
   /** The project as it is now, as prompt text (see `renderSnapshot`). */
   project: string;
   budget: Budget;
-  /** Set when the user asked for changes at PLAN_REVIEW: the current LLD (`lld.md`) and chunks, and the feedback. */
-  revision?: { lld: string; plan: Plan; feedback: string };
+  /** Set when the user asked for changes at PLAN_REVIEW: the current LLD (`lld.md`) and chunks, and the feedback.
+   * `previous` is the outline behind them, when the user hasn't edited it: the chunker then sends only corrections. */
+  revision?: { lld: string; plan: Plan; feedback: string; previous?: OutlineOutput };
   /** For a plan written afresh after starting over: what the user asked for in the new plan. */
   guidance?: string;
   /** True for a request from the chat split by feature: one chunk for each (see `SPLIT_BY_FEATURE_RULE`). */
@@ -357,7 +378,20 @@ export function outlinePrompt(
       "the user can run after the chunk.\n\n" +
       writingGuide("plan"),
     schema: outlineOutputSchema(existingPaths, quick),
-    render: (input) => [{ role: "user", content: renderOutlineRequest(input) }],
+    render: (input) => {
+      const request: Message = { role: "user", content: renderOutlineRequest(input) };
+      const { revision } = input;
+      if (!revision?.previous) return [request];
+      return [
+        request,
+        { role: "assistant", content: JSON.stringify(revision.previous) },
+        {
+          role: "user",
+          content: `The user read your LLD and its chunks. Their feedback: ${revision.feedback}\n\n${REVISE_IN_PLACE_RULE} ${RENUMBERING_NOTE}`,
+        },
+      ];
+    },
+    draftOf: ({ revision }) => revision?.previous,
   };
 }
 
@@ -383,7 +417,7 @@ function renderOutlineRequest(input: OutlinePromptInput): string {
         `(don't try to recreate an earlier plan). Their instructions for it: ${guidance}`,
     );
   }
-  if (revision) {
+  if (revision && !revision.previous) {
     parts.push(
       `The current LLD:\n${revision.lld}\n\nIts chunks:\n${JSON.stringify(revision.plan)}\n\nRevise both to ` +
         `address this feedback from the user: ${revision.feedback}\nKeep what the feedback doesn't affect as it is.`,

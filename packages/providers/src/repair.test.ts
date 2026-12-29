@@ -24,6 +24,19 @@ describe("applyRepair", () => {
     expect(value).toEqual(before);
   });
 
+  it("inserts list entries by the positions they had, in the order given, among removals", () => {
+    const result = applyRepair(["a", "b", "c", "d"], {
+      changes: [
+        { path: "/1", action: "insert", value: '"x"' },
+        { path: "/1", action: "insert", value: '"y"' },
+        { path: "/1", action: "remove" },
+        { path: "/3", action: "set", value: '"D"' },
+        { path: "/-", action: "insert", value: '"z"' },
+      ],
+    });
+    expect(result).toEqual({ ok: true, value: ["a", "x", "y", "c", "D", "z"] });
+  });
+
   it("removes list entries by the positions they had, whatever order they come in", () => {
     const result = apply(
       { path: "/steps/0", action: "remove" },
@@ -55,6 +68,7 @@ describe("applyRepair", () => {
   it.each([
     ["a list position that isn't there", { path: "/steps/7", action: "set", value: "1" }, "the list has 3 entries"],
     ["a field of nothing", { path: "/nope/x", action: "set", value: "1" }, "there is nothing at that path"],
+    ["inserting outside a list", { path: "/title/0", action: "insert", value: "1" }, "there is no list"],
     ["removing past the end", { path: "/steps/3", action: "remove" }, "the list has 3 entries"],
     ["text that isn't there", { path: "/code", action: "replace", find: "z", value: "" }, "its find text isn't there"],
     ["text that is there twice", { path: "/code", action: "replace", find: "= 1", value: "" }, "more than once"],

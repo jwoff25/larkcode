@@ -198,9 +198,10 @@ export interface SpecPromptInput {
   answers: readonly QuestionAndAnswer[];
   /**
    * Set when revising: the current `spec.md` and check commands (either possibly edited by the user) and what the
-   * user wants changed.
+   * user wants changed. `previous` is the draft behind that `spec.md`, when the user hasn't edited it: the planner
+   * then sends only corrections to it.
    */
-  revision?: { spec: string; checks: CheckCommands | undefined; feedback: string };
+  revision?: { spec: string; checks: CheckCommands | undefined; feedback: string; previous?: SpecDraft };
   /** True for a quick change from the chat: a short spec, approved without review. */
   quick?: boolean;
   /** Set when the planner's draft left out required diagrams: that draft, and what is missing. */
@@ -259,6 +260,11 @@ export const specQuestionsPrompt: RolePrompt<Omit<SpecPromptInput, "answers" | "
   render: ({ request, project }) => [{ role: "user", content: `Request: ${request}\n\n${project}` }],
 };
 
+/** Has a design revised by corrections, everywhere the feedback reaches; shared with the Low Level Design prompt. */
+export const REVISE_IN_PLACE_RULE =
+  "Correct your answer to address all of it. Follow each point through to every part it touches, so that nothing " +
+  "left as it was contradicts it. Leave out everything the feedback doesn't affect: it stays as it is.";
+
 /** Asks the planner for the spec, or for a revised spec when `revision` is set. */
 export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
   role: "planner",
@@ -304,7 +310,7 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     "only those whose descriptions fit this work, and none when there is no list or none fits.\n\n" +
     writingGuide("spec"),
   schema: SpecDraftSchema,
-  draftOf: ({ missing }) => missing?.draft,
+  draftOf: ({ missing, revision }) => missing?.draft ?? revision?.previous,
   render: ({ request, project, answers, revision, quick, missing, references }) => {
     const parts = [`Request: ${request}`, project, ...(references ? [references] : [])];
     if (quick) {
@@ -318,7 +324,7 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     if (answers.length > 0) {
       parts.push(`Clarifying questions and the user's answers:\n${answers.map(formatAnswer).join("\n")}`);
     }
-    if (revision) {
+    if (revision && !revision.previous) {
       parts.push(
         `The current spec (the user may have edited it; keep their edits unless the feedback says otherwise):\n` +
           `${revision.spec}\n\nThe current check commands (the user may have edited them too; keep them unless the ` +
@@ -327,6 +333,15 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
       );
     }
     const messages: Message[] = [{ role: "user", content: parts.join("\n\n") }];
+    if (revision?.previous) {
+      messages.push(
+        { role: "assistant", content: JSON.stringify(revision.previous) },
+        {
+          role: "user",
+          content: `The user read your HLD. Their feedback: ${revision.feedback}\n\n${REVISE_IN_PLACE_RULE}`,
+        },
+      );
+    }
     if (!missing) return messages;
     return [
       ...messages,
@@ -453,7 +468,13 @@ export async function writeSpec(
     ]);
     request = savedRequest.trim();
     const { timeoutMs: _timeoutMs, ...checks } = config.checks ?? {};
-    revision = { spec, checks, feedback: source.feedback };
+    const previous = await draftBehind(store, spec, request);
+    revision = {
+      spec,
+      checks,
+      feedback: source.feedback,
+      ...(previous ? { previous: { ...previous, checks } } : {}),
+    };
   }
   const shown = await snapshotFor(
     snapshot,
@@ -538,6 +559,8 @@ export async function writeSpec(
     // The models that write the task get these skills in full (see `loadProjectGuidance`).
     store.writeActiveSkills({ active: draft.skills }),
     store.writeDesign({ system: draft.designSystem, references: design.references }),
+    // An LLD kept from before belongs to the HLD this one replaces.
+    store.writeDesignDrafts({ hld: draft }),
   ]);
   if (cursor.phase === "SPEC") await moveTo(store, cursor, "SPEC_REVIEW", { now });
   return { draft, answers, specPath: store.path(HARNESS_FILES.spec) };
@@ -581,6 +604,12 @@ async function withReviewedMocks(
     narrate("The planner couldn't fix the mocks, so look at the points above before you approve.");
     return draft;
   }
+}
+
+/** The draft that `spec.md` was rendered from, or undefined when none was kept or the user has edited the file. */
+async function draftBehind(store: HarnessStore, spec: string, request: string): Promise<SpecDraft | undefined> {
+  const draft = SpecDraftSchema.safeParse((await store.readDesignDrafts()).hld);
+  return draft.success && renderSpec(draft.data, request) === spec ? draft.data : undefined;
 }
 
 /**

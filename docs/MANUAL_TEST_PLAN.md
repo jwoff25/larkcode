@@ -5421,6 +5421,16 @@ matches its mock exactly. 2. The chat says that screen wasn't measured against i
 
 **Expected:** the fix the review offers changes only the lines around the bug.
 
+### CR-6 Feedback on the HLD and the LLD
+
+1. At the HLD's review, ask for two small changes, one of them to a mock. Do the same at the LLD's review, and ask for a
+   new chunk in the middle.
+2. Edit a line of the HLD by hand, then give feedback again.
+
+**Expected:** 1. Each answer takes a fraction of the time the document took (`spec_repair` and `chunk_plan_repair` in
+`log.jsonl`, with far fewer output tokens). What you asked for changed everywhere it matters, the rest is word for word
+the same, and the chunks are numbered in order. 2. The HLD is written whole again, and your edit is still in it.
+
 ## Notifications (NT)
 
 ### NT-1 A chunk, a quiz and manual tests while you are in another app

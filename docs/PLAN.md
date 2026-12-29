@@ -131,6 +131,7 @@ project and state back together; the working tree never has that folder.
   resume.json        # what an interrupted step had finished (model replies, check runs, answers), to resume it
   skills.json        # the user's skills the planner chose for the current task (written with the HLD)
   design.json        # the task's design system (kit and tokens) and design references (written with the HLD)
+  design-drafts.json # the HLD and LLD as the models returned them, so feedback is answered with corrections
   design/            # the design references' images: attached pictures and screenshots of linked pages
   chunks/
     003/
@@ -396,11 +397,12 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   rounds and the reconciler's bug fixes work the same way.
 - **Corrections instead of rewrites** (`repair.ts` in providers). When a reply of 2,000 characters or more is readable
   but fails its schema, or a prompt asks for an earlier answer to be corrected (`RolePrompt.draftOf`: the HLD draft, the
-  chunk plan, a re-plan), the model returns only the changes (`<name>_repair`: JSON Pointer paths to set, remove or
-  replace text in), and the corrected whole is validated as ever. A correction that can't be used falls back to the
+  chunk plan, a re-plan), the model returns only the changes (`<name>_repair`: JSON Pointer paths to set, insert
+  at, remove or replace text in), and the corrected whole is validated as ever. A correction that can't be used falls back to the
   whole value. The explainer's line ranges, file names and coverage are tidied without asking (`tidyExplanation`).
-  Written whole on purpose: new files, replies cut off or unreadable, and the HLD and LLD when the user asks for changes
-  at their review, since those are Markdown the user may have edited.
+  Feedback on the HLD or the LLD is answered the same way: `design-drafts.json` keeps both as the models returned them,
+  and one that still renders to the document on disk is corrected in place. A document the user edited, new files, and
+  replies cut off or unreadable are written whole.
 - **Thinking limit** (`thinking.ts` in providers). The adapter stops a request that thinks too long and asks again with
   the thoughts so far, once, for every model but those that pace themselves (Anthropic, OpenAI and Google, also behind
   an OpenAI-compatible server: `isSelfPaced`). The second request turns thinking off where the model can (DeepSeek,

@@ -15,6 +15,8 @@ import {
   ConfigSchema,
   type Cursor,
   CursorSchema,
+  type DesignDrafts,
+  DesignDraftsSchema,
   type DesignFile,
   DesignFileSchema,
   EMPTY_DESIGN_FILE,
@@ -96,6 +98,8 @@ export const HARNESS_FILES = {
   envValues: "env-values.json",
   /** The task's design system and design references (see `DesignFileSchema`); the reference images sit in `design/`. */
   design: "design.json",
+  /** The HLD and LLD as the models returned them (see `DesignDraftsSchema`). */
+  designDrafts: "design-drafts.json",
   /** Which project the folder belongs to (see `ProjectRecordSchema`). */
   project: "project.json",
 } as const;
@@ -318,6 +322,17 @@ export class HarnessStore {
   /** Validates and atomically writes `design.json`. */
   writeDesign(design: DesignFile): Promise<void> {
     return this.writeJson(HARNESS_FILES.design, DesignFileSchema, design);
+  }
+
+  /** Reads and validates `design-drafts.json`; empty when neither document was kept. */
+  async readDesignDrafts(): Promise<DesignDrafts> {
+    if (!(await this.has(HARNESS_FILES.designDrafts))) return {};
+    return this.readJson(HARNESS_FILES.designDrafts, DesignDraftsSchema);
+  }
+
+  /** Validates and atomically writes `design-drafts.json`. */
+  writeDesignDrafts(drafts: DesignDrafts): Promise<void> {
+    return this.writeJson(HARNESS_FILES.designDrafts, DesignDraftsSchema, drafts);
   }
 
   /** Reads and validates `chunks/<id>/chunk.json`. */

@@ -47,6 +47,7 @@ export async function checkHarness(projectRoot: string, dir?: string): Promise<H
     check(HARNESS_FILES.resume, "remove", () => store.tryReadResumeJournal()),
     check(HARNESS_FILES.skills, "remove", () => store.readActiveSkills()),
     check(HARNESS_FILES.design, "remove", () => store.readDesign()),
+    check(HARNESS_FILES.designDrafts, "remove", () => store.readDesignDrafts()),
     checkLog(store, problems),
   ]);
   const reviewNeeded = cursor?.phase === "RECONCILE" ? cursor.chunkId : null;
@@ -81,6 +82,7 @@ const FILE_ORDER: readonly string[] = [
   HARNESS_FILES.resume,
   HARNESS_FILES.skills,
   HARNESS_FILES.design,
+  HARNESS_FILES.designDrafts,
   HARNESS_FILES.log,
 ];
 
