@@ -1,4 +1,4 @@
-import { cp, mkdir, readdir, rm } from "node:fs/promises";
+import { cp, lstat, mkdir, readdir, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
   apiKeyEnvNames,
@@ -12,6 +12,7 @@ import {
   generateForPlan,
   HARNESS_FILES,
   HarnessStore,
+  hasErrorCode,
   LarkCodeError,
   type PageCapture,
   type PageRenderer,
@@ -194,6 +195,8 @@ async function copyProject(options: ReplayOptions, start: ChunkStart): Promise<H
   if ((await readdir(root)).length > 0) throw new LarkCodeError(`${root} isn't empty. Start with an empty folder.`);
   await cp(join(projectRoot, ".git"), join(root, ".git"), { recursive: true });
   for (const path of await new GitHelper(projectRoot).listFiles()) {
+    // Git still lists a file the user deleted without committing that.
+    if (!(await exists(join(projectRoot, path)))) continue;
     await mkdir(dirname(join(root, path)), { recursive: true });
     await cp(join(projectRoot, path), join(root, path), { recursive: true, verbatimSymlinks: true });
   }
@@ -203,6 +206,16 @@ async function copyProject(options: ReplayOptions, start: ChunkStart): Promise<H
   await rm(store.path(HARNESS_FILES.log), { force: true });
   await store.removeResumeJournal();
   return store;
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch (err) {
+    if (hasErrorCode(err, "ENOENT")) return false;
+    throw err;
+  }
 }
 
 /** Runs all the checks on the finished chunk and measures its page against the mocks, without asking any model. */

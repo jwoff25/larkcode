@@ -128,6 +128,13 @@ describe("replayChunk", () => {
     expect(await readdir(options.stateDir)).toEqual(before);
   });
 
+  it("copies a project with a file the user deleted but hasn't committed", async () => {
+    const { requests: _, ...options } = await writtenProject();
+    await rm(join(options.projectRoot, FILE));
+    const { runs } = await replayChunk(options);
+    expect(runs.map((run) => run.result.ok)).toEqual([true, true]);
+  });
+
   it("goes on with the other way when one fails", async () => {
     const { requests: _, ...options } = await writtenProject();
     const { providersFor } = options;
