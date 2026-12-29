@@ -89,6 +89,8 @@ export interface DesignReviewInput {
   automatic: readonly string[];
   /** On a second look: what the first one sent back, which the chunk has been changed for since. */
   sentBack?: readonly string[];
+  /** On a second look: ask about those alone, for pages where anything else would be guesswork. */
+  onlySentBack?: boolean;
 }
 
 /** Has the planner look at a chunk's screenshots, as a designer would, against the HLD's design direction. */
@@ -131,7 +133,7 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
     `- At most ${MAX_DESIGN_PROBLEMS} problems, the worst first.\n\n` +
     writingGuide("code"),
   schema: DesignReviewSchema,
-  render: ({ direction, chunk, laterChunks, images, automatic, sentBack = [] }) => [
+  render: ({ direction, chunk, laterChunks, images, automatic, sentBack = [], onlySentBack = false }) => [
     {
       role: "user",
       content: [
@@ -148,8 +150,8 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
           : [
               "This is your second look. The chunk was changed after these were sent back:\n" +
                 `${sentBack.map((issue) => `- ${issue}`).join("\n")}\n` +
-                "Check each one in the new screenshots, at every width. Report the ones that are still wrong, and " +
-                "anything the changes broke; nothing else.",
+                "Check each one in the new screenshots, at every width. Report the ones that are still wrong" +
+                (onlySentBack ? "; nothing else." : ", and anything the changes broke; nothing else."),
             ]),
         `The attached images, in order:\n${images.map((image, i) => `${i + 1}. ${image}`).join("\n")}`,
       ].join("\n\n"),
@@ -405,10 +407,19 @@ export async function reviewChunkDesign(
   const issues = [...automatic, ...looked];
   if (!isThorough) return { issues, remaining: measureAgain, spoiled };
   if (hidden !== undefined) {
-    // One look, one round of fixes: more rounds argued over what the made-up page left out. Only what the fixes break
-    // is worth another.
-    const broken = async (sha: string) => newIssues(auditOf(await captureAgain(sha)), automatic);
-    return { issues, remaining: broken, spoiled: async () => [] };
+    // The second look asks only whether the first one's problems are gone, and there is no third: more rounds argued
+    // over what the made-up page left out.
+    const unfixed = async (sha: string) => {
+      const pages = await captureAgain(sha);
+      const broken = newIssues(auditOf(pages), automatic);
+      if (looked.length === 0 || pages.length === 0) return broken;
+      const seen = { mocks, earlier: [], automatic: broken, sentBack: looked, onlySentBack: true };
+      return [
+        ...broken,
+        ...(await lookAtScreenshots(look, reviewed, { ...seen, captures: withProblems(pages, looked) })),
+      ];
+    };
+    return { issues, remaining: unfixed, spoiled };
   }
   let last: { pages: readonly PageCapture[]; found: readonly string[] } = { pages: captures, found: automatic };
   const lookAgain = async (sha: string) => {
@@ -429,6 +440,12 @@ export async function reviewChunkDesign(
     return [...newIssues([...different, ...auditOf(after)], last.found), ...seen];
   };
   return { issues, remaining: lookAgain, spoiled: spoiledSinceLook };
+}
+
+/** The `pages` whose state one of `problems` names, or all of them when none is named. */
+function withProblems(pages: readonly PageCapture[], problems: readonly string[]): readonly PageCapture[] {
+  const named = pages.filter(({ state }) => state !== undefined && problems.some((problem) => problem.includes(state)));
+  return named.length > 0 ? named : pages;
 }
 
 /** The measured `issues` that say something `known` didn't. The same thing measured a little differently isn't new. */
@@ -706,9 +723,10 @@ async function lookAtScreenshots(
     earlier: readonly PageCapture[];
     automatic: readonly string[];
     sentBack?: readonly string[];
+    onlySentBack?: boolean;
   },
 ): Promise<string[]> {
-  const { captures, mocks, earlier, automatic, sentBack } = seen;
+  const { captures, mocks, earlier, automatic, sentBack, onlySentBack } = seen;
   const shown = [...new Set(captures.map((capture) => mockShownBy(capture, mocks)))].filter((m) => m !== undefined);
   const references = context.referenceImages.slice(-MAX_REVIEW_REFERENCES);
   const direction = directionFor(context);
@@ -733,6 +751,7 @@ async function lookAtScreenshots(
           ],
           automatic,
           sentBack,
+          onlySentBack,
         },
         {
           signal: context.signal,

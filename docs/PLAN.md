@@ -1183,8 +1183,9 @@ at before the user sees them:
   reads as it did before the chunk, or lacks a mocked screen the chunk builds, the planner model writes a throwaway page
   that renders the chunk's real components with made-up data, at up to 3 paths (`state_preview`; one retry when it is
   blank). It is committed on top of the chunk's commit, opened in the check worktree and forgotten: every file of it has
-  `larkcode-preview` in its path, and none reaches the user. A state's page has less around it than the app, so it is not measured against the mocks, the
-  reviewer is told so, and there is one look and one round of fixes; after it only the automatic checks run again.
+  `larkcode-preview` in its path, and none reaches the user. A state's page has less around it than the app, so it is
+  not measured against the mocks, the reviewer is told so, and a second look asks only whether the first one's
+  problems are gone; there is no third.
 - **Automatic checks** (`auditIssues`): a blank page, console errors, text below WCAG AA contrast (computed colours,
   blended over the real background), a page wider than a phone, controls under 24 px, images without alt, and, with
   a design system, fonts, font sizes and colours that aren't in it. What a dev server draws over the page (Next's
