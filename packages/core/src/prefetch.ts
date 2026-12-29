@@ -1,5 +1,7 @@
 import { resolve } from "node:path";
 import {
+  type Chunk,
+  type Config,
   type Cursor,
   isJustInTime,
   type Phase,
@@ -8,10 +10,12 @@ import {
   PREFETCH_REF_PREFIX,
 } from "@larkcode/schema";
 import { changedFiles } from "./changed-files.js";
+import { isFixing } from "./chunk-fix.js";
 import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { type ChunkWriterOptions, explainChunk, generateForPlan } from "./chunk-writer.js";
 import { GitHelper } from "./git.js";
 import { chunkAsApproved, EDIT_CHECK_LABEL } from "./kept-chunks.js";
+import { movedOntoFix } from "./moved-chunk.js";
 import { isReadOnly } from "./read-only.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import { hasUserEdits } from "./user-edits.js";
@@ -61,40 +65,75 @@ export async function prefetchNextChunk(projectRoot: string, options: PrefetchOp
   options.onStarted?.({ planChunk: next, baseSha });
 
   const [config, spec] = await Promise.all([store.readConfig(), store.readText(HARNESS_FILES.spec)]);
-  const context = { root, store, git, plan, index: index + 1, options, now };
+  const context = { root, store, git, plan, index: index + 1, options, now, config, spec };
+  const chunk = (await movedOnto(context, target)) ?? (await written(context, target));
+  if (chunk === undefined) return { outcome: "discarded" };
+
+  // The user may have gone back or changed the plan while the chunk was written. If they approved the current chunk,
+  // the session now waits for exactly this one. If they sent it back to be fixed, this one is moved onto the fix.
+  const after = await store.readCursor();
+  const isWaiting = WAITING_PHASES.includes(after.phase) || (await isBeingFixed(store, after));
+  if (!(after.chunkId === cursor.chunkId && isWaiting) && !isNextUp(after, next)) return { outcome: "discarded" };
+  await git.updateRef(`${PREFETCH_REF_PREFIX}${next.id}`, chunk.appliedSha);
+  await store.writePrefetch({ chunkId: next.id, baseSha, planChunk: next, chunk });
+  return { outcome: "prefetched", chunk: next };
+}
+
+/** What writing the next chunk, or moving it, works with. */
+interface NextChunkContext {
+  root: string;
+  store: HarnessStore;
+  git: GitHelper;
+  plan: Plan;
+  /** The next chunk's place in the plan. */
+  index: number;
+  options: PrefetchOptions;
+  now: () => Date;
+  config: Config;
+  spec: string;
+}
+
+/** The next chunk as it was written before the current one was fixed, moved onto the fix (see `movedOntoFix`). */
+async function movedOnto(
+  { store, git, plan, index, options, config, spec }: NextChunkContext,
+  { next, baseSha }: { next: PlanChunk; baseSha: string },
+): Promise<Chunk | undefined> {
+  const current = plan.chunks[index - 1];
+  if (current === undefined) return undefined;
+  return movedOntoFix({ store, git, options, config, spec, explaining: { plan, index }, current, next, baseSha });
+}
+
+/** The next chunk written and explained; undefined when the project already does what it asks. */
+async function written(
+  context: NextChunkContext,
+  { next, baseSha }: { next: PlanChunk; baseSha: string },
+): Promise<Chunk | undefined> {
+  const { git, options } = context;
   const { sha } = await generateForPlan({
     ...context,
-    config,
-    spec,
     baseSha,
     planChunk: next,
     onProgress: options.onProgress ?? (() => {}),
   });
-  if (!(await git.hasChanges(baseSha, sha, PROJECT_PATHSPEC))) return { outcome: "discarded" };
+  if (!(await git.hasChanges(baseSha, sha, PROJECT_PATHSPEC))) return undefined;
   const files = await changedFiles(git, baseSha, sha);
-  const explanation = await explainChunk({ ...context, spec, config, planChunk: next, files });
-
-  // The user may have gone back or changed the plan while the chunk was written. If they approved the current chunk,
-  // the session now waits for exactly this one.
-  const after = await store.readCursor();
-  const isStillWaiting = after.chunkId === cursor.chunkId && WAITING_PHASES.includes(after.phase);
-  if (!isStillWaiting && !isNextUp(after, next)) return { outcome: "discarded" };
-  await git.updateRef(`${PREFETCH_REF_PREFIX}${next.id}`, sha);
-  await store.writePrefetch({
-    chunkId: next.id,
+  const explanation = await explainChunk({ ...context, planChunk: next, files });
+  return {
+    id: next.id,
     baseSha,
-    planChunk: next,
-    chunk: {
-      id: next.id,
-      baseSha,
-      appliedSha: sha,
-      source: "generated",
-      changes: files.map((f) => ({ file: f.path, patch: f.patch })),
-      ...explanation,
-      verify: next.verify,
-    },
-  });
-  return { outcome: "prefetched", chunk: next };
+    appliedSha: sha,
+    source: "generated",
+    changes: files.map((f) => ({ file: f.path, patch: f.patch })),
+    ...explanation,
+    verify: next.verify,
+  };
+}
+
+/** Whether the chunk the session is at was sent back to be fixed, and the fix is being written. */
+async function isBeingFixed(store: HarnessStore, { phase, chunkId }: Cursor): Promise<boolean> {
+  if (phase !== "ALTERNATIVE") return false;
+  const chunk = (await store.readPlan()).chunks.find(({ id }) => id === chunkId);
+  return chunk !== undefined && isFixing(chunk);
 }
 
 /** Whether the session is about to write `planChunk`: the user has approved the chunk before it. */

@@ -295,6 +295,9 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     );
   };
 
+  /** Set when the chunk on show was sent back while the next one was being written, which then has to be moved onto it. */
+  let isPrefetchBehind = false;
+
   /**
    * Starts writing the next chunk of a just-in-time plan in the background (see `prefetchNextChunk`), unless that is
    * already under way. It runs outside `exclusive`, so the user can take the quiz or read the chunk meanwhile, and its
@@ -321,7 +324,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         if (!controller.signal.aborted) console.warn("LarkCode: couldn't prepare the next chunk ahead of time", err);
       })
       .finally(() => {
-        if (prefetching?.controller === controller) prefetching = undefined;
+        if (prefetching?.controller !== controller) return;
+        prefetching = undefined;
+        if (!isPrefetchBehind) return;
+        isPrefetchBehind = false;
+        void startPrefetchIfWaiting();
       });
     prefetching = { controller, done };
   };
@@ -512,11 +519,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     }
   };
 
-  const presentNext = async (ctx: ActionContext): Promise<void> => {
+  const presentNext = async (ctx: ActionContext, isFix = false): Promise<void> => {
     // A chunk being written in the background is likely the one about to be presented: let it finish and use it,
     // unless the user's edits or a new plan mean it no longer fits.
-    if (prefetching?.base && !(await isPrefetchUsable(root, prefetching.base))) stopPrefetch();
-    if (prefetching) {
+    if (!isFix && prefetching?.base && !(await isPrefetchUsable(root, prefetching.base))) stopPrefetch();
+    if (!isFix && prefetching) {
       progress("Finishing the chunk LarkCode started writing while you reviewed the last one...");
       await prefetching.done;
     }
@@ -896,6 +903,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const stopPrefetch = (): void => {
     prefetching?.controller.abort();
     prefetching = undefined;
+    isPrefetchBehind = false;
   };
 
   /** Rejects the chunk on show (or the proposed re-plan) and shows what comes next. */
@@ -914,10 +922,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 
   /** Sends the chunk on show back to be fixed (see `fixChunk`) and shows it again, fixed. */
   const fixAction = async (ctx: ActionContext, problem: string): Promise<void> => {
-    stopPrefetch();
+    // The next chunk goes on being written: it is moved onto the fix afterwards, rather than written twice.
+    isPrefetchBehind = prefetching !== undefined;
     const result = await fixChunk(root, { problem, signal: ctx.signal });
     ctx.notices.push(`Took **${await chunkTitle(result.chunkId)}** out of your files to fix it.`);
-    return followUp(ctx, "Your fix request is saved.", () => presentNext(ctx));
+    return followUp(ctx, "Your fix request is saved.", () => presentNext(ctx, true));
   };
 
   /**

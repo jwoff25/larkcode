@@ -267,6 +267,15 @@ export async function presentChunk(root: string, options: NextChunkOptions): Pro
   return presented;
 }
 
+/** `sum` written another way, and a chunker reply that takes chunk 001 there, or to `content`. */
+export const SUM_FUNCTION = "export function sum(a, b) {\n  return a + b;\n}\n";
+export const alternativeReply = (content = SUM_FUNCTION) => ({
+  approach: "A function declaration instead of an arrow function.",
+  title: "Add sum as a function",
+  intent: "Declares sum with the function keyword.",
+  files: [{ path: "src/sum.mjs", content }],
+});
+
 /** Scripted reconciler (and, for completions, chunker) models for `approve`'s `reconcile` option. */
 export function reconcileModels(
   reconcilerReplies: unknown[],

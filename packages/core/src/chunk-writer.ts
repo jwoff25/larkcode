@@ -17,6 +17,7 @@ import { logCheckRun } from "./call-log.js";
 import { changedFiles } from "./changed-files.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, rewriteChunk } from "./chunk-code.js";
+import { isFixing } from "./chunk-fix.js";
 import { generateChunk } from "./chunk-generate.js";
 import { canLoop } from "./chunk-loop.js";
 import { chunkCheckpointLabel, nextDeliveredChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
@@ -29,7 +30,7 @@ import { type ExplainedFile, explainPrompt } from "./explain.js";
 import { describeFiles, fileSummariesBefore } from "./file-summaries.js";
 import { isLockfile } from "./generated-files.js";
 import { type Checkpoint, GitHelper } from "./git.js";
-import { dropKeptAfter, takeKeptChunk } from "./kept-chunks.js";
+import { dropKeptAfter, keptChunksAfter, takeKeptChunk } from "./kept-chunks.js";
 import { withLockfiles } from "./lockfiles.js";
 import type { PageRenderer } from "./page-audit.js";
 import type { SessionOptions } from "./phases.js";
@@ -182,7 +183,8 @@ export async function writeChunk(
   }
   if (appliedSha === undefined) {
     if (how === "alternative") preparing(source);
-    await dropKeptAfter(store, git, plan, index);
+    // The next chunk, written ahead, can often be moved onto a fix (see `movedOntoFix`), but not onto another approach.
+    if (!(await isMovable(store, plan, index))) await dropKeptAfter(store, git, plan, index);
     ({ appliedSha, planChunk } = await alternativeForChunk({
       ...context,
       config,
@@ -217,6 +219,14 @@ export async function writeChunk(
     planChunk,
     isApproved: false,
   };
+}
+
+/** Whether the chunk is being fixed and the one after it, written ahead, may still be of use. */
+async function isMovable(store: HarnessStore, plan: Plan, index: number): Promise<boolean> {
+  const chunk = plan.chunks[index];
+  if (chunk === undefined || !isFixing(chunk)) return false;
+  // Any the user had approved are kept from when they went back, and have to be approved again.
+  return (await keptChunksAfter(store, plan, index)).every((kept) => !kept.isApproved);
 }
 
 /** `planChunk` with the files its commit changed, for a small change done in one chunk, which only guessed them before. */

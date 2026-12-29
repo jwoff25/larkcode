@@ -1,0 +1,90 @@
+import type { Chunk, Config, PlanChunk } from "@larkcode/schema";
+import { narrate } from "./activity.js";
+import { logCheckRun } from "./call-log.js";
+import { changedFiles } from "./changed-files.js";
+import { apiKeyEnvNames, CheckWorktree, rememberingRuns, scrubEnv, smokeSteps } from "./checks.js";
+import { PROJECT_PATHSPEC } from "./chunk-state.js";
+import { type ChunkWriterOptions, explainChunk } from "./chunk-writer.js";
+import { isLockfile } from "./generated-files.js";
+import type { FileContent, GitHelper } from "./git.js";
+import { withLockfiles } from "./lockfiles.js";
+import type { HarnessStore } from "./store.js";
+
+/** What `movedOntoFix` needs: the chunk on show, fixed since the next one was written, and that next one's plan entry. */
+export interface MoveContext {
+  store: HarnessStore;
+  git: GitHelper;
+  options: ChunkWriterOptions;
+  config: Config;
+  spec: string;
+  explaining: Pick<Parameters<typeof explainChunk>[0], "plan" | "index">;
+  current: PlanChunk;
+  next: PlanChunk;
+  /** The current chunk as it is now, which the next one has to fit. */
+  baseSha: string;
+}
+
+/**
+ * The next chunk, written before the user had the current one fixed, on top of that fix: its changes merged in and
+ * checked again, with no model unless its text moved. A small fix would otherwise cost the next chunk too, which takes
+ * minutes to write. Undefined when it was written on something else, the two touch the same lines, or its checks fail:
+ * then it is written afresh.
+ */
+export async function movedOntoFix(context: MoveContext): Promise<Chunk | undefined> {
+  const { store, git, options, config, spec, explaining, current, next, baseSha } = context;
+  const kept = await store.tryReadPrefetch(next.id);
+  if (kept === undefined || kept.approved === true || JSON.stringify(kept.planChunk) !== JSON.stringify(next)) return;
+  if (!current.attempts.some((attempt) => attempt.kind === "fix" && attempt.sha === kept.baseSha)) return;
+  const merged = await mergedFiles(git, { from: kept.baseSha, to: kept.chunk.appliedSha, onto: baseSha });
+  if (merged === undefined) return;
+  const written = await git.commitFiles({ base: baseSha, ...merged, message: `LarkCode: chunk ${next.id}` });
+  const worktree = new CheckWorktree(git, {
+    checks: config.checks,
+    env: scrubEnv(options.env, apiKeyEnvNames(config)),
+    signal: options.signal,
+    onRun: logCheckRun(store),
+  });
+  try {
+    const steps = ["setup" as const, ...smokeSteps(await git.listFilesAt(written))];
+    const outcome = await rememberingRuns(worktree, git, baseSha, next.verify).run(written, steps);
+    if (!outcome.ok) return;
+    const sha = await withLockfiles(git, worktree, { baseSha, sha: written });
+    const files = await changedFiles(git, baseSha, sha);
+    const isSameText = !merged.files.some((file) => file.isMerged);
+    const explanation = isSameText
+      ? {}
+      : await explainChunk({ store, options, config, spec, ...explaining, planChunk: next, files });
+    narrate("The next chunk was already written, so I put it on top of the fix and checked it again.");
+    return {
+      ...kept.chunk,
+      ...explanation,
+      baseSha,
+      appliedSha: sha,
+      changes: files.map((file) => ({ file: file.path, patch: file.patch })),
+    };
+  } finally {
+    await worktree.dispose();
+  }
+}
+
+/** The files changed between `from` and `to`, with those changes made to `onto` instead; undefined when they clash. */
+async function mergedFiles(
+  git: GitHelper,
+  { from, to, onto }: { from: string; to: string; onto: string },
+): Promise<{ files: (FileContent & { isMerged: boolean })[]; deleted: string[] } | undefined> {
+  const files: (FileContent & { isMerged: boolean })[] = [];
+  const deleted: string[] = [];
+  for (const path of (await git.changedFiles(from, to, PROJECT_PATHSPEC)).filter((file) => !isLockfile(file))) {
+    const [base, other, current] = await Promise.all([from, to, onto].map((sha) => git.tryShowFile(sha, path)));
+    if (current === base) {
+      if (other === undefined) deleted.push(path);
+      else files.push({ path, content: other, isMerged: false });
+      continue;
+    }
+    if (base === undefined || other === undefined || current === undefined) return undefined;
+    const content = await git.mergeText({ current, base, other });
+    if (content === undefined) return undefined;
+    files.push({ path, content, isMerged: true });
+  }
+  return { files, deleted };
+}

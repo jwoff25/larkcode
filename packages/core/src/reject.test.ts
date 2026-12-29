@@ -8,12 +8,14 @@ import { fixChunk, reject } from "./reject.js";
 import { back } from "./rewind.js";
 import { approve } from "./session.js";
 import {
+  alternativeReply,
   deliveringProject,
   deliveryModels,
   EXPLANATIONS,
   explanationReply,
   MAIN,
   presentChunk,
+  SUM_FUNCTION,
   SUM_V1,
 } from "./test-fixtures.js";
 import { git, useTempDirs } from "./test-utils.js";
@@ -26,14 +28,6 @@ const exists = (root: string, path: string) =>
     () => true,
     () => false,
   );
-
-const SUM_FUNCTION = "export function sum(a, b) {\n  return a + b;\n}\n";
-const alternativeReply = (content = SUM_FUNCTION) => ({
-  approach: "A function declaration instead of an arrow function.",
-  title: "Add sum as a function",
-  intent: "Declares sum with the function keyword.",
-  files: [{ path: "src/sum.mjs", content }],
-});
 
 describe("reject: rejecting a chunk", () => {
   it("takes the chunk out of the files, records the rejected approach with its reason, and moves to ALTERNATIVE", async () => {

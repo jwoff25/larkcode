@@ -10,10 +10,12 @@ import { nextChunk } from "./delivery.js";
 import { lldIssues, outlineIssues, outlineOutputSchema, repairOutlineChunks } from "./outline-plan.js";
 import { type PlanningEvent, planSession } from "./planning.js";
 import { canPrefetchNextChunk, isPrefetchUsable, type PrefetchBase, prefetchNextChunk } from "./prefetch.js";
+import { fixChunk } from "./reject.js";
 import { back } from "./rewind.js";
 import { approve } from "./session.js";
 import { HARNESS_FILES } from "./store.js";
 import {
+  alternativeReply,
   deliveryModels,
   explanationReply,
   filesReply,
@@ -603,6 +605,68 @@ describe("prefetchNextChunk", () => {
     expect(await readProjectFile(root, "src/main.mjs")).toBe(MAIN);
     expect(chunker.requests).toHaveLength(2);
     expect(explainer.requests).toHaveLength(2);
+  });
+
+  it("moves the chunk onto a fix to the current one, with no model, and shows it once approved", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const models = deliveryModels([EXPLAIN_1, EXPLAIN_2], [CHUNK_1, CHUNK_2]);
+    await presentChunk(root, { providerFor: models.providerFor, env });
+    await prefetchNextChunk(root, { providerFor: models.providerFor, env });
+    await fixChunk(root, { problem: "Texts should be added as numbers" });
+    const fixedSum = "export const sum = (a, b) => Number(a) + Number(b);\n";
+    const fixing = deliveryModels([EXPLAIN_1], [alternativeReply(fixedSum)]);
+    await presentChunk(root, { providerFor: fixing.providerFor, env });
+
+    const none = deliveryModels([], []);
+    const moved = await prefetchNextChunk(root, { providerFor: none.providerFor, env });
+
+    expect(moved).toMatchObject({ outcome: "prefetched", chunk: { id: "002" } });
+    await approve(root);
+    const second = await presentChunk(root, { providerFor: none.providerFor, env });
+    expect(second.chunk).toMatchObject({ id: "002", summary: "Adds code to src/main.mjs." });
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(fixedSum);
+    expect(await readProjectFile(root, "src/main.mjs")).toBe(MAIN);
+    expect(none.chunker.requests).toHaveLength(0);
+    expect(none.explainer.requests).toHaveLength(0);
+  });
+
+  it("writes the chunk afresh when it no longer passes on top of the fix", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const models = deliveryModels([EXPLAIN_1, EXPLAIN_2], [CHUNK_1, CHUNK_2]);
+    await presentChunk(root, { providerFor: models.providerFor, env });
+    await prefetchNextChunk(root, { providerFor: models.providerFor, env });
+    await fixChunk(root, { problem: "It should count from one" });
+    const fixing = deliveryModels([EXPLAIN_1], [alternativeReply("export const sum = (a, b) => a + b + 1;\n")]);
+    await presentChunk(root, { providerFor: fixing.providerFor, env });
+
+    const test = TEST.replace("!== 6", "!== 9");
+    const again = deliveryModels([EXPLAIN_2], [filesReply({ "src/main.mjs": MAIN, "test.mjs": test })]);
+    const written = await prefetchNextChunk(root, { providerFor: again.providerFor, env });
+
+    expect(written).toMatchObject({ outcome: "prefetched", chunk: { id: "002" } });
+    expect(again.chunker.requests).toHaveLength(1);
+  });
+
+  it("keeps the chunk when the current one is sent back to be fixed while it is being written", async () => {
+    const { root, store } = await justInTimeProject(await tempDir());
+    const { providerFor } = deliveryModels([EXPLAIN_1, EXPLAIN_2], [CHUNK_1, CHUNK_2]);
+    await presentChunk(root, { providerFor, env });
+    const fixingMeanwhile = (role: Parameters<typeof providerFor>[0]): ModelProvider => {
+      const provider = providerFor(role);
+      if (role !== "explainer") return provider;
+      return {
+        ...provider,
+        generateText: async (request) => {
+          await fixChunk(root, { problem: "It crashes" });
+          return provider.generateText(request);
+        },
+      };
+    };
+
+    const prefetched = await prefetchNextChunk(root, { providerFor: fixingMeanwhile, env });
+
+    expect(prefetched).toMatchObject({ outcome: "prefetched" });
+    expect(await store.tryReadPrefetch("002")).toBeDefined();
   });
 
   it("isn't worth waiting for once the user has edited the project and approved", async () => {

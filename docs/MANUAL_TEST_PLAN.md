@@ -5467,6 +5467,16 @@ line, and a chunk over the line budget isn't made shorter.
 **Expected:** the steps say "Preparing the screens the first page doesn't show", the design review's summary is about that
 screen, and no file with `larkcode-preview` in its name is in the chunk or the project.
 
+### CR-12 A small fix doesn't cost the next chunk
+
+1. In the desktop app, with a just-in-time plan, wait until the next chunk has been written in the background
+   (`chunks/NNN/prefetch.json` in the state folder).
+2. Ask in the chat for a small fix to the chunk on show, wait for it, and wait for the checks to end (`log.jsonl`).
+3. Approve.
+
+**Expected:** the next chunk shows within seconds, has the fix under it, and the log has no `chunker` calls for it after
+the fix. If the fix changes something the next chunk's tests rely on, it is written again instead.
+
 ## Notifications (NT)
 
 ### NT-1 A chunk, a quiz and manual tests while you are in another app

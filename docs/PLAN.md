@@ -437,7 +437,10 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   (`prefetchNextChunk`) on chunk N as presented, and saves it as `chunks/NNN/prefetch.json` with its commit under
   `refs/larkcode/prefetch/NNN`. `nextChunk` uses it only when the approved project has exactly the prefetch's base
   files and the plan entry is unchanged; otherwise it writes the chunk afresh. Files a tool rewrites while the user
-  tries the chunk (lockfiles, `next-env.d.ts`, build output; `isGeneratedPath`) don't count, here or as edits to review. Either way the prefetch is used up.
+  tries the chunk (lockfiles, `next-env.d.ts`, build output; `isGeneratedPath`) don't count, here or
+  as edits to review. Either way the prefetch is used up. When the user has chunk N fixed instead, N+1 goes on being
+  written and is then moved onto the fix (`movedOntoFix`): its changes are merged in and the checks run again, with no
+  model unless a merged file needs a new explanation. If they clash or a check fails, N+1 is written afresh.
 - **Changes of direction.** There is no planned code to re-plan, so approving a chunk whose edits or alternative
   change direction goes straight to the next chunk; the change goes into the spec's decisions log, which every later
   chunk is written from. Answer-key plans still re-plan (section 5).
@@ -1180,7 +1183,8 @@ at before the user sees them:
   reads as it did before the chunk, or lacks a mocked screen the chunk builds, the planner model writes a throwaway page
   that renders the chunk's real components with made-up data, at up to 3 paths (`state_preview`; one retry when it is
   blank). It is committed on top of the chunk's commit, opened in the check worktree and forgotten: every file of it has
-  `larkcode-preview` in its path, and none reaches the user. The same states are opened again after each fix.
+  `larkcode-preview` in its path, and none reaches the user. A state's page has less around it than the app, so it is not measured against the mocks, the
+  reviewer is told so, and there is one look and one round of fixes; after it only the automatic checks run again.
 - **Automatic checks** (`auditIssues`): a blank page, console errors, text below WCAG AA contrast (computed colours,
   blended over the real background), a page wider than a phone, controls under 24 px, images without alt, and, with
   a design system, fonts, font sizes and colours that aren't in it. What a dev server draws over the page (Next's
