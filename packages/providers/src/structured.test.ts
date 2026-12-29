@@ -292,11 +292,50 @@ describe("generateObject correcting a long reply in place", () => {
   it.each([
     ["can't be read", "I fixed it!"],
     ["don't fit", fix("8", "/steps/700/estLines")],
-  ])("asks for the whole value when the corrections %s", async (_name, reply) => {
-    const { provider, requests } = scriptedProvider([wrong, reply, JSON.stringify({ steps })]);
+  ])("asks once more for corrections that %s, then for the whole value", async (_name, reply) => {
+    const { provider, requests } = scriptedProvider([wrong, reply, reply, JSON.stringify({ steps })]);
     expect((await generateObject(provider, request())).value).toEqual({ steps });
-    expect(requests[2]?.json?.name).toBe("steps");
-    expect(requests[2]?.messages.at(-1)?.content).toContain("the whole of it");
+    expect(requests.map((r) => r.json?.name)).toEqual(["steps", "steps_repair", "steps_repair", "steps"]);
+    expect(requests[2]?.messages.at(-1)?.content).toContain("couldn't be used");
+    expect(requests[3]?.messages.at(-1)?.content).toContain("the whole of it");
+  });
+
+  it("applies corrections from a model that was asked for the whole value", async () => {
+    const { provider } = scriptedProvider([wrong, "Fixed!", "Fixed!", fix("8")]);
+    expect((await generateObject(provider, request())).value).toEqual({ steps });
+  });
+
+  it("keeps the corrections that work and asks only for the others", async () => {
+    const both = JSON.stringify({
+      changes: [
+        { path: "/steps/0/title", action: "set", value: '"First"' },
+        { path: "/steps/700/estLines", action: "set", value: "8" },
+      ],
+    });
+    const { provider } = scriptedProvider([both, fix("8")]);
+
+    const { value } = await generateObject(provider, { ...request(), draft: { steps } });
+
+    expect(value.steps[0]?.title).toBe("First");
+    expect(value.steps[7]?.estLines).toBe(8);
+  });
+
+  it("takes values written as plain JSON, and an entry's fields beside its path", async () => {
+    const slips = JSON.stringify({
+      changes: [
+        { path: "/steps/7/estLines", action: "set", value: 99 },
+        { path: "/steps/0", action: "insert", title: "Before", estLines: 3 },
+        { path: "/steps/1", action: "set", value: { title: "Whole", estLines: 4 } },
+      ],
+    });
+    const { provider, requests } = scriptedProvider([slips]);
+
+    const { value } = await generateObject(provider, { ...request(), draft: { steps } });
+
+    expect(requests).toHaveLength(1);
+    expect(value.steps[0]).toEqual({ title: "Before", estLines: 3 });
+    expect(value.steps[2]).toEqual({ title: "Whole", estLines: 4 });
+    expect(value.steps[8]?.estLines).toBe(99);
   });
 
   it("asks for a reply that is wrong all over again in full", async () => {

@@ -74,7 +74,7 @@ describe("applyRepair", () => {
     ["text that is there twice", { path: "/code", action: "replace", find: "= 1", value: "" }, "more than once"],
     ["text in a list", { path: "/steps", action: "replace", find: "a", value: "" }, "there is no text at that path"],
   ] as const)("refuses %s", (_name, change, problem) => {
-    expect(apply({ ...change })).toEqual({ ok: false, error: expect.stringContaining(problem) });
+    expect(apply({ ...change })).toEqual({ ok: false, value, error: expect.stringContaining(problem) });
   });
 
   it("never reaches a prototype", () => {

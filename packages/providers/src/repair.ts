@@ -34,6 +34,32 @@ export const RepairSchema = z.strictObject({
 export type Repair = z.infer<typeof RepairSchema>;
 type Change = Repair["changes"][number];
 
+const CHANGE_FIELDS: ReadonlySet<string> = new Set(["path", "action", "find", "value"]);
+
+/**
+ * The corrections in a reply, or undefined when it holds none. Takes the slips models make in them: a value written as
+ * plain JSON rather than as JSON in a string, and a new entry's fields beside `path` rather than in `value`.
+ */
+export function readRepair(reply: unknown): Repair | undefined {
+  if (!isRecord(reply) || !Array.isArray(reply.changes)) return undefined;
+  const repair = RepairSchema.safeParse({ changes: reply.changes.map(tidyChange) });
+  return repair.success ? repair.data : undefined;
+}
+
+function tidyChange(change: unknown): unknown {
+  if (!isRecord(change)) return change;
+  const known = Object.fromEntries(Object.entries(change).filter(([key]) => CHANGE_FIELDS.has(key)));
+  if (change.action !== "set" && change.action !== "insert") return known;
+  const beside = Object.fromEntries(Object.entries(change).filter(([key]) => !CHANGE_FIELDS.has(key)));
+  if (Object.keys(beside).length > 0) {
+    // Without a value, the fields beside it are the value; with an object, they belong in it.
+    if (known.value === undefined) return { ...known, value: JSON.stringify(beside) };
+    if (isRecord(known.value)) return { ...known, value: JSON.stringify({ ...known.value, ...beside }) };
+  }
+  if (known.value === undefined || known.value === null || typeof known.value === "string") return known;
+  return { ...known, value: JSON.stringify(known.value) };
+}
+
 /** Tells the model how to send corrections, once it has been told what is wrong. */
 export const REPAIR_INSTRUCTIONS =
   "Everything else in your answer is kept as it is, so don't write it again. Send only the corrections, as a single " +
@@ -49,8 +75,11 @@ export const REPAIR_INSTRUCTIONS =
   '- action "remove" takes the field or list entry away; leave out find and value.\n' +
   "- Keep each correction as small as it can be: the wrong field, not the object around it.";
 
-/** `value` with a repair's changes made: those that move list entries last, from the end of each list. */
-export type RepairResult = { ok: true; value: unknown } | { ok: false; error: string };
+/**
+ * `value` with a repair's changes made: those that move list entries last, from the end of each list. When some can't
+ * be made, `value` has the others and `error` says which and why.
+ */
+export type RepairResult = { ok: true; value: unknown } | { ok: false; value: unknown; error: string };
 
 /**
  * Applies `repair` to a copy of `value`. `reads` says how to take a `value` that reads as JSON but not as text, such
@@ -69,12 +98,14 @@ export function applyRepair(value: unknown, repair: Repair, reads: "json" | "tex
       (a, b) =>
         comparePaths(b.parts, a.parts) || Number(a.change.action === "insert") - Number(b.change.action === "insert"),
     );
+  const problems: string[] = [];
   for (const { change, parts } of [...steps.filter((step) => !movesEntries(step)), ...moves]) {
     const problem = applyChange(root, parts, change, reads);
-    if (problem !== undefined)
-      return { ok: false, error: `The correction to "${change.path}" can't be made: ${problem}` };
+    if (problem !== undefined) problems.push(`The correction to "${change.path}" can't be made: ${problem}`);
   }
-  return { ok: true, value: root.value };
+  return problems.length === 0
+    ? { ok: true, value: root.value }
+    : { ok: false, value: root.value, error: problems.join("\n") };
 }
 
 function applyChange(

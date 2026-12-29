@@ -400,8 +400,9 @@ slicing finished code pushed the chunker towards delivering it design-first (all
 - **Corrections instead of rewrites** (`repair.ts` in providers). When a reply of 2,000 characters or more is readable
   but fails its schema, or a prompt asks for an earlier answer to be corrected (`RolePrompt.draftOf`: the HLD draft, the
   chunk plan, a re-plan), the model returns only the changes (`<name>_repair`: JSON Pointer paths to set, insert
-  at, remove or replace text in), and the corrected whole is validated as ever. A correction that can't be used falls back to the
-  whole value. The explainer's line ranges, file names and coverage are tidied without asking (`tidyExplanation`).
+  at, remove or replace text in), and the corrected whole is validated as ever. Values written as plain JSON and an entry's fields
+  beside its path are read as meant (`readRepair`). Corrections that can't be used are asked for once more, on top of
+  those that can; after that the whole value is written again. The explainer's line ranges, file names and coverage are tidied without asking (`tidyExplanation`).
   Feedback on the HLD or the LLD is answered the same way: `design-drafts.json` keeps both as the models returned them,
   and one that still renders to the document on disk is corrected in place. A document the user edited, new files, and
   replies cut off or unreadable are written whole.

@@ -7,6 +7,7 @@ import {
   MIN_REPAIR_CHARS,
   REPAIR_INSTRUCTIONS,
   RepairSchema,
+  readRepair,
 } from "./repair.js";
 import type { Message, ModelProvider, TextResponse, TokenUsage, ToolResult } from "./types.js";
 
@@ -56,6 +57,8 @@ interface Draft {
   value: unknown;
   /** Empty for an earlier answer that matches the schema but has to change for another reason. */
   issues: readonly z.core.$ZodIssue[];
+  /** What was wrong with the corrections sent last, when some couldn't be used; `value` has the rest. */
+  unusable?: string;
 }
 
 /**
@@ -70,7 +73,7 @@ export async function generateObject<T>(
   provider: ModelProvider,
   request: ObjectRequest<T>,
 ): Promise<ObjectResponse<T>> {
-  const maxAttempts = request.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+  let maxAttempts = request.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
     throw new RangeError(`maxAttempts must be a positive integer, got ${maxAttempts}`);
   }
@@ -78,6 +81,7 @@ export async function generateObject<T>(
   // The contract goes after the request rather than in the system prompt, so a role's system prompt and request read
   // the same whatever it is asked to return, and the provider's prompt cache covers both (see `stablePrefixLength`).
   let draft = startingDraft(request.draft);
+  let lastDraft = draft;
   const messages: Message[] = withPerCallText(
     request.messages,
     draft ? draftInstructions(request.schema) : schemaInstructions(request.schema),
@@ -107,9 +111,14 @@ export async function generateObject<T>(
     });
     usage = addUsage(usage, response.usage);
     for (const warning of response.warnings) warnings.add(warning);
-    const parsed = draft ? parseRepair(response, draft, request.schema) : parseDraft(response, request.schema);
+    const parsed: { ok: true; value: T } | Rejection = draft
+      ? parseRepair(response, draft, request.schema)
+      : parseDraft(response, request.schema, lastDraft);
     if (parsed.ok) return { value: parsed.value, attempts: attempt, usage, warnings: [...warnings] };
 
+    // Corrections that can't be used cost little, so one round of them comes on top of the attempts.
+    if (parsed.draft?.unusable !== undefined && request.maxAttempts !== 1) maxAttempts++;
+    if (draft) lastDraft = draft;
     draft = parsed.draft;
     retryReason = parsed.error;
     rejected.push({ text: response.text, problem: parsed.error });
@@ -127,12 +136,21 @@ export async function generateObject<T>(
 /** What was wrong with a reply, with the draft to correct when only parts of it were. */
 type Rejection = { ok: false; error: string; draft?: Draft };
 
-/** `parseReply`, keeping a reply that is worth correcting in place. */
-function parseDraft<T>(response: TextResponse, schema: z.ZodType<T>): { ok: true; value: T } | Rejection {
+/**
+ * `parseReply`, keeping a reply that is worth correcting in place. A model asked for the whole value after its
+ * corrections failed may send corrections again: they go on `lastDraft`, and never become the draft themselves.
+ */
+function parseDraft<T>(
+  response: TextResponse,
+  schema: z.ZodType<T>,
+  lastDraft: Draft | undefined,
+): { ok: true; value: T } | Rejection {
   const parsed = parseReply(response, schema);
   if (parsed.ok || response.finishReason === "length") return parsed;
   const json = extractJson(response.text);
-  if (!json.ok || response.text.length < MIN_REPAIR_CHARS) return parsed;
+  if (!json.ok) return parsed;
+  if (lastDraft && readRepair(json.value)) return parseRepair(response, lastDraft, schema);
+  if (response.text.length < MIN_REPAIR_CHARS) return parsed;
   return checkDraft(json.value, schema);
 }
 
@@ -144,22 +162,35 @@ function parseRepair<T>(
 ): { ok: true; value: T } | Rejection {
   if (response.finishReason === "length") return parseReply(response, schema) as Rejection;
   const json = extractJson(response.text);
-  if (!json.ok) return json;
-  const repair = RepairSchema.safeParse(json.value);
-  if (!repair.success) {
+  if (!json.ok) return unusable(draft, draft.value, json.error);
+  const repair = readRepair(json.value);
+  if (repair === undefined) {
     const whole = schema.safeParse(json.value);
-    return whole.success
-      ? { ok: true, value: whole.data }
-      : { ok: false, error: `The corrections can't be read:\n${z.prettifyError(repair.error)}` };
+    if (whole.success) return { ok: true, value: whole.data };
+    const { error } = RepairSchema.safeParse(json.value);
+    return unusable(
+      draft,
+      draft.value,
+      `The corrections can't be read:\n${error ? z.prettifyError(error) : "they aren't in the shape asked for"}`,
+    );
   }
-  const applied = applyRepair(draft.value, repair.data);
-  if (!applied.ok) return applied;
+  const applied = applyRepair(draft.value, repair);
+  if (!applied.ok) return unusable(draft, applied.value, applied.error);
   const checked = checkDraft(applied.value, schema);
   if (checked.ok) return checked;
   // A value such as `2024` may have been meant as text.
-  const asText = applyRepair(draft.value, repair.data, "text");
+  const asText = applyRepair(draft.value, repair, "text");
   const text = asText.ok ? schema.safeParse(asText.value) : undefined;
   return text?.success ? { ok: true, value: text.data } : checked;
+}
+
+/**
+ * The rejection for corrections to `draft` that couldn't all be used: `value` is the draft with the others made. The
+ * model gets one more go at them; after a second failure the whole value is written again.
+ */
+function unusable(draft: Draft, value: unknown, error: string): Rejection {
+  if (draft.unusable !== undefined) return { ok: false, error };
+  return { ok: false, error, draft: { value, issues: [], unusable: error } };
 }
 
 /** `value` checked against `schema`; one with few enough problems comes back as a draft to correct. */
@@ -293,6 +324,12 @@ export const LONG_REPLY_CUT_OFF_FEEDBACK =
 /** What a rejected reply is answered with: the problems, and whether to correct it in place or write it again. */
 function feedbackFor({ error, draft }: Rejection, text: string, isCutOff: boolean): string {
   if (isCutOff) return text.length >= MIN_REPAIR_CHARS ? LONG_REPLY_CUT_OFF_FEEDBACK : CUT_OFF_FEEDBACK;
+  if (draft?.unusable !== undefined) {
+    return (
+      `Some of your corrections couldn't be used:\n${error}\n\nEvery correction not named here has been made, so ` +
+      `list positions may have moved. Send only the ones that are missing.\n\n${REPAIR_INSTRUCTIONS}`
+    );
+  }
   if (draft)
     return `Parts of your answer don't fit:\n${describeIssues(draft.value, draft.issues)}\n\n${REPAIR_INSTRUCTIONS}`;
   return `${error}\n\nSend the corrected JSON value only, the whole of it and not only what changes.`;
