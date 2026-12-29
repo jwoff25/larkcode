@@ -100,7 +100,10 @@ export class FilesWriter<TInput extends { problems?: Problems }, TOutput extends
       const why = wasRefused
         ? `${modelName(provider.id)} doesn't take tools here`
         : `${modelName(provider.id)} isn't getting anywhere working step by step`;
-      narrate(`${why}, so I'm asking it for the whole chunk in one answer instead.`);
+      const hasChanges =
+        outcome.reason === "stuck" && (outcome.done.files.length > 0 || outcome.done.deleted !== undefined);
+      narrate(`${why}, so I'm asking it for ${hasChanges ? "the rest" : "the whole chunk"} in one answer instead.`);
+      if (outcome.reason === "stuck" && hasChanges) return this.finishFrom(outcome.done, input);
     }
     const answer = await runFilesRole(provider, this.prompt, input, {
       signal,

@@ -1,4 +1,5 @@
 import type { PlanChunk } from "@larkcode/schema";
+import { z } from "zod";
 import type { AlternativeOutput, AlternativePromptInput, AlternativeReply } from "./alternative.js";
 import { EXISTING_TESTS_RULE, REPLY_FILE_RULES } from "./chunk-code.js";
 import { type FileChangeRules, type FilesPrompt, LOOP_FILE_RULES } from "./chunk-loop.js";
@@ -33,17 +34,26 @@ const fixSystem = (rules: FileChangeRules) =>
 
 /**
  * The prompt for a fix to the chunk the user just saw. `problems.previous` holds that chunk's files, or those of the
- * latest try at the fix; `alternative` is the prompt whose answer it shares.
+ * latest try at the fix; `alternative` is the prompt whose answer it shares, and the last argument the chunk to fix.
  */
 export function chunkFixPrompt(
   alternative: FilesPrompt<AlternativePromptInput, AlternativeReply>,
+  { approach, title, intent }: AlternativeOutput,
 ): FilesPrompt<AlternativePromptInput, AlternativeReply> {
   return {
     ...alternative,
     name: "chunk_fix",
     system: fixSystem(REPLY_FILE_RULES),
     render: (input) => [{ role: "user", content: renderFix(input) }],
-    loop: { ...alternative.loop, system: fixSystem(LOOP_FILE_RULES), isFrugal: true },
+    loop: {
+      ...alternative.loop,
+      system: fixSystem(LOOP_FILE_RULES),
+      // Nothing it has to say, so a fix whose checks pass is done even when the model never calls `finish`.
+      finish: z
+        .strictObject({ approach: z.string().optional().describe("What you fixed, in one sentence") })
+        .transform((said) => ({ approach: said.approach ?? approach, title, intent })),
+      isFrugal: true,
+    },
   };
 }
 

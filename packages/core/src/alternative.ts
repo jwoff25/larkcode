@@ -204,7 +204,7 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
   const { chunker, git, baseSha, input, explorer, onProgress, signal } = context;
   const worktree = rememberingRuns(context.worktree, git, baseSha, input.chunk.verify);
   const toFix = await chunkToFix(git, input.chunk, baseSha);
-  const prompt = toFix === undefined ? alternativePrompt : chunkFixPrompt(alternativePrompt);
+  const prompt = toFix === undefined ? alternativePrompt : chunkFixPrompt(alternativePrompt, toFix);
   // The versions of a chunk the user has seen are settled; a fix isn't the time to change them.
   const latestVersion = toFix === undefined ? context.latestVersion : undefined;
   const writer = new FilesWriter(prompt, {

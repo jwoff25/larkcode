@@ -121,12 +121,25 @@ describe("a fix to the chunk the user sent back", () => {
   it("lets a model that works in steps edit the chunk's files", async () => {
     const { fix } = await sentBack();
     const uses = (...toolCalls: ToolCall[]) => ({ toolCalls, finishReason: "tool-calls" as const });
-    const finish = { approach: "Uses port 3000.", title: "Serve the page", intent: "A server." };
     const chunker = scriptedProvider(
       [
         uses({ id: "1", name: "edit_file", input: { path: "src/server.mjs", edits: [EDIT] } }),
-        uses({ id: "2", name: "finish", input: finish }),
+        uses({ id: "2", name: "finish", input: { approach: "Uses port 3000." } }),
       ],
+      { toolCalls: true, maxContext: 200_000 },
+    );
+
+    const fileOf = await fix(chunker);
+
+    expect(await fileOf("src/server.mjs")).toBe(SERVER.replace("1", "3000"));
+    expect(await fileOf("src/page.mjs")).toBe(PAGE);
+  });
+
+  it("keeps the edits of a model that never says it is done, rather than ask for the chunk again", async () => {
+    const { fix } = await sentBack();
+    const edit = { id: "1", name: "edit_file", input: { path: "src/server.mjs", edits: [EDIT] } };
+    const chunker = scriptedProvider(
+      [{ toolCalls: [edit], finishReason: "tool-calls" }, ...Array(4).fill("The port is 3000 now.")],
       { toolCalls: true, maxContext: 200_000 },
     );
 

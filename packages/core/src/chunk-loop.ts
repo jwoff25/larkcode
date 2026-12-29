@@ -143,13 +143,13 @@ export interface ChunkLoopContext {
 }
 
 /**
- * How a stretch of a loop ended: with the files it changed, or the reason it can't go on this way. `spent` comes with
- * what is done of the unfinished chunk.
+ * How a stretch of a loop ended: with the files it changed, or the reason it can't go on this way. `stuck` and `spent`
+ * come with what is done of the unfinished chunk.
  */
 export type LoopOutcome<TOutput extends FilesReply> =
   | { ok: true; value: WithWholeFiles<TOutput> }
-  | { ok: false; reason: "refused" | "stuck" }
-  | { ok: false; reason: "spent"; done: ChangedFiles };
+  | { ok: false; reason: "refused" }
+  | { ok: false; reason: "stuck" | "spent"; done: ChangedFiles };
 
 const ReadFileSchema = z.strictObject({
   path: z.string().describe("The file, relative to the project"),
@@ -331,7 +331,11 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       if (!(await this.makeRoom())) break;
       const reply = await this.ask(shouldThink);
       // An API that took the tools before turns down something else, such as a conversation that got too long.
-      if (reply === "refused") return { ok: false, reason: this.hasAnswered ? "stuck" : "refused" };
+      if (reply === "refused") {
+        return this.hasAnswered
+          ? { ok: false, reason: "stuck", done: this.changes() }
+          : { ok: false, reason: "refused" };
+      }
       this.hasAnswered = true;
       const { inputTokens = 0 } = reply.usage;
       // More than the window holds can't be the size of one prompt: some servers add up several.
@@ -378,7 +382,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     // Out of turns, or it stopped calling tools: what it has done may still be the whole chunk, which the checks tell.
     const unsaid = this.prompt.loop.finish.safeParse({});
     if (this.changed.size > 0 && unsaid.success) return { ok: true, value: this.result(unsaid.data) };
-    return { ok: false, reason: "stuck" };
+    return { ok: false, reason: "stuck", done: this.changes() };
   }
 
   private async begin(): Promise<void> {
