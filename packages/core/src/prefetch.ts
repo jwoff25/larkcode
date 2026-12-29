@@ -14,6 +14,7 @@ import { GitHelper } from "./git.js";
 import { chunkAsApproved, EDIT_CHECK_LABEL } from "./kept-chunks.js";
 import { isReadOnly } from "./read-only.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
+import { hasUserEdits } from "./user-edits.js";
 
 /** The phases a presented chunk waits in, when the next one can be written in the background. */
 const WAITING_PHASES: readonly Phase[] = ["QUIZ", "VERIFY", "AWAIT_DECISION"];
@@ -116,7 +117,7 @@ export async function isPrefetchUsable(projectRoot: string, { planChunk, baseSha
   if (JSON.stringify(entry) !== JSON.stringify(planChunk)) return false;
   const git = new GitHelper(root);
   const now = await git.checkpoint(EDIT_CHECK_LABEL, `LarkCode: looking for edits before chunk ${planChunk.id}`);
-  return !(await git.hasChanges(baseSha, now.sha, PROJECT_PATHSPEC));
+  return !(await hasUserEdits(git, baseSha, now.sha));
 }
 
 /**
@@ -151,7 +152,7 @@ async function prefetchTarget(store: HarnessStore, git: GitHelper, cursor: Curso
   if (
     existing !== undefined &&
     JSON.stringify(existing.planChunk) === JSON.stringify(next) &&
-    !(await git.hasChanges(existing.baseSha, baseSha, PROJECT_PATHSPEC))
+    !(await hasUserEdits(git, existing.baseSha, baseSha))
   ) {
     return { outcome: "not-needed", reason: "already-prefetched" };
   }

@@ -13,6 +13,8 @@ describe("generated files", () => {
     "static/app.js.map",
     "client/dist/index.html",
     "coverage/lcov.info",
+    "next-env.d.ts",
+    "web/tsconfig.tsbuildinfo",
   ])("treats %s as generated", (path) => {
     expect(isGeneratedPath(path)).toBe(true);
   });

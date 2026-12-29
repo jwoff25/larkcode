@@ -3,6 +3,7 @@ import { approvalRef, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import type { HarnessStore } from "./store.js";
+import { hasUserEdits } from "./user-edits.js";
 
 /**
  * A chunk the user had already seen, kept when they went back past it, or one written ahead of time in the
@@ -62,7 +63,7 @@ export async function chunkAsApproved(git: GitHelper, planChunk: PlanChunk, chun
 
 /**
  * The kept chunk for chunk `chunkId`, moved onto `baseSha`, when it was written on a project with exactly the same
- * files and from the plan entry as it reads now; undefined otherwise. The kept chunk is used up either way.
+ * files (see `hasUserEdits`) and from the plan entry as it reads now; undefined otherwise. The kept chunk is used up either way.
  */
 export async function takeKeptChunk(
   store: HarnessStore,
@@ -75,7 +76,7 @@ export async function takeKeptChunk(
   await dropKept(store, git, chunkId);
   const planChunk = plan.chunks.find((c) => c.id === chunkId);
   const isSameEntry = JSON.stringify(kept.planChunk) === JSON.stringify(planChunk);
-  if (!isSameEntry || (await git.hasChanges(kept.baseSha, baseSha, PROJECT_PATHSPEC))) return undefined;
+  if (!isSameEntry || (await hasUserEdits(git, kept.baseSha, baseSha))) return undefined;
   const { appliedSha } = kept.chunk;
   const chunkFiles = new Set(kept.chunk.changes.map((change) => change.file));
   const paths = (await git.changedFiles(kept.baseSha, appliedSha, PROJECT_PATHSPEC)).filter((p) => chunkFiles.has(p));
@@ -123,5 +124,5 @@ export async function changedSinceApproval(git: GitHelper, chunkId: ChunkId): Pr
   const approvedSha = await git.resolveRef(approvalRef(chunkId));
   if (approvedSha === undefined) return true;
   const now = await git.checkpoint(EDIT_CHECK_LABEL, `LarkCode: looking for edits to chunk ${chunkId}`);
-  return git.hasChanges(approvedSha, now.sha, PROJECT_PATHSPEC);
+  return hasUserEdits(git, approvedSha, now.sha);
 }

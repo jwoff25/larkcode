@@ -643,6 +643,24 @@ describe("prefetchNextChunk", () => {
     expect(explainer.requests).toHaveLength(2);
   });
 
+  it("survives files a tool rewrote while the user tried the chunk, and leaves them as they are", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { chunker, providerFor } = deliveryModels([EXPLAIN_1, EXPLAIN_2], [CHUNK_1, CHUNK_2]);
+    await presentChunk(root, { providerFor, env });
+    await prefetchNextChunk(root, { providerFor, env });
+    await writeFile(join(root, "package-lock.json"), "{}\n");
+    await writeFile(join(root, "next-env.d.ts"), "// written by next dev\n");
+
+    // Approving asks no model to review them, and the next chunk is there at once.
+    await approve(root);
+    const second = await presentChunk(root, { providerFor, env });
+
+    expect(second.chunk.id).toBe("002");
+    expect(chunker.requests).toHaveLength(2);
+    expect(await readProjectFile(root, "package-lock.json")).toBe("{}\n");
+    expect(await readProjectFile(root, "src/main.mjs")).toBe(MAIN);
+  });
+
   it("is thrown away when the user changes the project before moving on", async () => {
     const { root, store } = await justInTimeProject(await tempDir());
     const rewritten = filesReply({ "src/main.mjs": `// Totals.\n${MAIN}`, "test.mjs": TEST });

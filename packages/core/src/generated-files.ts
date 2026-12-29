@@ -33,8 +33,11 @@ const LOCKFILES: ReadonlySet<string> = new Set([
   "cabal.project.freeze",
 ]);
 
+/** Other files a tool writes on its own when the project runs or builds, by exact file name. */
+const TOOL_FILES: ReadonlySet<string> = new Set(["next-env.d.ts", "expo-env.d.ts"]);
+
 /** Name endings of minified, bundled or mapped files. */
-const GENERATED_SUFFIXES: readonly string[] = [".min.js", ".min.mjs", ".min.css", ".bundle.js", ".map"];
+const GENERATED_SUFFIXES: readonly string[] = [".min.js", ".min.mjs", ".min.css", ".bundle.js", ".map", ".tsbuildinfo"];
 
 /** Folders whose files are build output wherever they are, even when committed. */
 const OUTPUT_FOLDERS: ReadonlySet<string> = new Set(["dist", "coverage", ".output"]);
@@ -46,7 +49,7 @@ const MINIFIED_AVERAGE_LINE = 300;
 export function isGeneratedPath(path: string): boolean {
   const parts = path.split("/");
   const name = (parts.at(-1) ?? "").toLowerCase();
-  if (LOCKFILES.has(name)) return true;
+  if (LOCKFILES.has(name) || TOOL_FILES.has(name)) return true;
   if (GENERATED_SUFFIXES.some((suffix) => name.endsWith(suffix))) return true;
   return parts.slice(0, -1).some((folder) => OUTPUT_FOLDERS.has(folder.toLowerCase()));
 }

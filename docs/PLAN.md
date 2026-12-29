@@ -436,7 +436,8 @@ slicing finished code pushed the chunker towards delivering it design-first (all
 - **Prefetch.** While the user reviews chunk N, the desktop app writes and explains chunk N+1 in the background
   (`prefetchNextChunk`) on chunk N as presented, and saves it as `chunks/NNN/prefetch.json` with its commit under
   `refs/larkcode/prefetch/NNN`. `nextChunk` uses it only when the approved project has exactly the prefetch's base
-  files and the plan entry is unchanged; otherwise it writes the chunk afresh. Either way the prefetch is used up.
+  files and the plan entry is unchanged; otherwise it writes the chunk afresh. Files a tool rewrites while the user
+  tries the chunk (lockfiles, `next-env.d.ts`, build output; `isGeneratedPath`) don't count, here or as edits to review. Either way the prefetch is used up.
 - **Changes of direction.** There is no planned code to re-plan, so approving a chunk whose edits or alternative
   change direction goes straight to the next chunk; the change goes into the spec's decisions log, which every later
   chunk is written from. Answer-key plans still re-plan (section 5).

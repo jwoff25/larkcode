@@ -5431,6 +5431,13 @@ matches its mock exactly. 2. The chat says that screen wasn't measured against i
 `log.jsonl`, with far fewer output tokens). What you asked for changed everywhere it matters, the rest is word for word
 the same, and the chunks are numbered in order. 2. The HLD is written whole again, and your edit is still in it.
 
+### CR-7 Trying a chunk doesn't cost the next one
+
+1. In a Next.js project, wait until the next chunk has been written in the background. Run `npm install` and
+   `npm run dev`, so `package-lock.json` or `next-env.d.ts` changes, then approve.
+
+**Expected:** no review of your edits. The next chunk is there within seconds, and both files are still changed.
+
 ## Notifications (NT)
 
 ### NT-1 A chunk, a quiz and manual tests while you are in another app

@@ -1,7 +1,7 @@
 import { type Chunk, type Cursor, isJustInTime, type PlanChunk, type Review } from "@larkcode/schema";
 import { narrate, trackActivity } from "./activity.js";
 import { type ChunkCommitResult, commitApprovedChunk } from "./chunk-commits.js";
-import { approvalRef, chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC, withStatus } from "./chunk-state.js";
+import { approvalRef, chunkCheckpointLabel, currentChunk, withStatus } from "./chunk-state.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
 import { saveFileSummaries } from "./file-summaries.js";
 import { type Checkpoint, GitHelper } from "./git.js";
@@ -14,6 +14,7 @@ import type { ReconcileOptions } from "./review-items.js";
 import { pendingItems, replanReasons, withConventions, withDecisions, withEarlyWork } from "./review-outcome.js";
 import { withoutReviewSkips } from "./rewind.js";
 import { HARNESS_FILES, type HarnessStore } from "./store.js";
+import { hasUserEdits } from "./user-edits.js";
 
 /** What approving a chunk did. */
 export interface ChunkApproval {
@@ -70,7 +71,7 @@ export async function approveChunk(
   const approvedSha = planChunk.status === "approved" ? await git.resolveRef(approvalRef(planChunk.id)) : undefined;
   const checkpoint = await takeApprovalCheckpoint(store, git, planChunk.id, now);
   const hasEdits = await trackActivity("Looking for your edits to the chunk", () =>
-    git.hasChanges(approvedSha ?? chunk.appliedSha, checkpoint.sha, PROJECT_PATHSPEC),
+    hasUserEdits(git, approvedSha ?? chunk.appliedSha, checkpoint.sha),
   );
   if (!hasEdits && approvedSha !== undefined) {
     narrate("You'd already approved this chunk and haven't changed it, so I'm moving on.");
