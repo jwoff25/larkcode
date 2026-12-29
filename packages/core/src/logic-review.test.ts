@@ -135,7 +135,7 @@ describe("the thorough logic review", () => {
 
     expect(issue).toContain("It subtracts.");
     const [first, second] = requests;
-    expect(first?.effort).toBe("low");
+    expect(first).toMatchObject({ effort: "low", maxThinkingTokens: 5_000 });
     expect(first?.system).toContain("Fill in `requirements` first.");
     expect(first?.messages[0]?.content).not.toContain("second look");
     expect(second?.messages[0]?.content).toContain(`This is your second look. The chunk was changed after these were`);
