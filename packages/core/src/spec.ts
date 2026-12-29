@@ -13,6 +13,7 @@ import {
 } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
+import { mocksOf } from "./design-code.js";
 import { collectDesignReferences, loadReferenceImages } from "./design-references.js";
 import { DESIGN_REFERENCE_RULE, DESIGN_SYSTEM_RULE, renderDesignSystem } from "./design-system.js";
 import { LarkCodeError } from "./errors.js";
@@ -31,6 +32,7 @@ import {
   ScreenMockSchema,
   VIEWS_QUESTION_RULE,
   VIEWS_RULE,
+  viewsOf,
 } from "./screen-mocks.js";
 import { readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
 import { snapshotFor } from "./snapshot-fit.js";
@@ -459,8 +461,11 @@ export async function writeSpec(
   );
   const explorer = snapshotExplorer((paths) => workingTreeSource(git, root, paths), shown);
   const project = renderSnapshot(shown);
-  const answers: QuestionAndAnswer[] =
-    revision || options.quick ? [] : await askQuestions(planner, { request, project }, { ...options, explorer });
+  const answers: QuestionAndAnswer[] = revision
+    ? await askForViews(revision, options.ask)
+    : options.quick
+      ? []
+      : await askQuestions(planner, { request, project }, { ...options, explorer });
 
   if (revision) narrate(`Revising the HLD with your feedback: “${clip(revision.feedback, 200)}”.`);
   else if (answers.length > 0) narrate(answersNote(answers));
@@ -583,6 +588,25 @@ async function designReferencesFor(
     images: [...shownAgain, ...message.images, ...collected.screenshots],
     note: collected.note,
   };
+}
+
+/** Words of feedback that already say which views to support. */
+const VIEW_WORDS = /\b(?:desktops?|tablets?|ipads?|phones?|mobile|responsive|views?)\b/i;
+
+/**
+ * Asks which views to support when an HLD is revised that doesn't say, as one written before LarkCode asked: a new
+ * request gets that question from the planner, but a revision gets no questions.
+ */
+async function askForViews(
+  { spec, feedback }: { spec: string; feedback: string },
+  ask: WriteSpecOptions["ask"],
+): Promise<QuestionAndAnswer[]> {
+  const mocks = mocksOf(spec);
+  const hasScreens = mocks.some((mock) => !mock.views.includes("terminal"));
+  if (!ask || !hasScreens || viewsOf(spec).length > 0 || VIEW_WORDS.test(feedback)) return [];
+  const question = "This design doesn't say which screen sizes it is for. Which should it support?";
+  const suggestions = ["Desktop and phone", "Desktop, tablet and phone", "Desktop only", "Phone only"];
+  return [{ question, answer: resolveSuggestedAnswer(await ask(question, suggestions), suggestions) || NO_ANSWER }];
 }
 
 async function askQuestions(

@@ -1108,7 +1108,7 @@ at before the user sees them:
   the page to its viewport, XMLSerializer to XHTML), so nothing in it runs or loads and the app's CSP is unchanged.
   It fits the panel and toggles to full size on click; its HTML is under **Mock HTML**.
 - **Views**: `spec_questions` has a field of its own for the question which views to support (`VIEWS_QUESTION_RULE`), so
-  it isn't lost among the others; the HLD keeps the answer as `views`, a "**Views:**" line in the design direction. A
+  it isn't lost among the others, and LarkCode asks it itself when an HLD is revised that has mocks but no views; the HLD keeps the answer as `views`, a "**Views:**" line in the design direction. A
   mock is one page for all of them, with media queries, rather than a page for each: that costs a planner far less, and
   the chunker gets the breakpoints ready to copy. `ScreenMock` draws it once per view, inside an `<svg>` so that its
   media queries go by the mock's own size, not by how large the picture is shown. The design review captures the page

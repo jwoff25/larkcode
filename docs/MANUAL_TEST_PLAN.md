@@ -4807,12 +4807,14 @@ shows its source.
 2. Give the feedback "drop the tablet view".
 3. Ask for "a phone app for a shopping list", then for "a command that counts the words in a file".
 4. Ask for "a landing page for a bakery, desktop only".
+5. Delete the **Views:** line from an HLD with mocks and give the feedback "use a warmer background".
 
 **Expected:** 1. The HLD has a line **Views:** desktop, tablet, mobile, and each mock shows three pictures: a desktop, an
 upright tablet and a phone, each with its own layout. The desktop picture never turns into the phone layout when the
 panel is narrow. When the page is built, the design review checks it at 1280, 820 and 390 px. 2. The line and the mocks
 have desktop and mobile only. 3. For the phone app it asks whether to support tablets; for the command it asks nothing
-about views. 4. It doesn't ask, and the mocks show a desktop only.
+about views. 4. It doesn't ask, and the mocks show a desktop only. 5. It asks which screen sizes the design is
+for, then draws every mock in those.
 
 ### HM-2 Look at a mock at full size
 

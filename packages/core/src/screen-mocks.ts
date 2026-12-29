@@ -80,7 +80,8 @@ export const SCREEN_MOCK_RULES =
   "every space and line break included, at font-size 14px and line-height 20px on the terminal's background colour, " +
   "with a span and class for each coloured or bold run and the colours limited to ones a terminal can show. Align " +
   "every column and box by counting characters.\n" +
-  "- When you revise an HLD, return the mocks the feedback doesn't affect exactly as they were.\n" +
+  "- When you revise an HLD, return the mocks the feedback doesn't affect exactly as they were. A change of the views " +
+  "affects them all: lay each out for every view, and keep how it looks in the views it had.\n" +
   "Leave mocks empty for work without a user interface.";
 
 function size(viewport: MockViewport): string {

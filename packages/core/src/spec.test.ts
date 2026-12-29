@@ -281,6 +281,33 @@ describe("writeSpec", () => {
     expect(viewportsFor(spec).map((viewport) => viewport.name)).toEqual(["desktop", "mobile"]);
   });
 
+  it("asks for the views when it revises an HLD that has mocks but doesn't say, unless the feedback does", async () => {
+    const { root, store } = await project();
+    const mock = { screen: "Count", caption: "The count.", views: ["desktop"], html: "<h1>4</h1>" };
+    const old = { ...draft, designDirection: "Slate.", mocks: [mock] };
+    const listed = JSON.stringify({ ...old, views: ["desktop"] });
+    const { provider, requests } = scriptedProvider([JSON.stringify(old), JSON.stringify(old), listed, listed]);
+    const asked: string[] = [];
+    const ask = async (question: string) => {
+      asked.push(question);
+      return "3";
+    };
+    const revise = (feedback: string) =>
+      writeSpec(root, { kind: "feedback", feedback }, { providerFor: only(provider), ask });
+    await writeSpec(root, { kind: "request", request: "a page that counts words" }, { providerFor: only(provider) });
+
+    await revise("Add a phone view");
+    expect(asked).toEqual([]);
+    const { answers } = await revise("Use a serif");
+    expect(answers).toEqual([
+      { question: expect.stringContaining("Which should it support?"), answer: "Desktop only" },
+    ]);
+    expect(requests[2]?.messages[0]?.content).toContain("A: Desktop only");
+    expect(await store.readText(HARNESS_FILES.spec)).toContain("**Views:** desktop");
+    await revise("Use a sans");
+    expect(asked).toHaveLength(1);
+  });
+
   it("doesn't ask for screen mocks in a quick change", async () => {
     const { root } = await project();
     const styled = { ...draft, designDirection: "Sea glass and slate." };

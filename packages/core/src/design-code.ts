@@ -61,7 +61,8 @@ export const DESIGN_CODE_RULE =
   "backslashes. Once a mocked screen is complete, include a test that renders it with the mock's sample data at the " +
   "mock's width, without colour codes, and compares it with the mock's text line by line.\n" +
   "- A mock in several views is one page, and each view is exact: carry over its media queries with the layout, sizes " +
-  "and drawing of every view, at the same widths.\n" +
+  "and drawing of every view, at the same widths. Where a view has its own drawing, make sure that each width shows " +
+  "exactly one: a rule such as `.scene svg { display: block }` silently beats a `.scene-phone { display: none }`.\n" +
   "- For a screen or state with no mock, reuse the mocks' components and values.\n" +
   "- Build only the parts in scope now, but build those completely: the line budget is never a reason to leave out " +
   "styling.\n" +
