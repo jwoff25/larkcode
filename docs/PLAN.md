@@ -363,7 +363,8 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   throwaway one that never enters the chunk, on its changes or on the project before them. It is offered when LarkCode
   can narrow the project's test command to one file. While the model writes, dependencies are installed and the project
   as it was is checked (`CheckWorktree.runAhead`), to compare a failure with, and the pages before the chunk are opened then too, in a worktree of their own
-  (`openEarlierPages`). To keep the prompt cache, whatever LarkCode says
+  (`openEarlierPages`). The explanation is
+  written while the reviews run, and again only when they change the chunk (`explainingAhead`). To keep the prompt cache, whatever LarkCode says
   goes into the last tool result, a reply without a tool call counts as `finish` once the checks have passed, and a
   model is stopped halfway through its thinking budget and asked again with thinking on, for the other half
   (`TextRequest.keepsCache`), as a cached prompt costs little to send again. A model that

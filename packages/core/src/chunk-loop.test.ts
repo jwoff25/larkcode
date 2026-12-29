@@ -57,7 +57,8 @@ async function deliver(
   } = {},
 ) {
   const chunker = scriptedProvider(replies, { toolCalls: true, maxContext });
-  const explainer = scriptedProvider([explanationReply(SUM, 1, true)]);
+  // Twice for a chunk that is changed after its review, which had been explained already.
+  const explainer = scriptedProvider([explanationReply(SUM, 1, true), explanationReply(SUM, 1, true)]);
   const asked = { withTools: 0 };
   const reviews: TextRequest[] = [];
   const reviewing = logicProblem === "" ? passingLogicReviews : (reviewed: ModelProvider) => reviewed;
@@ -98,7 +99,7 @@ async function deliver(
   );
   /** What the tools called in request `n - 1` gave back. */
   const results = (n: number) => chunker.requests[n]?.messages.at(-1)?.toolResults ?? [];
-  return { presented, chunker, events, notes, results, asked, id, reviews };
+  return { presented, chunker, explainer, events, notes, results, asked, id, reviews };
 }
 
 const readSum = (root: string) => readFile(join(root, SUM), "utf8");
@@ -348,6 +349,15 @@ describe("a chunk with a lean start", () => {
     expect(reviews[0]?.keepsCache).toBeUndefined();
     expect(reviews[0]?.messages[0]?.content).toContain("Adds numbers.");
     expect(reviews[0]?.messages[0]?.content).toContain("People kept adding by hand.");
+  });
+
+  it("explains the chunk while it is reviewed, and again only when the review changed it", async () => {
+    const [kept, changed] = await Promise.all([leanProject(), leanProject()]);
+    const first = await deliver(kept.root, [uses(write(SUM, SUM_V1), call("finish"))]);
+    expect(first.explainer.requests).toHaveLength(1);
+    const second = await deliver(changed.root, reviewed, { logicProblem: "It needs a comment." });
+    expect(second.explainer.requests).toHaveLength(2);
+    expect(second.explainer.requests[1]?.messages[0]?.content).toContain("// Adds.");
   });
 
   it("takes a reply without a tool call as done once the checks have passed", async () => {

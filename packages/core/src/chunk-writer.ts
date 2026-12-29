@@ -119,6 +119,7 @@ export async function writeChunk(
   let appliedSha: string | undefined;
   let prefetched: Chunk | undefined;
   let isApproved = false;
+  const explaining = explainingAhead({ ...context, config, spec, baseSha: base.sha });
   if (how === "planned") {
     let sha: string;
     const kept = await takeKeptChunk(store, git, { baseSha: base.sha, plan, chunkId: planChunk.id });
@@ -138,7 +139,21 @@ export async function writeChunk(
       if (stage === undefined) {
         source = "generated";
         preparing(source);
-        sha = await generateForPlan({ ...context, config, spec, baseSha: base.sha, planChunk, onProgress });
+        const onChecked = (checkedSha: string) => explaining.start(checkedSha, plannedChunk);
+        try {
+          sha = await generateForPlan({
+            ...context,
+            config,
+            spec,
+            baseSha: base.sha,
+            planChunk,
+            onChecked,
+            onProgress,
+          });
+        } catch (err) {
+          explaining.stop();
+          throw err;
+        }
       } else {
         const isOnPlan = !(await git.hasChanges(stage.expectedSha, base.sha, PROJECT_PATHSPEC));
         source = isOnPlan ? "answer-key" : "regenerated";
@@ -148,7 +163,10 @@ export async function writeChunk(
           : await rewriteForUserChanges({ ...context, config, spec, base, ...stage, planChunk, onProgress });
       }
     }
-    if (!(await git.hasChanges(base.sha, sha, PROJECT_PATHSPEC))) return undefined;
+    if (!(await git.hasChanges(base.sha, sha, PROJECT_PATHSPEC))) {
+      explaining.stop();
+      return undefined;
+    }
     // After a rejection and a step back, the planned code may be the very approach the user turned down.
     if (!(await repeatsRejected(git, sha, planChunk.attempts, planChunk.files))) appliedSha = sha;
     else {
@@ -173,17 +191,14 @@ export async function writeChunk(
   }
 
   const files = await changedFiles(git, base.sha, appliedSha);
+  const explained = explaining.take(appliedSha);
   const changes = files.map((f) => ({ file: f.path, patch: f.patch }));
-  // Until it is written, a small change done in one chunk only guesses its files.
-  if (planChunk.wholeRequest) {
-    const { total } = await git.chunkLines(base.sha, appliedSha);
-    planChunk = { ...planChunk, files: files.map((f) => f.path), estLines: total };
-  }
+  planChunk = await planChunkAsWritten(git, planChunk, { baseSha: base.sha, sha: appliedSha, files });
   if (prefetched !== undefined) {
     return { chunk: { ...prefetched, baseSha: base.sha, appliedSha, source, changes }, planChunk, isApproved };
   }
   onProgress({ type: "chunk-explaining" });
-  const explanation = await explainChunk({ ...context, spec, config, planChunk, files });
+  const explanation = await (explained ?? explainChunk({ ...context, spec, config, planChunk, files }));
   return {
     chunk: {
       id: planChunk.id,
@@ -196,6 +211,49 @@ export async function writeChunk(
     },
     planChunk,
     isApproved: false,
+  };
+}
+
+/** `planChunk` with the files its commit changed, for a small change done in one chunk, which only guessed them before. */
+async function planChunkAsWritten(
+  git: GitHelper,
+  planChunk: PlanChunk,
+  { baseSha, sha, files }: { baseSha: string; sha: string; files: readonly ExplainedFile[] },
+): Promise<PlanChunk> {
+  if (!planChunk.wholeRequest) return planChunk;
+  const { total } = await git.chunkLines(baseSha, sha);
+  return { ...planChunk, files: files.map((file) => file.path), estLines: total };
+}
+
+/**
+ * Explains a version of the chunk while its reviews still run, so the user doesn't wait for one after the other. When
+ * the reviews change the chunk, what was said about it no longer counts.
+ */
+function explainingAhead(context: WriteChunkContext & { spec: string; config: Config; baseSha: string }) {
+  const { git, baseSha, options } = context;
+  let ahead: { sha: string; stop: AbortController; explanation: Promise<ChunkExplanation> } | undefined;
+  const explain = async (sha: string, planned: PlanChunk, signal: AbortSignal) => {
+    const files = await changedFiles(git, baseSha, sha);
+    const planChunk = await planChunkAsWritten(git, planned, { baseSha, sha, files });
+    return explainChunk({ ...context, options: { ...options, signal }, planChunk, files });
+  };
+  const stop = () => ahead?.stop.abort();
+  return {
+    start(sha: string, planned: PlanChunk): void {
+      const stopping = new AbortController();
+      const signals = [stopping.signal, ...(options.signal ? [options.signal] : [])];
+      const explanation = explain(sha, planned, AbortSignal.any(signals));
+      // Whoever takes it hears of a failure; when nobody does, it doesn't matter.
+      explanation.catch(() => undefined);
+      ahead = { sha, stop: stopping, explanation };
+    },
+    /** The explanation of `sha`, when that is the version it was begun for; otherwise it is stopped. */
+    take(sha: string): Promise<ChunkExplanation> | undefined {
+      if (ahead?.sha === sha) return ahead.explanation;
+      stop();
+      return undefined;
+    },
+    stop,
   };
 }
 
@@ -261,10 +319,12 @@ export async function generateForPlan(
     spec: string;
     baseSha: string;
     planChunk: PlanChunk;
+    /** Hears of a version that passed its checks, before the reviews (see `GenerateChunkContext.onChecked`). */
+    onChecked?: (sha: string) => void;
     onProgress: (event: DeliveryEvent) => void;
   },
 ): Promise<string> {
-  const { store, git, plan, index, options, config, spec, baseSha, planChunk, onProgress } = context;
+  const { store, git, plan, index, options, config, spec, baseSha, planChunk, onChecked, onProgress } = context;
   const [conventions, lld, snapshot, files] = await Promise.all([
     store.readText(HARNESS_FILES.conventions),
     store.readLld(),
@@ -323,6 +383,7 @@ export async function generateForPlan(
         env: scrubEnv(options.env, apiKeyEnvNames(config)),
         signal: options.signal,
       }),
+      onChecked,
       onProgress,
       signal: options.signal,
     });

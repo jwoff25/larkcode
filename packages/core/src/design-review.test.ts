@@ -227,7 +227,9 @@ describe("the design review of a just-in-time UI chunk", () => {
     await store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", `${mock}\n\n## Architecture`));
     const versions = ["1", "2", "3"].map((n) => `<main>Score ${n}</main>\n`);
     const chunker = scriptedProvider(versions.map((page) => JSON.stringify(filesReply({ "index.html": page }))));
-    const explainer = scriptedProvider([explanationReply("index.html", 1, false)]);
+    // Once ahead, while the first version is reviewed, and once for the last one.
+    const explanation = explanationReply("index.html", 1, false);
+    const explainer = scriptedProvider([explanation, explanation]);
     const problem = (where: string, severity: string) => ({ where, problem: "It is off.", fix: "Move it.", severity });
     const looks = [[problem("the margin", "minor")], [problem("the lamp", "major"), problem("the shadow", "minor")]];
     const reviewed: string[] = [];

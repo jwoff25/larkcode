@@ -286,6 +286,11 @@ export interface GenerateChunkContext {
    * model writes. Default `full`, where each review's fixes start a conversation of their own.
    */
   start?: ChunkStart;
+  /**
+   * With a lean start, hears the commit that passed its checks, before the reviews: most need no fix, so what comes
+   * after the chunk can begin with it.
+   */
+  onChecked?: (sha: string) => void;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }
@@ -358,6 +363,8 @@ async function reviewedAtOnce(
   checked: CheckedChunkContext<ChunkGeneratePromptInput>,
 ): Promise<string> {
   const written = await writeCheckedChunkFiles(checked);
+  const isDone = !written.isFailing && written.sha !== context.baseSha;
+  if (isDone && !checked.spending?.isSpent) context.onChecked?.(written.sha);
   const designing = reviewedDesign(context, written);
   const [logic, { issues: design, remaining: designLeft }] = await Promise.all([
     logicIssues(context, written, { worktreeFree: designing }),
