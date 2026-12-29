@@ -36,7 +36,7 @@ const RequirementCheckSchema = z.strictObject({
   /** The requirement, in the design's or the chunk's own words. */
   requirement: z.string().trim().min(1).max(400),
   /** A concrete input or use of it, one that code easily gets wrong, and what the code does with it, step by step. */
-  trace: z.string().trim().min(1).max(800),
+  trace: z.string().trim().min(1).max(1_500),
   isMet: z.boolean(),
 });
 
@@ -48,6 +48,8 @@ const ProvableProblemSchema = LogicProblemSchema.extend({
   /** The sentence of the design or request the code breaks, copied word for word; empty for a crash or the like. */
   requirement: z.string().trim().max(600).nullish(),
   test: z.strictObject({ path: WritablePathSchema, content: z.string().min(1) }).nullish(),
+  /** Asked last, as writing a problem down is often what shows that it isn't one. */
+  stillStands: z.boolean().nullish(),
 });
 type ProvableProblem = z.infer<typeof ProvableProblemSchema>;
 
@@ -139,7 +141,8 @@ const thoroughLogicReviewPrompt: RolePrompt<LogicPromptInput, { problems: Provab
     "what the code does, or say nothing about it, it isn't a problem, however you would have done it yourself.\n\n" +
     "Prove what you report where the project has tests like the ones you see: give `test`, a whole new test file with " +
     "its own name beside them, in their style, that fails only because of this problem. LarkCode runs it, and drops " +
-    "a problem whose test passes. Leave it null when a short test can't show the problem.",
+    "a problem whose test passes. Leave it null when a short test can't show the problem.\n\n" +
+    "Last, read each problem as you wrote it and set `stillStands`: false when it turned out not to be one.",
   schema: ThoroughLogicReviewSchema,
 };
 
@@ -150,6 +153,11 @@ export interface LogicReviewContext {
   depth?: "standard" | "thorough";
   /** Runs a test the reviewer wrote on the chunk. Unset: its problems are taken at their word. */
   runTest?: (test: { path: string; content: string }) => Promise<SingleTestRun>;
+  /**
+   * Has a model that thinks slowly work through the requirements in its answer instead of in its thoughts, where it does
+   * so a second time. On trial; ignored for a model that paces itself.
+   */
+  thinksInAnswer?: boolean;
   signal?: AbortSignal;
 }
 
@@ -160,6 +168,7 @@ export interface LogicReviewContext {
  */
 export async function reviewChunkLogic(context: LogicReviewContext, input: LogicReviewInput): Promise<string[]> {
   const { reviewer, depth, runTest, signal } = context;
+  const thinking = context.thinksInAnswer && !reviewer.capabilities.thinksFreely ? false : undefined;
   const prompt = depth === "thorough" ? thoroughLogicReviewPrompt : logicReviewPrompt;
   const code = input.files.filter((file) => fileKind(file.path) === "code");
   if (code.length === 0) return [];
@@ -167,9 +176,9 @@ export async function reviewChunkLogic(context: LogicReviewContext, input: Logic
   let found: ProvableProblem[];
   try {
     const { value } = await trackActivity("Reviewing the chunk's logic", () =>
-      runRole(reviewer, prompt, { ...input, files: renderWithin(input.files, project) }, { signal }),
+      runRole(reviewer, prompt, { ...input, files: renderWithin(input.files, project) }, { signal, thinking }),
     );
-    found = value.problems.filter((problem) => isGrounded(problem, code));
+    found = value.problems.filter((problem) => problem.stillStands !== false && isGrounded(problem, code));
   } catch (err) {
     if (signal?.aborted || !(err instanceof LarkCodeError)) throw err;
     narrate(`The logic review of this chunk didn't work (${err.message.split("\n")[0]}), so I went on without it.`);
@@ -178,12 +187,17 @@ export async function reviewChunkLogic(context: LogicReviewContext, input: Logic
   const issues: string[] = [];
   // One at a time: they share a worktree.
   for (const problem of found) {
-    const run = problem.test && (await runTest?.(problem.test));
+    const run = problem.test ? await runTest?.(problem.test) : undefined;
     if (run?.result !== "passes")
-      issues.push(describeProblem(problem) + brokenRequirement(problem) + proofOf(problem, run));
+      issues.push(
+        describeProblem(problem) + brokenRequirement(problem) + (proofOf(problem, run) || (runTest ? UNPROVEN : "")),
+      );
   }
   return issues;
 }
+
+/** For a problem in a project whose tests could have shown it. */
+const UNPROVEN = " No test has shown this: make sure it is real before you change anything.";
 
 /** The words a bug breaks, for the chunker to judge it by; one that is missing something already has them. */
 function brokenRequirement({ kind, requirement }: ProvableProblem): string {
@@ -191,7 +205,7 @@ function brokenRequirement({ kind, requirement }: ProvableProblem): string {
 }
 
 /** The test that shows a problem, for the chunker to run and keep; "" when none did. */
-function proofOf({ test }: ProvableProblem, run: SingleTestRun | null | undefined): string {
+function proofOf({ test }: ProvableProblem, run: SingleTestRun | undefined): string {
   if (!test || run?.result !== "fails") return "";
   return `\nThis test fails because of it:\n${renderFile(test.path, test.content)}\nIts output:\n${run.output}`;
 }

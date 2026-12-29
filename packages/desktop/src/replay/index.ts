@@ -39,7 +39,7 @@ import { runReviewBench } from "./review-bench.js";
 const USAGE = `Usage:
   pnpm replay <project folder> --chunk <id or title> [--only full|lean] [--out <new folder>] [--dry-run]
   pnpm bench <project folder> [--task <name>]... [--rounds <n>] [--only full|lean] [--out <new folder>] [--dry-run]
-  pnpm bench <project folder> --reviews <results folder>... [--rounds <n>] [--out <new folder>]`;
+  pnpm bench <project folder> --reviews <results folder>... [--in-answer] [--rounds <n>] [--out <new folder>]`;
 const BENCH_DIR = fileURLToPath(new URL("../../../../bench", import.meta.url));
 
 app.setName(APP_NAME);
@@ -58,6 +58,7 @@ async function main(): Promise<void> {
       bench: { type: "boolean" },
       task: { type: "string", multiple: true },
       reviews: { type: "string", multiple: true },
+      "in-answer": { type: "boolean" },
       rounds: { type: "string", default: "1" },
     },
   });
@@ -108,6 +109,7 @@ async function main(): Promise<void> {
         resultDirs: values.reviews.map((dir) => resolve(dir)),
         rounds,
         models,
+        thinksInAnswer: values["in-answer"],
         workDir: out,
         providersFor,
         env,

@@ -141,11 +141,22 @@ describe("the thorough logic review", () => {
     expect(second?.messages[0]?.content).toContain(`- ${issue}`);
   });
 
+  it.each([
+    [false, false],
+    [true, undefined],
+  ])("works in its answer instead of its thoughts, unless it thinks freely (%s)", async (thinksFreely, thinking) => {
+    const { provider, requests } = scriptedProvider([JSON.stringify({ requirements: [], problems: [] })]);
+    const reviewer = { ...provider, capabilities: { ...provider.capabilities, thinksFreely } };
+    await reviewChunkLogic({ reviewer, depth: "thorough", thinksInAnswer: true }, input);
+    expect(requests[0]?.thinking).toBe(thinking);
+  });
+
   it("runs the reviewer's test of a problem, drops one whose test passes, and sends the failing one along", async () => {
     const test = (name: string) => ({ path: `${name}.test.mjs`, content: `// ${name}\n` });
     const problems = ["passes", "fails", "broken"].map((name) => ({ ...BUG, problem: name, test: test(name) }));
     Object.assign(problems[1] ?? {}, { requirement: "Adds two numbers." });
-    const { provider } = scriptedProvider([JSON.stringify({ requirements: [], problems })]);
+    const withdrawn = { ...BUG, problem: "This is fine after all.", stillStands: false };
+    const { provider } = scriptedProvider([JSON.stringify({ requirements: [], problems: [...problems, withdrawn] })]);
     const issues = await reviewChunkLogic(
       {
         reviewer: provider,
@@ -162,6 +173,6 @@ describe("the thorough logic review", () => {
       "fails How it shows: sum(1, 2) gives -1. It breaks: “Adds two numbers.”\nThis test fails because of it:",
     );
     expect(issues[0]).toContain("expected 3, got -1");
-    expect(issues[1]).not.toContain("This test fails");
+    expect(issues[1]).toContain("No test has shown this");
   });
 });

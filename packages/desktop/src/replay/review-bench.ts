@@ -36,6 +36,8 @@ export interface ReviewBenchOptions
   extends Pick<BenchOptions, "benchDir" | "models" | "providersFor" | "env" | "rounds" | "workDir" | "signal"> {
   /** Folders of results, as `pnpm bench` saves them. */
   resultDirs: readonly string[];
+  /** See `LogicReviewContext.thinksInAnswer`. */
+  thinksInAnswer?: boolean;
   onRun?: (run: ReviewRun) => void;
 }
 
@@ -93,7 +95,13 @@ async function reviewChunk(
       const reviewer = (await options.providersFor(store))("planner");
       const startedAt = Date.now();
       const issues = await reviewChunkLogic(
-        { reviewer, depth: "thorough", signal: options.signal, runTest: runTest && ((test) => runTest(sha, test)) },
+        {
+          reviewer,
+          depth: "thorough",
+          thinksInAnswer: options.thinksInAnswer,
+          signal: options.signal,
+          runTest: runTest && ((test) => runTest(sha, test)),
+        },
         { spec, lld: "", chunk, laterChunks: [], files },
       );
       const ms = Date.now() - startedAt;
