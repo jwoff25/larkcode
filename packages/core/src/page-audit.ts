@@ -17,12 +17,16 @@ export const MOBILE_VIEWPORT: Viewport = { name: "mobile", width: 390, height: 8
 /** The smallest a tap target may be, in CSS px (WCAG 2.2 AA, 2.5.8 Target Size (Minimum)). */
 export const MIN_TARGET_PX = 24;
 
+/** The most elements whose place an audit records, for the same. */
+const MAX_AUDIT_PLACES = 1_500;
+
 /** The most texts whose style an audit records, for comparing a page with its mock. */
 const MAX_AUDIT_TEXTS = 400;
 
 /**
  * Measures a rendered page: text whose contrast is too low, tap targets that are too small, images without alt
- * text, how wide the page is, and which colours, fonts, sizes, radii and spacings it uses, and how each text is styled. Runs inside the page (as
+ * text, how wide the page is, and which colours, fonts, sizes, radii and spacings it uses, how each text is styled, and
+ * where texts, form fields, pictures and drawn shapes are. Runs inside the page (as
  * plain browser JavaScript, so any renderer can evaluate it) and returns JSON that `PageAuditSchema` parses.
  */
 export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
@@ -83,6 +87,7 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
     radii: {},
     spacings: {},
     texts: [],
+    places: [],
   };
   const round = (value) => Math.round((parseFloat(value) || 0) * 100) / 100;
   /** The nearest box a text sits in (a button, chip or card): the first of it and its parents with an edge or a fill. */
@@ -105,6 +110,41 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
       };
     }
     return null;
+  };
+  const SHAPES = ["path", "rect", "circle", "ellipse", "polygon", "polyline"];
+  const GEOMETRY = ["d", "points", "width", "height", "r", "rx", "ry"];
+  /** Records where an element is. The same key in a page and its mock means the same thing drawn or written. */
+  const place = (key, label, rect, isSized) => {
+    if (result.places.length >= ${MAX_AUDIT_PLACES}) return;
+    result.places.push({
+      key: key.slice(0, 200),
+      label: label.slice(0, 60),
+      x: Math.round(rect.left + window.scrollX),
+      y: Math.round(rect.top + window.scrollY),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+      isSized,
+    });
+  };
+  const placeElement = (el, style, rect, text) => {
+    const tag = el.tagName.toLowerCase();
+    if (SHAPES.includes(tag)) {
+      const geometry = GEOMETRY.map((name) => (el.getAttribute(name) || "").replace(/[\s,]+/g, " ").replace(/ ?([a-z]) ?/gi, "$1").trim());
+      // A gradient's id may differ between the two.
+      const fill = style.fill.startsWith("url(") ? "url" : style.fill;
+      return place([tag, fill, ...geometry].join("|"), "", rect, true);
+    }
+    if (el.matches("input:not([type=hidden]), textarea, select")) {
+      const name = el.getAttribute("placeholder") || el.getAttribute("aria-label") || "";
+      if (name) place("field|" + name.toLowerCase(), name, rect, true);
+      return;
+    }
+    if (tag === "img" && el.alt) return place("img|" + el.alt.toLowerCase(), el.alt, rect, true);
+    if (!text) return;
+    // Where the words are, not the block they are in, which may be as wide as the page.
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    place("text|" + text.toLowerCase(), text, range.getBoundingClientRect(), false);
   };
   const elements = [...document.querySelectorAll("body *")].slice(0, MAX_ELEMENTS);
   for (const el of elements) {
@@ -130,6 +170,7 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
       result.smallTargets.push({ element: describe(el), text: (el.innerText || el.getAttribute("aria-label") || "").trim().slice(0, 40), width: Math.round(rect.width), height: Math.round(rect.height) });
     }
     const text = ownText(el);
+    placeElement(el, style, rect, text);
     if (!text) continue;
     const fg = parse(style.color);
     if (!fg) continue;
@@ -198,6 +239,21 @@ export const TextStyleSchema = z.object({
 });
 export type TextStyle = z.infer<typeof TextStyleSchema>;
 
+/** Where one text, form field, picture or drawn shape is on a page, in CSS px from the page's top left. */
+export const PlaceSchema = z.object({
+  /** What it is: the same in a page and a mock for the same words or the same drawing. */
+  key: z.string(),
+  /** Its words, or "" for a drawn shape. */
+  label: z.string(),
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+  /** Whether its size says something of its own: a text's follows from its font. */
+  isSized: z.boolean(),
+});
+export type Place = z.infer<typeof PlaceSchema>;
+
 /** What `PAGE_AUDIT_SCRIPT` returns. */
 export const PageAuditSchema = z.object({
   width: z.number(),
@@ -222,6 +278,8 @@ export const PageAuditSchema = z.object({
   radii: CountsSchema,
   spacings: CountsSchema,
   texts: z.array(TextStyleSchema),
+  /** Where things are on the page, in document order. Unset in an audit without them. */
+  places: z.array(PlaceSchema).optional(),
 });
 export type PageAudit = z.infer<typeof PageAuditSchema>;
 

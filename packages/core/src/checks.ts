@@ -402,6 +402,8 @@ export class CheckWorktree {
   private projectDir: string | undefined;
   /** The dependency manifests (path and blob id) the setup command last ran against in this worktree. */
   private setUpFor: string | undefined;
+  /** The setup `startSetup` began, which every run waits for. */
+  private starting: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly git: GitHelper,
@@ -440,6 +442,19 @@ export class CheckWorktree {
    * whose earlier setup came from the cache, or a chunk that adds a package), and is skipped when it already has.
    */
   private async runUncached(sha: string, requested: readonly CheckStep[]): Promise<CheckOutcome> {
+    await this.starting;
+    return this.runNow(sha, requested);
+  }
+
+  /**
+   * Installs `sha`'s dependencies ahead of the first check, while a model is still writing. A failure is left for that
+   * check, which runs the setup again and reports it.
+   */
+  startSetup(sha: string): void {
+    this.starting = this.runNow(sha, ["setup"]).catch(() => undefined);
+  }
+
+  private async runNow(sha: string, requested: readonly CheckStep[]): Promise<CheckOutcome> {
     const dir = await this.checkout(sha);
     const manifests = await this.manifestsAt(sha);
     const needsSetup = this.hasCommand("setup") && manifests !== this.setUpFor;
@@ -495,6 +510,7 @@ export class CheckWorktree {
 
   /** Removes the worktree and its folder. Safe to call more than once, or when it was never created. */
   async dispose(): Promise<void> {
+    await this.starting;
     const dir = this.dir;
     if (dir === undefined) return;
     this.dir = undefined;

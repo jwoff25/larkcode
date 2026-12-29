@@ -18,7 +18,7 @@ import { z } from "zod";
 import { errorMessage, ProviderRequestError } from "./errors.js";
 import { InlineThoughts } from "./inline-thoughts.js";
 import { estimateRequestTokens, fractionalTokens } from "./prompt-size.js";
-import { withPerCallText } from "./structured.js";
+import { withNote, withPerCallText } from "./structured.js";
 import type {
   FinishReason,
   JsonResponseFormat,
@@ -42,6 +42,9 @@ export const MAX_REQUEST_MS = 30 * 60_000;
 
 /** Retries the AI SDK makes, with backoff, for transient API errors such as 429, 5xx and dropped connections. */
 const TRANSIENT_RETRIES = 2;
+
+/** How much a model stopped at its thinking limit may still think when it is asked again with thinking on. */
+const LAST_THOUGHTS_TOKENS = 1_500;
 
 /** What a reply ends with when the stream stopped without the API saying it was done. */
 const INCOMPLETE_REASONS: ReadonlySet<FinishReason> = new Set(["interrupted", "other", "error"]);
@@ -124,7 +127,9 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
   async function generate(request: TextRequest): Promise<TextResponse> {
     if (request.thinking === false || options.isAlwaysQuick) return generateQuickly(request);
     const response = await attempt(request, { thinkingLimit: options.thinkingLimit?.(estimateRequestTokens(request)) });
-    return "stoppedThinking" in response ? answerFrom(response.stoppedThinking, request) : response;
+    if (!("stoppedThinking" in response)) return response;
+    const stopped = { thoughts: response.stoppedThinking, inputTokens: estimateRequestTokens(request) };
+    return request.keepsCache ? answerFromCache(stopped, request) : answerFrom(stopped, request);
   }
 
   /** One call with the model thinking as little as it can. */
@@ -142,9 +147,28 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
   }
 
   /** Asks again after the model thought up to its limit, for an answer that builds on those thoughts. */
-  async function answerFrom(thoughts: string, request: TextRequest): Promise<TextResponse> {
-    const messages = withPerCallText(request.messages, stopThinkingNote(thoughts, request.tools !== undefined));
-    const response = await generateQuickly({ ...request, messages });
+  async function answerFrom(stopped: Stopped, request: TextRequest): Promise<TextResponse> {
+    const messages = withPerCallText(request.messages, stopThinkingNote(stopped.thoughts, request.tools !== undefined));
+    return withStopped(await generateQuickly({ ...request, messages }), stopped);
+  }
+
+  /** `answerFrom` with thinking left on, so the prompt cache still serves the request; off after all if it goes on. */
+  async function answerFromCache(stopped: Stopped, request: TextRequest): Promise<TextResponse> {
+    const messages = withNote(request.messages, stopThinkingNote(stopped.thoughts, request.tools !== undefined));
+    const again = { ...request, messages };
+    const response = await attempt(again, { thinkingLimit: LAST_THOUGHTS_TOKENS });
+    if (!("stoppedThinking" in response)) return withStopped(response, stopped);
+    return answerFrom(
+      {
+        thoughts: `${stopped.thoughts}\n${response.stoppedThinking}`,
+        inputTokens: stopped.inputTokens + estimateRequestTokens(again),
+      },
+      request,
+    );
+  }
+
+  /** `response` with what the calls stopped before it cost, and their thoughts in its turn. */
+  function withStopped(response: TextResponse, { thoughts, inputTokens }: Stopped): TextResponse {
     const { usage, turn } = response;
     const thoughtTokens = Math.ceil(fractionalTokens(thoughts));
     return {
@@ -152,7 +176,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
       // The stopped call reports no usage, but its thinking is billed.
       usage: { ...usage, outputTokens: (usage.outputTokens ?? 0) + thoughtTokens },
       // Its input isn't added: callers read `inputTokens` as the size of the prompt.
-      stopped: { inputTokens: estimateRequestTokens(request), outputTokens: thoughtTokens },
+      stopped: { inputTokens, outputTokens: thoughtTokens },
       // Sent back with the tools' results, so the model doesn't think it all through again.
       ...(turn === undefined ? {} : { turn: withThoughts(turn as ModelMessage[], thoughts) }),
     };
@@ -268,6 +292,12 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
   }
 
   return { id, capabilities, generateText: generate };
+}
+
+/** What the calls stopped at the thinking limit thought in all, and about how much they sent. */
+interface Stopped {
+  thoughts: string;
+  inputTokens: number;
 }
 
 function stopThinkingNote(thoughts: string, hasTools: boolean): string {

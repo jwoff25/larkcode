@@ -8,6 +8,7 @@ import {
   type ToolResult,
   withoutThinking,
   withPerCallText,
+  withResultNote,
 } from "@larkcode/providers";
 import { z } from "zod";
 import { narrate, reportActivity, reportingCalls, uniqueActivityKey } from "./activity.js";
@@ -101,6 +102,11 @@ export interface FilesPrompt<TInput, TOutput extends FilesReply> extends RolePro
     isOwnFile?(path: string): boolean;
     /** Makes the input of a loop's first request shorter. Unset: a loop starts with all of it, as one reply does. */
     start?(input: TInput): LoopStart<TInput>;
+    /**
+     * Whether the loop is spared what loses it the provider's prompt cache: LarkCode's words go into the last tool
+     * result, not a new user message, and a model that says it is done after its checks passed isn't asked for `finish`.
+     */
+    isFrugal?: boolean;
   };
 }
 
@@ -225,6 +231,8 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
   private readonly toldAbout = new Set<string>();
   /** The commit that holds `changed`, until the next change. */
   private commit: string | undefined;
+  /** The last commit whose checks passed when the model ran them. */
+  private passedCommit: string | undefined;
   private readonly tools: readonly ToolDefinition[];
   /** The calls made since the files last changed, to notice a model going round in circles. */
   private readonly repeats = new Map<string, number>();
@@ -287,6 +295,12 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       const text = withoutThinking(reply.text).trim();
       const calls = reply.toolCalls ?? [];
       if (calls.length === 0) {
+        const unsaid = this.unsaidFinish();
+        if (unsaid !== undefined && !wasCutOff && text !== "") {
+          this.messages.push({ role: "assistant", content: text });
+          narrate(text);
+          return { ok: true, value: this.result(unsaid) };
+        }
         if (isLastRequest) return { ok: false, reason: "spent", done: this.changes() };
         wasted += 1;
         // An empty assistant turn is refused by some APIs.
@@ -321,9 +335,19 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     this.messages.push(...withPerCallText(this.prompt.render(input), "Start working on it now, with the tools."));
   }
 
+  /** What `finish` would say for a model that stopped calling tools once its checks passed, in a frugal loop. */
+  private unsaidFinish(): Omit<TOutput, "files"> | undefined {
+    const isDone = this.commit !== undefined && this.commit === this.passedCommit;
+    return this.prompt.loop.isFrugal && isDone ? this.prompt.loop.finish.safeParse({}).data : undefined;
+  }
+
   /** Adds a user message with the pending tool results and `text`. */
   private say(text: string): void {
-    this.messages.push({ role: "user", content: text, toolResults: this.pending });
+    if (this.prompt.loop.isFrugal && this.pending.length > 0 && text !== "") {
+      this.messages.push({ role: "user", content: "", toolResults: withResultNote(this.pending, text) });
+    } else {
+      this.messages.push({ role: "user", content: text, toolResults: this.pending });
+    }
     this.pending = [];
   }
 
@@ -338,6 +362,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
         signal,
         ...(this.start.omitSkills.length === 0 ? {} : { omitSkills: this.start.omitSkills }),
         ...(shouldThink ? {} : { thinking: false as const }),
+        ...(this.prompt.loop.isFrugal ? { keepsCache: true } : {}),
       });
     } catch (err) {
       if (!(err instanceof ProviderRequestError && err.isRefused)) throw roleFailure(role, err);
@@ -548,6 +573,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     if (outcome.ok) {
       const ran = outcome.passed.filter((step) => worktree.commandFor(step) !== undefined);
       if (ran.length === 0) return { output: "The project has no check commands set up, so nothing ran." };
+      this.passedCommit = sha;
       return { output: `Everything passes (${ran.join(", ")}).` };
     }
     const comparison = await compareWithBase(

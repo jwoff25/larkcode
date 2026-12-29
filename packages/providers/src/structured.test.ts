@@ -7,6 +7,7 @@ import {
   extractJson,
   generateObject,
   schemaInstructions,
+  withNote,
   withPerCallText,
 } from "./structured.js";
 import { scriptedProvider } from "./testing.js";
@@ -189,6 +190,16 @@ describe("withPerCallText", () => {
 
   it("starts a user message when there is none", () => {
     expect(withPerCallText([], "contract")).toEqual([{ role: "user", content: "contract", stablePrefixLength: 0 }]);
+  });
+});
+
+describe("withNote", () => {
+  it("puts the text in the last tool result, or in the user's message when there is none", () => {
+    const toolResults = ["a", "b"].map((id) => ({ id, name: "search", output: id }));
+    const [message] = withNote([{ role: "user", content: "", toolResults }], "note");
+    expect(message?.content).toBe("");
+    expect(message?.toolResults?.map(({ output }) => output)).toEqual(["a", "b\n\nnote"]);
+    expect(withNote([{ role: "user", content: "request" }], "note")[0]?.content).toBe("request\n\nnote");
   });
 });
 

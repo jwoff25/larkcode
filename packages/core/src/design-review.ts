@@ -7,6 +7,7 @@ import { mocksOf, type SpecMock, splitDesignCode } from "./design-code.js";
 import { offPaletteIssues, renderDesignSystem } from "./design-system.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
 import { captureMocks, type MockCapture, mockDifferences, mockShownBy, withoutApproved } from "./mock-compare.js";
+import { placementDifferences } from "./mock-placement.js";
 import {
   auditIssues,
   DESKTOP_VIEWPORT,
@@ -57,6 +58,8 @@ export interface DesignReviewInput {
   images: readonly string[];
   /** What the automatic checks already found, so the reviewer doesn't repeat it. */
   automatic: readonly string[];
+  /** On a second look: what the first one sent back, which the chunk has been changed for since. */
+  sentBack?: readonly string[];
 }
 
 /** Has the planner look at a chunk's screenshots, as a designer would, against the HLD's design direction. */
@@ -91,7 +94,7 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
     `- At most ${MAX_DESIGN_PROBLEMS} problems, the worst first.\n\n` +
     writingGuide("code"),
   schema: DesignReviewSchema,
-  render: ({ direction, chunk, laterChunks, images, automatic }) => [
+  render: ({ direction, chunk, laterChunks, images, automatic, sentBack = [] }) => [
     {
       role: "user",
       content: [
@@ -103,6 +106,14 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
         automatic.length === 0
           ? "The automatic checks found nothing."
           : `The automatic checks already found:\n${automatic.map((issue) => `- ${issue}`).join("\n")}`,
+        ...(sentBack.length === 0
+          ? []
+          : [
+              "This is your second look. The chunk was changed after these were sent back:\n" +
+                `${sentBack.map((issue) => `- ${issue}`).join("\n")}\n` +
+                "Check each one in the new screenshots, at every width. Report the ones that are still wrong, and " +
+                "anything the changes broke; nothing else.",
+            ]),
         `The attached images, in order:\n${images.map((image, i) => `${i + 1}. ${image}`).join("\n")}`,
       ].join("\n\n"),
     },
@@ -146,6 +157,11 @@ export interface DesignReviewContext {
   referenceImages: readonly MessageImage[];
   /** The preview the config sets; without one LarkCode looks for a static `index.html`. */
   preview: Preview | undefined;
+  /**
+   * `thorough` (on trial with the lean start) also compares where things are on the page with the mock, sends back the
+   * reviewer's minor problems too, and has the reviewer look again after the fixes. Default `standard`.
+   */
+  depth?: "standard" | "thorough";
   signal?: AbortSignal;
 }
 
@@ -184,6 +200,7 @@ export async function reviewChunkDesign(
   reviewed: ReviewedChunk,
 ): Promise<ChunkDesignReview> {
   const { reviewer, renderPage, design } = context;
+  const isThorough = context.depth === "thorough";
   const sourceIssues =
     reviewer === undefined
       ? []
@@ -206,36 +223,47 @@ export async function reviewChunkDesign(
   const newDifferences = async (pages: readonly PageCapture[], sha: string) => {
     const isForLater = await reviewed.textsForLater?.(sha);
     const compare = (earlier: EarlierCaptures) =>
-      pages.flatMap((page) =>
-        mockDifferences(page, mockShownBy(page, mocks), {
+      pages.flatMap((page) => {
+        const shown = mockShownBy(page, mocks);
+        const pagesBefore = {
           before: sameWidth(earlier.before, page),
           start: sameWidth(earlier.start, page),
           isForLater,
-        }),
-      );
+        };
+        return [
+          ...mockDifferences(page, shown, pagesBefore),
+          ...(isThorough ? placementDifferences(page, shown, pagesBefore) : []),
+        ];
+      });
     return compare(NO_EARLIER_PAGES).length === 0 ? [] : compare(await earlierPages());
   };
-  const remaining = async (sha: string) =>
+  const measureAgain = async (sha: string) =>
     mocks.length === 0 ? [] : newDifferences(await capturePreview(context, renderPage, sha), sha);
 
   noteUnseenMocks(context.spec, reviewed.chunk, captures, mocks);
   const differences = await newDifferences(captures, reviewed.sha);
-  if (reviewer === undefined) return { issues: differences, remaining };
+  if (reviewer === undefined) return { issues: differences, remaining: measureAgain };
   // The reviewer has to see what was already there, or it would ask to undo the user's own changes.
   const { before, start } = await earlierPages();
   const accepted = before.map((page) => ({ ...page, audit: withoutApproved(page.audit, start) }));
   const approved = [...mocks.map((mock) => mock.capture), ...accepted];
-  const audited = captures.flatMap((capture) =>
-    auditIssues({ ...capture, audit: withoutApproved(capture.audit, approved) }, design.system),
-  );
-  const automatic = [...differences, ...sourceIssues, ...audited];
-  const looked = await lookAtScreenshots({ ...context, reviewer }, reviewed, {
-    captures,
-    mocks,
-    earlier: before,
-    automatic,
-  });
-  return { issues: [...automatic, ...looked], remaining };
+  const auditOf = (pages: readonly PageCapture[]) =>
+    pages.flatMap((capture) =>
+      auditIssues({ ...capture, audit: withoutApproved(capture.audit, approved) }, design.system),
+    );
+  const automatic = [...differences, ...sourceIssues, ...auditOf(captures)];
+  const look = { ...context, reviewer };
+  const looked = await lookAtScreenshots(look, reviewed, { captures, mocks, earlier: before, automatic });
+  const issues = [...automatic, ...looked];
+  if (!isThorough) return { issues, remaining: measureAgain };
+  const lookAgain = async (sha: string) => {
+    const pages = await capturePreview(context, renderPage, sha);
+    if (pages.length === 0) return [];
+    const found = [...(await newDifferences(pages, sha)), ...auditOf(pages)];
+    const seen = { captures: pages, mocks, earlier: before, automatic: found, sentBack: issues };
+    return [...found, ...(await lookAtScreenshots(look, reviewed, seen))];
+  };
+  return { issues, remaining: lookAgain };
 }
 
 /** Tells the user which mocked screens this chunk builds that the opened page didn't show, so weren't measured. */
@@ -261,7 +289,10 @@ function noteUnseenMocks(
 /** What a design review found. */
 export interface ChunkDesignReview {
   issues: string[];
-  /** Measures the page again at a fix's commit: where it still differs from its mock because of the chunk. */
+  /**
+   * Measures the page again at a fix's commit: where it still differs from its mock because of the chunk. A thorough
+   * review has the reviewer look again too.
+   */
   remaining: (sha: string) => Promise<string[]>;
 }
 
@@ -358,7 +389,10 @@ function reason(err: unknown): string {
   return err instanceof PreviewError ? err.message : errorMessage(err);
 }
 
-/** The reviewer model's major problems with the screenshots; empty when it found none or couldn't look. */
+/**
+ * The problems the reviewer model has with the screenshots, empty when it found none or couldn't look: the major ones,
+ * and on a thorough review's first look the minor ones too, which are often what a mock and the page differ in.
+ */
 async function lookAtScreenshots(
   context: DesignReviewContext & { reviewer: ModelProvider },
   reviewed: ReviewedChunk,
@@ -367,9 +401,10 @@ async function lookAtScreenshots(
     mocks: readonly MockCapture[];
     earlier: readonly PageCapture[];
     automatic: readonly string[];
+    sentBack?: readonly string[];
   },
 ): Promise<string[]> {
-  const { captures, mocks, earlier, automatic } = seen;
+  const { captures, mocks, earlier, automatic, sentBack } = seen;
   const shown = [...new Set(captures.map((capture) => mockShownBy(capture, mocks)))].filter((m) => m !== undefined);
   const references = context.referenceImages.slice(-MAX_REVIEW_REFERENCES);
   // The HLD renders the design system inside its design direction; an edited spec may have dropped it.
@@ -392,6 +427,7 @@ async function lookAtScreenshots(
             ...references.map(() => "A design reference the user gave"),
           ],
           automatic,
+          sentBack,
         },
         {
           signal: context.signal,
@@ -402,9 +438,10 @@ async function lookAtScreenshots(
         },
       ),
     );
-    const major = value.problems.filter((p) => p.severity === "major");
+    const sendsMinor = context.depth === "thorough" && sentBack === undefined;
+    const problems = value.problems.filter((p) => sendsMinor || p.severity === "major");
     narrate(`Design review: ${value.summary}`);
-    return major.map((p) => `Design review, ${p.where}: ${p.problem} Fix: ${p.fix}`);
+    return problems.map((p) => `Design review, ${p.where}: ${p.problem} Fix: ${p.fix}`);
   } catch (err) {
     if (context.signal?.aborted || !(err instanceof LarkCodeError)) throw err;
     narrate(

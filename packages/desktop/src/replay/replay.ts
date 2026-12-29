@@ -265,14 +265,18 @@ async function measure(
       git.listFilesAt(baseSha),
     ]);
     const laterChunks = plan.chunks.slice(index + 1);
-    const { issues } = await reviewChunkDesign(design, {
-      sha,
-      files: wholeFiles(files),
-      chunk,
-      laterChunks,
-      textsForLater: (at) => textsForLater(git, { baseSha, sha: at }, laterChunks),
-      before: await projectBefore({ git, baseSha, existingPaths, files: before, startSha: answerKey.baseSha }),
-    });
+    // Thorough for either way of writing it, so both are measured alike.
+    const { issues } = await reviewChunkDesign(
+      { ...design, depth: "thorough" },
+      {
+        sha,
+        files: wholeFiles(files),
+        chunk,
+        laterChunks,
+        textsForLater: (at) => textsForLater(git, { baseSha, sha: at }, laterChunks),
+        before: await projectBefore({ git, baseSha, existingPaths, files: before, startSha: answerKey.baseSha }),
+      },
+    );
     return { checks, mockDifferences: screenshots.length === 0 ? undefined : issues, screenshots };
   } finally {
     await worktree.dispose();

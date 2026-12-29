@@ -296,7 +296,7 @@ export async function generateForPlan(
     const { baseSha: startSha } = await store.readAnswerKey();
     const designReview = await designReviewFor({ store, config, spec, planChunk, options, worktree, env, startSha });
     return await generateChunk({
-      design: designReview,
+      design: designReview && lean ? { ...designReview, depth: "thorough" } : designReview,
       loop,
       start: lean ? "lean" : "full",
       logicReviewer: review ? options.providerFor("planner") : undefined,

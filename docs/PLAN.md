@@ -353,8 +353,14 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   mocks the chunk builds stay whole; when its plan entry names none, all of them do. The project takes at most 8,000
   tokens besides the chunk's own files, and a chunk that builds a mock isn't given LarkCode's built-in design skills
   (`TextRequest.omitSkills`). What the logic and design reviews find goes back into the conversation that wrote the
-  chunk, unless that conversation went on to a fix that was dropped (`ChunkLoop.holds`). A model that answers in one
-  reply still gets the designs in full. `pnpm replay <project> --chunk <title>` writes a chunk of a real project again
+  chunk, unless that conversation went on to a fix that was dropped (`ChunkLoop.holds`). Both reviews read the same
+  version at the same time, and what they find is fixed in one go; the logic review gets the lean designs. The design
+  review is `thorough`: it compares where things are on the page with the mock (`mock-placement.ts`, no model), sends
+  back minor problems too, and has the reviewer look again after the fixes, which can lead to one more fix. Dependencies
+  are installed while the model writes (`CheckWorktree.startSetup`). To keep the prompt cache, whatever LarkCode says
+  goes into the last tool result, a reply without a tool call counts as `finish` once the checks have passed, and a
+  model stopped at its thinking limit is first asked again with thinking on (`TextRequest.keepsCache`). A model that
+  answers in one reply still gets the designs in full. `pnpm replay <project> --chunk <title>` writes a chunk of a real project again
   both ways, on copies, and reports what each used, its checks, how its page differs from the mock, and its code
   (`packages/desktop/src/replay`). It calls real models.
 - **Logic review** (`logic-review.ts`). A chunk that passed its checks is read by the planner's model for bugs and for

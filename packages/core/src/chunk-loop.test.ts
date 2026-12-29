@@ -1,7 +1,13 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type ModelProvider, ProviderRequestError, type TextResponse, type ToolCall } from "@larkcode/providers";
+import {
+  type ModelProvider,
+  ProviderRequestError,
+  type TextRequest,
+  type TextResponse,
+  type ToolCall,
+} from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import type { Role } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
@@ -45,6 +51,7 @@ async function deliver(
   const chunker = scriptedProvider(replies, { toolCalls: true, maxContext });
   const explainer = scriptedProvider([explanationReply(SUM, 1, true)]);
   const asked = { withTools: 0 };
+  const reviews: TextRequest[] = [];
   const reviewing = logicProblem === "" ? passingLogicReviews : (reviewed: ModelProvider) => reviewed;
   const provider = reviewing(
     skippingExplore({
@@ -53,6 +60,7 @@ async function deliver(
       id,
       generateText: async (request) => {
         if (logicProblem !== "" && request.json?.name === "logic_review") {
+          reviews.push(request);
           const problem = { kind: "missing", file: SUM, quote: "", problem: logicProblem, evidence: "the intent" };
           return { text: JSON.stringify({ problems: [problem] }), usage: {}, finishReason: "stop", warnings: [] };
         }
@@ -77,7 +85,7 @@ async function deliver(
   );
   /** What the tools called in request `n - 1` gave back. */
   const results = (n: number) => chunker.requests[n]?.messages.at(-1)?.toolResults ?? [];
-  return { presented, chunker, events, notes, results, asked, id };
+  return { presented, chunker, events, notes, results, asked, id, reviews };
 }
 
 const readSum = (root: string) => readFile(join(root, SUM), "utf8");
@@ -270,14 +278,40 @@ describe("a chunk with a lean start", () => {
     const { chunker } = await deliver(root, reviewed, { logicProblem: "It needs a comment." });
     const [first, second] = chunker.requests.map((request) => request.messages);
     expect(second?.slice(0, first?.length)).toEqual(first);
-    expect(second?.at(-1)?.content).toContain("It needs a comment.");
+    // In the last tool's result: a new user message would cost some models their earlier thoughts, and the cache.
+    expect(second?.at(-1)?.content).toBe("");
+    expect(second?.at(-1)?.toolResults?.at(-1)?.output).toContain("It needs a comment.");
     expect(await readSum(root)).toBe(`// Adds.\n${SUM_V1}`);
+  });
+
+  it("keeps to the prompt cache, and gives the logic review the lean designs", async () => {
+    const { root } = await leanProject();
+    const { chunker, reviews } = await deliver(root, reviewed, { logicProblem: "It needs a comment." });
+    expect(chunker.requests.every((request) => request.keepsCache)).toBe(true);
+    expect(reviews[0]?.keepsCache).toBe(true);
+    expect(reviews[0]?.messages[0]?.content).toContain("Adds numbers.");
+    expect(reviews[0]?.messages[0]?.content).not.toContain("People kept adding by hand.");
+  });
+
+  it("takes a reply without a tool call as done once the checks have passed", async () => {
+    const { root } = await leanProject();
+    const { chunker, presented } = await deliver(root, [
+      uses(write(SUM, SUM_V1)),
+      "Let me see.",
+      uses(call("run_checks")),
+      "All done.",
+    ]);
+    expect(presented).toBeDefined();
+    expect(chunker.requests).toHaveLength(4);
+    expect(await readSum(root)).toBe(SUM_V1);
   });
 
   it("is off by default: a review's fixes start a conversation of their own, with every design", async () => {
     const { root, store } = await leanProject();
     await store.writeConfig({ ...(await store.readConfig()), chunks: undefined });
-    const { chunker } = await deliver(root, reviewed, { logicProblem: "It needs a comment." });
+    const { chunker, reviews } = await deliver(root, reviewed, { logicProblem: "It needs a comment." });
+    expect([...chunker.requests, ...reviews].some((request) => request.keepsCache)).toBe(false);
+    expect(reviews[0]?.messages[0]?.content).toContain("People kept adding by hand.");
     expect(chunker.requests[0]?.messages[0]?.content).toContain("<h1>Lobby screen</h1>");
     expect(chunker.requests[0]?.omitSkills).toBeUndefined();
     expect(chunker.requests[1]?.messages[0]?.content).toContain("<h1>Lobby screen</h1>");

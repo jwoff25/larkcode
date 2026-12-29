@@ -125,6 +125,12 @@ export interface TextRequest {
    */
   thinking?: false;
   /**
+   * `true` when most of this request is in the provider's prompt cache, or soon will be: a model stopped at its thinking
+   * limit is then first asked again with the same settings. Turning its thinking off reads faster, but many APIs keep a
+   * separate cache for that, so the whole prompt is paid for again. Never sent.
+   */
+  keepsCache?: boolean;
+  /**
    * Names of LarkCode's built-in skills this request can do without, so whatever adds the project's skills to the
    * prompt leaves them out. Never sent.
    */
@@ -135,7 +141,7 @@ export interface TextRequest {
 
 /** A call that was stopped because the model reached its thinking limit, before it was asked again to answer. */
 export interface StoppedThinking {
-  /** About how many tokens were sent, by LarkCode's own estimate: a stopped call reports no counts. */
+  /** About how many tokens the stopped calls sent, by LarkCode's own estimate: they report no counts. */
   inputTokens: number;
   /** About how many tokens the model had thought. */
   outputTokens: number;

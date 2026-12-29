@@ -218,6 +218,55 @@ describe("the design review of a just-in-time UI chunk", () => {
     expect(await readFile(join(root, "index.html"), "utf8")).toBe(versions[2]);
   });
 
+  it("with a lean start, fixes both reviews' findings in one go and has the reviewer look again after it", async () => {
+    const { root, store } = await uiProject();
+    await store.writeConfig({ ...(await store.readConfig()), chunks: { loop: true, review: true, lean: true } });
+    const mock = renderMocks([{ screen: "Score", viewport: "desktop", caption: "The score.", html: PAGE_V2 }]);
+    const spec = await store.readText(HARNESS_FILES.spec);
+    await store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", `${mock}\n\n## Architecture`));
+    const versions = ["1", "2", "3"].map((n) => `<main>Score ${n}</main>\n`);
+    const chunker = scriptedProvider(versions.map((page) => JSON.stringify(filesReply({ "index.html": page }))));
+    const explainer = scriptedProvider([explanationReply("index.html", 1, false)]);
+    const problem = (where: string, severity: string) => ({ where, problem: "It is off.", fix: "Move it.", severity });
+    const looks = [[problem("the margin", "minor")], [problem("the lamp", "major"), problem("the shadow", "minor")]];
+    const reviewed: string[] = [];
+    const planner = scriptedProvider([]);
+    planner.provider.generateText = async (request) => {
+      const isLogic = request.json?.name === "logic_review";
+      reviewed.push(isLogic ? "logic" : (request.messages[0]?.content ?? ""));
+      const bug = { kind: "missing", file: "index.html", quote: "", problem: "No total.", evidence: "the intent" };
+      const reply = isLogic ? { problems: [bug] } : { summary: "Fine.", problems: looks.shift() ?? [] };
+      return { text: JSON.stringify(reply), usage: {}, finishReason: "stop", warnings: [] };
+    };
+    const at = (y: number) => ({
+      texts: ["Score", "Home team", "Away team"].map((text) => textStyle({ text })),
+      places: ["Score", "Home team", "Away team"].map((label, i) => ({
+        ...{ key: `text|${label}`, label, x: 0, y: i === 0 ? y : i * 300, width: 50, height: 20, isSized: false },
+      })),
+    });
+    // The page, its mock, and the page after the first fix.
+    const page = renderer([at(90), at(10), at(10)]);
+
+    await presentChunk(root, {
+      providerFor: (role) =>
+        role === "explainer"
+          ? explainer.provider
+          : skippingExplore(role === "planner" ? planner.provider : chunker.provider),
+      env: process.env,
+      renderPage: page,
+    });
+
+    expect(chunker.requests).toHaveLength(3);
+    const [first, second] = chunker.requests.slice(1).map((request) => request.messages.at(-1)?.content);
+    for (const found of ["No total.", "80px too low", "the margin: It is off."]) expect(first).toContain(found);
+    expect(second).toContain("the lamp: It is off.");
+    expect(second).not.toContain("the shadow");
+    expect(reviewed.filter((review) => review === "logic")).toHaveLength(1);
+    expect(reviewed.at(-1)).toContain("This is your second look.");
+    expect(reviewed.at(-1)).toContain("the margin: It is off.");
+    expect(await readFile(join(root, "index.html"), "utf8")).toBe(versions[2]);
+  });
+
   it("never sends back what the page already looked like before the chunk, such as the user's own edits", async () => {
     const { root, store } = await uiProject();
     await writeFile(join(root, "index.html"), '<main style="color: #7c3aed">Score</main>\n');

@@ -8,6 +8,7 @@ import {
   measuredStyleText,
   PAGE_AUDIT_SCRIPT,
   type PageAudit,
+  PageAuditSchema,
   type PageCapture,
 } from "./page-audit.js";
 
@@ -51,6 +52,14 @@ const capture = (audit: Partial<PageAudit>, extra: Partial<PageCapture> = {}): P
 describe("PAGE_AUDIT_SCRIPT", () => {
   it("is one JavaScript expression a page can evaluate", () => {
     expect(() => new Function(`return ${PAGE_AUDIT_SCRIPT}`)).not.toThrow();
+  });
+});
+
+describe("PageAuditSchema", () => {
+  it("reads an audit with or without the places of the page's elements", () => {
+    const place = { key: "text|join", label: "Join", x: 1, y: 2, width: 3, height: 4, isSized: false };
+    expect(PageAuditSchema.parse(cleanAudit).places).toBeUndefined();
+    expect(PageAuditSchema.parse({ ...cleanAudit, places: [place] }).places).toEqual([place]);
   });
 });
 

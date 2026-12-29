@@ -8,7 +8,7 @@ import {
   REPAIR_INSTRUCTIONS,
   RepairSchema,
 } from "./repair.js";
-import type { Message, ModelProvider, TextResponse, TokenUsage } from "./types.js";
+import type { Message, ModelProvider, TextResponse, TokenUsage, ToolResult } from "./types.js";
 
 /** Attempts per `generateObject` call: the first try plus two retries with feedback. */
 export const DEFAULT_MAX_ATTEMPTS = 3;
@@ -204,6 +204,23 @@ export function withPerCallText(messages: readonly Message[], text: string): Mes
     i === last
       ? { ...m, content: `${m.content}\n\n${text}`, stablePrefixLength: m.stablePrefixLength ?? m.content.length }
       : m,
+  );
+}
+
+/**
+ * `messages` with `text` added at the end. When the last message is tool results, it goes into the last of them: with a
+ * new user message, some thinking models (DeepSeek) lose their thoughts of the turns before, and the cache with them.
+ */
+export function withNote(messages: readonly Message[], text: string): Message[] {
+  const last = messages.at(-1);
+  if (last?.role !== "user" || !last.toolResults?.length || last.content !== "") return withPerCallText(messages, text);
+  return [...messages.slice(0, -1), { ...last, toolResults: withResultNote(last.toolResults, text) }];
+}
+
+/** `results` with `text` at the end of the last one. */
+export function withResultNote(results: readonly ToolResult[], text: string): ToolResult[] {
+  return results.map((result, i) =>
+    i === results.length - 1 ? { ...result, output: `${result.output}\n\n${text}` } : result,
   );
 }
 

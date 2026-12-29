@@ -273,6 +273,25 @@ describe("CheckWorktree setup", () => {
     }
   });
 
+  it("can start setup ahead of the first run, which waits for it instead of running it again", async () => {
+    const { worktree, v1, sameDeps, setupRuns } = await project();
+    try {
+      worktree.startSetup(v1);
+      expect((await worktree.run(sameDeps, ["setup", "build"])).ok).toBe(true);
+      expect(await setupRuns()).toBe(1);
+    } finally {
+      await worktree.dispose();
+    }
+  });
+
+  it("goes on when setup started ahead fails, and can be disposed of while it runs", async () => {
+    const { worktree, v1 } = await project();
+    worktree.startSetup("0000000000000000000000000000000000000000");
+    expect((await worktree.run(v1, ["build"])).ok).toBe(true);
+    worktree.startSetup(v1);
+    await worktree.dispose();
+  });
+
   it("runs setup again only when the dependency manifests change", async () => {
     const { worktree, v1, sameDeps, newPackage, setupRuns } = await project();
     try {

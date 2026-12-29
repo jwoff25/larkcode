@@ -5318,6 +5318,8 @@ you get has it fixed. Most chunks have nothing to fix. 2. No review step.
    - Expect the page to match its mock as well as before, and `larkcode usage` to show clearly less input than a similar
      chunk used without it.
    - If the model reads a part of the design it wasn't given, the steps say "Reading the design (...)".
+   - The steps show the logic review and the design review at the same time, and one round of fixes for both. After it
+     the design review looks at the page again.
 2. Open **Settings**, change something else and save. Run `larkcode config`: `chunks.lean` is still `on`.
 3. Run `larkcode config unset chunks.lean`: it is `off` again.
 4. Run `pnpm replay <project> --chunk "<title of a written chunk>" --dry-run`: it names the chunk and calls no model.

@@ -1,5 +1,6 @@
 import type { ModelRef } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { createProvider } from "./factory.js";
 import { InlineThoughts } from "./inline-thoughts.js";
 import { openAiTextReply, openAiToolReply, scriptedFetch } from "./testing.js";
@@ -50,6 +51,41 @@ describe("the thinking limit", () => {
       expect(JSON.stringify(second?.messages)).toContain("You have already thought about this");
     },
   );
+
+  it("leaves the thinking on when the request keeps to the prompt cache, and turns it off if that isn't enough", async () => {
+    const ref = { provider: "glm", model: "glm-5.2" } as const;
+    const tools = [{ name: "search", description: "Searches.", input: z.strictObject({}) }];
+    const toolCalls = [{ id: "c1", name: "search", input: {} }];
+    const asked = await connect(ref, [{ body: openAiToolReply(toolCalls) }]).provider.generateText({
+      ...request,
+      tools,
+    });
+    const messages = [
+      ...request.messages,
+      { role: "assistant" as const, content: "", turn: asked.turn },
+      { role: "user" as const, content: "", toolResults: [{ id: "c1", name: "search", output: "found" }] },
+    ];
+    const cached = { system: "S", messages, tools, keepsCache: true };
+
+    const once = connect(ref, [thinking(200_000), done]);
+    const reply = await once.provider.generateText(cached);
+    const [first, second] = once.bodies() as Array<{ messages: Array<{ role: string; content: string }> }>;
+    expect(once.bodies()).toHaveLength(2);
+    // The same request but for the end of the last tool result, so the cache serves all before it.
+    expect({ ...second, messages: second?.messages.slice(0, -1) }).toEqual({
+      ...first,
+      messages: first?.messages.slice(0, -1),
+    });
+    expect(second?.messages.at(-1)).toMatchObject({ role: "tool" });
+    expect(second?.messages.at(-1)?.content).toMatch(/^found\n\nYou have already thought about this/);
+
+    const twice = connect(ref, [thinking(200_000), thinking(50_000), done]);
+    const later = await twice.provider.generateText(cached);
+    expect(later.text).toBe("done");
+    expect(twice.bodies()).toHaveLength(3);
+    expect(twice.bodies()[2]).toMatchObject(off);
+    expect(later.stopped?.inputTokens).toBeGreaterThan((reply.stopped?.inputTokens ?? 0) * 2);
+  });
 
   it("asks a model without any thinking setting again as it is, once", async () => {
     const { provider, bodies } = connect({ provider: "kimi", model: "kimi-k2.7-code" }, [
