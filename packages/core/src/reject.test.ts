@@ -1,7 +1,7 @@
 import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { isFixing } from "./alternative.js";
+import { isFixing } from "./chunk-fix.js";
 import { rejectedChunkRef } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
 import { fixChunk, reject } from "./reject.js";
@@ -256,11 +256,9 @@ describe("fixChunk: sending the chunk on show back to be fixed", () => {
     expect(again.chunk.source).toBe("alternative");
     expect(await readProjectFile(root, "src/sum.mjs")).toBe("export const sum = (a, b) => Number(a) + Number(b);\n");
     const prompt = models.chunker.requests[0]?.messages[0]?.content ?? "";
-    expect(prompt).toContain("Attempt 1, marked as a fix: Adds code to src/sum.mjs.");
-    expect(prompt).toContain(
-      "What the user found wrong: sum(1, 2) gives 12 in the app\nKeep this approach and fix it.",
-    );
-    expect(prompt).not.toContain("Rejected approach");
+    expect(prompt).toContain(`<file path="src/sum.mjs">\n${SUM_V1}`);
+    expect(prompt).toContain("What the user wants fixed:\nsum(1, 2) gives 12 in the app");
+    expect(prompt).not.toContain("Line budget");
   });
 
   it("sends back a fix that returns the chunk unchanged", async () => {

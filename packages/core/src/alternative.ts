@@ -24,6 +24,7 @@ import {
   reportPreExisting,
   truncateDiff,
 } from "./chunk-code.js";
+import { chunkFixPrompt, chunkToFix, isFixing } from "./chunk-fix.js";
 import { type FileChangeRules, type FilesPrompt, LOOP_FILE_RULES } from "./chunk-loop.js";
 import {
   CHUNK_TITLE_RULE,
@@ -166,11 +167,6 @@ function renderAttempt(attempt: Attempt, patch: string | undefined, n: number): 
   return `Rejected approach ${n}: ${attempt.summary}\nThe user's reason: ${attempt.reason ?? "(none given)"}${code}`;
 }
 
-/** Whether the chunk's newest attempt was sent back to be fixed rather than rejected. */
-export function isFixing(chunk: PlanChunk): boolean {
-  return chunk.attempts.at(-1)?.kind === "fix";
-}
-
 /** A checked alternative: its commit on the base snapshot and how the plan entry should now read. */
 export interface CheckedAlternative {
   appliedSha: string;
@@ -198,15 +194,20 @@ export interface WriteAlternativeContext {
 
 /**
  * Has the chunker write a different approach to a rejected chunk, commits it on `baseSha` (objects only), and checks
- * that it changes something, differs from every rejected attempt and passes setup, build and tests.
+ * that it changes something, differs from every rejected attempt and passes setup, build and tests. A chunk sent back
+ * to be fixed isn't written again: the chunker goes on from the code the user saw (see `chunkToFix`).
  * Problems go back to the chunker, up to `MAX_CHUNK_CODE_ROUNDS`. The line budget is best effort and never costs a
  * round: an oversized alternative that builds is kept, marked `overBudget`.
  * @throws LarkCodeError when the chunker fails or no alternative passes after the last round.
  */
 export async function writeAlternative(context: WriteAlternativeContext): Promise<CheckedAlternative> {
-  const { chunker, git, baseSha, input, explorer, latestVersion, onProgress, signal } = context;
+  const { chunker, git, baseSha, input, explorer, onProgress, signal } = context;
   const worktree = rememberingRuns(context.worktree, git);
-  const writer = new FilesWriter(alternativePrompt, {
+  const toFix = await chunkToFix(git, input.chunk, baseSha);
+  const prompt = toFix === undefined ? alternativePrompt : chunkFixPrompt(alternativePrompt);
+  // The versions of a chunk the user has seen are settled; a fix isn't the time to change them.
+  const latestVersion = toFix === undefined ? context.latestVersion : undefined;
+  const writer = new FilesWriter(prompt, {
     provider: chunker,
     git,
     baseSha,
@@ -218,8 +219,8 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
     signal,
   });
   let hasAskedForCurrentVersions = false;
-  const crashWatch = new DependencyCrashWatch(latestVersion);
-  let problems: AlternativePromptInput["problems"];
+  const crashWatch = new DependencyCrashWatch(context.latestVersion);
+  let problems: AlternativePromptInput["problems"] = toFix && { previous: toFix, issues: [] };
   let failures: string[] = [];
   /** The checked attempt that got furthest, delivered when none passes, so a fix never just fails. */
   let furthest: { appliedSha: string; planChunk: PlanChunk; outcome: Extract<CheckOutcome, { ok: false }> } | undefined;
@@ -231,7 +232,7 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
     onProgress({ type: "chunk-rewriting", round });
     if (problems !== undefined && needsDiagnosis && writer.needsDiagnosis) {
       // As the chat does it: follow the error into the project, say what's wrong, then write the fix.
-      const diagnosis = await diagnoseFailure(chunker, alternativePrompt, { ...input, problems }, { signal, explorer });
+      const diagnosis = await diagnoseFailure(chunker, prompt, { ...input, problems }, { signal, explorer });
       if (diagnosis !== undefined) {
         narrate(diagnosisNote(diagnosis));
         problems = { ...problems, issues: [diagnosisIssue(diagnosis), ...problems.issues] };
@@ -344,10 +345,9 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
         furthest = { appliedSha: sha, planChunk, outcome };
       }
     }
-    // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
     onProgress({ type: "chunk-rewrite-failed", round, issues });
     failures = issues;
-    problems = { previous: value, issues: [...issues, ...sizes.oversize.map((o) => o.message)] };
+    problems = { previous: value, issues };
   }
   if (furthest !== undefined) {
     onProgress({

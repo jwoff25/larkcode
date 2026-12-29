@@ -5438,6 +5438,13 @@ the same, and the chunks are numbered in order. 2. The HLD is written whole agai
 
 **Expected:** no review of your edits. The next chunk is there within seconds, and both files are still changed.
 
+### CR-8 A small fix to a chunk stays small
+
+1. When a chunk of several files is on show, ask in the chat for one small thing to be fixed in it.
+
+**Expected:** within a few minutes the chunk is back with only that changed. The rest of its code is as it was, line for
+line, and a chunk over the line budget isn't made shorter.
+
 ## Notifications (NT)
 
 ### NT-1 A chunk, a quiz and manual tests while you are in another app

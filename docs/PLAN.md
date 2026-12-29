@@ -558,6 +558,11 @@ an approved alternative) re-plans only the chunks it affects, and the user appro
   to three rounds. The plan entry is rewritten for the new approach and the chunk is presented with source
   `alternative`. Whenever a chunk is prepared later (after `back`, say) and its planned code would repeat a rejected
   attempt, an alternative is written instead. `back` at ALTERNATIVE reopens the previous chunk.
+- **A fix starts from the chunk the user saw** (`chunk-fix.ts`). A problem reported in the chat takes the same way as a
+  rejection, but `chunkToFix` puts the chunk's files in place first, so the chunker edits them; the `chunk_fix` prompt
+  asks for the smallest change and says nothing about size. It used to get the project from before the chunk and the
+  code as a diff, and wrote everything again: 376k output tokens and a lost feature for three small things. Only when
+  the project's own copy of those files has changed since is the chunk written again.
 - **Approving a change of direction → REPLAN.** When an approval brings a direction change (from the review) or an
   approved alternative (which also adds a decisions-log entry naming the rejected approach and the new one), and
   chunks remain, the session moves to REPLAN with the change recorded in `replan.json`. The CLI runs the re-plan at

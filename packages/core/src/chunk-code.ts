@@ -633,10 +633,10 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     else furthest = furthestOf(furthest, { sha, output: value, outcome, issue: issues[0] });
     if (round < rounds)
       narrate(retryNote(round, { undeclared: undeclaredNames(undeclared), unused, unwired, outcome, preExisting }));
-    // Only real problems are reported and fail the step; sizes just ride along as feedback for the retry.
+    // Its size isn't mentioned: one chunk can't split itself, and cutting working code to fit costs more than it saves.
     onProgress({ type: "chunk-rewrite-failed", round, issues });
     failures = issues;
-    problems = { previous: value, issues: [...issues, ...sizes.oversize.map((o) => o.message)] };
+    problems = { previous: value, issues };
     // A check failed, or the build left code unused or unwired: worth a look at the project before the fix.
     needsDiagnosis = true;
   }
