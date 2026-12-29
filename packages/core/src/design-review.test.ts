@@ -222,6 +222,7 @@ describe("the design review of a just-in-time UI chunk", () => {
   it.each([
     { keep: "after", bugs: 0, kept: 2 },
     { keep: "before", bugs: 0, kept: 1 },
+    { keep: "before then after", bugs: 0, kept: 3 },
     { keep: "before", bugs: 1, kept: 3 },
   ])(
     "with a lean start, fixes both reviews' findings at once, looks again, and keeps the page $keep the last fix ($bugs bugs left)",
@@ -243,6 +244,7 @@ describe("the design review of a just-in-time UI chunk", () => {
         severity,
       });
       const compared: string[] = [];
+      const verdicts = keep.split(" then ");
       const looks = [[problem("the margin", "minor")], [problem("the lamp", "major"), problem("the shadow", "minor")]];
       const reviewed: string[] = [];
       const planner = scriptedProvider([]);
@@ -250,7 +252,7 @@ describe("the design review of a just-in-time UI chunk", () => {
         if (request.json?.name === "design_compare") {
           compared.push(request.messages[0]?.content ?? "");
           return {
-            text: JSON.stringify({ widths: [], keep, spoiled: ["The lamp is gone."] }),
+            text: JSON.stringify({ widths: [], keep: verdicts.shift() ?? keep, spoiled: ["The lamp is gone."] }),
             usage: {},
             finishReason: "stop",
             warnings: [],
@@ -273,7 +275,7 @@ describe("the design review of a just-in-time UI chunk", () => {
         })),
       });
       // The page, its mock, and the page after each fix.
-      const page = renderer([at(90), at(10), at(10), at(10)]);
+      const page = renderer([at(90), at(10), at(10), at(10), at(10)]);
 
       await presentChunk(root, {
         providerFor: (role) =>
@@ -284,8 +286,8 @@ describe("the design review of a just-in-time UI chunk", () => {
         renderPage: page,
       });
 
-      expect(chunker.requests).toHaveLength(kept === 3 ? 4 : 3);
-      if (kept === 3) expect(chunker.requests[3]?.messages.at(-1)?.content).toContain("worse: The lamp is gone.");
+      expect(chunker.requests).toHaveLength(keep === "after" ? 3 : 4);
+      if (keep !== "after") expect(chunker.requests[3]?.messages.at(-1)?.content).toContain("worse: The lamp is gone.");
       const [first, second] = chunker.requests.slice(1).map((request) => request.messages.at(-1)?.content);
       for (const found of ["No total.", "80px too low", "the margin: It is off."]) expect(first).toContain(found);
       expect(second).toContain("the lamp: It is off.");
@@ -296,7 +298,7 @@ describe("the design review of a just-in-time UI chunk", () => {
       expect(secondLook).toContain("This is your second look.");
       expect(secondLook).toContain("the margin: It is off.");
       expect(await readFile(join(root, "index.html"), "utf8")).toBe(versions[kept]);
-      expect(compared).toHaveLength(1);
+      expect(compared).toHaveLength(keep !== "after" && bugs === 0 ? 2 : 1);
       expect(compared[0]).toContain("After the changes, at the mobile width (390px)");
     },
   );

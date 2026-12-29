@@ -438,7 +438,7 @@ function whyDropped(err: LarkCodeError): string {
 /**
  * The commit of `written` with a review's `issues` fixed, and then once more with what `remaining` still finds on its
  * chunk. A fix that doesn't pass the checks is dropped for the version before it. So is a last one that spoiled the page,
- * or, where that would lose more than the page's looks (`canGoBack`), what it spoiled is put right.
+ * after one more try, and the user hears what is still open; or, where that would lose more than the page's looks (`canGoBack`), what it spoiled is put right.
  */
 async function fixedAfterReview(
   context: GenerateChunkContext,
@@ -462,7 +462,10 @@ async function fixedAfterReview(
       const worse = last.sha === fixed.sha ? [] : await spoiled(last.sha);
       if (worse.length === 0) return last.sha;
       if (canGoBack()) {
-        narrate("The last fixes made the page look worse, so I kept the version before them.");
+        narrate("The last fixes made the page look worse, so the chunker tries them once more on the version before.");
+        const again = await fixReviewed(checked, fixed, [...left, avoiding(worse), LAST_FIX_NOTE]);
+        if (again.sha !== fixed.sha && (await spoiled(again.sha)).length === 0) return again.sha;
+        narrate(`Those fixes didn't help either, so I kept the version before them. ${stillOpen(left)}`);
         return fixed.sha;
       }
       kept = last;
@@ -470,7 +473,9 @@ async function fixedAfterReview(
       return (await fixReviewed(checked, last, designFixIssues(worse))).sha;
     } catch (err) {
       if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
-      narrate(`The last fixes ${whyDropped(err)}, so I kept the version before them.`);
+      narrate(
+        `The last fixes ${whyDropped(err)}, so I kept the version before them. ${kept === fixed ? stillOpen(left) : ""}`,
+      );
       return kept.sha;
     }
   } catch (err) {
@@ -536,6 +541,20 @@ const LAST_FIX_NOTE =
   "This is the last round, and everything not named above is right by now. Make the smallest change that settles each " +
   "point, and don't rebuild, restyle or move anything else. Leave a point as it is when settling it would risk that.";
 
+/** What an earlier try at the same fixes spoiled, so the next one doesn't. */
+function avoiding(worse: readonly string[]): string {
+  return (
+    "An earlier try at these points was dropped, as it did this to the page. Settle them in another way:\n" +
+    worse.map((problem) => `- ${problem}`).join("\n")
+  );
+}
+
+/** What the user should look at, when the chunk is handed over with problems the reviews found. */
+function stillOpen(left: readonly string[]): string {
+  const known = left.filter((issue) => !REVIEW_NOTES.has(issue));
+  return `Still open, so have a look at them yourself:\n${known.map((issue) => `- ${headline(issue)}`).join("\n")}`;
+}
+
 const LOGIC_FIX_NOTE =
   "These come from another model's review of the chunk, which passes its checks. Look at each one in the code and " +
   "in the design's own words first: a test of the reviewer's only shows what the code does, not that it is wrong. " +
@@ -590,13 +609,16 @@ function fixReviewed(
 
 /** The design review's issues as the chunker gets them: a fix to the chunk, keeping what already works. */
 function designFixIssues(issues: readonly string[]): string[] {
-  return [
-    ...issues,
-    "These come from LarkCode's design review of the chunk's screenshots and styles. Fix them within the chunk's " +
-      "files, the mocks and the design system, and keep everything else the chunk does. Move, resize or redraw a part " +
-      "of the approved design that is in the wrong place; never hide it or take it out, at any width.",
-  ];
+  return [...issues, DESIGN_FIX_NOTE];
 }
+
+const DESIGN_FIX_NOTE =
+  "These come from LarkCode's design review of the chunk's screenshots and styles. Fix them within the chunk's " +
+  "files, the mocks and the design system, and keep everything else the chunk does. Move, resize or redraw a part " +
+  "of the approved design that is in the wrong place; never hide it or take it out, at any width.";
+
+/** What follows the reviews' problems, for the chunker only. */
+const REVIEW_NOTES: ReadonlySet<string> = new Set([LOGIC_FIX_NOTE, DESIGN_FIX_NOTE]);
 
 function generateContext(context: GenerateChunkContext): CheckedChunkContext<ChunkGeneratePromptInput> {
   const { input, start } = context;
