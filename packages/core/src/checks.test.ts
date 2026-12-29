@@ -574,7 +574,7 @@ describe("a test that fails by chance", () => {
 
     expect(outcome.ok).toBe(true);
     expect(notes).toEqual([
-      "A test failed once and passed when run again, so it isn't this chunk's doing: FAIL old.test.mjs > waits",
+      "A test failed once and passed when run again, so it depends on timing or on another test: FAIL old.test.mjs > waits",
     ]);
   });
 

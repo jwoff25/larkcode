@@ -144,8 +144,9 @@ export function rememberingRuns(
     if (lines.length === 0 || lines.some((line) => tests.some((test) => line.includes(test)))) return outcome;
     const again = await worktree.runAgain(sha, ["test"]);
     if (!again.ok) return outcome;
-    narrate(`A test failed once and passed when run again, so it isn't this chunk's doing: ${lines[0]}`);
-    return { ok: true, passed: [...steps], skipped: [] };
+    const onceFailed = lines[0] ?? "";
+    narrate(`A test failed once and passed when run again, so it depends on timing or on another test: ${onceFailed}`);
+    return { ok: true, passed: [...steps], skipped: [], onceFailed };
   };
 
   /** The runs of each tree, with the steps each was for. */
@@ -180,7 +181,7 @@ export function rememberingRuns(
 /** What `outcome`, of a run that began with `steps`, would have been had it ended with them. */
 function outcomeUpTo(outcome: CheckOutcome, steps: readonly CheckStep[]): CheckOutcome {
   const only = (done: readonly CheckStep[]) => done.filter((step) => steps.includes(step));
-  if (outcome.ok) return { ok: true, passed: only(outcome.passed), skipped: only(outcome.skipped) };
+  if (outcome.ok) return { ...outcome, passed: only(outcome.passed), skipped: only(outcome.skipped) };
   // Everything before the step that failed has passed, or has no command.
   return steps.includes(outcome.step) ? outcome : { ok: true, passed: [...steps], skipped: [] };
 }
@@ -377,7 +378,13 @@ export function apiKeyEnvNames(config: Pick<Config, "models">): string[] {
 
 /** The result of running some check steps on one commit. Steps without a configured command are skipped. */
 export type CheckOutcome =
-  | { ok: true; passed: CheckStep[]; skipped: CheckStep[] }
+  | {
+      ok: true;
+      passed: CheckStep[];
+      skipped: CheckStep[];
+      /** A failure that was gone when the tests ran again (see `rememberingRuns`). */
+      onceFailed?: string;
+    }
   | { ok: false; step: CheckStep; command: Command; result: CommandResult };
 
 /**

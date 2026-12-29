@@ -658,7 +658,12 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       const ran = outcome.passed.filter((step) => worktree.commandFor(step) !== undefined);
       if (ran.length === 0) return { output: "The project has no check commands set up, so nothing ran." };
       this.passedCommit = sha;
-      return { output: `Everything passes (${ran.join(", ")}).` };
+      const once =
+        outcome.onceFailed === undefined
+          ? ""
+          : `\nOne test failed the first time and passed when run again: ${outcome.onceFailed}\nIf your changes can ` +
+            "cause that (a timer or connection left open, say), fix it. Otherwise leave it alone.";
+      return { output: `Everything passes (${ran.join(", ")}).${once}` };
     }
     const comparison = await compareWithBase(
       worktree,
