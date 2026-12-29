@@ -119,7 +119,7 @@ export async function generateObject<T>(
     // back: it is only the start of an answer, and resending it fills the context the retry needs.
     const sentBack = isCutOff ? "" : response.text.trim();
     messages.push({ role: "assistant", content: sentBack || (isCutOff ? "(reply cut off)" : "(empty reply)") });
-    messages.push({ role: "user", content: feedbackFor(parsed, isCutOff) });
+    messages.push({ role: "user", content: feedbackFor(parsed, response.text, isCutOff) });
   }
   throw new StructuredOutputError(provider.id, rejected);
 }
@@ -284,9 +284,15 @@ export const CUT_OFF_FEEDBACK =
   "working it out. Answer now with the JSON value only: decide quickly, don't recount or second-guess, and keep " +
   "every text field short.";
 
+/** Sent instead when the reply itself was long: it needs fewer words, not less in it. */
+export const LONG_REPLY_CUT_OFF_FEEDBACK =
+  "Your last reply was cut off at the output limit before the JSON was finished. Write the JSON value again from the " +
+  "start, and nothing else. Leave nothing out that belongs in it: every entry, name, value and rule stays. Save room in " +
+  "the wording only, with short sentences and nothing said twice.";
+
 /** What a rejected reply is answered with: the problems, and whether to correct it in place or write it again. */
-function feedbackFor({ error, draft }: Rejection, isCutOff: boolean): string {
-  if (isCutOff) return CUT_OFF_FEEDBACK;
+function feedbackFor({ error, draft }: Rejection, text: string, isCutOff: boolean): string {
+  if (isCutOff) return text.length >= MIN_REPAIR_CHARS ? LONG_REPLY_CUT_OFF_FEEDBACK : CUT_OFF_FEEDBACK;
   if (draft)
     return `Parts of your answer don't fit:\n${describeIssues(draft.value, draft.issues)}\n\n${REPAIR_INSTRUCTIONS}`;
   return `${error}\n\nSend the corrected JSON value only, the whole of it and not only what changes.`;

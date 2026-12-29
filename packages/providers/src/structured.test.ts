@@ -6,6 +6,7 @@ import {
   CUT_OFF_FEEDBACK,
   extractJson,
   generateObject,
+  LONG_REPLY_CUT_OFF_FEEDBACK,
   schemaInstructions,
   withNote,
   withPerCallText,
@@ -90,6 +91,17 @@ describe("generateObject", () => {
     await generateObject(provider, request());
 
     expect(requests[1]?.messages.at(-1)?.content).toContain("cut off");
+  });
+
+  it("asks for the whole of a long reply again, worded more briefly, when it was cut off", async () => {
+    const { provider, requests } = scriptedProvider([
+      { text: `{"steps": ["${"long ".repeat(1000)}`, finishReason: "length" },
+      valid,
+    ]);
+
+    await generateObject(provider, request());
+
+    expect(requests[1]?.messages.at(-1)?.content).toBe(LONG_REPLY_CUT_OFF_FEEDBACK);
   });
 
   it("retries a cut-off reply without thinking, and doesn't send the cut-off text back", async () => {

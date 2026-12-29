@@ -320,7 +320,9 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   "about N lines … don't count lines while you work"): "at most N lines" sent DeepSeek on the Token Plan, which ignores
   the thinking budget, into recounting its draft until all 32k output tokens were reasoning. After a cut-off reply,
   `generateObject` retries with `thinking: false` (reasoning off, or as low as the model goes, for that
-  request) and doesn't resend the partial reply. A fix round the chunker still can't answer (`fixRoundGaveUp`) ends
+  request) and doesn't resend the partial reply. A long one is asked for in full with fewer words
+  (`LONG_REPLY_CUT_OFF_FEEDBACK`): "keep every text field short" had shrunk a 34 KB LLD to 4.5 KB. DeepSeek V4 on Model
+  Studio gets 128,000 tokens for its reply (`DEEPSEEK_REPLY_TOKENS`), since a 28-chunk LLD needs about 40,000. A fix round the chunker still can't answer (`fixRoundGaveUp`) ends
   the rounds: the attempt that got furthest is shown with the `chunk-unchecked` warning instead of the step failing.
 - **Crashes inside a package** (`dependency-crash.ts`). A failed build or test whose trace lies entirely in installed
   packages (node_modules, site-packages, the Cargo registry, the Go module cache, gems, Composer's vendor folder, the

@@ -2,7 +2,7 @@ import type { ModelRef } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ProviderConfigError } from "./errors.js";
-import { contextWindowOf, createProvider, QWEN_DEFAULT_MAX_OUTPUT_TOKENS } from "./factory.js";
+import { contextWindowOf, createProvider, DEEPSEEK_REPLY_TOKENS, QWEN_DEFAULT_MAX_OUTPUT_TOKENS } from "./factory.js";
 import { generateObject } from "./structured.js";
 import { openAiTextReply, openAiToolReply, scriptedFetch } from "./testing.js";
 import { QWEN_THINKING_BUDGET } from "./thinking.js";
@@ -267,7 +267,7 @@ describe("createProvider: Chinese model makers", () => {
         });
         return requests[0]?.body as Record<string, unknown>;
       };
-      expect((await bodyFor(tokenPlan)).max_tokens).toBeGreaterThan(QWEN_DEFAULT_MAX_OUTPUT_TOKENS);
+      expect((await bodyFor(tokenPlan)).max_tokens).toBeGreaterThan(DEEPSEEK_REPLY_TOKENS);
       expect(await bodyFor(tokenPlan)).not.toHaveProperty("reasoning_effort");
       expect(await bodyFor({ ...tokenPlan, effort: "low" })).toMatchObject({ reasoning_effort: "low" });
       expect(await bodyFor({ ...tokenPlan, effort: "low" }, false)).not.toHaveProperty("reasoning_effort");

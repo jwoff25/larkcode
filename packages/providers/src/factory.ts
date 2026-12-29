@@ -72,6 +72,20 @@ export function contextWindowOf({ provider, model, maxContext }: ModelRef): numb
 /** The output limit for Qwen when `maxOutputTokens` isn't set. Model Studio counts only the reply in it. */
 export const QWEN_DEFAULT_MAX_OUTPUT_TOKENS = 32_768;
 
+/**
+ * The room for a DeepSeek V4 reply on Model Studio, besides its thinking: a Low Level Design with some 30 chunks takes
+ * about 40,000 tokens, and the models allow 393,216. Thinking that runs away is stopped by its own limit, so this one
+ * only has to end a reply that repeats itself.
+ */
+export const DEEPSEEK_REPLY_TOKENS = 128_000;
+
+/** The output limit for a Model Studio model: DeepSeek's counts its thinking too, Qwen's only the reply. */
+function modelStudioOutputLimit(ref: ModelRef): number {
+  if (!ref.model.startsWith("deepseek")) return QWEN_DEFAULT_MAX_OUTPUT_TOKENS;
+  const reply = ref.model.startsWith("deepseek-v4") ? DEEPSEEK_REPLY_TOKENS : QWEN_DEFAULT_MAX_OUTPUT_TOKENS;
+  return reply + maxThinkingOf(ref);
+}
+
 /** The DeepSeek models that Model Studio documents a `low` reasoning effort for; the others take `high` and `max`. */
 const LOW_EFFORT_DEEPSEEK = /^deepseek-v4(\.1-flash|-flash-0731|-pro-0813)/;
 
@@ -265,10 +279,7 @@ function createForEffort(ref: ModelRef, options: CreateProviderOptions): ModelPr
       });
       return createAiSdkProvider({
         ...common,
-        // DeepSeek's output limit counts its thinking too, so the reply gets the same room as on Qwen.
-        defaultMaxOutputTokens:
-          ref.maxOutputTokens ??
-          QWEN_DEFAULT_MAX_OUTPUT_TOKENS + (ref.model.startsWith("deepseek") ? maxThinkingOf(ref) : 0),
+        defaultMaxOutputTokens: ref.maxOutputTokens ?? modelStudioOutputLimit(ref),
         model: alibaba.chatModel(ref.model),
         capabilities: { ...base, structuredOutput: "json-mode" },
         providerOptions: { alibaba: { thinkingBudget: thinkingBudgetOf(ref) } },
