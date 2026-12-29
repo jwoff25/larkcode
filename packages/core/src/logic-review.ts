@@ -120,7 +120,11 @@ const thoroughLogicReviewPrompt: RolePrompt<LogicPromptInput, z.infer<typeof Log
     "concrete input that code easily gets wrong (empty, the boundary itself, a duplicate, a bad value, a second call) " +
     "and follow it through the code, line by line, to its actual result. Compare that with the requirement's words, " +
     "not with what the code seems to intend or what its tests expect: they were written by the same author. Every " +
-    "requirement that isn't met is also a problem.",
+    "requirement that isn't met is also a problem.\n\n" +
+    "Where the chunk takes out existing code, what that code did is a requirement too, unless the chunk is asked to " +
+    "change it: compare each condition, default and order in the lines taken out with what does that job now, for " +
+    "the same unusual input. Something the request says goes wrong in one place also has to be right wherever else " +
+    "the project does the same thing.",
   schema: ThoroughLogicReviewSchema,
 };
 

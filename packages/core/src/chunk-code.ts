@@ -133,6 +133,15 @@ export interface ChunkPathOptions {
   tests?: readonly string[];
 }
 
+/**
+ * Whether `path` is the `__init__.py` of a folder one of `files` is in. Python can't import from a new folder without
+ * it, and plans tend to forget it.
+ */
+function isPackageMarkerFor(path: string, files: readonly string[]): boolean {
+  const folder = /^(.+\/)__init__\.py$/.exec(path)?.[1];
+  return folder !== undefined && files.some((file) => file.endsWith(".py") && file.startsWith(folder));
+}
+
 /** Says why a chunk may not change a path, or undefined when it may (see `chunkCodeOutputSchema`). */
 export function chunkPathRule(
   allowedFiles: readonly string[],
@@ -147,6 +156,7 @@ export function chunkPathRule(
         : undefined;
     }
     if (allowed.has(path) || isDependencyFileForAnyChunk(path) || isToolConfigFile(path)) return undefined;
+    if (isPackageMarkerFor(path, allowedFiles)) return undefined;
     return (
       `${path} isn't one of this chunk's files (${allowedFiles.join(", ")})` +
       (wiringFiles.length > 0 ? ", an existing program file" : "") +

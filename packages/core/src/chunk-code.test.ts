@@ -33,6 +33,15 @@ describe("chunkCodeOutputSchema", () => {
     );
   });
 
+  it("lets a chunk make its Python folders importable, but no others", () => {
+    const schema = chunkCodeOutputSchema(["app/test/test_sum.py"]);
+    const result = (path: string) => schema.safeParse({ files: [{ path, content: "" }] }).success;
+    expect(result("app/test/__init__.py")).toBe(true);
+    expect(result("app/__init__.py")).toBe(true);
+    expect(result("lib/__init__.py")).toBe(false);
+    expect(result("app/test/helpers.py")).toBe(false);
+  });
+
   it("lets any chunk fix a tool's config file, but never an env file or one in a dot-folder", () => {
     const schema = chunkCodeOutputSchema(chunk.files);
     const file = (path: string) => schema.safeParse({ files: [{ path, content: "x\n" }] }).success;

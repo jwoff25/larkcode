@@ -478,9 +478,7 @@ async function logicIssues(
   const { spec, lld } = isLean ? leanDesigns({ ...input, designCode: "" }).designs : input;
   const { chunk, laterChunks } = input;
   const issues = await reviewChunkLogic(
-    start === "lean"
-      ? { reviewer: keepingCache(logicReviewer), depth: "thorough", signal }
-      : { reviewer: logicReviewer, signal },
+    { reviewer: logicReviewer, depth: start === "lean" ? "thorough" : "standard", signal },
     { spec, lld, chunk, laterChunks, sentBack, files: await changedFiles(git, baseSha, written.sha) },
   );
   if (issues.length > 0) {
@@ -490,11 +488,6 @@ async function logicIssues(
     );
   }
   return issues;
-}
-
-/** `provider`, with every request marked as one its prompt cache should go on serving. */
-function keepingCache(provider: ModelProvider): ModelProvider {
-  return { ...provider, generateText: (request) => provider.generateText({ ...request, keepsCache: true }) };
 }
 
 const LOGIC_FIX_NOTE =

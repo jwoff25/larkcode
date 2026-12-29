@@ -24,5 +24,10 @@ export const CODE_CRAFT_RULES = [
   "- Do the better thing in the first place. When you know a more robust or idiomatic approach (validate input, " +
     "handle and report errors, close resources, avoid races, use parameterised queries, keep secrets out of the " +
     "code), write it. Never ship a shortcut with a note about what a real version should do.",
+  "- Whatever comes from outside (arguments, requests, files, messages) can hold any value: empty, huge, negative, " +
+    "malformed, repeated. Each gets a sensible result or a clear error, never a crash or a silent wrong answer.",
+  "- When you replace existing code, first note what it does with unusual input (what it skips, trims, defaults, " +
+    "sorts or tolerates, and on what condition). Keep all of that unless the change asks for something else, and " +
+    "test what is easy to lose.",
   "- Write unit tests for each function with behaviour worth testing, in the project's usual test layout.",
 ].join("\n");
