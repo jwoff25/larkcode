@@ -5332,6 +5332,7 @@ you get has it fixed. Most chunks have nothing to fix. 2. No review step.
    history and its LarkCode state are unchanged.
 5. Run `pnpm bench <project> --dry-run`: it names the tasks in `bench/`. Without `--dry-run` it writes each with the
    project's models (this uses your plan) and prints how many hidden tests each passed. The project is unchanged.
+   With `--reviews <its results folder>` it writes nothing and reviews those chunks again, into `reviews.json`.
 
 ### LP-5 Thinking effort
 

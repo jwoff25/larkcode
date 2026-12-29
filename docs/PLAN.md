@@ -359,9 +359,10 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   back minor problems too, and has the reviewer look again after the fixes. So does the logic review, for any kind of
   code, and what they still find gets one more fix. The logic review is `thorough` too: it lists each requirement
   and traces a tricky input through the code for it, and proves a problem with a test file, which LarkCode runs: one
-  whose test passes is dropped. The design review compares each width with the mock part by part. The chunker can run one test file (`run_test`, `single-test.ts`), also a
-  throwaway one that never enters the chunk, on its changes or on the project before them. It is offered when LarkCode
-  can narrow the project's test command to one file. While the model writes, dependencies are installed and the project
+  whose test passes is dropped. Each problem also names the words of the design it breaks, which the chunker checks
+  first: a failing test shows what the code does, not that it is wrong. The design review compares each width with the
+  mock part by part. The chunker can run one test file (`run_test`, `single-test.ts`), also a throwaway one that never
+  enters the chunk, on its changes or on the project before them. It is offered when LarkCode can narrow the project's test command to one file. While the model writes, dependencies are installed and the project
   as it was is checked (`CheckWorktree.runAhead`), to compare a failure with, and the pages before the chunk are opened then too, in a worktree of their own
   (`openEarlierPages`). The explanation is
   written while the reviews run, and again only when they change the chunk (`explainingAhead`). To keep the prompt cache, whatever LarkCode says
@@ -373,6 +374,8 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   (`packages/desktop/src/replay`). It calls real models. `pnpm bench <project>` does the same with the small projects in
   `bench/` (an API, a bug fix, a refactoring, a command line tool and three harder ones), and scores each chunk with tests the model never
   sees: the chunk's own tests come from its author, so they can't tell what the author missed.
+  `pnpm bench <project> --reviews <results folder>` has only the logic review read chunks a bench wrote before
+  (`review-bench.ts`), to compare reviews by what they find and what they take.
 - **Logic review** (`logic-review.ts`). A chunk that passed its checks is read by the planner's model for bugs and for
   things its intent or items ask for that aren't there. A bug must quote code that is really in a changed file, or it is
   dropped. What is left goes to the chunker, which may keep code it finds is right; when no fix passes the checks in 2

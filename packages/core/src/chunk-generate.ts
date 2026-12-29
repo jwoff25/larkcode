@@ -512,7 +512,8 @@ async function logicIssues(
 }
 
 const LOGIC_FIX_NOTE =
-  "These come from another model's review of the chunk, which passes its checks. Look at each one in the code first. " +
+  "These come from another model's review of the chunk, which passes its checks. Look at each one in the code and " +
+  "in the design's own words first: a test of the reviewer's only shows what the code does, not that it is wrong. " +
   "Fix the ones that are right, with a test where the project has tests, and leave the code as it is for any that " +
   "is wrong. Keep everything else the chunk does.";
 

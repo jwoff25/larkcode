@@ -144,6 +144,7 @@ describe("the thorough logic review", () => {
   it("runs the reviewer's test of a problem, drops one whose test passes, and sends the failing one along", async () => {
     const test = (name: string) => ({ path: `${name}.test.mjs`, content: `// ${name}\n` });
     const problems = ["passes", "fails", "broken"].map((name) => ({ ...BUG, problem: name, test: test(name) }));
+    Object.assign(problems[1] ?? {}, { requirement: "Adds two numbers." });
     const { provider } = scriptedProvider([JSON.stringify({ requirements: [], problems })]);
     const issues = await reviewChunkLogic(
       {
@@ -157,7 +158,9 @@ describe("the thorough logic review", () => {
       input,
     );
     expect(issues).toHaveLength(2);
-    expect(issues[0]).toContain("fails How it shows: sum(1, 2) gives -1.\nThis test fails because of it:");
+    expect(issues[0]).toContain(
+      "fails How it shows: sum(1, 2) gives -1. It breaks: “Adds two numbers.”\nThis test fails because of it:",
+    );
     expect(issues[0]).toContain("expected 3, got -1");
     expect(issues[1]).not.toContain("This test fails");
   });

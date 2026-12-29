@@ -45,6 +45,8 @@ const MAX_REQUIREMENTS = 12;
 
 /** A problem with a test file that shows it, so LarkCode can see for itself. */
 const ProvableProblemSchema = LogicProblemSchema.extend({
+  /** The sentence of the design or request the code breaks, copied word for word; empty for a crash or the like. */
+  requirement: z.string().trim().max(600).nullish(),
   test: z.strictObject({ path: WritablePathSchema, content: z.string().min(1) }).nullish(),
 });
 type ProvableProblem = z.infer<typeof ProvableProblemSchema>;
@@ -133,6 +135,8 @@ const thoroughLogicReviewPrompt: RolePrompt<LogicPromptInput, { problems: Provab
     "change it: compare each condition, default and order in the lines taken out with what does that job now, for " +
     "the same unusual input. Something the request says goes wrong in one place also has to be right wherever else " +
     "the project does the same thing.\n\n" +
+    "Copy the words each problem breaks into `requirement`. Read them again before you report it: where they allow " +
+    "what the code does, or say nothing about it, it isn't a problem, however you would have done it yourself.\n\n" +
     "Prove what you report where the project has tests like the ones you see: give `test`, a whole new test file with " +
     "its own name beside them, in their style, that fails only because of this problem. LarkCode runs it, and drops " +
     "a problem whose test passes. Leave it null when a short test can't show the problem.",
@@ -175,9 +179,15 @@ export async function reviewChunkLogic(context: LogicReviewContext, input: Logic
   // One at a time: they share a worktree.
   for (const problem of found) {
     const run = problem.test && (await runTest?.(problem.test));
-    if (run?.result !== "passes") issues.push(describeProblem(problem) + proofOf(problem, run));
+    if (run?.result !== "passes")
+      issues.push(describeProblem(problem) + brokenRequirement(problem) + proofOf(problem, run));
   }
   return issues;
+}
+
+/** The words a bug breaks, for the chunker to judge it by; one that is missing something already has them. */
+function brokenRequirement({ kind, requirement }: ProvableProblem): string {
+  return kind === "bug" && requirement ? ` It breaks: “${requirement}”` : "";
 }
 
 /** The test that shows a problem, for the chunker to run and keep; "" when none did. */

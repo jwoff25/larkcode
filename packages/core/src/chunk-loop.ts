@@ -217,12 +217,10 @@ const RUN_TEST_TOOL: ToolDefinition = {
 
 /** When to run something small, for a loop that has `run_test`. */
 const RUN_TEST_GUIDE =
-  "Find out what code does by running it, not by working it out in your thoughts: `run_test` takes a throwaway test " +
-  "and answers in seconds. Fixing a bug, see it fail first. Replacing code, run one test with unusual input on the " +
-  "project from before (`before`) and then on yours: every difference must be one the chunk asks for. Before you " +
-  "finish, run one throwaway test that tries each thing the chunk must do with the input most likely to break it " +
-  "(empty, the boundary itself, malformed, huge, repeated, out of order), with the results the design asks for, not " +
-  "the ones your code gives. Keep in the project's tests what turned out to matter.";
+  "Where you aren't sure what code does, run it with `run_test` rather than work it out in your thoughts. Use it to " +
+  "see a bug fail before you fix it, and, when you replace code, to run one test with unusual input on the project " +
+  "from before (`before`) and then on yours: every difference must be one the chunk asks for. New code needs no " +
+  "throwaway tests: write the project's own, and run the checks.";
 
 const READ_DESIGN_TOOL: ToolDefinition = {
   name: "read_design",

@@ -161,3 +161,13 @@ test("takes a limit of 0 and refuses one below", () => {
   assert.deepEqual(agenda(events, "2026-03-01", 0), []);
   assert.equal(run(events, ["--limit=-1"]).status, 2);
 });
+
+test("leaves out monthly and yearly events from before the day asked for in its own month", () => {
+  assert.deepEqual(days("2026-01-05", { every: "month" }, "2026-03-20", 2), ["2026-04-05", "2026-05-05"]);
+  assert.deepEqual(days("2024-03-05", { every: "year" }, "2026-03-20", 2), ["2027-03-05", "2028-03-05"]);
+});
+
+test("stops quietly at the last days of the calendar", () => {
+  assert.deepEqual(days("9999-12-25", { every: "week" }), ["9999-12-25"]);
+  assert.deepEqual(days("2026-03-05", { every: "day", interval: 1_000_000_000 }), ["2026-03-05"]);
+});

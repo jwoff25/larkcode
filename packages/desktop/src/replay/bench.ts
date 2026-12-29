@@ -160,7 +160,7 @@ export async function setUpTask(taskDir: string, root: string, models: Config["m
 }
 
 /** Runs a task's hidden tests on a commit, in a worktree of its own. */
-async function scoreCommit(
+export async function scoreCommit(
   taskDir: string,
   { root, sha, env }: { root: string; sha: string; env: Env },
 ): Promise<HiddenScore> {

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,7 @@ import { scriptedProvider } from "@larkcode/providers/testing";
 import type { Role } from "@larkcode/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { benchTasks, runBench, scoreFolder, scoreOf, setUpTask } from "./bench.js";
+import { runReviewBench } from "./review-bench.js";
 
 const BENCH_DIR = fileURLToPath(new URL("../../../../bench", import.meta.url));
 const MODELS = { chunker: { provider: "ollama" as const, model: "test" } };
@@ -119,5 +120,36 @@ describe("scoreOf", () => {
   it("counts the tests, and names the ones that failed", () => {
     const tap = "TAP version 13\n# Subtest: a\nok 1 - a\n  ---\n  ok 1 - inner\nnot ok 2 - b\n1..2\n";
     expect(scoreOf(tap)).toEqual({ passed: 1, total: 2, failed: ["b"] });
+  });
+});
+
+describe("runReviewBench", () => {
+  it("reviews a chunk written before, and says how it does in its hidden tests", async () => {
+    process.env.LARKCODE_CONFIG_DIR = join(dir, "config");
+    const saved = join(dir, "results", "csv-bug-1-lean");
+    const project = join(dir, "written");
+    await setUpTask(join(BENCH_DIR, "csv-bug"), project, MODELS);
+    await writeFile(join(project, "src", "note.mjs"), "export const NOTE = 1;\n");
+    execFileSync("git", ["add", "."], { cwd: project });
+    await mkdir(saved, { recursive: true });
+    await writeFile(join(saved, "summary.json"), JSON.stringify({ task: "csv-bug" }));
+    await writeFile(join(saved, "chunk.patch"), execFileSync("git", ["diff", "--cached"], { cwd: project }));
+    const problem = { kind: "missing", file: "src/csv.mjs", quote: "", problem: "No fix.", evidence: "the request" };
+    const reviewer = scriptedProvider([JSON.stringify({ requirements: [], problems: [problem] })]);
+
+    const runs = await runReviewBench({
+      benchDir: BENCH_DIR,
+      resultDirs: [join(dir, "results")],
+      rounds: 1,
+      models: MODELS,
+      workDir: dir,
+      env,
+      providersFor: async (store) => (role: Role) => loggingCalls(reviewer.provider, role, store),
+    });
+
+    expect(runs).toMatchObject([{ chunk: "csv-bug-1-lean", round: 1, usage: { calls: 1 } }]);
+    expect(runs[0]?.issues).toEqual([expect.stringContaining("No fix.")]);
+    expect(runs[0]?.score.failed).not.toEqual([]);
+    expect(reviewer.requests[0]?.messages[0]?.content).toContain("export const NOTE = 1;");
   });
 });

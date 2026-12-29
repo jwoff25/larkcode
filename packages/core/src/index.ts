@@ -96,6 +96,7 @@ export * from "./roles.js";
 export * from "./screen-mocks.js";
 export * from "./session.js";
 export * from "./settings.js";
+export * from "./single-test.js";
 export * from "./skills.js";
 export * from "./snapshot.js";
 export * from "./snapshot-fit.js";
