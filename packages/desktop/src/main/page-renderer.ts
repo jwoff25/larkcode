@@ -39,6 +39,10 @@ export function createElectronPageRenderer(): PageRenderer {
   };
 }
 
+/** What a dev server draws over the page on its own, such as Next's badge: no part of the design. */
+const HIDE_DEV_TOOLS =
+  "nextjs-portal, #devtools-indicator, astro-dev-toolbar, .tsqd-parent-container { display: none !important; }";
+
 /** A hidden window for previewing `url`, which can't open popups, attach webviews or leave `url`'s site. */
 function previewWindow(url: string): PreviewWindow {
   const window = new BrowserWindow({ show: false, useContentSize: true, webPreferences: previewWebPreferences() });
@@ -50,6 +54,8 @@ function previewWindow(url: string): PreviewWindow {
     if (!isSameOrigin(target, origin)) event.preventDefault();
   });
   contents.on("will-attach-webview", (event) => event.preventDefault());
+  // Each time a page loads, as a dev server may load one again once it has compiled it.
+  contents.on("dom-ready", () => void contents.insertCSS(HIDE_DEV_TOOLS).catch(() => undefined));
   contents.on("console-message", (event) => {
     if (event.level === "error") consoleErrors.push(event.message);
   });
@@ -58,17 +64,12 @@ function previewWindow(url: string): PreviewWindow {
 
 type PreviewWindow = BrowserWindow & { consoleErrors: string[] };
 
-/** What a dev server draws over the page on its own, such as Next's badge: no part of the design. */
-const HIDE_DEV_TOOLS =
-  "nextjs-portal, #devtools-indicator, astro-dev-toolbar, .tsqd-parent-container { display: none !important; }";
-
 async function captureAt(window: PreviewWindow, url: string, viewport: Viewport, script: string): Promise<PageCapture> {
   const contents = window.webContents;
   window.setContentSize(viewport.width, viewport.height);
   window.consoleErrors.length = 0;
   await withTimeout(contents.loadURL(url), PAGE_LOAD_TIMEOUT_MS, `${url} didn't load within 30s`);
   await new Promise((resolve) => setTimeout(resolve, PAGE_SETTLE_MS));
-  await contents.insertCSS(HIDE_DEV_TOOLS);
   const audit: unknown = JSON.parse(String(await contents.executeJavaScript(script, true)));
   const image = await contents.capturePage();
   // A high-density screen captures at 2x or more; the model needs the page at its CSS size.

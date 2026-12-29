@@ -124,6 +124,9 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
     "- A mock shows its screen at one width. At another width the screen may be laid out anew, but it is still the same " +
     "picture: the same parts, what stands in front of what and against which background, and what touches what. " +
     "Compare those with the mock part by part, from the back to the front, before you say a width is right.\n" +
+    "- A screenshot of a state opened on its own shows only the parts this chunk built, on a throwaway page with " +
+    "made-up data. What is missing around or beside them is in the real app: never report it. Judge how the parts that " +
+    "are there look, next to the same parts of a mock, if one shows that very state.\n" +
     "- Skip what the automatic checks already found. Return no problems when the screen is right.\n" +
     `- At most ${MAX_DESIGN_PROBLEMS} problems, the worst first.\n\n` +
     writingGuide("code"),
@@ -349,17 +352,18 @@ export async function reviewChunkDesign(
   const newDifferences = async (pages: readonly PageCapture[], sha: string) => {
     const isForLater = await reviewed.textsForLater?.(sha);
     const compare = (earlier: EarlierCaptures) =>
-      pages.flatMap((page) => {
+      // A state's own page has other data and less around it than its mock, so its places and sizes prove nothing.
+      pages.filter(isFirstPage).flatMap((page) => {
         const shown = mockShownBy(page, mocks);
         const pagesBefore = {
           before: sameWidth(earlier.before, page),
           start: sameWidth(earlier.start, page),
           isForLater,
         };
-        return onItsPage(page, [
+        return [
           ...mockDifferences(page, shown, pagesBefore),
           ...(isThorough ? placementDifferences(page, shown, pagesBefore) : []),
-        ]);
+        ];
       });
     return compare(NO_EARLIER_PAGES).length === 0 ? [] : compare(await earlierPages());
   };
@@ -400,6 +404,12 @@ export async function reviewChunkDesign(
   const looked = await lookAtScreenshots(look, reviewed, { captures, mocks, earlier: before, automatic });
   const issues = [...automatic, ...looked];
   if (!isThorough) return { issues, remaining: measureAgain, spoiled };
+  if (hidden !== undefined) {
+    // One look, one round of fixes: more rounds argued over what the made-up page left out. Only what the fixes break
+    // is worth another.
+    const broken = async (sha: string) => newIssues(auditOf(await captureAgain(sha)), automatic);
+    return { issues, remaining: broken, spoiled: async () => [] };
+  }
   let last: { pages: readonly PageCapture[]; found: readonly string[] } = { pages: captures, found: automatic };
   const lookAgain = async (sha: string) => {
     const pages = await captureAgain(sha);
@@ -476,6 +486,10 @@ export interface ChunkDesignReview {
 
 function sameWidth(captures: readonly PageCapture[], capture: PageCapture): PageCapture | undefined {
   return captures.find((c) => c.viewport.name === capture.viewport.name && c.state === capture.state);
+}
+
+function isFirstPage(capture: PageCapture): boolean {
+  return capture.state === undefined;
 }
 
 /** `issues` with the state they were found in, for a page of a `StatePreview`. */

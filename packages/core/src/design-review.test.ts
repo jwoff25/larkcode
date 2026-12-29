@@ -327,7 +327,7 @@ describe("the design review of a just-in-time UI chunk", () => {
     },
   );
 
-  it("opens the states the first page doesn't show on a throwaway page, again after a fix, and never delivers it", async () => {
+  it("opens the states the first page doesn't show on a throwaway page, looks once, and never delivers it", async () => {
     const { root, store } = await uiProject();
     await writeFile(join(root, "index.html"), "<main>Home</main>\n");
     await writeFile(join(root, "game.js"), "// nothing yet\n");
@@ -345,7 +345,7 @@ describe("the design review of a just-in-time UI chunk", () => {
       },
     });
     const previews = [preview("<main></main>"), preview("<main>Live stage</main>")];
-    const problems = [[{ where: "the stage", problem: "Too narrow.", fix: "Widen it.", severity: "major" }], []];
+    const problems = [[{ where: "the stage", problem: "Too narrow.", fix: "Widen it.", severity: "major" }]];
     const asked: { name: string; content: string }[] = [];
     const planner = scriptedProvider([]);
     planner.provider.generateText = async (request) => {
@@ -386,7 +386,8 @@ describe("the design review of a just-in-time UI chunk", () => {
     const named = (name: string) => asked.filter((request) => request.name === name).map(({ content }) => content);
     expect(named("state_preview")).toHaveLength(2);
     expect(named("state_preview")[1]).toContain("- stage is not defined");
-    expect(named("design_review")).toHaveLength(2);
+    expect(named("design_review")).toHaveLength(1);
+    expect(named("design_compare")).toHaveLength(0);
     expect(named("design_review")[0]).toContain("1. Screenshot of the state “live debate”, opened on its own");
     expect(named("design_review")[0]).not.toContain("The page before this chunk");
     expect(chunker.requests.at(-1)?.messages.at(-1)?.content).toContain("the stage: Too narrow.");
