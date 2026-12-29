@@ -161,7 +161,8 @@ const thoroughDesignReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = 
     "casts it, a label with its object)? When parts of one picture have come apart, or keep getting in each other's " +
     "way, report it once, with one fix for the picture as a whole: its parts in one box that scales or is cropped as " +
     "one. The narrow screen goes wrong most often, and being " +
-    "right on the wide one says nothing about it. Every part that isn't right is also a problem.",
+    "right on the wide one says nothing about it. For each drawing, also count its pieces against the approved one's " +
+    "(both eyes, every light, each hand): a missing piece is easy to overlook. Every part that isn't right is also a problem.",
   schema: ThoroughDesignReviewSchema,
 };
 
@@ -171,8 +172,17 @@ interface DesignCompareInput {
   images: readonly string[];
 }
 
+const DesignCompareSchema = z.strictObject({
+  widths: z
+    .array(z.strictObject({ width: z.string().trim().min(1).max(60), why: z.string().trim().min(1).max(800) }))
+    .max(4),
+  keep: z.enum(["before", "after"]),
+  /** What the changes made worse, each with its fix. */
+  spoiled: z.array(z.string().trim().min(1).max(500)).max(MAX_DESIGN_PROBLEMS),
+});
+
 /** Has the planner say whether the last fixes, which no review follows, made the page worse. */
-const designComparePrompt: RolePrompt<DesignCompareInput, { keep: "before" | "after" }> = {
+const designComparePrompt: RolePrompt<DesignCompareInput, z.infer<typeof DesignCompareSchema>> = {
   role: "planner",
   name: "design_compare",
   system:
@@ -183,13 +193,10 @@ const designComparePrompt: RolePrompt<DesignCompareInput, { keep: "before" | "af
     "proportion, in front of the right background, with light falling on what it lights, shadows under what casts " +
     "them, labels on their objects, and nothing covered or squeezed. Say in `why` what each version gets wrong and " +
     "which one is closer. Then give `keep`: `before` when the changes made the page worse overall at any width " +
-    "without making up for it, otherwise `after`.",
-  schema: z.strictObject({
-    widths: z
-      .array(z.strictObject({ width: z.string().trim().min(1).max(60), why: z.string().trim().min(1).max(800) }))
-      .max(4),
-    keep: z.enum(["before", "after"]),
-  }),
+    "without making up for it, otherwise `after`. A part of the approved picture that the changes hid or took out is " +
+    "worse than one in slightly the wrong place. In `spoiled`, list what the changes made worse, each with where it is " +
+    "and the specific fix that keeps what they did right; nothing that was already wrong before them.",
+  schema: DesignCompareSchema,
   render: ({ direction, images }) => [
     {
       role: "user",
@@ -290,7 +297,7 @@ export async function reviewChunkDesign(
           ...context.mocks.map((mock) => mock.html),
           ...reviewed.before.colors,
         ]);
-  const codeOnly = { issues: sourceIssues, remaining: async () => [], isWorse: async () => false };
+  const codeOnly = { issues: sourceIssues, remaining: async () => [], spoiled: async () => [] };
   if (!renderPage) return codeOnly;
   const captures = await capturePreview(context, renderPage, reviewed.sha);
   if (captures.length === 0) return codeOnly;
@@ -319,13 +326,13 @@ export async function reviewChunkDesign(
       });
     return compare(NO_EARLIER_PAGES).length === 0 ? [] : compare(await earlierPages());
   };
-  const isWorse = async () => false;
+  const spoiled = async () => [];
   const measureAgain = async (sha: string) =>
     mocks.length === 0 ? [] : newDifferences(await capturePreview(context, renderPage, sha), sha);
 
   noteUnseenMocks(context.spec, reviewed.chunk, captures, mocks);
   const differences = await newDifferences(captures, reviewed.sha);
-  if (reviewer === undefined) return { issues: differences, remaining: measureAgain, isWorse };
+  if (reviewer === undefined) return { issues: differences, remaining: measureAgain, spoiled };
   // The reviewer has to see what was already there, or it would ask to undo the user's own changes.
   const { before, start } = await earlierPages();
   const accepted = before.map((page) => ({ ...page, audit: withoutApproved(page.audit, start) }));
@@ -338,22 +345,29 @@ export async function reviewChunkDesign(
   const look = { ...context, reviewer };
   const looked = await lookAtScreenshots(look, reviewed, { captures, mocks, earlier: before, automatic });
   const issues = [...automatic, ...looked];
-  if (!isThorough) return { issues, remaining: measureAgain, isWorse };
-  let lookedAt: readonly PageCapture[] = captures;
+  if (!isThorough) return { issues, remaining: measureAgain, spoiled };
+  let last: { pages: readonly PageCapture[]; found: readonly string[] } = { pages: captures, found: differences };
   const lookAgain = async (sha: string) => {
     const pages = await capturePreview(context, renderPage, sha);
-    lookedAt = pages;
     if (pages.length === 0) return [];
-    const found = [...(await newDifferences(pages, sha)), ...auditOf(pages)];
+    const different = await newDifferences(pages, sha);
+    last = { pages, found: different };
+    const found = [...different, ...auditOf(pages)];
     const seen = { captures: pages, mocks, earlier: before, automatic: found, sentBack: issues };
     return [...found, ...(await lookAtScreenshots(look, reviewed, seen))];
   };
-  const isWorseThanLooked = async (sha: string) => {
-    if (lookedAt.length === 0) return false;
+  const spoiledSinceLook = async (sha: string) => {
     const after = await capturePreview(context, renderPage, sha);
-    return after.length > 0 && isPageWorse(look, { before: lookedAt, after, mocks });
+    if (after.length === 0) return [];
+    const [different, seen] = await Promise.all([
+      newDifferences(after, sha),
+      spoiledBetween(look, { before: last.pages, after, mocks }),
+    ]);
+    // The same difference may be measured a little differently now, so only more of them counts.
+    const isMore = different.length > last.found.length;
+    return [...(isMore ? different.filter((difference) => !last.found.includes(difference)) : []), ...seen];
   };
-  return { issues, remaining: lookAgain, isWorse: isWorseThanLooked };
+  return { issues, remaining: lookAgain, spoiled: spoiledSinceLook };
 }
 
 /** Tells the user which mocked screens this chunk builds that the opened page didn't show, so weren't measured. */
@@ -385,10 +399,10 @@ export interface ChunkDesignReview {
    */
   remaining: (sha: string) => Promise<string[]>;
   /**
-   * Whether the page at `sha` looks worse than the one last looked at, for fixes that no other look follows. Only a
-   * thorough review compares them.
+   * What fixes at `sha` made worse on the page since it was last looked at, when no other look follows them; empty when
+   * the page is no worse for them. Only a thorough review compares them.
    */
-  isWorse: (sha: string) => Promise<boolean>;
+  spoiled: (sha: string) => Promise<string[]>;
 }
 
 function sameWidth(captures: readonly PageCapture[], capture: PageCapture): PageCapture | undefined {
@@ -566,11 +580,11 @@ function directionFor({ spec, design }: DesignReviewContext): string {
   );
 }
 
-/** Whether the reviewer finds the page after the last fixes worse than before them; false when it can't tell. */
-async function isPageWorse(
+/** What the last fixes spoiled, when the reviewer finds the page worse after them; empty when it can't tell. */
+async function spoiledBetween(
   context: DesignReviewContext & { reviewer: ModelProvider },
   { before, after, mocks }: Record<"before" | "after", readonly PageCapture[]> & { mocks: readonly MockCapture[] },
-): Promise<boolean> {
+): Promise<string[]> {
   const shown = [...new Set(after.map((capture) => mockShownBy(capture, mocks)))].filter((m) => m !== undefined);
   const { signal } = context;
   try {
@@ -589,9 +603,11 @@ async function isPageWorse(
         { signal, images: [...before, ...after, ...shown.map((m) => m.capture)].map((c) => c.screenshot) },
       ),
     );
-    return value.keep === "before";
+    if (value.keep === "after") return [];
+    const spoiled = value.spoiled.length > 0 ? value.spoiled : value.widths.map(({ width, why }) => `${width}: ${why}`);
+    return spoiled.map((problem) => `The last fixes made this worse: ${problem}`);
   } catch (err) {
     if (signal?.aborted || !(err instanceof LarkCodeError)) throw err;
-    return false;
+    return [];
   }
 }

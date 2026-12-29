@@ -311,14 +311,14 @@ export async function generateChunk(context: GenerateChunkContext): Promise<stri
   const checked = generateContext(context);
   if (context.start === "lean") return generateLean(context, checked);
   const written = await reviewedLogic(context, checked, await writeCheckedChunkFiles(checked));
-  const { issues, remaining, isWorse } = await reviewedDesign(context, written);
+  const { issues, remaining, spoiled } = await reviewedDesign(context, written);
   if (issues.length === 0) return written.sha;
   narrateDesignIssues(issues);
   const left = async (sha: string) => {
     const found = await remaining(sha);
     return found.length === 0 ? [] : designFixIssues(found);
   };
-  return fixedAfterReview(context, checked, { written, issues: designFixIssues(issues), remaining: left, isWorse });
+  return fixedAfterReview(context, checked, { written, issues: designFixIssues(issues), remaining: left, spoiled });
 }
 
 /** `generateChunk` for a lean start: both reviews read the same version, and what they find is fixed in one go. */
@@ -366,7 +366,7 @@ async function reviewedAtOnce(
   const isDone = !written.isFailing && written.sha !== context.baseSha;
   if (isDone && !checked.spending?.isSpent) context.onChecked?.(written.sha);
   const designing = reviewedDesign(context, written);
-  const [logic, { issues: design, remaining: designLeft, isWorse: isPageWorse }] = await Promise.all([
+  const [logic, { issues: design, remaining: designLeft, spoiled }] = await Promise.all([
     logicIssues(context, written, { worktreeFree: designing }),
     designing,
   ]);
@@ -390,11 +390,11 @@ async function reviewedAtOnce(
     return [...logicLeft, ...(pageLeft.length === 0 ? [] : designFixIssues(pageLeft))];
   };
   // Going back to the page before the last fixes would also bring back the bugs they fixed.
-  const isWorse = async (sha: string) => design.length > 0 && !fixesLogic && (await isPageWorse(sha));
-  return fixedAfterReview(context, checked, { written, issues, remaining, isWorse });
+  const canGoBack = () => !fixesLogic;
+  return fixedAfterReview(context, checked, { written, issues, remaining, spoiled, canGoBack });
 }
 
-const NOTHING_TO_FIX: ChunkDesignReview = { issues: [], remaining: async () => [], isWorse: async () => false };
+const NOTHING_TO_FIX: ChunkDesignReview = { issues: [], remaining: async () => [], spoiled: async () => [] };
 
 /** What the design review finds in `written`; nothing for a chunk that isn't reviewed or changes nothing. */
 async function reviewedDesign(context: GenerateChunkContext, written: CheckedChunk): Promise<ChunkDesignReview> {
@@ -437,27 +437,41 @@ function whyDropped(err: LarkCodeError): string {
 
 /**
  * The commit of `written` with a review's `issues` fixed, and then once more with what `remaining` still finds on its
- * chunk. A fix that doesn't pass the checks, or a last one that spoiled the page, is dropped for the version before it.
+ * chunk. A fix that doesn't pass the checks is dropped for the version before it. So is a last one that spoiled the page,
+ * or, where that would lose more than the page's looks (`canGoBack`), what it spoiled is put right.
  */
 async function fixedAfterReview(
   context: GenerateChunkContext,
   checked: CheckedChunkContext<ChunkGeneratePromptInput>,
-  { written, issues, remaining, isWorse }: ChunkDesignReview & { written: CheckedChunk },
+  {
+    written,
+    issues,
+    remaining,
+    spoiled,
+    canGoBack = () => true,
+  }: ChunkDesignReview & { written: CheckedChunk; canGoBack?: () => boolean },
 ): Promise<string> {
   try {
     const fixed = await fixReviewed(checked, written, issues);
     const left = await remaining(fixed.sha);
     if (left.length === 0) return fixed.sha;
     narrate("The reviews still find problems after the fixes, so the chunker gets one more try at those.");
+    let kept = fixed;
     try {
       const last = await fixReviewed(checked, fixed, left);
-      if (last.sha === fixed.sha || !(await isWorse(last.sha))) return last.sha;
-      narrate("The last fixes made the page look worse, so I kept the version before them.");
-      return fixed.sha;
+      const worse = last.sha === fixed.sha ? [] : await spoiled(last.sha);
+      if (worse.length === 0) return last.sha;
+      if (canGoBack()) {
+        narrate("The last fixes made the page look worse, so I kept the version before them.");
+        return fixed.sha;
+      }
+      kept = last;
+      narrate("The last fixes made the page look worse, so the chunker puts that right.");
+      return (await fixReviewed(checked, last, designFixIssues(worse))).sha;
     } catch (err) {
       if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
       narrate(`The last fixes ${whyDropped(err)}, so I kept the version before them.`);
-      return fixed.sha;
+      return kept.sha;
     }
   } catch (err) {
     if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
@@ -575,7 +589,8 @@ function designFixIssues(issues: readonly string[]): string[] {
   return [
     ...issues,
     "These come from LarkCode's design review of the chunk's screenshots and styles. Fix them within the chunk's " +
-      "files, the mocks and the design system, and keep everything else the chunk does.",
+      "files, the mocks and the design system, and keep everything else the chunk does. Move, resize or redraw a part " +
+      "of the approved design that is in the wrong place; never hide it or take it out, at any width.",
   ];
 }
 

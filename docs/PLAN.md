@@ -358,7 +358,8 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   review is `thorough`: it compares where things are on the page with the mock (`mock-placement.ts`, no model), sends
   back minor problems too, and has the reviewer look again after the fixes. So does the logic review, for any kind of
   code, and what they still find gets one more fix. As no review follows that one, the reviewer compares the page before
-  and after it, and the better one is kept (`isWorse`), unless it also fixed bugs. The logic review is `thorough` too: it lists each requirement
+  and after it (`spoiled`). When the page got worse, the version before is kept, or, when the fix also dealt with bugs,
+  the chunker puts right what it spoiled. The logic review is `thorough` too: it lists each requirement
   and traces a tricky input through the code for it, and proves a problem with a test file, which LarkCode runs: one
   whose test passes is dropped. Each problem also names the words of the design it breaks, which the chunker checks
   first: a failing test shows what the code does, not that it is wrong. It asks for little thinking

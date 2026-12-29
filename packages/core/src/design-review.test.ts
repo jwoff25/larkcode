@@ -220,17 +220,18 @@ describe("the design review of a just-in-time UI chunk", () => {
   });
 
   it.each([
-    { keep: "after", kept: 2 },
-    { keep: "before", kept: 1 },
+    { keep: "after", bugs: 0, kept: 2 },
+    { keep: "before", bugs: 0, kept: 1 },
+    { keep: "before", bugs: 1, kept: 3 },
   ])(
-    "with a lean start, fixes both reviews' findings at once, looks again, and keeps the page $keep the last fix",
-    async ({ keep, kept }) => {
+    "with a lean start, fixes both reviews' findings at once, looks again, and keeps the page $keep the last fix ($bugs bugs left)",
+    async ({ keep, bugs, kept }) => {
       const { root, store } = await uiProject();
       await store.writeConfig({ ...(await store.readConfig()), chunks: { loop: true, review: true, lean: true } });
       const mock = renderMocks([{ screen: "Score", viewport: "desktop", caption: "The score.", html: PAGE_V2 }]);
       const spec = await store.readText(HARNESS_FILES.spec);
       await store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", `${mock}\n\n## Architecture`));
-      const versions = ["1", "2", "3"].map((n) => `<main>Score ${n}</main>\n`);
+      const versions = ["1", "2", "3", "4"].map((n) => `<main>Score ${n}</main>\n`);
       const chunker = scriptedProvider(versions.map((page) => JSON.stringify(filesReply({ "index.html": page }))));
       // Once ahead, while the first version is reviewed, and once for the last one.
       const explanation = explanationReply("index.html", 1, false);
@@ -248,7 +249,12 @@ describe("the design review of a just-in-time UI chunk", () => {
       planner.provider.generateText = async (request) => {
         if (request.json?.name === "design_compare") {
           compared.push(request.messages[0]?.content ?? "");
-          return { text: JSON.stringify({ widths: [], keep }), usage: {}, finishReason: "stop", warnings: [] };
+          return {
+            text: JSON.stringify({ widths: [], keep, spoiled: ["The lamp is gone."] }),
+            usage: {},
+            finishReason: "stop",
+            warnings: [],
+          };
         }
         const isLogic = request.json?.name === "logic_review";
         const content = request.messages[0]?.content ?? "";
@@ -256,7 +262,7 @@ describe("the design review of a just-in-time UI chunk", () => {
         reviewed.push(isLogic ? `logic${isSecondLook ? " again" : ""}` : content);
         const bug = { kind: "missing", file: "index.html", quote: "", problem: "No total.", evidence: "the intent" };
         const text = isLogic
-          ? logicReply(request, isSecondLook ? [] : [bug])
+          ? logicReply(request, isSecondLook && bugs === 0 ? [] : [bug])
           : JSON.stringify({ widths: [], summary: "Fine.", problems: looks.shift() ?? [] });
         return { text, usage: {}, finishReason: "stop", warnings: [] };
       };
@@ -278,7 +284,8 @@ describe("the design review of a just-in-time UI chunk", () => {
         renderPage: page,
       });
 
-      expect(chunker.requests).toHaveLength(3);
+      expect(chunker.requests).toHaveLength(kept === 3 ? 4 : 3);
+      if (kept === 3) expect(chunker.requests[3]?.messages.at(-1)?.content).toContain("worse: The lamp is gone.");
       const [first, second] = chunker.requests.slice(1).map((request) => request.messages.at(-1)?.content);
       for (const found of ["No total.", "80px too low", "the margin: It is off."]) expect(first).toContain(found);
       expect(second).toContain("the lamp: It is off.");

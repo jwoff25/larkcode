@@ -5320,7 +5320,7 @@ you get has it fixed. Most chunks have nothing to fix. 2. No review step.
    - If the model reads a part of the design it wasn't given, the steps say "Reading the design (...)".
    - The steps show the logic review and the design review at the same time, and one round of fixes for both. After it
      both look again at what was fixed. This holds for a chunk without a page too, with the logic review alone.
-   - When a second round of fixes only changed the page, the steps show "Comparing the page before and after the last
+   - When a second round of fixes changed the page, the steps show "Comparing the page before and after the last
      fixes", and the chunk has the better one, on a phone's width too.
    - While the model writes, the steps show the project's own checks running once on the version before the chunk, and
      never twice.
