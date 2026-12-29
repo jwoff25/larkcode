@@ -356,13 +356,19 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   chunk, unless that conversation went on to a fix that was dropped (`ChunkLoop.holds`). Both reviews read the same
   version at the same time, and what they find is fixed in one go; the logic review gets the lean designs. The design
   review is `thorough`: it compares where things are on the page with the mock (`mock-placement.ts`, no model), sends
-  back minor problems too, and has the reviewer look again after the fixes, which can lead to one more fix. Dependencies
-  are installed while the model writes (`CheckWorktree.startSetup`). To keep the prompt cache, whatever LarkCode says
+  back minor problems too, and has the reviewer look again after the fixes. So does the logic review, for any kind of
+  code, and what they still find gets one more fix. The logic review is `thorough` too: it lists each requirement
+  and traces a tricky input through the code for it. While the model writes, dependencies are installed and the project
+  as it was is checked (`CheckWorktree.runAhead`), to compare a failure with, and the pages before the chunk are opened then too, in a worktree of their own
+  (`openEarlierPages`). To keep the prompt cache, whatever LarkCode says
   goes into the last tool result, a reply without a tool call counts as `finish` once the checks have passed, and a
-  model stopped at its thinking limit is first asked again with thinking on (`TextRequest.keepsCache`). A model that
+  model is stopped halfway through its thinking budget and asked again with thinking on, for the other half
+  (`TextRequest.keepsCache`), as a cached prompt costs little to send again. A model that
   answers in one reply still gets the designs in full. `pnpm replay <project> --chunk <title>` writes a chunk of a real project again
   both ways, on copies, and reports what each used, its checks, how its page differs from the mock, and its code
-  (`packages/desktop/src/replay`). It calls real models.
+  (`packages/desktop/src/replay`). It calls real models. `pnpm bench <project>` does the same with the small projects in
+  `bench/` (an API, a bug fix, a refactoring and a command line tool), and scores each chunk with tests the model never
+  sees: the chunk's own tests come from its author, so they can't tell what the author missed.
 - **Logic review** (`logic-review.ts`). A chunk that passed its checks is read by the planner's model for bugs and for
   things its intent or items ask for that aren't there. A bug must quote code that is really in a changed file, or it is
   dropped. What is left goes to the chunker, which may keep code it finds is right; when no fix passes the checks in 2

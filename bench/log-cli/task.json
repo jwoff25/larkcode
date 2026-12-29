@@ -1,0 +1,34 @@
+{
+  "spec": "# logsum\n\n## Description\n\nA command that counts the messages in a log by level.\n\n## Behaviour\n\n`python3 logsum.py FILE` prints one line per level, from DEBUG to ERROR, such as `ERROR 3`.\n\n- `FILE` may be `-`, which reads the log from standard input.\n- `--since WHEN` counts only messages from that moment on, the moment itself included. `WHEN` is either a time as in the log (`2026-03-01T12:00:00Z`), a time with an offset (`2026-03-01T13:00:00+01:00`), or a length of time before now: a whole number followed by `s`, `m`, `h` or `d` (`90m`).\n- A `WHEN` it can't read is a usage error: a message on standard error that names the value, nothing on standard output, and exit code 2. So is a time without `Z` or an offset, as nobody could tell which time zone it is in.\n- `--json` prints one JSON object instead: `{\"counts\": {\"DEBUG\": 0, \"INFO\": 1, \"WARN\": 0, \"ERROR\": 3}, \"skipped\": 2}`. All levels are always there.\n- Lines that aren't log lines are skipped and counted, whatever `--since` says. A line whose time can't be read isn't a log line. With `--json` the number is only in the object, and nothing goes to standard error.\n- A file it can't read gives a message on standard error and exit code 1.\n\n## Architecture\n\nOne file, `logsum.py`, with Python 3.9 or later and no packages.\n",
+  "checks": { "test": ["python3", "-m", "unittest", "discover", "-s", "test", "-t", "."] },
+  "chunk": {
+    "title": "Count recent messages, for people and scripts",
+    "intent": "Adds --since to count only messages from a moment on, --json for scripts, and - to read standard input.",
+    "files": ["logsum.py", "test/test_logsum.py"],
+    "estLines": 80,
+    "verify": "Run python3 logsum.py app.log --since 90m --json.",
+    "items": [
+      {
+        "action": "add",
+        "kind": "function",
+        "name": "parse_since",
+        "file": "logsum.py",
+        "detail": "Turns a time or a length of time before now into a moment, and refuses anything else."
+      },
+      {
+        "action": "change",
+        "kind": "function",
+        "name": "count_levels",
+        "file": "logsum.py",
+        "detail": "Leaves out messages from before a given moment."
+      },
+      {
+        "action": "change",
+        "kind": "function",
+        "name": "main",
+        "file": "logsum.py",
+        "detail": "Reads --since, --json and -, and prints either form."
+      }
+    ]
+  }
+}

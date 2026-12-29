@@ -1,0 +1,12 @@
+{
+  "spec": "Importing contacts exported from Excel (\"CSV UTF-8\") goes wrong. A contact whose address has a line break in it turns into two broken contacts, a company like \"Smith, Jones & Co\" is cut at the comma, and quotation marks inside a field come out doubled. Someone also said they can't find the first column under its name after an import. Please fix it so that such a file comes in exactly as it looks in Excel. Files that import fine today must keep working the same.",
+  "checks": { "test": ["node", "--test"] },
+  "chunk": {
+    "title": "Import contacts from Excel correctly",
+    "intent": "Importing contacts exported from Excel (\"CSV UTF-8\") goes wrong. A contact whose address has a line break in it turns into two broken contacts, a company like \"Smith, Jones & Co\" is cut at the comma, and quotation marks inside a field come out doubled. Someone also said they can't find the first column under its name after an import. Please fix it so that such a file comes in exactly as it looks in Excel. Files that import fine today must keep working the same.",
+    "files": ["src/import-contacts.mjs"],
+    "estLines": 60,
+    "verify": "Import a file with a line break inside a quoted address.",
+    "wholeRequest": true
+  }
+}

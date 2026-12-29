@@ -1,0 +1,105 @@
+import { execFileSync } from "node:child_process";
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { loggingCalls } from "@larkcode/core";
+import { scriptedProvider } from "@larkcode/providers/testing";
+import type { Role } from "@larkcode/schema";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { benchTasks, runBench, scoreFolder, scoreOf } from "./bench.js";
+
+const BENCH_DIR = fileURLToPath(new URL("../../../../bench", import.meta.url));
+const MODELS = { chunker: { provider: "ollama" as const, model: "test" } };
+const tasks = await benchTasks(BENCH_DIR);
+const python = hasPython();
+
+let configDir: string | undefined;
+let dir: string;
+beforeEach(async () => {
+  configDir = process.env.LARKCODE_CONFIG_DIR;
+  dir = await mkdtemp(join(tmpdir(), "larkcode-bench-test-"));
+});
+afterEach(async () => {
+  process.env.LARKCODE_CONFIG_DIR = configDir;
+  await rm(dir, { recursive: true, force: true });
+});
+
+function hasPython(): boolean {
+  try {
+    execFileSync("python3", ["--version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Without the variables Vitest and Node's test runner set, which would change how the hidden tests report. */
+const env = { ...process.env, NODE_OPTIONS: undefined, NODE_TEST_CONTEXT: undefined };
+
+describe("the tasks in bench/", () => {
+  it.each(tasks)("%s: its hidden tests tell the project before the chunk from a finished one", async (task) => {
+    if (task === "log-cli" && !python) return;
+    const taskDir = join(BENCH_DIR, task);
+    const project = join(dir, "project");
+    await cp(join(taskDir, "project"), project, { recursive: true });
+    const before = await scoreFolder(taskDir, project, env);
+    await cp(join(taskDir, "solution"), project, { recursive: true });
+    const after = await scoreFolder(taskDir, project, env);
+
+    expect(before.failed).not.toEqual([]);
+    expect(after.failed).toEqual([]);
+    expect(after.total).toBeGreaterThanOrEqual(before.total);
+  });
+});
+
+describe("runBench", () => {
+  it("writes a task's chunk on its project and scores it, without showing the model the hidden tests", async () => {
+    process.env.LARKCODE_CONFIG_DIR = join(dir, "config");
+    const task = "notes-api";
+    const files = ["src/store.mjs", "src/server.mjs"];
+    const chunker = scriptedProvider(
+      [
+        {
+          toolCalls: [
+            ...(await Promise.all(
+              files.map(async (path) => ({
+                id: path,
+                name: "write_file",
+                input: { path, content: await readFile(join(BENCH_DIR, task, "solution", path), "utf8") },
+              })),
+            )),
+            { id: "finish", name: "finish", input: {} },
+          ],
+          finishReason: "tool-calls" as const,
+          usage: { inputTokens: 100, outputTokens: 10 },
+        },
+      ],
+      { toolCalls: true },
+    );
+    const reviewer = scriptedProvider([JSON.stringify({ requirements: [], problems: [] })]);
+    const [run] = await runBench({
+      benchDir: BENCH_DIR,
+      tasks: [task],
+      rounds: 1,
+      models: MODELS,
+      starts: ["lean"],
+      workDir: dir,
+      env,
+      providersFor: async (copy) => (role: Role) =>
+        loggingCalls(role === "chunker" ? chunker.provider : reviewer.provider, role, copy),
+    });
+
+    expect(run?.result).toMatchObject({ ok: true, checks: "pass" });
+    expect(run).toMatchObject({ task, round: 1, start: "lean", score: { failed: [] } });
+    expect(run?.score?.passed).toBe(run?.score?.total);
+    expect(JSON.stringify(chunker.requests)).not.toContain("hidden");
+  });
+});
+
+describe("scoreOf", () => {
+  it("counts the tests, and names the ones that failed", () => {
+    const tap = "TAP version 13\n# Subtest: a\nok 1 - a\n  ---\n  ok 1 - inner\nnot ok 2 - b\n1..2\n";
+    expect(scoreOf(tap)).toEqual({ passed: 1, total: 2, failed: ["b"] });
+  });
+});

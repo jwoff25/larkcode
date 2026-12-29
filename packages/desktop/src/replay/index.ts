@@ -11,7 +11,7 @@ import {
   EndpointTrustStore,
   endpointTrust,
   guidedProviders,
-  type HarnessStore,
+  HarnessStore,
   LarkCodeError,
   loggingCalls,
   projectStateDir,
@@ -25,13 +25,20 @@ import { ApiKeyStore, safeStorageCipher } from "../main/api-key-store.js";
 import { modelEnv } from "../main/app-settings.js";
 import { createElectronPageRenderer } from "../main/page-renderer.js";
 import { APP_NAME } from "../main/window-session.js";
+import { type BenchRun, benchTasks, runBench } from "./bench.js";
 import { type ReplayRun, replayChunk } from "./replay.js";
 
 // `pnpm replay <project> --chunk <id or title>`: writes a chunk of a real project again with the full and the lean
 // start, on copies, and compares them. Runs in Electron because the page is measured in its browser and the API keys
 // may be in the OS keychain. It calls real models, so it costs what writing the chunk twice costs.
+//
+// `pnpm bench <project>`: writes the chunks of the small projects in `bench/` with that project's models, and scores
+// them with tests the models never see.
 
-const USAGE = `Usage: pnpm replay <project folder> --chunk <id or title> [--only full|lean] [--out <new folder>] [--dry-run]`;
+const USAGE = `Usage:
+  pnpm replay <project folder> --chunk <id or title> [--only full|lean] [--out <new folder>] [--dry-run]
+  pnpm bench <project folder> [--task <name>]... [--rounds <n>] [--only full|lean] [--out <new folder>] [--dry-run]`;
+const BENCH_DIR = fileURLToPath(new URL("../../../../bench", import.meta.url));
 
 app.setName(APP_NAME);
 // The app may be open: read its keys, but share none of its browser data.
@@ -46,12 +53,18 @@ async function main(): Promise<void> {
       only: { type: "string" },
       out: { type: "string" },
       "dry-run": { type: "boolean" },
+      bench: { type: "boolean" },
+      task: { type: "string", multiple: true },
+      rounds: { type: "string", default: "1" },
     },
   });
   const [project] = positionals;
-  if (!project || !values.chunk) throw new LarkCodeError(USAGE);
+  if (!project || !(values.chunk || values.bench)) throw new LarkCodeError(USAGE);
   const projectRoot = resolve(project);
   const starts = startsFor(values.only);
+  const rounds = Number(values.rounds);
+  if (!Number.isInteger(rounds) || rounds < 1) throw new LarkCodeError(USAGE);
+  const tasks = values.bench ? await tasksFor(values.task) : [];
   const out = values.out ? resolve(values.out) : await mkdtemp(join(tmpdir(), "larkcode-replay-"));
   await mkdir(out, { recursive: true });
   app.setPath("userData", join(out, "electron"));
@@ -78,16 +91,40 @@ async function main(): Promise<void> {
     }
     return guidedProviders(store.projectRoot, providerFor, { home: homedir(), env: baseEnv });
   };
+  if (values.bench) {
+    const { models } = await new HarnessStore(projectRoot, stateDir).readConfig();
+    if (values["dry-run"]) {
+      console.log(
+        `Would write ${tasks.join(", ")} ${rounds} times each: ${starts.join(", then ")}. No model was called.`,
+      );
+      return;
+    }
+    const runs = await runBench({
+      benchDir: BENCH_DIR,
+      tasks,
+      rounds,
+      models,
+      starts,
+      workDir: out,
+      providersFor,
+      env,
+      onRun: (run) => save(join(out, "results", `${run.task}-${run.round}-${run.start}`), run, benchSummary(run)),
+      onNote: (run, note) => console.log(`[${run}] ${note}`),
+    });
+    console.log(JSON.stringify(runs.map(benchSummary), null, 2));
+    console.log(`Results: ${join(out, "results")}`);
+    return;
+  }
   const { chunk, runs } = await replayChunk({
     projectRoot,
     stateDir,
-    chunk: values.chunk,
+    chunk: values.chunk ?? "",
     starts: values["dry-run"] ? [] : starts,
     workDir: out,
     providersFor,
     env,
     renderPage: createElectronPageRenderer(),
-    onRun: (run) => save(join(out, "results", run.start), run),
+    onRun: (run) => save(join(out, "results", run.start), run, summary(run)),
     onNote: (start, note) => console.log(`[${start}] ${note}`),
   });
   if (values["dry-run"]) {
@@ -110,6 +147,17 @@ function startsFor(only: string | undefined): readonly ChunkStart[] {
   throw new LarkCodeError(USAGE);
 }
 
+async function tasksFor(names: readonly string[] | undefined): Promise<readonly string[]> {
+  const known = await benchTasks(BENCH_DIR);
+  const unknown = names?.find((name) => !known.includes(name));
+  if (unknown !== undefined) throw new LarkCodeError(`No task "${unknown}". There are: ${known.join(", ")}`);
+  return names ?? known;
+}
+
+function benchSummary(run: BenchRun) {
+  return { task: run.task, round: run.round, score: run.score, ...summary(run) };
+}
+
 /** A run without its code and pictures. */
 function summary({ start, ms, usage, result }: ReplayRun) {
   if (!result.ok) return { start, ms, usage, error: result.error };
@@ -118,9 +166,9 @@ function summary({ start, ms, usage, result }: ReplayRun) {
 }
 
 /** Saves a run's summary, its code as a patch and its pictures, in the order they were taken. */
-async function save(dir: string, run: ReplayRun): Promise<void> {
+async function save(dir: string, run: ReplayRun, summarized: object): Promise<void> {
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, "summary.json"), `${JSON.stringify(summary(run), null, 2)}\n`);
+  await writeFile(join(dir, "summary.json"), `${JSON.stringify(summarized, null, 2)}\n`);
   const { result } = run;
   if (!result.ok) return;
   await writeFile(join(dir, "chunk.patch"), result.patch);

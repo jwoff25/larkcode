@@ -1,0 +1,27 @@
+{
+  "spec": "# Notes API\n\n## Description\n\nA small HTTP API that keeps notes in memory. Clients list, add and delete notes.\n\n## Behaviour\n\n### Listing notes\n\n`GET /notes` returns notes a page at a time: `{ \"notes\": [...], \"nextCursor\": \"...\" }`.\n\n- Newest first. Notes made in the same millisecond keep a fixed order: the one added last comes first.\n- `limit` is how many notes a page holds: a whole number from 1 to 100, 20 when it is left out.\n- `nextCursor` is text the client sends back as `cursor` to get the next page. It is `null` when no more notes follow, also when the last page is exactly full.\n- `tag` leaves only the notes with exactly that tag. It works together with `limit` and `cursor`.\n- Notes may be added or deleted while a client goes through the pages. It still sees every other note once: none twice, none skipped, even when the last note of the page it just read is deleted.\n- A `limit` or `cursor` the API can't use gets a 400 with `{ \"error\": \"...\" }`, like every other bad request. An empty value counts as one it can't use.\n\n### Adding and deleting\n\n`POST /notes` and `DELETE /notes/:id` stay as they are.\n\n## Architecture\n\nPlain Node.js without packages. `src/store.mjs` keeps the notes, `src/server.mjs` speaks HTTP.\n",
+  "checks": { "test": ["node", "--test"] },
+  "chunk": {
+    "title": "Page through the notes",
+    "intent": "Clients get the notes newest first, a page at a time, and can follow the pages while notes are added and deleted.",
+    "files": ["src/store.mjs", "src/server.mjs", "test/server.test.mjs"],
+    "estLines": 60,
+    "verify": "Add three notes, open /notes?limit=2, then follow nextCursor.",
+    "items": [
+      {
+        "action": "add",
+        "kind": "function",
+        "name": "NoteStore.page",
+        "file": "src/store.mjs",
+        "detail": "Returns one page of notes, newest first, after a position, with the tag filter, and the position to go on from."
+      },
+      {
+        "action": "change",
+        "kind": "function",
+        "name": "createNotesServer",
+        "file": "src/server.mjs",
+        "detail": "GET /notes reads limit, cursor and tag, refuses values it can't use, and answers with notes and nextCursor."
+      }
+    ]
+  }
+}

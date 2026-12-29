@@ -48,6 +48,7 @@ pnpm test        # vitest per package
 pnpm desktop     # build the packages, then run the desktop app in dev mode
 pnpm dist        # build an unsigned desktop installer for this OS
 pnpm replay <project> --chunk <title>   # write a chunk again both ways, on copies (calls real models)
+pnpm bench <project>   # write the tasks in bench/ with its models and score them with hidden tests (calls real models)
 pnpm docs        # serve the documentation site
 ```
 

@@ -13,6 +13,7 @@
     "test": "turbo run test",
     "desktop": "turbo run build --filter=@larkcode/desktop^... && pnpm --filter @larkcode/desktop dev",
     "replay": "turbo run build --filter=@larkcode/desktop^... && pnpm --filter @larkcode/desktop replay",
+    "bench": "pnpm run replay --bench",
     "lint": "biome check .",
     "format": "biome check --write .",
     "dist": "turbo run build --filter=@larkcode/desktop^... && pnpm --filter @larkcode/desktop dist",

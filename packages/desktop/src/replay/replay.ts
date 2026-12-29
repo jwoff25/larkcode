@@ -73,6 +73,9 @@ export interface ReplayRun {
     | { ok: false; error: string }
     | {
         ok: true;
+        /** The copy the chunk was written in, and the commit with it. */
+        root: string;
+        sha: string;
         /** "pass", or the check that fails and how. */
         checks: string;
         /** Where the page differs from its mock because of the chunk; undefined when the chunk has no page to measure. */
@@ -173,6 +176,8 @@ async function replayOnce(options: ReplayOptions, replayed: Replayed): Promise<R
     usage,
     result: {
       ok: true,
+      root: store.projectRoot,
+      sha,
       ...measured,
       measureNotes,
       files: wholeFiles(files),

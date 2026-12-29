@@ -5319,12 +5319,16 @@ you get has it fixed. Most chunks have nothing to fix. 2. No review step.
      chunk used without it.
    - If the model reads a part of the design it wasn't given, the steps say "Reading the design (...)".
    - The steps show the logic review and the design review at the same time, and one round of fixes for both. After it
-     the design review looks at the page again.
+     both look again at what was fixed. This holds for a chunk without a page too, with the logic review alone.
+   - While the model writes, the steps show the project's own checks running once on the version before the chunk, and
+     never twice.
 2. Open **Settings**, change something else and save. Run `larkcode config`: `chunks.lean` is still `on`.
 3. Run `larkcode config unset chunks.lean`: it is `off` again.
 4. Run `pnpm replay <project> --chunk "<title of a written chunk>" --dry-run`: it names the chunk and calls no model.
    Without `--dry-run` it writes the chunk twice (this uses your plan) and prints both results. The project, its git
    history and its LarkCode state are unchanged.
+5. Run `pnpm bench <project> --dry-run`: it names the four tasks in `bench/`. Without `--dry-run` it writes each with the
+   project's models (this uses your plan) and prints how many hidden tests each passed. The project is unchanged.
 
 ### LP-5 Thinking effort
 
