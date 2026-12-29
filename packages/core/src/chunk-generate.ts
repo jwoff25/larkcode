@@ -311,14 +311,14 @@ export async function generateChunk(context: GenerateChunkContext): Promise<stri
   const checked = generateContext(context);
   if (context.start === "lean") return generateLean(context, checked);
   const written = await reviewedLogic(context, checked, await writeCheckedChunkFiles(checked));
-  const { issues, remaining } = await reviewedDesign(context, written);
+  const { issues, remaining, isWorse } = await reviewedDesign(context, written);
   if (issues.length === 0) return written.sha;
   narrateDesignIssues(issues);
   const left = async (sha: string) => {
     const found = await remaining(sha);
     return found.length === 0 ? [] : designFixIssues(found);
   };
-  return fixedAfterReview(context, checked, { written, issues: designFixIssues(issues), remaining: left });
+  return fixedAfterReview(context, checked, { written, issues: designFixIssues(issues), remaining: left, isWorse });
 }
 
 /** `generateChunk` for a lean start: both reviews read the same version, and what they find is fixed in one go. */
@@ -366,7 +366,7 @@ async function reviewedAtOnce(
   const isDone = !written.isFailing && written.sha !== context.baseSha;
   if (isDone && !checked.spending?.isSpent) context.onChecked?.(written.sha);
   const designing = reviewedDesign(context, written);
-  const [logic, { issues: design, remaining: designLeft }] = await Promise.all([
+  const [logic, { issues: design, remaining: designLeft, isWorse: isPageWorse }] = await Promise.all([
     logicIssues(context, written, { worktreeFree: designing }),
     designing,
   ]);
@@ -376,6 +376,7 @@ async function reviewedAtOnce(
     ...(design.length === 0 ? [] : designFixIssues(design)),
   ];
   if (issues.length === 0) return written.sha;
+  let fixesLogic = false;
   /** Each review that found something looks again, whatever kind of code the chunk is. */
   const remaining = async (sha: string) => {
     const lookingAtPage = designLeft(sha);
@@ -385,12 +386,15 @@ async function reviewedAtOnce(
         : logicIssues(context, { ...written, sha }, { sentBack: logic, worktreeFree: lookingAtPage }),
       lookingAtPage,
     ]);
+    fixesLogic = logicLeft.length > 0;
     return [...logicLeft, ...(pageLeft.length === 0 ? [] : designFixIssues(pageLeft))];
   };
-  return fixedAfterReview(context, checked, { written, issues, remaining });
+  // Going back to the page before the last fixes would also bring back the bugs they fixed.
+  const isWorse = async (sha: string) => design.length > 0 && !fixesLogic && (await isPageWorse(sha));
+  return fixedAfterReview(context, checked, { written, issues, remaining, isWorse });
 }
 
-const NOTHING_TO_FIX: ChunkDesignReview = { issues: [], remaining: async () => [] };
+const NOTHING_TO_FIX: ChunkDesignReview = { issues: [], remaining: async () => [], isWorse: async () => false };
 
 /** What the design review finds in `written`; nothing for a chunk that isn't reviewed or changes nothing. */
 async function reviewedDesign(context: GenerateChunkContext, written: CheckedChunk): Promise<ChunkDesignReview> {
@@ -433,12 +437,12 @@ function whyDropped(err: LarkCodeError): string {
 
 /**
  * The commit of `written` with a review's `issues` fixed, and then once more with what `remaining` still finds on its
- * chunk. A fix that doesn't pass the checks is dropped for the version before it.
+ * chunk. A fix that doesn't pass the checks, or a last one that spoiled the page, is dropped for the version before it.
  */
 async function fixedAfterReview(
   context: GenerateChunkContext,
   checked: CheckedChunkContext<ChunkGeneratePromptInput>,
-  { written, issues, remaining }: ChunkDesignReview & { written: CheckedChunk },
+  { written, issues, remaining, isWorse }: ChunkDesignReview & { written: CheckedChunk },
 ): Promise<string> {
   try {
     const fixed = await fixReviewed(checked, written, issues);
@@ -446,7 +450,10 @@ async function fixedAfterReview(
     if (left.length === 0) return fixed.sha;
     narrate("The reviews still find problems after the fixes, so the chunker gets one more try at those.");
     try {
-      return (await fixReviewed(checked, fixed, left)).sha;
+      const last = await fixReviewed(checked, fixed, left);
+      if (last.sha === fixed.sha || !(await isWorse(last.sha))) return last.sha;
+      narrate("The last fixes made the page look worse, so I kept the version before them.");
+      return fixed.sha;
     } catch (err) {
       if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
       narrate(`The last fixes ${whyDropped(err)}, so I kept the version before them.`);

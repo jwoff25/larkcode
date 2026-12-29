@@ -62,6 +62,10 @@ Decide these once, and use them for every drawing in the product:
    height) for each part. Check proportions against the real thing: a mug is about as wide as it is tall, and a door
    is about twice as tall as it is wide.
 4. **Order the layers** back to front: background, contact shadows, far parts, near parts, details.
+5. **Plan the other widths.** A scene is one picture: its wall, floor, light, figures, shadows and labels share one box
+   and one set of coordinates, also when some are HTML placed over an SVG. On a phone, scale or crop that whole box, or
+   lay the whole scene out again in a second `viewBox`. Don't stretch the background to another shape, and don't move
+   the light and leave what it lights behind. Put controls below the scene, not over it.
 
 ## Construct
 
@@ -137,6 +141,8 @@ Go through the numbers, since you can't see the picture:
 1. Is every part's box inside the `viewBox`, and does every attached part overlap its parent?
 2. Does every object stand on the ground line, with the same light side?
 3. Are the layers in the right order, with nothing important covered?
-4. Would someone name the subject without the caption, at the size it is shown?
-5. Does it match the product's other drawings and icons in style, colour and stroke?
-6. Would the page be better with a library icon, or without it? If so, take it out.
+4. At a phone's width, is it still the same scene: light on what it lights, shadows under their objects, nothing
+   stretched, covered or cut off?
+5. Would someone name the subject without the caption, at the size it is shown?
+6. Does it match the product's other drawings and icons in style, colour and stroke?
+7. Would the page be better with a library icon, or without it? If so, take it out.

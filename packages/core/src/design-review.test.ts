@@ -219,61 +219,79 @@ describe("the design review of a just-in-time UI chunk", () => {
     expect(await readFile(join(root, "index.html"), "utf8")).toBe(versions[2]);
   });
 
-  it("with a lean start, fixes both reviews' findings in one go and has the reviewer look again after it", async () => {
-    const { root, store } = await uiProject();
-    await store.writeConfig({ ...(await store.readConfig()), chunks: { loop: true, review: true, lean: true } });
-    const mock = renderMocks([{ screen: "Score", viewport: "desktop", caption: "The score.", html: PAGE_V2 }]);
-    const spec = await store.readText(HARNESS_FILES.spec);
-    await store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", `${mock}\n\n## Architecture`));
-    const versions = ["1", "2", "3"].map((n) => `<main>Score ${n}</main>\n`);
-    const chunker = scriptedProvider(versions.map((page) => JSON.stringify(filesReply({ "index.html": page }))));
-    // Once ahead, while the first version is reviewed, and once for the last one.
-    const explanation = explanationReply("index.html", 1, false);
-    const explainer = scriptedProvider([explanation, explanation]);
-    const problem = (where: string, severity: string) => ({ where, problem: "It is off.", fix: "Move it.", severity });
-    const looks = [[problem("the margin", "minor")], [problem("the lamp", "major"), problem("the shadow", "minor")]];
-    const reviewed: string[] = [];
-    const planner = scriptedProvider([]);
-    planner.provider.generateText = async (request) => {
-      const isLogic = request.json?.name === "logic_review";
-      const content = request.messages[0]?.content ?? "";
-      const isSecondLook = content.includes("This is your second look.");
-      reviewed.push(isLogic ? `logic${isSecondLook ? " again" : ""}` : content);
-      const bug = { kind: "missing", file: "index.html", quote: "", problem: "No total.", evidence: "the intent" };
-      const text = isLogic
-        ? logicReply(request, isSecondLook ? [] : [bug])
-        : JSON.stringify({ widths: [], summary: "Fine.", problems: looks.shift() ?? [] });
-      return { text, usage: {}, finishReason: "stop", warnings: [] };
-    };
-    const at = (y: number) => ({
-      texts: ["Score", "Home team", "Away team"].map((text) => textStyle({ text })),
-      places: ["Score", "Home team", "Away team"].map((label, i) => ({
-        ...{ key: `text|${label}`, label, x: 0, y: i === 0 ? y : i * 300, width: 50, height: 20, isSized: false },
-      })),
-    });
-    // The page, its mock, and the page after the first fix.
-    const page = renderer([at(90), at(10), at(10)]);
+  it.each([
+    { keep: "after", kept: 2 },
+    { keep: "before", kept: 1 },
+  ])(
+    "with a lean start, fixes both reviews' findings at once, looks again, and keeps the page $keep the last fix",
+    async ({ keep, kept }) => {
+      const { root, store } = await uiProject();
+      await store.writeConfig({ ...(await store.readConfig()), chunks: { loop: true, review: true, lean: true } });
+      const mock = renderMocks([{ screen: "Score", viewport: "desktop", caption: "The score.", html: PAGE_V2 }]);
+      const spec = await store.readText(HARNESS_FILES.spec);
+      await store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", `${mock}\n\n## Architecture`));
+      const versions = ["1", "2", "3"].map((n) => `<main>Score ${n}</main>\n`);
+      const chunker = scriptedProvider(versions.map((page) => JSON.stringify(filesReply({ "index.html": page }))));
+      // Once ahead, while the first version is reviewed, and once for the last one.
+      const explanation = explanationReply("index.html", 1, false);
+      const explainer = scriptedProvider([explanation, explanation]);
+      const problem = (where: string, severity: string) => ({
+        where,
+        problem: "It is off.",
+        fix: "Move it.",
+        severity,
+      });
+      const compared: string[] = [];
+      const looks = [[problem("the margin", "minor")], [problem("the lamp", "major"), problem("the shadow", "minor")]];
+      const reviewed: string[] = [];
+      const planner = scriptedProvider([]);
+      planner.provider.generateText = async (request) => {
+        if (request.json?.name === "design_compare") {
+          compared.push(request.messages[0]?.content ?? "");
+          return { text: JSON.stringify({ widths: [], keep }), usage: {}, finishReason: "stop", warnings: [] };
+        }
+        const isLogic = request.json?.name === "logic_review";
+        const content = request.messages[0]?.content ?? "";
+        const isSecondLook = content.includes("This is your second look.");
+        reviewed.push(isLogic ? `logic${isSecondLook ? " again" : ""}` : content);
+        const bug = { kind: "missing", file: "index.html", quote: "", problem: "No total.", evidence: "the intent" };
+        const text = isLogic
+          ? logicReply(request, isSecondLook ? [] : [bug])
+          : JSON.stringify({ widths: [], summary: "Fine.", problems: looks.shift() ?? [] });
+        return { text, usage: {}, finishReason: "stop", warnings: [] };
+      };
+      const at = (y: number) => ({
+        texts: ["Score", "Home team", "Away team"].map((text) => textStyle({ text })),
+        places: ["Score", "Home team", "Away team"].map((label, i) => ({
+          ...{ key: `text|${label}`, label, x: 0, y: i === 0 ? y : i * 300, width: 50, height: 20, isSized: false },
+        })),
+      });
+      // The page, its mock, and the page after each fix.
+      const page = renderer([at(90), at(10), at(10), at(10)]);
 
-    await presentChunk(root, {
-      providerFor: (role) =>
-        role === "explainer"
-          ? explainer.provider
-          : skippingExplore(role === "planner" ? planner.provider : chunker.provider),
-      env: process.env,
-      renderPage: page,
-    });
+      await presentChunk(root, {
+        providerFor: (role) =>
+          role === "explainer"
+            ? explainer.provider
+            : skippingExplore(role === "planner" ? planner.provider : chunker.provider),
+        env: process.env,
+        renderPage: page,
+      });
 
-    expect(chunker.requests).toHaveLength(3);
-    const [first, second] = chunker.requests.slice(1).map((request) => request.messages.at(-1)?.content);
-    for (const found of ["No total.", "80px too low", "the margin: It is off."]) expect(first).toContain(found);
-    expect(second).toContain("the lamp: It is off.");
-    expect(second).not.toContain("the shadow");
-    expect(reviewed.filter((review) => review.startsWith("logic"))).toEqual(["logic", "logic again"]);
-    const secondLook = reviewed.filter((review) => !review.startsWith("logic")).at(-1);
-    expect(secondLook).toContain("This is your second look.");
-    expect(secondLook).toContain("the margin: It is off.");
-    expect(await readFile(join(root, "index.html"), "utf8")).toBe(versions[2]);
-  });
+      expect(chunker.requests).toHaveLength(3);
+      const [first, second] = chunker.requests.slice(1).map((request) => request.messages.at(-1)?.content);
+      for (const found of ["No total.", "80px too low", "the margin: It is off."]) expect(first).toContain(found);
+      expect(second).toContain("the lamp: It is off.");
+      expect(second).not.toContain("the shadow");
+      expect(reviewed.filter((review) => review.startsWith("logic"))).toEqual(["logic", "logic again"]);
+      const secondLook = reviewed.filter((review) => !review.startsWith("logic")).at(-1);
+      expect(secondLook).toContain("This is your second look.");
+      expect(secondLook).toContain("the margin: It is off.");
+      expect(await readFile(join(root, "index.html"), "utf8")).toBe(versions[kept]);
+      expect(compared).toHaveLength(1);
+      expect(compared[0]).toContain("After the changes, at the mobile width (390px)");
+    },
+  );
 
   it("never sends back what the page already looked like before the chunk, such as the user's own edits", async () => {
     const { root, store } = await uiProject();

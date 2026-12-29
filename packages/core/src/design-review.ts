@@ -157,9 +157,47 @@ const thoroughDesignReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = 
     "the back to the front: background, light and shadows, each drawing, its labels, then the controls on top. For " +
     "each, say where the approved picture (the mock, or the direction's words) has it and what it touches, then what " +
     "the screenshot really shows: is it whole, in proportion, unstretched, not cut off with a hard edge, not covered " +
-    "by something else, and still attached to what it belongs to? The narrow screen goes wrong most often, and being " +
+    "by something else, and still together with what it belongs to (light with what it lights, a shadow with what " +
+    "casts it, a label with its object)? When parts of one picture have come apart, or keep getting in each other's " +
+    "way, report it once, with one fix for the picture as a whole: its parts in one box that scales or is cropped as " +
+    "one. The narrow screen goes wrong most often, and being " +
     "right on the wide one says nothing about it. Every part that isn't right is also a problem.",
   schema: ThoroughDesignReviewSchema,
+};
+
+/** Input to the prompt that compares the page before and after the last fixes. */
+interface DesignCompareInput {
+  direction: string;
+  images: readonly string[];
+}
+
+/** Has the planner say whether the last fixes, which no review follows, made the page worse. */
+const designComparePrompt: RolePrompt<DesignCompareInput, { keep: "before" | "after" }> = {
+  role: "planner",
+  name: "design_compare",
+  system:
+    "You are the design reviewer in LarkCode, a coding harness that builds software in small reviewed chunks. The page " +
+    "you see was changed to fix what a review found, and the user gets one of the two versions. Fixing one part often " +
+    "spoils another, or takes apart things that belong together.\n\n" +
+    "For each width, compare both versions with the approved picture as a whole: the same parts, whole and in " +
+    "proportion, in front of the right background, with light falling on what it lights, shadows under what casts " +
+    "them, labels on their objects, and nothing covered or squeezed. Say in `why` what each version gets wrong and " +
+    "which one is closer. Then give `keep`: `before` when the changes made the page worse overall at any width " +
+    "without making up for it, otherwise `after`.",
+  schema: z.strictObject({
+    widths: z
+      .array(z.strictObject({ width: z.string().trim().min(1).max(60), why: z.string().trim().min(1).max(800) }))
+      .max(4),
+    keep: z.enum(["before", "after"]),
+  }),
+  render: ({ direction, images }) => [
+    {
+      role: "user",
+      content:
+        `Design direction:\n${direction}\n\n` +
+        `The attached images, in order:\n${images.map((image, i) => `${i + 1}. ${image}`).join("\n")}`,
+    },
+  ],
 };
 
 /** The HLD's design direction section from `spec.md`, or "" when it has none. */
@@ -252,7 +290,7 @@ export async function reviewChunkDesign(
           ...context.mocks.map((mock) => mock.html),
           ...reviewed.before.colors,
         ]);
-  const codeOnly = { issues: sourceIssues, remaining: async () => [] };
+  const codeOnly = { issues: sourceIssues, remaining: async () => [], isWorse: async () => false };
   if (!renderPage) return codeOnly;
   const captures = await capturePreview(context, renderPage, reviewed.sha);
   if (captures.length === 0) return codeOnly;
@@ -281,12 +319,13 @@ export async function reviewChunkDesign(
       });
     return compare(NO_EARLIER_PAGES).length === 0 ? [] : compare(await earlierPages());
   };
+  const isWorse = async () => false;
   const measureAgain = async (sha: string) =>
     mocks.length === 0 ? [] : newDifferences(await capturePreview(context, renderPage, sha), sha);
 
   noteUnseenMocks(context.spec, reviewed.chunk, captures, mocks);
   const differences = await newDifferences(captures, reviewed.sha);
-  if (reviewer === undefined) return { issues: differences, remaining: measureAgain };
+  if (reviewer === undefined) return { issues: differences, remaining: measureAgain, isWorse };
   // The reviewer has to see what was already there, or it would ask to undo the user's own changes.
   const { before, start } = await earlierPages();
   const accepted = before.map((page) => ({ ...page, audit: withoutApproved(page.audit, start) }));
@@ -299,15 +338,22 @@ export async function reviewChunkDesign(
   const look = { ...context, reviewer };
   const looked = await lookAtScreenshots(look, reviewed, { captures, mocks, earlier: before, automatic });
   const issues = [...automatic, ...looked];
-  if (!isThorough) return { issues, remaining: measureAgain };
+  if (!isThorough) return { issues, remaining: measureAgain, isWorse };
+  let lookedAt: readonly PageCapture[] = captures;
   const lookAgain = async (sha: string) => {
     const pages = await capturePreview(context, renderPage, sha);
+    lookedAt = pages;
     if (pages.length === 0) return [];
     const found = [...(await newDifferences(pages, sha)), ...auditOf(pages)];
     const seen = { captures: pages, mocks, earlier: before, automatic: found, sentBack: issues };
     return [...found, ...(await lookAtScreenshots(look, reviewed, seen))];
   };
-  return { issues, remaining: lookAgain };
+  const isWorseThanLooked = async (sha: string) => {
+    if (lookedAt.length === 0) return false;
+    const after = await capturePreview(context, renderPage, sha);
+    return after.length > 0 && isPageWorse(look, { before: lookedAt, after, mocks });
+  };
+  return { issues, remaining: lookAgain, isWorse: isWorseThanLooked };
 }
 
 /** Tells the user which mocked screens this chunk builds that the opened page didn't show, so weren't measured. */
@@ -338,6 +384,11 @@ export interface ChunkDesignReview {
    * review has the reviewer look again too.
    */
   remaining: (sha: string) => Promise<string[]>;
+  /**
+   * Whether the page at `sha` looks worse than the one last looked at, for fixes that no other look follows. Only a
+   * thorough review compares them.
+   */
+  isWorse: (sha: string) => Promise<boolean>;
 }
 
 function sameWidth(captures: readonly PageCapture[], capture: PageCapture): PageCapture | undefined {
@@ -465,10 +516,7 @@ async function lookAtScreenshots(
   const { captures, mocks, earlier, automatic, sentBack } = seen;
   const shown = [...new Set(captures.map((capture) => mockShownBy(capture, mocks)))].filter((m) => m !== undefined);
   const references = context.referenceImages.slice(-MAX_REVIEW_REFERENCES);
-  // The HLD renders the design system inside its design direction; an edited spec may have dropped it.
-  const direction =
-    designDirectionOf(context.spec) ||
-    (context.design.system ? renderDesignSystem(context.design.system) : "(none written: judge by the design skills)");
+  const direction = directionFor(context);
   try {
     const { value } = await trackActivity("Reviewing the design", () =>
       runRole(
@@ -507,5 +555,43 @@ async function lookAtScreenshots(
         "checks ran. Choose a planner model that reads images for the full review.",
     );
     return [];
+  }
+}
+
+/** The HLD renders the design system inside its design direction; an edited spec may have dropped it. */
+function directionFor({ spec, design }: DesignReviewContext): string {
+  return (
+    designDirectionOf(spec) ||
+    (design.system ? renderDesignSystem(design.system) : "(none written: judge by the design skills)")
+  );
+}
+
+/** Whether the reviewer finds the page after the last fixes worse than before them; false when it can't tell. */
+async function isPageWorse(
+  context: DesignReviewContext & { reviewer: ModelProvider },
+  { before, after, mocks }: Record<"before" | "after", readonly PageCapture[]> & { mocks: readonly MockCapture[] },
+): Promise<boolean> {
+  const shown = [...new Set(after.map((capture) => mockShownBy(capture, mocks)))].filter((m) => m !== undefined);
+  const { signal } = context;
+  try {
+    const { value } = await trackActivity("Comparing the page before and after the last fixes", () =>
+      runRole(
+        context.reviewer,
+        designComparePrompt,
+        {
+          direction: directionFor(context),
+          images: [
+            ...before.map((c) => `Before the changes, at the ${c.viewport.name} width (${c.viewport.width}px)`),
+            ...after.map((c) => `After the changes, at the ${c.viewport.name} width (${c.viewport.width}px)`),
+            ...shown.map((m) => `The approved mock “${m.mock.screen}” at the ${m.capture.viewport.name} width`),
+          ],
+        },
+        { signal, images: [...before, ...after, ...shown.map((m) => m.capture)].map((c) => c.screenshot) },
+      ),
+    );
+    return value.keep === "before";
+  } catch (err) {
+    if (signal?.aborted || !(err instanceof LarkCodeError)) throw err;
+    return false;
   }
 }
