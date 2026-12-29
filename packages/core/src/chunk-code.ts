@@ -446,7 +446,7 @@ export function startWriting<TInput extends { problems?: ChunkProblems }>(
 ): ChunkWriting<TInput> {
   const { chunker, git, baseSha, prompt, explorer, loop, spending, problems, latestVersion, onProgress, signal } =
     context;
-  const worktree = rememberingRuns(context.worktree, git, baseSha);
+  const worktree = rememberingRuns(context.worktree, git, baseSha, context.chunk.verify);
   const writer = new FilesWriter(prompt, {
     provider: chunker,
     git,

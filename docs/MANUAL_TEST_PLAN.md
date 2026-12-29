@@ -5452,6 +5452,13 @@ line, and a chunk over the line budget isn't made shorter.
 
 **Expected:** `package-lock.json` is among the chunk's changes, and `npm ci` succeeds.
 
+### CR-10 A chunk passes the checks it names
+
+1. In a project with a smoke test script, reach a chunk whose "how to check" names it, and make the script fail in what
+   the chunk adds.
+
+**Expected:** LarkCode finds the failure and fixes it before showing the chunk.
+
 ## Notifications (NT)
 
 ### NT-1 A chunk, a quiz and manual tests while you are in another app

@@ -9,6 +9,7 @@ import { fillEnvValues, isEnvFile, readUserFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { isLockfile } from "./generated-files.js";
 import { type FileContent, GitHelper } from "./git.js";
+import { couldNotRunHere, namedChecks } from "./named-checks.js";
 
 /** Time limit for one check command when the config doesn't set `checks.timeoutMs`. */
 export const DEFAULT_CHECK_TIMEOUT_MS = 10 * 60_000;
@@ -109,10 +110,33 @@ export function smokeSteps(projectFiles: readonly string[]): CheckStep[] {
  */
 export function rememberingRuns(
   worktree: CheckWorktree,
-  git: Pick<GitHelper, "treeOf" | "changedFiles">,
+  git: Pick<GitHelper, "treeOf" | "changedFiles" | "tryShowFile">,
   baseSha: string,
+  verify = "",
 ) {
-  const runSettled = async (sha: string, steps: readonly CheckStep[]): Promise<CheckOutcome> => {
+  /** Runs the checks the chunk's own check list names, on code whose build and tests pass (see `namedChecks`). */
+  const runNamed = async (sha: string, outcome: CheckOutcome): Promise<CheckOutcome> => {
+    if (!outcome.ok || !outcome.passed.includes("build")) return outcome;
+    const known = (["build", "test"] as const).flatMap((step) => {
+      const command = worktree.commandFor(step);
+      return command === undefined ? [] : [command];
+    });
+    for (const command of namedChecks(verify, await git.tryShowFile(sha, "package.json"), known)) {
+      const result = await worktree.runCommandAt(sha, command);
+      if (result.exitCode === 0) continue;
+      if (result.timedOut || couldNotRunHere(result.output)) {
+        narrate(
+          `I couldn't try \`${command.join(" ")}\` in the copy LarkCode checks the chunk in, so run it yourself.`,
+        );
+        continue;
+      }
+      return { ok: false, step: "test", command, result };
+    }
+    return outcome;
+  };
+  const runSettled = async (sha: string, steps: readonly CheckStep[]): Promise<CheckOutcome> =>
+    runNamed(sha, await runTested(sha, steps));
+  const runTested = async (sha: string, steps: readonly CheckStep[]): Promise<CheckOutcome> => {
     const outcome = await worktree.run(sha, steps);
     if (outcome.ok || outcome.step !== "test" || outcome.result.timedOut || sha === baseSha) return outcome;
     const tests = (await git.changedFiles(baseSha, sha, ["."])).filter(isTestFile).map((path) => basename(path));
