@@ -89,7 +89,7 @@ describe("chatgpt provider", () => {
     ]);
   });
 
-  it("names each conversation with a cache key, the same for all its steps", async () => {
+  it("names each conversation with a cache key and a session, the same for all its steps", async () => {
     const { provider, requests } = setup();
     const start = { role: "user" as const, content: "Write the chunk.", stablePrefixLength: 16 };
     const later = [
@@ -108,6 +108,9 @@ describe("chatgpt provider", () => {
     expect(keys[0]).toMatch(/^larkcode-[0-9a-f]{32}$/);
     expect(keys.slice(1, 3)).toEqual([keys[0], keys[0]]);
     expect(keys[3]).not.toBe(keys[0]);
+    for (const name of ["session_id", "session-id"]) {
+      expect(requests.map(({ headers }) => headers.get(name))).toEqual(keys);
+    }
   });
 
   it("goes on without the cache key when the plan refuses it", async () => {

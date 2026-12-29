@@ -106,6 +106,8 @@ export function chatGptFetch(getToken: GetChatGptToken, fetch?: typeof globalThi
     const send = async (token: string): Promise<Response> => {
       const headers = new Headers(init?.headers);
       headers.set("authorization", `Bearer ${token}`);
+      const conversation = conversationOf(init?.body);
+      if (conversation !== undefined) for (const name of SESSION_HEADERS) headers.set(name, conversation);
       // The token is for OpenAI alone, so a redirect is an error rather than somewhere to follow with it.
       const post = (body: RequestInit["body"]) =>
         (fetch ?? globalThis.fetch)(input, { ...init, headers, body, redirect: "error" });
@@ -141,6 +143,19 @@ export const chatGptPlanErrors: LanguageModelMiddleware = {
 
 /** Names the conversation a request belongs to, so OpenAI finds its cached start. */
 const CACHE_KEY_FIELD = "prompt_cache_key";
+
+/**
+ * The headers by which a plan's requests find their cached start: there OpenAI goes by these, not by the cache key, and
+ * without them every step of a chunk was paid for in full. It isn't documented; other apps' measurements name both.
+ */
+const SESSION_HEADERS = ["session_id", "session-id"];
+
+/** The cache key in a JSON `body`, which is a hash that says nothing about the user or project. */
+function conversationOf(body: RequestInit["body"]): string | undefined {
+  if (typeof body !== "string") return undefined;
+  const key = (JSON.parse(body) as Record<string, unknown>)[CACHE_KEY_FIELD];
+  return typeof key === "string" ? key : undefined;
+}
 
 function planBody(body: RequestInit["body"]): RequestInit["body"] {
   return withoutFields(body, UNSUPPORTED_FIELDS, { store: false, stream: true });
