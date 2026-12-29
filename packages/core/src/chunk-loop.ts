@@ -3,6 +3,7 @@ import {
   type Message,
   type ModelProvider,
   ProviderRequestError,
+  parseLeniently,
   type TextResponse,
   type ToolCall,
   type ToolDefinition,
@@ -461,7 +462,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
   }
 
   private finish(call: ToolCall, failures: number): CallResult & { value?: Omit<TOutput, "files"> } {
-    const parsed = this.prompt.loop.finish.safeParse(call.input);
+    const parsed = parseLeniently(this.prompt.loop.finish, call.input);
     if (call.problem !== undefined || !parsed.success) return invalidCall(call, parsed.error);
     if (failures > 0) return failed("Not finished: another call in this reply failed. Deal with that first.");
     if (this.changed.size === 0 && !this.hasTriedEmptyFinish) {
@@ -536,7 +537,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     schema: z.ZodType<T>,
     run: (input: T) => Promise<CallResult> | CallResult,
   ): Promise<CallResult> {
-    const parsed = schema.safeParse(call.input);
+    const parsed = parseLeniently(schema, call.input);
     return parsed.success ? run(parsed.data) : invalidCall(call, parsed.error);
   }
 

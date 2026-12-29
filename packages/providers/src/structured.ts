@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type RejectedAttempt, StructuredOutputError } from "./errors.js";
+import { parseLeniently } from "./lenient-parse.js";
 import {
   applyRepair,
   describeIssues,
@@ -165,7 +166,7 @@ function parseRepair<T>(
   if (!json.ok) return unusable(draft, draft.value, json.error);
   const repair = readRepair(json.value);
   if (repair === undefined) {
-    const whole = schema.safeParse(json.value);
+    const whole = parseLeniently(schema, json.value);
     if (whole.success) return { ok: true, value: whole.data };
     const { error } = RepairSchema.safeParse(json.value);
     return unusable(
@@ -180,7 +181,7 @@ function parseRepair<T>(
   if (checked.ok) return checked;
   // A value such as `2024` may have been meant as text.
   const asText = applyRepair(draft.value, repair, "text");
-  const text = asText.ok ? schema.safeParse(asText.value) : undefined;
+  const text = asText.ok ? parseLeniently(schema, asText.value) : undefined;
   return text?.success ? { ok: true, value: text.data } : checked;
 }
 
@@ -195,7 +196,7 @@ function unusable(draft: Draft, value: unknown, error: string): Rejection {
 
 /** `value` checked against `schema`; one with few enough problems comes back as a draft to correct. */
 function checkDraft<T>(value: unknown, schema: z.ZodType<T>): { ok: true; value: T } | Rejection {
-  const result = schema.safeParse(value);
+  const result = parseLeniently(schema, value);
   if (result.success) return { ok: true, value: result.data };
   const { issues } = result.error;
   const isRepairable = typeof value === "object" && value !== null && issues.length <= MAX_REPAIR_ISSUES;
@@ -267,7 +268,7 @@ export function parseReply<T>(response: TextResponse, schema: z.ZodType<T>): Par
   }
   const json = extractJson(response.text);
   if (!json.ok) return json;
-  const result = schema.safeParse(json.value);
+  const result = parseLeniently(schema, json.value);
   if (result.success) return { ok: true, value: result.data };
   return { ok: false, error: mismatch(result.error) };
 }
