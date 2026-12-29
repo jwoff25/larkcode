@@ -47,7 +47,8 @@ export const VIEWS_RULE =
 export const SCREEN_MOCK_RULES =
   "mocks: for work with a user interface (on the web, desktop, mobile or in a terminal), a mockup of each main screen (1 to " +
   `${MAX_SCREEN_MOCKS}, the most important first), so the user sees what the finished product will look like ` +
-  "before anything is built. They replace wireframes: draw layouts here, not in designDirection. Each is a " +
+  "before anything is built. First give each kind of user the screen they spend most time on; draw no sheet of " +
+  "states or components while one of those has no mock, but describe the states in designDirection. They replace wireframes: draw layouts here, not in designDirection. Each is a " +
   "whole, self-contained HTML page (the one exception to the HLD's no-code rule) styled exactly as the product " +
   "will be: the design system's colours, typefaces (with sensible fallback stacks, since web fonts can't load), " +
   "type scale, spacing and corner radii, in one style element. Treat it as a designer's polished mock, not a " +
