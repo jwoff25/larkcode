@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
 import type { Chunk, Cursor, GradedAnswer, Quiz, QuizQuestion, QuizResult, QuizRound, Role } from "@larkcode/schema";
-import { changedFiles } from "./changed-files.js";
+import { changedCode } from "./changed-files.js";
 import { chunkCheckpointLabel, currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
@@ -80,7 +80,7 @@ export async function startQuiz(projectRoot: string, options: QuizOptions): Prom
   const previous = quiz?.rounds ?? [];
   const roundNumber = previous.length + 1;
   options.onProgress?.({ type: "quiz-writing", round: roundNumber });
-  const [files, edits] = await Promise.all([changedFiles(git, chunk.baseSha, chunk.appliedSha), userEdits(git, chunk)]);
+  const [files, edits] = await Promise.all([changedCode(git, chunk.baseSha, chunk.appliedSha), userEdits(git, chunk)]);
   const previousPrompts = previous.flatMap((r) => r.questions.map((q) => q.prompt));
   const missed = last?.result ? missedQuestions(last) : [];
   const { value: draft } = await runRole(

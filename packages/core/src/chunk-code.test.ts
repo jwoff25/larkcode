@@ -68,7 +68,7 @@ describe("chunkCodeOutputSchema", () => {
     expect(schema.safeParse({ files: [{ path: "server/requirements.txt", content: "flask\n" }] }).success).toBe(true);
     const lockfile = schema.safeParse({ files: [{ path: "package-lock.json", content: "{}\n" }] });
     expect(lockfile.error?.issues[0]?.message).toBe(
-      "package-lock.json isn't one of this chunk's files (src/a.mjs), a dependency manifest or a tool's config file",
+      "package-lock.json is updated by LarkCode from the dependency manifest: change only that",
     );
   });
 

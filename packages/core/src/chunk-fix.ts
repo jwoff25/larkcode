@@ -4,6 +4,7 @@ import { EXISTING_TESTS_RULE, REPLY_FILE_RULES } from "./chunk-code.js";
 import { type FileChangeRules, type FilesPrompt, LOOP_FILE_RULES } from "./chunk-loop.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
 import { renderDesignCode } from "./design-code.js";
+import { isLockfile } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 import { renderCurrentFile } from "./snapshot.js";
 import { hasUserEdits } from "./user-edits.js";
@@ -93,7 +94,8 @@ export async function chunkToFix(
   const attempt = chunk.attempts.at(-1);
   if (attempt?.kind !== "fix" || attempt.sha === undefined) return undefined;
   const { sha } = attempt;
-  const paths = await git.changedFiles(`${sha}^`, sha, ["."]);
+  // Its lockfiles are LarkCode's to bring in line again (see `withLockfiles`).
+  const paths = (await git.changedFiles(`${sha}^`, sha, ["."])).filter((path) => !isLockfile(path));
   if (paths.length === 0 || (await hasUserEdits(git, `${sha}^`, baseSha, paths))) return undefined;
   const contents = await Promise.all(paths.map(async (path) => ({ path, content: await git.tryShowFile(sha, path) })));
   const deleted = contents.flatMap(({ path, content }) => (content === undefined ? [path] : []));

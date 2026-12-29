@@ -45,11 +45,16 @@ const OUTPUT_FOLDERS: ReadonlySet<string> = new Set(["dist", "coverage", ".outpu
 /** A file whose average line is this long is minified, whatever its name. */
 const MINIFIED_AVERAGE_LINE = 300;
 
+/** Whether `path` names a lockfile, which a package manager writes from the dependency manifest. */
+export function isLockfile(path: string): boolean {
+  return LOCKFILES.has(path.slice(path.lastIndexOf("/") + 1).toLowerCase());
+}
+
 /** Whether `path` (project-relative, POSIX) names a lockfile, a minified or mapped file, or build output. */
 export function isGeneratedPath(path: string): boolean {
   const parts = path.split("/");
   const name = (parts.at(-1) ?? "").toLowerCase();
-  if (LOCKFILES.has(name) || TOOL_FILES.has(name)) return true;
+  if (isLockfile(path) || TOOL_FILES.has(name)) return true;
   if (GENERATED_SUFFIXES.some((suffix) => name.endsWith(suffix))) return true;
   return parts.slice(0, -1).some((folder) => OUTPUT_FOLDERS.has(folder.toLowerCase()));
 }

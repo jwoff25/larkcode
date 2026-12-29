@@ -49,7 +49,7 @@ import { refineUniquePaths } from "./file-content.js";
 import { FileChangeSchema, type WithWholeFiles } from "./file-edits.js";
 import { FilesWriter } from "./files-writer.js";
 import { diagnoseFailure, diagnosisIssue, diagnosisNote, fixRoundGaveUp } from "./fix-diagnosis.js";
-import { isGeneratedPath } from "./generated-files.js";
+import { isGeneratedPath, isLockfile } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import { renderCurrentFile } from "./snapshot.js";
@@ -381,7 +381,7 @@ export async function repeatsRejected(
 ): Promise<boolean> {
   for (const attempt of attempts) {
     if (attempt.sha === undefined) continue;
-    const attemptFiles = await git.changedFiles(`${attempt.sha}^`, attempt.sha, ["."]);
+    const attemptFiles = (await git.changedFiles(`${attempt.sha}^`, attempt.sha, ["."])).filter((f) => !isLockfile(f));
     const paths = [...new Set([...files, ...attemptFiles])];
     if (!(await git.hasChanges(attempt.sha, sha, paths))) return true;
   }

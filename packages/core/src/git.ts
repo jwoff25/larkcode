@@ -285,9 +285,11 @@ export class GitHelper {
     files: readonly FileContent[];
     /** Files to take out of `base`'s tree; one it doesn't have is ignored. */
     deleted?: readonly string[];
+    /** The commit it follows; `base` unless set. */
+    parent?: string;
     message: string;
   }): Promise<string> {
-    const { base, files, deleted = [], message } = options;
+    const { base, files, deleted = [], parent = base, message } = options;
     const [{ gitDir, prefix }, identity, modes] = await Promise.all([
       this.paths(),
       this.identityEnv(),
@@ -307,7 +309,7 @@ export class GitHelper {
         await this.git(["update-index", "--index-info"], { env, input: `${entries.join("\n")}\n` });
       }
       const tree = await this.git(["write-tree"], { env });
-      return await this.git(["commit-tree", "--no-gpg-sign", tree, "-p", base, "-m", message], { env });
+      return await this.git(["commit-tree", "--no-gpg-sign", tree, "-p", parent, "-m", message], { env });
     } finally {
       await rm(tmpIndex, { force: true });
     }

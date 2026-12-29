@@ -5445,6 +5445,13 @@ the same, and the chunks are numbered in order. 2. The HLD is written whole agai
 **Expected:** within a few minutes the chunk is back with only that changed. The rest of its code is as it was, line for
 line, and a chunk over the line budget isn't made shorter.
 
+### CR-9 A chunk that adds a package updates the lockfile
+
+1. In an npm project with a `package-lock.json` and `npm install` as its setup command, approve chunks until one adds a
+   package. Copy the project elsewhere and run `npm ci` in the copy.
+
+**Expected:** `package-lock.json` is among the chunk's changes, and `npm ci` succeeds.
+
 ## Notifications (NT)
 
 ### NT-1 A chunk, a quiz and manual tests while you are in another app

@@ -33,7 +33,7 @@ import { refineUniquePaths } from "./file-content.js";
 import { FILE_CHANGES_RULE, type FileChange, FileChangeSchema, type WithWholeFiles } from "./file-edits.js";
 import { FilesWriter } from "./files-writer.js";
 import { diagnoseFailure, diagnosisIssue, diagnosisNote, type FixDiagnosis, fixRoundGaveUp } from "./fix-diagnosis.js";
-import { isGeneratedPath } from "./generated-files.js";
+import { isGeneratedPath, isLockfile } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 import type { LoopSpending } from "./loop-spending.js";
 import type { ProjectExplorer } from "./project-tools.js";
@@ -150,6 +150,8 @@ export function chunkPathRule(
 ): (path: string) => string | undefined {
   const allowed = new Set([...allowedFiles, ...wiringFiles, ...tests]);
   return (path) => {
+    // Even when the plan lists it: written by hand it costs minutes, and is wrong.
+    if (isLockfile(path)) return `${path} is updated by LarkCode from the dependency manifest: change only that`;
     if (anyFile) {
       return isPrivatePath(path) || isGeneratedPath(path)
         ? `${path} is generated or belongs to LarkCode or git, so a chunk can't change it`

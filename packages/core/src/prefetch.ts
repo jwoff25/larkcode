@@ -62,7 +62,7 @@ export async function prefetchNextChunk(projectRoot: string, options: PrefetchOp
 
   const [config, spec] = await Promise.all([store.readConfig(), store.readText(HARNESS_FILES.spec)]);
   const context = { root, store, git, plan, index: index + 1, options, now };
-  const sha = await generateForPlan({
+  const { sha } = await generateForPlan({
     ...context,
     config,
     spec,

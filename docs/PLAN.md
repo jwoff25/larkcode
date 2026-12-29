@@ -465,6 +465,9 @@ undoes one step.
   the chunk's files, is held to the line budget and must pass setup and build in a temporary worktree; problems go
   back to the chunker, up to three rounds. Either way the result is a commit on the base snapshot (`appliedSha`),
   objects only.
+- **Lockfiles.** A model never writes one. When a chunk changes a dependency manifest, `withLockfiles` adds the
+  lockfiles to its commit as the setup command left them in the check worktree, so `npm ci` works on the project after
+  every chunk. They are left out of what the explanation, quiz and manual tests are written from.
 - **PRESENT.** The explainer annotates the chunk: a summary, hover annotations on line ranges of the changed files
   (checked against the real line counts), why-notes and how the next chunk connects (its title comes from the plan).
   Core saves `chunks/NNN/chunk.json` with per-file diffs, then writes the files into the working tree. A file is only

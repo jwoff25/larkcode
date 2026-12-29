@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
 import { type Chunk, type Cursor, type ManualTests, manualTestMode, type Plan, type Role } from "@larkcode/schema";
-import { changedFiles } from "./changed-files.js";
+import { changedCode } from "./changed-files.js";
 import { currentChunk } from "./chunk-state.js";
 import { findEntryPoints, missingEntryPoints } from "./entry-points.js";
 import { LarkCodeError } from "./errors.js";
@@ -72,7 +72,7 @@ export async function startManualTests(projectRoot: string, options: ManualTests
   const [config, spec, files, runnable] = await Promise.all([
     store.readConfig(),
     store.readText(HARNESS_FILES.spec),
-    changedFiles(git, chunk.baseSha, chunk.appliedSha),
+    changedCode(git, chunk.baseSha, chunk.appliedSha),
     runnableAt(git, chunk.appliedSha, plan, index),
   ]);
   const [unwired, runInfo] = await Promise.all([

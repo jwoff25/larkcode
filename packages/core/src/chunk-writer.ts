@@ -27,8 +27,10 @@ import { type DesignReviewContext, MAX_REVIEW_REFERENCES } from "./design-review
 import { LarkCodeError } from "./errors.js";
 import { type ExplainedFile, explainPrompt } from "./explain.js";
 import { describeFiles, fileSummariesBefore } from "./file-summaries.js";
+import { isLockfile } from "./generated-files.js";
 import type { Checkpoint, GitHelper } from "./git.js";
 import { dropKeptAfter, takeKeptChunk } from "./kept-chunks.js";
+import { withLockfiles } from "./lockfiles.js";
 import type { PageRenderer } from "./page-audit.js";
 import type { SessionOptions } from "./phases.js";
 import { commitExplorer, commitSource, snapshotExplorer } from "./project-tools.js";
@@ -117,6 +119,8 @@ export async function writeChunk(
   let source: ChunkSource = "alternative";
   let planChunk = plannedChunk;
   let appliedSha: string | undefined;
+  /** The chunk as its writer left it, when it got its lockfiles after that. */
+  let writtenSha: string | undefined;
   let prefetched: Chunk | undefined;
   let isApproved = false;
   const explaining = explainingAhead({ ...context, config, spec, baseSha: base.sha });
@@ -141,7 +145,7 @@ export async function writeChunk(
         preparing(source);
         const onChecked = (checkedSha: string) => explaining.start(checkedSha, plannedChunk);
         try {
-          sha = await generateForPlan({
+          ({ sha, writtenSha } = await generateForPlan({
             ...context,
             config,
             spec,
@@ -149,7 +153,7 @@ export async function writeChunk(
             planChunk,
             onChecked,
             onProgress,
-          });
+          }));
         } catch (err) {
           explaining.stop();
           throw err;
@@ -191,7 +195,8 @@ export async function writeChunk(
   }
 
   const files = await changedFiles(git, base.sha, appliedSha);
-  const explained = explaining.take(appliedSha);
+  // A lockfile says nothing to explain, so it doesn't make an explanation written ahead out of date either.
+  const explained = explaining.take(writtenSha ?? appliedSha);
   const changes = files.map((f) => ({ file: f.path, patch: f.patch }));
   planChunk = await planChunkAsWritten(git, planChunk, { baseSha: base.sha, sha: appliedSha, files });
   if (prefetched !== undefined) {
@@ -272,7 +277,9 @@ export async function explainChunk(
     files: ExplainedFile[];
   },
 ): Promise<ChunkExplanation> {
-  const { store, plan, index, options, spec, config, planChunk, files } = context;
+  const { store, plan, index, options, spec, config, planChunk } = context;
+  // A lockfile has nothing to explain, and is longer than the rest of the project.
+  const files = context.files.filter((file) => !isLockfile(file.path));
   const explainer = options.providerFor("explainer");
   const paths = files.map((f) => f.path);
   const summariesBefore = await fileSummariesBefore(store, plan, index, paths);
@@ -312,6 +319,12 @@ export async function explainChunk(
   };
 }
 
+/** A chunk's commit, and the one its writer left, which differs when LarkCode then updated the lockfiles. */
+export interface GeneratedChunk {
+  sha: string;
+  writtenSha: string;
+}
+
 /** Writes a just-in-time chunk on `baseSha` from its plan entry, checked in a temporary worktree. */
 export async function generateForPlan(
   context: WriteChunkContext & {
@@ -323,7 +336,7 @@ export async function generateForPlan(
     onChecked?: (sha: string) => void;
     onProgress: (event: DeliveryEvent) => void;
   },
-): Promise<string> {
+): Promise<GeneratedChunk> {
   const { store, git, plan, index, options, config, spec, baseSha, planChunk, onChecked, onProgress } = context;
   const [conventions, lld, snapshot, files] = await Promise.all([
     store.readText(HARNESS_FILES.conventions),
@@ -355,7 +368,7 @@ export async function generateForPlan(
   try {
     const { baseSha: startSha } = await store.readAnswerKey();
     const designReview = await designReviewFor({ store, config, spec, planChunk, options, worktree, env, startSha });
-    return await generateChunk({
+    const writtenSha = await generateChunk({
       design: designReview && lean ? { ...designReview, depth: "thorough" } : designReview,
       loop,
       start: lean ? "lean" : "full",
@@ -387,6 +400,7 @@ export async function generateForPlan(
       onProgress,
       signal: options.signal,
     });
+    return { sha: await withLockfiles(git, worktree, { baseSha, sha: writtenSha }), writtenSha };
   } finally {
     await worktree.dispose();
   }
@@ -579,7 +593,7 @@ async function alternativeForChunk(
     onRun: logCheckRun(store),
   });
   try {
-    return await writeAlternative({
+    const written = await writeAlternative({
       loop: chunkSettings(config).loop,
       chunker: options.providerFor("chunker"),
       git,
@@ -603,6 +617,8 @@ async function alternativeForChunk(
       onProgress,
       signal: options.signal,
     });
+    const appliedSha = await withLockfiles(git, worktree, { baseSha: base.sha, sha: written.appliedSha });
+    return { ...written, appliedSha };
   } finally {
     await worktree.dispose();
   }

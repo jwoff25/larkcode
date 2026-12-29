@@ -141,7 +141,7 @@ async function replayOnce(options: ReplayOptions, replayed: Replayed): Promise<R
   const startedAt = Date.now();
   let sha: string;
   try {
-    sha = await withActivity(
+    ({ sha } = await withActivity(
       (activity) => activity.isNote && options.onNote?.(start, activity.message),
       () =>
         generateForPlan({
@@ -158,7 +158,7 @@ async function replayOnce(options: ReplayOptions, replayed: Replayed): Promise<R
           planChunk: chunk,
           onProgress: () => {},
         }),
-    );
+    ));
   } catch (err) {
     if (signal?.aborted) throw err;
     const usage = usageByRole(await store.readLog());

@@ -7,7 +7,8 @@ import crossSpawn from "cross-spawn";
 import { formatDuration, reportActivity, trackActivity, uniqueActivityKey } from "./activity.js";
 import { fillEnvValues, isEnvFile, readUserFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
-import { GitHelper } from "./git.js";
+import { isLockfile } from "./generated-files.js";
+import { type FileContent, GitHelper } from "./git.js";
 
 /** Time limit for one check command when the config doesn't set `checks.timeoutMs`. */
 export const DEFAULT_CHECK_TIMEOUT_MS = 10 * 60_000;
@@ -426,6 +427,8 @@ export class CheckWorktree {
   private projectDir: string | undefined;
   /** The dependency manifests (path and blob id) the setup command last ran against in this worktree. */
   private setUpFor: string | undefined;
+  /** The project's lockfiles that setup rewrote, as it left them. */
+  private rewrittenLockfiles: FileContent[] = [];
   /** How many runs someone waits for are going on: nothing starts ahead in the same folder meanwhile. */
   private active = 0;
   /** The setup of `runAhead`, which every run waits for. */
@@ -541,10 +544,38 @@ export class CheckWorktree {
         if (step === "setup") this.setUpFor = undefined;
         return { ok: false, step, command, result };
       }
-      if (step === "setup") this.setUpFor = manifests;
+      if (step === "setup") {
+        this.setUpFor = manifests;
+        this.rewrittenLockfiles = await this.lockfilesChangedIn(dir, sha);
+      }
       passed.push(step);
     }
     return { ok: true, passed, skipped };
+  }
+
+  /**
+   * The lockfiles of `sha` as installing its dependencies leaves them, when that changes them: `sha` changed a manifest
+   * and not its lockfile. Installs first where that hasn't happened yet; none when the install fails.
+   */
+  async updatedLockfiles(sha: string): Promise<readonly FileContent[]> {
+    if (!this.hasCommand("setup")) return [];
+    const manifests = await this.manifestsAt(sha);
+    if (this.setUpFor !== manifests) await this.prepare(sha);
+    return this.setUpFor === manifests ? this.rewrittenLockfiles : [];
+  }
+
+  private async lockfilesChangedIn(dir: string, sha: string): Promise<FileContent[]> {
+    const paths = (await this.git.listFilesAt(sha)).filter(isLockfile);
+    const files = await Promise.all(
+      paths.map(async (path) => {
+        const [before, content] = await Promise.all([
+          this.git.tryShowFile(sha, path),
+          readFile(join(dir, ...path.split("/")), "utf8").catch(() => undefined),
+        ]);
+        return content === undefined || isSameText(before, content) ? [] : [{ path, content }];
+      }),
+    );
+    return files.flat();
   }
 
   private async manifestsAt(sha: string): Promise<string> {
@@ -686,4 +717,10 @@ function checkResultText(result: CommandResult): string {
 
 function definedEntries(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
   return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+}
+
+/** Whether two texts are the same but for line endings, which git may convert on checkout, and the last newline. */
+function isSameText(a: string | undefined, b: string): boolean {
+  const plain = (text: string) => text.replaceAll("\r\n", "\n").trimEnd();
+  return a !== undefined && plain(a) === plain(b);
 }

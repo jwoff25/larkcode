@@ -1,5 +1,6 @@
 import { fillEnvValues, isEnvFile, readUserFile, rememberEnvValues } from "./env-files.js";
 import { LarkCodeError } from "./errors.js";
+import { isGeneratedPath } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 import { assertWritable, removeProjectFile, writeProjectFile } from "./project-files.js";
 
@@ -75,7 +76,10 @@ export async function unapplyChunk(
 ): Promise<string[]> {
   const targets = await chunkFileStates(git, chunk);
   // A file still at its base contents was never written (an interrupted run), so it is safe too.
-  const edited = targets.filter((t) => t.current !== t.after && t.current !== t.before).map((t) => t.file);
+  // Nor is a lockfile that running the project rewrote: installing again brings it back.
+  const edited = targets
+    .filter((t) => t.current !== t.after && t.current !== t.before && !isGeneratedPath(t.file))
+    .map((t) => t.file);
   if (edited.length > 0 && onEdits === "refuse" && action === "fix") {
     throw new LarkCodeError(
       `You've changed ${edited.join(", ")} since this chunk was presented, and fixing it means writing the chunk ` +
