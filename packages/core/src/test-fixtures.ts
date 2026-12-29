@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ModelProvider } from "@larkcode/providers";
+import type { ModelProvider, TextRequest } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import type { PlanItem, QuizMode, Role } from "@larkcode/schema";
 import type { PlannedChunk } from "./chunk-plan.js";
@@ -248,9 +248,15 @@ export function passingLogicReviews(provider: ModelProvider): ModelProvider {
     ...provider,
     generateText: (request) =>
       request.json?.name === "logic_review"
-        ? Promise.resolve({ text: '{"problems":[]}', usage: {}, finishReason: "stop", warnings: [] })
+        ? Promise.resolve({ text: logicReply(request, []), usage: {}, finishReason: "stop", warnings: [] })
         : provider.generateText(request),
   };
+}
+
+/** A logic reviewer's reply to `request`, which finds `problems`; a thorough review's reply lists requirements too. */
+export function logicReply(request: TextRequest, problems: readonly unknown[]): string {
+  const isThorough = request.messages.some(({ content }) => content.includes('"requirements":'));
+  return JSON.stringify({ ...(isThorough ? { requirements: [] } : {}), problems });
 }
 
 /** `nextChunk`, for tests that expect a chunk to be presented: fails when the session reached DONE instead. */

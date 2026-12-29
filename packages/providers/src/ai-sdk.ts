@@ -43,9 +43,6 @@ export const MAX_REQUEST_MS = 30 * 60_000;
 /** Retries the AI SDK makes, with backoff, for transient API errors such as 429, 5xx and dropped connections. */
 const TRANSIENT_RETRIES = 2;
 
-/** How much a model stopped at its thinking limit may still think when it is asked again with thinking on. */
-const LAST_THOUGHTS_TOKENS = 4_000;
-
 /** What a reply ends with when the stream stopped without the API saying it was done. */
 const INCOMPLETE_REASONS: ReadonlySet<FinishReason> = new Set(["interrupted", "other", "error"]);
 
@@ -70,9 +67,10 @@ export interface AiSdkProviderOptions {
    * About how many tokens the model may think before it answers. A model that reaches it is stopped and asked again
    * with what it thought so far and `quickOptions`, for APIs that have no limit of their own or ignore it. The second
    * request is never stopped. Given about how many tokens the prompt is, since that is what stopping costs: it is sent
-   * again, and rarely from the cache. Needs a model that streams its reasoning; unset, nothing is stopped.
+   * again, and rarely from the cache. `isCached` says that it will be (see `TextRequest.keepsCache`): that request is asked
+   * again with its thinking on, under the same limit, before it is turned off. Needs a model that streams its reasoning; unset, nothing is stopped.
    */
-  thinkingLimit?: (promptTokens: number) => number;
+  thinkingLimit?: (promptTokens: number, isCached: boolean) => number;
   /**
    * How hard the model thinks. The SDK turns it into each API's own setting, and into the nearest level a model it
    * knows supports. Unset leaves the model's default.
@@ -126,10 +124,14 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
 
   async function generate(request: TextRequest): Promise<TextResponse> {
     if (request.thinking === false || options.isAlwaysQuick) return generateQuickly(request);
-    const response = await attempt(request, { thinkingLimit: options.thinkingLimit?.(estimateRequestTokens(request)) });
+    const response = await attempt(request, { thinkingLimit: limitFor(request) });
     if (!("stoppedThinking" in response)) return response;
     const stopped = { thoughts: response.stoppedThinking, inputTokens: estimateRequestTokens(request) };
     return request.keepsCache ? answerFromCache(stopped, request) : answerFrom(stopped, request);
+  }
+
+  function limitFor(request: TextRequest): number | undefined {
+    return options.thinkingLimit?.(estimateRequestTokens(request), request.keepsCache === true);
   }
 
   /** One call with the model thinking as little as it can. */
@@ -156,7 +158,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
   async function answerFromCache(stopped: Stopped, request: TextRequest): Promise<TextResponse> {
     const messages = withNote(request.messages, stopThinkingNote(stopped.thoughts, request.tools !== undefined));
     const again = { ...request, messages };
-    const response = await attempt(again, { thinkingLimit: LAST_THOUGHTS_TOKENS });
+    const response = await attempt(again, { thinkingLimit: limitFor(again) });
     if (!("stoppedThinking" in response)) return withStopped(response, stopped);
     return answerFrom(
       {

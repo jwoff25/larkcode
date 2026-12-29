@@ -16,6 +16,7 @@ import {
   MAX_CHECK_OUTPUT_CHARS,
   MAX_FAILURE_LINES,
   newFailureLines,
+  rememberingRuns,
   runChecks,
   runCommand,
   scrubEnv,
@@ -260,7 +261,7 @@ describe("CheckWorktree setup", () => {
     };
     const worktree = new CheckWorktree(helper, { checks, env: { PATH: process.env.PATH ?? "" } });
     const setupRuns = async () => (await readFile(log, "utf8").catch(() => "")).length;
-    return { worktree, v1, sameDeps, newPackage, setupRuns };
+    return { worktree, git: helper, v1, sameDeps, newPackage, setupRuns };
   }
 
   it("runs setup before the first build even when only the build was asked for", async () => {
@@ -276,7 +277,7 @@ describe("CheckWorktree setup", () => {
   it("can start setup ahead of the first run, which waits for it instead of running it again", async () => {
     const { worktree, v1, sameDeps, setupRuns } = await project();
     try {
-      worktree.startSetup(v1);
+      void worktree.runAhead(v1, []);
       expect((await worktree.run(sameDeps, ["setup", "build"])).ok).toBe(true);
       expect(await setupRuns()).toBe(1);
     } finally {
@@ -284,11 +285,50 @@ describe("CheckWorktree setup", () => {
     }
   });
 
+  it("remembers what it found ahead for any part of the same steps, and is stopped by the first other run", async () => {
+    const { worktree, git, v1, sameDeps } = await project();
+    const remembering = rememberingRuns(worktree, git);
+    let runs = 0;
+    const counted = (activity: Activity) => {
+      if (activity.message.endsWith("(build)...")) runs += 1;
+    };
+    try {
+      await withActivity(counted, async () => {
+        await remembering.runAhead(v1, ["setup", "build", "test"]);
+        expect(await remembering.run(v1, ["setup", "build"])).toEqual({
+          ok: true,
+          passed: ["setup", "build"],
+          skipped: [],
+        });
+        expect(runs).toBe(1);
+        const ahead = remembering.runAhead(v1, ["setup", "build"]);
+        expect((await remembering.run(sameDeps, ["build"])).ok).toBe(true);
+        await ahead;
+      });
+    } finally {
+      await worktree.dispose();
+    }
+  });
+
+  it("stops a slow check ahead, and runs it again when it is needed", async () => {
+    const { git, v1 } = await project();
+    const slow = { build: [node, "-e", "setTimeout(() => {}, 1500)"] };
+    const worktree = new CheckWorktree(git, { checks: slow, env: { PATH: process.env.PATH ?? "" } });
+    try {
+      const ahead = worktree.runAhead(v1, ["build"]);
+      expect(await worktree.run(v1, ["setup"])).toMatchObject({ ok: true });
+      expect(await ahead).toBeUndefined();
+      expect(await rememberingRuns(worktree, git).run(v1, ["build"])).toMatchObject({ ok: true });
+    } finally {
+      await worktree.dispose();
+    }
+  });
+
   it("goes on when setup started ahead fails, and can be disposed of while it runs", async () => {
     const { worktree, v1 } = await project();
-    worktree.startSetup("0000000000000000000000000000000000000000");
+    void worktree.runAhead("0000000000000000000000000000000000000000", []);
     expect((await worktree.run(v1, ["build"])).ok).toBe(true);
-    worktree.startSetup(v1);
+    void worktree.runAhead(v1, []);
     await worktree.dispose();
   });
 

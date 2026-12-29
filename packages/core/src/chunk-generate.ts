@@ -2,7 +2,7 @@ import { type ModelProvider, ProviderRequestError } from "@larkcode/providers";
 import { type Budget, type CheckCommands, fileKind, type PlanChunk, type PlanItem } from "@larkcode/schema";
 import { narrate } from "./activity.js";
 import { changedFiles } from "./changed-files.js";
-import type { CheckWorktree } from "./checks.js";
+import { type CheckStep, type CheckWorktree, smokeSteps } from "./checks.js";
 import {
   type CheckedChunk,
   type CheckedChunkContext,
@@ -29,6 +29,8 @@ import { renderDesignCode } from "./design-code.js";
 import {
   type ChunkDesignReview,
   type DesignReviewContext,
+  type EarlierCaptures,
+  openEarlierPages,
   type ReviewedChunk,
   reviewChunkDesign,
 } from "./design-review.js";
@@ -294,7 +296,7 @@ export interface GenerateChunkContext {
  * chunker, up to `MAX_CHUNK_GENERATE_ROUNDS`. With `logicReviewer`, a chunk that passes is read for bugs, and what is
  * found is fixed (see `reviewedLogic`). With `design`, a chunk that
  * passes then has its design reviewed (see `reviewChunkDesign`), and the chunker fixes what the review found in up to
- * `MAX_REVIEW_FIX_ROUNDS` (twice when the page still differs from its mock); a fix that never builds is dropped for the
+ * `MAX_REVIEW_FIX_ROUNDS` (twice when the reviews still find something after it); a fix that never builds is dropped for the
  * chunk as it was. Returns the commit (objects
  * only), which is `baseSha`'s tree unchanged when the project already does what the chunk asks.
  * @throws LarkCodeError when the chunker fails or no attempt builds after the last round.
@@ -306,7 +308,11 @@ export async function generateChunk(context: GenerateChunkContext): Promise<stri
   const { issues, remaining } = await reviewedDesign(context, written);
   if (issues.length === 0) return written.sha;
   narrateDesignIssues(issues);
-  return fixedAfterReview(context, checked, { written, issues: designFixIssues(issues), remaining });
+  const left = async (sha: string) => {
+    const found = await remaining(sha);
+    return found.length === 0 ? [] : designFixIssues(found);
+  };
+  return fixedAfterReview(context, checked, { written, issues: designFixIssues(issues), remaining: left });
 }
 
 /** `generateChunk` for a lean start: both reviews read the same version, and what they find is fixed in one go. */
@@ -314,9 +320,44 @@ async function generateLean(
   context: GenerateChunkContext,
   checked: CheckedChunkContext<ChunkGeneratePromptInput>,
 ): Promise<string> {
-  context.worktree.startSetup(context.baseSha);
+  await checkBaseAhead(context, checked);
+  const earlierPages = earlierPagesFor(context);
+  // It only fails when the user stops the step, which may be before anything waits for it.
+  earlierPages.catch(() => undefined);
+  try {
+    const design = context.design && { ...context.design, earlierPages };
+    return await reviewedAtOnce({ ...context, design }, checked);
+  } finally {
+    // Its worktree has to be gone before the chunk is handed over, also when the chunk failed.
+    await earlierPages.catch(() => undefined);
+  }
+}
+
+/**
+ * Starts checking the project as it is before the chunk while the model writes: that installs its dependencies, and a
+ * failure of the chunk's is compared with it.
+ */
+async function checkBaseAhead(
+  { git, baseSha }: GenerateChunkContext,
+  { writing }: CheckedChunkContext<ChunkGeneratePromptInput>,
+): Promise<void> {
+  const steps: CheckStep[] = ["setup", ...smokeSteps(await git.listFilesAt(baseSha))];
+  void writing?.worktree.runAhead(baseSha, steps).catch(() => undefined);
+}
+
+/** The pages before the chunk, opened while the model writes; none for a chunk without a design review. */
+async function earlierPagesFor(context: GenerateChunkContext): Promise<EarlierCaptures> {
+  const { design } = context;
+  const opened = design && openEarlierPages(design, await projectBeforeChunk(context, design));
+  return (await opened) ?? { before: [], start: [] };
+}
+
+async function reviewedAtOnce(
+  context: GenerateChunkContext,
+  checked: CheckedChunkContext<ChunkGeneratePromptInput>,
+): Promise<string> {
   const written = await writeCheckedChunkFiles(checked);
-  const [logic, { issues: design, remaining }] = await Promise.all([
+  const [logic, { issues: design, remaining: designLeft }] = await Promise.all([
     logicIssues(context, written),
     reviewedDesign(context, written),
   ]);
@@ -326,26 +367,39 @@ async function generateLean(
     ...(design.length === 0 ? [] : designFixIssues(design)),
   ];
   if (issues.length === 0) return written.sha;
+  /** Each review that found something looks again, whatever kind of code the chunk is. */
+  const remaining = async (sha: string) => {
+    const [logicLeft, pageLeft] = await Promise.all([
+      logic.length === 0 ? [] : logicIssues(context, { ...written, sha }, logic),
+      designLeft(sha),
+    ]);
+    return [...logicLeft, ...(pageLeft.length === 0 ? [] : designFixIssues(pageLeft))];
+  };
   return fixedAfterReview(context, checked, { written, issues, remaining });
 }
 
 const NOTHING_TO_FIX: ChunkDesignReview = { issues: [], remaining: async () => [] };
 
 /** What the design review finds in `written`; nothing for a chunk that isn't reviewed or changes nothing. */
-async function reviewedDesign(
-  { design, git, baseSha, input, existingPaths }: GenerateChunkContext,
-  written: CheckedChunk,
-): Promise<ChunkDesignReview> {
+async function reviewedDesign(context: GenerateChunkContext, written: CheckedChunk): Promise<ChunkDesignReview> {
+  const { design, git, baseSha, input } = context;
   if (!design || written.sha === baseSha) return NOTHING_TO_FIX;
-  const { chunk, laterChunks, files } = input;
+  const { chunk, laterChunks } = input;
   return reviewChunkDesign(design, {
     sha: written.sha,
     files: written.output.files,
     chunk,
     laterChunks,
     textsForLater: (sha) => textsForLater(git, { baseSha, sha }, laterChunks),
-    before: await projectBefore({ git, baseSha, existingPaths, files, startSha: design.startSha }),
+    before: await projectBeforeChunk(context, design),
   });
+}
+
+function projectBeforeChunk(
+  { git, baseSha, input, existingPaths }: GenerateChunkContext,
+  { startSha }: DesignReviewContext,
+): Promise<ReviewedChunk["before"]> {
+  return projectBefore({ git, baseSha, existingPaths, files: input.files, startSha });
 }
 
 function narrateDesignIssues(issues: readonly string[]): void {
@@ -367,7 +421,7 @@ function whyDropped(err: LarkCodeError): string {
 
 /**
  * The commit of `written` with a review's `issues` fixed, and then once more with what `remaining` still finds on its
- * page. A fix that doesn't pass the checks is dropped for the version before it.
+ * chunk. A fix that doesn't pass the checks is dropped for the version before it.
  */
 async function fixedAfterReview(
   context: GenerateChunkContext,
@@ -378,12 +432,12 @@ async function fixedAfterReview(
     const fixed = await fixReviewed(checked, written, issues);
     const left = await remaining(fixed.sha);
     if (left.length === 0) return fixed.sha;
-    narrate("The page still differs from its mock in places, so the chunker gets one more try at those.");
+    narrate("The reviews still find problems after the fixes, so the chunker gets one more try at those.");
     try {
-      return (await fixReviewed(checked, fixed, designFixIssues(left))).sha;
+      return (await fixReviewed(checked, fixed, left)).sha;
     } catch (err) {
       if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
-      narrate(`The last design fixes ${whyDropped(err)}, so I kept the version before them.`);
+      narrate(`The last fixes ${whyDropped(err)}, so I kept the version before them.`);
       return fixed.sha;
     }
   } catch (err) {
@@ -417,14 +471,17 @@ async function reviewedLogic(
 async function logicIssues(
   { logicReviewer, git, baseSha, input, start, signal }: GenerateChunkContext,
   written: CheckedChunk,
+  sentBack?: readonly string[],
 ): Promise<string[]> {
   if (!logicReviewer || written.isFailing || written.sha === baseSha) return [];
   const isLean = start === "lean" && !input.chunk.wholeRequest;
   const { spec, lld } = isLean ? leanDesigns({ ...input, designCode: "" }).designs : input;
   const { chunk, laterChunks } = input;
   const issues = await reviewChunkLogic(
-    { reviewer: start === "lean" ? keepingCache(logicReviewer) : logicReviewer, signal },
-    { spec, lld, chunk, laterChunks, files: await changedFiles(git, baseSha, written.sha) },
+    start === "lean"
+      ? { reviewer: keepingCache(logicReviewer), depth: "thorough", signal }
+      : { reviewer: logicReviewer, signal },
+    { spec, lld, chunk, laterChunks, sentBack, files: await changedFiles(git, baseSha, written.sha) },
   );
   if (issues.length > 0) {
     narrate(

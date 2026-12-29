@@ -91,7 +91,11 @@ async function writtenProject(): Promise<
     usage: { inputTokens: 1_000 * n, cacheReadTokens: 100, outputTokens: 10 },
   });
   const chunker = scriptedProvider([steps(1), steps(2)], { toolCalls: true });
-  const reviewer = scriptedProvider([JSON.stringify({ problems: [] }), JSON.stringify({ problems: [] })]);
+  // The lean way's review also goes through the requirements.
+  const reviewers = {
+    full: scriptedProvider([JSON.stringify({ problems: [] })]),
+    lean: scriptedProvider([JSON.stringify({ requirements: [], problems: [] })]),
+  };
   const stateDir = projectStateDir(projectRoot);
   process.env.LARKCODE_CONFIG_DIR = join(workDir, "config");
   return {
@@ -101,8 +105,11 @@ async function writtenProject(): Promise<
     starts: ["full", "lean"],
     workDir,
     env: process.env,
-    providersFor: async (copy) => (role: Role) =>
-      loggingCalls(role === "chunker" ? chunker.provider : reviewer.provider, role, copy),
+    providersFor: async (copy) => {
+      const start = copy.projectRoot.startsWith(join(workDir, "lean")) ? "lean" : "full";
+      return (role: Role) =>
+        loggingCalls(role === "chunker" ? chunker.provider : reviewers[start].provider, role, copy);
+    },
     requests: chunker.requests,
   };
 }

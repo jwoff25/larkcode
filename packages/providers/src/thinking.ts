@@ -72,12 +72,16 @@ export function maxThinkingOf(ref: ModelRef): number {
  * paces itself. In a small context window (`maxContext`) it stops earlier: its thoughts are sent back to it, and the
  * answer has to fit after them.
  */
-export function thinkingLimitOf(ref: ModelRef, maxContext: number): ((promptTokens: number) => number) | undefined {
+export function thinkingLimitOf(ref: ModelRef, maxContext: number): AiSdkProviderOptions["thinkingLimit"] {
   if (isSelfPaced(ref)) return undefined;
-  const base = thinkingBudgetOf(ref) * THINKING_MARGIN;
+  const budget = thinkingBudgetOf(ref);
+  const base = budget * THINKING_MARGIN;
   const most = maxThinkingOf(ref);
-  return (promptTokens) => {
-    const limit = Math.min(most, Math.ceil(base + promptTokens * THINKING_PER_PROMPT_TOKEN));
+  return (promptTokens, isCached) => {
+    // A cached prompt costs little to send again, so there the model is told halfway that it is time to decide.
+    const limit = isCached
+      ? Math.ceil(budget / 2)
+      : Math.min(most, Math.ceil(base + promptTokens * THINKING_PER_PROMPT_TOKEN));
     return Math.min(limit, Math.max(MIN_THINKING, Math.floor((maxContext - promptTokens) / 3)));
   };
 }

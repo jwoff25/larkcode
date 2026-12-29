@@ -126,7 +126,7 @@ export interface TextRequest {
   thinking?: false;
   /**
    * `true` when most of this request is in the provider's prompt cache, or soon will be: a model stopped at its thinking
-   * limit is then first asked again with the same settings. Turning its thinking off reads faster, but many APIs keep a
+   * limit, which then comes earlier, is first asked again with the same settings. Turning its thinking off reads faster, but many APIs keep a
    * separate cache for that, so the whole prompt is paid for again. Never sent.
    */
   keepsCache?: boolean;

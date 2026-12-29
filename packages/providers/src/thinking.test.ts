@@ -110,12 +110,19 @@ describe("the thinking limit", () => {
   });
 
   it("gives models that think deeply by default longer, and stops sooner in a small window", () => {
-    const limit = (ref: ModelRef, window = maxContext) => thinkingLimitOf(ref, window)?.(2_000) ?? 0;
+    const limit = (ref: ModelRef, window = maxContext) => thinkingLimitOf(ref, window)?.(2_000, false) ?? 0;
     const kimi = { provider: "kimi", model: "kimi-k3.1-pro" } as const;
     expect(limit(kimi)).toBeGreaterThan(20_000);
     expect(limit({ ...kimi, effort: "low" })).toBeLessThan(3_000);
     expect(limit({ provider: "ollama", model: "qwen3" }, 8_192)).toBe(2_064);
     expect(limit({ provider: "ollama", model: "qwen3" }, 2_048)).toBe(1_000);
+  });
+
+  it("lets a model whose prompt is cached think for half its budget at a time, whatever the prompt", () => {
+    const limit = thinkingLimitOf({ provider: "qwen", model: "qwen4-max" }, maxContext);
+    expect(limit?.(2_000, true)).toBe(4_096);
+    expect(limit?.(80_000, true)).toBe(4_096);
+    expect(limit?.(80_000, false)).toBeGreaterThan(15_000);
   });
 
   it("counts thinking a server puts in the reply itself", async () => {

@@ -16,6 +16,7 @@ import {
   item,
   justInTimeProject,
   LLD_DESIGN,
+  logicReply,
   outlined,
   presentChunk,
   skippingExplore,
@@ -233,10 +234,14 @@ describe("the design review of a just-in-time UI chunk", () => {
     const planner = scriptedProvider([]);
     planner.provider.generateText = async (request) => {
       const isLogic = request.json?.name === "logic_review";
-      reviewed.push(isLogic ? "logic" : (request.messages[0]?.content ?? ""));
+      const content = request.messages[0]?.content ?? "";
+      const isSecondLook = content.includes("This is your second look.");
+      reviewed.push(isLogic ? `logic${isSecondLook ? " again" : ""}` : content);
       const bug = { kind: "missing", file: "index.html", quote: "", problem: "No total.", evidence: "the intent" };
-      const reply = isLogic ? { problems: [bug] } : { summary: "Fine.", problems: looks.shift() ?? [] };
-      return { text: JSON.stringify(reply), usage: {}, finishReason: "stop", warnings: [] };
+      const text = isLogic
+        ? logicReply(request, isSecondLook ? [] : [bug])
+        : JSON.stringify({ summary: "Fine.", problems: looks.shift() ?? [] });
+      return { text, usage: {}, finishReason: "stop", warnings: [] };
     };
     const at = (y: number) => ({
       texts: ["Score", "Home team", "Away team"].map((text) => textStyle({ text })),
@@ -261,9 +266,10 @@ describe("the design review of a just-in-time UI chunk", () => {
     for (const found of ["No total.", "80px too low", "the margin: It is off."]) expect(first).toContain(found);
     expect(second).toContain("the lamp: It is off.");
     expect(second).not.toContain("the shadow");
-    expect(reviewed.filter((review) => review === "logic")).toHaveLength(1);
-    expect(reviewed.at(-1)).toContain("This is your second look.");
-    expect(reviewed.at(-1)).toContain("the margin: It is off.");
+    expect(reviewed.filter((review) => review.startsWith("logic"))).toEqual(["logic", "logic again"]);
+    const secondLook = reviewed.filter((review) => !review.startsWith("logic")).at(-1);
+    expect(secondLook).toContain("This is your second look.");
+    expect(secondLook).toContain("the margin: It is off.");
     expect(await readFile(join(root, "index.html"), "utf8")).toBe(versions[2]);
   });
 

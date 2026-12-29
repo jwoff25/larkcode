@@ -4,7 +4,7 @@ import { ProviderRequestError } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { describe, expect, it } from "vitest";
 import { withActivity } from "./activity.js";
-import type { LogicProblem } from "./logic-review.js";
+import { type LogicProblem, reviewChunkLogic } from "./logic-review.js";
 import {
   diagnosingFixes,
   explanationReply,
@@ -99,5 +99,44 @@ describe("the logic review of a chunk", () => {
     const { root, store } = await justInTimeProject(await tempDir());
     await store.writeConfig({ ...(await store.readConfig()), chunks: { loop: true, review: false } });
     expect((await deliver(root, [WRONG], [BUG])).reviewer.requests).toHaveLength(0);
+  });
+});
+
+describe("the thorough logic review", () => {
+  it("asks for each requirement on its own, and on a second look for what was sent back", async () => {
+    const reply = {
+      requirements: [{ requirement: "Adds.", trace: "sum(1, 2) returns -1.", isMet: false }],
+      problems: [BUG],
+    };
+    const { provider, requests } = scriptedProvider([JSON.stringify(reply), JSON.stringify(reply)]);
+    const input = {
+      spec: "Add numbers.",
+      lld: "",
+      chunk: {
+        id: "001",
+        title: "Sum",
+        intent: "Adds two numbers.",
+        files: [SUM],
+        estLines: 1,
+        dependsOn: [],
+        verify: "Look.",
+        status: "pending" as const,
+        attempts: [],
+        boilerplate: false,
+      },
+      laterChunks: [],
+      files: [{ path: SUM, content: WRONG, patch: `@@ -0,0 +1 @@\n+${WRONG}` }],
+    };
+    const context = { reviewer: provider, depth: "thorough" as const };
+
+    const [issue] = await reviewChunkLogic(context, input);
+    await reviewChunkLogic(context, { ...input, sentBack: [issue ?? ""] });
+
+    expect(issue).toContain("It subtracts.");
+    const [first, second] = requests;
+    expect(first?.system).toContain("Fill in `requirements` first.");
+    expect(first?.messages[0]?.content).not.toContain("second look");
+    expect(second?.messages[0]?.content).toContain(`This is your second look. The chunk was changed after these were`);
+    expect(second?.messages[0]?.content).toContain(`- ${issue}`);
   });
 });

@@ -22,6 +22,7 @@ import {
   explanationReply,
   filesReply,
   justInTimeProject,
+  logicReply,
   passingLogicReviews,
   presentChunk,
   SUM_V1,
@@ -68,8 +69,10 @@ async function deliver(
       generateText: async (request) => {
         if (logicProblem !== "" && request.json?.name === "logic_review") {
           reviews.push(request);
+          // It looks again after the fixes.
+          const isFixed = request.messages[0]?.content.includes("This is your second look.");
           const problem = { kind: "missing", file: SUM, quote: "", problem: logicProblem, evidence: "the intent" };
-          return { text: JSON.stringify({ problems: [problem] }), usage: {}, finishReason: "stop", warnings: [] };
+          return { text: logicReply(request, isFixed ? [] : [problem]), usage: {}, finishReason: "stop", warnings: [] };
         }
         if (request.tools && stalls()) {
           throw new ProviderRequestError("fake:model", "no reply for 180s", { hasStalled: true });

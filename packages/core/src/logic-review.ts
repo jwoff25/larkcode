@@ -29,6 +29,26 @@ export type LogicProblem = z.infer<typeof LogicProblemSchema>;
 
 export const LogicReviewSchema = z.strictObject({ problems: z.array(LogicProblemSchema).max(MAX_LOGIC_PROBLEMS) });
 
+/** One thing the chunk has to do, and what the reviewer found when it followed it through the code. */
+const RequirementCheckSchema = z.strictObject({
+  /** The requirement, in the design's or the chunk's own words. */
+  requirement: z.string().trim().min(1).max(400),
+  /** A concrete input or use of it, one that code easily gets wrong, and what the code does with it, step by step. */
+  trace: z.string().trim().min(1).max(800),
+  isMet: z.boolean(),
+});
+
+/** Most requirements a thorough review lists for one chunk. */
+const MAX_REQUIREMENTS = 12;
+
+/** A thorough review: every requirement on its own, then what is wrong. */
+const ThoroughLogicReviewSchema = z
+  .strictObject({
+    requirements: z.array(RequirementCheckSchema).max(MAX_REQUIREMENTS),
+    ...LogicReviewSchema.shape,
+  })
+  .transform(({ problems }) => ({ problems }));
+
 /** Input to the logic review prompt. */
 export interface LogicReviewInput {
   spec: string;
@@ -38,6 +58,8 @@ export interface LogicReviewInput {
   laterChunks: readonly PlanChunk[];
   /** The files the chunk changed. */
   files: readonly ExplainedFile[];
+  /** On a second look: what the first one sent back, which the chunk has been changed for since. */
+  sentBack?: readonly string[];
 }
 
 /** What the prompt gets instead of the files: each as text, in as much detail as there is room for. */
@@ -61,7 +83,7 @@ export const logicReviewPrompt: RolePrompt<LogicPromptInput, z.infer<typeof Logi
     "the code had before this chunk. If it depends on code you can't see, assume that code is right. Most chunks " +
     "are fine: an empty list is the usual answer, and a false alarm costs more than it helps.",
   schema: LogicReviewSchema,
-  render: ({ spec, lld, chunk, laterChunks, files }) => [
+  render: ({ spec, lld, chunk, laterChunks, files, sentBack = [] }) => [
     {
       role: "user",
       content: [
@@ -75,14 +97,38 @@ export const logicReviewPrompt: RolePrompt<LogicPromptInput, z.infer<typeof Logi
           ? "This is the last chunk."
           : `Later chunks, not part of this review:\n${laterChunks.map((c) => `- ${c.title}: ${c.intent}`).join("\n")}`,
         `What the chunk changes:\n\n${files.join("\n\n")}`,
+        ...(sentBack.length === 0
+          ? []
+          : [
+              "This is your second look. The chunk was changed after these were sent back:\n" +
+                `${sentBack.map((issue) => `- ${issue}`).join("\n")}\n` +
+                "Report the ones that are still wrong, and bugs the changes brought in; nothing else. The chunker may " +
+                "have left one as it was because the code is right: trace it again before you repeat it.",
+            ]),
       ].join("\n\n"),
     },
   ],
 };
 
-/** Who reviews, and when to stop. */
+/** `logicReviewPrompt`, but the reviewer has to go through what the chunk must do one by one, not judge it as a whole. */
+const thoroughLogicReviewPrompt: RolePrompt<LogicPromptInput, z.infer<typeof LogicReviewSchema>> = {
+  ...logicReviewPrompt,
+  system:
+    `${logicReviewPrompt.system}\n\n` +
+    "Fill in `requirements` first. List each thing this chunk has to do, from its intent, its items and the parts of " +
+    "the design about it, including limits, error cases, formats and what must stay as it was. For each, take one " +
+    "concrete input that code easily gets wrong (empty, the boundary itself, a duplicate, a bad value, a second call) " +
+    "and follow it through the code, line by line, to its actual result. Compare that with the requirement's words, " +
+    "not with what the code seems to intend or what its tests expect: they were written by the same author. Every " +
+    "requirement that isn't met is also a problem.",
+  schema: ThoroughLogicReviewSchema,
+};
+
+/** Who reviews, how, and when to stop. */
 export interface LogicReviewContext {
   reviewer: ModelProvider;
+  /** `thorough` (on trial with the lean start) has every requirement traced on its own. Default `standard`. */
+  depth?: "standard" | "thorough";
   signal?: AbortSignal;
 }
 
@@ -92,13 +138,14 @@ export interface LogicReviewContext {
  * when its quote is really in a file the chunk changed, which drops most of what a weaker reviewer makes up.
  */
 export async function reviewChunkLogic(context: LogicReviewContext, input: LogicReviewInput): Promise<string[]> {
-  const { reviewer, signal } = context;
+  const { reviewer, depth, signal } = context;
+  const prompt = depth === "thorough" ? thoroughLogicReviewPrompt : logicReviewPrompt;
   const code = input.files.filter((file) => fileKind(file.path) === "code");
   if (code.length === 0) return [];
   const { project } = await promptAllowance(reviewer);
   try {
     const { value } = await trackActivity("Reviewing the chunk's logic", () =>
-      runRole(reviewer, logicReviewPrompt, { ...input, files: renderWithin(input.files, project) }, { signal }),
+      runRole(reviewer, prompt, { ...input, files: renderWithin(input.files, project) }, { signal }),
     );
     return value.problems.filter((problem) => isGrounded(problem, code)).map(describeProblem);
   } catch (err) {

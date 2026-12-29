@@ -104,21 +104,41 @@ export function smokeSteps(projectFiles: readonly string[]): CheckStep[] {
  * `worktree`, running the same steps on the same files only once: a chunk's checks are asked for by the model that
  * writes it and again by LarkCode when it hands the chunk over. `runAgain` still runs for real.
  */
-export function rememberingRuns(
-  worktree: CheckWorktree,
-  git: Pick<GitHelper, "treeOf">,
-): Pick<CheckWorktree, "run" | "runAgain" | "commandFor"> {
-  const outcomes = new Map<string, Promise<CheckOutcome>>();
+export function rememberingRuns(worktree: CheckWorktree, git: Pick<GitHelper, "treeOf">) {
+  /** The runs of each tree, with the steps each was for. */
+  const runs = new Map<string, { steps: readonly CheckStep[]; outcome: Promise<CheckOutcome> }[]>();
+  const runsOf = async (sha: string) => {
+    const tree = await git.treeOf(sha);
+    const known = runs.get(tree) ?? [];
+    runs.set(tree, known);
+    return known;
+  };
   return {
-    run: async (sha, steps) => {
-      const key = `${await git.treeOf(sha)} ${steps.join(" ")}`;
-      const outcome = outcomes.get(key) ?? worktree.run(sha, steps);
-      outcomes.set(key, outcome);
+    /** Checks `sha` in the time until the first `run`, which stops it: for the project a chunk is written on. */
+    runAhead: async (sha: string, steps: readonly CheckStep[]): Promise<void> => {
+      const known = await runsOf(sha);
+      const outcome = await worktree.runAhead(sha, steps);
+      if (outcome !== undefined) known.push({ steps, outcome: Promise.resolve(outcome) });
+    },
+    run: async (sha: string, steps: readonly CheckStep[]): Promise<CheckOutcome> => {
+      const known = await runsOf(sha);
+      const same = known.find((run) => steps.every((step, i) => run.steps[i] === step));
+      if (same) return outcomeUpTo(await same.outcome, steps);
+      const outcome = worktree.run(sha, steps);
+      known.push({ steps, outcome });
       return outcome;
     },
-    runAgain: (sha, steps) => worktree.runAgain(sha, steps),
-    commandFor: (step) => worktree.commandFor(step),
+    runAgain: (sha: string, steps: readonly CheckStep[]) => worktree.runAgain(sha, steps),
+    commandFor: (step: CheckStep) => worktree.commandFor(step),
   };
+}
+
+/** What `outcome`, of a run that began with `steps`, would have been had it ended with them. */
+function outcomeUpTo(outcome: CheckOutcome, steps: readonly CheckStep[]): CheckOutcome {
+  const only = (done: readonly CheckStep[]) => done.filter((step) => steps.includes(step));
+  if (outcome.ok) return { ok: true, passed: only(outcome.passed), skipped: only(outcome.skipped) };
+  // Everything before the step that failed has passed, or has no command.
+  return steps.includes(outcome.step) ? outcome : { ok: true, passed: [...steps], skipped: [] };
 }
 
 /** What went wrong in a failed smoke test, as the end of "After this chunk ...". */
@@ -304,7 +324,7 @@ export function scrubEnv(
 }
 
 /** The variables that hold this config's API keys, so check commands never see them (see `scrubEnv`). */
-export function apiKeyEnvNames(config: Config): string[] {
+export function apiKeyEnvNames(config: Pick<Config, "models">): string[] {
   return Object.values(config.models).flatMap((ref) => (ref?.apiKeyEnv ? [ref.apiKeyEnv] : []));
 }
 
@@ -402,8 +422,10 @@ export class CheckWorktree {
   private projectDir: string | undefined;
   /** The dependency manifests (path and blob id) the setup command last ran against in this worktree. */
   private setUpFor: string | undefined;
-  /** The setup `startSetup` began, which every run waits for. */
+  /** The setup of `runAhead`, which every run waits for. */
   private starting: Promise<unknown> = Promise.resolve();
+  /** The checks `runAhead` goes on with, which a run stops. */
+  private ahead: { stop: AbortController; done: Promise<unknown> } | undefined;
 
   constructor(
     private readonly git: GitHelper,
@@ -442,19 +464,39 @@ export class CheckWorktree {
    * whose earlier setup came from the cache, or a chunk that adds a package), and is skipped when it already has.
    */
   private async runUncached(sha: string, requested: readonly CheckStep[]): Promise<CheckOutcome> {
-    await this.starting;
+    await this.stopAhead();
     return this.runNow(sha, requested);
   }
 
-  /**
-   * Installs `sha`'s dependencies ahead of the first check, while a model is still writing. A failure is left for that
-   * check, which runs the setup again and reports it.
-   */
-  startSetup(sha: string): void {
-    this.starting = this.runNow(sha, ["setup"]).catch(() => undefined);
+  private async stopAhead(): Promise<void> {
+    await this.starting;
+    this.ahead?.stop.abort();
+    await this.ahead?.done;
   }
 
-  private async runNow(sha: string, requested: readonly CheckStep[]): Promise<CheckOutcome> {
+  /** A second worktree with the same checks, for work that can go on while this one is in use. Dispose of it too. */
+  another(): CheckWorktree {
+    return new CheckWorktree(this.git, { ...this.options, cache: undefined });
+  }
+
+  /**
+   * Uses the time a model is still writing to install `sha`'s dependencies and run `steps`. The first run waits for the
+   * install and stops the rest. Undefined when it was stopped or couldn't run: whoever needs the outcome runs it again.
+   */
+  async runAhead(sha: string, steps: readonly CheckStep[]): Promise<CheckOutcome | undefined> {
+    const setup = this.runNow(sha, ["setup"]).catch(() => undefined);
+    this.starting = setup;
+    const stop = new AbortController();
+    const outcome = setup.then((done) => {
+      if (!done?.ok) return done;
+      return stop.signal.aborted ? undefined : this.runNow(sha, steps, stop.signal).catch(() => undefined);
+    });
+    this.ahead = { stop, done: outcome };
+    return outcome;
+  }
+
+  private async runNow(sha: string, requested: readonly CheckStep[], stop?: AbortSignal): Promise<CheckOutcome> {
+    const signals = [this.options.signal, stop].filter((signal) => signal !== undefined);
     const dir = await this.checkout(sha);
     const manifests = await this.manifestsAt(sha);
     const needsSetup = this.hasCommand("setup") && manifests !== this.setUpFor;
@@ -478,7 +520,7 @@ export class CheckWorktree {
         cwd: dir,
         env: this.options.env,
         timeoutMs: this.options.checks?.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
-        signal: this.options.signal,
+        signal: AbortSignal.any(signals),
       });
       const ms = Date.now() - startedAt;
       reportActivity({ key, message: `${shown} ${checkResultText(result)} in ${formatDuration(ms)}`, done: true });
@@ -510,7 +552,7 @@ export class CheckWorktree {
 
   /** Removes the worktree and its folder. Safe to call more than once, or when it was never created. */
   async dispose(): Promise<void> {
-    await this.starting;
+    await this.stopAhead();
     const dir = this.dir;
     if (dir === undefined) return;
     this.dir = undefined;

@@ -90,6 +90,9 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
     "token, size, spacing or layout), so it can be fixed without seeing the screenshot.\n" +
     "- major: a problem a careful designer would send the chunk back for (broken or cramped layout, unreadable " +
     "text, no hierarchy, off-palette or off-scale styles, clashing with the direction). minor: polish.\n" +
+    "- A mock shows its screen at one width. At another width the screen may be laid out anew, but it is still the same " +
+    "picture: the same parts, what stands in front of what and against which background, and what touches what. " +
+    "Compare those with the mock part by part, from the back to the front, before you say a width is right.\n" +
     "- Skip what the automatic checks already found. Return no problems when the screen is right.\n" +
     `- At most ${MAX_DESIGN_PROBLEMS} problems, the worst first.\n\n` +
     writingGuide("code"),
@@ -162,6 +165,8 @@ export interface DesignReviewContext {
    * reviewer's minor problems too, and has the reviewer look again after the fixes. Default `standard`.
    */
   depth?: "standard" | "thorough";
+  /** The pages as they were before the chunk, when they were opened ahead (see `openEarlierPages`). */
+  earlierPages?: Promise<EarlierCaptures>;
   signal?: AbortSignal;
 }
 
@@ -216,7 +221,7 @@ export async function reviewChunkDesign(
 
   let earlierCaptures: Promise<EarlierCaptures> | undefined;
   const earlierPages = () => {
-    earlierCaptures ??= captureEarlierPages(context, renderPage, reviewed.before);
+    earlierCaptures ??= context.earlierPages ?? captureEarlierPages(context, renderPage, reviewed.before);
     return earlierCaptures;
   };
   /** What differs from the mocks because of the chunk. The page before it is only opened when something differs. */
@@ -301,11 +306,25 @@ function sameWidth(captures: readonly PageCapture[], capture: PageCapture): Page
 }
 
 /** The page before the chunk and when the task began, at each viewport; empty when there was none or it can't open. */
-interface EarlierCaptures {
+export interface EarlierCaptures {
   before: readonly PageCapture[];
   start: readonly PageCapture[];
 }
 const NO_EARLIER_PAGES: EarlierCaptures = { before: [], start: [] };
+
+/**
+ * Opens the pages as they were before a chunk while it is still being written, in a worktree of their own: otherwise
+ * the review waits for them, and for the dependencies of each to be installed. Undefined when it won't need them.
+ */
+export function openEarlierPages(
+  context: DesignReviewContext,
+  before: ReviewedChunk["before"],
+): Promise<EarlierCaptures> | undefined {
+  const { renderPage, reviewer } = context;
+  if (!renderPage || !reviewer || !before.hasWebUi) return undefined;
+  const worktree = context.worktree.another();
+  return captureEarlierPages({ ...context, worktree }, renderPage, before).finally(() => worktree.dispose());
+}
 
 async function captureEarlierPages(
   context: DesignReviewContext,
