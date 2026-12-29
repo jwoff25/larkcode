@@ -15,6 +15,7 @@ import {
   type PageAudit,
   type PageCapture,
   type PageRenderer,
+  TABLET_VIEWPORT,
   type TextStyle,
 } from "./page-audit.js";
 import { textStyle } from "./test-fixtures.js";
@@ -42,7 +43,7 @@ const capture = (changes: Partial<PageAudit>, viewport = DESKTOP_VIEWPORT): Page
   consoleErrors: [],
 });
 const rendered = (screen: string, changes: Partial<PageAudit>, viewport = DESKTOP_VIEWPORT): MockCapture => ({
-  mock: { screen, viewport: viewport.name, html: "" },
+  mock: { screen, views: [viewport.name], html: "" },
   capture: capture(changes, viewport),
   audit: audit(changes),
 });
@@ -189,15 +190,25 @@ describe("captureMocks", () => {
     const mocks = await captureMocks(
       renderer,
       [
-        { screen: "Lobby", viewport: "desktop", html },
-        { screen: "Phone", viewport: "mobile", html },
-        { screen: "Board", viewport: "terminal", html },
+        { screen: "Lobby", views: ["desktop"], html },
+        { screen: "Phone", views: ["mobile"], html },
+        { screen: "Board", views: ["terminal"], html },
       ],
       { viewports: [DESKTOP_VIEWPORT] },
     );
     expect(mocks.map((m) => m.mock.screen)).toEqual(["Lobby"]);
     expect(pages).toHaveLength(1);
     expect(pages[0]).toContain('<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"');
+  });
+
+  it("renders a mock once for each view it is laid out for", async () => {
+    const renderer: PageRenderer = {
+      capture: async (_url, { viewports }) => viewports.map((viewport) => capture({}, viewport)),
+    };
+    const mocks = await captureMocks(renderer, [{ screen: "Lobby", views: ["desktop", "mobile"], html: "<p>x</p>" }], {
+      viewports: [DESKTOP_VIEWPORT, TABLET_VIEWPORT, MOBILE_VIEWPORT],
+    });
+    expect(mocks.map((m) => m.capture.viewport.name)).toEqual(["desktop", "mobile"]);
   });
 
   it("keeps a page's doctype first", () => {

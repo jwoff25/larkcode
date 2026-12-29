@@ -104,6 +104,9 @@ async function deliver(
 
 const readSum = (root: string) => readFile(join(root, SUM), "utf8");
 
+/** Without the lean start, what LarkCode says after a step is a message of its own, not part of a tool's result. */
+const FULL_START = { loop: true, review: true, lean: false };
+
 describe("a chunk written in a loop", () => {
   it("looks, changes files, runs the checks, fixes what fails and hands over, all before the user's files change", async () => {
     const { root } = await justInTimeProject(await tempDir());
@@ -149,7 +152,8 @@ describe("a chunk written in a loop", () => {
   });
 
   it("goes on in the same conversation when LarkCode finds the handed-over chunk wrong", async () => {
-    const { root } = await justInTimeProject(await tempDir());
+    const { root, store } = await justInTimeProject(await tempDir());
+    await store.writeConfig({ ...(await store.readConfig()), chunks: FULL_START });
     const { chunker, events } = await deliver(root, [
       uses(write(SUM, `${SUM_V1}export const MAX_TERMS = 10;\n`), call("finish")),
       uses(write(SUM, SUM_V1), call("finish", { diagnosis: "Nothing used the constant." })),
@@ -266,7 +270,7 @@ describe("a chunk with a lean start", () => {
   const mocks = (["Lobby", "Editor"] as const).map((screen) => ({
     screen,
     html: `<h1>${screen} screen</h1>`,
-    viewport: "desktop" as const,
+    views: ["desktop" as const],
     caption: `The ${screen}.`,
   }));
   const SPEC = [
@@ -403,9 +407,9 @@ describe("a chunk with a lean start", () => {
     expect(await readSum(root)).toBe(SUM_V1);
   });
 
-  it("is off by default: a review's fixes start a conversation of their own, with every design", async () => {
+  it("can be turned off: a review's fixes start a conversation of their own, with every design", async () => {
     const { root, store } = await leanProject();
-    await store.writeConfig({ ...(await store.readConfig()), chunks: undefined });
+    await store.writeConfig({ ...(await store.readConfig()), chunks: FULL_START });
     const { chunker, reviews } = await deliver(root, reviewed, { logicProblem: "It needs a comment." });
     expect([...chunker.requests, ...reviews].some((request) => request.keepsCache)).toBe(false);
     expect(reviews[0]?.messages[0]?.content).toContain("People kept adding by hand.");
@@ -425,7 +429,8 @@ describe("a chunk whose repeated input isn't cached", () => {
   const saying = (notes: string[]) => notes.filter((note) => note.includes("in one go instead of step by step"));
 
   it("gives the model one more step, in the same conversation, once the chunk passes the limit", async () => {
-    const { root } = await justInTimeProject(await tempDir());
+    const { root, store } = await justInTimeProject(await tempDir());
+    await store.writeConfig({ ...(await store.readConfig()), chunks: FULL_START });
     const { chunker, notes } = await deliver(root, [
       { ...look(1), ...costly },
       { ...look(2), ...costly },

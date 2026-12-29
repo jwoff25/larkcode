@@ -136,14 +136,9 @@ export function applySetting(settings: ProjectSettings, key: string, value: stri
   if (section === "design" && name === "review" && field === undefined) {
     return { ...settings, design: { review: value === undefined ? true : onOff(key, value) } };
   }
-  if (section === "chunks" && (name === "loop" || name === "review") && field === undefined) {
+  if (section === "chunks" && (name === "loop" || name === "review" || name === "lean") && field === undefined) {
     const isOn = value === undefined ? true : onOff(key, value);
     return { ...settings, chunks: { ...chunkSettings(settings), [name]: isOn } };
-  }
-  if (section === "chunks" && name === "lean" && field === undefined) {
-    // On trial, so unsetting turns it off.
-    const lean = value === undefined ? false : onOff(key, value);
-    return { ...settings, chunks: { ...chunkSettings(settings), lean } };
   }
   if (section === "skills" && name === "builtin" && field === undefined) {
     // Unsetting goes back to the default, on.

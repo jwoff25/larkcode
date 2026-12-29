@@ -72,6 +72,13 @@ describe("viewportsFor", () => {
     expect(viewportsFor("A web app for teachers")).toEqual([DESKTOP_VIEWPORT, MOBILE_VIEWPORT]);
     expect(viewportsFor("Built with Electron")).toEqual([DESKTOP_VIEWPORT]);
   });
+
+  it("checks the views the HLD lists, whatever kind of app it is", () => {
+    const names = (spec: string) => viewportsFor(spec).map((viewport) => viewport.name);
+    expect(names("**Views:** desktop, tablet, mobile")).toEqual(["desktop", "tablet", "mobile"]);
+    expect(names("A web app.\n\n**Views:** desktop\n")).toEqual(["desktop"]);
+    expect(names("**Views:** terminal")).toEqual(["desktop", "mobile"]);
+  });
 });
 
 /** A just-in-time project whose first chunk writes the page `index.html`, with a design in its HLD. */
@@ -86,7 +93,10 @@ async function uiProject(
   await project.store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", SPEC_DESIGN));
   await project.store.writeDesign({ system: SYSTEM, references: [] });
   // Only the design review is under test here.
-  await project.store.writeConfig({ ...(await project.store.readConfig()), chunks: { loop: true, review: false } });
+  await project.store.writeConfig({
+    ...(await project.store.readConfig()),
+    chunks: { loop: true, review: false, lean: false },
+  });
   return project;
 }
 
@@ -192,7 +202,7 @@ describe("the design review of a just-in-time UI chunk", () => {
   it("measures the page against the HLD's mock without the reviewer, and again after the fix", async () => {
     const { root, store } = await uiProject();
     await store.writeConfig({ ...(await store.readConfig()), design: { review: false } });
-    const mock = renderMocks([{ screen: "Score", viewport: "desktop", caption: "The score.", html: PAGE_V2 }]);
+    const mock = renderMocks([{ screen: "Score", views: ["desktop"], caption: "The score.", html: PAGE_V2 }]);
     const spec = await store.readText(HARNESS_FILES.spec);
     await store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", `${mock}\n\n## Architecture`));
     const versions = ["9px", "12px", "16px"].map((size) => `<main style="font-size: ${size}">Score</main>\n`);
@@ -229,7 +239,7 @@ describe("the design review of a just-in-time UI chunk", () => {
     async ({ keep, bugs, kept }) => {
       const { root, store } = await uiProject();
       await store.writeConfig({ ...(await store.readConfig()), chunks: { loop: true, review: true, lean: true } });
-      const mock = renderMocks([{ screen: "Score", viewport: "desktop", caption: "The score.", html: PAGE_V2 }]);
+      const mock = renderMocks([{ screen: "Score", views: ["desktop"], caption: "The score.", html: PAGE_V2 }]);
       const spec = await store.readText(HARNESS_FILES.spec);
       await store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", `${mock}\n\n## Architecture`));
       const versions = ["1", "2", "3", "4"].map((n) => `<main>Score ${n}</main>\n`);
@@ -307,7 +317,7 @@ describe("the design review of a just-in-time UI chunk", () => {
     const { root, store } = await uiProject();
     await writeFile(join(root, "index.html"), '<main style="color: #7c3aed">Score</main>\n');
     await store.writeConfig({ ...(await store.readConfig()), design: { review: false } });
-    const mock = renderMocks([{ screen: "Score", viewport: "desktop", caption: "The score.", html: PAGE_V2 }]);
+    const mock = renderMocks([{ screen: "Score", views: ["desktop"], caption: "The score.", html: PAGE_V2 }]);
     const spec = await store.readText(HARNESS_FILES.spec);
     await store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", `${mock}\n\n## Architecture`));
     const written = '<main style="color: #7c3aed">Score, home, away</main>\n';
@@ -354,7 +364,7 @@ describe("the design review of a just-in-time UI chunk", () => {
 
   it("shows the reviewer the approved mock next to the page", async () => {
     const { root, store } = await uiProject();
-    const mock = renderMocks([{ screen: "Score", viewport: "mobile", caption: "The score.", html: PAGE_V2 }]);
+    const mock = renderMocks([{ screen: "Score", views: ["mobile"], caption: "The score.", html: PAGE_V2 }]);
     const spec = await store.readText(HARNESS_FILES.spec);
     await store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", `${mock}\n\n## Architecture`));
     const chunker = scriptedProvider([JSON.stringify(filesReply({ "index.html": PAGE_V2 }))]);
@@ -379,7 +389,7 @@ describe("the design review of a just-in-time UI chunk", () => {
 
   it("says which of the chunk's mocked screens the opened page didn't show", async () => {
     const { root, store } = await uiProject("The pages of mocks 1 and 2");
-    const mock = (screen: string) => ({ screen, viewport: "desktop" as const, caption: "A screen.", html: PAGE_V2 });
+    const mock = (screen: string) => ({ screen, views: ["desktop" as const], caption: "A screen.", html: PAGE_V2 });
     const mocks = renderMocks([mock("Score"), mock("Room settings")]);
     const spec = await store.readText(HARNESS_FILES.spec);
     await store.writeText(HARNESS_FILES.spec, spec.replace("## Architecture", `${mocks}\n\n## Architecture`));

@@ -11,6 +11,7 @@ import {
   EndpointTrustStore,
   endpointTrust,
   guidedProviders,
+  HARNESS_FILES,
   HarnessStore,
   LarkCodeError,
   loggingCalls,
@@ -26,18 +27,20 @@ import { modelEnv } from "../main/app-settings.js";
 import { createElectronPageRenderer } from "../main/page-renderer.js";
 import { APP_NAME } from "../main/window-session.js";
 import { type BenchRun, benchTasks, runBench } from "./bench.js";
+import { phoneDesign } from "./phone-design.js";
 import { type ReplayRun, replayChunk } from "./replay.js";
 import { runReviewBench } from "./review-bench.js";
 
 // `pnpm replay <project> --chunk <id or title>`: writes a chunk of a real project again with the full and the lean
-// start, on copies, and compares them. Runs in Electron because the page is measured in its browser and the API keys
+// start, on copies, and compares them. With `--phone-design`, the copies get the design in that file, which the
+// project's planner makes first if it doesn't exist: the project's own, with its mocks drawn for a phone too. Runs in Electron because the page is measured in its browser and the API keys
 // may be in the OS keychain. It calls real models, so it costs what writing the chunk twice costs.
 //
 // `pnpm bench <project>`: writes the chunks of the small projects in `bench/` with that project's models, and scores
 // them with tests the models never see. With `--reviews`, only the logic review runs, on chunks written before.
 
 const USAGE = `Usage:
-  pnpm replay <project folder> --chunk <id or title> [--only full|lean] [--out <new folder>] [--dry-run]
+  pnpm replay <project folder> --chunk <id or title> [--only full|lean] [--phone-design <file>] [--out <new folder>] [--dry-run]
   pnpm bench <project folder> [--task <name>]... [--rounds <n>] [--only full|lean] [--out <new folder>] [--dry-run]
   pnpm bench <project folder> --reviews <results folder>... [--max-thinking <tokens>] [--rounds <n>] [--out <new folder>]`;
 const BENCH_DIR = fileURLToPath(new URL("../../../../bench", import.meta.url));
@@ -53,6 +56,7 @@ async function main(): Promise<void> {
     options: {
       chunk: { type: "string" },
       only: { type: "string" },
+      "phone-design": { type: "string" },
       out: { type: "string" },
       "dry-run": { type: "boolean" },
       bench: { type: "boolean" },
@@ -135,6 +139,17 @@ async function main(): Promise<void> {
     console.log(`Results: ${join(out, "results")}`);
     return;
   }
+  const source = new HarnessStore(projectRoot, stateDir);
+  const designFile = values["phone-design"];
+  const design =
+    designFile === undefined || values["dry-run"]
+      ? undefined
+      : await phoneDesign(resolve(designFile), await source.readText(HARNESS_FILES.spec), async () => {
+          // The call is logged with the copies, never in the project.
+          const scratch = new HarnessStore(projectRoot, join(out, "phone-design"));
+          await scratch.writeConfig(await source.readConfig());
+          return (await providersFor(scratch))("planner");
+        });
   const { chunk, runs } = await replayChunk({
     projectRoot,
     stateDir,
@@ -144,6 +159,7 @@ async function main(): Promise<void> {
     providersFor,
     env,
     renderPage: createElectronPageRenderer(),
+    ...(design === undefined ? {} : { spec: design }),
     onRun: (run) => save(join(out, "results", run.start), run, summary(run)),
     onNote: (start, note) => console.log(`[${start}] ${note}`),
   });

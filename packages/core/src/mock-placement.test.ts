@@ -26,7 +26,7 @@ const capture = (places: Place[]): PageCapture => ({
   consoleErrors: [],
 });
 const mock = (places: Place[]): MockCapture => ({
-  mock: { screen: "Lobby", viewport: "desktop", html: "" },
+  mock: { screen: "Lobby", views: ["desktop"], html: "" },
   capture: capture(places),
   audit: audit(places),
 });

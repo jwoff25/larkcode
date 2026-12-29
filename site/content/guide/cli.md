@@ -55,7 +55,7 @@ larkcode config set models.all openai-compatible:qwen3 models.all.baseUrl http:/
 larkcode config set models.explainer.maxOutputTokens 16000
 larkcode config set models.planner.effort high    # low, medium, high or max
 larkcode config set chunks.review off             # no logic review of each chunk
-larkcode config set chunks.lean on                # on trial: start chunks with less, look up the rest
+larkcode config set chunks.lean off               # start each chunk with every design, as before
 larkcode config set checks.build "npm run build" checks.timeoutMs 120000
 larkcode config unset models.explainer.apiKeyEnv
 ```

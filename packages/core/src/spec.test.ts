@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { describe, expect, it } from "vitest";
+import { viewportsFor } from "./design-review.js";
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import type { PageRenderer } from "./page-audit.js";
@@ -221,6 +222,7 @@ describe("writeSpec", () => {
       ...bare,
       designDirection: "",
       designSystem: null,
+      views: [],
       mocks: [],
       skills: [],
     });
@@ -235,7 +237,7 @@ describe("writeSpec", () => {
     const mock = {
       screen: "Word count",
       caption: "The count for one file.",
-      viewport: "desktop",
+      views: ["desktop"],
       html: "<html><body><h1>1,204 words</h1></body></html>",
     };
     const { provider, requests } = scriptedProvider([
@@ -248,6 +250,35 @@ describe("writeSpec", () => {
     expect(requests[0]?.system).toContain("mocks: for work with a user interface");
     expect(requests[1]?.messages[2]?.content).toMatch(/design direction but no mocks/);
     expect(await store.readText(HARNESS_FILES.spec)).toContain("### Mock 1: Word count\n\n```mock desktop\n");
+  });
+
+  it("asks which views to support, and has every mock drawn in the ones the user wants", async () => {
+    const { root, store } = await project();
+    const mock = { screen: "Count", caption: "The count.", html: "<style>@media (max-width: 600px) {}</style>" };
+    const page = (views: string[]) => ({
+      ...draft,
+      designDirection: "Slate.",
+      views: ["desktop", "mobile"],
+      mocks: [{ ...mock, views }],
+    });
+    const views = { question: "Which screens should it work on?", suggestions: ["Desktop and phone", "Desktop only"] };
+    const { provider, requests } = scriptedProvider([
+      JSON.stringify({ questions: [], views }),
+      JSON.stringify(page(["desktop"])),
+      JSON.stringify(page(["desktop", "mobile"])),
+    ]);
+
+    const { answers } = await writeSpec(
+      root,
+      { kind: "request", request: "a page that counts words" },
+      { providerFor: only(provider), ask: async () => "1" },
+    );
+
+    expect(answers).toEqual([{ question: views.question, answer: "Desktop and phone" }]);
+    expect(requests[2]?.messages[2]?.content).toMatch(/“Count” leave out the mobile view/);
+    const spec = await store.readText(HARNESS_FILES.spec);
+    expect(spec).toContain("**Views:** desktop, mobile\n\n### Mock 1: Count\n\n```mock desktop mobile\n");
+    expect(viewportsFor(spec).map((viewport) => viewport.name)).toEqual(["desktop", "mobile"]);
   });
 
   it("doesn't ask for screen mocks in a quick change", async () => {
@@ -457,6 +488,7 @@ describe("renderSpec", () => {
   it("renders every section, quoting the request and showing unset checks", () => {
     const value: SpecDraft = {
       title: "T",
+      views: [],
       description: "D",
       background: "B",
       techStack: [{ area: "Runtime", choice: "Node.js", reason: "It is there." }],

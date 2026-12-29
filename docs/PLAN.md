@@ -345,9 +345,10 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   `LoopSpending` counts the input tokens the provider's prompt cache didn't serve, over the chunk and the fixes for its
   reviews. Past 500,000 the model gets one more step to finish, and everything after that is one reply, without
   look-ups or a separate diagnosis. Models on the user's computer (`capabilities.isLocal`) aren't counted. OpenAI
-  requests carry a `prompt_cache_key` per conversation, so the steps reach the servers that hold its cached prompt.
-- **Lean start, on trial** (`lean-start.ts`, `chunks.lean`, off by default). Most of a loop's input is its first
-  request, sent again with every step. With `chunks.lean` on, a just-in-time chunk's loop starts without the mocks the
+  requests carry a `prompt_cache_key` per conversation (and on a ChatGPT plan the same value as a session header, which is
+  what its cache goes by), so the steps reach the servers that hold its cached prompt.
+- **Lean start** (`lean-start.ts`, `chunks.lean`, on by default). Most of a loop's input is its first
+  request, sent again with every step. With it, a just-in-time chunk's loop starts without the mocks the
   chunk doesn't build, the HLD's background, risks, checks and skills, and the LLD's file
   structure and diagrams. The request names what it leaves out, and `read_design` returns any of it, word for word. The
   mocks the chunk builds stay whole; when its plan entry names none, all of them do. The project takes at most 8,000
@@ -376,7 +377,8 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   as a cached prompt costs little to send again. A model that
   answers in one reply still gets the designs in full. `pnpm replay <project> --chunk <title>` writes a chunk of a real project again
   both ways, on copies, and reports what each used, its checks, how its page differs from the mock, and its code
-  (`packages/desktop/src/replay`). It calls real models. `pnpm bench <project>` does the same with the small projects in
+  (`packages/desktop/src/replay`). It calls real models. With `--phone-design <file>` the copies get the
+  design in that file, which the planner makes the first time: the project's, with its mocks drawn for a phone too. `pnpm bench <project>` does the same with the small projects in
   `bench/` (an API, a bug fix, a refactoring, a command line tool and three harder ones), and scores each chunk with tests the model never
   sees: the chunk's own tests come from its author, so they can't tell what the author missed.
   `pnpm bench <project> --reviews <results folder>` has only the logic review read chunks a bench wrote before
@@ -1089,10 +1091,10 @@ at before the user sees them:
   palette that fails goes back to the planner once, with the diagrams check. `renderDesignSystem` adds it to the
   design direction as "### Design system", and `writeSpec` saves it in `design.json` (`DesignFileSchema`).
 - **Screen mocks** (`screen-mocks.ts`): in place of wireframes, a UI task's HLD carries up to 5 `mocks`
-  (`ScreenMockSchema`: screen, caption, `desktop`, `mobile` or `terminal` viewport from `MOCK_VIEWPORTS` (1280x800, 390x844, 880x640), and
-  a whole self-contained HTML page of at most 16,000 characters; a terminal mock is one `pre`), styled with the design system and the design
+  (`ScreenMockSchema`: screen, caption, `views` out of `MOCK_VIEWPORTS` (`desktop` 1280x800, `tablet` 820x1180, `mobile`
+  390x844, `terminal` 880x640), and a whole self-contained HTML page of at most 24,000 characters; a terminal mock is one `pre`), styled with the design system and the design
   skills' guidance on a distinctive look. `mockProblems` sends a full HLD back once (with the diagrams and palette
-  checks) when it has a design direction but no mocks, or a mock with scripts, event handlers or outside files;
+  checks) when it has a design direction but no mocks, a mock that leaves out one of the HLD's views or has no media query for it, or a mock with scripts, event handlers or outside files;
   quick changes skip it. `renderMocks` writes each as "### Mock N: screen", a ` ```mock desktop ` fence
   (backticks escaped as `&#96;`) and a caption, at the end of the design direction, so the LLD, every chunk and the
   design review read them with the spec. The UI's Markdown passes the fence's text after the language as `meta`;
@@ -1100,6 +1102,12 @@ at before the user sees them:
   (`mockPicture`: DOMParser, scripts, frames, links, metas and `on*` attributes removed, a frame style that sizes
   the page to its viewport, XMLSerializer to XHTML), so nothing in it runs or loads and the app's CSP is unchanged.
   It fits the panel and toggles to full size on click; its HTML is under **Mock HTML**.
+- **Views**: `spec_questions` has a field of its own for the question which views to support (`VIEWS_QUESTION_RULE`), so
+  it isn't lost among the others; the HLD keeps the answer as `views`, a "**Views:**" line in the design direction. A
+  mock is one page for all of them, with media queries, rather than a page for each: that costs a planner far less, and
+  the chunker gets the breakpoints ready to copy. `ScreenMock` draws it once per view, inside an `<svg>` so that its
+  media queries go by the mock's own size, not by how large the picture is shown. The design review captures the page
+  in the same views (`viewportsFor`).
 - **Design code** (`design-code.ts`): the planner writes the mocks as production HTML and CSS (tokens, states, media
   queries), so a cheaper chunker carries a design over instead of designing. `splitDesignCode` takes them out of the
   spec for the prompts that write chunks and passes them as `designCode` with `DESIGN_CODE_RULE`, those the chunk names

@@ -8,26 +8,29 @@ import { renderMocks, type ScreenMock } from "./screen-mocks.js";
 const mock = (screen: string, html = `<h1>${screen}</h1>`): ScreenMock => ({
   screen,
   html,
-  viewport: "desktop",
+  views: ["desktop"],
   caption: `The ${screen}.`,
 });
 const specWith = (...mocks: ScreenMock[]) => `# T\n\n## Design direction\n\n${renderMocks(mocks)}\n\n## Architecture\n`;
 const chunk = { title: "Add the page", intent: "Shows it." };
 
 describe("mocksOf", () => {
-  it("reads back what renderMocks wrote, in every viewport", () => {
-    const spec = specWith(mock("Lobby"), { ...mock("Board", "<pre>┌┐\n\n└┘</pre>"), viewport: "terminal" });
+  it("reads back what renderMocks wrote, in every view", () => {
+    const spec = specWith(
+      { ...mock("Lobby"), views: ["desktop", "mobile"] },
+      { ...mock("Board", "<pre>┌┐\n\n└┘</pre>"), views: ["terminal"] },
+    );
     expect(mocksOf(spec)).toEqual([
-      { screen: "Lobby", viewport: "desktop", html: "<h1>Lobby</h1>" },
-      { screen: "Board", viewport: "terminal", html: "<pre>┌┐\n\n└┘</pre>" },
+      { screen: "Lobby", views: ["desktop", "mobile"], html: "<h1>Lobby</h1>" },
+      { screen: "Board", views: ["terminal"], html: "<pre>┌┐\n\n└┘</pre>" },
     ]);
   });
 
   it("reads a spec saved with Windows line endings, and a mock without its heading", () => {
     expect(mocksOf(specWith(mock("Lobby")).replaceAll("\n", "\r\n"))).toEqual([
-      { screen: "Lobby", viewport: "desktop", html: "<h1>Lobby</h1>" },
+      { screen: "Lobby", views: ["desktop"], html: "<h1>Lobby</h1>" },
     ]);
-    expect(mocksOf("```mock tablet\n<p>x</p>\n```")).toEqual([{ screen: "", viewport: "desktop", html: "<p>x</p>" }]);
+    expect(mocksOf("```mock watch\n<p>x</p>\n```")).toEqual([{ screen: "", views: ["desktop"], html: "<p>x</p>" }]);
   });
 
   it("finds none in a spec without mocks", () => {

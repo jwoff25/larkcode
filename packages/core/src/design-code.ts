@@ -1,18 +1,19 @@
 import { estimateTokens } from "@larkcode/providers";
-import { MOCK_VIEWPORTS, type MockViewport, type PlanChunk } from "@larkcode/schema";
+import { type MockViewport, mockViewsIn, type PlanChunk } from "@larkcode/schema";
 import { MOCK_FENCE_LANG } from "./screen-mocks.js";
 
 /** A screen mock as `spec.md` holds it now, which the user may have edited since the planner drew it. */
 export interface SpecMock {
   /** The screen's name, or "" for a mock whose heading was removed. */
   screen: string;
-  viewport: MockViewport;
+  /** The views it is laid out for, widest first. */
+  views: MockViewport[];
   html: string;
 }
 
 /** A mock's heading (when it has one) and its ```mock fence, as `renderMocks` writes them. */
 const MOCK_SECTION = new RegExp(
-  `(?:^### Mock \\d+: ([^\\r\\n]*)\\s+)?^\`\`\`${MOCK_FENCE_LANG}\\b[ \\t]*(\\w*)[^\\r\\n]*\\r?\\n([\\s\\S]*?)\\r?\\n\`\`\`[ \\t]*\\r?$`,
+  `(?:^### Mock \\d+: ([^\\r\\n]*)\\s+)?^\`\`\`${MOCK_FENCE_LANG}\\b([^\\r\\n]*)\\r?\\n([\\s\\S]*?)\\r?\\n\`\`\`[ \\t]*\\r?$`,
   "gm",
 );
 
@@ -26,15 +27,17 @@ export function mockSections(designCode: string): { screen: string; text: string
 
 /** The screen mocks in a High Level Design, in order; none for work without a user interface. */
 export function mocksOf(spec: string): SpecMock[] {
-  return [...spec.matchAll(MOCK_SECTION)].map(([, screen = "", viewport = "", html = ""]) => ({
+  return [...spec.matchAll(MOCK_SECTION)].map(([, screen = "", words = "", html = ""]) => ({
     screen: screen.trim(),
-    viewport: isMockViewport(viewport) ? viewport : "desktop",
+    views: viewsNamed(words),
     html,
   }));
 }
 
-function isMockViewport(word: string): word is MockViewport {
-  return Object.hasOwn(MOCK_VIEWPORTS, word);
+/** The views a mock's fence names; desktop when it names none. */
+function viewsNamed(words: string): MockViewport[] {
+  const views = mockViewsIn(words);
+  return views.length === 0 ? ["desktop"] : views;
 }
 
 /**
@@ -57,6 +60,8 @@ export const DESIGN_CODE_RULE =
   "for character, and its colours as the terminal's equivalents. Keep art in a literal that preserves spaces and " +
   "backslashes. Once a mocked screen is complete, include a test that renders it with the mock's sample data at the " +
   "mock's width, without colour codes, and compares it with the mock's text line by line.\n" +
+  "- A mock in several views is one page, and each view is exact: carry over its media queries with the layout, sizes " +
+  "and drawing of every view, at the same widths.\n" +
   "- For a screen or state with no mock, reuse the mocks' components and values.\n" +
   "- Build only the parts in scope now, but build those completely: the line budget is never a reason to leave out " +
   "styling.\n" +
@@ -75,7 +80,8 @@ export const DESIGN_PLAN_RULE =
   "every part and state of every mocked screen. Each chunk that builds user interface names its mock and the parts of " +
   "it to carry over in its intent or items (such as “the sidebar of Mock 1”), and says so rather than describing the " +
   "look again in other words. The tokens and fonts the mocks share arrive with the first chunk that shows them. For a " +
-  "terminal mock, the chunk that completes a screen includes the test that compares its output with the mock.";
+  "terminal mock, the chunk that completes a screen includes the test that compares its output with the mock. A chunk that builds " +
+  "part of a screen builds it in all of its mock's views; never leave one for a later chunk.";
 
 /** A design split for a prompt that writes code: the text, and the mocks' code on its own. */
 export interface SplitDesign {

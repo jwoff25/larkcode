@@ -217,7 +217,7 @@ describe("writeSpec with skills", () => {
       JSON.stringify({
         ...specDraftFixture(),
         designDirection: "Ink on paper.\n\n- Ink #1B1B1F on Paper #FBFAF7 (17:1).",
-        mocks: [{ screen: "Home", caption: "The first screen.", viewport: "desktop", html: "<h1>Home</h1>" }],
+        mocks: [{ screen: "Home", caption: "The first screen.", views: ["desktop"], html: "<h1>Home</h1>" }],
         skills: ["api-routes"],
       }),
     ]);
@@ -252,7 +252,7 @@ describe("writeSpec with skills", () => {
       JSON.stringify({
         ...specDraftFixture(),
         designDirection: "Calm, system type.",
-        mocks: [{ screen: "Home", caption: "The first screen.", viewport: "desktop", html: "<h1>Home</h1>" }],
+        mocks: [{ screen: "Home", caption: "The first screen.", views: ["desktop"], html: "<h1>Home</h1>" }],
       }),
     ]);
 

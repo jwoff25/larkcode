@@ -51,9 +51,17 @@ async function deliver(root: string, chunks: string[], problems: LogicProblem[] 
   return { chunker, reviewer, notes, code: await readFile(join(root, SUM), "utf8") };
 }
 
+/** A project whose chunks start with every design, so that the standard review reads them. */
+async function fullProject() {
+  const project = await justInTimeProject(await tempDir());
+  const config = await project.store.readConfig();
+  await project.store.writeConfig({ ...config, chunks: { loop: true, review: true, lean: false } });
+  return project;
+}
+
 describe("the logic review of a chunk", () => {
   it("shows the reviewer the chunk's code and what comes later, and has the chunker fix a real bug", async () => {
-    const { root } = await justInTimeProject(await tempDir());
+    const { root } = await fullProject();
     const { chunker, reviewer, notes, code } = await deliver(root, [WRONG, SUM_V1], [BUG]);
 
     const request = reviewer.requests[0]?.messages[0]?.content ?? "";
@@ -69,7 +77,7 @@ describe("the logic review of a chunk", () => {
   });
 
   it("ignores a bug whose quoted code isn't in the chunk", async () => {
-    const { root } = await justInTimeProject(await tempDir());
+    const { root } = await fullProject();
     const madeUp = [
       { ...BUG, quote: "sum = eval(a)" },
       { ...BUG, quote: "" },
@@ -81,7 +89,7 @@ describe("the logic review of a chunk", () => {
   });
 
   it("keeps the chunk as it was when no fix passes the checks", async () => {
-    const { root } = await justInTimeProject(await tempDir());
+    const { root } = await fullProject();
     const broken = 'import "./missing.mjs";\n';
     const missing: LogicProblem = { ...BUG, kind: "missing", quote: "", problem: "No total.", evidence: "Add a total" };
     const { chunker, notes, code } = await deliver(root, [SUM_V1, broken, broken], [missing]);
@@ -91,13 +99,13 @@ describe("the logic review of a chunk", () => {
   });
 
   it("goes on without it when the reviewer fails, and skips it when turned off", async () => {
-    const first = await justInTimeProject(await tempDir());
+    const first = await fullProject();
     const { notes, code } = await deliver(first.root, [SUM_V1], "fails");
     expect(notes).toEqual([expect.stringMatching(/The logic review of this chunk didn't work \(.*overloaded\)/)]);
     expect(code).toBe(SUM_V1);
 
-    const { root, store } = await justInTimeProject(await tempDir());
-    await store.writeConfig({ ...(await store.readConfig()), chunks: { loop: true, review: false } });
+    const { root, store } = await fullProject();
+    await store.writeConfig({ ...(await store.readConfig()), chunks: { loop: true, review: false, lean: false } });
     expect((await deliver(root, [WRONG], [BUG])).reviewer.requests).toHaveLength(0);
   });
 });

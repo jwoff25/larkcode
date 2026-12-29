@@ -1074,7 +1074,15 @@ body.is-resizing .splitter::after {
   margin: 0 0 12px;
 }
 
+.md-mock-views {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
 .md-mock-scroll {
+  flex: 0 1 auto;
   overflow: auto;
   max-width: 100%;
   max-height: 80vh;

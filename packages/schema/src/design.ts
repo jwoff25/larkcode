@@ -57,15 +57,26 @@ export const DesignSystemSchema = z.strictObject({
 export type DesignSystem = z.infer<typeof DesignSystemSchema>;
 
 /**
- * The window sizes, in CSS pixels, that the High Level Design's screen mocks are drawn at: the planner lays each mock
- * out for one of them, and the app draws it as a picture of that size.
+ * The views an interface can support, each with the window size, in CSS pixels, that the High Level Design's screen
+ * mocks are drawn at for it. The planner lays each mock out for the views the user wants, and the app draws a picture
+ * of each.
  */
 export const MOCK_VIEWPORTS = {
   desktop: { width: 1280, height: 800 },
+  tablet: { width: 820, height: 1180 },
   mobile: { width: 390, height: 844 },
   terminal: { width: 880, height: 640 },
 } as const;
 export type MockViewport = keyof typeof MOCK_VIEWPORTS;
+
+/** The names of `MOCK_VIEWPORTS`, widest first. */
+export const MOCK_VIEWS = ["desktop", "tablet", "mobile", "terminal"] as const satisfies readonly MockViewport[];
+
+/** The views named in `words`, as after a ` ```mock ` fence or in the design's list of them; empty when it names none. */
+export function mockViewsIn(words: string): MockViewport[] {
+  const named = words.toLowerCase().split(/[^a-z]+/);
+  return MOCK_VIEWS.filter((view) => named.includes(view));
+}
 
 /** Most design references (pictures or pages the user likes) one task keeps. */
 export const MAX_DESIGN_REFERENCES = 6;

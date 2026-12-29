@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Markdown } from "./chat/markdown.js";
-import { mockPicture, mockViewport } from "./chat/mock-render.js";
+import { mockPicture, mockViews } from "./chat/mock-render.js";
 
 const PAGE =
   "<!doctype html><html><head><style>body{background:#0E3B43}</style></head>" +
@@ -40,14 +40,13 @@ describe("mockPicture", () => {
   });
 });
 
-describe("mockViewport", () => {
-  it("reads the viewport after the fence's language, desktop by default", () => {
-    expect(mockViewport("mobile")).toBe("mobile");
-    expect(mockViewport(" Mobile extra")).toBe("mobile");
-    expect(mockViewport("desktop")).toBe("desktop");
-    expect(mockViewport(undefined)).toBe("desktop");
-    expect(mockViewport("terminal")).toBe("terminal");
-    expect(mockViewport("tablet")).toBe("desktop");
+describe("mockViews", () => {
+  it("reads the views after the fence's language, desktop by default", () => {
+    expect(mockViews("mobile")).toEqual(["mobile"]);
+    expect(mockViews(" Mobile desktop extra")).toEqual(["desktop", "mobile"]);
+    expect(mockViews("terminal")).toEqual(["terminal"]);
+    expect(mockViews(undefined)).toEqual(["desktop"]);
+    expect(mockViews("watch")).toEqual(["desktop"]);
   });
 });
 
@@ -56,8 +55,8 @@ describe("Screen mocks", () => {
     render(<Markdown text={"### Mock 1: Tides\n\n```mock mobile\n<h1>Tides</h1>\n```\n\n_Mobile mock._ The tides."} />);
 
     const image = screen.getByRole("img", { name: "Mobile mock of the screen" });
-    expect(image.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
-    expect(image.getAttribute("width")).toBe("390");
+    expect(image.querySelector("image")?.getAttribute("href")).toMatch(/^data:image\/svg\+xml/);
+    expect(image.getAttribute("viewBox")).toBe("0 0 390 844");
     const toggle = screen.getByRole("button", { name: "Mobile mock of the screen" });
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(toggle);
@@ -65,10 +64,21 @@ describe("Screen mocks", () => {
     expect(screen.getByText("Mock HTML")).toBeTruthy();
   });
 
+  it("draw one picture for each view of a mock", () => {
+    render(<Markdown text={"```mock desktop tablet mobile\n<h1>Tides</h1>\n```"} />);
+
+    expect(screen.getAllByRole("img").map((image) => image.getAttribute("viewBox"))).toEqual([
+      "0 0 1280 800",
+      "0 0 820 1180",
+      "0 0 390 844",
+    ]);
+    expect(screen.getAllByText("Mock HTML")).toHaveLength(1);
+  });
+
   it("show the HTML instead when the picture can't be drawn", () => {
     render(<Markdown text={"```mock desktop\n<h1>Tides</h1>\n```"} />);
 
-    fireEvent.error(screen.getByRole("img"));
+    fireEvent.error(screen.getByRole("img").querySelector("image") as Element);
 
     expect(screen.getByText(/This mock couldn't be drawn/)).toBeTruthy();
     expect(screen.queryByRole("img")).toBeNull();

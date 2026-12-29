@@ -115,6 +115,15 @@ async function writtenProject(): Promise<
 }
 
 describe("replayChunk", () => {
+  it("gives the copy another design when asked, and only the copy", async () => {
+    const { requests, ...options } = await writtenProject();
+
+    await replayChunk({ ...options, starts: ["full"], spec: "# Page\n\nAnother design.\n" });
+
+    expect(JSON.stringify(requests[0]?.messages)).toContain("Another design.");
+    expect(await readFile(join(options.stateDir, "spec.md"), "utf8")).toBe(SPEC);
+  });
+
   it("writes the chunk both ways from the files it was first written on, and leaves the project as it was", async () => {
     const { requests, ...options } = await writtenProject();
     const before = await readdir(options.stateDir);

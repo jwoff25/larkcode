@@ -9,6 +9,7 @@ import {
   ConfigSchema,
   CursorSchema,
   chunkName,
+  chunkSettings,
   DEFAULT_SETUP_MODELS,
   defaultConfig,
   designReviewOn,
@@ -469,7 +470,7 @@ describe("project settings", () => {
       models: {},
       skills: { builtin: true },
       design: { review: true },
-      chunks: { loop: true, review: true },
+      chunks: { loop: true, review: true, lean: true },
     });
   });
 
@@ -498,13 +499,14 @@ describe("project settings", () => {
     expect(builtinSkillsOn(config)).toBe(true);
   });
 
-  it("write down a lean start only while it is on, and keep it when the settings don't mention it", () => {
+  it("write down the lean start only while it is off, and keep it when the settings don't mention it", () => {
     const config = defaultConfig("learn");
     const chunks = { loop: true, review: true };
-    const on = withProjectSettings(config, { ...projectSettings(config), chunks: { ...chunks, lean: true } });
-    expect(ConfigSchema.parse(on).chunks).toEqual({ ...chunks, lean: true });
-    expect(withProjectSettings(on, { ...projectSettings(on), chunks })).toEqual(on);
-    expect(withProjectSettings(on, { ...projectSettings(on), chunks: { ...chunks, lean: false } })).toEqual(config);
+    expect(chunkSettings(config)).toEqual({ ...chunks, lean: true });
+    const off = withProjectSettings(config, { ...projectSettings(config), chunks: { ...chunks, lean: false } });
+    expect(ConfigSchema.parse(off).chunks).toEqual({ ...chunks, lean: false });
+    expect(withProjectSettings(off, { ...projectSettings(off), chunks })).toEqual(off);
+    expect(withProjectSettings(off, { ...projectSettings(off), chunks: { ...chunks, lean: true } })).toEqual(config);
   });
 
   it("replace only those fields when applied to a config", () => {
@@ -553,7 +555,7 @@ describe("applyModePreset", () => {
       checks,
       skills: { builtin: true },
       design: { review: true },
-      chunks: { loop: true, review: true },
+      chunks: { loop: true, review: true, lean: true },
     });
   });
 

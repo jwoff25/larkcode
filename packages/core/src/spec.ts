@@ -6,6 +6,7 @@ import {
   type DesignReference,
   DesignSystemSchema,
   MAX_ACTIVE_SKILLS,
+  MOCK_VIEWS,
   paletteProblems,
   type Role,
   SkillNameSchema,
@@ -21,7 +22,16 @@ import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { type ProjectExplorer, snapshotExplorer, workingTreeSource } from "./project-tools.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { type RolePrompt, runRole } from "./roles.js";
-import { MAX_SCREEN_MOCKS, mockProblems, renderMocks, SCREEN_MOCK_RULES, ScreenMockSchema } from "./screen-mocks.js";
+import {
+  MAX_SCREEN_MOCKS,
+  mockProblems,
+  renderMocks,
+  renderViews,
+  SCREEN_MOCK_RULES,
+  ScreenMockSchema,
+  VIEWS_QUESTION_RULE,
+  VIEWS_RULE,
+} from "./screen-mocks.js";
 import { readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
 import { snapshotFor } from "./snapshot-fit.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
@@ -44,6 +54,8 @@ export type SpecQuestion = z.infer<typeof SpecQuestionSchema>;
 /** The planner's clarifying questions about a request. An empty list means the request is clear enough. */
 export const SpecQuestionsSchema = z.strictObject({
   questions: z.array(SpecQuestionSchema).max(MAX_SPEC_QUESTIONS),
+  /** Which views a user interface should support; null for work without one, or when that is already clear. */
+  views: SpecQuestionSchema.nullable().default(null),
 });
 export type SpecQuestions = z.infer<typeof SpecQuestionsSchema>;
 
@@ -142,6 +154,8 @@ export const SpecDraftSchema = z.strictObject({
   designDirection: z.string().default(""),
   /** For work with a user interface, the component kit and design tokens every chunk builds from; null otherwise. */
   designSystem: DesignSystemSchema.nullable().default(null),
+  /** For work with a user interface, the views it supports, each designed and checked; empty otherwise. */
+  views: z.array(z.enum(MOCK_VIEWS)).default([]),
   /** For work with a user interface, a styled HTML mock of each main screen; empty otherwise. */
   mocks: z.array(ScreenMockSchema).max(MAX_SCREEN_MOCKS).default([]),
   /** The architecture: the components and how they connect, numbered as figures in this order. */
@@ -236,6 +250,7 @@ export const specQuestionsPrompt: RolePrompt<Omit<SpecPromptInput, "answers" | "
     "each, distinct from each other, the one you would choose first); the user can always type their own instead. " +
     "Leave suggestions empty only when no sensible answer can be guessed, such as a name only the user knows. If " +
     "the request is already clear, return an empty list.\n\n" +
+    `${VIEWS_QUESTION_RULE}\n\n` +
     writingGuide("questions"),
   schema: SpecQuestionsSchema,
   render: ({ request, project }) => [{ role: "user", content: `Request: ${request}\n\n${project}` }],
@@ -270,6 +285,7 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     "under Skills when they are in use. Leave it empty for work without a user interface.\n" +
     `${DESIGN_SYSTEM_RULE}\n` +
     `${DESIGN_REFERENCE_RULE}\n` +
+    `${VIEWS_RULE}\n` +
     `- ${SCREEN_MOCK_RULES}\n` +
     "Keep the scope to what was asked; list sensible extras under outOfScope rather than building them. Record " +
     "each assumption you made and each real design choice (with the reason) in decisions.\n\n" +
@@ -583,7 +599,7 @@ async function askQuestions(
   });
   const answers: QuestionAndAnswer[] = [];
   // One at a time: each question waits for the user.
-  for (const { question, suggestions } of value.questions) {
+  for (const { question, suggestions } of [...value.questions, ...(value.views ? [value.views] : [])]) {
     const answer = resolveSuggestedAnswer(await ask(question, suggestions), suggestions);
     answers.push({ question, answer: answer || NO_ANSWER });
   }
@@ -642,6 +658,7 @@ export function renderSpec(draft: SpecDraft, request: string): string {
 function renderDesign(draft: SpecDraft): string[] {
   const parts = [
     draft.designDirection.trim(),
+    draft.designDirection.trim() === "" && draft.mocks.length === 0 ? "" : renderViews(draft.views),
     ...(draft.designSystem === null ? [] : [renderDesignSystem(draft.designSystem)]),
     renderMocks(draft.mocks),
   ].filter((part) => part !== "");

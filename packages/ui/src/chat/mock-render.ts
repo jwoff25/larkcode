@@ -1,4 +1,4 @@
-import { MOCK_VIEWPORTS, type MockViewport } from "@larkcode/schema";
+import { MOCK_VIEWPORTS, type MockViewport, mockViewsIn } from "@larkcode/schema";
 
 /** A screen mock drawn as an SVG picture: its `data:` URL and its size in CSS pixels. */
 export interface MockPicture {
@@ -22,10 +22,10 @@ function frameStyle(width: number, height: number): string {
   );
 }
 
-/** The viewport a ```mock fence names after its language (```mock mobile); desktop when it names none or another. */
-export function mockViewport(meta: string | undefined): MockViewport {
-  const word = meta?.trim().split(/\s+/)[0]?.toLowerCase();
-  return word === "mobile" || word === "terminal" ? word : "desktop";
+/** The views a ```mock fence names after its language (```mock desktop mobile); desktop when it names none. */
+export function mockViews(meta: string | undefined): MockViewport[] {
+  const views = mockViewsIn(meta ?? "");
+  return views.length === 0 ? ["desktop"] : views;
 }
 
 /**

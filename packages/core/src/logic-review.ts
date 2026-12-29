@@ -172,7 +172,7 @@ const REVIEW_THINKING_TOKENS = 5_000;
 /** Who reviews, how, and when to stop. */
 export interface LogicReviewContext {
   reviewer: ModelProvider;
-  /** `thorough` (on trial with the lean start) has every requirement traced on its own. Default `standard`. */
+  /** `thorough` (with the lean start) has every requirement traced on its own. Default `standard`. */
   depth?: "standard" | "thorough";
   /** Runs a test the reviewer wrote on the chunk. Unset: its problems are taken at their word. */
   runTest?: (test: { path: string; content: string }) => Promise<SingleTestRun>;

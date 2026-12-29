@@ -34,7 +34,7 @@ const MOCK_HEAD =
   "style-src 'unsafe-inline'; img-src data:; font-src data:\"><style>body{margin:0}</style>";
 
 /**
- * Renders the mocks drawn for one of `viewports` and measures them with the page audit. A mock that can't be measured
+ * Renders the mocks at each of `viewports` they are laid out for and measures them with the page audit. A mock that can't be measured
  * is left out.
  * @throws Error when the renderer fails.
  */
@@ -44,8 +44,7 @@ export async function captureMocks(
   options: { viewports: readonly Viewport[]; signal?: AbortSignal },
 ): Promise<MockCapture[]> {
   const drawn = mocks.flatMap((mock) => {
-    const viewport = options.viewports.find((v) => v.name === mock.viewport);
-    return viewport === undefined ? [] : [{ mock, viewport }];
+    return options.viewports.filter((v) => mock.views.includes(v.name)).map((viewport) => ({ mock, viewport }));
   });
   if (drawn.length === 0) return [];
   const dir = await mkdtemp(join(tmpdir(), "larkcode-mocks-"));

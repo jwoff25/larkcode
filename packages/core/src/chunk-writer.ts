@@ -334,7 +334,7 @@ export async function generateForPlan(
   const chunker = options.providerFor("chunker");
   const design = splitDesignCode(spec, planChunk);
   const designTokens = estimateTokens(design.spec + design.designCode + lld);
-  const { loop, review, lean = false } = chunkSettings(config);
+  const { loop, review, lean } = chunkSettings(config);
   const isLoop = loop && canLoop(chunker);
   const shown = await snapshotFor(snapshot, [chunker], chunkFocus(planChunk, spec), {
     reserved: designTokens,

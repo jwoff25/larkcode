@@ -15,10 +15,12 @@ import {
   PAGE_AUDIT_SCRIPT,
   type PageCapture,
   type PageRenderer,
+  TABLET_VIEWPORT,
   type Viewport,
 } from "./page-audit.js";
 import { detectStaticPreview, PreviewError, startPreview } from "./preview-server.js";
 import { type RolePrompt, runRole } from "./roles.js";
+import { viewsOf } from "./screen-mocks.js";
 import { DESIGN_DIRECTION_HEADING } from "./ui-skills.js";
 import { writingGuide } from "./writing-guide.js";
 
@@ -238,8 +240,14 @@ export function designDirectionOf(spec: string): string {
     .trim();
 }
 
-/** The window sizes a UI is checked at: a phone as well, unless the HLD describes a desktop app. */
+/**
+ * The window sizes a UI is checked at: those of the views the HLD says it supports. One that doesn't say is checked on
+ * a phone as well as a desktop, unless it describes a desktop app.
+ */
 export function viewportsFor(spec: string): Viewport[] {
+  const views: readonly string[] = viewsOf(spec);
+  const supported = [DESKTOP_VIEWPORT, TABLET_VIEWPORT, MOBILE_VIEWPORT].filter(({ name }) => views.includes(name));
+  if (supported.length > 0) return supported;
   const isDesktopApp = /\b(?:electron|tauri|desktop app(?:lication)?s?)\b/i.test(spec);
   return isDesktopApp ? [DESKTOP_VIEWPORT] : [DESKTOP_VIEWPORT, MOBILE_VIEWPORT];
 }
@@ -264,7 +272,7 @@ export interface DesignReviewContext {
   /** The preview the config sets; without one LarkCode looks for a static `index.html`. */
   preview: Preview | undefined;
   /**
-   * `thorough` (on trial with the lean start) also compares where things are on the page with the mock, sends back the
+   * `thorough` (with the lean start) also compares where things are on the page with the mock, sends back the
    * reviewer's minor problems too, and has the reviewer look again after the fixes. Default `standard`.
    */
   depth?: "standard" | "thorough";

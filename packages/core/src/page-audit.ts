@@ -4,13 +4,15 @@ import { z } from "zod";
 
 /** A window size a page is captured at. */
 export interface Viewport {
-  name: "desktop" | "mobile";
+  name: "desktop" | "tablet" | "mobile";
   width: number;
   height: number;
 }
 
 /** A laptop-sized window. */
 export const DESKTOP_VIEWPORT: Viewport = { name: "desktop", width: 1280, height: 800 };
+/** A tablet held upright. */
+export const TABLET_VIEWPORT: Viewport = { name: "tablet", width: 820, height: 1180 };
 /** A phone-sized window (an iPhone's CSS width). */
 export const MOBILE_VIEWPORT: Viewport = { name: "mobile", width: 390, height: 844 };
 
@@ -516,13 +518,13 @@ export function auditIssues(capture: PageCapture, system: DesignSystem | null): 
         .join("\n")}`,
     );
   }
-  if (capture.viewport.name === "mobile" && audit.scrollWidth > audit.width + 1) {
+  if (capture.viewport.name !== "desktop" && audit.scrollWidth > audit.width + 1) {
     issues.push(
-      `The page is ${audit.scrollWidth}px wide on a ${audit.width}px phone screen, so it scrolls sideways. ` +
+      `The page is ${audit.scrollWidth}px wide on a ${audit.width}px ${capture.viewport.name === "tablet" ? "tablet" : "phone"} screen, so it scrolls sideways. ` +
         "Let the layout wrap or stack at narrow widths.",
     );
   }
-  if (capture.viewport.name === "mobile" && audit.smallTargets.length > 0) {
+  if (capture.viewport.name !== "desktop" && audit.smallTargets.length > 0) {
     issues.push(
       `Some controls are smaller than ${MIN_TARGET_PX}x${MIN_TARGET_PX}px, too small to tap ${at}:\n${audit.smallTargets
         .slice(0, MAX_LISTED)

@@ -31,24 +31,24 @@ values before writing.
 }
 ```
 
-| Field                | Meaning                                                                                                                                                                   |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mode`               | `learn`, `pro` or `custom`: the preset the other settings started from                                                                                                    |
-| `depth`              | `teach` (full explanations) or `brief`                                                                                                                                    |
-| `quiz.mode`          | `off`, `optional` or `gated` (must pass before the next chunk)                                                                                                            |
-| `quiz.passThreshold` | The share of the quiz to get right to pass, from 0 to 1                                                                                                                   |
-| `manualTests.mode`   | `off`, `optional` or `gated` (check off every manual test before approving the chunk); absent means `off`                                                                 |
-| `budget`             | Changed lines per chunk: aim between `targetMin` and `targetMax`; boilerplate up to `boilerplateMax`. Guidance for the planner: a chunk that ends up bigger is kept as is |
-| `models`             | The model for each role (see [Models and providers](./models))                                                                                                            |
-| `checks`             | The project's `setup`, `build` and `test` commands, as argument lists; written with the spec                                                                              |
-| `checks.timeoutMs`   | Time limit for each check command                                                                                                                                         |
-| `checks.preview`     | How the design review opens a web UI: `{ "url": "index.html" }`, or `{ "command": [...], "url": "http://localhost:{port}/" }` for a dev server (`{port}` is a free port)  |
-| `design.review`      | `false` turns off the design review of UI chunks (see below); absent means on                                                                                             |
-| `chunks.loop`        | `false` has the chunker write each chunk in one answer instead of step by step with tools; absent means on                                                                |
-| `chunks.review`      | `false` turns off the logic review of each chunk; absent means on                                                                                                         |
-| `chunks.lean`        | On trial: `true` starts each chunk with only the designs it needs and has the model look up the rest, to use fewer tokens; absent means off                               |
-| `skills.builtin`     | `false` turns off LarkCode's built-in skills (see below); absent means on                                                                                                 |
-| `layout`             | The desktop app's panels: `{ "preset": "learner" \| "pro" \| "minimal" }`, or `{ "preset": "custom", "dock": { ... } }` saved from the app                                |
+| Field                | Meaning                                                                                                                                                                           |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`               | `learn`, `pro` or `custom`: the preset the other settings started from                                                                                                            |
+| `depth`              | `teach` (full explanations) or `brief`                                                                                                                                            |
+| `quiz.mode`          | `off`, `optional` or `gated` (must pass before the next chunk)                                                                                                                    |
+| `quiz.passThreshold` | The share of the quiz to get right to pass, from 0 to 1                                                                                                                           |
+| `manualTests.mode`   | `off`, `optional` or `gated` (check off every manual test before approving the chunk); absent means `off`                                                                         |
+| `budget`             | Changed lines per chunk: aim between `targetMin` and `targetMax`; boilerplate up to `boilerplateMax`. Guidance for the planner: a chunk that ends up bigger is kept as is         |
+| `models`             | The model for each role (see [Models and providers](./models))                                                                                                                    |
+| `checks`             | The project's `setup`, `build` and `test` commands, as argument lists; written with the spec                                                                                      |
+| `checks.timeoutMs`   | Time limit for each check command                                                                                                                                                 |
+| `checks.preview`     | How the design review opens a web UI: `{ "url": "index.html" }`, or `{ "command": [...], "url": "http://localhost:{port}/" }` for a dev server (`{port}` is a free port)          |
+| `design.review`      | `false` turns off the design review of UI chunks (see below); absent means on                                                                                                     |
+| `chunks.loop`        | `false` has the chunker write each chunk in one answer instead of step by step with tools; absent means on                                                                        |
+| `chunks.review`      | `false` turns off the logic review of each chunk; absent means on                                                                                                                 |
+| `chunks.lean`        | Each chunk starts with only the designs it needs, the model looks up the rest, and what the reviews find is fixed in the same conversation, which is faster; `false` turns it off |
+| `skills.builtin`     | `false` turns off LarkCode's built-in skills (see below); absent means on                                                                                                         |
+| `layout`             | The desktop app's panels: `{ "preset": "learner" \| "pro" \| "minimal" }`, or `{ "preset": "custom", "dock": { ... } }` saved from the app                                        |
 
 The rest of the state folder (the spec, plan, chunks, reviews and log) is written by LarkCode. Edit `spec.md` freely
 before approving it; leave the JSON files to LarkCode.
@@ -92,10 +92,15 @@ roles, fonts, a type scale, spacing and corner radius. LarkCode checks that the 
 contrast and asks the planner to fix them if not.
 
 The design direction also shows a **mock** of each main screen (up to five): a picture of the screen as the finished
-product should look, in the design system's colours and type with realistic content, so you approve a look rather
+product should look, once in each view the product supports, in the design system's colours and type with realistic content, so you approve a look rather
 than a description. Click a mock to see it at full size, and open **Mock HTML** under it for its source. The mocks
 are part of the HLD, so the plan, every chunk and the design review follow them; edit or remove one in
 `spec.md` like any other part of the HLD.
+
+Before it designs anything with a user interface, the planner asks which views to support, unless your request says:
+desktop, tablet and phone for a website, say, or phone and tablet for an app. The design direction lists them after
+**Views:**, every mock is drawn in each, and the pages are checked at those sizes. Change that line, or ask for another
+view in your feedback, to change them.
 
 A mock is also finished design code. The planner model designs once, and the chunker carries each mock's markup and
 styles over exactly, so you can plan with a strong model and switch to a cheaper chunker for the code. In the desktop
@@ -107,7 +112,7 @@ To show the planner a look you like, attach pictures to your request or to your 
 to pages: in the desktop app LarkCode opens each link, screenshots it and measures its colours, fonts and sizes.
 
 In the desktop app, each chunk that changes a web UI is then opened (from `checks.preview`, or a plain `index.html`),
-screenshotted at desktop and phone widths and checked: contrast, tap targets, sideways scrolling on a phone, images
+screenshotted in each of those views and checked: contrast, tap targets, sideways scrolling on a phone, images
 without alt text, errors in the console, and fonts, sizes and colours outside the design system. The planner model
 looks at the screenshots against the design direction, and what it and the checks find goes back to the chunker once
 before you see the chunk. The planner model must read images for the screenshot review; without one, or in the CLI,

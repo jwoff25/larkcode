@@ -98,7 +98,7 @@ export function describeSettingsChanges(before: ProjectSettings, after: ProjectS
   compare("Built-in skills", builtinSkillsText(before), builtinSkillsText(after));
   compare("Design review", designReviewText(before), designReviewText(after));
   compare("Step-by-step chunks", onOffText(chunkSettings(before).loop), onOffText(chunkSettings(after).loop));
-  compare("Lean start", onOffText(chunkSettings(before).lean ?? false), onOffText(chunkSettings(after).lean ?? false));
+  compare("Lean start", onOffText(chunkSettings(before).lean), onOffText(chunkSettings(after).lean));
   compare("Logic review", onOffText(chunkSettings(before).review), onOffText(chunkSettings(after).review));
   return changes;
 }

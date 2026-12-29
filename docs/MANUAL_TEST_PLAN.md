@@ -4797,8 +4797,22 @@ in `spec.md`.
 **Expected:** after the design system, one to five sections named **Mock 1: …**, **Mock 2: …** each show a picture
 of a screen styled like the finished product: the HLD's palette, typefaces, spacing and corner radii, realistic
 content (real beach names, times and heights, no lorem ipsum) and the real navigation and controls. There is no ASCII
-wireframe. Each has a caption ("_Desktop mock._ …" or "_Mobile mock._ …") and a closed **Mock HTML** toggle that
+wireframe. Each has a caption ("_Desktop and mobile mock._ …") and a closed **Mock HTML** toggle that
 shows its source.
+
+### HM-1b The planner asks which views to support
+
+1. Ask for "a web app that shows today's tides for a saved beach" and answer the question about views with desktop,
+   tablet and phone. Read the HLD in a narrow panel, then in a wide one.
+2. Give the feedback "drop the tablet view".
+3. Ask for "a phone app for a shopping list", then for "a command that counts the words in a file".
+4. Ask for "a landing page for a bakery, desktop only".
+
+**Expected:** 1. The HLD has a line **Views:** desktop, tablet, mobile, and each mock shows three pictures: a desktop, an
+upright tablet and a phone, each with its own layout. The desktop picture never turns into the phone layout when the
+panel is narrow. When the page is built, the design review checks it at 1280, 820 and 390 px. 2. The line and the mocks
+have desktop and mobile only. 3. For the phone app it asks whether to support tablets; for the command it asks nothing
+about views. 4. It doesn't ask, and the mocks show a desktop only.
 
 ### HM-2 Look at a mock at full size
 
@@ -5294,7 +5308,7 @@ until the chunk is shown.
 
 ### LP-3b Tokens on a ChatGPT plan or OpenAI
 
-1. With GPT-6.2 Sol on a ChatGPT plan as the chunker, write a chunk that takes ten steps or more. Then open **Token use**
+1. With GPT-6.2 Sol, and then with GPT-6.3 Astra, on a ChatGPT plan as the chunker, write a chunk that takes ten steps or more. Then open **Token use**
    in Settings, or run `larkcode usage`.
 2. Do the same with a provider that doesn't cache prompts.
 
@@ -5311,9 +5325,9 @@ still arrives complete and checked. A model on your own computer never gets that
 **Expected:** 1. The steps show "Reviewing the chunk's logic". If it finds something, the chat says what, and the chunk
 you get has it fixed. Most chunks have nothing to fix. 2. No review step.
 
-### LP-4b The lean start (on trial)
+### LP-4b The lean start
 
-1. In a project with a just-in-time plan and at least two mocks, run `larkcode config set chunks.lean on`, then write a
+1. In a project with a just-in-time plan and at least two mocks, check that `larkcode config` shows `chunks.lean` as `on`, then write a
    chunk that builds one of them.
    - Expect the page to match its mock as well as before, and `larkcode usage` to show clearly less input than a similar
      chunk used without it.
@@ -5327,11 +5341,13 @@ you get has it fixed. Most chunks have nothing to fix. 2. No review step.
    - In a project whose tests run with `node --test`, Vitest, Jest, pytest, unittest or Go, the steps show single test
      files being run. A throwaway one never ends up in the chunk or in your folder.
    - A bug the logic review reports comes with a test that fails because of it, when the project has tests.
-2. Open **Settings**, change something else and save. Run `larkcode config`: `chunks.lean` is still `on`.
-3. Run `larkcode config unset chunks.lean`: it is `off` again.
+2. Run `larkcode config set chunks.lean off`. Open **Settings**, change something else and save. Run `larkcode config`:
+   `chunks.lean` is still `off`.
+3. Run `larkcode config unset chunks.lean`: it is `on` again.
 4. Run `pnpm replay <project> --chunk "<title of a written chunk>" --dry-run`: it names the chunk and calls no model.
    Without `--dry-run` it writes the chunk twice (this uses your plan) and prints both results. The project, its git
-   history and its LarkCode state are unchanged.
+   history and its LarkCode state are unchanged. With `--phone-design design.md`, it first writes
+   the design with its mocks drawn for a phone too to `design.md`, and uses that file as it is the next time.
 5. Run `pnpm bench <project> --dry-run`: it names the tasks in `bench/`. Without `--dry-run` it writes each with the
    project's models (this uses your plan) and prints how many hidden tests each passed. The project is unchanged.
    With `--reviews <its results folder>` it writes nothing and reviews those chunks again, into `reviews.json`.

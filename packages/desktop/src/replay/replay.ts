@@ -46,6 +46,8 @@ export interface ReplayOptions {
   /** The environment the project's commands run with. */
   env: ChunkWriterOptions["env"];
   renderPage?: PageRenderer;
+  /** A design (`spec.md`) for the copies, in place of the project's. */
+  spec?: string;
   /** Hears each note LarkCode writes as it works. */
   onNote?: (start: ChunkStart, note: string) => void;
   /** Hears each run as it ends, so that nothing already paid for is lost if a later one is stopped. */
@@ -210,6 +212,7 @@ async function copyProject(options: ReplayOptions, start: ChunkStart): Promise<H
   // So that the log holds this run only.
   await rm(store.path(HARNESS_FILES.log), { force: true });
   await store.removeResumeJournal();
+  if (options.spec !== undefined) await store.writeText(HARNESS_FILES.spec, options.spec);
   return store;
 }
 

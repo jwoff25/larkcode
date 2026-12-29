@@ -182,19 +182,19 @@ describe("applySetting", () => {
   it("turns step-by-step chunks and the logic review off and on, one at a time", () => {
     const off = applySetting(settings, "chunks.review", "off");
 
-    expect(off.chunks).toEqual({ loop: true, review: false });
+    expect(off.chunks).toMatchObject({ loop: true, review: false });
     expect(settingLines(off)).toContainEqual(["chunks.review", "off"]);
     expect(settingLines(off)).toContainEqual(["chunks.loop", "on"]);
-    expect(applySetting(off, "chunks.loop", "off").chunks).toEqual({ loop: false, review: false });
-    expect(applySetting(off, "chunks.review", undefined).chunks).toEqual({ loop: true, review: true });
+    expect(applySetting(off, "chunks.loop", "off").chunks).toMatchObject({ loop: false, review: false });
+    expect(applySetting(off, "chunks.review", undefined).chunks).toEqual({ loop: true, review: true, lean: true });
   });
 
-  it("turns the lean start on, and off again when unset", () => {
-    expect(settingLines(settings)).toContainEqual(["chunks.lean", "off"]);
-    const on = applySetting(settings, "chunks.lean", "on");
-    expect(on.chunks).toEqual({ loop: true, review: true, lean: true });
-    expect(settingLines(on)).toContainEqual(["chunks.lean", "on"]);
-    expect(applySetting(on, "chunks.lean", undefined).chunks?.lean).toBe(false);
+  it("turns the lean start off, and on again when unset", () => {
+    expect(settingLines(settings)).toContainEqual(["chunks.lean", "on"]);
+    const off = applySetting(settings, "chunks.lean", "off");
+    expect(off.chunks).toEqual({ loop: true, review: true, lean: false });
+    expect(settingLines(off)).toContainEqual(["chunks.lean", "off"]);
+    expect(applySetting(off, "chunks.lean", undefined).chunks?.lean).toBe(true);
   });
 
   it("sets how hard a role's model thinks", () => {
