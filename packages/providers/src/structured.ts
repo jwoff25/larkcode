@@ -23,8 +23,8 @@ export interface ObjectRequest<T> {
   /** Total attempts, including the first. Defaults to `DEFAULT_MAX_ATTEMPTS`. */
   maxAttempts?: number;
   maxOutputTokens?: number;
-  /** `false` for a request whose answer is the working-out itself (see `TextRequest.thinking`). */
-  thinking?: false;
+  /** See `TextRequest.effort`. */
+  effort?: "low";
   signal?: AbortSignal;
   /**
    * The answer the messages ask the model to correct, when they do: an earlier answer with what is wrong with it. A
@@ -87,7 +87,7 @@ export async function generateObject<T>(
   // Set once a reply is cut off at the output limit: a thinking model that reasons until the limit (seen with
   // DeepSeek on the Token Plan, which ignores the thinking budget) does the same on a plain retry, so the retries
   // answer without thinking first.
-  let isThinkingOff = request.thinking === false;
+  let isThinkingOff = false;
   let retryReason: string | undefined;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const response = await provider.generateText({
@@ -99,6 +99,7 @@ export async function generateObject<T>(
       maxOutputTokens: request.maxOutputTokens,
       signal: request.signal,
       onReasoning: request.onReasoning,
+      ...(request.effort === undefined ? {} : { effort: request.effort }),
       ...(isThinkingOff ? { thinking: false as const } : {}),
       ...(retryReason === undefined ? {} : { retryReason }),
     });

@@ -60,8 +60,8 @@ export interface CallRoleOptions {
   images?: readonly MessageImage[];
   /** The earlier answer to correct, from the prompt's `draftOf`. */
   draft?: unknown;
-  /** `false` for an answer that is the working-out itself; see `TextRequest.thinking`. */
-  thinking?: false;
+  /** `low` where thinking longer finds no more; see `TextRequest.effort`. */
+  effort?: "low";
 }
 
 /**
@@ -88,7 +88,7 @@ export async function callRole<TInput, TOutput>(
       maxAttempts: options.maxAttempts,
       signal: options.signal,
       draft: options.draft,
-      thinking: options.thinking,
+      effort: options.effort,
     });
   } catch (err) {
     const imageHint =

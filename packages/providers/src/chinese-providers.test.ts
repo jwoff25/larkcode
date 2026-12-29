@@ -258,11 +258,12 @@ describe("createProvider: Chinese model makers", () => {
     });
 
     it("gets its effort in its own terms, and room for its thinking in the output limit", async () => {
-      const bodyFor = async (ref: ModelRef, thinking?: false) => {
+      const bodyFor = async (ref: ModelRef, thinking?: false, effort?: "low") => {
         const { fetch, requests } = scriptedFetch([{ body: openAiTextReply("ok") }]);
         await createProvider(ref, { env: KEYS, fetch }).generateText({
           ...request,
           ...(thinking === false && { thinking }),
+          ...(effort && { effort }),
         });
         return requests[0]?.body as Record<string, unknown>;
       };
@@ -271,6 +272,11 @@ describe("createProvider: Chinese model makers", () => {
       expect(await bodyFor({ ...tokenPlan, effort: "low" })).toMatchObject({ reasoning_effort: "low" });
       expect(await bodyFor({ ...tokenPlan, effort: "low" }, false)).not.toHaveProperty("reasoning_effort");
       expect(await bodyFor({ ...tokenPlan, effort: "max" })).toMatchObject({ reasoning_effort: "max" });
+      // A request may ask for less, unless the user chose the effort.
+      expect(await bodyFor(tokenPlan, undefined, "low")).toMatchObject({ reasoning_effort: "low" });
+      expect(await bodyFor({ ...tokenPlan, effort: "max" }, undefined, "low")).toMatchObject({
+        reasoning_effort: "max",
+      });
       // This one has no low effort, and Qwen goes by its thinking budget.
       expect(await bodyFor({ ...tokenPlan, model: "deepseek-v4-pro", effort: "low" })).not.toHaveProperty(
         "reasoning_effort",

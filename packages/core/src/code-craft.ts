@@ -29,5 +29,6 @@ export const CODE_CRAFT_RULES = [
   "- When you replace existing code, first note what it does with unusual input (what it skips, trims, defaults, " +
     "sorts or tolerates, and on what condition). Keep all of that unless the change asks for something else, and " +
     "test what is easy to lose.",
-  "- Write unit tests for each function with behaviour worth testing, in the project's usual test layout.",
+  "- Write unit tests for each function with behaviour worth testing, in the project's usual test layout. When a test " +
+    "only passes with a trick no real caller would use (keeping the program alive, waiting longer), fix the code.",
 ].join("\n");

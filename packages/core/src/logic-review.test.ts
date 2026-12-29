@@ -135,26 +135,18 @@ describe("the thorough logic review", () => {
 
     expect(issue).toContain("It subtracts.");
     const [first, second] = requests;
+    expect(first?.effort).toBe("low");
     expect(first?.system).toContain("Fill in `requirements` first.");
     expect(first?.messages[0]?.content).not.toContain("second look");
     expect(second?.messages[0]?.content).toContain(`This is your second look. The chunk was changed after these were`);
     expect(second?.messages[0]?.content).toContain(`- ${issue}`);
   });
 
-  it.each([
-    [false, false],
-    [true, undefined],
-  ])("works in its answer instead of its thoughts, unless it thinks freely (%s)", async (thinksFreely, thinking) => {
-    const { provider, requests } = scriptedProvider([JSON.stringify({ requirements: [], problems: [] })]);
-    const reviewer = { ...provider, capabilities: { ...provider.capabilities, thinksFreely } };
-    await reviewChunkLogic({ reviewer, depth: "thorough", thinksInAnswer: true }, input);
-    expect(requests[0]?.thinking).toBe(thinking);
-  });
-
   it("runs the reviewer's test of a problem, drops one whose test passes, and sends the failing one along", async () => {
     const test = (name: string) => ({ path: `${name}.test.mjs`, content: `// ${name}\n` });
     const problems = ["passes", "fails", "broken"].map((name) => ({ ...BUG, problem: name, test: test(name) }));
     Object.assign(problems[1] ?? {}, { requirement: "Adds two numbers." });
+    Object.assign(problems[2] ?? {}, { evidence: "x".repeat(700) });
     const withdrawn = { ...BUG, problem: "This is fine after all.", stillStands: false };
     const { provider } = scriptedProvider([JSON.stringify({ requirements: [], problems: [...problems, withdrawn] })]);
     const issues = await reviewChunkLogic(
@@ -173,6 +165,6 @@ describe("the thorough logic review", () => {
       "fails How it shows: sum(1, 2) gives -1. It breaks: “Adds two numbers.”\nThis test fails because of it:",
     );
     expect(issues[0]).toContain("expected 3, got -1");
-    expect(issues[1]).toContain("No test has shown this");
+    expect(issues[1]).toContain(`${"x".repeat(599)}… No test has shown this`);
   });
 });

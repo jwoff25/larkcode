@@ -125,6 +125,11 @@ export interface TextRequest {
    */
   thinking?: false;
   /**
+   * `low` asks a model that would think longer than the request needs to think less, in its API's own terms. Ignored
+   * for a model that paces itself, one whose effort or thinking the user set, and servers that may not know the setting.
+   */
+  effort?: "low";
+  /**
    * `true` when most of this request is in the provider's prompt cache, or soon will be: a model stopped at its thinking
    * limit, which then comes earlier, is first asked again with the same settings. Turning its thinking off reads faster, but many APIs keep a
    * separate cache for that, so the whole prompt is paid for again. Never sent.

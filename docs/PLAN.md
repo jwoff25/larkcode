@@ -361,7 +361,8 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   and after it, and the better one is kept (`isWorse`), unless it also fixed bugs. The logic review is `thorough` too: it lists each requirement
   and traces a tricky input through the code for it, and proves a problem with a test file, which LarkCode runs: one
   whose test passes is dropped. Each problem also names the words of the design it breaks, which the chunker checks
-  first: a failing test shows what the code does, not that it is wrong. The design review compares each width with the
+  first: a failing test shows what the code does, not that it is wrong. It asks for little thinking
+  before the answer (`TextRequest.effort`), as tracing the requirements in the answer is most of it. The design review compares each width with the
   mock part by part. The chunker can run one test file (`run_test`, `single-test.ts`), also a throwaway one that never
   enters the chunk, on its changes or on the project before them. It is offered when LarkCode can narrow the project's test command to one file. While the model writes, dependencies are installed and the project
   as it was is checked (`CheckWorktree.runAhead`), to compare a failure with, and the pages before the chunk are opened then too, in a worktree of their own

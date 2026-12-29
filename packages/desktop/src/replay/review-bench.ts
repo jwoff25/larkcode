@@ -36,8 +36,6 @@ export interface ReviewBenchOptions
   extends Pick<BenchOptions, "benchDir" | "models" | "providersFor" | "env" | "rounds" | "workDir" | "signal"> {
   /** Folders of results, as `pnpm bench` saves them. */
   resultDirs: readonly string[];
-  /** See `LogicReviewContext.thinksInAnswer`. */
-  thinksInAnswer?: boolean;
   onRun?: (run: ReviewRun) => void;
 }
 
@@ -98,7 +96,6 @@ async function reviewChunk(
         {
           reviewer,
           depth: "thorough",
-          thinksInAnswer: options.thinksInAnswer,
           signal: options.signal,
           runTest: runTest && ((test) => runTest(sha, test)),
         },

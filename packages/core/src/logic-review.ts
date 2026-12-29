@@ -15,6 +15,19 @@ import { renderFile } from "./snapshot.js";
 /** Most problems the reviewer may report for one chunk; the worst first. */
 export const MAX_LOGIC_PROBLEMS = 5;
 
+/**
+ * Text the model is asked to keep within `max` characters, and that is cut there when it doesn't: writing a whole
+ * review again to say the same in fewer words helps nobody.
+ */
+function clippedText(max: number, min = 1) {
+  return z
+    .string()
+    .trim()
+    .min(min)
+    .overwrite((text) => (text.length > max ? `${text.slice(0, max - 1)}…` : text))
+    .meta({ maxLength: max });
+}
+
 /** One thing the reviewer found wrong with a chunk whose checks pass. */
 export const LogicProblemSchema = z.strictObject({
   /** `bug`: the code does the wrong thing. `missing`: something the chunk was meant to do isn't there. */
@@ -23,9 +36,9 @@ export const LogicProblemSchema = z.strictObject({
   /** The line or lines at fault, copied from the file; empty for something missing. */
   quote: z.string().max(1_000),
   /** What is wrong, in a sentence or two. */
-  problem: z.string().trim().min(1).max(600),
+  problem: clippedText(600),
   /** For a bug, the input or steps that show it and what happens; for something missing, the requirement's words. */
-  evidence: z.string().trim().min(1).max(600),
+  evidence: clippedText(600),
 });
 export type LogicProblem = z.infer<typeof LogicProblemSchema>;
 
@@ -34,9 +47,9 @@ export const LogicReviewSchema = z.strictObject({ problems: z.array(LogicProblem
 /** One thing the chunk has to do, and what the reviewer found when it followed it through the code. */
 const RequirementCheckSchema = z.strictObject({
   /** The requirement, in the design's or the chunk's own words. */
-  requirement: z.string().trim().min(1).max(400),
+  requirement: clippedText(400),
   /** A concrete input or use of it, one that code easily gets wrong, and what the code does with it, step by step. */
-  trace: z.string().trim().min(1).max(1_500),
+  trace: clippedText(1_500),
   isMet: z.boolean(),
 });
 
@@ -46,7 +59,7 @@ const MAX_REQUIREMENTS = 12;
 /** A problem with a test file that shows it, so LarkCode can see for itself. */
 const ProvableProblemSchema = LogicProblemSchema.extend({
   /** The sentence of the design or request the code breaks, copied word for word; empty for a crash or the like. */
-  requirement: z.string().trim().max(600).nullish(),
+  requirement: clippedText(600, 0).nullish(),
   test: z.strictObject({ path: WritablePathSchema, content: z.string().min(1) }).nullish(),
   /** Asked last, as writing a problem down is often what shows that it isn't one. */
   stillStands: z.boolean().nullish(),
@@ -56,7 +69,8 @@ type ProvableProblem = z.infer<typeof ProvableProblemSchema>;
 /** A thorough review: every requirement on its own, then what is wrong. */
 const ThoroughLogicReviewSchema = z
   .strictObject({
-    requirements: z.array(RequirementCheckSchema).max(MAX_REQUIREMENTS),
+    // Only there to make the reviewer trace each one, so more than it was asked for are no reason to ask again.
+    requirements: z.array(RequirementCheckSchema).meta({ maxItems: MAX_REQUIREMENTS }),
     problems: z.array(ProvableProblemSchema).max(MAX_LOGIC_PROBLEMS),
   })
   .transform(({ problems }) => ({ problems }));
@@ -137,6 +151,9 @@ const thoroughLogicReviewPrompt: RolePrompt<LogicPromptInput, { problems: Provab
     "change it: compare each condition, default and order in the lines taken out with what does that job now, for " +
     "the same unusual input. Something the request says goes wrong in one place also has to be right wherever else " +
     "the project does the same thing.\n\n" +
+    "Look at how the tests get to their result as well. A trick only the test needs (keeping the program alive, waiting " +
+    "a little longer, resetting something inside, catching an error nobody expects) often hides what goes wrong for a " +
+    "real caller.\n\n" +
     "Copy the words each problem breaks into `requirement`. Read them again before you report it: where they allow " +
     "what the code does, or say nothing about it, it isn't a problem, however you would have done it yourself.\n\n" +
     "Prove what you report where the project has tests like the ones you see: give `test`, a whole new test file with " +
@@ -153,11 +170,6 @@ export interface LogicReviewContext {
   depth?: "standard" | "thorough";
   /** Runs a test the reviewer wrote on the chunk. Unset: its problems are taken at their word. */
   runTest?: (test: { path: string; content: string }) => Promise<SingleTestRun>;
-  /**
-   * Has a model that thinks slowly work through the requirements in its answer instead of in its thoughts, where it does
-   * so a second time. On trial; ignored for a model that paces itself.
-   */
-  thinksInAnswer?: boolean;
   signal?: AbortSignal;
 }
 
@@ -168,7 +180,9 @@ export interface LogicReviewContext {
  */
 export async function reviewChunkLogic(context: LogicReviewContext, input: LogicReviewInput): Promise<string[]> {
   const { reviewer, depth, runTest, signal } = context;
-  const thinking = context.thinksInAnswer && !reviewer.capabilities.thinksFreely ? false : undefined;
+  // Tracing each requirement in the answer is most of the thinking: on 48 chunks with known faults, less thought before
+  // it found the same ones. None at all missed a third of them.
+  const effort = depth === "thorough" ? "low" : undefined;
   const prompt = depth === "thorough" ? thoroughLogicReviewPrompt : logicReviewPrompt;
   const code = input.files.filter((file) => fileKind(file.path) === "code");
   if (code.length === 0) return [];
@@ -176,7 +190,7 @@ export async function reviewChunkLogic(context: LogicReviewContext, input: Logic
   let found: ProvableProblem[];
   try {
     const { value } = await trackActivity("Reviewing the chunk's logic", () =>
-      runRole(reviewer, prompt, { ...input, files: renderWithin(input.files, project) }, { signal, thinking }),
+      runRole(reviewer, prompt, { ...input, files: renderWithin(input.files, project) }, { signal, effort }),
     );
     found = value.problems.filter((problem) => problem.stillStands !== false && isGrounded(problem, code));
   } catch (err) {

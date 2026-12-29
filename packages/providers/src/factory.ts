@@ -133,6 +133,26 @@ export interface CreateProviderOptions {
  * @throws ProviderConfigError when the API key (or ChatGPT sign-in) the provider needs isn't set.
  */
 export function createProvider(ref: ModelRef, options: CreateProviderOptions): ModelProvider {
+  const provider = createForEffort(ref, options);
+  if (!takesLowEffort(ref)) return provider;
+  const lighter = createForEffort({ ...ref, effort: "low" }, options);
+  return {
+    ...provider,
+    generateText: (request) => (request.effort === "low" ? lighter : provider).generateText(request),
+  };
+}
+
+/** Whether a request may ask `ref`'s model to think less (see `TextRequest.effort`). */
+function takesLowEffort(ref: ModelRef): boolean {
+  const isSetByUser =
+    ref.effort !== undefined ||
+    ("thinking" in ref && ref.thinking !== undefined) ||
+    ("thinkingBudget" in ref && ref.thinkingBudget !== undefined);
+  const mayRefuse = ref.provider === "ollama" || ref.provider === "openai-compatible";
+  return !isSetByUser && !mayRefuse && !isSelfPaced(ref);
+}
+
+function createForEffort(ref: ModelRef, options: CreateProviderOptions): ModelProvider {
   const id = `${ref.provider}:${ref.model}`;
   const apiKey = resolveApiKey(ref, options.env);
   const maxContext = contextWindowOf(ref);

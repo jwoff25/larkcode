@@ -190,6 +190,7 @@ function replyKey(providerId: string, request: TextRequest): string {
     json: request.json?.name ?? null,
     maxOutputTokens: request.maxOutputTokens ?? null,
     ...(request.thinking === false ? { thinking: false } : {}),
+    ...(request.effort === undefined ? {} : { effort: request.effort }),
     ...(request.tools ? { tools: request.tools.map((tool) => tool.name) } : {}),
   });
 }
