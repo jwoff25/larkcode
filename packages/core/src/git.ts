@@ -156,6 +156,16 @@ export const MAX_CONCURRENT_GIT = 8;
  */
 export const gitProcesses = new ProcessLimit(MAX_CONCURRENT_GIT);
 
+/** Long enough that no line of code or prose is taken for one. */
+export const MERGE_MARK_SIZE = 23;
+
+/** The texts of a three-way merge. */
+interface MergedTexts {
+  current: string;
+  base: string;
+  other: string;
+}
+
 /**
  * Thin wrapper over the system git. Checkpoints are snapshot commits stored under `refs/larkcode/`,
  * built with a throwaway index, so they never move the user's HEAD, branch, or staging area.
@@ -407,16 +417,25 @@ export class GitHelper {
    * A three-way merge of text: `current` with the change from `base` to `other` applied, as `git merge-file`
    * does. Undefined when the change conflicts with `current`.
    */
-  async mergeText(options: { current: string; base: string; other: string }): Promise<string | undefined> {
+  async mergeText(options: MergedTexts): Promise<string | undefined> {
+    const { text, clashes } = await this.mergeWithClashes(options);
+    return clashes === 0 ? text : undefined;
+  }
+
+  /**
+   * `mergeText`, with each place where the change conflicts with `current` marked: `current`'s lines, `base`'s and
+   * `other`'s between lines of `MERGE_MARK_SIZE` marks (`<`, `|`, `=` and `>`).
+   */
+  async mergeWithClashes(options: MergedTexts): Promise<{ text: string; clashes: number }> {
     const dir = await mkdtemp(join(tmpdir(), "larkcode-merge-"));
     try {
       const files = ["current", "base", "other"] as const;
       await Promise.all(files.map((name) => writeFile(join(dir, name), options[name])));
-      const args = ["merge-file", "--stdout", "--quiet", ...files.map((name) => join(dir, name))];
+      const style = ["--diff3", `--marker-size=${MERGE_MARK_SIZE}`];
+      const args = ["merge-file", "--stdout", "--quiet", ...style, ...files.map((name) => join(dir, name))];
       const result = await this.runGit(args);
       // merge-file exits with the number of conflicts; a negative exit (255 here) is an error, such as binary input.
-      if (result.exitCode === 0) return result.stdout;
-      if (result.exitCode > 0 && result.exitCode < 128) return undefined;
+      if (result.exitCode >= 0 && result.exitCode < 128) return { text: result.stdout, clashes: result.exitCode };
       throw gitFailure(args, result);
     } finally {
       await rm(dir, { recursive: true, force: true });

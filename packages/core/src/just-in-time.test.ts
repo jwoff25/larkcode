@@ -656,6 +656,33 @@ describe("prefetchNextChunk", () => {
     expect(none.explainer.requests).toHaveLength(0);
   });
 
+  it("has the model settle only the lines that the fix and the chunk both changed", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const doubled = `${SUM_V1}export const double = (a) => sum(a, a);\n`;
+    const next = filesReply({ "src/sum.mjs": doubled, "src/main.mjs": MAIN, "test.mjs": TEST });
+    const models = deliveryModels([EXPLAIN_1, EXPLAIN_2], [CHUNK_1, next]);
+    await presentChunk(root, { providerFor: models.providerFor, env });
+    await prefetchNextChunk(root, { providerFor: models.providerFor, env });
+    await fixChunk(root, { problem: "Texts should be added as numbers" });
+    const fixedSum = "export const sum = (a, b) => Number(a) + Number(b);\n";
+    const fixing = deliveryModels([EXPLAIN_1], [alternativeReply(fixedSum)]);
+    await presentChunk(root, { providerFor: fixing.providerFor, env });
+
+    const both = `${fixedSum}export const double = (a) => sum(a, a);\n`;
+    const settling = deliveryModels([EXPLAIN_2], [{ clashes: [{ number: 1, lines: both }] }]);
+    const moved = await prefetchNextChunk(root, { providerFor: settling.providerFor, env });
+
+    expect(moved).toMatchObject({ outcome: "prefetched", chunk: { id: "002" } });
+    const [asked, ...more] = settling.chunker.requests;
+    expect(more).toEqual([]);
+    expect(asked?.json?.name).toBe("merge_clashes");
+    expect(asked?.messages[0]?.content).toContain(`<with_the_fix>\n${fixedSum}</with_the_fix>`);
+    expect(asked?.messages[0]?.content).toContain(`<in_the_next_chunk>\n${doubled}</in_the_next_chunk>`);
+    await approve(root);
+    await presentChunk(root, { providerFor: settling.providerFor, env });
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(both);
+  });
+
   it("writes the chunk afresh when it no longer passes on top of the fix", async () => {
     const { root } = await justInTimeProject(await tempDir());
     const models = deliveryModels([EXPLAIN_1, EXPLAIN_2], [CHUNK_1, CHUNK_2]);

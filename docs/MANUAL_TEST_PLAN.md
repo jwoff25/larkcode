@@ -5475,7 +5475,7 @@ screen, and no file with `larkcode-preview` in its name is in the chunk or the p
 3. Approve.
 
 **Expected:** the next chunk shows within seconds, has the fix under it, and the log has no `chunker` calls for it after
-the fix. If the fix changes something the next chunk's tests rely on, it is written again instead.
+the fix, except one `merge_clashes` call when both changed the same lines. If the fix changes something the next chunk's tests rely on, it is written again instead.
 
 ### CR-13 A chunk the explainer can't explain
 

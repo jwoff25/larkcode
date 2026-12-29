@@ -439,8 +439,9 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   files and the plan entry is unchanged; otherwise it writes the chunk afresh. Files a tool rewrites while the user
   tries the chunk (lockfiles, `next-env.d.ts`, build output; `isGeneratedPath`) don't count, here or
   as edits to review. Either way the prefetch is used up. When the user has chunk N fixed instead, N+1 goes on being
-  written and is then moved onto the fix (`movedOntoFix`): its changes are merged in and the checks run again, with no
-  model unless a merged file needs a new explanation. If they clash or a check fails, N+1 is written afresh.
+  written and is then moved onto the fix (`movedOntoFix`): its changes are merged in and the checks run again. A
+  model is asked only for the lines both changed (`settleClashes`) and to explain merged files. If that or a check
+  fails, N+1 is written afresh.
 - **Changes of direction.** There is no planned code to re-plan, so approving a chunk whose edits or alternative
   change direction goes straight to the next chunk; the change goes into the spec's decisions log, which every later
   chunk is written from. Answer-key plans still re-plan (section 5).
