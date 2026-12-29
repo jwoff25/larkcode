@@ -103,7 +103,9 @@ export const logicReviewPrompt: RolePrompt<LogicPromptInput, { problems: Provabl
     "a race, data that is dropped or shown wrongly, a security hole). Quote the lines from the file exactly, and give " +
     "the concrete input or steps and the wrong result.\n" +
     "- missing: something this chunk's intent or items ask for that its code doesn't do. Quote nothing, and give the " +
-    "requirement's own words.\n\n" +
+    "requirement's own words. Look for things connected at one end only: an event that is sent and nothing listens " +
+    "to, a notice or state that is shown and nothing sets, a value that is computed and nothing reads. Each is " +
+    "missing its other end, unless a later chunk is there to add it.\n\n" +
     "Trace the code before you report anything. Leave out style, naming, structure, comments, performance that " +
     "doesn't matter here, missing tests, what might go wrong in theory, anything a later chunk adds, and problems " +
     "the code had before this chunk. Leave out how things look and where they are on the screen too: another review " +
