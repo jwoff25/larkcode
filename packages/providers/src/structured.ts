@@ -25,6 +25,8 @@ export interface ObjectRequest<T> {
   maxOutputTokens?: number;
   /** See `TextRequest.effort`. */
   effort?: "low";
+  /** See `TextRequest.maxThinkingTokens`. */
+  maxThinkingTokens?: number;
   signal?: AbortSignal;
   /**
    * The answer the messages ask the model to correct, when they do: an earlier answer with what is wrong with it. A
@@ -99,7 +101,7 @@ export async function generateObject<T>(
       maxOutputTokens: request.maxOutputTokens,
       signal: request.signal,
       onReasoning: request.onReasoning,
-      ...(request.effort === undefined ? {} : { effort: request.effort }),
+      ...(request.effort === undefined ? {} : { effort: request.effort, maxThinkingTokens: request.maxThinkingTokens }),
       ...(isThinkingOff ? { thinking: false as const } : {}),
       ...(retryReason === undefined ? {} : { retryReason }),
     });

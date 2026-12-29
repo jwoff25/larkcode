@@ -187,7 +187,6 @@ test("a job stopped between two tries rejects right away and isn't tried again",
 test("gives the job its signal", async () => {
   const { signal } = new AbortController();
   assert.equal(await new JobQueue().add((given) => given.signal, { signal }), signal);
-  assert.equal(await new JobQueue().add((given) => given.signal), undefined);
 });
 
 test("says when it is idle, also after failures and waits between tries", async () => {

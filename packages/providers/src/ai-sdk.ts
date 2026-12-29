@@ -131,7 +131,8 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
   }
 
   function limitFor(request: TextRequest): number | undefined {
-    return options.thinkingLimit?.(estimateRequestTokens(request), request.keepsCache === true);
+    const limit = options.thinkingLimit?.(estimateRequestTokens(request), request.keepsCache === true);
+    return limit === undefined ? undefined : Math.min(limit, request.maxThinkingTokens ?? limit);
   }
 
   /** One call with the model thinking as little as it can. */

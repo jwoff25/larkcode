@@ -134,11 +134,13 @@ export interface CreateProviderOptions {
  */
 export function createProvider(ref: ModelRef, options: CreateProviderOptions): ModelProvider {
   const provider = createForEffort(ref, options);
-  if (!takesLowEffort(ref)) return provider;
-  const lighter = createForEffort({ ...ref, effort: "low" }, options);
+  const lighter = takesLowEffort(ref) ? createForEffort({ ...ref, effort: "low" }, options) : undefined;
   return {
     ...provider,
-    generateText: (request) => (request.effort === "low" ? lighter : provider).generateText(request),
+    generateText: (request) =>
+      lighter && request.effort === "low"
+        ? lighter.generateText(request)
+        : provider.generateText({ ...request, maxThinkingTokens: undefined }),
   };
 }
 

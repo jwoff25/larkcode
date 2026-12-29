@@ -62,6 +62,8 @@ export interface CallRoleOptions {
   draft?: unknown;
   /** `low` where thinking longer finds no more; see `TextRequest.effort`. */
   effort?: "low";
+  /** See `TextRequest.maxThinkingTokens`. */
+  maxThinkingTokens?: number;
 }
 
 /**
@@ -89,6 +91,7 @@ export async function callRole<TInput, TOutput>(
       signal: options.signal,
       draft: options.draft,
       effort: options.effort,
+      maxThinkingTokens: options.maxThinkingTokens,
     });
   } catch (err) {
     const imageHint =

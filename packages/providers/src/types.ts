@@ -129,6 +129,8 @@ export interface TextRequest {
    * for a model that paces itself, one whose effort or thinking the user set, and servers that may not know the setting.
    */
   effort?: "low";
+  /** With `effort`, where it applies: stop the model's thinking after about this many tokens, if not sooner. */
+  maxThinkingTokens?: number;
   /**
    * `true` when most of this request is in the provider's prompt cache, or soon will be: a model stopped at its thinking
    * limit, which then comes earlier, is first asked again with the same settings. Turning its thinking off reads faster, but many APIs keep a

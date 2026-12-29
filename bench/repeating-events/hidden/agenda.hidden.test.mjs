@@ -170,4 +170,11 @@ test("leaves out monthly and yearly events from before the day asked for in its 
 test("stops quietly at the last days of the calendar", () => {
   assert.deepEqual(days("9999-12-25", { every: "week" }), ["9999-12-25"]);
   assert.deepEqual(days("2026-03-05", { every: "day", interval: 1_000_000_000 }), ["2026-03-05"]);
+  assert.deepEqual(days("9998-01-31", { every: "month", interval: 7 }), [
+    "9998-01-31",
+    "9998-08-31",
+    "9999-03-31",
+    "9999-10-31",
+  ]);
+  assert.deepEqual(days("9990-02-28", { every: "year", interval: 7 }), ["9990-02-28", "9997-02-28"]);
 });

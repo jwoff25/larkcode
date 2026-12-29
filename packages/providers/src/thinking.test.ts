@@ -132,6 +132,18 @@ describe("the thinking limit", () => {
     expect(limit({ provider: "qwen", model: "qwen4-max" })).toBe(1_024);
   });
 
+  it("stops a request that asked for less sooner, unless the user chose the effort", async () => {
+    const kimi: ModelRef = { provider: "kimi", model: "kimi-k3.1-pro" };
+    const thinking = { body: openAiTextReply(`<think>${"wait ".repeat(4_000)}</think>\ndone`) };
+    const asked = { ...request, effort: "low" as const, maxThinkingTokens: 1_000 };
+    const byDefault = connect(kimi, [thinking, done]);
+    await byDefault.provider.generateText(asked);
+    expect(byDefault.bodies()).toHaveLength(2);
+    const chosen = connect({ ...kimi, effort: "high" }, [thinking, done]);
+    await chosen.provider.generateText(asked);
+    expect(chosen.bodies()).toHaveLength(1);
+  });
+
   it("counts thinking a server puts in the reply itself", async () => {
     const text = `<think>${"wait ".repeat(40_000)}</think>\nlate`;
     const { provider, bodies } = connect({ ...server, model: "local" }, [{ body: openAiTextReply(text) }, done]);

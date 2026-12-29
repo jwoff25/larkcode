@@ -170,6 +170,8 @@ export interface LogicReviewContext {
   depth?: "standard" | "thorough";
   /** Runs a test the reviewer wrote on the chunk. Unset: its problems are taken at their word. */
   runTest?: (test: { path: string; content: string }) => Promise<SingleTestRun>;
+  /** For the bench: how long a thorough review may think; see `TextRequest.maxThinkingTokens`. */
+  maxThinkingTokens?: number;
   signal?: AbortSignal;
 }
 
@@ -179,7 +181,7 @@ export interface LogicReviewContext {
  * when its quote is really in a file the chunk changed, which drops most of what a weaker reviewer makes up.
  */
 export async function reviewChunkLogic(context: LogicReviewContext, input: LogicReviewInput): Promise<string[]> {
-  const { reviewer, depth, runTest, signal } = context;
+  const { reviewer, depth, runTest, maxThinkingTokens, signal } = context;
   // Tracing each requirement in the answer is most of the thinking: on 48 chunks with known faults, less thought before
   // it found the same ones. None at all missed a third of them.
   const effort = depth === "thorough" ? "low" : undefined;
@@ -190,7 +192,12 @@ export async function reviewChunkLogic(context: LogicReviewContext, input: Logic
   let found: ProvableProblem[];
   try {
     const { value } = await trackActivity("Reviewing the chunk's logic", () =>
-      runRole(reviewer, prompt, { ...input, files: renderWithin(input.files, project) }, { signal, effort }),
+      runRole(
+        reviewer,
+        prompt,
+        { ...input, files: renderWithin(input.files, project) },
+        { signal, effort, maxThinkingTokens },
+      ),
     );
     found = value.problems.filter((problem) => problem.stillStands !== false && isGrounded(problem, code));
   } catch (err) {
