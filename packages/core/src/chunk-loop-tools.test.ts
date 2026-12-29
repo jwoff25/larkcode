@@ -60,7 +60,11 @@ async function run(...replies: Partial<TextResponse>[]) {
     provider,
     git: helper,
     baseSha,
-    worktree: { run: () => Promise.reject(new Error("no checks here")), commandFor: () => undefined },
+    worktree: {
+      run: () => Promise.reject(new Error("no checks here")),
+      runCommandAt: () => Promise.reject(new Error("no commands here")),
+      commandFor: () => undefined,
+    },
     spending: new LoopSpending(provider),
     latestVersion: async (_registry, name) => (name === "next" ? "16.5.3" : undefined),
     onChecking: () => {},

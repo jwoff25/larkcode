@@ -5322,6 +5322,9 @@ you get has it fixed. Most chunks have nothing to fix. 2. No review step.
      both look again at what was fixed. This holds for a chunk without a page too, with the logic review alone.
    - While the model writes, the steps show the project's own checks running once on the version before the chunk, and
      never twice.
+   - In a project whose tests run with `node --test`, Vitest, Jest, pytest, unittest or Go, the steps show single test
+     files being run. A throwaway one never ends up in the chunk or in your folder.
+   - A bug the logic review reports comes with a test that fails because of it, when the project has tests.
 2. Open **Settings**, change something else and save. Run `larkcode config`: `chunks.lean` is still `on`.
 3. Run `larkcode config unset chunks.lean`: it is `off` again.
 4. Run `pnpm replay <project> --chunk "<title of a written chunk>" --dry-run`: it names the chunk and calls no model.

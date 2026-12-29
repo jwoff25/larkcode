@@ -348,17 +348,20 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   requests carry a `prompt_cache_key` per conversation, so the steps reach the servers that hold its cached prompt.
 - **Lean start, on trial** (`lean-start.ts`, `chunks.lean`, off by default). Most of a loop's input is its first
   request, sent again with every step. With `chunks.lean` on, a just-in-time chunk's loop starts without the mocks the
-  chunk doesn't build, the HLD's background, architecture, risks, assumptions, checks and skills, and the LLD's file
+  chunk doesn't build, the HLD's background, risks, checks and skills, and the LLD's file
   structure and diagrams. The request names what it leaves out, and `read_design` returns any of it, word for word. The
   mocks the chunk builds stay whole; when its plan entry names none, all of them do. The project takes at most 8,000
   tokens besides the chunk's own files, and a chunk that builds a mock isn't given LarkCode's built-in design skills
   (`TextRequest.omitSkills`). What the logic and design reviews find goes back into the conversation that wrote the
   chunk, unless that conversation went on to a fix that was dropped (`ChunkLoop.holds`). Both reviews read the same
-  version at the same time, and what they find is fixed in one go; the logic review gets the lean designs. The design
+  version at the same time, and what they find is fixed in one go; the logic review gets the designs in full. The design
   review is `thorough`: it compares where things are on the page with the mock (`mock-placement.ts`, no model), sends
   back minor problems too, and has the reviewer look again after the fixes. So does the logic review, for any kind of
   code, and what they still find gets one more fix. The logic review is `thorough` too: it lists each requirement
-  and traces a tricky input through the code for it. While the model writes, dependencies are installed and the project
+  and traces a tricky input through the code for it, and proves a problem with a test file, which LarkCode runs: one
+  whose test passes is dropped. The design review compares each width with the mock part by part. The chunker can run one test file (`run_test`, `single-test.ts`), also a
+  throwaway one that never enters the chunk, on its changes or on the project before them. It is offered when LarkCode
+  can narrow the project's test command to one file. While the model writes, dependencies are installed and the project
   as it was is checked (`CheckWorktree.runAhead`), to compare a failure with, and the pages before the chunk are opened then too, in a worktree of their own
   (`openEarlierPages`). To keep the prompt cache, whatever LarkCode says
   goes into the last tool result, a reply without a tool call counts as `finish` once the checks have passed, and a
@@ -367,7 +370,7 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   answers in one reply still gets the designs in full. `pnpm replay <project> --chunk <title>` writes a chunk of a real project again
   both ways, on copies, and reports what each used, its checks, how its page differs from the mock, and its code
   (`packages/desktop/src/replay`). It calls real models. `pnpm bench <project>` does the same with the small projects in
-  `bench/` (an API, a bug fix, a refactoring and a command line tool), and scores each chunk with tests the model never
+  `bench/` (an API, a bug fix, a refactoring, a command line tool and three harder ones), and scores each chunk with tests the model never
   sees: the chunk's own tests come from its author, so they can't tell what the author missed.
 - **Logic review** (`logic-review.ts`). A chunk that passed its checks is read by the planner's model for bugs and for
   things its intent or items ask for that aren't there. A bug must quote code that is really in a changed file, or it is

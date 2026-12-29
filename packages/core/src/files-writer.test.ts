@@ -39,7 +39,11 @@ async function writerWith(replies: Parameters<typeof scriptedProvider>[0]) {
     provider: model.provider,
     git: new GitHelper(root),
     baseSha: git(root, "rev-parse", "HEAD").trim(),
-    worktree: { run: async () => ({ ok: true, passed: [], skipped: [] }), commandFor: () => undefined },
+    worktree: {
+      run: async () => ({ ok: true, passed: [], skipped: [] }),
+      runCommandAt: () => Promise.reject(new Error("no commands here")),
+      commandFor: () => undefined,
+    },
     onChecking: () => {},
   });
   const input = {

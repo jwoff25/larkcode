@@ -11,17 +11,11 @@ export interface HeldBackPart {
 type Designs = SplitDesign & { lld: string };
 
 /**
- * The sections of the High and Low Level Design a chunk seldom needs: they explain the choices or show the system as a
- * whole, and the chunk's plan entry already names its files. Any other section, such as one the user added, stays.
+ * The sections of the High and Low Level Design a chunk seldom needs: they explain the choices, or list files its plan
+ * entry already names. Any other section stays, also the architecture and the assumptions: those say how parts have to
+ * fit together, and a model that isn't shown a requirement seldom asks for it.
  */
-const HELD_BACK_SPEC_SECTIONS: ReadonlySet<string> = new Set([
-  "Background",
-  "Architecture",
-  "Risks",
-  "Assumptions",
-  "Checks",
-  "Skills",
-]);
+const HELD_BACK_SPEC_SECTIONS: ReadonlySet<string> = new Set(["Background", "Risks", "Checks", "Skills"]);
 const HELD_BACK_LLD_SECTIONS: ReadonlySet<string> = new Set(["File structure", "Diagrams"]);
 
 /**

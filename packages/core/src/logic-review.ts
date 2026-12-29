@@ -6,8 +6,10 @@ import { CHANGE_MARKS, markChanges } from "./changed-lines.js";
 import { clipToTokens, promptAllowance } from "./context-window.js";
 import { LarkCodeError } from "./errors.js";
 import type { ExplainedFile } from "./explain.js";
+import { WritablePathSchema } from "./file-content.js";
 import { isGeneratedPath } from "./generated-files.js";
 import { type RolePrompt, runRole } from "./roles.js";
+import type { SingleTestRun } from "./single-test.js";
 import { renderFile } from "./snapshot.js";
 
 /** Most problems the reviewer may report for one chunk; the worst first. */
@@ -41,11 +43,17 @@ const RequirementCheckSchema = z.strictObject({
 /** Most requirements a thorough review lists for one chunk. */
 const MAX_REQUIREMENTS = 12;
 
+/** A problem with a test file that shows it, so LarkCode can see for itself. */
+const ProvableProblemSchema = LogicProblemSchema.extend({
+  test: z.strictObject({ path: WritablePathSchema, content: z.string().min(1) }).nullish(),
+});
+type ProvableProblem = z.infer<typeof ProvableProblemSchema>;
+
 /** A thorough review: every requirement on its own, then what is wrong. */
 const ThoroughLogicReviewSchema = z
   .strictObject({
     requirements: z.array(RequirementCheckSchema).max(MAX_REQUIREMENTS),
-    ...LogicReviewSchema.shape,
+    problems: z.array(ProvableProblemSchema).max(MAX_LOGIC_PROBLEMS),
   })
   .transform(({ problems }) => ({ problems }));
 
@@ -66,7 +74,7 @@ export interface LogicReviewInput {
 type LogicPromptInput = Omit<LogicReviewInput, "files"> & { files: readonly string[] };
 
 /** Has a second model read a chunk's code for what the build and tests can't tell. */
-export const logicReviewPrompt: RolePrompt<LogicPromptInput, z.infer<typeof LogicReviewSchema>> = {
+export const logicReviewPrompt: RolePrompt<LogicPromptInput, { problems: ProvableProblem[] }> = {
   role: "planner",
   name: "logic_review",
   system:
@@ -111,7 +119,7 @@ export const logicReviewPrompt: RolePrompt<LogicPromptInput, z.infer<typeof Logi
 };
 
 /** `logicReviewPrompt`, but the reviewer has to go through what the chunk must do one by one, not judge it as a whole. */
-const thoroughLogicReviewPrompt: RolePrompt<LogicPromptInput, z.infer<typeof LogicReviewSchema>> = {
+const thoroughLogicReviewPrompt: RolePrompt<LogicPromptInput, { problems: ProvableProblem[] }> = {
   ...logicReviewPrompt,
   system:
     `${logicReviewPrompt.system}\n\n` +
@@ -124,7 +132,10 @@ const thoroughLogicReviewPrompt: RolePrompt<LogicPromptInput, z.infer<typeof Log
     "Where the chunk takes out existing code, what that code did is a requirement too, unless the chunk is asked to " +
     "change it: compare each condition, default and order in the lines taken out with what does that job now, for " +
     "the same unusual input. Something the request says goes wrong in one place also has to be right wherever else " +
-    "the project does the same thing.",
+    "the project does the same thing.\n\n" +
+    "Prove what you report where the project has tests like the ones you see: give `test`, a whole new test file with " +
+    "its own name beside them, in their style, that fails only because of this problem. LarkCode runs it, and drops " +
+    "a problem whose test passes. Leave it null when a short test can't show the problem.",
   schema: ThoroughLogicReviewSchema,
 };
 
@@ -133,6 +144,8 @@ export interface LogicReviewContext {
   reviewer: ModelProvider;
   /** `thorough` (on trial with the lean start) has every requirement traced on its own. Default `standard`. */
   depth?: "standard" | "thorough";
+  /** Runs a test the reviewer wrote on the chunk. Unset: its problems are taken at their word. */
+  runTest?: (test: { path: string; content: string }) => Promise<SingleTestRun>;
   signal?: AbortSignal;
 }
 
@@ -142,21 +155,35 @@ export interface LogicReviewContext {
  * when its quote is really in a file the chunk changed, which drops most of what a weaker reviewer makes up.
  */
 export async function reviewChunkLogic(context: LogicReviewContext, input: LogicReviewInput): Promise<string[]> {
-  const { reviewer, depth, signal } = context;
+  const { reviewer, depth, runTest, signal } = context;
   const prompt = depth === "thorough" ? thoroughLogicReviewPrompt : logicReviewPrompt;
   const code = input.files.filter((file) => fileKind(file.path) === "code");
   if (code.length === 0) return [];
   const { project } = await promptAllowance(reviewer);
+  let found: ProvableProblem[];
   try {
     const { value } = await trackActivity("Reviewing the chunk's logic", () =>
       runRole(reviewer, prompt, { ...input, files: renderWithin(input.files, project) }, { signal }),
     );
-    return value.problems.filter((problem) => isGrounded(problem, code)).map(describeProblem);
+    found = value.problems.filter((problem) => isGrounded(problem, code));
   } catch (err) {
     if (signal?.aborted || !(err instanceof LarkCodeError)) throw err;
     narrate(`The logic review of this chunk didn't work (${err.message.split("\n")[0]}), so I went on without it.`);
     return [];
   }
+  const issues: string[] = [];
+  // One at a time: they share a worktree.
+  for (const problem of found) {
+    const run = problem.test && (await runTest?.(problem.test));
+    if (run?.result !== "passes") issues.push(describeProblem(problem) + proofOf(problem, run));
+  }
+  return issues;
+}
+
+/** The test that shows a problem, for the chunker to run and keep; "" when none did. */
+function proofOf({ test }: ProvableProblem, run: SingleTestRun | null | undefined): string {
+  if (!test || run?.result !== "fails") return "";
+  return `\nThis test fails because of it:\n${renderFile(test.path, test.content)}\nIts output:\n${run.output}`;
 }
 
 /**

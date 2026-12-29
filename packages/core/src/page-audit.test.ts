@@ -68,6 +68,13 @@ describe("auditIssues", () => {
     expect(auditIssues(capture({}), system)).toEqual([]);
   });
 
+  it("reports pictures shown out of proportion", () => {
+    const [issue] = auditIssues(capture({ stretched: [{ element: "svg.backdrop", times: 3.4 }] }), system);
+    expect(issue).toMatch(
+      /^Pictures are stretched out of proportion at the mobile width[\s\S]*svg\.backdrop: 3\.4 times/,
+    );
+  });
+
   it("reports a blank page, and nothing else about it", () => {
     expect(auditIssues(capture({ textLength: 0, colors: { "#ff0000": 1 } }), system)).toEqual([
       "The page renders blank at the mobile width (390px): nothing visible is on it. Check that the UI is mounted.",

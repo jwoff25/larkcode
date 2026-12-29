@@ -9,12 +9,12 @@ const DESIGN_CODE = `${mock(1, "Lobby")}\n\n${mock(2, "Board")}`;
 describe("leanDesigns", () => {
   it("keeps what every chunk needs and holds back the rest, word for word", () => {
     const { designs, heldBack } = leanDesigns({
-      spec: "# T\n\n## Background\n\nWhy.\n\n## Requirements\n\n- R\n\n## Risks\n\n- None\n\n## My notes\n\nMine.",
+      spec: "# T\n\n## Background\n\nWhy.\n\n## Requirements\n\n- R\n\n## Architecture\n\nA\n\n## Risks\n\n- None\n\n## My notes\n\nMine.",
       lld: "# L\n\n## Overview\n\nIn short.\n\n## Diagrams\n\nD\n\n## Data schemas\n\nS",
       designCode: DESIGN_CODE,
       neededMocks: [2],
     });
-    expect(designs.spec).toBe("# T\n\n## Requirements\n\n- R\n\n## My notes\n\nMine.");
+    expect(designs.spec).toBe("# T\n\n## Requirements\n\n- R\n\n## Architecture\n\nA\n\n## My notes\n\nMine.");
     expect(designs.lld).toBe("# L\n\n## Overview\n\nIn short.\n\n## Data schemas\n\nS");
     expect(designs.designCode).toBe(mock(2, "Board"));
     expect(heldBack).toEqual([

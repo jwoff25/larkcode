@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Checks, type Command, type Config, isTestFile } from "@larkcode/schema";
 import crossSpawn from "cross-spawn";
-import { formatDuration, reportActivity, uniqueActivityKey } from "./activity.js";
+import { formatDuration, reportActivity, trackActivity, uniqueActivityKey } from "./activity.js";
 import { fillEnvValues, isEnvFile, readUserFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
@@ -129,6 +129,7 @@ export function rememberingRuns(worktree: CheckWorktree, git: Pick<GitHelper, "t
       return outcome;
     },
     runAgain: (sha: string, steps: readonly CheckStep[]) => worktree.runAgain(sha, steps),
+    runCommandAt: (sha: string, command: Command) => worktree.runCommandAt(sha, command),
     commandFor: (step: CheckStep) => worktree.commandFor(step),
   };
 }
@@ -215,6 +216,9 @@ function linesOf(result: CommandResult): string[] {
 function withoutDurations(line: string): string {
   return line.replace(/\d+(?:\.\d+)?\s?(?:ms|s)\b/g, "#");
 }
+
+/** Time limit for a command that runs one thing, such as a test file. */
+const SINGLE_COMMAND_TIMEOUT_MS = 60_000;
 
 /** Options for `runCommand`. */
 export interface RunCommandOptions {
@@ -548,6 +552,15 @@ export class CheckWorktree {
     await this.runUncached(sha, ["setup"]);
     if (this.projectDir === undefined) throw new Error("CheckWorktree.prepare: the worktree wasn't created");
     return this.projectDir;
+  }
+
+  /** Runs `command` on `sha`, with its dependencies installed, such as for one test file. */
+  async runCommandAt(sha: string, command: Command): Promise<CommandResult> {
+    const cwd = await this.prepare(sha);
+    const { env, signal } = this.options;
+    return trackActivity(`Running \`${command.join(" ")}\``, () =>
+      runCommand(command, { cwd, env, signal, timeoutMs: SINGLE_COMMAND_TIMEOUT_MS }),
+    );
   }
 
   /** Removes the worktree and its folder. Safe to call more than once, or when it was never created. */

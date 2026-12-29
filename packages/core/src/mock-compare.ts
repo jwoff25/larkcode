@@ -239,7 +239,7 @@ function familyKey(family: string): string {
 
 /**
  * `audit` without what the `approved` pages (the mocks, and the page before the chunk) do too: colours, fonts, font
- * sizes and text contrast that the user has already accepted. Otherwise the design system checks would send the chunker
+ * sizes, text contrast and stretched pictures that the user has already accepted. Otherwise the design system checks would send the chunker
  * away from the mock, or back over the user's own changes.
  */
 export function withoutApproved(audit: unknown, approvedPages: readonly PageCapture[]): unknown {
@@ -253,6 +253,7 @@ export function withoutApproved(audit: unknown, approvedPages: readonly PageCapt
   const fonts = new Set(approved.flatMap((a) => Object.keys(a.fonts)).map(familyKey));
   const sizes = new Set(approved.flatMap((a) => Object.keys(a.fontSizes)));
   const faint = new Set(approved.flatMap((a) => a.lowContrast.map(contrastPair)));
+  const stretched = new Set(approved.flatMap((a) => (a.stretched ?? []).map((item) => item.element)));
   const page = parsed.data;
   return {
     ...page,
@@ -260,6 +261,7 @@ export function withoutApproved(audit: unknown, approvedPages: readonly PageCapt
     fonts: omitKeys(page.fonts, (font) => fonts.has(familyKey(font))),
     fontSizes: omitKeys(page.fontSizes, (size) => sizes.has(size)),
     lowContrast: page.lowContrast.filter((item) => !faint.has(contrastPair(item))),
+    stretched: page.stretched?.filter((item) => !stretched.has(item.element)),
   } satisfies PageAudit;
 }
 

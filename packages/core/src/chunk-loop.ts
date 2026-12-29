@@ -39,6 +39,7 @@ import type { LoopSpending } from "./loop-spending.js";
 import { commitSource, ProjectExplorer, type ProjectToolCall } from "./project-tools.js";
 import { fitInput } from "./prompt-fit.js";
 import { type RolePrompt, roleFailure } from "./role-call.js";
+import { type SingleTestRunner, singleTestRunner } from "./single-test.js";
 
 /** The smallest context window a loop makes sense in: every look and check it makes stays in the conversation. */
 export const MIN_LOOP_CONTEXT = 32_000;
@@ -48,6 +49,9 @@ export const MAX_LOOP_TURNS = 40;
 
 /** The most times the model may run the checks in one stretch. Each run can take minutes. */
 export const MAX_LOOP_CHECKS = 8;
+
+/** The most times it may run a single test file in one stretch. */
+const MAX_LOOP_TESTS = 10;
 
 /** How many replies in a row may get nowhere (no tool called, or only calls that failed) before LarkCode steps in. */
 const MAX_WASTED_TURNS = 4;
@@ -83,8 +87,8 @@ export const LOOP_FILE_RULES: FileChangeRules = {
 /** How a loop works, for the end of a prompt's instructions. */
 export const LOOP_GUIDE =
   "You work with tools, in as many steps as the work needs. Start with what you don't know: search for the code yours " +
-  "builds on and read it. Then make the changes, call `run_checks`, read what fails, fix the cause, and check again " +
-  "until everything passes. Call several tools at once when they don't depend on each other. You work on a copy: the " +
+  "builds on and read it. Then make the changes, call `run_checks` in the same reply as the last of them, read what " +
+  "fails, fix the cause, and check again until everything passes. Call several tools at once when they don't depend on each other. You work on a copy: the " +
   "user sees nothing until you finish. Where the text above talks about returning files, change them with the tools " +
   "instead. Before a step that decides something, say in a sentence what you found or what you are about to do; the " +
   "user reads it as you work. When the chunk is complete and the checks pass, call `finish`.";
@@ -127,7 +131,7 @@ export interface ChunkLoopContext {
   git: GitHelper;
   /** The commit the changes apply to. */
   baseSha: string;
-  worktree: Pick<CheckWorktree, "run" | "commandFor">;
+  worktree: Pick<CheckWorktree, "run" | "commandFor" | "runCommandAt">;
   /** What the chunk has cost so far; once it is spent, the model gets one more request to finish. */
   spending: LoopSpending;
   /** Looks up packages' current versions; unset, none are. */
@@ -168,6 +172,11 @@ const ReadDesignSchema = z.strictObject({
   part: z.string().describe("The part's name, as the list of parts gives it"),
 });
 const RunChecksSchema = z.strictObject({});
+const RunTestSchema = z.strictObject({
+  path: WritablePathSchema.describe("The test file, named and placed as the project's test runner expects"),
+  content: z.string().nullish().describe("A throwaway test; leave out to run a test file that exists"),
+  before: z.boolean().nullish().describe("True to run it on the project as it was before your changes"),
+});
 
 const WORK_TOOLS: readonly ToolDefinition[] = [
   { name: "read_file", description: "Returns a file's text with line numbers.", input: ReadFileSchema },
@@ -197,6 +206,23 @@ const WORK_TOOLS: readonly ToolDefinition[] = [
     input: RunChecksSchema,
   },
 ];
+
+const RUN_TEST_TOOL: ToolDefinition = {
+  name: "run_test",
+  description:
+    "Runs one test file on your changes and returns its output, much sooner than run_checks. With `content` it is a " +
+    "throwaway test: it is run and forgotten, and never part of the chunk.",
+  input: RunTestSchema,
+};
+
+/** When to run something small, for a loop that has `run_test`. */
+const RUN_TEST_GUIDE =
+  "Find out what code does by running it, not by working it out in your thoughts: `run_test` takes a throwaway test " +
+  "and answers in seconds. Fixing a bug, see it fail first. Replacing code, run one test with unusual input on the " +
+  "project from before (`before`) and then on yours: every difference must be one the chunk asks for. Before you " +
+  "finish, run one throwaway test that tries each thing the chunk must do with the input most likely to break it " +
+  "(empty, the boundary itself, malformed, huge, repeated, out of order), with the results the design asks for, not " +
+  "the ones your code gives. Keep in the project's tests what turned out to matter.";
 
 const READ_DESIGN_TOOL: ToolDefinition = {
   name: "read_design",
@@ -235,10 +261,16 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
   private commit: string | undefined;
   /** The last commit whose checks passed when the model ran them. */
   private passedCommit: string | undefined;
-  private readonly tools: readonly ToolDefinition[];
+  private tools: readonly ToolDefinition[];
+  /** Runs one test file; undefined when the project has no way to, or the loop isn't given it. */
+  private runSingleTest: SingleTestRunner | undefined;
+  /** The size of the last request as the API counted it, over LarkCode's estimate, which can't see the thinking. */
+  private uncountedTokens = 0;
+  private hasAnswered = false;
   /** The calls made since the files last changed, to notice a model going round in circles. */
   private readonly repeats = new Map<string, number>();
   private checksLeft = 0;
+  private testsLeft = 0;
   private hasTriedEmptyFinish = false;
   private readonly start: LoopStart<TInput>;
 
@@ -281,6 +313,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
    */
   async work(problems?: readonly string[]): Promise<LoopOutcome<TOutput>> {
     this.checksLeft = MAX_LOOP_CHECKS;
+    this.testsLeft = MAX_LOOP_TESTS;
     if (this.messages.length === 0) await this.begin();
     else if (problems) this.say(problemsText(problems));
     const { spending } = this.context;
@@ -290,7 +323,14 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     for (let turn = 1; turn <= MAX_LOOP_TURNS && wasted < MAX_WASTED_TURNS; turn++) {
       if (!(await this.makeRoom())) break;
       const reply = await this.ask(shouldThink);
-      if (reply === "refused") return { ok: false, reason: "refused" };
+      // An API that took the tools before turns down something else, such as a conversation that got too long.
+      if (reply === "refused") return { ok: false, reason: this.hasAnswered ? "stuck" : "refused" };
+      this.hasAnswered = true;
+      const { inputTokens = 0 } = reply.usage;
+      // More than the window holds can't be the size of one prompt: some servers add up several.
+      if (inputTokens <= this.context.provider.capabilities.maxContext) {
+        this.uncountedTokens = Math.max(0, inputTokens - this.estimatedSize());
+      }
       spending.add(reply.usage, reply.stopped);
       const wasCutOff = reply.finishReason === "length";
       shouldThink = !wasCutOff;
@@ -331,7 +371,9 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
   }
 
   private async begin(): Promise<void> {
-    const { provider, signal } = this.context;
+    const { provider, signal, git, worktree, baseSha } = this.context;
+    if (this.prompt.loop.isFrugal) this.runSingleTest = await singleTestRunner(git, worktree, baseSha);
+    if (this.runSingleTest !== undefined) this.tools = [RUN_TEST_TOOL, ...this.tools];
     const { lookups } = await promptAllowance(provider);
     const input = await fitInput(provider, this.prompt, this.start.input, { lookupTokens: lookups, signal });
     this.messages.push(...withPerCallText(this.prompt.render(input), "Start working on it now, with the tools."));
@@ -380,7 +422,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
 
   private system(): string {
     const { thinksFreely } = this.context.provider.capabilities;
-    return `${this.prompt.loop.system}\n\n${LOOP_GUIDE}${thinksFreely ? "" : `\n\n${BRISK_STEPS_RULE}`}`;
+    return `${this.prompt.loop.system}\n\n${LOOP_GUIDE}${this.runSingleTest ? `\n\n${RUN_TEST_GUIDE}` : ""}${thinksFreely ? "" : `\n\n${BRISK_STEPS_RULE}`}`;
   }
 
   /** Runs one reply's calls in order. `finished` holds what the model said on finishing, when it did. */
@@ -389,16 +431,20 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
   ): Promise<{ finished?: Omit<TOutput, "files">; isWasted: boolean }> {
     let finished: Omit<TOutput, "files"> | undefined;
     let failures = 0;
+    let hasFailedEdit = false;
     for (const call of calls) {
       let result: CallResult;
       if (call.name === "finish") {
         const end = this.finish(call, failures);
         if ("value" in end) finished = end.value;
         result = end;
+      } else if (call.name === "run_checks" && hasFailedEdit) {
+        result = failed("Not run: a change in this reply failed. Make it first, then check.");
       } else {
         result = await this.runCall(call);
       }
       if (result.isError) failures += 1;
+      hasFailedEdit ||= result.isError === true && CHANGING_TOOLS.has(call.name);
       this.pending.push({ id: call.id, name: call.name, ...pickResult(result) });
     }
     return { finished, isWasted: failures === calls.length };
@@ -466,6 +512,8 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
         return this.withInput(call, DeleteFileSchema, ({ path }) => this.delete(path));
       case "read_design":
         return this.withInput(call, ReadDesignSchema, ({ part }) => this.readDesign(part));
+      case "run_test":
+        return this.withInput(call, RunTestSchema, (input) => this.runTest(input));
       case "run_checks":
         return this.withInput(call, RunChecksSchema, () => this.runChecks());
       default:
@@ -568,6 +616,23 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     return true;
   }
 
+  private async runTest({ path, content, before }: z.infer<typeof RunTestSchema>): Promise<CallResult> {
+    if (this.runSingleTest === undefined)
+      return failed("This project's tests can't be run one by one. Use run_checks.");
+    if (this.testsLeft === 0) return failed("No single test runs left. Use run_checks, then finish.");
+    const { git, baseSha } = this.context;
+    const sha = before ? baseSha : await this.currentCommit();
+    const exists = (await git.tryShowFile(sha, path)) !== undefined;
+    if (content == null && !exists)
+      return failed(`${path} doesn't exist there. Give \`content\` to try a throwaway test.`);
+    if (content != null && exists)
+      return failed(`${path} is a file of the project. Give the throwaway test another name.`);
+    this.testsLeft -= 1;
+    const { result, output } = await this.runSingleTest(sha, { path, ...(content == null ? {} : { content }) });
+    const where = before ? "on the project before your changes" : "on your changes";
+    return { output: `${result === "broken" ? "The test itself can't run" : `It ${result}`} ${where}:\n${output}` };
+  }
+
   private async runChecks(): Promise<CallResult> {
     if (this.checksLeft === 0) {
       return failed("No check runs left. Finish what you are sure of and call finish: LarkCode checks it once more.");
@@ -627,6 +692,10 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     return { ...said, ...this.changes() };
   }
 
+  private estimatedSize(): number {
+    return estimateRequestTokens({ system: this.system(), messages: this.messages, tools: this.tools });
+  }
+
   /**
    * Keeps the conversation within the model's context window by clearing older tool output, a good part at a time so
    * the provider's prompt cache isn't lost on every turn. False when it is too full even so.
@@ -634,7 +703,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
   private async makeRoom(): Promise<boolean> {
     const { provider } = this.context;
     const room = await promptRoom(provider);
-    const size = () => estimateRequestTokens({ system: this.system(), messages: this.messages, tools: this.tools });
+    const size = () => this.estimatedSize() + this.uncountedTokens;
     if (size() <= room * FULL_SHARE) return true;
     const withResults = this.messages.flatMap((message, i) => ((message.toolResults?.length ?? 0) > 0 ? [i] : []));
     for (const i of withResults.slice(0, -KEPT_RESULTS)) {
@@ -650,6 +719,9 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     return size() <= room;
   }
 }
+
+/** The tools that change files. */
+const CHANGING_TOOLS: ReadonlySet<string> = new Set(["edit_file", "write_file", "delete_file"]);
 
 /** What came of one call. */
 type CallResult = Pick<ToolResult, "output" | "isError">;

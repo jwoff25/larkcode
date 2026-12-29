@@ -48,6 +48,31 @@ export const DesignReviewSchema = z.strictObject({
 });
 export type DesignReview = z.infer<typeof DesignReviewSchema>;
 
+/** One part of the screen (a drawing and its layers count as several), compared at one width. */
+const PartCheckSchema = z.strictObject({
+  part: z.string().trim().min(1).max(120),
+  /** Where it is in the approved picture, what it touches, and what is in front of and behind it. */
+  approved: z.string().trim().min(1).max(300),
+  /** The same in the screenshot, as it looks, not as it was meant. */
+  here: z.string().trim().min(1).max(300),
+  isRight: z.boolean(),
+});
+
+/** Most parts a thorough review compares at one width. */
+const MAX_PARTS = 10;
+
+/** A thorough review: each width part by part, then what is wrong. */
+const ThoroughDesignReviewSchema = z
+  .strictObject({
+    widths: z
+      .array(
+        z.strictObject({ width: z.string().trim().min(1).max(60), parts: z.array(PartCheckSchema).max(MAX_PARTS) }),
+      )
+      .max(4),
+    ...DesignReviewSchema.shape,
+  })
+  .transform(({ summary, problems }) => ({ summary, problems }));
+
 /** Input to the design review prompt. */
 export interface DesignReviewInput {
   /** The HLD's design direction and design system, as Markdown. */
@@ -121,6 +146,20 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
       ].join("\n\n"),
     },
   ],
+};
+
+/** `designReviewPrompt`, but the reviewer has to go through each screenshot part by part before it judges. */
+const thoroughDesignReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
+  ...designReviewPrompt,
+  system:
+    `${designReviewPrompt.system}\n\n` +
+    "Fill in `widths` first, one entry for each screenshot of the finished page. Go through what this chunk built from " +
+    "the back to the front: background, light and shadows, each drawing, its labels, then the controls on top. For " +
+    "each, say where the approved picture (the mock, or the direction's words) has it and what it touches, then what " +
+    "the screenshot really shows: is it whole, in proportion, unstretched, not cut off with a hard edge, not covered " +
+    "by something else, and still attached to what it belongs to? The narrow screen goes wrong most often, and being " +
+    "right on the wide one says nothing about it. Every part that isn't right is also a problem.",
+  schema: ThoroughDesignReviewSchema,
 };
 
 /** The HLD's design direction section from `spec.md`, or "" when it has none. */
@@ -434,7 +473,7 @@ async function lookAtScreenshots(
     const { value } = await trackActivity("Reviewing the design", () =>
       runRole(
         context.reviewer,
-        designReviewPrompt,
+        context.depth === "thorough" ? thoroughDesignReviewPrompt : designReviewPrompt,
         {
           direction,
           chunk: reviewed.chunk,

@@ -22,7 +22,7 @@ export interface FilesWriterContext {
   /** The commit the files apply to. */
   baseSha: string;
   /** Runs the checks a looping model asks for; give it `rememberingRuns` so the caller's own check isn't a second run. */
-  worktree: Pick<CheckWorktree, "run" | "commandFor">;
+  worktree: Pick<CheckWorktree, "run" | "commandFor" | "runCommandAt">;
   /** Lets a model that answers in one reply look at the project first. */
   explorer?: ProjectExplorer;
   /** Whether a model that can may work in a loop. Default true. */

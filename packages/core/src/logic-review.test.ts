@@ -103,30 +103,31 @@ describe("the logic review of a chunk", () => {
 });
 
 describe("the thorough logic review", () => {
+  const input = {
+    spec: "Add numbers.",
+    lld: "",
+    chunk: {
+      id: "001",
+      title: "Sum",
+      intent: "Adds two numbers.",
+      files: [SUM],
+      estLines: 1,
+      dependsOn: [],
+      verify: "Look.",
+      status: "pending" as const,
+      attempts: [],
+      boilerplate: false,
+    },
+    laterChunks: [],
+    files: [{ path: SUM, content: WRONG, patch: `@@ -0,0 +1 @@\n+${WRONG}` }],
+  };
+
   it("asks for each requirement on its own, and on a second look for what was sent back", async () => {
     const reply = {
       requirements: [{ requirement: "Adds.", trace: "sum(1, 2) returns -1.", isMet: false }],
       problems: [BUG],
     };
     const { provider, requests } = scriptedProvider([JSON.stringify(reply), JSON.stringify(reply)]);
-    const input = {
-      spec: "Add numbers.",
-      lld: "",
-      chunk: {
-        id: "001",
-        title: "Sum",
-        intent: "Adds two numbers.",
-        files: [SUM],
-        estLines: 1,
-        dependsOn: [],
-        verify: "Look.",
-        status: "pending" as const,
-        attempts: [],
-        boilerplate: false,
-      },
-      laterChunks: [],
-      files: [{ path: SUM, content: WRONG, patch: `@@ -0,0 +1 @@\n+${WRONG}` }],
-    };
     const context = { reviewer: provider, depth: "thorough" as const };
 
     const [issue] = await reviewChunkLogic(context, input);
@@ -138,5 +139,26 @@ describe("the thorough logic review", () => {
     expect(first?.messages[0]?.content).not.toContain("second look");
     expect(second?.messages[0]?.content).toContain(`This is your second look. The chunk was changed after these were`);
     expect(second?.messages[0]?.content).toContain(`- ${issue}`);
+  });
+
+  it("runs the reviewer's test of a problem, drops one whose test passes, and sends the failing one along", async () => {
+    const test = (name: string) => ({ path: `${name}.test.mjs`, content: `// ${name}\n` });
+    const problems = ["passes", "fails", "broken"].map((name) => ({ ...BUG, problem: name, test: test(name) }));
+    const { provider } = scriptedProvider([JSON.stringify({ requirements: [], problems })]);
+    const issues = await reviewChunkLogic(
+      {
+        reviewer: provider,
+        depth: "thorough",
+        runTest: async ({ path }) => ({
+          result: path.split(".")[0] as "passes" | "fails" | "broken",
+          output: "expected 3, got -1",
+        }),
+      },
+      input,
+    );
+    expect(issues).toHaveLength(2);
+    expect(issues[0]).toContain("fails How it shows: sum(1, 2) gives -1.\nThis test fails because of it:");
+    expect(issues[0]).toContain("expected 3, got -1");
+    expect(issues[1]).not.toContain("This test fails");
   });
 });

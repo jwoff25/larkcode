@@ -216,6 +216,23 @@ describe("a chunk written in a loop", () => {
     expect(outputs[0]?.output).toMatch(/^\(Cleared to make room/);
     expect(outputs.at(-1)?.output).toContain("some words here");
   });
+
+  it("goes by the size the API reports, which counts thinking that LarkCode's estimate can't see", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    await writeFile(join(root, "long.txt"), `${"some words here. ".repeat(100)}\n`);
+    const look = (n: number) => uses(call("search", { pattern: `words|${n}`, path: "long.txt" }));
+    const { chunker } = await deliver(
+      root,
+      [
+        ...Array.from({ length: 8 }, (_, n) => look(n)),
+        { ...look(8), usage: { inputTokens: 160_000 } },
+        uses(write(SUM, SUM_V1), call("finish")),
+      ],
+      { maxContext: 200_000 },
+    );
+    const outputs = chunker.requests.at(-1)?.messages.flatMap((message) => message.toolResults ?? []) ?? [];
+    expect(outputs[0]?.output).toMatch(/^\(Cleared to make room/);
+  });
 });
 
 describe("a model that goes silent", () => {
@@ -323,14 +340,14 @@ describe("a chunk with a lean start", () => {
     expect(await readSum(root)).toBe(`// Adds.\n${SUM_V1}`);
   });
 
-  it("keeps to the prompt cache, and gives the logic review the lean designs", async () => {
+  it("keeps to the prompt cache, and gives the logic review the designs in full", async () => {
     const { root } = await leanProject();
     const { chunker, reviews } = await deliver(root, reviewed, { logicProblem: "It needs a comment." });
     expect(chunker.requests.every((request) => request.keepsCache)).toBe(true);
     // One request, so there is no cache to keep: stopped at the limit, it is asked again without thinking.
     expect(reviews[0]?.keepsCache).toBeUndefined();
     expect(reviews[0]?.messages[0]?.content).toContain("Adds numbers.");
-    expect(reviews[0]?.messages[0]?.content).not.toContain("People kept adding by hand.");
+    expect(reviews[0]?.messages[0]?.content).toContain("People kept adding by hand.");
   });
 
   it("takes a reply without a tool call as done once the checks have passed", async () => {
@@ -393,7 +410,7 @@ describe("a chunk whose repeated input isn't cached", () => {
   const HALF = "export const half = true;\n";
   /** Two of these pass the limit. */
   const costly = { usage: { inputTokens: MAX_UNCACHED_LOOP_TOKENS * 0.6, cacheReadTokens: 0 } };
-  const cached = { usage: { inputTokens: 200_000, cacheReadTokens: 195_000 } };
+  const cached = { usage: { inputTokens: 120_000, cacheReadTokens: 115_000 } };
   const look = (n: number) => uses(call("search", { pattern: `x${n}` }));
   const saying = (notes: string[]) => notes.filter((note) => note.includes("in one go instead of step by step"));
 
@@ -523,5 +540,55 @@ describe("a model that can't work in a loop", () => {
     const { asked } = await deliver(root, [whole]);
     expect(asked.withTools).toBe(0);
     expect(git(root, "status", "--porcelain")).toContain("src/");
+  });
+});
+
+describe("run_test", () => {
+  const trying = (expected: number) =>
+    'import assert from "node:assert";\nimport { sum } from "./src/sum.mjs";\n' +
+    `assert.equal(sum(2, 2), ${expected});\nconsole.log("adds");\n`;
+
+  /** A lean project whose tests `node --test` runs, so that one can be run on its own. */
+  async function testableProject() {
+    const project = await justInTimeProject(await tempDir());
+    const { store } = project;
+    await store.writeConfig({
+      ...(await store.readConfig()),
+      chunks: { loop: true, review: true, lean: true },
+      checks: { test: ["node", "--test"] },
+    });
+    return project;
+  }
+
+  it("runs a throwaway test on the model's changes and on the project before, and keeps it out of the chunk", async () => {
+    const { root } = await testableProject();
+    const { results } = await deliver(root, [
+      uses(
+        write(SUM, SUM_V1),
+        call("run_test", { path: "try.test.mjs", content: trying(4) }),
+        call("run_test", { path: "try.test.mjs", content: trying(5) }),
+        call("run_test", { path: "try.test.mjs", content: trying(4), before: true }),
+        call("run_test", { path: "nothing.test.mjs" }),
+        call("run_test", { path: SUM, content: "x" }),
+      ),
+      uses(call("finish")),
+    ]);
+    const outputs = results(1)
+      .slice(1)
+      .map((result) => result.output);
+    expect(outputs[0]).toMatch(/^It passes on your changes:/);
+    expect(outputs[1]).toMatch(/^It fails on your changes:[\s\S]*expected: 5/);
+    expect(outputs[2]).toMatch(/^The test itself can't run on the project before your changes:/);
+    expect(outputs[3]).toContain("nothing.test.mjs doesn't exist there");
+    expect(outputs[4]).toContain("is a file of the project");
+    await expect(readFile(join(root, "try.test.mjs"), "utf8")).rejects.toThrow("ENOENT");
+  });
+
+  it("isn't offered where LarkCode can't run one test file, or without a lean start", async () => {
+    const { root, store } = await testableProject();
+    await store.writeConfig({ ...(await store.readConfig()), checks: { test: ["make", "test"] } });
+    const { chunker } = await deliver(root, [uses(write(SUM, SUM_V1), call("finish"))]);
+    expect(chunker.requests[0]?.tools?.map((tool) => tool.name)).not.toContain("run_test");
+    expect(chunker.requests[0]?.system).not.toContain("run_test");
   });
 });

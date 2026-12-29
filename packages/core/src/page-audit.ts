@@ -14,6 +14,12 @@ export const DESKTOP_VIEWPORT: Viewport = { name: "desktop", width: 1280, height
 /** A phone-sized window (an iPhone's CSS width). */
 export const MOBILE_VIEWPORT: Viewport = { name: "mobile", width: 390, height: 844 };
 
+/** How far out of proportion a picture may be shown before it looks wrong. */
+const MAX_STRETCH = 1.4;
+
+/** The fewest shapes that make an SVG a drawing of something, rather than a divider or a background shape. */
+const MIN_DRAWING_SHAPES = 5;
+
 /** The smallest a tap target may be, in CSS px (WCAG 2.2 AA, 2.5.8 Target Size (Minimum)). */
 export const MIN_TARGET_PX = 24;
 
@@ -82,6 +88,7 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
     lowContrast: [],
     smallTargets: [],
     imagesWithoutAlt: 0,
+    stretched: [],
     colors: {},
     fonts: {},
     fontSizes: {},
@@ -91,6 +98,18 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
     places: [],
   };
   const round = (value) => Math.round((parseFloat(value) || 0) * 100) / 100;
+  /** How many times wider or taller than drawn a picture is shown; 1 for anything else, and for simple shapes. */
+  const stretchOf = (el, style, rect) => {
+    let drawn;
+    if (el.tagName === "IMG" && style.objectFit === "fill") drawn = [el.naturalWidth, el.naturalHeight];
+    const box = el.tagName.toLowerCase() === "svg" && el.viewBox.baseVal;
+    const isLoose = box && /^\s*none/.test(el.getAttribute("preserveAspectRatio") || "");
+    // A divider or a wave of a few shapes is often meant to stretch.
+    if (isLoose && el.querySelectorAll(SHAPES.join(",")).length >= ${MIN_DRAWING_SHAPES}) drawn = [box.width, box.height];
+    if (!drawn || !(drawn[0] > 0 && drawn[1] > 0 && rect.width > 0 && rect.height > 0)) return 1;
+    const times = rect.width / drawn[0] / (rect.height / drawn[1]);
+    return Math.max(times, 1 / times);
+  };
   /** The nearest box a text sits in (a button, chip or card): the first of it and its parents with an edge or a fill. */
   const boxOf = (el) => {
     for (let node = el, depth = 0; node && node !== document.body && depth < 5; node = node.parentElement, depth++) {
@@ -210,6 +229,8 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
       continue;
     }
     if (!visible(el, style, rect)) continue;
+    const times = stretchOf(el, style, rect);
+    if (times > ${MAX_STRETCH}) result.stretched.push({ element: describe(el), times: round(times) });
     const bg = parse(style.backgroundColor);
     if (bg && bg.a >= 1) tally(result.colors, hex(bg));
     for (const side of ["Top", "Right", "Bottom", "Left"]) {
@@ -332,6 +353,8 @@ export const PageAuditSchema = z.object({
   ),
   smallTargets: z.array(z.object({ element: z.string(), text: z.string(), width: z.number(), height: z.number() })),
   imagesWithoutAlt: z.number(),
+  /** Pictures shown out of proportion. Unset in an audit without them. */
+  stretched: z.array(z.object({ element: z.string(), times: z.number() })).optional(),
   colors: CountsSchema,
   fonts: CountsSchema,
   fontSizes: CountsSchema,
@@ -418,6 +441,16 @@ export function auditIssues(capture: PageCapture, system: DesignSystem | null): 
         .slice(0, MAX_LISTED)
         .map((t) => `  ${t.element}${t.text ? ` "${t.text}"` : ""}: ${t.width}x${t.height}px`)
         .join("\n")}`,
+    );
+  }
+  const { stretched = [] } = audit;
+  if (stretched.length > 0) {
+    issues.push(
+      `Pictures are stretched out of proportion ${at}, so what they show is distorted or no longer meets the parts ` +
+        `around it:\n${stretched
+          .slice(0, MAX_LISTED)
+          .map((item) => `  ${item.element}: ${item.times} times`)
+          .join("\n")}\nKeep their proportions, and give this width its own size, crop or position for them.`,
     );
   }
   if (audit.imagesWithoutAlt > 0) {

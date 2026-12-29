@@ -240,7 +240,7 @@ describe("the design review of a just-in-time UI chunk", () => {
       const bug = { kind: "missing", file: "index.html", quote: "", problem: "No total.", evidence: "the intent" };
       const text = isLogic
         ? logicReply(request, isSecondLook ? [] : [bug])
-        : JSON.stringify({ summary: "Fine.", problems: looks.shift() ?? [] });
+        : JSON.stringify({ widths: [], summary: "Fine.", problems: looks.shift() ?? [] });
       return { text, usage: {}, finishReason: "stop", warnings: [] };
     };
     const at = (y: number) => ({

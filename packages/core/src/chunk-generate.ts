@@ -43,6 +43,7 @@ import { leanDesigns, skillsNotNeeded } from "./lean-start.js";
 import { reviewChunkLogic } from "./logic-review.js";
 import { LoopSpending } from "./loop-spending.js";
 import type { ProjectExplorer } from "./project-tools.js";
+import { singleTestRunner } from "./single-test.js";
 import { renderCurrentFile } from "./snapshot.js";
 import { uiKindOfFiles } from "./ui-skills.js";
 import { writingGuide } from "./writing-guide.js";
@@ -357,9 +358,10 @@ async function reviewedAtOnce(
   checked: CheckedChunkContext<ChunkGeneratePromptInput>,
 ): Promise<string> {
   const written = await writeCheckedChunkFiles(checked);
+  const designing = reviewedDesign(context, written);
   const [logic, { issues: design, remaining: designLeft }] = await Promise.all([
-    logicIssues(context, written),
-    reviewedDesign(context, written),
+    logicIssues(context, written, { worktreeFree: designing }),
+    designing,
   ]);
   if (design.length > 0) narrateDesignIssues(design);
   const issues = [
@@ -369,9 +371,12 @@ async function reviewedAtOnce(
   if (issues.length === 0) return written.sha;
   /** Each review that found something looks again, whatever kind of code the chunk is. */
   const remaining = async (sha: string) => {
+    const lookingAtPage = designLeft(sha);
     const [logicLeft, pageLeft] = await Promise.all([
-      logic.length === 0 ? [] : logicIssues(context, { ...written, sha }, logic),
-      designLeft(sha),
+      logic.length === 0
+        ? []
+        : logicIssues(context, { ...written, sha }, { sentBack: logic, worktreeFree: lookingAtPage }),
+      lookingAtPage,
     ]);
     return [...logicLeft, ...(pageLeft.length === 0 ? [] : designFixIssues(pageLeft))];
   };
@@ -467,24 +472,33 @@ async function reviewedLogic(
   }
 }
 
-/** What the logic review finds in `written`, told to the user too. With a lean start it reads the lean designs. */
+/**
+ * What the logic review finds in `written`, told to the user too. With a lean start its tests are run, once
+ * `worktreeFree` is settled.
+ */
 async function logicIssues(
-  { logicReviewer, git, baseSha, input, start, signal }: GenerateChunkContext,
+  { logicReviewer, git, worktree, baseSha, input, start, signal }: GenerateChunkContext,
   written: CheckedChunk,
-  sentBack?: readonly string[],
+  { sentBack, worktreeFree }: { sentBack?: readonly string[]; worktreeFree?: Promise<unknown> } = {},
 ): Promise<string[]> {
   if (!logicReviewer || written.isFailing || written.sha === baseSha) return [];
-  const isLean = start === "lean" && !input.chunk.wholeRequest;
-  const { spec, lld } = isLean ? leanDesigns({ ...input, designCode: "" }).designs : input;
-  const { chunk, laterChunks } = input;
+  // The designs in full, also after a lean start: the reviewer has to see a requirement the chunker wasn't shown.
+  const { spec, lld, chunk, laterChunks } = input;
+  const run = start === "lean" ? await singleTestRunner(git, worktree, baseSha) : undefined;
+  const runTest =
+    run &&
+    (async (test: { path: string; content: string }) => {
+      await worktreeFree;
+      return run(written.sha, test);
+    });
   const issues = await reviewChunkLogic(
-    { reviewer: logicReviewer, depth: start === "lean" ? "thorough" : "standard", signal },
+    { reviewer: logicReviewer, depth: start === "lean" ? "thorough" : "standard", runTest, signal },
     { spec, lld, chunk, laterChunks, sentBack, files: await changedFiles(git, baseSha, written.sha) },
   );
   if (issues.length > 0) {
     narrate(
       `The logic review found ${issues.length === 1 ? "a problem" : `${issues.length} problems`} in this chunk, ` +
-        `which I'm sending back to the chunker:\n${issues.map((issue) => `- ${issue}`).join("\n")}`,
+        `which I'm sending back to the chunker:\n${issues.map((issue) => `- ${headline(issue)}`).join("\n")}`,
     );
   }
   return issues;

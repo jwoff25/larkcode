@@ -323,13 +323,22 @@ function conversationKey({ system, messages }: TextRequest): string {
   return `larkcode-${hash.slice(0, 32)}`;
 }
 
-/** `turn` with `thoughts` as the reasoning that led to it. */
+/**
+ * How much of a stopped call's thoughts stays in the conversation: the end, where the conclusions are. Every later
+ * request sends them again.
+ */
+const KEPT_THOUGHTS_CHARS = 4_000;
+
+/** `turn` with the end of `thoughts` as the reasoning that led to it. */
 function withThoughts(turn: readonly ModelMessage[], thoughts: string): ModelMessage[] {
   return turn.map((message, i) => {
     if (i > 0 || message.role !== "assistant") return message;
     const content =
       typeof message.content === "string" ? [{ type: "text" as const, text: message.content }] : message.content;
-    return { ...message, content: [{ type: "reasoning" as const, text: thoughts }, ...content] };
+    return {
+      ...message,
+      content: [{ type: "reasoning" as const, text: thoughts.slice(-KEPT_THOUGHTS_CHARS) }, ...content],
+    };
   });
 }
 
