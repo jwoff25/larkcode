@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   apiKeyEnvNames,
+  errorMessage,
   GitHelper,
   HARNESS_FILES,
   HarnessStore,
@@ -76,8 +77,11 @@ export async function benchTasks(benchDir: string): Promise<string[]> {
  * `workDir` must be an empty folder that holds `LARKCODE_CONFIG_DIR`.
  */
 export async function runBench(options: BenchOptions): Promise<BenchRun[]> {
-  const runs = await Promise.all(options.tasks.map((task) => runTask(options, task)));
-  return runs.flat();
+  // A task that can't go on leaves the others to finish: their chunks are being paid for.
+  const settled = await Promise.allSettled(options.tasks.map((task) => runTask(options, task)));
+  const errors = settled.flatMap((task) => (task.status === "rejected" ? [task.reason] : []));
+  if (errors.length > 0) throw new AggregateError(errors, `Not every task finished: ${errors.map(errorMessage)}`);
+  return settled.flatMap((task) => (task.status === "fulfilled" ? task.value : []));
 }
 
 async function runTask(options: BenchOptions, task: string): Promise<BenchRun[]> {

@@ -10,7 +10,7 @@
     "items": [
       {
         "action": "add",
-        "kind": "module",
+        "kind": "other",
         "name": "pricing",
         "file": "src/pricing.mjs",
         "detail": "The coupons, the free shipping limit and price, the tax rate, and functions for subtotal, discount, shipping and tax, and for an amount as text."

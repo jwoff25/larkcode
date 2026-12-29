@@ -3,11 +3,11 @@ import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loggingCalls } from "@larkcode/core";
+import { HarnessStore, loggingCalls } from "@larkcode/core";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import type { Role } from "@larkcode/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { benchTasks, runBench, scoreFolder, scoreOf } from "./bench.js";
+import { benchTasks, runBench, scoreFolder, scoreOf, setUpTask } from "./bench.js";
 
 const BENCH_DIR = fileURLToPath(new URL("../../../../bench", import.meta.url));
 const MODELS = { chunker: { provider: "ollama" as const, model: "test" } };
@@ -50,6 +50,16 @@ describe("the tasks in bench/", () => {
     expect(before.failed).not.toEqual([]);
     expect(after.failed).toEqual([]);
     expect(after.total).toBeGreaterThanOrEqual(before.total);
+  });
+});
+
+describe("setUpTask", () => {
+  it.each(tasks)("%s: makes a project whose chunk is ready to be written", async (task) => {
+    process.env.LARKCODE_CONFIG_DIR = join(dir, "config");
+    const root = join(dir, task);
+    await setUpTask(join(BENCH_DIR, task), root, MODELS);
+    const plan = await new HarnessStore(root).readPlan();
+    expect(plan.chunks).toHaveLength(1);
   });
 });
 
