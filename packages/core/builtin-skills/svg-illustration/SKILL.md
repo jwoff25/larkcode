@@ -62,10 +62,11 @@ Decide these once, and use them for every drawing in the product:
    height) for each part. Check proportions against the real thing: a mug is about as wide as it is tall, and a door
    is about twice as tall as it is wide.
 4. **Order the layers** back to front: background, contact shadows, far parts, near parts, details.
-5. **Plan the other widths.** A scene is one picture: its wall, floor, light, figures, shadows and labels share one box
-   and one set of coordinates, also when some are HTML placed over an SVG. On a phone, scale or crop that whole box, or
-   lay the whole scene out again in a second `viewBox`. Don't stretch the background to another shape, and don't move
-   the light and leave what it lights behind. Put controls below the scene, not over it.
+5. **Plan the other widths.** Make a group of each figure with what belongs to it: its platform, label, light and
+   shadow, in one box with one set of coordinates, also when some are HTML placed over an SVG. On a phone, keep each
+   group whole and close to its size on a wide screen, and move the groups closer together: a wide scene is mostly the
+   space between them. Don't shrink the whole scene until its labels can't be read, don't stretch the background to
+   another shape (let the wall and floor run on instead), and don't put controls over the figures or labels.
 
 ## Construct
 

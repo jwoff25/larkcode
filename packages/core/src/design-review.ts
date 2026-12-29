@@ -159,12 +159,16 @@ const thoroughDesignReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = 
     "the screenshot really shows: is it whole, in proportion, unstretched, not cut off with a hard edge, not covered " +
     "by something else, and still together with what it belongs to (light with what it lights, a shadow with what " +
     "casts it, a label with its object)? When parts of one picture have come apart, or keep getting in each other's " +
-    "way, report it once, with one fix for the picture as a whole: its parts in one box that scales or is cropped as " +
-    "one. The narrow screen goes wrong most often, and being " +
+    "way, report it once, with one fix for the picture as a whole. On a narrow screen that is each group (a figure " +
+    "with its platform, label, light and shadow) kept whole and large, and the groups moved closer together, not " +
+    "everything shrunk. The narrow screen goes wrong most often, and being " +
     "right on the wide one says nothing about it. For each drawing, also count its pieces against the approved one's " +
     "(both eyes, every light, each hand): a missing piece is easy to overlook. Every part that isn't right is also a problem.",
   schema: ThoroughDesignReviewSchema,
 };
+
+/** Most parts the reviewer goes through at one width before it says which version is better. */
+const MAX_COMPARED_PARTS = 16;
 
 /** Input to the prompt that compares the page before and after the last fixes. */
 interface DesignCompareInput {
@@ -172,9 +176,22 @@ interface DesignCompareInput {
   images: readonly string[];
 }
 
+/** One part of the picture, each text and drawing on its own, in the two versions. */
+const PartInBothSchema = z.strictObject({
+  part: z.string().trim().min(1).max(120),
+  before: z.string().trim().min(1).max(200),
+  after: z.string().trim().min(1).max(200),
+});
+
 const DesignCompareSchema = z.strictObject({
   widths: z
-    .array(z.strictObject({ width: z.string().trim().min(1).max(60), why: z.string().trim().min(1).max(800) }))
+    .array(
+      z.strictObject({
+        width: z.string().trim().min(1).max(60),
+        parts: z.array(PartInBothSchema).max(MAX_COMPARED_PARTS),
+        why: z.string().trim().min(1).max(800),
+      }),
+    )
     .max(4),
   keep: z.enum(["before", "after"]),
   /** What the changes made worse, each with its fix. */
@@ -189,7 +206,9 @@ const designComparePrompt: RolePrompt<DesignCompareInput, z.infer<typeof DesignC
     "You are the design reviewer in LarkCode, a coding harness that builds software in small reviewed chunks. The page " +
     "you see was changed to fix what a review found, and the user gets one of the two versions. Fixing one part often " +
     "spoils another, or takes apart things that belong together.\n\n" +
-    "For each width, compare both versions with the approved picture as a whole: the same parts, whole and in " +
+    "For each width, first go through the approved picture's parts: every text, label, drawing, light, shadow and the " +
+    "background. Say in `parts` how each looks before and after, from the two screenshots and not from what you " +
+    "expect: there or gone, whole, covered, its size and place. Then compare both versions with the approved picture as a whole: the same parts, whole and in " +
     "proportion, in front of the right background, with light falling on what it lights, shadows under what casts " +
     "them, labels on their objects, and nothing covered or squeezed. Say in `why` what each version gets wrong and " +
     "which one is closer. Then give `keep`: `before` when the changes made the page worse overall at any width " +
@@ -346,13 +365,12 @@ export async function reviewChunkDesign(
   const looked = await lookAtScreenshots(look, reviewed, { captures, mocks, earlier: before, automatic });
   const issues = [...automatic, ...looked];
   if (!isThorough) return { issues, remaining: measureAgain, spoiled };
-  let last: { pages: readonly PageCapture[]; found: readonly string[] } = { pages: captures, found: differences };
+  let last: { pages: readonly PageCapture[]; found: readonly string[] } = { pages: captures, found: automatic };
   const lookAgain = async (sha: string) => {
     const pages = await capturePreview(context, renderPage, sha);
     if (pages.length === 0) return [];
-    const different = await newDifferences(pages, sha);
-    last = { pages, found: different };
-    const found = [...different, ...auditOf(pages)];
+    const found = [...(await newDifferences(pages, sha)), ...auditOf(pages)];
+    last = { pages, found };
     const seen = { captures: pages, mocks, earlier: before, automatic: found, sentBack: issues };
     return [...found, ...(await lookAtScreenshots(look, reviewed, seen))];
   };
@@ -363,11 +381,16 @@ export async function reviewChunkDesign(
       newDifferences(after, sha),
       spoiledBetween(look, { before: last.pages, after, mocks }),
     ]);
-    // The same difference may be measured a little differently now, so only more of them counts.
-    const isMore = different.length > last.found.length;
-    return [...(isMore ? different.filter((difference) => !last.found.includes(difference)) : []), ...seen];
+    return [...newIssues([...different, ...auditOf(after)], last.found), ...seen];
   };
   return { issues, remaining: lookAgain, spoiled: spoiledSinceLook };
+}
+
+/** The measured `issues` that say something `known` didn't. The same thing measured a little differently isn't new. */
+function newIssues(issues: readonly string[], known: readonly string[]): string[] {
+  const linesOf = (issue: string) => issue.split("\n").map((line) => line.replace(/-?\d+(?:\.\d+)?/g, "#"));
+  const seen = new Set(known.flatMap(linesOf));
+  return issues.filter((issue) => linesOf(issue).some((line) => !seen.has(line)));
 }
 
 /** Tells the user which mocked screens this chunk builds that the opened page didn't show, so weren't measured. */
@@ -602,6 +625,10 @@ async function spoiledBetween(
         },
         { signal, images: [...before, ...after, ...shown.map((m) => m.capture)].map((c) => c.screenshot) },
       ),
+    );
+    narrate(
+      `I compared the page before and after the last fixes, and it is ${value.keep === "after" ? "no worse" : "worse"} for ` +
+        `them:\n${value.widths.map(({ width, why }) => `- ${width}: ${why}`).join("\n")}`,
     );
     if (value.keep === "after") return [];
     const spoiled = value.spoiled.length > 0 ? value.spoiled : value.widths.map(({ width, why }) => `${width}: ${why}`);

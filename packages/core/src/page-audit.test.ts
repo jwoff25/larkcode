@@ -75,6 +75,14 @@ describe("auditIssues", () => {
     );
   });
 
+  it("reports texts hidden behind something else", () => {
+    const covered = [{ element: "p.label", text: "For", by: "div.set::after" }];
+    const [issue] = auditIssues(capture({ covered }), system);
+    expect(issue).toMatch(
+      /^Text is on the page but hidden behind something else at the mobile width[\s\S]*p\.label "For" is behind div\.set::after/,
+    );
+  });
+
   it("reports a blank page, and nothing else about it", () => {
     expect(auditIssues(capture({ textLength: 0, colors: { "#ff0000": 1 } }), system)).toEqual([
       "The page renders blank at the mobile width (390px): nothing visible is on it. Check that the UI is mounted.",

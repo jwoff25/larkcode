@@ -89,6 +89,7 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
     smallTargets: [],
     imagesWithoutAlt: 0,
     stretched: [],
+    covered: [],
     colors: {},
     fonts: {},
     fontSizes: {},
@@ -219,6 +220,64 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
       for (const copy of copies) copy.remove();
     }
   };
+  /** Whether a layer hides what is behind it. A gradient does when none of its colours let anything through. */
+  const isOpaque = (style) => {
+    if (Number(style.opacity) < 0.9 || style.mixBlendMode !== "normal") return false;
+    const color = parse(style.backgroundColor);
+    const image = style.backgroundImage;
+    return (color && color.a >= 0.9) || (image.includes("gradient(") && !/rgba\(|url\(/.test(image));
+  };
+  /** What a layer over a text is called when it hides it; null when the text shows through, or it opens over the page. */
+  const coverName = (layer, el) => {
+    if (layer.closest("dialog, [role=dialog], [role=alertdialog], [popover]")) return null;
+    for (let node = layer; node; node = node.parentElement) {
+      if (getComputedStyle(node).position === "fixed") return null;
+    }
+    // An element can only be in front of what is inside it with something drawn before or after its content.
+    if (layer.contains(el)) {
+      for (const side of ["::before", "::after"]) {
+        const style = getComputedStyle(layer, side);
+        if (style.content !== "none" && style.position !== "static" && isOpaque(style)) return describe(layer) + side;
+      }
+      return null;
+    }
+    const style = getComputedStyle(layer);
+    const fill = SHAPES.includes(layer.tagName.toLowerCase()) && Number(style.fillOpacity) >= 0.9 && parse(style.fill);
+    const isPicture = ["IMG", "VIDEO", "CANVAS"].includes(layer.tagName) && Number(style.opacity) >= 0.9;
+    return isPicture || isOpaque(style) || (fill && fill.a >= 0.9 && Number(style.opacity) >= 0.9) ? describe(layer) : null;
+  };
+  /** Records the texts that are on the page but behind something else, most of them. */
+  const findCovered = (elements) => {
+    const scroll = [window.scrollX, window.scrollY];
+    // Layers that let clicks through are otherwise left out of what is at a point.
+    const sheet = document.createElement("style");
+    sheet.textContent = "*, *::before, *::after { pointer-events: auto !important; }";
+    document.head.append(sheet);
+    try {
+      for (const el of elements) {
+        if (result.covered.length >= 20) return;
+        const text = ownText(el);
+        if (!text || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        let rect = range.getBoundingClientRect();
+        if (rect.width < 4 || rect.height < 4) continue;
+        if (rect.top < 0 || rect.bottom > window.innerHeight) {
+          window.scrollTo({ left: scroll[0], top: rect.top + window.scrollY - window.innerHeight / 2, behavior: "instant" });
+          rect = range.getBoundingClientRect();
+        }
+        const covers = [0.2, 0.5, 0.8].map((part) => {
+          const stack = document.elementsFromPoint(rect.left + rect.width * part, rect.top + rect.height / 2);
+          const at = stack.findIndex((node) => node === el || el.contains(node));
+          return at === -1 ? null : stack.slice(0, at).map((layer) => coverName(layer, el)).find(Boolean);
+        }).filter(Boolean);
+        if (covers.length >= 2) result.covered.push({ element: describe(el), text: text.slice(0, 40), by: covers[0] });
+      }
+    } finally {
+      sheet.remove();
+      window.scrollTo({ left: scroll[0], top: scroll[1], behavior: "instant" });
+    }
+  };
   const elements = [...document.querySelectorAll("body *")].slice(0, MAX_ELEMENTS);
   for (const el of elements) {
     if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "META", "LINK", "BR"].includes(el.tagName)) continue;
@@ -285,6 +344,7 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
     }
   }
   placeUses();
+  findCovered(elements);
   result.lowContrast = result.lowContrast.slice(0, 20);
   result.smallTargets = result.smallTargets.slice(0, 20);
   return JSON.stringify(result);
@@ -355,6 +415,8 @@ export const PageAuditSchema = z.object({
   imagesWithoutAlt: z.number(),
   /** Pictures shown out of proportion. Unset in an audit without them. */
   stretched: z.array(z.object({ element: z.string(), times: z.number() })).optional(),
+  /** Texts behind something else, and what hides them. Unset in an audit without them. */
+  covered: z.array(z.object({ element: z.string(), text: z.string(), by: z.string() })).optional(),
   colors: CountsSchema,
   fonts: CountsSchema,
   fontSizes: CountsSchema,
@@ -397,7 +459,7 @@ const MAX_LISTED = 5;
 
 /**
  * What the automatic checks found wrong with a captured page, as instructions the chunker can act on: a blank page,
- * errors in the console, text below WCAG AA contrast, a page wider than a phone, tap targets under 24 px, images
+ * errors in the console, text hidden behind something else, text below WCAG AA contrast, a page wider than a phone, tap targets under 24 px, images
  * without alt text, and (with a design system) fonts, sizes and colours that aren't in it.
  */
 export function auditIssues(capture: PageCapture, system: DesignSystem | null): string[] {
@@ -451,6 +513,15 @@ export function auditIssues(capture: PageCapture, system: DesignSystem | null): 
           .slice(0, MAX_LISTED)
           .map((item) => `  ${item.element}: ${item.times} times`)
           .join("\n")}\nKeep their proportions, and give this width its own size, crop or position for them.`,
+    );
+  }
+  const { covered = [] } = audit;
+  if (covered.length > 0) {
+    issues.push(
+      `Text is on the page but hidden behind something else ${at}:\n${covered
+        .slice(0, MAX_LISTED)
+        .map((item) => `  ${item.element} "${item.text}" is behind ${item.by}`)
+        .join("\n")}\nPut it where it belongs, or bring it to the front; if it shouldn't show here, don't render it.`,
     );
   }
   if (audit.imagesWithoutAlt > 0) {
