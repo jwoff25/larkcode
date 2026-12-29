@@ -61,6 +61,20 @@ const MAX_THINKING_MULTIPLE = 3;
 /** The least a model may think before it is stopped, however full its context window. */
 const MIN_THINKING = 1_000;
 
+/** Whose API serves Qwen, which takes a thinking budget, next to other makers' models. */
+const ALIBABA_PROVIDERS: ReadonlySet<ProviderKind> = new Set(["qwen", "alibaba-token-plan"]);
+
+/**
+ * Whether `ref`'s model was asked to think little in the way its API understands. It then ends its thoughts by itself,
+ * and stopping it too would only break them off: LarkCode stops it no sooner than one that wasn't asked. Qwen isn't one,
+ * as it is given a number of tokens instead.
+ */
+function isAskedForLess(ref: ModelRef): boolean {
+  const isSetByHand = "thinkingBudget" in ref && ref.thinkingBudget !== undefined;
+  const takesNumber = ALIBABA_PROVIDERS.has(ref.provider) && !ref.model.startsWith("deepseek");
+  return ref.effort === "low" && !isSetByHand && !takesNumber;
+}
+
 /** The most `ref`'s model may think, whatever its prompt. A budget set by hand is kept to. */
 export function maxThinkingOf(ref: ModelRef): number {
   const isSetByHand = "thinkingBudget" in ref && ref.thinkingBudget !== undefined;
@@ -74,14 +88,16 @@ export function maxThinkingOf(ref: ModelRef): number {
  */
 export function thinkingLimitOf(ref: ModelRef, maxContext: number): AiSdkProviderOptions["thinkingLimit"] {
   if (isSelfPaced(ref)) return undefined;
-  const budget = thinkingBudgetOf(ref);
+  const isEffortEnough = isAskedForLess(ref);
+  const budget = isEffortEnough ? EFFORT_BUDGETS.medium : thinkingBudgetOf(ref);
   const base = budget * THINKING_MARGIN;
-  const most = maxThinkingOf(ref);
+  const most = isEffortEnough ? base : maxThinkingOf(ref);
   return (promptTokens, isCached) => {
     // A cached prompt costs little to send again, so there the model is told halfway that it is time to decide.
-    const limit = isCached
-      ? Math.ceil(budget / 2)
-      : Math.min(most, Math.ceil(base + promptTokens * THINKING_PER_PROMPT_TOKEN));
+    const limit =
+      isCached && !isEffortEnough
+        ? Math.ceil(budget / 2)
+        : Math.min(most, Math.ceil(base + promptTokens * THINKING_PER_PROMPT_TOKEN));
     return Math.min(limit, Math.max(MIN_THINKING, Math.floor((maxContext - promptTokens) / 3)));
   };
 }

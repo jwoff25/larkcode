@@ -113,7 +113,6 @@ describe("the thinking limit", () => {
     const limit = (ref: ModelRef, window = maxContext) => thinkingLimitOf(ref, window)?.(2_000, false) ?? 0;
     const kimi = { provider: "kimi", model: "kimi-k3.1-pro" } as const;
     expect(limit(kimi)).toBeGreaterThan(20_000);
-    expect(limit({ ...kimi, effort: "low" })).toBeLessThan(3_000);
     expect(limit({ provider: "ollama", model: "qwen3" }, 8_192)).toBe(2_064);
     expect(limit({ provider: "ollama", model: "qwen3" }, 2_048)).toBe(1_000);
   });
@@ -123,6 +122,14 @@ describe("the thinking limit", () => {
     expect(limit?.(2_000, true)).toBe(4_096);
     expect(limit?.(80_000, true)).toBe(4_096);
     expect(limit?.(80_000, false)).toBeGreaterThan(15_000);
+  });
+
+  it("doesn't break off a model whose API was asked for little thinking, except when it goes on and on", () => {
+    const limit = (ref: ModelRef) => thinkingLimitOf({ ...ref, effort: "low" }, maxContext)?.(80_000, true);
+    expect(limit({ provider: "kimi", model: "kimi-k3.1-pro" })).toBe(10_240);
+    expect(limit({ provider: "alibaba-token-plan", model: "deepseek-v4.1-flash" })).toBe(10_240);
+    // Told a number of tokens, not an effort.
+    expect(limit({ provider: "qwen", model: "qwen4-max" })).toBe(1_024);
   });
 
   it("counts thinking a server puts in the reply itself", async () => {
