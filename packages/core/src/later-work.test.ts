@@ -40,6 +40,30 @@ describe("textsForLater", () => {
     expect(isForLater("Ada")).toBe(false);
   });
 
+  it("leaves what a later chunk's files import for it too, by a relative path or an alias", async () => {
+    const { helper, range } = await restyledPage();
+    const files = [
+      {
+        path: "src/list.tsx",
+        content: 'import { A } from "./data/a.js";\nimport { B } from "@/lib/b";\nimport "c";\n',
+      },
+      { path: "src/data/a.ts", content: 'export const A = "Ban homework";\n' },
+      { path: "src/lib/b/index.ts", content: 'export const B = "Tax social media";\n' },
+      { path: "src/c.ts", content: 'export const C = "Not imported";\n' },
+    ];
+    const baseSha = await helper.commitFiles({ base: range.baseSha, files, message: "list" });
+    const change = [{ path: "page.tsx", content: "<p>Mine</p>\n" }];
+    const sha = await helper.commitFiles({ base: baseSha, files: change, message: "page" });
+    const isForLater = await textsForLater(helper, { baseSha, sha }, later("src/list.tsx"));
+
+    expect(["Ban homework", "Tax social media", "Not imported", "Mine"].map(isForLater)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
   it("leaves nothing when no later chunk writes markup", async () => {
     const { helper, range } = await restyledPage();
     for (const chunks of [[], later("globals.css")]) {

@@ -31,6 +31,7 @@ const MAX_AUDIT_TEXTS = 400;
  */
 export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
   const MAX_ELEMENTS = 4000;
+  const MAX_USES = 500;
   const parse = (value) => {
     const m = /rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)/.exec(value || "");
     if (!m) return null;
@@ -111,7 +112,7 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
     }
     return null;
   };
-  const SHAPES = ["path", "rect", "circle", "ellipse", "polygon", "polyline"];
+  const SHAPES = ["path", "rect", "circle", "ellipse", "polygon", "polyline", "line"];
   const GEOMETRY = ["d", "points", "width", "height", "r", "rx", "ry"];
   /** Records where an element is. The same key in a page and its mock means the same thing drawn or written. */
   const place = (key, label, rect, isSized) => {
@@ -146,11 +147,68 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
     range.selectNodeContents(el);
     place("text|" + text.toLowerCase(), text, range.getBoundingClientRect(), false);
   };
+  /** A faint shape, such as a beam of light, is still drawn. A straight line has no width or no height. */
+  const drawn = (style, rect) =>
+    style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity) > 0 && rect.width + rect.height > 0;
+  /** What a <use> draws can't be measured, so this puts a copy of it in the same place. */
+  const copyOfUse = (use) => {
+    const id = (use.getAttribute("href") || use.getAttribute("xlink:href") || "").replace(/^#/, "");
+    const source = id && document.getElementById(id);
+    if (!source || source.contains(use)) return null;
+    const make = (name) => document.createElementNS("http://www.w3.org/2000/svg", name);
+    const copy = make("g");
+    for (const { name, value } of [...use.attributes]) {
+      if (!["id", "href", "xlink:href", "x", "y", "width", "height"].includes(name)) copy.setAttribute(name, value);
+    }
+    const at = ["x", "y"].map((name) => use.getAttribute(name) || "0");
+    const isSymbol = source.tagName.toLowerCase() === "symbol";
+    const inner = make(isSymbol ? "svg" : "g");
+    if (isSymbol) {
+      for (const name of ["viewBox", "preserveAspectRatio"]) {
+        if (source.hasAttribute(name)) inner.setAttribute(name, source.getAttribute(name));
+      }
+      inner.setAttribute("x", at[0]);
+      inner.setAttribute("y", at[1]);
+      inner.setAttribute("width", use.getAttribute("width") || "100%");
+      inner.setAttribute("height", use.getAttribute("height") || "100%");
+      for (const child of source.children) inner.append(child.cloneNode(true));
+    } else {
+      inner.setAttribute("transform", "translate(" + at.map((value) => parseFloat(value) || 0).join(" ") + ")");
+      inner.append(source.cloneNode(true));
+    }
+    copy.append(inner);
+    use.after(copy);
+    return copy;
+  };
+  /** Records the shapes every <use> draws, also those in what another <use> draws. The page is left as it was. */
+  const placeUses = () => {
+    const copies = [];
+    try {
+      const uses = [...document.querySelectorAll("body use")].filter((use) => !use.closest("defs, symbol"));
+      for (let i = 0; i < uses.length && i < MAX_USES; i++) {
+        const copy = copyOfUse(uses[i]);
+        if (!copy) continue;
+        copies.push(copy);
+        uses.push(...copy.querySelectorAll("use"));
+      }
+      for (const el of new Set(copies.flatMap((copy) => [...copy.querySelectorAll(SHAPES.join(","))]))) {
+        const style = getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        if (drawn(style, rect)) placeElement(el, style, rect, "");
+      }
+    } finally {
+      for (const copy of copies) copy.remove();
+    }
+  };
   const elements = [...document.querySelectorAll("body *")].slice(0, MAX_ELEMENTS);
   for (const el of elements) {
     if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "META", "LINK", "BR"].includes(el.tagName)) continue;
     const style = getComputedStyle(el);
     const rect = el.getBoundingClientRect();
+    if (SHAPES.includes(el.tagName.toLowerCase())) {
+      if (drawn(style, rect)) placeElement(el, style, rect, "");
+      continue;
+    }
     if (!visible(el, style, rect)) continue;
     const bg = parse(style.backgroundColor);
     if (bg && bg.a >= 1) tally(result.colors, hex(bg));
@@ -204,6 +262,7 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
       result.lowContrast.push({ element: describe(el), text: text.slice(0, 40), color: hex(color), background: hex(back), ratio: Math.round(r * 100) / 100, needed });
     }
   }
+  placeUses();
   result.lowContrast = result.lowContrast.slice(0, 20);
   result.smallTargets = result.smallTargets.slice(0, 20);
   return JSON.stringify(result);
