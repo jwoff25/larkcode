@@ -265,7 +265,13 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
     const files = [...value.files.map((f) => f.path), ...(value.deleted ?? [])];
     const sizes = checkBudget([input.chunk], [lines], input.budget);
     const planChunk = withOverBudget(
-      { ...input.chunk, title: value.title, intent: value.intent, files, estLines: lines.total },
+      {
+        ...input.chunk,
+        // A fix leaves the chunk what it was: named after the fix, its commit would say nothing of all the rest.
+        ...(toFix === undefined ? { title: value.title, intent: value.intent } : {}),
+        files,
+        estLines: lines.total,
+      },
       sizes.oversize[0]?.limit,
     );
     const issues = [...sizes.empty];

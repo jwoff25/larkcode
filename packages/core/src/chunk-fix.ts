@@ -21,10 +21,11 @@ const fixSystem = (rules: FileChangeRules) =>
   "- Find the cause before you change anything. It may lie in a file of an earlier chunk, which you may change too.\n" +
   "- Everything the chunk did before has to keep working, and what the user asked for in earlier rounds stays fixed.\n" +
   "- The chunk's size is settled: never cut or shorten it.\n" +
-  "- Keep the chunk's title and intent, unless the fix changes what the chunk does. `approach` says in one sentence " +
-  "what you fixed.\n" +
+  "- Return the chunk's title and intent as they are. `approach` says in one sentence what you fixed.\n" +
   `- ${rules.change}\n` +
-  "- When a test can show the problem, add one to the project's own tests.\n" +
+  "- When a test can show the problem, add one to the project's own tests. Have it go the way the app goes: through " +
+  "the real server and client, with every message in the order they really come, not one call to the function you " +
+  "changed.\n" +
   `- ${EXISTING_TESTS_RULE}\n` +
   "- Follow the conventions the user's edits taught.\n\n" +
   `${CODE_CRAFT_RULES}\n\n` +
