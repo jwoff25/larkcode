@@ -246,8 +246,22 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
     const isPicture = ["IMG", "VIDEO", "CANVAS"].includes(layer.tagName) && Number(style.opacity) >= 0.9;
     return isPicture || isOpaque(style) || (fill && fill.a >= 0.9 && Number(style.opacity) >= 0.9) ? describe(layer) : null;
   };
-  /** Records the texts that are on the page but behind something else, most of them. */
-  const findCovered = (elements) => {
+  /** Which entries of the result are about each element's text. */
+  const recorded = new Map();
+  /** Whether a drawing or picture is right behind a text, so that the CSS backgrounds say nothing about what it is on. */
+  const isOnDrawing = (behind) => {
+    for (const layer of behind) {
+      if (SHAPES.includes(layer.tagName.toLowerCase()) || ["IMG", "VIDEO", "CANVAS"].includes(layer.tagName)) return true;
+      const fill = parse(getComputedStyle(layer).backgroundColor);
+      if (fill && fill.a >= 0.9) return false;
+    }
+    return false;
+  };
+  /**
+   * Records the texts that are on the page but behind something else, most of them, and forgets the background and
+   * contrast of those on a drawing.
+   */
+  const lookBehindTexts = (elements) => {
     const scroll = [window.scrollX, window.scrollY];
     // Layers that let clicks through are otherwise left out of what is at a point.
     const sheet = document.createElement("style");
@@ -265,6 +279,13 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
         if (rect.top < 0 || rect.bottom > window.innerHeight) {
           window.scrollTo({ left: scroll[0], top: rect.top + window.scrollY - window.innerHeight / 2, behavior: "instant" });
           rect = range.getBoundingClientRect();
+        }
+        const behind = document.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        const own = behind.indexOf(el);
+        if (own !== -1 && isOnDrawing(behind.slice(own))) {
+          const entry = recorded.get(el);
+          if (entry && entry.style) entry.style.background = null;
+          if (entry && entry.contrast) result.lowContrast = result.lowContrast.filter((item) => item !== entry.contrast);
         }
         const covers = [0.2, 0.5, 0.8].map((part) => {
           const stack = document.elementsFromPoint(rect.left + rect.width * part, rect.top + rect.height / 2);
@@ -316,6 +337,8 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
     tally(result.fontSizes, String(Math.round(size)));
     tally(result.fonts, style.fontFamily.split(",")[0].replace(/["']/g, "").trim());
     const back = backgroundOf(el);
+    const entry = {};
+    recorded.set(el, entry);
     if (result.texts.length < ${MAX_AUDIT_TEXTS}) {
       result.texts.push({
         text: text.slice(0, 120),
@@ -330,6 +353,7 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
         background: back ? hex(back) : null,
         box: boxOf(el),
       });
+      entry.style = result.texts[result.texts.length - 1];
     }
     if (!back) continue;
     const color = fg.a < 1 ? blend(fg, back) : fg;
@@ -340,11 +364,12 @@ export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
     const r = ratio(color, back);
     // What a drawing's text sits on is another shape, not this background.
     if (r < needed && !el.ownerSVGElement) {
-      result.lowContrast.push({ element: describe(el), text: text.slice(0, 40), color: hex(color), background: hex(back), ratio: Math.round(r * 100) / 100, needed });
+      entry.contrast = { element: describe(el), text: text.slice(0, 40), color: hex(color), background: hex(back), ratio: Math.round(r * 100) / 100, needed };
+      result.lowContrast.push(entry.contrast);
     }
   }
   placeUses();
-  findCovered(elements);
+  lookBehindTexts(elements);
   result.lowContrast = result.lowContrast.slice(0, 20);
   result.smallTargets = result.smallTargets.slice(0, 20);
   return JSON.stringify(result);

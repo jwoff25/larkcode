@@ -139,6 +139,7 @@ describe("the thinking limit", () => {
     const byDefault = connect(kimi, [thinking, done]);
     await byDefault.provider.generateText(asked);
     expect(byDefault.bodies()).toHaveLength(2);
+    expect(byDefault.bodies()[1]).toMatchObject({ max_completion_tokens: 11_000 });
     const chosen = connect({ ...kimi, effort: "high" }, [thinking, done]);
     await chosen.provider.generateText(asked);
     expect(chosen.bodies()).toHaveLength(1);

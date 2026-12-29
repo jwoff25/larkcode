@@ -458,7 +458,7 @@ async function fixedAfterReview(
     narrate("The reviews still find problems after the fixes, so the chunker gets one more try at those.");
     let kept = fixed;
     try {
-      const last = await fixReviewed(checked, fixed, left);
+      const last = await fixReviewed(checked, fixed, [...left, LAST_FIX_NOTE]);
       const worse = last.sha === fixed.sha ? [] : await spoiled(last.sha);
       if (worse.length === 0) return last.sha;
       if (canGoBack()) {
@@ -531,6 +531,10 @@ async function logicIssues(
   }
   return issues;
 }
+
+const LAST_FIX_NOTE =
+  "This is the last round, and everything not named above is right by now. Make the smallest change that settles each " +
+  "point, and don't rebuild, restyle or move anything else. Leave a point as it is when settling it would risk that.";
 
 const LOGIC_FIX_NOTE =
   "These come from another model's review of the chunk, which passes its checks. Look at each one in the code and " +

@@ -26,7 +26,7 @@ import {
   thinkingBudgetOf,
   thinkingLimitOf,
 } from "./thinking.js";
-import type { ModelProvider } from "./types.js";
+import type { ModelProvider, TextRequest } from "./types.js";
 
 // Defined with the schema so the UI can name key variables without importing the SDKs; re-exported for callers here.
 export { DEFAULT_API_KEY_ENV };
@@ -139,9 +139,18 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
     ...provider,
     generateText: (request) =>
       lighter && request.effort === "low"
-        ? lighter.generateText(request)
+        ? lighter.generateText({ ...request, maxOutputTokens: shortOutput(request, ref) })
         : provider.generateText({ ...request, maxThinkingTokens: undefined }),
   };
+}
+
+/** Room for the answer to a request that limits the thinking before it: several times what such answers take. */
+const SHORT_ANSWER_TOKENS = 10_000;
+
+/** The output limit of a request that limits its thinking: a model that writes on and on is stopped within a minute. */
+function shortOutput({ maxOutputTokens, maxThinkingTokens }: TextRequest, ref: ModelRef): number | undefined {
+  if (maxOutputTokens !== undefined || maxThinkingTokens === undefined) return maxOutputTokens;
+  return Math.min(maxThinkingTokens + SHORT_ANSWER_TOKENS, ref.maxOutputTokens ?? Number.POSITIVE_INFINITY);
 }
 
 /** Whether a request may ask `ref`'s model to think less (see `TextRequest.effort`). */

@@ -289,6 +289,7 @@ describe("the design review of a just-in-time UI chunk", () => {
       const [first, second] = chunker.requests.slice(1).map((request) => request.messages.at(-1)?.content);
       for (const found of ["No total.", "80px too low", "the margin: It is off."]) expect(first).toContain(found);
       expect(second).toContain("the lamp: It is off.");
+      expect(second).toContain("This is the last round");
       expect(second).not.toContain("the shadow");
       expect(reviewed.filter((review) => review.startsWith("logic"))).toEqual(["logic", "logic again"]);
       const secondLook = reviewed.filter((review) => !review.startsWith("logic")).at(-1);
