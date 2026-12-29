@@ -355,7 +355,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
         const unsaid = this.unsaidFinish();
         if (unsaid !== undefined && !wasCutOff && text !== "") {
           // Left out of the conversation, which then still ends in tool results that a review's problems can go into.
-          narrate(text);
+          tellUser(text);
           return { ok: true, value: this.result(unsaid) };
         }
         if (isLastRequest) return { ok: false, reason: "spent", done: this.changes() };
@@ -366,7 +366,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
         continue;
       }
       this.messages.push({ role: "assistant", content: text, toolCalls: calls, turn: reply.turn });
-      if (text !== "") narrate(text);
+      tellUser(text);
       const { finished, isWasted } = await this.runCalls(calls);
       if (finished) return { ok: true, value: this.result(finished) };
       if (isLastRequest) return { ok: false, reason: "spent", done: this.changes() };
@@ -781,6 +781,12 @@ function isMostlyTheSame(before: string, after: string): boolean {
   if (lines.length < MIN_REWRITE_LINES) return false;
   const kept = new Set(after.split("\n"));
   return lines.filter((line) => kept.has(line)).length >= lines.length * 0.75;
+}
+
+/** Shows the user what the model said with its calls, without the notes some models write to themselves in tags. */
+function tellUser(text: string): void {
+  const said = text.replace(/<(analysis|summary)>[\s\S]*?(?:<\/\1>|$)/g, "").trim();
+  if (said !== "") narrate(said);
 }
 
 function problemsText(problems: readonly string[]): string {

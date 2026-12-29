@@ -134,6 +134,17 @@ describe("a chunk written in a loop", () => {
     expect(chunker.requests[0]?.system).not.toContain("with either `edits` or `content`");
   });
 
+  it("keeps notes the model writes to itself in tags out of the chat", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { notes } = await deliver(root, [
+      { ...uses(write(SUM, SUM_V1)), text: "<analysis>Let me walk through it.</analysis>\nNow the checks." },
+      { ...uses(call("finish")), text: "<analysis>\nLet me chronologically walk through the conversation" },
+    ]);
+
+    expect(notes).toContain("Now the checks.");
+    expect(notes.join("\n")).not.toContain("walk through");
+  });
+
   it("takes a file out of the project, and again when the kept chunk comes back", async () => {
     const { root } = await justInTimeProject(await tempDir());
     await writeFile(join(root, "tailwind.config.ts"), "export default {};\n");
