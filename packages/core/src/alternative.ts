@@ -202,7 +202,7 @@ export interface WriteAlternativeContext {
  */
 export async function writeAlternative(context: WriteAlternativeContext): Promise<CheckedAlternative> {
   const { chunker, git, baseSha, input, explorer, onProgress, signal } = context;
-  const worktree = rememberingRuns(context.worktree, git);
+  const worktree = rememberingRuns(context.worktree, git, baseSha);
   const toFix = await chunkToFix(git, input.chunk, baseSha);
   const prompt = toFix === undefined ? alternativePrompt : chunkFixPrompt(alternativePrompt);
   // The versions of a chunk the user has seen are settled; a fix isn't the time to change them.

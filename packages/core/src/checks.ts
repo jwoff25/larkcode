@@ -1,10 +1,10 @@
 import type { ChildProcess } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { type Checks, type Command, type Config, isTestFile } from "@larkcode/schema";
 import crossSpawn from "cross-spawn";
-import { formatDuration, reportActivity, trackActivity, uniqueActivityKey } from "./activity.js";
+import { formatDuration, narrate, reportActivity, trackActivity, uniqueActivityKey } from "./activity.js";
 import { fillEnvValues, isEnvFile, readUserFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { isLockfile } from "./generated-files.js";
@@ -103,9 +103,27 @@ export function smokeSteps(projectFiles: readonly string[]): CheckStep[] {
 
 /**
  * `worktree`, running the same steps on the same files only once: a chunk's checks are asked for by the model that
- * writes it and again by LarkCode when it hands the chunk over. `runAgain` still runs for real.
+ * writes it and again by LarkCode when it hands the chunk over. `runAgain` still runs for real. Tests that fail in
+ * code written on `baseSha`, but not in a test it changed, run a second time: one that then passes failed by chance,
+ * and a model told of it goes looking for a fault, and changes code, that has nothing to do with the chunk.
  */
-export function rememberingRuns(worktree: CheckWorktree, git: Pick<GitHelper, "treeOf">) {
+export function rememberingRuns(
+  worktree: CheckWorktree,
+  git: Pick<GitHelper, "treeOf" | "changedFiles">,
+  baseSha: string,
+) {
+  const runSettled = async (sha: string, steps: readonly CheckStep[]): Promise<CheckOutcome> => {
+    const outcome = await worktree.run(sha, steps);
+    if (outcome.ok || outcome.step !== "test" || outcome.result.timedOut || sha === baseSha) return outcome;
+    const tests = (await git.changedFiles(baseSha, sha, ["."])).filter(isTestFile).map((path) => basename(path));
+    const lines = linesOf(outcome.result);
+    if (lines.length === 0 || lines.some((line) => tests.some((test) => line.includes(test)))) return outcome;
+    const again = await worktree.runAgain(sha, ["test"]);
+    if (!again.ok) return outcome;
+    narrate(`A test failed once and passed when run again, so it isn't this chunk's doing: ${lines[0]}`);
+    return { ok: true, passed: [...steps], skipped: [] };
+  };
+
   /** The runs of each tree, with the steps each was for. */
   const runs = new Map<string, { steps: readonly CheckStep[]; outcome: Promise<CheckOutcome> }[]>();
   const runsOf = async (sha: string) => {
@@ -125,7 +143,7 @@ export function rememberingRuns(worktree: CheckWorktree, git: Pick<GitHelper, "t
       const known = await runsOf(sha);
       const same = known.find((run) => steps.every((step, i) => run.steps[i] === step));
       if (same) return outcomeUpTo(await same.outcome, steps);
-      const outcome = worktree.run(sha, steps);
+      const outcome = runSettled(sha, steps);
       known.push({ steps, outcome });
       return outcome;
     },

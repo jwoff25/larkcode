@@ -287,7 +287,7 @@ describe("CheckWorktree setup", () => {
 
   it("remembers what it found ahead for any part of the same steps, and is stopped by the first other run", async () => {
     const { worktree, git, v1, sameDeps } = await project();
-    const remembering = rememberingRuns(worktree, git);
+    const remembering = rememberingRuns(worktree, git, v1);
     let runs = 0;
     const counted = (activity: Activity) => {
       if (activity.message.endsWith("(build)...")) runs += 1;
@@ -318,7 +318,7 @@ describe("CheckWorktree setup", () => {
       const ahead = worktree.runAhead(v1, ["build"]);
       expect(await worktree.run(v1, ["setup"])).toMatchObject({ ok: true });
       expect(await ahead).toBeUndefined();
-      expect(await rememberingRuns(worktree, git).run(v1, ["build"])).toMatchObject({ ok: true });
+      expect(await rememberingRuns(worktree, git, v1).run(v1, ["build"])).toMatchObject({ ok: true });
     } finally {
       await worktree.dispose();
     }
@@ -539,5 +539,46 @@ describe("describeFailure", () => {
         "New failures (the others were already there before this chunk; leave them):\nFAIL src/new.test.ts\n" +
         "Output:\nFAIL src/old.test.ts\nFAIL src/new.test.ts",
     );
+  });
+});
+
+describe("a test that fails by chance", () => {
+  /** Runs the tests of a chunk that changes `changed`; they fail the first time, in old.test.mjs. */
+  async function firstRunFails(changed: string) {
+    const root = await makeRepoWithCommit(await tempDir());
+    const helper = new GitHelper(root);
+    const baseSha = git(root, "rev-parse", "HEAD");
+    const sha = await helper.commitFiles({ base: baseSha, files: [{ path: changed, content: "1\n" }], message: "x" });
+    const marker = join(await tempDir(), "ran");
+    const test =
+      `const fs = require("fs"); if (!fs.existsSync(${JSON.stringify(marker)})) { ` +
+      `fs.writeFileSync(${JSON.stringify(marker)}, ""); console.log("FAIL old.test.mjs > waits"); process.exit(1); }`;
+    const worktree = new CheckWorktree(helper, {
+      checks: { test: [process.execPath, "-e", test] },
+      env: { PATH: process.env.PATH ?? "" },
+    });
+    const notes: string[] = [];
+    try {
+      const outcome = await withActivity(
+        (activity) => void (activity.isNote && notes.push(activity.message)),
+        () => rememberingRuns(worktree, helper, baseSha).run(sha, ["build", "test"]),
+      );
+      return { outcome, notes };
+    } finally {
+      await worktree.dispose();
+    }
+  }
+
+  it("runs again, and is only mentioned when it then passes", async () => {
+    const { outcome, notes } = await firstRunFails("src/bench.mjs");
+
+    expect(outcome.ok).toBe(true);
+    expect(notes).toEqual([
+      "A test failed once and passed when run again, so it isn't this chunk's doing: FAIL old.test.mjs > waits",
+    ]);
+  });
+
+  it("counts when it is in a test the chunk changed", async () => {
+    expect((await firstRunFails("old.test.mjs")).outcome).toMatchObject({ ok: false, step: "test" });
   });
 });
