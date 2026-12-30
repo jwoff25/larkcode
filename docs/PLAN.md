@@ -1126,7 +1126,7 @@ at before the user sees them:
   design direction as "### Design system", and `writeSpec` saves it in `design.json` (`DesignFileSchema`).
   A new task in the same project is shown the saved one and told to keep it; `continuedDesignSystem` puts back colours
   and sizes its draft left out, unless most of the draft's colours are new (a new look). `isContinued` then tells the design review
-  to accept every colour and font the pages had when the task began.
+  to accept every colour and font the pages had when the task began, and the colours of every stylesheet.
 - **Screen mocks** (`screen-mocks.ts`): in place of wireframes, a UI task's HLD carries up to 5 `mocks`
   (`ScreenMockSchema`: screen, caption, `views` out of `MOCK_VIEWPORTS` (`desktop` 1280x800, `tablet` 820x1180, `mobile`
   390x844, `terminal` 880x640), and a whole self-contained HTML page of at most 24,000 characters; a terminal mock is one `pre`), styled with the design system and the design

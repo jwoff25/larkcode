@@ -4,7 +4,7 @@ import { z } from "zod";
 import { narrate, trackActivity } from "./activity.js";
 import type { CheckWorktree } from "./checks.js";
 import { mocksOf, type SpecMock, splitDesignCode } from "./design-code.js";
-import { offPaletteIssues, renderDesignSystem } from "./design-system.js";
+import { offPaletteIssues, renderDesignSystem, withColors } from "./design-system.js";
 import { errorMessage, LarkCodeError } from "./errors.js";
 import type { GitHelper } from "./git.js";
 import { captureMocks, type MockCapture, mockDifferences, mockShownBy, withoutApproved } from "./mock-compare.js";
@@ -314,8 +314,8 @@ export interface ReviewedChunk {
     /** The project when the task began, when it already had a web UI by then. */
     startSha: string | undefined;
     /**
-     * The colours of the chunk's files before it: all of them when the task keeps the project's look, otherwise those
-     * that came in during the task.
+     * The colours that are the project's already: when the task keeps its look, those of the chunk's files and of every
+     * stylesheet before the chunk, otherwise those that came into the chunk's files during the task.
      */
     colors: readonly string[];
   };
@@ -403,9 +403,10 @@ export async function reviewChunkDesign(
     ? allBefore
     : allBefore.map((page) => ({ ...page, audit: withoutApproved(page.audit, start) }));
   const approved = [...mocks.map((mock) => mock.capture), ...accepted];
+  const system = withColors(design.system, reviewed.before.colors);
   const auditOf = (pages: readonly PageCapture[]) =>
     pages.flatMap((capture) =>
-      onItsPage(capture, auditIssues({ ...capture, audit: withoutApproved(capture.audit, approved) }, design.system)),
+      onItsPage(capture, auditIssues({ ...capture, audit: withoutApproved(capture.audit, approved) }, system)),
     );
   const automatic = [...differences, ...sourceIssues, ...auditOf(captures)];
   const look = { ...context, reviewer };

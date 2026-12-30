@@ -576,6 +576,15 @@ export interface ProjectBeforeContext {
   keepsLook?: boolean;
 }
 
+/** How many of the project's style files are read for the colours it already has. */
+const MAX_STYLE_FILES = 60;
+
+/** Whether a file is a stylesheet, or by its name defines a theme or tokens. */
+function definesStyles(path: string): boolean {
+  if (/\.(?:css|scss|sass|less|styl|pcss)$/i.test(path)) return true;
+  return /(?:theme|tokens?|colou?rs?|palette|tailwind\.config)[^/]*\.(?:[cm]?[jt]sx?|json)$/i.test(path);
+}
+
 /** The project before the chunk, for the design review (see `ReviewedChunk`). */
 export async function projectBefore({
   git,
@@ -585,6 +594,12 @@ export async function projectBefore({
   startSha,
   keepsLook = false,
 }: ProjectBeforeContext): Promise<ReviewedChunk["before"]> {
+  const known = new Set(files.map(({ path }) => path));
+  // A chunk uses colours by the names other files give them, so the whole look is needed, not only its own files'.
+  const styles = keepsLook ? existingPaths.filter((path) => definesStyles(path) && !known.has(path)) : [];
+  const shared = await Promise.all(
+    styles.slice(0, MAX_STYLE_FILES).map(async (path) => hexColorsIn((await git.tryShowFile(baseSha, path)) ?? "")),
+  );
   const colors = await Promise.all(
     files.map(async ({ path, content }) => {
       if (keepsLook) return hexColorsIn(content ?? "");
@@ -596,7 +611,7 @@ export async function projectBefore({
     sha: baseSha,
     hasWebUi: uiKindOfFiles(existingPaths) === "web",
     startSha: uiKindOfFiles(await git.listFilesAt(startSha)) === "web" ? startSha : undefined,
-    colors: colors.flat(),
+    colors: [...new Set([...colors, ...shared].flat())],
   };
 }
 

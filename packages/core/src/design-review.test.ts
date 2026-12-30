@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ProviderRequestError } from "@larkcode/providers";
@@ -466,6 +466,28 @@ describe("the design review of a just-in-time UI chunk", () => {
           : skippingExplore(role === "planner" ? planner.provider : chunker.provider),
       env: process.env,
       renderPage: renderer([purple, purple, purple]),
+    });
+
+    expect(planner.requests[0]?.messages[0]?.content).toContain("The automatic checks found nothing.");
+    expect(chunker.requests).toHaveLength(1);
+  });
+
+  it("accepts the colours of a stylesheet the chunk doesn't change, when the task keeps the project's look", async () => {
+    const { root, store } = await uiProject();
+    await store.writeDesign({ system: SYSTEM, references: [], isContinued: true });
+    await mkdir(join(root, "styles"));
+    await writeFile(join(root, "styles", "globals.css"), ":root { --pool: #7bb5a5; }\n");
+    const chunker = scriptedProvider([JSON.stringify(filesReply({ "index.html": PAGE_V2 }))]);
+    const planner = scriptedProvider([JSON.stringify({ summary: "Fine.", problems: [] })]);
+    const explainer = scriptedProvider([explanationReply("index.html", 1, false)]);
+
+    await presentChunk(root, {
+      providerFor: (role) =>
+        role === "explainer"
+          ? explainer.provider
+          : skippingExplore(role === "planner" ? planner.provider : chunker.provider),
+      env: process.env,
+      renderPage: renderer([{ colors: { "#ffffff": 1, "#7bb5a5": 2 } }]),
     });
 
     expect(planner.requests[0]?.messages[0]?.content).toContain("The automatic checks found nothing.");

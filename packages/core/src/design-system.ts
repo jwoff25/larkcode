@@ -90,6 +90,13 @@ function missingColors(system: DesignSystem, other: DesignSystem): DesignSystem[
   return system.colors.filter((color) => !isNearAny(color.hex, palette));
 }
 
+/** `system` with `hexes` in its palette too, for checks that ask only whether a colour is known. */
+export function withColors(system: DesignSystem | null, hexes: readonly string[]): DesignSystem | null {
+  if (system === null) return null;
+  const known = hexes.map((hex) => ({ name: "In use", hex, role: "accent" as const, scheme: "light" as const }));
+  return { ...system, colors: [...system.colors, ...known] };
+}
+
 /** How many palette colours a file must hold to count as the file that defines the tokens. */
 const TOKEN_FILE_MIN_COLORS = 3;
 
