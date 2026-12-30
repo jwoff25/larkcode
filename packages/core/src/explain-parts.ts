@@ -13,12 +13,14 @@ export const MIN_LINES_FOR_PARTS = 120;
 /**
  * Has the explainer explain a chunk, a large one in two requests at once. What a reply got wrong for good is left out
  * (see `explanationWithout`); any other failure stops both.
+ * @param minLinesForParts from how many added lines on a chunk is large
  * @throws LarkCodeError when the explainer can't be reached.
  */
 export async function explainWithParts(
   explainer: ModelProvider,
   input: ExplainPromptInput,
   signal: AbortSignal | undefined,
+  minLinesForParts: number = MIN_LINES_FOR_PARTS,
 ): Promise<Explanation> {
   const { files, nextChunk, chunk } = input;
   const failed = new AbortController();
@@ -29,7 +31,7 @@ export async function explainWithParts(
       ({ value }) => value,
       (err: unknown) => explanationWithout(err, { intent: chunk.intent, files }),
     );
-  if (!isWorthParts(explainer, input)) return explain();
+  if (!isWorthParts(explainer, input, minLinesForParts)) return explain();
   try {
     const [overview, { annotations, whyNotes }] = await Promise.all([explain("overview"), explain("notes")]);
     return { ...overview, annotations, whyNotes };
@@ -39,9 +41,9 @@ export async function explainWithParts(
   }
 }
 
-function isWorthParts(explainer: ModelProvider, { files, correcting }: ExplainPromptInput): boolean {
+function isWorthParts(explainer: ModelProvider, { files, correcting }: ExplainPromptInput, minLines: number): boolean {
   // A correction is short already, and a model on the user's own computer answers one request after the other.
   if (correcting !== undefined || explainer.id.startsWith("ollama:")) return false;
   const added = files.flatMap(({ patch }) => patch.split("\n").filter((line) => /^\+(?!\+\+ )/.test(line)));
-  return added.length >= MIN_LINES_FOR_PARTS;
+  return added.length >= minLines;
 }

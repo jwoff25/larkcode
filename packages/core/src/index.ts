@@ -39,6 +39,7 @@ export * from "./entry-points.js";
 export * from "./errors.js";
 export * from "./explain.js";
 export * from "./explain-mode.js";
+export * from "./explain-parts.js";
 export * from "./file-content.js";
 export * from "./file-summaries.js";
 export * from "./fix-review.js";

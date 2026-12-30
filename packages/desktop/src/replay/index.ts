@@ -28,6 +28,7 @@ import { modelEnv } from "../main/app-settings.js";
 import { createElectronPageRenderer } from "../main/page-renderer.js";
 import { APP_NAME } from "../main/window-session.js";
 import { type BenchRun, benchTasks, runBench } from "./bench.js";
+import { runExplainBench } from "./explain-bench.js";
 import { phoneDesign } from "./phone-design.js";
 import { type ReplayRun, replayChunk } from "./replay.js";
 import { runReviewBench } from "./review-bench.js";
@@ -42,12 +43,14 @@ import { savingThoughts } from "./thoughts.js";
 //
 // `pnpm bench <project>`: writes the chunks of the small projects in `bench/` with that project's models, and scores
 // them with tests the models never see. With `--no-guides`, the models get no language guides, to see what those are
-// worth. With `--reviews`, only the logic review runs, on chunks written before.
+// worth. With `--reviews`, only the logic review runs, on chunks written before; with `--explanations`, those are
+// explained, in one answer and in two at once.
 
 const USAGE = `Usage:
   pnpm replay <project folder> --chunk <id or title> [--only full|lean] [--phone-design <file>] [--out <new folder>] [--dry-run]
   pnpm bench <project folder> [--task <name>]... [--rounds <n>] [--only full|lean] [--no-guides] [--out <new folder>] [--dry-run]
-  pnpm bench <project folder> --reviews <results folder>... [--max-thinking <tokens>] [--rounds <n>] [--out <new folder>]`;
+  pnpm bench <project folder> --reviews <results folder>... [--max-thinking <tokens>] [--rounds <n>] [--out <new folder>]
+  pnpm bench <project folder> --explanations <results folder>... [--rounds <n>] [--out <new folder>]`;
 const BENCH_DIR = fileURLToPath(new URL("../../../../bench", import.meta.url));
 
 app.setName(APP_NAME);
@@ -68,6 +71,7 @@ async function main(): Promise<void> {
       "no-guides": { type: "boolean" },
       task: { type: "string", multiple: true },
       reviews: { type: "string", multiple: true },
+      explanations: { type: "string", multiple: true },
       "max-thinking": { type: "string" },
       rounds: { type: "string", default: "1" },
     },
@@ -131,6 +135,20 @@ async function main(): Promise<void> {
       });
       await writeFile(join(out, "reviews.json"), `${JSON.stringify(reviews, null, 2)}\n`);
       console.log(`Results: ${join(out, "reviews.json")}`);
+      return;
+    }
+    if (values.explanations) {
+      const explanations = await runExplainBench({
+        benchDir: BENCH_DIR,
+        resultDirs: values.explanations.map((dir) => resolve(dir)),
+        rounds,
+        models,
+        workDir: out,
+        providersFor,
+        onRun: ({ chunk, round, way, ms }) => console.log(`[${chunk} ${round}] ${way}: ${Math.round(ms / 1000)} s`),
+      });
+      await writeFile(join(out, "explanations.json"), `${JSON.stringify(explanations, null, 2)}\n`);
+      console.log(`Results: ${join(out, "explanations.json")}`);
       return;
     }
     const runs = await runBench({

@@ -8,6 +8,7 @@ import { scriptedProvider } from "@larkcode/providers/testing";
 import type { Role } from "@larkcode/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { benchTasks, runBench, scoreFolder, scoreOf, setUpTask } from "./bench.js";
+import { runExplainBench } from "./explain-bench.js";
 import { runReviewBench } from "./review-bench.js";
 
 const BENCH_DIR = fileURLToPath(new URL("../../../../bench", import.meta.url));
@@ -128,17 +129,57 @@ describe("scoreOf", () => {
   });
 });
 
+/** Saves a chunk of csv-bug that only adds `src/note.mjs`, as `pnpm bench` saves its results. */
+async function saveChunk(): Promise<void> {
+  process.env.LARKCODE_CONFIG_DIR = join(dir, "config");
+  const saved = join(dir, "results", "csv-bug-1-lean");
+  const project = join(dir, "written");
+  await setUpTask(join(BENCH_DIR, "csv-bug"), project, MODELS);
+  await writeFile(join(project, "src", "note.mjs"), "export const NOTE = 1;\n");
+  execFileSync("git", ["add", "."], { cwd: project });
+  await mkdir(saved, { recursive: true });
+  await writeFile(join(saved, "summary.json"), JSON.stringify({ task: "csv-bug" }));
+  await writeFile(join(saved, "chunk.patch"), execFileSync("git", ["diff", "--cached"], { cwd: project }));
+}
+
+describe("runExplainBench", () => {
+  it("explains a chunk written before in one answer and in two at once", async () => {
+    await saveChunk();
+    const range = { startLine: 1, endLine: 1 };
+    const notes = { annotations: [{ file: "src/note.mjs", range, kind: "block", text: "A note." }], whyNotes: [] };
+    const overview = {
+      summary: "Adds a note.",
+      unitTests: [],
+      filePurposes: [{ file: "src/note.mjs", purpose: "Holds the note." }],
+      folderPurposes: [],
+      fileSummaries: [],
+      next: null,
+    };
+    const explainer = scriptedProvider(
+      [{ ...overview, ...notes }, overview, notes].map((reply) => JSON.stringify(reply)),
+    );
+
+    const runs = await runExplainBench({
+      benchDir: BENCH_DIR,
+      resultDirs: [join(dir, "results")],
+      rounds: 1,
+      models: { ...MODELS, explainer: MODELS.chunker },
+      workDir: dir,
+      providersFor: async (store) => (role: Role) => loggingCalls(explainer.provider, role, store),
+    });
+
+    expect(runs).toMatchObject([
+      { chunk: "csv-bug-1-lean", round: 1, way: "whole", addedLines: 1, usage: { calls: 1 } },
+      { chunk: "csv-bug-1-lean", round: 1, way: "parts", addedLines: 1, usage: { calls: 2 } },
+    ]);
+    for (const { explanation } of runs) expect(explanation).toMatchObject({ summary: "Adds a note." });
+    expect(runs[1]?.explanation.annotations).toHaveLength(1);
+  });
+});
+
 describe("runReviewBench", () => {
   it("reviews a chunk written before, and says how it does in its hidden tests", async () => {
-    process.env.LARKCODE_CONFIG_DIR = join(dir, "config");
-    const saved = join(dir, "results", "csv-bug-1-lean");
-    const project = join(dir, "written");
-    await setUpTask(join(BENCH_DIR, "csv-bug"), project, MODELS);
-    await writeFile(join(project, "src", "note.mjs"), "export const NOTE = 1;\n");
-    execFileSync("git", ["add", "."], { cwd: project });
-    await mkdir(saved, { recursive: true });
-    await writeFile(join(saved, "summary.json"), JSON.stringify({ task: "csv-bug" }));
-    await writeFile(join(saved, "chunk.patch"), execFileSync("git", ["diff", "--cached"], { cwd: project }));
+    await saveChunk();
     const problem = { kind: "missing", file: "src/csv.mjs", quote: "", problem: "No fix.", evidence: "the request" };
     const reviewer = scriptedProvider([JSON.stringify({ requirements: [], problems: [problem] })]);
 
