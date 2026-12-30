@@ -11,6 +11,7 @@ import { readChatFile } from "./chat-files.js";
 import { dependencyFolders, isInFolders } from "./dependency-folders.js";
 import { hideEnvValues, isEnvFile, readHiddenEnvFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
+import { isLockfile } from "./generated-files.js";
 import { ProcessLimit } from "./process-limit.js";
 import { HARNESS_DIR, HARNESS_FILES, HarnessStore } from "./store.js";
 
@@ -529,6 +530,13 @@ export class GitHelper {
    */
   async untrackedDependencyFolders(dir: string = this.cwd): Promise<string[]> {
     return this.dependencyFoldersAmong(await this.untrackedFiles(dir), dir);
+  }
+
+  /** The lockfiles below `dir`, relative to it, that nobody committed or ignored, leaving out those of installed packages. */
+  async untrackedLockfiles(dir: string): Promise<string[]> {
+    const untracked = await this.untrackedFiles(dir);
+    const skipped = await this.dependencyFoldersAmong(untracked, dir);
+    return untracked.filter((path) => isLockfile(path) && !isInFolders(path, skipped));
   }
 
   private dependencyFoldersAmong(untracked: readonly string[], dir: string): Promise<string[]> {

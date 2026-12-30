@@ -1,7 +1,9 @@
+import { writeFile } from "node:fs/promises";
+import { delimiter, join } from "node:path";
 import type { TextResponse, ToolCall } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import type { PlanChunk } from "@larkcode/schema";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { chunkGeneratePrompt } from "./chunk-generate.js";
 import { ChunkLoop } from "./chunk-loop.js";
 import { GitHelper } from "./git.js";
@@ -15,13 +17,14 @@ const PROJECT = [
   { path: "src/own.ts", content: "const a = 1;\nconst b = 2;\n" },
   { path: "src/long.ts", content: LONG },
   { path: "src/engine.ts", content: "run();\n" },
+  { path: "src/messy.rs", content: "fn  b() {}\n" },
   { path: "tailwind.config.ts", content: "export default {};\n" },
 ];
 const chunk: PlanChunk = {
   id: "001",
   title: "Change it",
   intent: "Change it.",
-  files: ["src/own.ts", "src/long.ts", "src/gone.ts"],
+  files: ["src/own.ts", "src/long.ts", "src/gone.ts", "src/gone.rs", "src/messy.rs"],
   estLines: 4,
   dependsOn: [],
   verify: "build",
@@ -74,7 +77,36 @@ async function run(...replies: Partial<TextResponse>[]) {
   return { outcome, said };
 }
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("a chunk loop's tools", () => {
+  it.runIf(process.platform !== "win32")("formats Rust files, but not one that wasn't formatted before", async () => {
+    // Stands in for rustfmt: formatted code has no double spaces.
+    const bin = await tempDir();
+    const script = `#!${process.execPath}
+let text = "";
+process.stdin.on("data", (part) => (text += part));
+process.stdin.on("end", () => process.stdout.write(text.replace(/ +/g, " ")));
+`;
+    await writeFile(join(bin, "rustfmt"), script, { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH}`);
+    const { outcome } = await run(
+      uses(
+        call("write_file", { path: "src/gone.rs", content: "fn  a() {}\n" }),
+        call("edit_file", { path: "src/messy.rs", edits: [{ find: "b()", replace: "c()" }] }),
+      ),
+      uses(call("finish")),
+    );
+    expect(outcome).toMatchObject({
+      value: {
+        files: [
+          { path: "src/gone.rs", content: "fn a() {}\n" },
+          { path: "src/messy.rs", content: "fn  c() {}\n" },
+        ],
+      },
+    });
+  });
+
   it("makes the edits that fit and asks only for the others", async () => {
     const edits = [
       { find: "a = 1", replace: "a = 10" },

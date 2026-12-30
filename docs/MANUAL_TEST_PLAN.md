@@ -5521,6 +5521,13 @@ the changed code describe it as it is now. `log.jsonl` has a `chunk_explanation_
 the chunker goes on once; what is then still wrong is listed under "Still open after the fix". The third one isn't sent
 back for how it looks. No `larkcode-preview` file ends up in the project.
 
+### CR-17 A new Rust project gets its lockfile and formatted code
+
+1. In an empty folder, ask for a small Rust program that uses one crate, and approve the plan.
+2. When the first chunk is shown, run `cargo metadata --locked` and `cargo fmt --check` in the project.
+
+**Expected:** both succeed, `Cargo.lock` is one of the chunk's files, and no review asked the chunker for it.
+
 ## Notifications (NT)
 
 ### NT-1 A chunk, a quiz and manual tests while you are in another app

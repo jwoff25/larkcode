@@ -19,6 +19,9 @@ The first public release.
 
 ### Changed
 
+- Rust and Go files a chunk writes are formatted with `rustfmt` and `gofmt` before they are checked.
+- A new project's first lockfile is added to the chunk that adds its first packages.
+- LarkCode doesn't ask which screens to support for a program that opens its own window on a computer.
 - In Rust projects, single test files and throwaway tests run with Cargo, compiler errors and panics are named when a
   check fails, and packages aren't compiled again for every check.
 - Models with a large context window get more of the project, longer look-ups and more of the conversation.

@@ -109,7 +109,9 @@ export const logicReviewPrompt: RolePrompt<LogicPromptInput, { problems: Provabl
     "Trace the code before you report anything. Leave out style, naming, structure, comments, performance that " +
     "doesn't matter here, missing tests, what might go wrong in theory, anything a later chunk adds, and problems " +
     "the code had before this chunk. Leave out how things look and where they are on the screen too: another review " +
-    "compares those with the approved mocks, which win over the design's words. If it depends on code you can't see, assume that code is right. Most chunks " +
+    "compares those with the approved mocks, which win over the design's words. Leave out lockfiles " +
+    "(Cargo.lock, package-lock.json and the like), also one that is missing or out of date: LarkCode writes them " +
+    "after this review, and the author can't. If it depends on code you can't see, assume that code is right. Most chunks " +
     "are fine: an empty list is the usual answer, and a false alarm costs more than it helps.",
   schema: LogicReviewSchema,
   render: ({ spec, lld, chunk, laterChunks, files, sentBack = [] }) => [

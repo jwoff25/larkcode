@@ -53,6 +53,25 @@ describe("a chunk's lockfiles", () => {
     }
   });
 
+  it("are added when a new project gets its first packages, but not those of the packages themselves", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const helper = new GitHelper(root);
+    const baseSha = git(root, "rev-parse", "HEAD");
+    const files = [{ path: "package.json", content: "one\n" }];
+    const sha = await helper.commitFiles({ base: baseSha, files, message: "the chunk" });
+    const install = `${INSTALL}; fs.mkdirSync('node_modules/a', { recursive: true }); fs.writeFileSync('node_modules/a/yarn.lock', '')`;
+    const worktree = new CheckWorktree(helper, {
+      checks: { setup: [process.execPath, "-e", install] },
+      env: { PATH: process.env.PATH ?? "" },
+    });
+    try {
+      const locked = await withLockfiles(helper, worktree, { baseSha, sha });
+      expect(await helper.changedFiles(baseSha, locked, ["."])).toEqual([LOCKFILE, "package.json"]);
+    } finally {
+      await worktree.dispose();
+    }
+  });
+
   it.runIf(process.platform !== "win32")(
     "follow the manifest when the project installs with `npm ci`, which refuses to touch them",
     async () => {

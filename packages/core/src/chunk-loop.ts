@@ -41,6 +41,7 @@ import { commitSource, ProjectExplorer, type ProjectToolCall } from "./project-t
 import { fitInput } from "./prompt-fit.js";
 import { type RolePrompt, roleFailure } from "./role-call.js";
 import { type SingleTestRunner, singleTestRunner } from "./single-test.js";
+import { sourceFormatter } from "./source-format.js";
 
 /** The smallest context window a loop makes sense in: every look and check it makes stays in the conversation. */
 export const MIN_LOOP_CONTEXT = 32_000;
@@ -371,7 +372,10 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       this.messages.push({ role: "assistant", content: text, toolCalls: calls, turn: reply.turn });
       tellUser(text);
       const { finished, isWasted } = await this.runCalls(calls);
-      if (finished) return { ok: true, value: this.result(finished) };
+      if (finished) {
+        await this.formatChanges();
+        return { ok: true, value: this.result(finished) };
+      }
       if (isLastRequest) return { ok: false, reason: "spent", done: this.changes() };
       if (spending.isSpent) {
         spending.tell();
@@ -662,6 +666,11 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     }
     this.checksLeft -= 1;
     const { git, baseSha, worktree, onChecking } = this.context;
+    const formatted = await this.formatChanges();
+    const note =
+      formatted.length === 0
+        ? ""
+        : `\nLarkCode ran the language's formatter, which changed ${formatted.join(", ")}. Read a part again before you edit it.`;
     const sha = await this.currentCommit();
     onChecking();
     const steps: CheckStep[] = ["setup", ...smokeSteps(await git.listFilesAt(sha))];
@@ -679,7 +688,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       const locks = [...this.changed.keys()].some(isDependencyManifest)
         ? "\nThe packages are installed as you changed them. LarkCode updates the lockfile to match and adds it to the chunk."
         : "";
-      return { output: `Everything passes (${ran.join(", ")}).${locks}${once}` };
+      return { output: `Everything passes (${ran.join(", ")}).${locks}${once}${note}` };
     }
     const comparison = await compareWithBase(
       worktree,
@@ -690,10 +699,32 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       return {
         output:
           `The ${outcome.step} command fails, but it failed the same way before this chunk, so it doesn't count ` +
-          `against it. Leave it unless the chunk is meant to fix it.\n${describeFailure(outcome)}`,
+          `against it. Leave it unless the chunk is meant to fix it.\n${describeFailure(outcome)}${note}`,
       };
     }
-    return { output: describeFailure(outcome, comparison.kind === "added" ? comparison.lines : undefined) };
+    return { output: describeFailure(outcome, comparison.kind === "added" ? comparison.lines : undefined) + note };
+  }
+
+  /**
+   * Formats the changed files with their language's own formatter (see `sourceFormatter`), and returns those it changed.
+   * A file that wasn't formatted before the chunk is left alone: the chunk would change lines it has nothing to do with.
+   */
+  private async formatChanges(): Promise<string[]> {
+    const { git, baseSha } = this.context;
+    const changed = [...this.changed].flatMap(([path, content]) => (content === undefined ? [] : [{ path, content }]));
+    if (!changed.some(({ path }) => /\.(?:rs|go)$/.test(path))) return [];
+    const format = sourceFormatter(git, await this.currentCommit());
+    const formatted: string[] = [];
+    for (const { path, content } of changed) {
+      const result = await format(path, content);
+      if (result === undefined || result === content) continue;
+      const before = await git.tryShowFile(baseSha, path);
+      if (before !== undefined && (await format(path, before)) !== before) continue;
+      this.changed.set(path, result);
+      this.commit = undefined;
+      formatted.push(path);
+    }
+    return formatted;
   }
 
   /** What a file holds now, with an env file's values hidden; undefined when it doesn't exist. */

@@ -30,9 +30,10 @@ const TERMINAL_ROWS = 30;
 /** Has the planner ask which views to support, before it draws any. */
 export const VIEWS_QUESTION_RULE =
   "views holds one more question, on top of those, for any work with a user interface: which views it should support. " +
-  "Always ask it, unless the request or the existing project already settles it. Fit it to the work: for a website or " +
-  "web app, whether it should be designed for phones and tablets as well as desktops; for a phone app, whether for " +
-  "tablets as well; for a desktop app, whether only for that. Its suggestions are whole sets of views, such as " +
+  "Always ask it, unless the request, the platform or the existing project already settles it. A program or game that " +
+  "opens its own window on a computer is desktop only and a terminal program terminal only, so there leave views null. " +
+  "Fit it to the work: for a website or web app, whether it should be designed for phones and tablets as well as " +
+  "desktops; for a phone app, whether for tablets as well. Its suggestions are whole sets of views, such as " +
   "“Desktop and phone”, “Desktop, tablet and phone” and “Desktop only”. Leave views null for work without a user " +
   "interface (a library, an API, a command that only prints text), and don't ask about views in questions.";
 

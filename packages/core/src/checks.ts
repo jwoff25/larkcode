@@ -676,7 +676,9 @@ export class CheckWorktree {
   }
 
   private async lockfilesChangedIn(dir: string, sha: string): Promise<FileContent[]> {
-    const paths = (await this.git.listFilesAt(sha)).filter(isLockfile);
+    // A new project has none in `sha`: installing its first packages makes it.
+    const made = await this.git.untrackedLockfiles(dir);
+    const paths = [...(await this.git.listFilesAt(sha)).filter(isLockfile), ...made];
     const files = await Promise.all(
       paths.map(async (path) => {
         const [before, content] = await Promise.all([
