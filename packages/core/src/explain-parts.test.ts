@@ -1,7 +1,7 @@
 import { ProviderRequestError } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { describe, expect, it } from "vitest";
-import type { ExplainPromptInput } from "./explain.js";
+import type { ExplainedFile, ExplainPromptInput } from "./explain.js";
 import { explainWithParts, MIN_LINES_FOR_PARTS } from "./explain-parts.js";
 
 const inputOf = (lines: number): ExplainPromptInput => {
@@ -19,13 +19,13 @@ const inputOf = (lines: number): ExplainPromptInput => {
 };
 
 const NOTE = { file: "a.ts", range: { startLine: 1, endLine: 2 }, kind: "block", text: "Calls two." };
-const NOTES = { annotations: [NOTE], whyNotes: [] };
+const NOTES = { annotations: [NOTE] };
 const OVERVIEW = {
   ...{ summary: "Calls them.", unitTests: [], filePurposes: [{ file: "a.ts", purpose: "Calls." }], next: null },
-  ...{ folderPurposes: [], fileSummaries: [] },
+  ...{ folderPurposes: [], fileSummaries: [], whyNotes: [] },
 };
 
-/** An explainer that answers each half by what it is asked, and counts the requests open at once. */
+/** An explainer that answers each part by what it is asked, and counts the requests open at once. */
 function explainer(answers: { notes: unknown; overview: unknown }) {
   const scripted = scriptedProvider([]);
   let open = 0;
@@ -37,7 +37,7 @@ function explainer(answers: { notes: unknown; overview: unknown }) {
     await new Promise((resolve) => setTimeout(resolve, 5));
     open -= 1;
     const text = request.messages[0]?.content ?? "";
-    const answer = text.includes("annotations and whyNotes only")
+    const answer = text.includes("Answer with annotations only")
       ? answers.notes
       : text.includes("everything but annotations")
         ? answers.overview
@@ -49,7 +49,7 @@ function explainer(answers: { notes: unknown; overview: unknown }) {
 }
 
 describe("explainWithParts", () => {
-  it("asks for the two halves of a large chunk's explanation at once, and puts them together", async () => {
+  it("asks for the notes and the rest of a large chunk's explanation at once, and puts them together", async () => {
     const { provider, seen } = explainer({ notes: NOTES, overview: OVERVIEW });
     const explanation = await explainWithParts(provider, inputOf(MIN_LINES_FOR_PARTS), undefined);
     expect(explanation).toEqual({ ...NOTES, ...OVERVIEW });
@@ -65,13 +65,32 @@ describe("explainWithParts", () => {
     expect(local.seen.calls).toBe(1);
   });
 
-  it("keeps one half when the other never comes out right", async () => {
+  it("keeps what a part got right when it never comes out right as a whole", async () => {
     const { provider } = explainer({
-      notes: { annotations: [NOTE, { file: 3 }], whyNotes: "none" },
+      notes: { annotations: [NOTE, { file: 3 }] },
       overview: OVERVIEW,
     });
     const explanation = await explainWithParts(provider, inputOf(MIN_LINES_FOR_PARTS), undefined);
     expect(explanation).toEqual({ ...NOTES, ...OVERVIEW });
+  });
+
+  it("splits the notes by files, about as many lines for each request, and keeps each one's own", async () => {
+    const input = inputOf(MIN_LINES_FOR_PARTS);
+    const [file] = input.files;
+    const paths = ["a.ts", "b.ts", "c.ts", "d.ts"];
+    const files = paths.map((path) => ({ ...(file as ExplainedFile), path }));
+    const asked: string[] = [];
+    const scripted = scriptedProvider([]);
+    scripted.provider.generateText = async ({ messages }) => {
+      const names = messages[0]?.content.match(/Answer with annotations only, and only for (.*?)\. Someone/)?.[1];
+      if (names !== undefined) asked.push(names);
+      const all = { annotations: paths.map((path) => ({ ...NOTE, file: path })) };
+      const answer = names === undefined ? OVERVIEW : all;
+      return { text: JSON.stringify(answer), usage: {}, finishReason: "stop", warnings: [] };
+    };
+    const explanation = await explainWithParts(scripted.provider, { ...input, files }, undefined);
+    expect(asked).toEqual(["a.ts, d.ts", "b.ts", "c.ts"]);
+    expect(explanation.annotations.map((note) => note.file).sort()).toEqual(paths);
   });
 
   it("fails when the explainer can't be reached", async () => {

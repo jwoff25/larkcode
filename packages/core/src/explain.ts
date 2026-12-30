@@ -55,25 +55,25 @@ export type Explanation = z.output<typeof ExplanationShapeSchema>;
 type ExplanationInput = z.input<typeof ExplanationShapeSchema>;
 type LineRange = z.infer<typeof LineRangeSchema>;
 
-/** Which half of an explanation a request asks for, when a large chunk's is written in two (see `explainWithParts`). */
-export type ExplanationPart = "notes" | "overview";
+/**
+ * What a request asks for when a large chunk's explanation is written in parts (see `explainWithParts`): the notes on
+ * the lines of some of its files, or everything else.
+ */
+export type ExplanationPart = "overview" | { notesOn: readonly string[] };
 
-const NOTES = { annotations: true, whyNotes: true } as const;
-const PART_SCHEMAS = {
-  notes: ExplanationShapeSchema.pick(NOTES).transform(
-    (value): Explanation => ({ ...value, ...NOTHING_ELSE, summary: "" }),
-  ),
-  overview: ExplanationShapeSchema.omit(NOTES).transform(
-    (value): Explanation => ({ ...value, annotations: [], whyNotes: [] }),
-  ),
-};
-const PART_NOTES: Record<ExplanationPart, string> = {
-  notes:
-    "Answer with annotations and whyNotes only. Someone else writes the rest of the explanation at this moment, so " +
-    "each note has to make sense on its own.",
-  overview:
-    "Answer with everything but annotations and whyNotes. Someone else writes those at this moment, for the same code.",
-};
+const NotesSchema = ExplanationShapeSchema.pick({ annotations: true }).transform(
+  (value): Explanation => ({ ...value, ...NOTHING_ELSE, whyNotes: [], summary: "" }),
+);
+const OverviewSchema = ExplanationShapeSchema.omit({ annotations: true }).transform(
+  (value): Explanation => ({ ...value, annotations: [] }),
+);
+
+function partNote(part: ExplanationPart): string {
+  return part === "overview"
+    ? "Answer with everything but annotations. Someone else writes those at this moment, for the same code."
+    : `Answer with annotations only, and only for ${part.notesOn.join(", ")}. Someone else writes the notes on the ` +
+        "other files and the rest of the explanation at this moment, so each note has to make sense on its own.";
+}
 
 /** A file the chunk changed, as it reads afterwards, with its diff. */
 export interface ExplainedFile {
@@ -242,7 +242,7 @@ export function explainPrompt(
       "- whyNotes: the design decisions in this chunk, each with the alternative considered and why it lost.\n" +
       "- unitTests: every unit test (or describe/test group) the chunk adds or changes, with its file and lines " +
       "and the function, method or class it checks (covers). Give covers.range when the tested code is in a file " +
-      "this chunk changed, else null. Empty when the chunk has no tests.\n" +
+      "this chunk changed, else null. List tests only, not their helpers or fixtures. Empty when the chunk has no tests.\n" +
       "- filePurposes: for every file the chunk changed (not deleted), what the file is for in the project as a " +
       'whole, in one short sentence of at most about 15 words (for example "Holds every chat room and who is in ' +
       'it."). Say what the file is responsible for, not what this chunk changes in it.\n' +
@@ -255,11 +255,15 @@ export function explainPrompt(
     schema:
       part === undefined
         ? explanationSchema(files, hasNext)
-        : checkedExplanation<unknown>(PART_SCHEMAS[part], files, hasNext && part === "overview"),
+        : checkedExplanation<unknown>(
+            part === "overview" ? OverviewSchema : NotesSchema,
+            files,
+            hasNext && part === "overview",
+          ),
     draftOf: ({ correcting }) => correcting?.explanation,
     render: (input) => {
       const content = renderExplainInput(input);
-      return [{ role: "user", content: part === undefined ? content : `${content}\n\n${PART_NOTES[part]}` }];
+      return [{ role: "user", content: part === undefined ? content : `${content}\n\n${partNote(part)}` }];
     },
   };
 }

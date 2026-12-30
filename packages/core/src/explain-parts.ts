@@ -1,18 +1,28 @@
 import type { ModelProvider } from "@larkcode/providers";
-import { type ExplainPromptInput, type Explanation, explainPrompt } from "./explain.js";
+import {
+  type ExplainedFile,
+  type ExplainPromptInput,
+  type Explanation,
+  type ExplanationPart,
+  explainPrompt,
+} from "./explain.js";
 import { explanationWithout } from "./explain-fallback.js";
 import { runRole } from "./roles.js";
 
 // Explaining a chunk used to take longer than writing it (37% of a project's time against 30%), nearly all of it spent
-// writing the answer. Its notes on lines and everything else don't need each other, so a long answer is written as two
-// at the same time.
+// writing the answer. Its notes on lines are two thirds of that, and neither the notes on different files nor
+// everything else need each other, so a long answer is written as several at the same time.
 
-/** From how many added lines on a chunk is explained in two answers: below that the second request isn't worth it. */
+/** From how many added lines on a chunk is explained in several answers: below that more requests aren't worth it. */
 export const MIN_LINES_FOR_PARTS = 120;
 
+/** About how many added lines one answer's notes are for, and how many answers the notes are split into at most. */
+const LINES_PER_NOTES = 120;
+const MAX_NOTES_PARTS = 3;
+
 /**
- * Has the explainer explain a chunk, a large one in two requests at once. What a reply got wrong for good is left out
- * (see `explanationWithout`); any other failure stops both.
+ * Has the explainer explain a chunk, a large one in several requests at once. What a reply got wrong for good is left
+ * out (see `explanationWithout`); any other failure stops them all.
  * @param minLinesForParts from how many added lines on a chunk is large
  * @throws LarkCodeError when the explainer can't be reached.
  */
@@ -24,7 +34,7 @@ export async function explainWithParts(
 ): Promise<Explanation> {
   const { files, nextChunk, chunk } = input;
   const failed = new AbortController();
-  const explain = (part?: "notes" | "overview") =>
+  const explain = (part?: ExplanationPart) =>
     runRole(explainer, explainPrompt(files, nextChunk !== undefined, part), input, {
       signal: AbortSignal.any([failed.signal, ...(signal === undefined ? [] : [signal])]),
     }).then(
@@ -32,9 +42,12 @@ export async function explainWithParts(
       (err: unknown) => explanationWithout(err, { intent: chunk.intent, files }),
     );
   if (!isWorthParts(explainer, input, minLinesForParts)) return explain();
+  // Notes a reply gives on another one's files would be there twice.
+  const notesOn = async (paths: readonly string[]) =>
+    (await explain({ notesOn: paths })).annotations.filter(({ file }) => paths.includes(file));
   try {
-    const [overview, { annotations, whyNotes }] = await Promise.all([explain("overview"), explain("notes")]);
-    return { ...overview, annotations, whyNotes };
+    const [overview, ...notes] = await Promise.all([explain("overview"), ...splitForNotes(files).map(notesOn)]);
+    return { ...overview, annotations: notes.flat() };
   } catch (err) {
     failed.abort();
     throw err;
@@ -44,6 +57,27 @@ export async function explainWithParts(
 function isWorthParts(explainer: ModelProvider, { files, correcting }: ExplainPromptInput, minLines: number): boolean {
   // A correction is short already, and a model on the user's own computer answers one request after the other.
   if (correcting !== undefined || explainer.id.startsWith("ollama:")) return false;
-  const added = files.flatMap(({ patch }) => patch.split("\n").filter((line) => /^\+(?!\+\+ )/.test(line)));
-  return added.length >= minLines;
+  return countAddedLines(files) >= minLines;
+}
+
+/** How many lines a chunk adds to its files. */
+export function countAddedLines(files: readonly ExplainedFile[]): number {
+  return files.flatMap(({ patch }) => patch.split("\n").filter((line) => /^\+(?!\+\+ )/.test(line))).length;
+}
+
+/** The paths of the files that can have notes, in groups with about as many added lines each. */
+function splitForNotes(files: readonly ExplainedFile[]): string[][] {
+  const sized = files
+    .filter(({ content }) => content !== undefined)
+    .map((file) => ({ path: file.path, lines: countAddedLines([file]) }))
+    .toSorted((a, b) => b.lines - a.lines);
+  const wanted = Math.ceil(countAddedLines(files) / LINES_PER_NOTES);
+  const count = Math.min(MAX_NOTES_PARTS, sized.length, Math.max(1, wanted));
+  const groups = Array.from({ length: count }, () => ({ paths: [] as string[], lines: 0 }));
+  for (const { path, lines } of sized) {
+    const smallest = groups.reduce((least, group) => (group.lines < least.lines ? group : least));
+    smallest.paths.push(path);
+    smallest.lines += lines;
+  }
+  return groups.map(({ paths }) => paths);
 }

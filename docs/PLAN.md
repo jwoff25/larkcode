@@ -392,9 +392,10 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   sees: the chunk's own tests come from its author, so they can't tell what the author missed.
   `pnpm bench <project> --reviews <results folder>` has only the logic review read chunks a bench wrote before
   (`review-bench.ts`), to compare reviews by what they find and what they take.
-- **Explanations in two halves** (`explain-parts.ts`). From `MIN_LINES_FOR_PARTS` added lines on, the notes on lines and
-  decisions are one request and everything else another, at the same time, with the same input; each is checked on its
-  own. A correction, a small chunk and a model on Ollama, which answers one request after the other, stay with one.
+- **Explanations in parts** (`explain-parts.ts`). From `MIN_LINES_FOR_PARTS` added lines on, the notes on lines are
+  written apart from everything else, by up to three requests with different files, all at the same time and with the
+  same input; each is checked on its own. A correction, a small chunk and a model on Ollama, which answers one request
+  after the other, stay with one. `pnpm bench <project> --explanations <results folder>` compares both ways.
 - **Logic review** (`logic-review.ts`). A chunk that passed its checks is read by the planner's model for bugs and for
   things its intent or items ask for that aren't there. A bug must quote code that is really in a changed file, or it is
   dropped. What is left goes to the chunker, which may keep code it finds is right; when no fix passes the checks in 2

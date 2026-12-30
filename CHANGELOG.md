@@ -27,7 +27,7 @@ The first public release.
 
 - A small change is named after the first sentence of your request, and long names are cut between words.
 - A finished task's request, designs and plan are kept in the state folder (`past-tasks/`) when a new task starts.
-- A large chunk is explained in two requests at once, so its explanation is ready sooner.
+- A large chunk is explained in several requests at once, so its explanation is ready sooner.
 - The design review and the writer check that what you have to find, press or avoid can be seen.
 - The HLD keeps your answers and feedback word for word, and the LLD is checked against them.
 - Chunks are written, tested and reviewed with input that goes on or repeats in mind, such as a key held down.

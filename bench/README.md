@@ -12,7 +12,7 @@ bench` writes the chunks with real models and scores the results with tests the 
 `--no-guides` writes the chunks without the language guides. Run it next to a normal run, with several `--rounds`, to see
 whether a guide helps: the same model does better or worse from one time to the next.
 
-`--explanations <results folder>` has chunks written before explained, in one answer and in two at once, and saves what
+`--explanations <results folder>` has chunks written before explained, in one answer and in several at once, and saves what
 was said and how long it took.
 
 What the models thought, said and called in each step is in the results' `thoughts` folder: read it to find out what a

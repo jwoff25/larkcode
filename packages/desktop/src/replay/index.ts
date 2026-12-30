@@ -44,7 +44,7 @@ import { savingThoughts } from "./thoughts.js";
 // `pnpm bench <project>`: writes the chunks of the small projects in `bench/` with that project's models, and scores
 // them with tests the models never see. With `--no-guides`, the models get no language guides, to see what those are
 // worth. With `--reviews`, only the logic review runs, on chunks written before; with `--explanations`, those are
-// explained, in one answer and in two at once.
+// explained, in one answer and in several at once.
 
 const USAGE = `Usage:
   pnpm replay <project folder> --chunk <id or title> [--only full|lean] [--phone-design <file>] [--out <new folder>] [--dry-run]

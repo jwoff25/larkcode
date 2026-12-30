@@ -1,11 +1,11 @@
 import { rm } from "node:fs/promises";
-import { type Explanation, explainWithParts, HARNESS_FILES } from "@larkcode/core";
+import { countAddedLines, type Explanation, explainWithParts, HARNESS_FILES } from "@larkcode/core";
 import type { BenchOptions } from "./bench.js";
 import { type ReplayUsage, usageByRole } from "./replay.js";
 import { forEachSavedChunk, type SavedChunk, type SavedChunksOptions } from "./saved-chunks.js";
 
-// Has the explainer explain chunks that `runBench` wrote before, in one answer and in two at once: for telling whether
-// the two take less time, and whether they say as much.
+// Has the explainer explain chunks that `runBench` wrote before, in one answer and in several at once: for telling
+// whether the second takes less time, and whether it says as much.
 
 /** One explanation of one chunk. */
 export interface ExplainRun {
@@ -30,7 +30,7 @@ export interface ExplainBenchOptions
 /** How many chunks are explained at once: few, so the requests don't slow each other down. */
 const AT_ONCE = 2;
 
-/** From how many added lines on each way writes two answers. */
+/** From how many added lines on each way writes several answers. */
 const MIN_LINES = { whole: Number.POSITIVE_INFINITY, parts: 0 } as const;
 
 /** Explains every chunk in `resultDirs` both ways, `rounds` times each. `workDir` is as in `runBench`. */
@@ -62,7 +62,6 @@ async function explainOnce(
   const startedAt = Date.now();
   const explanation = await explainWithParts(explainer, input, options.signal, MIN_LINES[way]);
   const ms = Date.now() - startedAt;
-  const addedLines = files.flatMap(({ patch }) => patch.split("\n").filter((line) => /^\+(?!\+\+ )/.test(line))).length;
   const usage = usageByRole(await store.readLog()).explainer;
-  return { chunk: name, round, way, addedLines, ms, usage, explanation };
+  return { chunk: name, round, way, addedLines: countAddedLines(files), ms, usage, explanation };
 }

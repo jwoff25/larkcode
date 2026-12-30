@@ -143,16 +143,17 @@ async function saveChunk(): Promise<void> {
 }
 
 describe("runExplainBench", () => {
-  it("explains a chunk written before in one answer and in two at once", async () => {
+  it("explains a chunk written before in one answer and in several at once", async () => {
     await saveChunk();
     const range = { startLine: 1, endLine: 1 };
-    const notes = { annotations: [{ file: "src/note.mjs", range, kind: "block", text: "A note." }], whyNotes: [] };
+    const notes = { annotations: [{ file: "src/note.mjs", range, kind: "block", text: "A note." }] };
     const overview = {
       summary: "Adds a note.",
       unitTests: [],
       filePurposes: [{ file: "src/note.mjs", purpose: "Holds the note." }],
       folderPurposes: [],
       fileSummaries: [],
+      whyNotes: [],
       next: null,
     };
     const explainer = scriptedProvider(
