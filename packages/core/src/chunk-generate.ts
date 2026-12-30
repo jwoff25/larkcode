@@ -1,5 +1,12 @@
 import { type ModelProvider, ProviderRequestError } from "@larkcode/providers";
-import { type Budget, type CheckCommands, fileKind, type PlanChunk, type PlanItem } from "@larkcode/schema";
+import {
+  type Budget,
+  type CheckCommands,
+  fileKind,
+  PICTURES_FOLDER_VARIABLE,
+  type PlanChunk,
+  type PlanItem,
+} from "@larkcode/schema";
 import { narrate } from "./activity.js";
 import { changedFiles } from "./changed-files.js";
 import { type CheckStep, type CheckWorktree, smokeSteps } from "./checks.js";
@@ -42,6 +49,7 @@ import { textsForLater } from "./later-work.js";
 import { leanDesigns, skillsNotNeeded } from "./lean-start.js";
 import { reviewChunkLogic } from "./logic-review.js";
 import { LoopSpending } from "./loop-spending.js";
+import { drawsPictures, reviewChunkPictures } from "./picture-review.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import { singleTestRunner } from "./single-test.js";
 import { renderCurrentFile } from "./snapshot.js";
@@ -91,6 +99,14 @@ export interface ChunkGeneratePromptInput {
   /** Set on a retry: the previous attempt and what was wrong with it. */
   problems?: ChunkProblems;
 }
+
+/** Keeps the pictures the design review looks at up to date with the program's screens. */
+const PICTURES_CHUNK_RULE =
+  `The \`pictures\` command draws each screen of the program to its own PNG file (named after the screen) in the folder ` +
+  `the environment variable ${PICTURES_FOLDER_VARIABLE} names, without opening a window. LarkCode compares those with the ` +
+  "mocks after every chunk. It has to call the program's own drawing code with typical data, never a copy of it. When " +
+  "this chunk adds a screen or a state worth seeing, add its picture to the program that draws them, also when the " +
+  "chunk's items don't say so; that doesn't count against the budget.";
 
 /** How a chunk written in a loop starts: with every design in full, or with what it needs and the rest to look up. */
 export type ChunkStart = "full" | "lean";
@@ -205,6 +221,7 @@ function renderChunkGenerateMessages(
     `Conventions:\n${conventions}`,
     `The project as it is now:\n${project}`,
     `Check commands: ${JSON.stringify(checks ?? {})}`,
+    ...(checks?.pictures ? [PICTURES_CHUNK_RULE] : []),
     `This chunk (${position.index} of ${position.total}): ${chunk.title}\nIntent: ${chunk.intent}\n` +
       `Files: ${chunk.files.join(", ") || "(work out which from the project)"}\n${lineBudgetLine(chunkLineLimit(chunk, budget))}\n` +
       `Items:\n${renderItems(chunk.items ?? [])}`,
@@ -401,14 +418,15 @@ async function reviewedDesign(context: GenerateChunkContext, written: CheckedChu
   const { design, git, baseSha, input } = context;
   if (!design || written.sha === baseSha) return NOTHING_TO_FIX;
   const { chunk, laterChunks } = input;
-  return reviewChunkDesign(design, {
+  const reviewed = {
     sha: written.sha,
     files: written.output.files,
     chunk,
     laterChunks,
-    textsForLater: (sha) => textsForLater(git, { baseSha, sha }, laterChunks),
+    textsForLater: (sha: string) => textsForLater(git, { baseSha, sha }, laterChunks),
     before: await projectBeforeChunk(context, design),
-  });
+  };
+  return drawsPictures(design) ? reviewChunkPictures(design, reviewed) : reviewChunkDesign(design, reviewed);
 }
 
 function projectBeforeChunk(

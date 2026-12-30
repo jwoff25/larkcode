@@ -8,6 +8,7 @@ import {
   DesignSystemSchema,
   MAX_ACTIVE_SKILLS,
   MOCK_VIEWS,
+  PICTURES_FOLDER_VARIABLE,
   paletteProblems,
   type Role,
   SkillNameSchema,
@@ -316,7 +317,13 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     "the project has no such step. preview, only for work with a web interface, tells LarkCode how to open the UI " +
     'to screenshot and check it: {"url": "index.html"} for a page that opens straight from its file, or a dev ' +
     'server, such as {"command": ["npx", "vite", "--port", "{port}", "--strictPort"], "url": ' +
-    '"http://localhost:{port}/"}, where {port} is replaced with a free port.\n\n' +
+    '"http://localhost:{port}/"}, where {port} is replaced with a free port. pictures, only for a program that draws its own window (a game, a native ' +
+    "desktop app), lets LarkCode see its screens: a command that draws each main screen to its own PNG file, named " +
+    `after the screen, in the folder the environment variable ${PICTURES_FOLDER_VARIABLE} names, and exits without ` +
+    "opening a window, reading input or needing a display. It is a small development-only program of the project's " +
+    "own that calls the real drawing code with typical data, such as " +
+    '["cargo", "run", "--quiet", "--example", "pictures"]; the first chunk that draws a screen builds it. Leave it ' +
+    "out when the drawing code can't run without a window.\n\n" +
     "skills names the user's skills, from the list under Skills if there is one, that the task should follow: " +
     "only those whose descriptions fit this work, and none when there is no list or none fits.\n\n" +
     writingGuide("spec"),
@@ -843,7 +850,13 @@ function renderChecks(checks: CheckCommands): string {
     const command = checks[step];
     return `- ${step}: ${command ? `\`${command.join(" ")}\`` : "not set"}`;
   });
-  const { preview } = checks;
+  const { preview, pictures } = checks;
+  if (pictures !== undefined) {
+    commands.push(
+      `- pictures (each screen drawn to a PNG file for the design review, built with the first chunk that draws ` +
+        `one and extended with every screen): \`${pictures.join(" ")}\``,
+    );
+  }
   if (preview === undefined) return commands.join("\n");
   const opened = preview.command ? `\`${preview.command.join(" ")}\`, then \`${preview.url}\`` : `\`${preview.url}\``;
   return [...commands, `- preview (screenshotted for the design review): ${opened}`].join("\n");

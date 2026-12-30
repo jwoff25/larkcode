@@ -316,6 +316,9 @@ export const PreviewSchema = z.strictObject({
 });
 export type Preview = z.infer<typeof PreviewSchema>;
 
+/** The environment variable that tells the pictures command (`checks.pictures`) which folder to write to. */
+export const PICTURES_FOLDER_VARIABLE = "LARKCODE_PICTURES";
+
 /** The project's own commands, as the planner proposed them in the spec. Each is optional. */
 export const CheckCommandsSchema = z.strictObject({
   /** Installs dependencies in a fresh copy of the project, such as `["npm", "install"]`. */
@@ -326,6 +329,11 @@ export const CheckCommandsSchema = z.strictObject({
   test: CommandSchema.optional(),
   /** Opens the web UI for the design review (see `PreviewSchema`). Absent for work without a web UI. */
   preview: PreviewSchema.optional(),
+  /**
+   * Draws the screens of a program that opens its own window, such as a game or a native app, without opening one: one
+   * PNG file per screen, in the folder `LARKCODE_PICTURES` names. The design review looks at those.
+   */
+  pictures: CommandSchema.optional(),
 });
 export type CheckCommands = z.infer<typeof CheckCommandsSchema>;
 

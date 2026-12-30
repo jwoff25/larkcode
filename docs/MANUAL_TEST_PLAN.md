@@ -5534,6 +5534,19 @@ back for how it looks. No `larkcode-preview` file ends up in the project.
 
 **Expected:** both succeed, `Cargo.lock` is one of the chunk's files, and no review asked the chunker for it.
 
+### CR-18 A program with its own window is looked at too
+
+1. In an empty folder, ask for a small Rust game with two screens that opens a window, and approve the HLD and LLD. Do it
+   once in the app and once with the CLI, with a planner model that reads images.
+2. Deliver the first chunk that draws something, then one that changes nothing on screen.
+3. Ask for a visible fix, such as "the title is too small".
+4. Run `larkcode config set checks.pictures "false"`, and deliver one more chunk.
+
+**Expected:** the HLD's checks list a `pictures` command. After the drawing chunk's checks the steps say "Reviewing the
+design", with a one-line verdict, and no window opens. The chunk that changes nothing on screen has no such step. The fix
+says "Comparing the screen before and after the fix". With the broken command the chat says there are no pictures and why,
+and the chunk is still delivered. Settings shows the command under **Pictures command**.
+
 ## Notifications (NT)
 
 ### NT-1 A chunk, a quiz and manual tests while you are in another app

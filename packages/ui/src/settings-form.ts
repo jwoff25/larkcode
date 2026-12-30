@@ -42,6 +42,8 @@ export type CheckFields = {
   build: string;
   test: string;
   timeoutSeconds: string;
+  /** Draws the screens of a program with its own window to PNG files, for the design review. */
+  pictures: string;
   /** The command that starts the web UI's dev server for the design review; empty for a static page or none. */
   previewCommand: string;
   /** The page the design review opens: a path in the project, or the dev server's URL. Empty means not set. */
@@ -120,6 +122,7 @@ function toCheckFields(checks: Checks | undefined): CheckFields {
     build: line(checks?.build),
     test: line(checks?.test),
     timeoutSeconds: checks?.timeoutMs === undefined ? "" : String(checks.timeoutMs / 1000),
+    pictures: line(checks?.pictures),
     previewCommand: line(checks?.preview?.command),
     previewUrl: checks?.preview?.url ?? "",
   };
@@ -301,7 +304,7 @@ export function parseSettingsForm(form: SettingsForm): ParsedSettingsForm {
 /** The check commands to save, or undefined when none is set; problems go into `errors` by field. */
 function parseCheckFields(fields: CheckFields, errors: Record<string, string>): Checks | undefined {
   const checks: Checks = {};
-  for (const name of ["setup", "build", "test"] as const) {
+  for (const name of ["setup", "build", "test", "pictures"] as const) {
     if (fields[name].trim() === "") continue;
     const parsed = parseCommandLine(fields[name]);
     if (parsed.ok) checks[name] = parsed.command;

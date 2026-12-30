@@ -43,6 +43,7 @@ import { dropKeptAfter, keptChunksAfter, takeKeptChunk } from "./kept-chunks.js"
 import { withInstallStep, withLockfiles } from "./lockfiles.js";
 import type { PageRenderer } from "./page-audit.js";
 import type { SessionOptions } from "./phases.js";
+import { drawsPictures, pictureFixReviewer } from "./picture-review.js";
 import { commitExplorer, commitSource, snapshotExplorer } from "./project-tools.js";
 import type { RequestFocus } from "./relevant-files.js";
 import { withCorrections } from "./review-outcome.js";
@@ -500,9 +501,14 @@ export async function designReviewFor(context: {
   startSha: string;
 }): Promise<DesignReviewContext | undefined> {
   const { store, config, spec, planChunk, options, worktree, env, startSha } = context;
-  if (planChunk.wholeRequest || uiKindOfFiles(planChunk.files) !== "web") return undefined;
-  const mocks = mocksOf(spec);
+  if (planChunk.wholeRequest) return undefined;
   const isReviewed = designReviewOn(config);
+  const isWeb = uiKindOfFiles(planChunk.files) === "web";
+  const { preview, pictures } = config.checks ?? {};
+  // Any file may change what a program draws, so its pictures tell whether there is something to look at.
+  const drawn = isReviewed && (!isWeb || preview === undefined) ? pictures : undefined;
+  if (!isWeb && drawn === undefined) return undefined;
+  const mocks = mocksOf(spec);
   if (!isReviewed && mocks.length === 0) return undefined;
   const design = await store.readDesign();
   if (design.system === null && !specHasDesignDirection(spec)) return undefined;
@@ -517,7 +523,8 @@ export async function designReviewFor(context: {
     spec,
     design,
     referenceImages: await loadReferenceImages(store, design.references, MAX_REVIEW_REFERENCES),
-    preview: config.checks?.preview,
+    preview,
+    pictures: drawn,
     signal: options.signal,
   };
 }
@@ -721,8 +728,9 @@ async function reviewerOfFix(
     // A fix may lie in any file of the project, so what decides is whether that project has a web UI.
     planChunk: { ...chunk, files: [...chunk.files, ...(await git.listFilesAt(sentBack.sha))] },
   });
+  const { sha: shownSha, reason: request } = sentBack;
+  if (design && drawsPictures(design)) return pictureFixReviewer(design, { request, chunk, shownSha });
   const { reviewer, renderPage } = design ?? {};
   if (!design || !reviewer || !renderPage) return undefined;
-  const { sha: shownSha, reason: request } = sentBack;
   return fixReviewer({ ...design, reviewer, renderPage }, { request, chunk, shownSha });
 }

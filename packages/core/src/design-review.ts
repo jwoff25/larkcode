@@ -1,5 +1,5 @@
 import type { MessageImage, ModelProvider } from "@larkcode/providers";
-import type { DesignFile, PlanChunk, Preview } from "@larkcode/schema";
+import type { Command, DesignFile, PlanChunk, Preview } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate, trackActivity } from "./activity.js";
 import type { CheckWorktree } from "./checks.js";
@@ -166,7 +166,7 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
 };
 
 /** `designReviewPrompt`, but the reviewer has to go through each screenshot part by part before it judges. */
-const thoroughDesignReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
+export const thoroughDesignReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
   ...designReviewPrompt,
   system:
     `${designReviewPrompt.system}\n\n` +
@@ -292,6 +292,8 @@ export interface DesignReviewContext {
   referenceImages: readonly MessageImage[];
   /** The preview the config sets; without one LarkCode looks for a static `index.html`. */
   preview: Preview | undefined;
+  /** Draws the screens of a program with a window of its own, whose pictures are looked at instead of a page. */
+  pictures?: Command;
   /**
    * `thorough` (with the lean start) also compares where things are on the page with the mock, sends back the
    * reviewer's minor problems too, and has the reviewer look again after the fixes. Default `standard`.
@@ -628,7 +630,7 @@ export function openEarlierPages(
   before: ReviewedChunk["before"],
 ): Promise<EarlierCaptures> | undefined {
   const { renderPage, reviewer } = context;
-  if (!renderPage || !reviewer || !before.hasWebUi) return undefined;
+  if (!renderPage || !reviewer || !before.hasWebUi || context.pictures) return undefined;
   const worktree = context.worktree.another();
   return captureEarlierPages({ ...context, worktree }, renderPage, before).finally(() => worktree.dispose());
 }
@@ -654,7 +656,7 @@ async function captureEarlierPages(
 }
 
 /** The HLD's mocks, rendered to compare the page with; none when they can't be. */
-async function renderedMocks(context: DesignReviewContext, renderPage: PageRenderer): Promise<MockCapture[]> {
+export async function renderedMocks(context: DesignReviewContext, renderPage: PageRenderer): Promise<MockCapture[]> {
   if (context.mocks.length === 0) return [];
   try {
     return await trackActivity("Measuring the design's mocks", () =>
@@ -799,7 +801,7 @@ async function lookAtScreenshots(
 }
 
 /** The HLD renders the design system inside its design direction; an edited spec may have dropped it. */
-function directionFor({ spec, design }: DesignReviewContext): string {
+export function directionFor({ spec, design }: DesignReviewContext): string {
   return (
     designDirectionOf(spec) ||
     (design.system ? renderDesignSystem(design.system) : "(none written: judge by the design skills)")

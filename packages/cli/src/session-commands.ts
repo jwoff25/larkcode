@@ -313,7 +313,7 @@ function skippedLater(review: Review | undefined): string[] {
 }
 
 function formatChecks(checks: CheckCommands): string {
-  const parts = (["setup", "build", "test"] as const).flatMap((step) => {
+  const parts = (["setup", "build", "test", "pictures"] as const).flatMap((step) => {
     const command = checks[step];
     return command ? [`${step} \`${command.join(" ")}\``] : [];
   });

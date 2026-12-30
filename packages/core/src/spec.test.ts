@@ -649,6 +649,14 @@ describe("renderSpec", () => {
     );
   });
 
+  it("lists the command that draws a program's screens under the checks", () => {
+    const draft = SpecDraftSchema.parse({
+      ...specDraftFixture({}),
+      checks: { pictures: ["cargo", "run", "--example", "pictures"] },
+    });
+    expect(renderSpec(draft, "r")).toMatch(/- pictures \(.*\): `cargo run --example pictures`/);
+  });
+
   it("renders every section, quoting the request and showing unset checks", () => {
     const value: SpecDraft = {
       title: "T",

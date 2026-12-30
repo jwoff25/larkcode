@@ -22,7 +22,7 @@ import type { z } from "zod";
 /** A model's fields that `models.<role>.<field>` sets, besides `provider` and `model`. */
 const MODEL_OPTIONS = ["baseUrl", "apiKeyEnv", "maxContext", "maxOutputTokens", "effort"] as const;
 type ModelOption = (typeof MODEL_OPTIONS)[number];
-const CHECK_COMMANDS = ["setup", "build", "test"] as const satisfies readonly (keyof CheckCommands)[];
+const CHECK_COMMANDS = ["setup", "build", "test", "pictures"] as const satisfies readonly (keyof CheckCommands)[];
 const BUDGET_FIELDS = ["targetMin", "targetMax", "boilerplateMax"] as const;
 
 /** The keys `larkcode config set` takes, for help and error messages. `<role>` is a role name or `all`. */

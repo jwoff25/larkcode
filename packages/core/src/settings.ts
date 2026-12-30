@@ -90,7 +90,7 @@ export function describeSettingsChanges(before: ProjectSettings, after: ProjectS
   for (const role of RoleSchema.options) {
     compare(`${capitalise(role)} model`, modelText(before.models[role]), modelText(after.models[role]));
   }
-  for (const command of ["setup", "build", "test"] as const) {
+  for (const command of ["setup", "build", "test", "pictures"] as const) {
     compare(`${capitalise(command)} command`, commandText(before.checks, command), commandText(after.checks, command));
   }
   compare("Check time limit", timeoutText(before.checks), timeoutText(after.checks));
@@ -103,7 +103,7 @@ export function describeSettingsChanges(before: ProjectSettings, after: ProjectS
   return changes;
 }
 
-function commandText(checks: Checks | undefined, command: "setup" | "build" | "test"): string {
+function commandText(checks: Checks | undefined, command: "setup" | "build" | "test" | "pictures"): string {
   const words = checks?.[command];
   return words ? formatCommandLine(words) : "not set";
 }

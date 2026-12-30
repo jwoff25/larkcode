@@ -48,7 +48,7 @@ interface FixReviewInput {
   isOwnPage: boolean;
 }
 
-const fixReviewPrompt: RolePrompt<FixReviewInput, FixVerdict> = {
+export const fixReviewPrompt: RolePrompt<FixReviewInput, FixVerdict> = {
   role: "planner",
   name: "fix_review",
   system:
@@ -182,7 +182,7 @@ export function fixReviewer(
   };
 }
 
-function problemsOf({ verdict, stillWrong, worse }: FixVerdict): string[] {
+export function problemsOf({ verdict, stillWrong, worse }: FixVerdict): string[] {
   return [
     ...(verdict === "not_fixed"
       ? [`What the user said is still wrong on the screen. ${stillWrong || "Nothing about it changed."}`]

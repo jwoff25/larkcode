@@ -127,7 +127,7 @@ export const SmallChangeSchema = z.strictObject({
   /** How the user can check it: a command, or what to look at. */
   verify: z.string().min(1).max(1000),
   /** The project's install, build and test commands, used only when the project has none saved yet. */
-  checks: CheckCommandsSchema.omit({ preview: true }).nullable().default(null),
+  checks: CheckCommandsSchema.omit({ preview: true, pictures: true }).nullable().default(null),
 });
 export type SmallChange = z.infer<typeof SmallChangeSchema>;
 

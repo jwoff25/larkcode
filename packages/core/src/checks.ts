@@ -718,6 +718,24 @@ export class CheckWorktree {
     return result;
   }
 
+  /** Runs a command of the config's on `sha` as its checks run: dependencies installed, the same limit, `env` added. */
+  async runCheckCommandAt(
+    sha: string,
+    command: Command,
+    env: Readonly<Record<string, string>> = {},
+  ): Promise<CommandResult> {
+    const cwd = await this.prepare(sha);
+    const { signal, checks } = this.options;
+    return trackActivity(`Running \`${command.join(" ")}\``, () =>
+      runCommand(command, {
+        cwd,
+        env: { ...this.options.env, ...env },
+        signal,
+        timeoutMs: checks?.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
+      }),
+    );
+  }
+
   /** Removes the worktree and its folder. Safe to call more than once, or when it was never created. */
   async dispose(): Promise<void> {
     await this.stopAhead();
@@ -828,7 +846,7 @@ export async function newTestFailure(
 }
 
 /** How a check command ended, for a progress line: "passed", "failed (exit code 1)", "timed out". */
-function checkResultText(result: CommandResult): string {
+export function checkResultText(result: CommandResult): string {
   if (result.timedOut) return "timed out";
   return result.exitCode === 0 ? "passed" : `failed (exit code ${result.exitCode})`;
 }

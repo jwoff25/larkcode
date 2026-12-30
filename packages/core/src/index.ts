@@ -68,6 +68,7 @@ export * from "./outline-plan.js";
 export * from "./page-audit.js";
 export * from "./permissions.js";
 export * from "./phases.js";
+export * from "./picture-review.js";
 export * from "./planning.js";
 export * from "./prefetch.js";
 export * from "./preview-server.js";

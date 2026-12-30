@@ -43,6 +43,7 @@ values before writing.
 | `checks`             | The project's `setup`, `build` and `test` commands, as argument lists; written with the spec                                                                                      |
 | `checks.timeoutMs`   | Time limit for each check command                                                                                                                                                 |
 | `checks.preview`     | How the design review opens a web UI: `{ "url": "index.html" }`, or `{ "command": [...], "url": "http://localhost:{port}/" }` for a dev server (`{port}` is a free port)          |
+| `checks.pictures`    | Draws the screens of a game or native app to PNG files in the folder `LARKCODE_PICTURES` names, without opening a window, for the design review                                   |
 | `design.review`      | `false` turns off the design review of UI chunks (see below); absent means on                                                                                                     |
 | `chunks.loop`        | `false` has the chunker write each chunk in one answer instead of step by step with tools; absent means on                                                                        |
 | `chunks.review`      | `false` turns off the logic review of each chunk; absent means on                                                                                                                 |
@@ -116,7 +117,9 @@ screenshotted in each of those views and checked: contrast, tap targets, sideway
 without alt text, errors in the console, and fonts, sizes and colours outside the design system. The planner model
 looks at the screenshots against the design direction, and what it and the checks find goes back to the chunker once
 before you see the chunk. The planner model must read images for the screenshot review; without one, or in the CLI,
-only the checks run. **Screenshot and review UI chunks** in Settings (or `larkcode config set design.review off`)
+only the checks run. A game or
+native app has no page to open: there the `checks.pictures` command draws its screens to picture files, and the planner
+model compares those with the mocks, in the CLI too. **Screenshot and review UI chunks** in Settings (or `larkcode config set design.review off`)
 turns off the checks
 and the planner's look; comparing the page with its mock stays on, since it calls no model but the chunker, to fix what
 differs.

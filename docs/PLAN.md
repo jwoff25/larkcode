@@ -1194,6 +1194,15 @@ at before the user sees them:
   `design.review` in `config.json` (absent means on; Settings or `larkcode config set design.review off`) turns it
   off, but for the mock comparison. Cost per UI chunk: a page load per viewport and mock, one planner call with 2 to 7
   images, and at most two chunker calls (four when the page still differs from its mock).
+- **Pictures of a program with its own window** (`picture-review.ts`): a game or native app has no page to open, so the
+  planner sets `checks.pictures`, a command that draws each screen to a PNG file in the folder `LARKCODE_PICTURES`
+  names, with the program's own drawing code and no window. The first chunk that draws a screen builds it and later ones
+  extend it. After a chunk passes its checks the command runs in the check worktree at the chunk and at the version
+  before it; only pictures that changed (at most 4) go to the planner model, with the same screens before the chunk and
+  the mocks (as pictures when there is a page renderer, else their code in the design direction). The prompts are the
+  design review's; a thorough review looks once more after the fixes. A fix the user asks for is compared the same way
+  as a page's. It needs no page renderer, so it works in the CLI too. A command that fails, or a model that can't read
+  images, leaves a note and never stops a chunk.
 - **What is left alone**: elements a later chunk's intent or items name (`textsForLater`) aren't measured or restyled,
   and the reviewer is told what later chunks do. A screen a later chunk removes only has to stay usable: polishing the
   old lobby of a game that was about to lose it took two minutes. A mocked screen of the chunk's that the opened page doesn't show is

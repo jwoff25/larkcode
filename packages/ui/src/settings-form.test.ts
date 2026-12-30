@@ -115,13 +115,19 @@ describe("the settings form", () => {
   });
 
   it("shows the check commands as command lines and the time limit in seconds, and reads them back", () => {
-    const checks = { setup: ["npm", "install"], build: ["npm", "run", "build all"], timeoutMs: 90_000 };
+    const checks = {
+      setup: ["npm", "install"],
+      build: ["npm", "run", "build all"],
+      timeoutMs: 90_000,
+      pictures: ["make", "shots"],
+    };
     const fields = toSettingsForm({ ...SETTINGS, checks });
     expect(fields.checks).toEqual({
       setup: "npm install",
       build: 'npm run "build all"',
       test: "",
       timeoutSeconds: "90",
+      pictures: "make shots",
       previewCommand: "",
       previewUrl: "",
     });
@@ -184,7 +190,15 @@ describe("the settings form", () => {
 
   it("leaves checks out when every field is empty, and marks bad ones", () => {
     const empty = form({
-      checks: { setup: " ", build: "", test: "", timeoutSeconds: "", previewCommand: "", previewUrl: " " },
+      checks: {
+        setup: " ",
+        build: "",
+        test: "",
+        timeoutSeconds: "",
+        pictures: "",
+        previewCommand: "",
+        previewUrl: " ",
+      },
     });
     expect(parseSettingsForm(empty)).toEqual({ ok: true, settings: SETTINGS });
     const bad = form({
@@ -193,6 +207,7 @@ describe("the settings form", () => {
         build: 'npm "run',
         test: "npm test",
         timeoutSeconds: "soon",
+        pictures: "",
         previewCommand: "",
         previewUrl: "",
       },

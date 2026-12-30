@@ -215,6 +215,12 @@ describe("applySetting", () => {
     expect(applySetting(off, "design.review", undefined).design).toEqual({ review: true });
   });
 
+  it("sets the command that draws a program's screens", () => {
+    const changed = applySetting(settings, "checks.pictures", "cargo run --example pictures");
+    expect(changed.checks?.pictures).toEqual(["cargo", "run", "--example", "pictures"]);
+    expect(settingLines(changed)).toContainEqual(["checks.pictures", "cargo run --example pictures"]);
+  });
+
   it("sets and unsets the preview's command and page", () => {
     const withCommand = applySetting(settings, "checks.preview.command", "npx vite --port {port}");
     const withPreview = applySetting(withCommand, "checks.preview.url", "http://localhost:{port}/");

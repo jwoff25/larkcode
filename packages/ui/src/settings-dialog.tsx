@@ -290,6 +290,13 @@ export function SettingsDialog({ settings, onClose }: Props) {
                 error={errors["checks.previewUrl"]}
                 onChange={(previewUrl) => updateChecks({ previewUrl })}
               />
+              <TextField
+                label="Pictures command"
+                value={form.checks.pictures}
+                placeholder="such as cargo run --example pictures"
+                error={errors["checks.pictures"]}
+                onChange={(pictures) => updateChecks({ pictures })}
+              />
             </div>
           </fieldset>
 
@@ -300,7 +307,9 @@ export function SettingsDialog({ settings, onClose }: Props) {
               phone widths, checks contrast, tap targets and the design system, and has the planner model review the
               screenshots. What they find goes back to the chunker once before you see the chunk. The planner model must
               read images for the screenshot review. With this off, LarkCode still measures each page against the
-              design's mocks, which calls no model but the chunker to fix what differs.
+              design's mocks, which calls no model but the chunker to fix what differs. For a program with a window of
+              its own, the pictures command draws each screen as a PNG file in the folder LARKCODE_PICTURES names, and
+              the planner model compares those with the mocks.
             </p>
             <label className="radio">
               <input
