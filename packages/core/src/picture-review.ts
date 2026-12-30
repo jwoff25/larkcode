@@ -91,9 +91,10 @@ export async function reviewChunkPictures(
 /** A reviewer of tries at one fix that compares the program's pictures before and after it (see `fixReviewer`). */
 export function pictureFixReviewer(
   context: PictureReviewContext,
-  { request, chunk, shownSha }: ReviewedFix,
+  { request, chunk, shownSha, isChange = false }: ReviewedFix,
 ): FixReviewer {
   const { reviewer, signal } = context;
+  const work = isChange ? "change" : "fix";
   let asSeen: Promise<Picture[]> | undefined;
   return async (sha) => {
     try {
@@ -102,20 +103,23 @@ export function pictureFixReviewer(
       const changed = changedPictures(before, await drawPictures(context, sha));
       // Unchanged pictures say little: what the user means may be a sound, a key or a screen no picture shows.
       if (changed.length === 0) {
-        narrate("The fix changes none of the pictures the program draws of its screens, so try it yourself.");
+        narrate(`The ${work} alters none of the pictures the program draws of its screens, so try it yourself.`);
         return [];
       }
       const earlier = sameScreens(before, changed);
-      const { value } = await trackActivity("Comparing the screen before and after the fix", () =>
+      const { value } = await trackActivity(`Comparing the screen before and after the ${work}`, () =>
         runRole(
           reviewer,
           fixReviewPrompt,
           {
+            isChange,
             request,
             chunk,
             images: [
-              ...earlier.map((picture) => `As the user saw it: ${titleOf(picture)}`),
-              ...changed.map((picture) => `After the fix: ${titleOf(picture)}`),
+              ...earlier.map(
+                (picture) => `${isChange ? "Before the change" : "As the user saw it"}: ${titleOf(picture)}`,
+              ),
+              ...changed.map((picture) => `After the ${work}: ${titleOf(picture)}`),
             ],
             isSame: false,
             isOwnPage: false,
@@ -126,7 +130,7 @@ export function pictureFixReviewer(
       return problemsOf(value);
     } catch (err) {
       if (signal?.aborted) throw err;
-      narrate(`I couldn't compare the screen before and after this fix, so only its tests ran: ${firstLine(err)}`);
+      narrate(`I couldn't compare the screen before and after this ${work}, so only its tests ran: ${firstLine(err)}`);
       return [];
     }
   };

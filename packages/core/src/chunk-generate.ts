@@ -43,6 +43,7 @@ import {
 } from "./design-review.js";
 import { hexColorsIn } from "./design-system.js";
 import { LarkCodeError } from "./errors.js";
+import type { FixReviewer } from "./fix-review.js";
 import { isGeneratedPath } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 import { textsForLater } from "./later-work.js";
@@ -256,7 +257,9 @@ function renderChunkGenerateMessages(
 export const WHOLE_REQUEST_RULE =
   "This one chunk is the whole of a small change the user asked for in chat; nothing comes after it, and there is " +
   "no design to follow. Do everything the brief asks, all of it here, with the smallest edits that do it properly, " +
-  "and leave unrelated code alone. The files listed are a starting point: change or add any other file it needs.";
+  "and leave unrelated code alone. The files listed are a starting point: change or add any other file it needs. If the " +
+  "brief asks for something to be tried, measured or looked at, do that too; what you can't do here, say so in your last " +
+  "message, and never write that it was done.";
 
 /** The existing files a chunk may change to wire its code in: program code, not tests, config or generated files. */
 function wiringFilesOf(paths: readonly string[]): string[] {
@@ -293,6 +296,8 @@ export interface GenerateChunkContext {
   existingPaths?: readonly string[];
   /** Set for a chunk that changes a web UI: its design is reviewed, and what the review finds is fixed once. */
   design?: DesignReviewContext;
+  /** Set for a small change done in one chunk, which has no design: compares the screen before and after it. */
+  screen?: FixReviewer;
   /** The model that reads the finished chunk for bugs and missed requirements. Unset: none does. */
   logicReviewer?: ModelProvider;
   /** Looks up packages' current versions, so a chunk that adds one at an old major version is sent back once. */
@@ -417,8 +422,13 @@ const NOTHING_TO_FIX: ChunkDesignReview = { issues: [], remaining: async () => [
 
 /** What the design review finds in `written`; nothing for a chunk that isn't reviewed or changes nothing. */
 async function reviewedDesign(context: GenerateChunkContext, written: CheckedChunk): Promise<ChunkDesignReview> {
-  const { design, git, baseSha, input } = context;
-  if (!design || written.sha === baseSha) return NOTHING_TO_FIX;
+  const { design, screen, git, baseSha, input } = context;
+  if (written.sha === baseSha) return NOTHING_TO_FIX;
+  if (screen && !written.isFailing) {
+    const look = (sha: string) => screen(sha, written.output.files);
+    return { ...NOTHING_TO_FIX, issues: await look(written.sha), remaining: look };
+  }
+  if (!design) return NOTHING_TO_FIX;
   const { chunk, laterChunks } = input;
   const reviewed = {
     sha: written.sha,

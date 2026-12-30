@@ -12,7 +12,8 @@ import type { StatePreview } from "./state-preview.js";
 import { uiKindOfFiles } from "./ui-skills.js";
 
 // A fix the user asked for passes every test and can still change nothing on the screen, or spoil what is next to it.
-// So the screen they spoke of is opened at the version they saw and at the fixed one, and the planner compares the two.
+// So the screen they spoke of is opened at the version they saw and at the fixed one, and the planner compares the two. A
+// small change done in one chunk, which has no design to be reviewed against, is looked at the same way.
 
 /** Most things the reviewer may say a fix made worse. */
 const MAX_WORSE = 4;
@@ -38,6 +39,8 @@ const FixReviewSchema = z.strictObject({
 type FixVerdict = z.infer<typeof FixReviewSchema>;
 
 interface FixReviewInput {
+  /** Whether it is a small change to the project rather than a fix of a chunk. */
+  isChange: boolean;
   /** The user's own words. */
   request: string;
   chunk: Pick<PlanChunk, "title" | "intent">;
@@ -52,13 +55,15 @@ export const fixReviewPrompt: RolePrompt<FixReviewInput, FixVerdict> = {
   role: "planner",
   name: "fix_review",
   system:
-    "You check a fix in LarkCode, a coding harness that builds software in small reviewed chunks. The user tried a " +
-    "chunk and said what is wrong with it. You see the screen as they saw it and as it is after the fix. Answer one " +
-    "question: is what they said gone, and is nothing else worse?\n\n" +
+    "You check a fix in LarkCode, a coding harness that builds software in small reviewed chunks. The user either " +
+    "tried a chunk and said what is wrong with it, or asked for a small change to their project. You see the screen " +
+    "as it was before and as it is after the work, which is called the fix here in both cases. Answer one question: " +
+    "is what they asked for there to see, and is nothing else worse?\n\n" +
     "- Find the place they mean first. In `widths`, say for each width what is really there before and after, from " +
     "the pictures and not from what the fix was meant to do.\n" +
-    "- `fixed`: what they asked for can be seen at every width where it applies. `not_fixed`: the place is in the " +
-    "pictures and what they said is still wrong there, or nothing about it changed; say in `stillWrong` what you see " +
+    "- `fixed`: what they asked for can be seen at every width where it applies, all of it. `not_fixed`: the place " +
+    "is in the pictures and what they said is still wrong or missing there, or nothing about it changed; say in " +
+    "`stillWrong` what you see " +
     "and what has to change. `not_shown`: the pictures can't tell, because the place or state they mean isn't in " +
     "them, or it is about what happens (a click, a sound, saved data) rather than how something looks.\n" +
     "- In `worse`, list only what looks worse after the fix than before it, such as a part that is gone, cut off, " +
@@ -66,11 +71,11 @@ export const fixReviewPrompt: RolePrompt<FixReviewInput, FixVerdict> = {
     "isn't worse, and neither is anything that was already wrong before, nor data that differs between two visits.\n" +
     "- Never ask for anything else: they saw the rest of this screen and were fine with it.",
   schema: FixReviewSchema,
-  render: ({ request, chunk, images, isSame, isOwnPage }) => [
+  render: ({ isChange, request, chunk, images, isSame, isOwnPage }) => [
     {
       role: "user",
       content: [
-        `What the user said:\n${request}`,
+        `${isChange ? "The change the user asked for" : "What the user said"}:\n${request}`,
         `The chunk: ${chunk.title}\nIntent: ${chunk.intent}`,
         ...(isOwnPage
           ? [
@@ -89,8 +94,10 @@ export const fixReviewPrompt: RolePrompt<FixReviewInput, FixVerdict> = {
 export interface ReviewedFix {
   request: string;
   chunk: PlanChunk;
-  /** The commit of the version the user sent back. */
+  /** The commit of the version the user sent back; for a change, of the project before it. */
   shownSha: string;
+  /** Set for a small change to the project, done in one chunk: `request` is what it should do. */
+  isChange?: boolean;
 }
 
 /** Looks at the screen with the fix at `sha`, whose chunk has `files`: what is wrong with it, or empty. */
@@ -102,8 +109,9 @@ export type FixReviewer = (sha: string, files: readonly FileContent[]) => Promis
  */
 export function fixReviewer(
   context: DesignReviewContext & { reviewer: ModelProvider; renderPage: PageRenderer },
-  { request, chunk, shownSha }: ReviewedFix,
+  { request, chunk, shownSha, isChange = false }: ReviewedFix,
 ): FixReviewer {
+  const work = isChange ? "change" : "fix";
   const { renderPage, reviewer, git, signal } = context;
   let firstPage: Promise<PageCapture[]> | undefined;
   /** The page made for the fix, once the first page turned out not to show it; undefined inside when none can. */
@@ -111,16 +119,17 @@ export function fixReviewer(
 
   const compare = async (before: readonly PageCapture[], after: readonly PageCapture[]): Promise<FixVerdict> => {
     const isOwnPage = after.some(({ state }) => state !== undefined);
-    const { value } = await trackActivity("Comparing the screen before and after the fix", () =>
+    const { value } = await trackActivity(`Comparing the screen before and after the ${work}`, () =>
       runRole(
         reviewer,
         fixReviewPrompt,
         {
+          isChange,
           request,
           chunk,
           images: [
-            ...before.map((page) => `As the user saw it${placeOf(page)}`),
-            ...after.map((page) => `After the fix${placeOf(page)}`),
+            ...before.map((page) => `${isChange ? "Before the change" : "As the user saw it"}${placeOf(page)}`),
+            ...after.map((page) => `After the ${work}${placeOf(page)}`),
           ],
           isSame: looksTheSame(before, after),
           isOwnPage,
@@ -138,7 +147,10 @@ export function fixReviewer(
       firstPage ??= openPreview(context, renderPage, shownSha).then((pages) => pages ?? []);
       const before = await firstPage;
       const after = (await openPreview(context, renderPage, sha)) ?? [];
-      if (after.length === 0) return [];
+      if (after.length === 0) {
+        if (isChange) narrate("I don't know how to open this project's page, so nobody has looked at the screen yet.");
+        return [];
+      }
       const measured = newlyMeasured(before, after);
       // A page that didn't change at all doesn't show the place, or the fix does nothing there: its own page tells.
       if (before.length > 0 && !looksTheSame(before, after)) {
@@ -165,7 +177,7 @@ export function fixReviewer(
     if (after.length === 0 || ownPage.before.length === 0) return [];
     const verdict = await compare(ownPage.before, after);
     if (verdict.verdict === "not_shown" && isFirstLook) {
-      narrate("Pictures of the screen can't show whether this fix works, so try it yourself.");
+      narrate(`Pictures of the screen can't show whether this ${work} works, so try it yourself.`);
     }
     return [...newlyMeasured(ownPage.before, after), ...problemsOf(verdict)];
   };
@@ -176,7 +188,7 @@ export function fixReviewer(
     } catch (err) {
       if (signal?.aborted) throw err;
       const why = err instanceof LarkCodeError ? `: ${err.message.split("\n")[0]}` : "";
-      narrate(`I couldn't compare the screen before and after this fix, so only its tests ran${why}`);
+      narrate(`I couldn't compare the screen before and after this ${work}, so only its tests ran${why}`);
       return [];
     }
   };

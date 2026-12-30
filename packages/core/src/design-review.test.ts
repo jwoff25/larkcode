@@ -72,6 +72,7 @@ describe("viewportsFor", () => {
   it("checks phones too, except for desktop apps", () => {
     expect(viewportsFor("A web app for teachers")).toEqual([DESKTOP_VIEWPORT, MOBILE_VIEWPORT]);
     expect(viewportsFor("Built with Electron")).toEqual([DESKTOP_VIEWPORT]);
+    expect(viewportsFor("Move the lamps, also on tablets")).toHaveLength(3);
   });
 
   it("checks the views the HLD lists, whatever kind of app it is", () => {

@@ -36,7 +36,7 @@ import { type ExplainedFile, explainPrompt } from "./explain.js";
 import { explanationWithout } from "./explain-fallback.js";
 import { type ExplanationToCorrect, explanationToCorrect } from "./explain-fix.js";
 import { describeFiles, fileSummariesBefore } from "./file-summaries.js";
-import { type FixReviewer, fixReviewer } from "./fix-review.js";
+import { type FixReviewer, fixReviewer, type ReviewedFix } from "./fix-review.js";
 import { isLockfile } from "./generated-files.js";
 import { type Checkpoint, GitHelper } from "./git.js";
 import { dropKeptAfter, keptChunksAfter, takeKeptChunk } from "./kept-chunks.js";
@@ -448,7 +448,11 @@ export async function generateForPlan(
   try {
     const { baseSha: startSha } = await store.readAnswerKey();
     const designReview = await designReviewFor({ store, config, spec, planChunk, options, worktree, env, startSha });
+    const screen = planChunk.wholeRequest
+      ? await reviewerOfChange({ git, worktree, baseSha, chunk: planChunk }, { store, config, spec, options })
+      : undefined;
     const writtenSha = await generateChunk({
+      screen,
       design: designReview && lean ? { ...designReview, depth: "thorough" } : designReview,
       loop,
       start: lean ? "lean" : "full",
@@ -489,8 +493,8 @@ export async function generateForPlan(
 /**
  * What the design review of a chunk needs, or undefined when the chunk isn't reviewed: the review is off and the HLD has
  * no mocks (with mocks, the page is still compared with them, as that calls no model), the chunk doesn't change a web
- * UI, it is a small change done in one chunk (which should be quick), or the task has no design
- * (no design direction or design system in its HLD).
+ * UI, or the task has no design (no design direction or design system in its HLD), as a small change done in one chunk:
+ * `reviewerOfChange` looks at that. `needsDesign: false` leaves out that last condition.
  */
 export async function designReviewFor(context: {
   store: HarnessStore;
@@ -501,9 +505,10 @@ export async function designReviewFor(context: {
   worktree: CheckWorktree;
   env: Readonly<Record<string, string>>;
   startSha: string;
+  needsDesign?: boolean;
 }): Promise<DesignReviewContext | undefined> {
-  const { store, config, spec, planChunk, options, worktree, env, startSha } = context;
-  if (planChunk.wholeRequest) return undefined;
+  const { store, config, spec, planChunk, options, worktree, env, startSha, needsDesign = true } = context;
+  if (planChunk.wholeRequest && needsDesign) return undefined;
   const isReviewed = designReviewOn(config);
   const isWeb = uiKindOfFiles(planChunk.files) === "web";
   const { preview, pictures } = config.checks ?? {};
@@ -513,7 +518,7 @@ export async function designReviewFor(context: {
   const mocks = mocksOf(spec);
   if (!isReviewed && mocks.length === 0) return undefined;
   const design = await store.readDesign();
-  if (design.system === null && !specHasDesignDirection(spec)) return undefined;
+  if (needsDesign && design.system === null && !specHasDesignDirection(spec)) return undefined;
   return {
     // It judges pictures, which no language guide helps with.
     reviewer: isReviewed ? aboutLanguages(options.providerFor("planner"), []) : undefined,
@@ -720,20 +725,40 @@ async function alternativeForChunk(
 /** What looks at the screen after a fix the user asked for; undefined for work whose design isn't reviewed. */
 async function reviewerOfFix(
   { git, worktree, baseSha, input }: WriteAlternativeContext,
-  { store, config, spec, options }: Pick<WriteChunkContext, "store" | "options"> & { config: Config; spec: string },
+  { store, config, spec, options }: ScreenSettings,
 ): Promise<FixReviewer | undefined> {
   const { chunk } = input;
   const sentBack = chunk.attempts.at(-1);
   if (!isFixing(chunk) || sentBack?.sha === undefined || sentBack.reason === undefined) return undefined;
+  const reviewed = { request: sentBack.reason, chunk, shownSha: sentBack.sha };
+  return screenReviewer({ git, worktree, baseSha }, reviewed, { store, config, spec, options });
+}
+
+/** What looks at the screen before and after a small change done in one chunk; undefined for one no screen shows. */
+function reviewerOfChange(
+  { git, worktree, baseSha, chunk }: { git: GitHelper; worktree: CheckWorktree; baseSha: string; chunk: PlanChunk },
+  settings: ScreenSettings,
+): Promise<FixReviewer | undefined> {
+  const reviewed = { request: settings.spec, chunk, shownSha: baseSha, isChange: true };
+  return screenReviewer({ git, worktree, baseSha }, reviewed, settings);
+}
+
+type ScreenSettings = Pick<WriteChunkContext, "store" | "options"> & { config: Config; spec: string };
+
+async function screenReviewer(
+  { git, worktree, baseSha }: { git: GitHelper; worktree: CheckWorktree; baseSha: string },
+  reviewed: ReviewedFix,
+  { store, config, spec, options }: ScreenSettings,
+): Promise<FixReviewer | undefined> {
+  const { chunk, shownSha, isChange } = reviewed;
   const env = scrubEnv(options.env, apiKeyEnvNames(config));
   const design = await designReviewFor({
-    ...{ store, config, spec, options, worktree, env, startSha: baseSha },
-    // A fix may lie in any file of the project, so what decides is whether that project has a web UI.
-    planChunk: { ...chunk, files: [...chunk.files, ...(await git.listFilesAt(sentBack.sha))] },
+    ...{ store, config, spec, options, worktree, env, startSha: baseSha, needsDesign: !isChange },
+    // The work may lie in any file of the project, so what decides is whether that project has a web UI.
+    planChunk: { ...chunk, files: [...chunk.files, ...(await git.listFilesAt(shownSha))] },
   });
-  const { sha: shownSha, reason: request } = sentBack;
-  if (design && drawsPictures(design)) return pictureFixReviewer(design, { request, chunk, shownSha });
+  if (design && drawsPictures(design)) return pictureFixReviewer(design, reviewed);
   const { reviewer, renderPage } = design ?? {};
   if (!design || !reviewer || !renderPage) return undefined;
-  return fixReviewer({ ...design, reviewer, renderPage }, { request, chunk, shownSha });
+  return fixReviewer({ ...design, reviewer, renderPage }, reviewed);
 }

@@ -168,7 +168,7 @@ describe("the review of the pictures a program draws of its screens", () => {
     });
     expect(looksIn(planner.requests[0]?.messages[0]?.images)).toEqual(["small", "navy"]);
     expect(planner.requests).toHaveLength(1);
-    expect(notes.join("\n")).toContain("The fix changes none of the pictures");
+    expect(notes.join("\n")).toContain("The fix alters none of the pictures");
   });
 
   it("sends what it finds in a written chunk back to the chunker, for files of any kind", async () => {

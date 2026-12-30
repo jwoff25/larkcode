@@ -600,6 +600,8 @@ an approved alternative) re-plans only the chunks it affects, and the user appro
   faults count too. When the first page is unchanged or doesn't show the place, a state preview is written for the
   user's words and opened at both. What is found goes back once; a second try that is no better is dropped, and what is
   still open is told. Behaviour a picture can't show is let through. Before this, six faults of fixes passed every test.
+  A small change done in one chunk has no design to be reviewed against, so its screen is compared with the one before
+  it in the same way (`reviewerOfChange`), next to the logic review, at a tablet's width too when the request names one.
 - **Approving a change of direction → REPLAN.** When an approval brings a direction change (from the review) or an
   approved alternative (which also adds a decisions-log entry naming the rejected approach and the new one), and
   chunks remain, the session moves to REPLAN with the change recorded in `replan.json`. The CLI runs the re-plan at

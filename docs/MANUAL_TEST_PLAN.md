@@ -5544,6 +5544,16 @@ the changed code describe it as it is now. `log.jsonl` has a `chunk_explanation_
 the chunker goes on once; what is then still wrong is listed under "Still open after the fix". The third one isn't sent
 back for how it looks. No `larkcode-preview` file ends up in the project.
 
+### CR-21 A small change is checked on the screen
+
+1. In a project with a page that LarkCode can open, with no task under way, ask in the chat for a small visible change,
+   such as "make the headline larger, also on tablets".
+2. Ask for one that no page shows, such as "use port 4000".
+
+**Expected:** the first one is done in one chunk, and while it is reviewed the steps say "Comparing the screen before and
+after the change". What is missing or got worse goes back to the chunker before the chunk is shown. The second one opens
+no page.
+
 ### CR-17 A new Rust project gets its lockfile and formatted code
 
 1. In an empty folder, ask for a small Rust program that uses one crate, and approve the plan.

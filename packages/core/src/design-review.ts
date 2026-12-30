@@ -270,7 +270,8 @@ export function viewportsFor(spec: string): Viewport[] {
   const supported = VIEWPORTS.filter(({ name }) => views.includes(name));
   if (supported.length > 0) return supported;
   const isDesktopApp = /\b(?:electron|tauri|desktop app(?:lication)?s?)\b/i.test(spec);
-  return isDesktopApp ? [DESKTOP_VIEWPORT] : [DESKTOP_VIEWPORT, MOBILE_VIEWPORT];
+  if (isDesktopApp) return [DESKTOP_VIEWPORT];
+  return /\b(?:tablets?|ipads?)\b/i.test(spec) ? [...VIEWPORTS] : [DESKTOP_VIEWPORT, MOBILE_VIEWPORT];
 }
 
 /** What reviewing a chunk's design needs, besides the chunk. */
