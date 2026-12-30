@@ -15,7 +15,6 @@ import {
   type Warning,
 } from "ai";
 import { z } from "zod";
-import { DraftedCode } from "./drafted-code.js";
 import { errorMessage, ProviderRequestError } from "./errors.js";
 import { InlineThoughts } from "./inline-thoughts.js";
 import { estimateRequestTokens, fractionalTokens } from "./prompt-size.js";
@@ -124,13 +123,9 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
 
   async function generate(request: TextRequest): Promise<TextResponse> {
     if (request.thinking === false || options.isAlwaysQuick) return generateQuickly(request);
-    const response = await attempt(request, {
-      thinkingLimit: limitFor(request),
-      maxDraftLines: request.maxDraftLines,
-    });
+    const response = await attempt(request, { thinkingLimit: limitFor(request) });
     if (!("stoppedThinking" in response)) return response;
-    const { stoppedThinking: thoughts, wasDrafting } = response;
-    const stopped = { thoughts, wasDrafting, inputTokens: estimateRequestTokens(request) };
+    const stopped = { thoughts: response.stoppedThinking, inputTokens: estimateRequestTokens(request) };
     return answerFrom(stopped, request);
   }
 
@@ -155,7 +150,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
 
   /** Asks again after the model thought up to its limit, for an answer that builds on those thoughts. */
   async function answerFrom(stopped: Stopped, request: TextRequest): Promise<TextResponse> {
-    const note = stopThinkingNote(stopped, request.tools !== undefined);
+    const note = stopThinkingNote(stopped.thoughts, request.tools !== undefined);
     const messages = request.keepsCache ? withNote(request.messages, note) : withPerCallText(request.messages, note);
     return withStopped(await generateQuickly({ ...request, messages }), stopped);
   }
@@ -177,16 +172,12 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
 
   /**
    * One call, with `quick` in place of the usual provider options. With `thinkingLimit`, a model that thinks past it is
-   * stopped, and only its thoughts are returned; with `maxDraftLines`, so is one that writes more lines of code in them.
+   * stopped, and only its thoughts are returned.
    */
   async function attempt(
     request: TextRequest,
-    {
-      thinkingLimit,
-      maxDraftLines,
-      quick,
-    }: { thinkingLimit?: number; maxDraftLines?: number; quick?: ProviderOptions },
-  ): Promise<TextResponse | { stoppedThinking: string; wasDrafting: boolean }> {
+    { thinkingLimit, quick }: { thinkingLimit?: number; quick?: ProviderOptions },
+  ): Promise<TextResponse | { stoppedThinking: string }> {
     const total = AbortSignal.timeout(options.maxRequestMs ?? MAX_REQUEST_MS);
     const idle = idleTimer(timeoutMs);
     const overthinking = new AbortController();
@@ -217,17 +208,14 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
       let thoughts = "";
       let thoughtTokens = 0;
       let isAnswering = false;
-      let wasDrafting = false;
       const inline = new InlineThoughts();
-      const draft = new DraftedCode();
       /** Passes a piece of reasoning on. True once the model has thought past its limit. */
       const think = (thought: string): boolean => {
         request.onReasoning?.(thought);
         if (thinkingLimit === undefined) return false;
         thoughts += thought;
         thoughtTokens += fractionalTokens(thought);
-        wasDrafting = maxDraftLines !== undefined && draft.push(thought) > maxDraftLines;
-        return !isAnswering && (wasDrafting || thoughtTokens > thinkingLimit);
+        return !isAnswering && thoughtTokens > thinkingLimit;
       };
       const maxReplyTokens = request.maxReplyTokens ?? Number.POSITIVE_INFINITY;
       let answered = "";
@@ -251,12 +239,12 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         if (part.type === "reasoning-delta" && part.text !== "") {
           if (!think(part.text)) continue;
           overthinking.abort();
-          return { stoppedThinking: thoughts, wasDrafting };
+          return { stoppedThinking: thoughts };
         } else if (part.type === "text-delta" && part.text !== "") {
           const { thought, text } = inline.push(part.text);
           if (thought !== "" && think(thought)) {
             overthinking.abort();
-            return { stoppedThinking: thoughts, wasDrafting };
+            return { stoppedThinking: thoughts };
           }
           if (text === "") continue;
           isAnswering = true;
@@ -314,22 +302,15 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
 /** What the calls stopped at the thinking limit thought in all, and about how much they sent. */
 interface Stopped {
   thoughts: string;
-  /** Stopped for the code it wrote in its thoughts (`TextRequest.maxDraftLines`), so nothing has checked its cases yet. */
-  wasDrafting: boolean;
   inputTokens: number;
 }
 
-const DRAFT_NOTE =
-  " Your thoughts stopped in the middle of the code, before you had gone through what can go wrong. So first name, in " +
-  "a line or two, the unusual inputs, limits and states that the request's rules cover, then handle each of them in the " +
-  "code you write.";
-
-function stopThinkingNote({ thoughts, wasDrafting }: Stopped, hasTools: boolean): string {
+function stopThinkingNote(thoughts: string, hasTools: boolean): string {
   return (
     "You have already thought about this, up to the limit on thinking. Your thoughts so far:\n" +
     `<thoughts>\n${thoughts}\n</thoughts>\n` +
     "Now act on them without thinking further: keep what they settle, and take the simplest option that fits the " +
-    `request for anything still open. ${hasTools ? "Call the tools for everything you have decided on, all in this one reply: each file to read and each edit to make." : "Give the answer asked for above."}${wasDrafting ? DRAFT_NOTE : ""}`
+    `request for anything still open. ${hasTools ? "Call the tools for everything you have decided on, all in this one reply: each file to read and each edit to make." : "Give the answer asked for above."}`
   );
 }
 

@@ -33,7 +33,6 @@ The first public release.
 - Chunks are written, tested and reviewed with input that goes on or repeats in mind, such as a key held down.
 - What you had fixed in one chunk is remembered when later chunks are written.
 - After a small change done in one chunk, LarkCode compares the screen before and after it, as it does after a fix.
-- Chunks are written faster by models that used to write the code twice: once in their thoughts, once for real.
 - When your ChatGPT plan runs out, LarkCode says when the limit resets, if OpenAI tells it.
 - When a review changes a chunk, its explanation is corrected instead of written again.
 - Files a chunk writes are formatted before they are checked: Rust and Go with `rustfmt` and `gofmt`, others with the

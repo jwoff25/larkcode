@@ -375,7 +375,7 @@ describe("a chunk with a lean start", () => {
   it("keeps to the prompt cache, and gives the logic review the designs in full", async () => {
     const { root } = await leanProject();
     const { chunker, reviews } = await deliver(root, reviewed, { logicProblem: "It needs a comment." });
-    expect(chunker.requests.every((request) => request.keepsCache && request.maxDraftLines)).toBe(true);
+    expect(chunker.requests.every((request) => request.keepsCache)).toBe(true);
     // One request, so there is no cache to keep: stopped at the limit, it is asked again without thinking.
     expect(reviews[0]?.keepsCache).toBeUndefined();
     expect(reviews[0]?.messages[0]?.content).toContain("Adds numbers.");

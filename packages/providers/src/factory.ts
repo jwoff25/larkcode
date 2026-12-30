@@ -149,17 +149,12 @@ export interface CreateProviderOptions {
 export function createProvider(ref: ModelRef, options: CreateProviderOptions): ModelProvider {
   const provider = createForEffort(ref, options);
   const lighter = takesLowEffort(ref) ? createForEffort({ ...ref, effort: "low" }, options) : undefined;
-  const mayStopDrafts = !isThinkingSetByUser(ref) && !isSelfPaced(ref);
   return {
     ...provider,
     generateText: (request) =>
       lighter && request.effort === "low"
         ? lighter.generateText({ ...request, maxOutputTokens: shortOutput(request, ref) })
-        : provider.generateText({
-            ...request,
-            maxThinkingTokens: undefined,
-            maxDraftLines: mayStopDrafts ? request.maxDraftLines : undefined,
-          }),
+        : provider.generateText({ ...request, maxThinkingTokens: undefined }),
   };
 }
 
@@ -174,16 +169,12 @@ function shortOutput({ maxOutputTokens, maxThinkingTokens }: TextRequest, ref: M
 
 /** Whether a request may ask `ref`'s model to think less (see `TextRequest.effort`). */
 function takesLowEffort(ref: ModelRef): boolean {
-  const mayRefuse = ref.provider === "ollama" || ref.provider === "openai-compatible";
-  return !isThinkingSetByUser(ref) && !mayRefuse && !isSelfPaced(ref);
-}
-
-function isThinkingSetByUser(ref: ModelRef): boolean {
-  return (
+  const isSetByUser =
     ref.effort !== undefined ||
     ("thinking" in ref && ref.thinking !== undefined) ||
-    ("thinkingBudget" in ref && ref.thinkingBudget !== undefined)
-  );
+    ("thinkingBudget" in ref && ref.thinkingBudget !== undefined);
+  const mayRefuse = ref.provider === "ollama" || ref.provider === "openai-compatible";
+  return !isSetByUser && !mayRefuse && !isSelfPaced(ref);
 }
 
 function createForEffort(ref: ModelRef, options: CreateProviderOptions): ModelProvider {

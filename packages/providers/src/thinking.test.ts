@@ -144,30 +144,6 @@ describe("the thinking limit", () => {
     expect(chosen.bodies()).toHaveLength(1);
   });
 
-  it("stops a model that drafts the code of its reply in its thoughts, when asked to, unless the user set its thinking", async () => {
-    const deepseek: ModelRef = { provider: "deepseek", model: "deepseek-v4.1-flash" };
-    const drafting = { body: openAiToolReply([], `First the parser.\n${"  const next = read(source);\n".repeat(60)}`) };
-    const drafts = { ...request, maxDraftLines: 20 };
-    const asked = connect(deepseek, [drafting, done]);
-    expect((await asked.provider.generateText(drafts)).stopped).toBeDefined();
-    expect(asked.bodies()).toHaveLength(2);
-    expect(asked.bodies()[1]).toMatchObject(off);
-    const retold = JSON.stringify(asked.bodies()[1]?.messages);
-    expect(retold).toContain("First the parser.");
-    expect(retold).toContain("name, in a line or two, the unusual inputs");
-
-    const others: [ModelRef, typeof request][] = [
-      [deepseek, request],
-      [{ ...deepseek, effort: "high" }, drafts],
-      [{ ...server, model: "openai/gpt-6.2" }, drafts],
-    ];
-    for (const [ref, sent] of others) {
-      const { provider, bodies } = connect(ref, [drafting, done]);
-      await provider.generateText(sent);
-      expect(bodies()).toHaveLength(1);
-    }
-  });
-
   it("counts thinking a server puts in the reply itself", async () => {
     const text = `<think>${"wait ".repeat(40_000)}</think>\nlate`;
     const { provider, bodies } = connect({ ...server, model: "local" }, [{ body: openAiTextReply(text) }, done]);

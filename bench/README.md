@@ -12,8 +12,6 @@ bench` writes the chunks with real models and scores the results with tests the 
 `--no-guides` writes the chunks without the language guides. Run it next to a normal run, with several `--rounds`, to see
 whether a guide helps: the same model does better or worse from one time to the next.
 
-`--let-draft` does the same for stopping a model that writes the code in its thoughts first (`maxDraftLines`).
-
 What the models thought, said and called in each step is in the results' `thoughts` folder: read it to find out what a
 slow step was spent on.
 

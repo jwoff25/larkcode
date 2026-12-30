@@ -37,12 +37,3 @@ export function savingThoughts(provider: ModelProvider, label: string, file: str
     },
   };
 }
-
-/** `provider`, never stopped for writing code in its thoughts: to compare with. */
-export function lettingDraft(provider: ModelProvider): ModelProvider {
-  return {
-    id: provider.id,
-    capabilities: provider.capabilities,
-    generateText: (request) => provider.generateText({ ...request, maxDraftLines: undefined }),
-  };
-}
