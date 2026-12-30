@@ -698,10 +698,15 @@ function renderBrief(title: string, request: string, brief: string): string {
     .concat("\n");
 }
 
-/** A title from the request's first line. */
+/** A title from the request: its first sentence, cut between words when it is long. */
 function requestTitle(request: string): string {
   const line = request.trim().split("\n")[0]?.trim() ?? "";
-  return line.length <= MAX_REQUEST_TITLE ? line : `${line.slice(0, MAX_REQUEST_TITLE - 1).trimEnd()}…`;
+  // A stop ends a sentence only before a capital, so "e.g. this" and "main.rs" don't.
+  const sentence = line.split(/(?<=[.!?])\s+(?=\p{Lu})/u)[0]?.replace(/(?<!\.)\.$/, "") ?? "";
+  if (sentence.length <= MAX_REQUEST_TITLE) return sentence;
+  const cut = sentence.slice(0, MAX_REQUEST_TITLE - 1);
+  // Text with no spaces, such as Chinese or a long URL, is cut where the room ends.
+  return `${(cut.includes(" ") ? cut.replace(/\s+\S*$/, "") : cut).trimEnd()}…`;
 }
 
 /** The paths a chunk may list, each once: the planner's guess may name something outside the project. */

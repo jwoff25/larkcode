@@ -478,6 +478,20 @@ describe("startSmallChange", () => {
   });
 });
 
+describe("a small change's title", () => {
+  it.each([
+    ["Fix main.rs, e.g. the loop. It never ends.", "Fix main.rs, e.g. the loop"],
+    [
+      "Show how many people are waiting in each room beside its name in the list of open rooms on the left",
+      "Show how many people are waiting in each room beside its name in the list of…",
+    ],
+    ["修".repeat(100), `${"修".repeat(79)}…`],
+  ])("comes from the first sentence of %j", async (request, title) => {
+    const chunk = await startSmallChange(await idleProject(), { request, change: undefined });
+    expect(chunk.title).toBe(title);
+  });
+});
+
 describe("startNewTask", () => {
   it("clears the finished task but keeps the settings, log and chat, then waits for a request", async () => {
     const { root, store } = await deliveringProject(await tempDir());

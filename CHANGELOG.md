@@ -25,6 +25,7 @@ The first public release.
 
 ### Changed
 
+- A small change is named after the first sentence of your request, and long names are cut between words.
 - A finished task's request, designs and plan are kept in the state folder (`past-tasks/`) when a new task starts.
 - A large chunk is explained in two requests at once, so its explanation is ready sooner.
 - The design review and the writer check that what you have to find, press or avoid can be seen.

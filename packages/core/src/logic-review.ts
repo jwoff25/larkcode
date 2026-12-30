@@ -161,7 +161,7 @@ const thoroughLogicReviewPrompt: RolePrompt<LogicPromptInput, { problems: Provab
     "the project does the same thing.\n\n" +
     "Look at how the tests get to their result as well. A trick only the test needs (keeping the program alive, waiting " +
     "a little longer, resetting something inside, catching an error nobody expects) often hides what goes wrong for a " +
-    "real caller.\n\n" +
+    "real caller. A loop in a test that ends only when the code is right hangs the checks once it isn't.\n\n" +
     "Copy the words each problem breaks into `requirement`. Read them again before you report it: where they allow " +
     "what the code does, or say nothing about it, it isn't a problem, however you would have done it yourself.\n\n" +
     "Prove what you report where the project has tests like the ones you see: give `test`, a whole new test file with " +
