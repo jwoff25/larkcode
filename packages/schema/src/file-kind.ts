@@ -10,10 +10,10 @@ const TEST_FOLDERS = new Set(["test", "tests", "__tests__", "__test__", "spec", 
 
 /**
  * File names that mark a test: `x.test.ts`, `x.spec.js`, `x_test.go`, `test_x.py`, `XTest.java`, `x_spec.rb`,
- * and a single `test.js` or `tests.py`.
+ * and a single `test.js`, `tests.py` or `tests.rs`.
  */
 const TEST_NAME_PATTERN =
-  /(?:\.(?:test|spec|e2e)\.[^./]+$|_(?:test|spec)\.[^./]+$|^test_[^/]+\.py$|^tests?\.(?:[cm]?[jt]s|py)$|(?:Tests?|Spec|IT)\.(?:java|kt|kts|scala|groovy|cs|fs|swift|m|php)$)/;
+  /(?:\.(?:test|spec|e2e)\.[^./]+$|_(?:tests?|spec)\.[^./]+$|^test_[^/]+\.py$|^tests?\.(?:[cm]?[jt]s|py|rs)$|(?:Tests?|Spec|IT)\.(?:java|kt|kts|scala|groovy|cs|fs|swift|m|php)$)/;
 
 /** Folders of resources and assets: whatever is in them is not code. */
 const RESOURCE_FOLDERS = new Set(["resources", "assets", "static", "public", "images", "img", "fonts", "media"]);

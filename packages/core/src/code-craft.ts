@@ -30,6 +30,9 @@ export const CODE_CRAFT_RULES = [
   "- A person's input goes on and comes again: a key stays down after it did its job, a button is clicked twice, a " +
     "request is retried. Decide what happens then, and test it from start to finish the way a person does it, not " +
     "only one step from a standing start.",
+  "- What a person has to see to use the program (a button, a message, a thing to pick up or keep away from) must not " +
+    "be covered, off the screen or lost against its background. A test that knows where it is can't tell, so where " +
+    "positions come from data, test that nothing is drawn over it.",
   "- When you replace existing code, first note what it does with unusual input (what it skips, trims, defaults, " +
     "sorts or tolerates, and on what condition). Keep all of that unless the change asks for something else, and " +
     "test what is easy to lose.",

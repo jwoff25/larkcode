@@ -25,6 +25,8 @@ The first public release.
 
 ### Changed
 
+- A large chunk is explained in two requests at once, so its explanation is ready sooner.
+- The design review and the writer check that what you have to find, press or avoid can be seen.
 - The HLD keeps your answers and feedback word for word, and the LLD is checked against them.
 - Chunks are written, tested and reviewed with input that goes on or repeats in mind, such as a key held down.
 - What you had fixed in one chunk is remembered when later chunks are written.

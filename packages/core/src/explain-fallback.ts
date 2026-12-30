@@ -23,6 +23,10 @@ const fitting = <T extends z.ZodType>(item: T) =>
       }),
     );
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /** An explanation of which only the summary has to be right. */
 const PartialExplanationSchema = z.object({
   summary: z.string().trim().min(1),
@@ -51,7 +55,9 @@ export function explanationWithout(
   if (!(err instanceof LarkCodeError && err.cause instanceof StructuredOutputError)) throw err;
   const answers = err.cause.attempts.flatMap(({ text }) => {
     const json = extractJson(text);
-    const parsed = json.ok ? PartialExplanationSchema.safeParse(json.value) : undefined;
+    const parsed = json.ok
+      ? PartialExplanationSchema.safeParse(isRecord(json.value) ? { summary: intent, ...json.value } : json.value)
+      : undefined;
     return parsed?.success ? [tidyFor(files, parsed.data)] : [];
   });
   // Later answers may be only corrections to the first.

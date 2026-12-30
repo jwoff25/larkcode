@@ -5527,6 +5527,13 @@ in the project afterwards works. The chunk's Verify section starts with running 
 the changed code describe it as it is now. `log.jsonl` has a `chunk_explanation_repair` call and no full
 `chunk_explanation` after the fix.
 
+### CR-16a A large chunk's explanation comes in two halves
+
+1. Deliver a chunk that adds more than 120 lines, with a model that isn't on Ollama, then a small one.
+
+**Expected:** the large one has two `chunk_explanation` calls in `log.jsonl` that overlap in time, and shows notes, why
+notes, test links, file summaries and what comes next. The small one has one call.
+
 ### CR-16b A chunk fixed from the command line
 
 1. With a chunk on show, run `larkcode fix --problem "<something small>"`, and then `larkcode fix` on a terminal.

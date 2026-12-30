@@ -36,6 +36,8 @@ export const FILE_SUMMARY_RULE =
   "changed about the file. Set before to null, except for a file listed as having no earlier summary: there, before " +
   "is the summary as it would have read before the chunk, and summary is that text updated the same way.";
 
+const NOTHING_ELSE = { unitTests: [], filePurposes: [], folderPurposes: [], fileSummaries: [], next: null };
+
 /** The explainer's notes on one chunk. Core adds the code changes, the ids and the next chunk's title. */
 const ExplanationShapeSchema = z.strictObject({
   summary: z.string().min(1),
@@ -52,6 +54,26 @@ const ExplanationShapeSchema = z.strictObject({
 export type Explanation = z.output<typeof ExplanationShapeSchema>;
 type ExplanationInput = z.input<typeof ExplanationShapeSchema>;
 type LineRange = z.infer<typeof LineRangeSchema>;
+
+/** Which half of an explanation a request asks for, when a large chunk's is written in two (see `explainWithParts`). */
+export type ExplanationPart = "notes" | "overview";
+
+const NOTES = { annotations: true, whyNotes: true } as const;
+const PART_SCHEMAS = {
+  notes: ExplanationShapeSchema.pick(NOTES).transform(
+    (value): Explanation => ({ ...value, ...NOTHING_ELSE, summary: "" }),
+  ),
+  overview: ExplanationShapeSchema.omit(NOTES).transform(
+    (value): Explanation => ({ ...value, annotations: [], whyNotes: [] }),
+  ),
+};
+const PART_NOTES: Record<ExplanationPart, string> = {
+  notes:
+    "Answer with annotations and whyNotes only. Someone else writes the rest of the explanation at this moment, so " +
+    "each note has to make sense on its own.",
+  overview:
+    "Answer with everything but annotations and whyNotes. Someone else writes those at this moment, for the same code.",
+};
 
 /** A file the chunk changed, as it reads afterwards, with its diff. */
 export interface ExplainedFile {
@@ -144,12 +166,21 @@ export function explanationSchema(
   files: readonly ExplainedFile[],
   hasNext: boolean,
 ): z.ZodType<Explanation, ExplanationInput> {
+  return checkedExplanation(ExplanationShapeSchema, files, hasNext);
+}
+
+function checkedExplanation<TInput>(
+  shape: z.ZodType<Explanation, TInput>,
+  files: readonly ExplainedFile[],
+  hasNext: boolean,
+): z.ZodType<Explanation, TInput> {
   const noted = notedFiles(files);
   const lineCounts = new Map([...noted].map(([path, { lines }]) => [path, lines]));
   const folders = touchedFolders(files);
   const changed = [...lineCounts.keys()];
-  return ExplanationShapeSchema.transform((value) => tidyExplanation(value, noted, folders, hasNext)).superRefine(
-    (value, ctx) => {
+  return shape
+    .transform((value) => tidyExplanation(value, noted, folders, hasNext))
+    .superRefine((value, ctx) => {
       const flag = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path, message });
       const checkRange = (path: (string | number)[], file: string, range: { endLine: number }) => {
         const lines = lineCounts.get(file);
@@ -167,8 +198,7 @@ export function explanationSchema(
         if (covers.range !== null) checkRange(["unitTests", i, "covers", "range"], covers.file, covers.range);
       });
       if (hasNext && value.next === null) flag(["next"], "describe how the next chunk connects to this one");
-    },
-  );
+    });
 }
 
 /** Input to the explainer's prompt. */
@@ -190,10 +220,11 @@ export interface ExplainPromptInput {
   correcting?: ExplanationToCorrect;
 }
 
-/** The explainer's prompt for one chunk. */
+/** The explainer's prompt for one chunk, or for one `part` of its explanation. */
 export function explainPrompt(
   files: readonly ExplainedFile[],
   hasNext: boolean,
+  part?: ExplanationPart,
 ): RolePrompt<ExplainPromptInput, Explanation> {
   return {
     role: "explainer",
@@ -221,9 +252,15 @@ export function explainPrompt(
       "- next: how the next chunk builds on this one, or null for the last chunk.\n" +
       "Explain only what the chunk's code shows; don't reveal code from later chunks.\n\n" +
       writingGuide("explanation"),
-    schema: explanationSchema(files, hasNext),
+    schema:
+      part === undefined
+        ? explanationSchema(files, hasNext)
+        : checkedExplanation<unknown>(PART_SCHEMAS[part], files, hasNext && part === "overview"),
     draftOf: ({ correcting }) => correcting?.explanation,
-    render: (input) => [{ role: "user", content: renderExplainInput(input) }],
+    render: (input) => {
+      const content = renderExplainInput(input);
+      return [{ role: "user", content: part === undefined ? content : `${content}\n\n${PART_NOTES[part]}` }];
+    },
   };
 }
 

@@ -9,6 +9,8 @@ describe("fileKind", () => {
     "pkg/server_test.go",
     "test.mjs",
     "shop/tests.py",
+    "demo/src/tests.rs",
+    "src/parser_tests.rs",
     "tests/test_engine.py",
     "app/test_engine.py",
     "src/test/java/com/acme/EngineTest.java",

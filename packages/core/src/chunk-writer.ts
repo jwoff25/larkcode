@@ -32,9 +32,9 @@ import { mocksOf, splitDesignCode } from "./design-code.js";
 import { loadReferenceImages } from "./design-references.js";
 import { type DesignReviewContext, MAX_REVIEW_REFERENCES } from "./design-review.js";
 import { LarkCodeError } from "./errors.js";
-import { type ExplainedFile, explainPrompt } from "./explain.js";
-import { explanationWithout } from "./explain-fallback.js";
+import type { ExplainedFile } from "./explain.js";
 import { type ExplanationToCorrect, explanationToCorrect } from "./explain-fix.js";
+import { explainWithParts } from "./explain-parts.js";
 import { describeFiles, fileSummariesBefore } from "./file-summaries.js";
 import { type FixReviewer, fixReviewer, type ReviewedFix } from "./fix-review.js";
 import { isLockfile } from "./generated-files.js";
@@ -48,7 +48,6 @@ import { drawsPictures, pictureFixReviewer } from "./picture-review.js";
 import { commitExplorer, commitSource, snapshotExplorer } from "./project-tools.js";
 import type { RequestFocus } from "./relevant-files.js";
 import { withCorrections } from "./review-outcome.js";
-import { runRole } from "./roles.js";
 import { renderSnapshot, snapshotAt } from "./snapshot.js";
 import { LEAN_PROJECT_TOKENS, snapshotFor } from "./snapshot-fit.js";
 import { HARNESS_FILES, type HarnessStore } from "./store.js";
@@ -353,9 +352,8 @@ export async function explainChunk(
     ...(await fileSummariesBefore(store, plan, index, paths)),
   ]);
   const nextPlanChunk = nextDeliveredChunk(plan, index);
-  const explanation = await runRole(
+  const explanation = await explainWithParts(
     explainer,
-    explainPrompt(files, nextPlanChunk !== undefined),
     {
       spec,
       depth: config.depth,
@@ -366,10 +364,7 @@ export async function explainChunk(
       summariesBefore,
       correcting,
     },
-    { signal: options.signal },
-  ).then(
-    ({ value }) => value,
-    (err: unknown) => explanationWithout(err, { intent: planChunk.intent, files }),
+    options.signal,
   );
   const fileSummaries = await describeFiles(explainer, {
     files,

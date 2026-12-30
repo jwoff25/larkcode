@@ -118,6 +118,8 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
     "- Look closely at every icon and illustration. A drawing that doesn't read as its subject, has parts that are " +
     "detached, misplaced or cut off, or clashes in style with the rest is major. Fix it by simplifying it, using an " +
     "icon library or removing it, never by adding detail.\n" +
+    "- Whatever the user has to find, press or avoid must be in plain sight in every state where it matters. When it is " +
+    "covered by something, cut off, or barely differs from what is behind it, that is major.\n" +
     "- Judge only what this chunk built. Later chunks add or restyle the parts listed under them: never ask for those, " +
     "even when this chunk's shared styles made an old part look half done.\n" +
     "- A screen or part that a later chunk removes or replaces only has to stay usable: report it when it can't be " +
