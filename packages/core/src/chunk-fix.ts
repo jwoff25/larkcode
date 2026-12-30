@@ -21,6 +21,8 @@ const fixSystem = (rules: FileChangeRules) =>
   "is, and never write a file again that a few edits can fix.\n" +
   "- Find the cause before you change anything. It may lie in a file of an earlier chunk, which you may change too.\n" +
   "- Everything the chunk did before has to keep working, and what the user asked for in earlier rounds stays fixed.\n" +
+  "- What they want back the way it was goes back exactly: never write it from memory. Leave the tests that guard it " +
+  "as they are.\n" +
   "- The chunk's size is settled: never cut or shorten it.\n" +
   "- Return the chunk's title and intent as they are. `approach` says in one sentence what you fixed.\n" +
   "- When your own checks show something that is still wrong, fix it, or tell the user in plain words before you " +
@@ -35,6 +37,9 @@ const fixSystem = (rules: FileChangeRules) =>
   "- Follow the conventions the user's edits taught.\n\n" +
   `${CODE_CRAFT_RULES}\n\n` +
   writingGuide("code");
+
+const READ_BEFORE_RULE =
+  "To put something back the way it was before the chunk, read the file with `read_file` and `before`, and copy it from there.";
 
 /**
  * The prompt for a fix to the chunk the user just saw. `problems.previous` holds that chunk's files, or those of the
@@ -51,7 +56,7 @@ export function chunkFixPrompt(
     render: (input) => [{ role: "user", content: renderFix(input) }],
     loop: {
       ...alternative.loop,
-      system: fixSystem(LOOP_FILE_RULES),
+      system: `${fixSystem(LOOP_FILE_RULES)}\n\n${READ_BEFORE_RULE}`,
       // Nothing it has to say, so a fix whose checks pass is done even when the model never calls `finish`.
       finish: z
         .strictObject({

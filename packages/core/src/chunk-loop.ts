@@ -155,6 +155,7 @@ const ReadFileSchema = z.strictObject({
   path: z.string().describe("The file, relative to the project"),
   start_line: z.int().min(1).nullish().describe("The first line to read; leave out for the whole file"),
   end_line: z.int().min(1).nullish().describe("The last line to read"),
+  before: z.boolean().nullish().describe("True to read it as it was before the chunk, such as to put something back"),
 });
 const SearchSchema = z.strictObject({
   pattern: z.string().min(1).describe("An extended regular expression, matched ignoring case"),
@@ -496,9 +497,10 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     }
     switch (call.name) {
       case "read_file":
-        return this.withInput(call, ReadFileSchema, ({ path, start_line, end_line }) => {
+        return this.withInput(call, ReadFileSchema, ({ path, start_line, end_line, before }) => {
           const lines = { startLine: start_line ?? (end_line ? 1 : 0), endLine: end_line ?? 0 };
-          return this.look({ tool: "read", path, pattern: "", ...lines }, `Reading \`${path}\``);
+          const activity = `Reading \`${path}\`${before ? " as it was before" : ""}`;
+          return this.look({ tool: "read", path, pattern: "", ...lines }, activity, before === true);
         });
       case "search":
         return this.withInput(call, SearchSchema, ({ pattern, path }) =>
@@ -551,10 +553,10 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     return parsed.success ? run(parsed.data) : invalidCall(call, parsed.error);
   }
 
-  private async look(call: ProjectToolCall, activity: string): Promise<CallResult> {
+  private async look(call: ProjectToolCall, activity: string, before = false): Promise<CallResult> {
     report(activity);
-    const { git, provider } = this.context;
-    const sha = await this.currentCommit();
+    const { git, provider, baseSha } = this.context;
+    const sha = before ? baseSha : await this.currentCommit();
     const explorer = new ProjectExplorer(commitSource(git, sha, await git.listFilesAt(sha)), { isComplete: false });
     const { lookups } = await promptAllowance(provider);
     explorer.limitOutput(lookups, windowScale(provider));

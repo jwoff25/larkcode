@@ -135,6 +135,30 @@ describe("a fix to the chunk the user sent back", () => {
     expect(await fileOf("src/page.mjs")).toBe(PAGE);
   });
 
+  it("shows such a model a file as it was before the chunk, to put something back", async () => {
+    const { fix } = await sentBack();
+    const chunker = scriptedProvider(
+      [
+        {
+          toolCalls: [
+            { id: "1", name: "read_file", input: { path: "src/server.mjs", before: true } },
+            { id: "2", name: "read_file", input: { path: "src/server.mjs" } },
+            { id: "3", name: "edit_file", input: { path: "src/server.mjs", edits: [EDIT] } },
+          ],
+          finishReason: "tool-calls",
+        },
+        { toolCalls: [{ id: "4", name: "finish", input: {} }], finishReason: "tool-calls" },
+      ],
+      { toolCalls: true, maxContext: 200_000 },
+    );
+
+    await fix(chunker);
+
+    const [before, now] = chunker.requests[1]?.messages.at(-1)?.toolResults ?? [];
+    expect(before?.output).toContain("No file src/server.mjs");
+    expect(now?.output).toContain("port = 1");
+  });
+
   it("keeps the edits of a model that never says it is done, rather than ask for the chunk again", async () => {
     const { fix } = await sentBack();
     const edit = { id: "1", name: "edit_file", input: { path: "src/server.mjs", edits: [EDIT] } };
