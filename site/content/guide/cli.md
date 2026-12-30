@@ -13,6 +13,7 @@
 | `larkcode hld "<request>"`       | Writes the High Level Design (`--feedback "..."` revises it; or `spec`)                           |
 | `larkcode lld`                   | Writes the Low Level Design and its chunks (or `plan`)                                            |
 | `larkcode approve`               | Approves whatever is waiting: the HLD, the LLD, a chunk or a re-plan                              |
+| `larkcode change "..."`          | Has a small change (up to about 200 lines) written in one chunk, with no HLD or LLD               |
 | `larkcode fix --problem "..."`   | Has a problem in the current chunk fixed, keeping its approach                                    |
 | `larkcode reject --reason "..."` | Asks for a different approach to the current chunk                                                |
 | `larkcode back`                  | Takes the current chunk out and reopens the previous one                                          |

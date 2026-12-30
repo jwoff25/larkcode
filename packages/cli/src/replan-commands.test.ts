@@ -111,6 +111,9 @@ function reply(request: RecordedRequest): string {
       removed: [],
     });
   }
+  if (body.includes("You are the chunker") && body.includes("sum negatives too")) {
+    return JSON.stringify({ files: [{ path: "src/sum.mjs", content: SUM_FUNCTION }] });
+  }
   if (body.includes("Write this chunk's code on top of the project as it is now")) {
     return JSON.stringify({
       files: [
@@ -211,6 +214,25 @@ describe("larkcode reject and replan", () => {
     expect(out).toContain("(Fixed as you asked.)");
     expect((await store.readPlan()).chunks[0]?.attempts[0]).toMatchObject({ kind: "fix", reason: "use a declaration" });
     expect((await store.readCursor()).phase).toBe("AWAIT_DECISION");
+  });
+
+  it("has a small change written in one chunk once the task is finished, and changes nothing before that", async () => {
+    const { io, out, err, store } = await presentedProject();
+    const planBefore = await store.readPlan();
+    expect(await run(["change", "sum negatives too"], io)).toBe(1);
+    expect(err.join("\n")).toContain("A small change starts once the current task is finished");
+    expect(await store.readPlan()).toEqual(planBefore);
+    expect(await run(["change"], io)).toBe(1);
+
+    await store.writeCursor({ ...(await store.readCursor()), phase: "DONE", chunkId: null });
+    err.length = 0;
+    const code = await run(["change", "sum negatives too"], io);
+    expect(err).toEqual([]);
+    expect(code).toBe(0);
+
+    expect(out).toContain("Doing it in one chunk: sum negatives too");
+    const { chunks } = await store.readPlan();
+    expect(chunks).toMatchObject([{ title: "sum negatives too", wholeRequest: true, status: "presented" }]);
   });
 
   it("asks why when no reason is given on a terminal", async () => {

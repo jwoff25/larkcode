@@ -5533,6 +5533,14 @@ the changed code describe it as it is now. `log.jsonl` has a `chunk_explanation_
 
 **Expected:** the first shows the same chunk with the problem fixed and its approach kept. The second asks what is wrong.
 
+### CR-16c A small change from the command line
+
+1. In a finished project, run `larkcode change "<something small>"`, then approve the chunk.
+2. While a chunk is on show, run it again.
+
+**Expected:** the first writes one chunk with no HLD, LLD or questions, and approving it finishes the task. The second
+changes nothing and says what to do with the chunk first.
+
 ### CR-19 A fix is checked on the screen
 
 1. When a chunk with a page is shown, ask in the chat for a visible fix, such as "the score is far too small".

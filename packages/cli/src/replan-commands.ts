@@ -1,6 +1,16 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { fixChunk, LarkCodeError, nextStepHint, type ReplanEvent, reject, replan } from "@larkcode/core";
+import {
+  fixChunk,
+  LarkCodeError,
+  nextStepHint,
+  phaseSummary,
+  type ReplanEvent,
+  reject,
+  replan,
+  startNewTask,
+  startSmallChange,
+} from "@larkcode/core";
 import {
   assertNever,
   chunkName,
@@ -52,6 +62,33 @@ export async function rejectCommand(args: string[], io: Io): Promise<number> {
       : "LarkCode won't offer that approach again.",
   );
   return await continueAfterApproval(root, io, "Your rejection is saved.");
+}
+
+/**
+ * `larkcode change <what>`: has a small change written in one chunk, with no HLD or LLD, and shows it. It starts a new
+ * task, so the one before has to be finished.
+ */
+export async function changeCommand(args: string[], io: Io): Promise<number> {
+  const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
+  const request = positionals.join(" ").trim();
+  if (request === "") {
+    throw new LarkCodeError(
+      'change needs to know what to change, for example: larkcode change "make the title bigger"',
+    );
+  }
+  const store = await openStore(io.cwd, io);
+  const { phase } = await store.readCursor();
+  if (phase !== "SPEC" && phase !== "DONE") {
+    throw new LarkCodeError(
+      `A small change starts once the current task is finished, and ${phaseSummary(phase)} ${nextStepHint(phase)}`,
+    );
+  }
+  // Before anything of the finished task is cleared: without a model there is no change to make.
+  await providersFor(store, io);
+  await startNewTask(io.cwd, { signal: io.signal });
+  const { title } = await startSmallChange(io.cwd, { request, change: undefined }, { signal: io.signal });
+  io.out(`Doing it in one chunk: ${title}`);
+  return await continueAfterApproval(io.cwd, io, "Your request is saved.");
 }
 
 /**

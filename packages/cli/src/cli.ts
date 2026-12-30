@@ -33,7 +33,7 @@ import { migrateCommand } from "./migrate-commands.js";
 import { permissionsCommand } from "./permissions-commands.js";
 import { quizCommand, reexplainCommand } from "./quiz-commands.js";
 import { recoverCommand } from "./recover-commands.js";
-import { fixCommand, rejectCommand, replanCommand } from "./replan-commands.js";
+import { changeCommand, fixCommand, rejectCommand, replanCommand } from "./replan-commands.js";
 import { reviewCommand } from "./review-commands.js";
 import { approveCommand, planCommand, specCommand, statusCommand } from "./session-commands.js";
 import { trustCommand } from "./trust-commands.js";
@@ -98,6 +98,8 @@ Working on a project:
                  for what you want to build, asking clarifying questions first.
                  "spec" does the same
                    --feedback <text>           Revise the current HLD instead
+  change <what>  Have a small change (up to about 200 lines) written in one chunk,
+                 with no HLD or LLD, once the task before it is finished
   approve [path] Approve whatever is waiting for you: the HLD, the LLD, the
                  current chunk or a re-plan. If you edited the chunk, LarkCode
                  reviews your edits first; if you changed direction, it updates
@@ -271,6 +273,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await revertCommand(rest, io);
       case "review":
         return await showingActivity(io, async () => reviewCommand(rest, await withKeys(io)));
+      case "change":
+        return await showingActivity(io, async () => changeCommand(rest, await withKeys(io)));
       case "fix":
         return await showingActivity(io, async () => fixCommand(rest, await withKeys(io)));
       case "reject":

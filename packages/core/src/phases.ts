@@ -215,7 +215,7 @@ export function nextStepHint(phase: Phase): string {
     case "INIT":
       return 'Run "larkcode init".';
     case "SPEC":
-      return 'Run "larkcode hld <what you want to build>".';
+      return 'Run "larkcode hld <what you want to build>", or "larkcode change <what>" for a small change.';
     case "SPEC_REVIEW":
       return 'Read the High Level Design (spec.md in the folder "larkcode status" shows; edit it if you like), then run "larkcode approve", or ask for changes with "larkcode hld --feedback <changes>".';
     case "ANSWER_KEY":
@@ -244,7 +244,7 @@ export function nextStepHint(phase: Phase): string {
     case "REWIND":
       return "This step isn't available in this version of LarkCode yet.";
     case "DONE":
-      return 'Every chunk is approved. Run "larkcode back" to reopen the last one, or "larkcode init --force" to start another session.';
+      return 'Every chunk is approved. Run "larkcode change <what>" for a small change, "larkcode back" to reopen the last one, or "larkcode init --force" to start another session.';
     default:
       return assertNever(phase);
   }

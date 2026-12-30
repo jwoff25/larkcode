@@ -13,6 +13,7 @@ The first public release.
   guides of the languages a chunk or task is in, and `larkcode skills` shows which.
 - Games and native apps: LarkCode has the program draw its screens to picture files and compares them with the approved
   mocks after each chunk, as it does for web pages (`checks.pictures`, **Pictures command** in Settings).
+- `larkcode change "..."` has a small change written in one chunk, with no design first, as the app's chat does.
 - `larkcode fix --problem "..."` has a problem in the current chunk fixed, as asking in the app's chat does.
 - Models that can use tools write each chunk step by step: they read the code they need, make their changes on a copy,
   and build and test them until they pass. Models that can't still write the chunk in one answer.
