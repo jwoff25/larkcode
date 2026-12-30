@@ -13,7 +13,7 @@ import {
 } from "@larkcode/schema";
 import { narrate } from "./activity.js";
 import { type RejectedApproach, repeatsRejected, writeAlternative } from "./alternative.js";
-import { logCheckRun } from "./call-log.js";
+import { logCheckRun, logTrial } from "./call-log.js";
 import { changedFiles } from "./changed-files.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, rewriteChunk } from "./chunk-code.js";
@@ -383,6 +383,7 @@ export async function generateForPlan(
     signal: options.signal,
     cache: options.checkCache,
     onRun: logCheckRun(store),
+    onTrial: logTrial(store),
   });
   try {
     const { baseSha: startSha } = await store.readAnswerKey();
@@ -541,6 +542,7 @@ async function rewriteForUserChanges(
     signal: options.signal,
     cache: options.checkCache,
     onRun: logCheckRun(store),
+    onTrial: logTrial(store),
   });
   try {
     return await rewriteChunk({
@@ -611,6 +613,7 @@ async function alternativeForChunk(
     signal: options.signal,
     cache: options.checkCache,
     onRun: logCheckRun(store),
+    onTrial: logTrial(store),
   });
   try {
     const written = await writeAlternative({

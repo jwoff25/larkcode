@@ -1,7 +1,7 @@
 import type { ModelProvider, TextRequest, TextResponse, TokenUsage } from "@larkcode/providers";
 import { estimateRequestTokens } from "@larkcode/providers";
 import { MAX_RETRY_REASON, type Role } from "@larkcode/schema";
-import type { CheckRun } from "./checks.js";
+import type { CheckRun, CommandResult, Trial } from "./checks.js";
 import type { HarnessStore } from "./store.js";
 
 /** Where call records go: the session's store. */
@@ -48,6 +48,21 @@ export function loggingCalls(provider: ModelProvider, role: Role, log: LogSink):
 /** The token counts a provider reported, leaving out the ones it didn't. */
 function definedCounts(usage: TokenUsage): TokenUsage {
   return Object.fromEntries(Object.entries(usage).filter(([, count]) => count !== undefined));
+}
+
+/** How much of a throwaway test's code the log keeps. */
+const MAX_TRIAL_CHARS = 6_000;
+
+/** Records every throwaway test in `log.jsonl`. */
+export function logTrial(log: LogSink): (trial: Trial, result: CommandResult) => Promise<void> {
+  return ({ path, content }, { exitCode }) =>
+    log.appendLog({
+      ts: new Date().toISOString(),
+      type: "trial",
+      path,
+      content: content.slice(0, MAX_TRIAL_CHARS),
+      exitCode,
+    });
 }
 
 /** A `CheckWorktree` `onRun` that records each check command in `log.jsonl` as a `check` event. */

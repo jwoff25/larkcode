@@ -139,7 +139,7 @@ project and state back together; the working tree never has that folder.
       quiz.json      # questions, user answers, scores
       manual-tests.json # manual tests suggested for the chunk and which are checked off
       review.json    # diff classification + reconciliation result
-  log.jsonl          # append-only event log (every transition, model call and check run, with durations)
+  log.jsonl          # append-only event log (every transition, model call, check run and throwaway test)
 ```
 
 JSON and text files are written atomically (temp file, flush, rename). A broken state folder never stops a project
@@ -370,7 +370,7 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   whose test passes is dropped. Each problem also names the words of the design it breaks, which the chunker checks
   first: a failing test shows what the code does, not that it is wrong. It asks for little thinking
   before the answer (`TextRequest.effort`), as tracing the requirements in the answer is most of it. The design review compares each width with the
-  mock part by part. The chunker can run one test file (`run_test`, `single-test.ts`), also a throwaway one that never
+  mock part by part. The chunker can run one test file (`run_test`, `single-test.ts`), also a throwaway one (kept in the log, and on macOS unable to write outside its copy, `write-sandbox.ts`) that never
   enters the chunk, on its changes or on the project before them. It is offered when LarkCode can narrow the project's test command to one file. While the model writes, dependencies are installed and the project
   as it was is checked (`CheckWorktree.runAhead`), to compare a failure with, and the pages before the chunk are opened then too, in a worktree of their own
   (`openEarlierPages`). The explanation is
@@ -480,7 +480,8 @@ undoes one step.
   runs after the build and tests (`namedChecks`), so the user isn't handed a chunk that fails its own check list. Only
   scripts called check, e2e, lint, smoke, test, typecheck or verify; one that can't run in the copy is only noted.
 - **Lockfiles.** A model never writes one. When a chunk changes a dependency manifest, `withLockfiles` adds the
-  lockfiles to its commit as the setup command left them in the check worktree, so `npm ci` works on the project after
+  lockfiles to its commit as the setup command left them in the check worktree (a frozen install such as `npm ci` that
+  refuses the new manifest is run again in its updating form, `lockUpdatingInstall`), so `npm ci` works on the project after
   every chunk. They are left out of what the explanation, quiz and manual tests are written from.
 - **PRESENT.** The explainer annotates the chunk: a summary, hover annotations on line ranges of the changed files
   (checked against the real line counts), why-notes and how the next chunk connects (its title comes from the plan).

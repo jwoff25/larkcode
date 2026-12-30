@@ -5493,6 +5493,14 @@ for it again; asking "explain this chunk again" with a better model fills in the
 
 **Expected:** step 2 finds no process. After step 3 the temporary folder has no `larkcode-check-` folder of the first run.
 
+### CR-15 A new package in a project that installs with `npm ci`
+
+1. In a project with a `package-lock.json`, set the setup command in Settings to `npm ci`.
+2. Ask for something that needs a package the project doesn't have yet.
+
+**Expected:** the chunk's checks pass, and the chunk's changes include the updated `package-lock.json`. Running `npm ci`
+in the project afterwards works.
+
 ## Notifications (NT)
 
 ### NT-1 A chunk, a quiz and manual tests while you are in another app

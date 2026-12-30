@@ -212,7 +212,8 @@ const RUN_TEST_TOOL: ToolDefinition = {
   name: "run_test",
   description:
     "Runs one test file on your changes and returns its output, much sooner than run_checks. With `content` it is a " +
-    "throwaway test: it is run and forgotten, and never part of the chunk.",
+    "throwaway test: it is run and forgotten, and never part of the chunk. It only tries code: it never installs " +
+    "packages or writes outside the project's copy it runs in. Lockfiles are updated by run_checks.",
   input: RunTestSchema,
 };
 

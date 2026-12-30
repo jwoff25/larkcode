@@ -53,6 +53,28 @@ describe("a chunk's lockfiles", () => {
     }
   });
 
+  it.runIf(process.platform !== "win32")(
+    "follow the manifest when the project installs with `npm ci`, which refuses to touch them",
+    async () => {
+      const { helper, baseSha, sha, worktree } = await projectWith([{ path: "package.json", content: "two\n" }]);
+      // Stands in for npm: `ci` fails, `install` writes the lockfile.
+      const bin = await tempDir();
+      const script = `#!${process.execPath}\nif (process.argv[2] === "ci") process.exit(1);\n${INSTALL}\n`;
+      await writeFile(join(bin, "npm"), script, { mode: 0o755 });
+      const frozen = new CheckWorktree(helper, {
+        checks: { setup: ["npm", "ci"] },
+        env: { PATH: `${bin}:${process.env.PATH ?? ""}` },
+      });
+      try {
+        const locked = await withLockfiles(helper, frozen, { baseSha, sha });
+        expect(await helper.tryShowFile(locked, LOCKFILE)).toBe("locked two\n");
+      } finally {
+        await frozen.dispose();
+        await worktree.dispose();
+      }
+    },
+  );
+
   it.each([
     ["the chunk changes no manifest", [{ path: "a.mjs", content: "1\n" }], INSTALL],
     ["the install leaves them alone", [{ path: "package.json", content: "two\n" }], "0"],

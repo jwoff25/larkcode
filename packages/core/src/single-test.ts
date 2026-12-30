@@ -46,7 +46,11 @@ export async function singleTestRunner(
       content === undefined
         ? sha
         : await git.commitFiles({ base: sha, files: [{ path, content }], message: "LarkCode: a test to try" });
-    const { exitCode, timedOut, output } = await worktree.runCommandAt(at, narrowed(path));
+    const { exitCode, timedOut, output } = await worktree.runCommandAt(
+      at,
+      narrowed(path),
+      content === undefined ? undefined : { path, content },
+    );
     const shown = output.trim().slice(-MAX_OUTPUT_CHARS) || "(no output)";
     if (exitCode === 0) return { result: "passes", output: shown };
     return { result: !timedOut && BROKEN_TEST.test(output) ? "broken" : "fails", output: shown };

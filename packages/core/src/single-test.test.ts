@@ -43,7 +43,12 @@ describe("singleTestRunner", () => {
     git(root, "commit", "--quiet", "-m", "Start");
     const sha = git(root, "rev-parse", "HEAD");
     const helper = new GitHelper(root);
-    const worktree = new CheckWorktree(helper, { checks: { test: ["node", "--test"] }, env: scrubEnv(process.env) });
+    const trials: (number | null)[] = [];
+    const worktree = new CheckWorktree(helper, {
+      checks: { test: ["node", "--test"] },
+      env: scrubEnv(process.env),
+      onTrial: async (_trial, { exitCode }) => void trials.push(exitCode),
+    });
     try {
       const run = await singleTestRunner(helper, worktree, sha);
       const tryOut = (code: string) => run?.(sha, { path: "try.test.mjs", content: code });
@@ -55,6 +60,7 @@ describe("singleTestRunner", () => {
       });
       expect(await tryOut('import "./nothing.mjs";')).toMatchObject({ result: "broken" });
       expect(await helper.tryShowFile(sha, "try.test.mjs")).toBeUndefined();
+      expect(trials).toEqual([0, 1, 1]);
     } finally {
       await worktree.dispose();
     }

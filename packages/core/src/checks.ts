@@ -6,10 +6,12 @@ import { type Checks, type Command, type Config, isTestFile } from "@larkcode/sc
 import { formatDuration, narrate, reportActivity, trackActivity, uniqueActivityKey } from "./activity.js";
 import { fillEnvValues, isEnvFile, readUserFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
+import { lockUpdatingInstall } from "./frozen-install.js";
 import { isLockfile } from "./generated-files.js";
 import { type FileContent, GitHelper } from "./git.js";
 import { couldNotRunHere, namedChecks } from "./named-checks.js";
 import { startCommand, stopLeftovers, stopProcesses } from "./process-group.js";
+import { sandboxed } from "./write-sandbox.js";
 
 /** Time limit for one check command when the config doesn't set `checks.timeoutMs`. */
 export const DEFAULT_CHECK_TIMEOUT_MS = 10 * 60_000;
@@ -173,7 +175,7 @@ export function rememberingRuns(
       return outcome;
     },
     runAgain: (sha: string, steps: readonly CheckStep[]) => worktree.runAgain(sha, steps),
-    runCommandAt: (sha: string, command: Command) => worktree.runCommandAt(sha, command),
+    runCommandAt: (sha: string, command: Command, trial?: Trial) => worktree.runCommandAt(sha, command, trial),
     commandFor: (step: CheckStep) => worktree.commandFor(step),
   };
 }
@@ -478,11 +480,19 @@ export interface CheckRun {
   result: CommandResult;
 }
 
+/** A throwaway test: code a model wrote to try something, which is part of no chunk. */
+export interface Trial {
+  path: string;
+  content: string;
+}
+
 /** Options for `CheckWorktree`. */
 export interface CheckWorktreeOptions {
   checks: Checks | undefined;
   /** Called after every command that ran, such as `logCheckRun(store)`. */
   onRun?: (run: CheckRun) => Promise<void>;
+  /** Called after every throwaway test, such as `logTrial(store)`. */
+  onTrial?: (trial: Trial, result: CommandResult) => Promise<void>;
   /** Where finished check runs are remembered (see `CheckCache`). */
   cache?: CheckCache;
   /** The environment commands run with; scrub it with `scrubEnv` first. */
@@ -627,12 +637,17 @@ export class CheckWorktree {
       const key = uniqueActivityKey("check");
       const shown = `\`${command.join(" ")}\``;
       reportActivity({ key, message: `Running ${shown} (${step})...` });
-      const result = await runCommand(command, {
-        cwd: dir,
-        env: this.options.env,
-        timeoutMs: this.options.checks?.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
-        signal: AbortSignal.any(signals),
-      });
+      const run = (toRun: Command) =>
+        runCommand(toRun, {
+          cwd: dir,
+          env: this.options.env,
+          timeoutMs: this.options.checks?.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
+          signal: AbortSignal.any(signals),
+        });
+      let result = await run(command);
+      const updating = step === "setup" && !result.timedOut ? lockUpdatingInstall(command) : undefined;
+      // `npm ci` refuses a manifest that its lockfile doesn't match yet, and only LarkCode may write the lockfile.
+      if (result.exitCode !== 0 && updating !== undefined) result = await run(updating);
       const ms = Date.now() - startedAt;
       reportActivity({ key, message: `${shown} ${checkResultText(result)} in ${formatDuration(ms)}`, done: true });
       await this.options.onRun?.({ step, ms, result });
@@ -690,12 +705,15 @@ export class CheckWorktree {
   }
 
   /** Runs `command` on `sha`, with its dependencies installed, such as for one test file. */
-  async runCommandAt(sha: string, command: Command): Promise<CommandResult> {
+  async runCommandAt(sha: string, command: Command, trial?: Trial): Promise<CommandResult> {
     const cwd = await this.prepare(sha);
-    const { env, signal } = this.options;
-    return trackActivity(`Running \`${command.join(" ")}\``, () =>
-      runCommand(command, { cwd, env, signal, timeoutMs: SINGLE_COMMAND_TIMEOUT_MS }),
+    const { env, signal, onTrial } = this.options;
+    const guarded = trial ? await sandboxed(command, { dir: this.dir ?? cwd, project: this.git.cwd }) : command;
+    const result = await trackActivity(`Running \`${command.join(" ")}\``, () =>
+      runCommand(guarded, { cwd, env, signal, timeoutMs: SINGLE_COMMAND_TIMEOUT_MS }),
     );
+    if (trial) await onTrial?.(trial, result);
+    return result;
   }
 
   /** Removes the worktree and its folder. Safe to call more than once, or when it was never created. */

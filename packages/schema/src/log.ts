@@ -128,6 +128,16 @@ export const CheckRunEventSchema = z.strictObject({
   exitCode: z.int().nullable(),
 });
 
+/** A throwaway test a model had run, kept so what it did can be looked up: its code is part of no chunk. */
+export const TrialEventSchema = z.strictObject({
+  ...base,
+  type: z.literal("trial"),
+  path: z.string(),
+  /** The start of its code. */
+  content: z.string(),
+  exitCode: z.int().nullable(),
+});
+
 /** One line of `log.jsonl`, the append-only record of every transition, model call and check run. */
 export const LogEventSchema = z.discriminatedUnion("type", [
   InitEventSchema,
@@ -138,5 +148,6 @@ export const LogEventSchema = z.discriminatedUnion("type", [
   ManualTestsEventSchema,
   ModelCallEventSchema,
   CheckRunEventSchema,
+  TrialEventSchema,
 ]);
 export type LogEvent = z.infer<typeof LogEventSchema>;
