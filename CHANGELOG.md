@@ -22,6 +22,7 @@ The first public release.
 
 ### Changed
 
+- Chunks are written, tested and reviewed with input that goes on or repeats in mind, such as a key held down.
 - What you had fixed in one chunk is remembered when later chunks are written.
 - When your ChatGPT plan runs out, LarkCode says when the limit resets, if OpenAI tells it.
 - When a review changes a chunk, its explanation is corrected instead of written again.

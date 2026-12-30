@@ -206,6 +206,7 @@ describe("the review of the pictures a program draws of its screens", () => {
     expect(await readFile(join(root, "screens.txt"), "utf8")).toBe("title=good\n");
     expect(planner.requests[0]?.messages[0]?.content).toContain("Crisp pixels.");
     expect(chunker.requests[0]?.messages[0]?.content).toContain("LARKCODE_PICTURES");
+    expect(chunker.requests[0]?.messages[0]?.content).toContain("with input going on");
     expect(chunker.requests[1]?.messages.at(-1)?.content).toContain("The letters are stretched.");
   });
 });

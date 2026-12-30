@@ -28,6 +28,9 @@ export const CODE_CRAFT_RULES = [
     "code), write it. Never ship a shortcut with a note about what a real version should do.",
   "- Whatever comes from outside (arguments, requests, files, messages) can hold any value: empty, huge, negative, " +
     "malformed, repeated, or null, which isn't the same as left out unless the design says so. Each gets a sensible result or a clear error, never a crash or a silent wrong answer.",
+  "- A person's input goes on and comes again: a key stays down after it did its job, a button is clicked twice, a " +
+    "request is retried. Decide what happens then, and test it from start to finish the way a person does it, not " +
+    "only one step from a standing start.",
   "- When you replace existing code, first note what it does with unusual input (what it skips, trims, defaults, " +
     "sorts or tolerates, and on what condition). Keep all of that unless the change asks for something else, and " +
     "test what is easy to lose.",

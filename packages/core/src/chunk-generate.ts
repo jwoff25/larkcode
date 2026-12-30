@@ -106,7 +106,9 @@ const PICTURES_CHUNK_RULE =
   `the environment variable ${PICTURES_FOLDER_VARIABLE} names, without opening a window. LarkCode compares those with the ` +
   "mocks after every chunk. It has to call the program's own drawing code with typical data, never a copy of it. When " +
   "this chunk adds a screen or a state worth seeing, add its picture to the program that draws them, also when the " +
-  "chunk's items don't say so; that doesn't count against the budget.";
+  "chunk's items don't say so; that doesn't count against the budget. Draw at least one " +
+  "after the program has run for a while with input going on (walked to an edge, a list scrolled to its end), since " +
+  "that is where parts get cut off or end up on top of each other.";
 
 /** How a chunk written in a loop starts: with every design in full, or with what it needs and the rest to look up. */
 export type ChunkStart = "full" | "lean";

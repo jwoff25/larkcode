@@ -152,6 +152,9 @@ const thoroughLogicReviewPrompt: RolePrompt<LogicPromptInput, { problems: Provab
     "and follow it through the code, line by line, to its actual result. Compare that with the requirement's words, " +
     "not with what the code seems to intend or what its tests expect: they were written by the same author. Every " +
     "requirement that isn't met is also a problem.\n\n" +
+    "For anything that reacts to a person or an event, also follow what comes right after it, with the input still " +
+    "going on or coming again: the key is still down in the next frame, the click is a double click, the message is " +
+    "sent twice. A state that is entered and left again at once, back and forth, is a bug.\n\n" +
     "Where the chunk takes out existing code, what that code did is a requirement too, unless the chunk is asked to " +
     "change it: compare each condition, default and order in the lines taken out with what does that job now, for " +
     "the same unusual input. Something the request says goes wrong in one place also has to be right wherever else " +
