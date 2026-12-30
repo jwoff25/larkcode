@@ -9,4 +9,7 @@ bench` writes the chunks with real models and scores the results with tests the 
 - `solution/`: files that, over `project/`, do what the chunk asks. LarkCode's own tests check that the hidden tests pass
   with them and fail without them.
 
+`--no-guides` writes the chunks without the language guides. Run it next to a normal run, with several `--rounds`, to see
+whether a guide helps: the same model does better or worse from one time to the next.
+
 What a hidden test checks has to follow from `task.json`; a reader of the task alone must be able to pass them all.

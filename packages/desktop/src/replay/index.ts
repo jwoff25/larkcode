@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
+  aboutLanguages,
   type ChunkStart,
   canLoop,
   defaultKeysFile,
@@ -37,11 +38,12 @@ import { runReviewBench } from "./review-bench.js";
 // may be in the OS keychain. It calls real models, so it costs what writing the chunk twice costs.
 //
 // `pnpm bench <project>`: writes the chunks of the small projects in `bench/` with that project's models, and scores
-// them with tests the models never see. With `--reviews`, only the logic review runs, on chunks written before.
+// them with tests the models never see. With `--no-guides`, the models get no language guides, to see what those are
+// worth. With `--reviews`, only the logic review runs, on chunks written before.
 
 const USAGE = `Usage:
   pnpm replay <project folder> --chunk <id or title> [--only full|lean] [--phone-design <file>] [--out <new folder>] [--dry-run]
-  pnpm bench <project folder> [--task <name>]... [--rounds <n>] [--only full|lean] [--out <new folder>] [--dry-run]
+  pnpm bench <project folder> [--task <name>]... [--rounds <n>] [--only full|lean] [--no-guides] [--out <new folder>] [--dry-run]
   pnpm bench <project folder> --reviews <results folder>... [--max-thinking <tokens>] [--rounds <n>] [--out <new folder>]`;
 const BENCH_DIR = fileURLToPath(new URL("../../../../bench", import.meta.url));
 
@@ -60,6 +62,7 @@ async function main(): Promise<void> {
       out: { type: "string" },
       "dry-run": { type: "boolean" },
       bench: { type: "boolean" },
+      "no-guides": { type: "boolean" },
       task: { type: "string", multiple: true },
       reviews: { type: "string", multiple: true },
       "max-thinking": { type: "string" },
@@ -97,7 +100,9 @@ async function main(): Promise<void> {
     if (!canLoop(providerFor("chunker"))) {
       throw new LarkCodeError("This chunker can't work step by step, so both ways would be the same.");
     }
-    return guidedProviders(store.projectRoot, providerFor, { home: homedir(), env: baseEnv });
+    const guided = guidedProviders(store.projectRoot, providerFor, { home: homedir(), env: baseEnv });
+    // Last before the guides are added, so it also counts for a chunk that says which languages it is about.
+    return values["no-guides"] ? (role: Role) => aboutLanguages(guided(role), []) : guided;
   };
   if (values.bench) {
     const { models } = await new HarnessStore(projectRoot, stateDir).readConfig();
