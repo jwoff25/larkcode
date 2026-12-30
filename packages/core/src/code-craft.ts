@@ -20,6 +20,8 @@ export const CODE_CRAFT_RULES = [
     "one shared instance (a singleton) for something the program should create once, such as a database client " +
     "or its configuration, a strategy or adapter for behaviour that varies. Don't add a pattern, layer or " +
     "interface the code doesn't need yet.",
+  "- Add a package only when the code you deliver imports it, or a tool you set up runs it, and take out one that " +
+    "nothing uses any more.",
   "- Every interface has at least one implementation in the code that is delivered.",
   "- Do the better thing in the first place. When you know a more robust or idiomatic approach (validate input, " +
     "handle and report errors, close resources, avoid races, use parameterised queries, keep secrets out of the " +

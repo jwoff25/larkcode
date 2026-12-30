@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   auditIssues,
   DESKTOP_VIEWPORT,
+  END_SHORT_ANIMATIONS,
   isNearAny,
   MOBILE_VIEWPORT,
   measuredStyleText,
@@ -52,6 +53,21 @@ const capture = (audit: Partial<PageAudit>, extra: Partial<PageCapture> = {}): P
 describe("PAGE_AUDIT_SCRIPT", () => {
   it("is one JavaScript expression a page can evaluate", () => {
     expect(() => new Function(`return ${PAGE_AUDIT_SCRIPT}`)).not.toThrow();
+  });
+
+  it("brings a dialog's opening to its end, and leaves countdowns and endless spinners running", () => {
+    const finished: string[] = [];
+    const animation = (name: string, endTime: number) => ({
+      playState: "running",
+      effect: { getComputedTiming: () => ({ endTime }) },
+      finish: () => finished.push(name),
+    });
+    const animations = [animation("dialog", 250), animation("clock", 180_000), animation("spinner", Infinity)];
+
+    new Function("document", END_SHORT_ANIMATIONS)({ getAnimations: () => animations });
+
+    expect(finished).toEqual(["dialog"]);
+    expect(PAGE_AUDIT_SCRIPT).toContain(END_SHORT_ANIMATIONS);
   });
 });
 

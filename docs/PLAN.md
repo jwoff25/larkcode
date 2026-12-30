@@ -1197,7 +1197,8 @@ at before the user sees them:
   badge) is hidden first.
 - **Page renderer** (`PageRenderer` in core; `createElectronPageRenderer` in the desktop main process): a hidden,
   sandboxed window in the in-memory `larkcode-preview` session with no preload, no popups, no permissions and no
-  navigation to another origin. The CLI has none, so there the review checks only the code and links stay text.
+  navigation to another origin. Short animations are brought to their end before a page is measured and pictured, so a
+  dialog isn't judged halfway through fading in. The CLI has none, so there the review checks only the code and links stay text.
 
 ### Margin notes and explain mode
 

@@ -34,13 +34,26 @@ const MAX_AUDIT_PLACES = 1_500;
 /** The most texts whose style an audit records, for comparing a page with its mock. */
 const MAX_AUDIT_TEXTS = 400;
 
+/** A longer animation, such as a countdown, is part of the page. */
+const MAX_ENTRANCE_MS = 3_000;
+
+/**
+ * Brings short animations to their end, as JavaScript for the page: a dialog that is still fading in would be measured,
+ * and pictured, half see-through.
+ */
+export const END_SHORT_ANIMATIONS = `for (const animation of document.getAnimations?.() ?? []) {
+    const { endTime } = animation.effect?.getComputedTiming() ?? {};
+    if (typeof endTime === "number" && endTime <= ${MAX_ENTRANCE_MS} && animation.playState !== "idle") animation.finish();
+  }`;
+
 /**
  * Measures a rendered page: text whose contrast is too low, tap targets that are too small, images without alt
  * text, how wide the page is, and which colours, fonts, sizes, radii and spacings it uses, how each text is styled, and
- * where texts, form fields, pictures and drawn shapes are. Runs inside the page (as
+ * where texts, form fields, pictures and drawn shapes are. First it brings short animations to their end. Runs inside the page (as
  * plain browser JavaScript, so any renderer can evaluate it) and returns JSON that `PageAuditSchema` parses.
  */
 export const PAGE_AUDIT_SCRIPT = String.raw`(() => {
+  ${END_SHORT_ANIMATIONS}
   const MAX_ELEMENTS = 4000;
   const MAX_USES = 500;
   const parse = (value) => {
