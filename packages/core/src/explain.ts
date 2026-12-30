@@ -15,6 +15,7 @@ import {
 import { z } from "zod";
 import { CHANGE_MARKS, markChanges } from "./changed-lines.js";
 import { withoutMocks } from "./design-code.js";
+import type { ExplanationToCorrect } from "./explain-fix.js";
 import type { RolePrompt } from "./roles.js";
 import { writingGuide } from "./writing-guide.js";
 
@@ -185,6 +186,8 @@ export interface ExplainPromptInput {
   previous?: Pick<Explanation, "summary" | "annotations" | "whyNotes">;
   /** What the user found unclear, when they said. */
   focus?: string;
+  /** Set when the chunk was only fixed since it was explained: that explanation is corrected, not written again. */
+  correcting?: ExplanationToCorrect;
 }
 
 /** The explainer's prompt for one chunk. */
@@ -219,12 +222,13 @@ export function explainPrompt(
       "Explain only what the chunk's code shows; don't reveal code from later chunks.\n\n" +
       writingGuide("explanation"),
     schema: explanationSchema(files, hasNext),
+    draftOf: ({ correcting }) => correcting?.explanation,
     render: (input) => [{ role: "user", content: renderExplainInput(input) }],
   };
 }
 
 function renderExplainInput(input: ExplainPromptInput): string {
-  const { spec, depth, chunk, position, files, nextChunk, summariesBefore, previous, focus } = input;
+  const { spec, depth, chunk, position, files, nextChunk, summariesBefore, previous, focus, correcting } = input;
   const style =
     depth === "teach"
       ? "Depth: teach. The reader is learning: explain concepts, name the language features used, and be thorough."
@@ -246,6 +250,15 @@ function renderExplainInput(input: ExplainPromptInput): string {
       `The user read this explanation and asked for the chunk to be explained again, differently:\n${renderPrevious(previous)}\n\n` +
         "Write a fresh explanation from another angle: different wording, a worked example or an analogy. Don't " +
         "repeat the earlier one.",
+    );
+  }
+  if (correcting) {
+    parts.push(
+      "The user had this chunk explained, asked for a fix, and now gets the chunk above with the fix in it. Your " +
+        `explanation from before the fix:\n${JSON.stringify(correcting.explanation)}\n\nWhat the fix changed:\n` +
+        `${correcting.changes}\n\nCorrect the explanation where the fix makes it wrong or leaves something out: notes on ` +
+        "changed code, new tests, summaries of the changed files. The line numbers have been moved already. Keep " +
+        "everything else as it is.",
     );
   }
   if (focus) parts.push(`What the user found unclear: ${focus}`);

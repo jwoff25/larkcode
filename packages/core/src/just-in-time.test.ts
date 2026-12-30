@@ -656,6 +656,22 @@ describe("prefetchNextChunk", () => {
     expect(none.explainer.requests).toHaveLength(0);
   });
 
+  it("has the explanation of a fixed chunk corrected, with its notes where their code is now", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const models = deliveryModels([EXPLAIN_1], [CHUNK_1]);
+    await presentChunk(root, { providerFor: models.providerFor, env });
+    await fixChunk(root, { problem: "Say what it is for" });
+    const fixing = deliveryModels([EXPLAIN_1], [alternativeReply(`// Adds numbers.\n${SUM_V1}`)]);
+
+    await presentChunk(root, { providerFor: fixing.providerFor, env });
+
+    const asked = fixing.explainer.requests[0]?.messages[0]?.content;
+    expect(asked).toContain("Correct the explanation where the fix makes it wrong");
+    expect(asked).toContain('"range":{"startLine":2,"endLine":2}');
+    expect(asked).toContain("+// Adds numbers.");
+    expect(models.explainer.requests[0]?.messages[0]?.content).not.toContain("Correct the explanation");
+  });
+
   it("has the model settle only the lines that the fix and the chunk both changed", async () => {
     const { root } = await justInTimeProject(await tempDir());
     const doubled = `${SUM_V1}export const double = (a) => sum(a, a);\n`;

@@ -484,7 +484,8 @@ undoes one step.
   lockfiles to its commit as the setup command left them in the check worktree (a frozen install such as `npm ci` that
   refuses the new manifest is run again in its updating form, `lockUpdatingInstall`), so `npm ci` works on the project after
   every chunk. They are left out of what the explanation, quiz and manual tests are written from.
-- **PRESENT.** The explainer annotates the chunk: a summary, hover annotations on line ranges of the changed files
+- **PRESENT.** The explainer annotates the chunk (after a fix it corrects the explanation it had, whose notes LarkCode moves
+  to where their code is now, `explain-fix.ts`): a summary, hover annotations on line ranges of the changed files
   (checked against the real line counts), why-notes and how the next chunk connects (its title comes from the plan).
   Core saves `chunks/NNN/chunk.json` with per-file diffs, then writes the files into the working tree. A file is only
   overwritten if it still matches the base snapshot; if the user changed it while the chunk was being written, nothing

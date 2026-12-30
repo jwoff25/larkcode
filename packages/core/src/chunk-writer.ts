@@ -28,6 +28,7 @@ import { type DesignReviewContext, MAX_REVIEW_REFERENCES } from "./design-review
 import { LarkCodeError } from "./errors.js";
 import { type ExplainedFile, explainPrompt } from "./explain.js";
 import { explanationWithout } from "./explain-fallback.js";
+import { type ExplanationToCorrect, explanationToCorrect } from "./explain-fix.js";
 import { describeFiles, fileSummariesBefore } from "./file-summaries.js";
 import { isLockfile } from "./generated-files.js";
 import { type Checkpoint, GitHelper } from "./git.js";
@@ -212,7 +213,8 @@ export async function writeChunk(
     return { chunk: { ...prefetched, baseSha: base.sha, appliedSha, source, changes, verify }, planChunk, isApproved };
   }
   onProgress({ type: "chunk-explaining" });
-  const explanation = await (explained ?? explainChunk({ ...context, spec, config, planChunk, files }));
+  const correcting = await explanationBeforeFix(context, plannedChunk, { sha: appliedSha, files });
+  const explanation = await (explained ?? explainChunk({ ...context, spec, config, planChunk, files, correcting }));
   return {
     chunk: {
       id: planChunk.id,
@@ -226,6 +228,18 @@ export async function writeChunk(
     planChunk,
     isApproved: false,
   };
+}
+
+/** The explanation the user saw before they had `planChunk` fixed, to correct; undefined when it isn't a fix. */
+async function explanationBeforeFix(
+  { store, git }: WriteChunkContext,
+  planChunk: PlanChunk,
+  fixed: { sha: string; files: ExplainedFile[] },
+): Promise<ExplanationToCorrect | undefined> {
+  if (!isFixing(planChunk)) return undefined;
+  const shown = await store.tryReadChunk(planChunk.id);
+  if (shown === undefined || shown.appliedSha !== planChunk.attempts.at(-1)?.sha) return undefined;
+  return explanationToCorrect(git, shown, { ...fixed, files: fixed.files.filter((file) => !isLockfile(file.path)) });
 }
 
 /** Whether the chunk is being fixed and the one after it, written ahead, may still be of use. */
@@ -292,9 +306,10 @@ export async function explainChunk(
     config: Config;
     planChunk: PlanChunk;
     files: ExplainedFile[];
+    correcting?: ExplanationToCorrect;
   },
 ): Promise<ChunkExplanation> {
-  const { store, plan, index, options, spec, config, planChunk } = context;
+  const { store, plan, index, options, spec, config, planChunk, correcting } = context;
   // A lockfile has nothing to explain, and is longer than the rest of the project.
   const files = context.files.filter((file) => !isLockfile(file.path));
   const explainer = options.providerFor("explainer");
@@ -312,6 +327,7 @@ export async function explainChunk(
       files,
       nextChunk: nextPlanChunk,
       summariesBefore,
+      correcting,
     },
     { signal: options.signal },
   ).then(
