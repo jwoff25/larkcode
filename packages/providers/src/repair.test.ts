@@ -61,6 +61,25 @@ describe("applyRepair", () => {
     expect(applyRepair(value, { changes }, "text")).toMatchObject({ value: { title: "2024" } });
   });
 
+  it("finds the text a correction means when its path names the entry or the wrong one", () => {
+    const notes = {
+      notes: [
+        { file: "a.ts", text: "Opens the socket once." },
+        { file: "b.ts", text: "Closes the socket again." },
+      ],
+      summary: "Closes the socket again.",
+    };
+    const replace = (path: string, find: string) =>
+      applyRepair(notes, { changes: [{ path, action: "replace", find, value: "Drops the socket" }] });
+    const fixed = { ...notes, notes: [notes.notes[0], { file: "b.ts", text: "Drops the socket again." }] };
+    expect(replace("/notes/1", "Closes the socket")).toEqual({ ok: true, value: fixed });
+    expect(replace("/notes/0/text", "Closes the socket")).toEqual({ ok: true, value: fixed });
+    expect(replace("/notes/2/text", "Closes the socket")).toEqual({ ok: true, value: fixed });
+    // Two texts hold it, or it is too short to say which one is meant.
+    expect(replace("/notes/2/text", " the socket ")).toMatchObject({ ok: false, value: notes });
+    expect(replace("/notes/0/text", "Closes")).toMatchObject({ ok: false, value: notes });
+  });
+
   it("replaces the whole value for an empty path", () => {
     expect(apply({ path: "", action: "set", value: "[]" })).toEqual({ ok: true, value: [] });
   });

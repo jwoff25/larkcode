@@ -5501,6 +5501,15 @@ for it again; asking "explain this chunk again" with a better model fills in the
 **Expected:** the chunk's checks pass, and the chunk's changes include the updated `package-lock.json`. Running `npm ci`
 in the project afterwards works. The chunk's Verify section starts with running the setup command.
 
+### CR-16 A fixed chunk keeps its explanation
+
+1. When a chunk with several notes is shown, ask in the chat for a small fix to one place in it.
+2. When it is shown again, compare its notes with the ones from before, and hover a few lines below the fix.
+
+**Expected:** notes on code the fix didn't touch read the same and sit on the same code, also where lines moved. Notes on
+the changed code describe it as it is now. `log.jsonl` has a `chunk_explanation_repair` call and no full
+`chunk_explanation` after the fix.
+
 ## Notifications (NT)
 
 ### NT-1 A chunk, a quiz and manual tests while you are in another app

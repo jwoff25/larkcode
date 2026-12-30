@@ -9,6 +9,9 @@ export const MIN_REPAIR_CHARS = 2_000;
 /** More problems than this mean the reply is wrong as a whole, so it is written again. */
 export const MAX_REPAIR_ISSUES = 25;
 
+/** The shortest `find` that says by itself which text it was copied from. */
+const MIN_TELLING_CHARS = 12;
+
 /** The most of a value quoted next to the problem with it. */
 const MAX_QUOTED_CHARS = 400;
 
@@ -119,13 +122,38 @@ function applyChange(
   if (change.action === "remove") return removeAt(parent, key);
   if (change.action === "insert") return insertAt(parent, key, readValue(change.value, reads));
   if (change.action === "set") return setAt(parent, key, readValue(change.value, reads));
+  const find = change.find ?? "";
+  const elsewhere = holds(parent, key, find) ? undefined : onlyTextWith(root.value, parts, find);
+  if (elsewhere !== undefined) return applyChange(root, elsewhere, change, reads);
   const text = valueAt(parent, [key]);
   if (typeof text !== "string") return "there is no text at that path";
-  const find = change.find ?? "";
   const start = find === "" ? -1 : text.indexOf(find);
   if (start === -1) return "its find text isn't there";
   if (text.includes(find, start + 1)) return "its find text is there more than once";
   return setAt(parent, key, text.slice(0, start) + (change.value ?? "") + text.slice(start + find.length));
+}
+
+function holds(parent: unknown, key: string, find: string): boolean {
+  const text = valueAt(parent, [key]);
+  return typeof text === "string" && text.includes(find);
+}
+
+/**
+ * Where a `replace` belongs whose `find` isn't at `parts`: models name an entry of a list rather than its text, or
+ * count the entries wrong. Only when a single text in that same list holds `find`; undefined otherwise.
+ */
+function onlyTextWith(root: unknown, parts: readonly string[], find: string): string[] | undefined {
+  if (find.trim().length < MIN_TELLING_CHARS) return undefined;
+  const entry = parts.findIndex((part) => part === "-" || listIndex(part) !== undefined);
+  const near = entry === -1 ? [...parts] : parts.slice(0, entry);
+  const found = textsWith(valueAt(root, near), find, near);
+  return found.length === 1 ? found[0] : undefined;
+}
+
+function textsWith(value: unknown, find: string, path: readonly string[]): string[][] {
+  if (typeof value === "string") return value.includes(find) ? [[...path]] : [];
+  if (!isContainer(value)) return [];
+  return Object.entries(value as object).flatMap(([key, inner]) => textsWith(inner, find, [...path, key]));
 }
 
 function setAt(parent: unknown, key: string, next: unknown): string | undefined {

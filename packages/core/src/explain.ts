@@ -255,7 +255,7 @@ function renderExplainInput(input: ExplainPromptInput): string {
   if (correcting) {
     parts.push(
       "The user had this chunk explained, asked for a fix, and now gets the chunk above with the fix in it. Your " +
-        `explanation from before the fix:\n${JSON.stringify(correcting.explanation)}\n\nWhat the fix changed:\n` +
+        `explanation from before the fix:\n${renderNumbered(correcting.explanation)}\n\nWhat the fix changed:\n` +
         `${correcting.changes}\n\nCorrect the explanation where the fix makes it wrong or leaves something out: notes on ` +
         "changed code, new tests, summaries of the changed files. The line numbers have been moved already. Keep " +
         "everything else as it is.",
@@ -263,6 +263,17 @@ function renderExplainInput(input: ExplainPromptInput): string {
   }
   if (focus) parts.push(`What the user found unclear: ${focus}`);
   return parts.join("\n\n");
+}
+
+/** `explanation` with each entry of its lists after its own path, so that a correction names the right one. */
+function renderNumbered(explanation: Explanation): string {
+  return Object.entries(explanation)
+    .flatMap(([key, value]) =>
+      Array.isArray(value) && value.length > 0
+        ? value.map((entry, i) => `/${key}/${i}: ${JSON.stringify(entry)}`)
+        : [`/${key}: ${JSON.stringify(value)}`],
+    )
+    .join("\n");
 }
 
 /** A changed file as the explainer reads it: its numbered lines after the chunk, with what the chunk changed marked. */
