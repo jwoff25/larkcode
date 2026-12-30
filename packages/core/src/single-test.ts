@@ -13,7 +13,20 @@ const SHELL_SYNTAX = /[&|;<>$`"'()*]|^\w+=/;
 
 /** What a test says when its own code is at fault (a wrong import, a typo), so it shows nothing about the project. */
 const BROKEN_TEST =
-  /SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find (?:module|package)|does not provide an export|ModuleNotFoundError|ImportError|IndentationError|ReferenceError|NameError|No test (?:files|suite) found|no tests ran|\[(?:setup|build) failed\]/i;
+  /SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find (?:module|package)|does not provide an export|ModuleNotFoundError|ImportError|IndentationError|ReferenceError|NameError|No test (?:files|suite) found|no tests ran|\[(?:setup|build) failed\]|error\[E\d+\]|could not compile|no test target named/i;
+
+/** `cargo test` ending well without having run anything: its filter matched no test. */
+const NO_CARGO_TEST = /^(?![\s\S]*^running [1-9])[\s\S]*^running 0 tests$/m;
+
+/** Flags of `cargo test` that take no value and change how the tests are built, so one test needs them too. */
+const CARGO_BUILD_FLAGS: ReadonlySet<string> = new Set([
+  "--release",
+  "--offline",
+  "--locked",
+  "--frozen",
+  "--all-features",
+  "--no-default-features",
+]);
 
 /** A test file for one run: one of the project's, or with `content` a throwaway one that isn't kept. */
 export interface SingleTest {
@@ -52,7 +65,7 @@ export async function singleTestRunner(
       content === undefined ? undefined : { path, content },
     );
     const shown = output.trim().slice(-MAX_OUTPUT_CHARS) || "(no output)";
-    if (exitCode === 0) return { result: "passes", output: shown };
+    if (exitCode === 0) return { result: NO_CARGO_TEST.test(output) ? "broken" : "passes", output: shown };
     return { result: !timedOut && BROKEN_TEST.test(output) ? "broken" : "fails", output: shown };
   };
 }
@@ -87,7 +100,27 @@ export function singleTestCommand(
   if (command[0] === "go" && command[1] === "test") {
     return (path) => ["go", "test", `./${path.split("/").slice(0, -1).join("/")}`];
   }
+  if (command[0] === "cargo" && command[1] === "test") {
+    const flags = command.slice(2).filter((arg) => CARGO_BUILD_FLAGS.has(arg));
+    return (path) => ["cargo", "test", ...flags, ...cargoTarget(path)];
+  }
   return undefined;
+}
+
+/**
+ * What makes `cargo test` run one file: its name for a file in a package's `tests` folder, and for a code file, which
+ * holds its own tests, the module it is. Pure.
+ */
+function cargoTarget(path: string): string[] {
+  const [, folder = "", kind, inside = ""] = /^(?:(.*?)\/)?(tests|src)\/(.+?)(?:\.rs)?$/.exec(path) ?? [];
+  const inPackage = folder === "" ? [] : ["--manifest-path", `${folder}/Cargo.toml`];
+  if (kind === "src") {
+    const modules = inside.split("/").filter((name) => !["lib", "main", "mod", "bin"].includes(name));
+    return [...inPackage, ...(modules.length > 0 ? [`${modules.join("::")}::`] : [])];
+  }
+  // `tests/walls/main.rs` is the test target `walls`.
+  const name = kind === "tests" ? inside.replace(/\/main$/, "") : path.replace(/^.*\/|\.rs$/g, "");
+  return [...inPackage, "--test", name];
 }
 
 function scriptsOf(manifest: string | undefined): Record<string, string> {

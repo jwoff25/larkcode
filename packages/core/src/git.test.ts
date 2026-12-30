@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, readdir, symlink, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -9,6 +10,16 @@ import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
 const tempDir = useTempDirs();
 
 describe("GitHelper", () => {
+  it("keeps what tools built in a clean checkout, even when no .gitignore names it", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    await mkdir(join(root, "crates", "engine", "target"), { recursive: true });
+    await writeFile(join(root, "crates", "engine", "target", "built"), "");
+    await writeFile(join(root, "left.txt"), "");
+    await new GitHelper(root).checkoutClean("HEAD");
+    expect(existsSync(join(root, "crates", "engine", "target", "built"))).toBe(true);
+    expect(existsSync(join(root, "left.txt"))).toBe(false);
+  });
+
   it("tells a repository from a plain folder", async () => {
     const plain = await tempDir();
     expect(await new GitHelper(plain).isRepo()).toBe(false);

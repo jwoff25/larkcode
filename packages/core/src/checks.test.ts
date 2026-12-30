@@ -480,6 +480,8 @@ describe("failure lines", () => {
       "   × src/c.test.ts > waits (20012ms)",
       "--- FAIL: TestRooms (0.01s)",
       "E       assert 1 == 2",
+      "error[E0308]: mismatched types",
+      "thread 'walls::slides' panicked at src/walls.rs:40:9:",
       " Test Files  1 failed | 40 passed (41)",
       "Tasks:    12 successful, 16 total",
     ].join("\n");
@@ -491,6 +493,8 @@ describe("failure lines", () => {
       "× src/c.test.ts > waits (20012ms)",
       "--- FAIL: TestRooms (0.01s)",
       "E       assert 1 == 2",
+      "error[E0308]: mismatched types",
+      "thread 'walls::slides' panicked at src/walls.rs:40:9:",
     ]);
   });
 

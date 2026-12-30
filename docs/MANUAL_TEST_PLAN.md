@@ -5348,7 +5348,7 @@ you get has it fixed. Most chunks have nothing to fix. 2. No review step.
      fixes" and say why, and the chunk has the better one, on a phone's width too. No text is hidden behind another part.
    - While the model writes, the steps show the project's own checks running once on the version before the chunk, and
      never twice.
-   - In a project whose tests run with `node --test`, Vitest, Jest, pytest, unittest or Go, the steps show single test
+   - In a project whose tests run with `node --test`, Vitest, Jest, pytest, unittest, Go or Cargo, the steps show single test
      files being run. A throwaway one never ends up in the chunk or in your folder.
    - A bug the logic review reports comes with a test that fails because of it, when the project has tests.
 2. Run `larkcode config set chunks.lean off`. Open **Settings**, change something else and save. Run `larkcode config`:

@@ -30,6 +30,19 @@ describe("singleTestCommand", () => {
     expect(singleTestCommand(["npm", "test"])).toBeUndefined();
   });
 
+  it.each<[string, string]>([
+    ["tests/walls.rs", "--test walls"],
+    ["tests/walls/main.rs", "--test walls"],
+    ["crates/engine/tests/walls.rs", "--manifest-path crates/engine/Cargo.toml --test walls"],
+    ["src/collision.rs", "collision::"],
+    ["crates/engine/src/map/tiles.rs", "--manifest-path crates/engine/Cargo.toml map::tiles::"],
+    ["src/map/mod.rs", "map::"],
+    ["src/lib.rs", ""],
+  ])("runs the Rust tests of %s", (path, target) => {
+    const narrow = singleTestCommand(["cargo", "test", "--workspace", "--release"]);
+    expect(narrow?.(path).join(" ")).toBe(`cargo test --release ${target}`.trim());
+  });
+
   it("leaves a program it doesn't know alone", () => {
     expect(singleTestCommand(["make", "test"])).toBeUndefined();
   });
@@ -64,5 +77,19 @@ describe("singleTestRunner", () => {
     } finally {
       await worktree.dispose();
     }
+  });
+
+  it.each<[string, string, number]>([
+    ["passes", "running 0 tests\n\nrunning 2 tests\ntest result: ok.\n", 0],
+    ["broken", "running 0 tests\n\ntest result: ok. 0 passed\n", 0],
+    ["broken", "error[E0425]: cannot find function `walk`\n", 101],
+    ["fails", "running 1 test\nthread 'slides' panicked at tests/walls.rs:4:5\n", 101],
+  ])("reads %s from what cargo prints", async (result, output, exitCode) => {
+    const worktree = {
+      commandFor: (): Command => ["cargo", "test"],
+      runCommandAt: async () => ({ exitCode, output, timedOut: false }),
+    };
+    const run = await singleTestRunner({ tryShowFile: async () => undefined } as never, worktree, "base");
+    expect(await run?.("sha", { path: "tests/walls.rs" })).toMatchObject({ result });
   });
 });

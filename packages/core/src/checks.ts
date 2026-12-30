@@ -33,11 +33,11 @@ export const MAX_FAILURE_LINES = 60;
 
 /**
  * Lines that name what failed, in the output of common build tools and test runners: vitest and jest (`FAIL`, `×`),
- * TypeScript and most compilers (`error TS2304:`, `error:`), thrown errors and assertions, Go (`--- FAIL`) and pytest
+ * TypeScript and most compilers (`error TS2304:`, `error[E0308]:`, `error:`), Rust panics, thrown errors and assertions, Go (`--- FAIL`) and pytest
  * (`FAILED`, `E   `).
  */
 const FAILURE_LINE_PATTERN =
-  /\bFAIL(?:ED)?\b|^\s*(?:\S+:\s+)?[×✗✖]\s|\berror(?: [A-Z]+\d+)?:|\b\w*Error:|Test timed out|^E\s{2,}\S/;
+  /\bFAIL(?:ED)?\b|^\s*(?:\S+:\s+)?[×✗✖]\s|\berror(?: [A-Z]+\d+|\[E\d+\])?:|\bpanicked at |\b\w*Error:|Test timed out|^E\s{2,}\S/;
 
 /** Terminal colour and cursor codes, which some tools print even into a pipe. */
 const ANSI_PATTERN = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g");

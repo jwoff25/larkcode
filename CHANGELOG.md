@@ -19,6 +19,8 @@ The first public release.
 
 ### Changed
 
+- In Rust projects, single test files and throwaway tests run with Cargo, compiler errors and panics are named when a
+  check fails, and packages aren't compiled again for every check.
 - Models with a large context window get more of the project, longer look-ups and more of the conversation.
 - Only models that tend to overthink are told to think quickly.
 - Saving Settings keeps a model's `thinking` and `thinkingBudget`, which the dialog doesn't show.
