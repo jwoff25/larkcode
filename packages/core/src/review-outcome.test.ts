@@ -1,6 +1,6 @@
 import type { PlanChunk, Review, ReviewItem } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
-import { pendingItems, withConventions, withDecisions, withEarlyWork } from "./review-outcome.js";
+import { pendingItems, withConventions, withCorrections, withDecisions, withEarlyWork } from "./review-outcome.js";
 
 const base = { hunks: ["h1"], summary: "An edit.", confidence: 0.9 };
 const style: ReviewItem = { ...base, category: "style", convention: "Use const." };
@@ -111,5 +111,25 @@ describe("withEarlyWork", () => {
     const plan = { chunks: [chunk("002", "pending")] };
 
     expect(withEarlyWork(plan, [early("002", "full"), early("002", "partial")]).chunks[0]?.status).toBe("skipped");
+  });
+});
+
+describe("withCorrections", () => {
+  it("adds what the user sent earlier chunks back for, and only that", () => {
+    const attempt = { summary: "s" };
+    const earlier = [
+      {
+        ...chunk("Title screen", "approved"),
+        attempts: [{ ...attempt, kind: "fix" as const, reason: "Letters\nare squeezed." }],
+      },
+      { ...chunk("Map", "approved"), attempts: [attempt, { ...attempt, reason: "Too clever." }] },
+    ];
+    const text = withCorrections("- Use const.\n", earlier);
+    expect(text).toMatch(/^- Use const\.\n\nWhat the user sent earlier chunks back for/);
+    expect(text.split("\n").filter((line) => line.includes(' in "'))).toEqual([
+      '- Had fixed in "Title screen": Letters are squeezed.',
+      '- Turned down in "Map": Too clever.',
+    ]);
+    expect(withCorrections("- Use const.\n", [chunk("Map", "approved")])).toBe("- Use const.\n");
   });
 });

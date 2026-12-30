@@ -45,6 +45,7 @@ import type { PageRenderer } from "./page-audit.js";
 import type { SessionOptions } from "./phases.js";
 import { commitExplorer, commitSource, snapshotExplorer } from "./project-tools.js";
 import type { RequestFocus } from "./relevant-files.js";
+import { withCorrections } from "./review-outcome.js";
 import { runRole } from "./roles.js";
 import { renderSnapshot, snapshotAt } from "./snapshot.js";
 import { LEAN_PROJECT_TOKENS, snapshotFor } from "./snapshot-fit.js";
@@ -255,6 +256,10 @@ async function explanationBeforeFix(
   return explanationToCorrect(git, shown, { ...fixed, files: withoutLockfiles(fixed.files) });
 }
 
+async function conventionsFor(store: HarnessStore, plan: Plan, index: number): Promise<string> {
+  return withCorrections(await store.readText(HARNESS_FILES.conventions), plan.chunks.slice(0, index));
+}
+
 /** A lockfile has nothing to explain, and is longer than the rest of the project. */
 function withoutLockfiles(files: readonly ExplainedFile[]): ExplainedFile[] {
   return files.filter((file) => !isLockfile(file.path));
@@ -410,7 +415,7 @@ export async function generateForPlan(
 ): Promise<GeneratedChunk> {
   const { store, git, plan, index, options, config, spec, baseSha, planChunk, onChecked, onProgress } = context;
   const [conventions, lld, snapshot, files] = await Promise.all([
-    store.readText(HARNESS_FILES.conventions),
+    conventionsFor(store, plan, index),
     store.readLld(),
     snapshotAt(git, baseSha),
     Promise.all(planChunk.files.map(async (path) => ({ path, content: await git.tryShowFile(baseSha, path) }))),
@@ -574,9 +579,10 @@ async function rewriteForUserChanges(
     onProgress: (event: DeliveryEvent) => void;
   },
 ): Promise<string> {
-  const { store, git, options, config, spec, base, expectedSha, stageSha, planChunk, onProgress } = context;
+  const { store, git, plan, index, options, config, spec, base, expectedSha, stageSha, planChunk, onProgress } =
+    context;
   const [conventions, departures, files] = await Promise.all([
-    store.readText(HARNESS_FILES.conventions),
+    conventionsFor(store, plan, index),
     git.diff(expectedSha, base.sha, PROJECT_PATHSPEC),
     Promise.all(
       planChunk.files.map(
@@ -638,7 +644,7 @@ async function alternativeForChunk(
 ): Promise<{ appliedSha: string; planChunk: PlanChunk }> {
   const { store, git, plan, index, options, config, spec, base, stageSha, planChunk, onProgress } = context;
   const [conventions, rejected, files] = await Promise.all([
-    store.readText(HARNESS_FILES.conventions),
+    conventionsFor(store, plan, index),
     Promise.all(
       planChunk.attempts.map(
         async (attempt): Promise<RejectedApproach> => ({

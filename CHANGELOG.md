@@ -20,6 +20,8 @@ The first public release.
 
 ### Changed
 
+- What you had fixed in one chunk is remembered when later chunks are written.
+- When your ChatGPT plan runs out, LarkCode says when the limit resets, if OpenAI tells it.
 - When a review changes a chunk, its explanation is corrected instead of written again.
 - Rust and Go files a chunk writes are formatted with `rustfmt` and `gofmt` before they are checked.
 - A new project's first lockfile is added to the chunk that adds its first packages.

@@ -41,6 +41,30 @@ export function withConventions(text: string, conventions: readonly string[]): s
   return `${text.trimEnd()}\n\n${added.join("\n")}\n`;
 }
 
+/** How many of the user's earlier corrections a chunk's prompt lists (the latest), and how much of each. */
+const MAX_CORRECTIONS = 12;
+const MAX_CORRECTION_CHARS = 500;
+
+/**
+ * The project's conventions with what the user sent `earlier` chunks back for. A correction taught nothing beyond its
+ * own chunk before, so three chunks later the same letters were squeezed again on another screen.
+ */
+export function withCorrections(conventions: string, earlier: readonly PlanChunk[]): string {
+  const corrections = earlier.flatMap(({ title, attempts }) =>
+    attempts.flatMap(({ kind, reason }) => {
+      if (!reason) return [];
+      const said = reason.trim().replace(/\s+/g, " ");
+      const cut = said.length > MAX_CORRECTION_CHARS ? `${said.slice(0, MAX_CORRECTION_CHARS)}…` : said;
+      return [`- ${kind === "fix" ? "Had fixed" : "Turned down"} in "${title}": ${cut}`];
+    }),
+  );
+  if (corrections.length === 0) return conventions;
+  return (
+    `${conventions.trimEnd()}\n\nWhat the user sent earlier chunks back for. Those are settled; where the same mistake ` +
+    `could be made in this chunk, don't make it:\n${corrections.slice(-MAX_CORRECTIONS).join("\n")}\n`
+  );
+}
+
 /**
  * `spec.md` with each spec change added to the end of its "Decisions log" section (which is the last section that
  * LarkCode writes), or to a new one when the user removed it.

@@ -150,6 +150,20 @@ describe("chatgpt provider", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it("says when a usage limit ends and which one it is, when OpenAI does", async () => {
+    const error = {
+      code: "subscription_sharing_usage_limit_exceeded",
+      message: "You've hit the 5-hour limit.",
+      resets_at: Date.UTC(2099, 4, 6, 12) / 1000,
+    };
+    const { ask } = setup({ respond: () => Response.json({ error }, { status: 429 }) });
+    await expect(ask()).rejects.toThrow(/It resets on May \d, 2099.*OpenAI says: "You've hit the 5-hour limit"/);
+    const headers = { "retry-after": "3600" };
+    const { code } = error;
+    const bare = setup({ respond: () => Response.json({ error: { code, message: code } }, { status: 429, headers }) });
+    await expect(bare.ask()).rejects.toThrow(/choose another model in Settings\. It resets on /);
+  });
+
   it("explains an error that arrives once the reply has started", async () => {
     const error = { code: "subscription_sharing_usage_limit_exceeded", message: "limit" };
     const failed = { type: "response.failed", sequence_number: 1, response: { error } };

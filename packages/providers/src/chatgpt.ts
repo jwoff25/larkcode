@@ -32,9 +32,11 @@ const UNSUPPORTED_FIELDS = [
   "user",
 ] as const;
 
+const USAGE_LIMIT = "subscription_sharing_usage_limit_exceeded";
+
 /** OpenAI's error codes for ChatGPT plan requests, in plain language. */
 const PROBLEMS: Readonly<Record<string, string>> = {
-  subscription_sharing_usage_limit_exceeded:
+  [USAGE_LIMIT]:
     "you have reached a usage limit of your ChatGPT plan, or the limit you set for LarkCode. See " +
     `${CHATGPT_USAGE_URL}, or choose another model in Settings`,
   subscription_sharing_user_not_eligible:
@@ -59,6 +61,7 @@ export function chatGptProblem(err: unknown): string | undefined {
   if (err instanceof ChatGptPlanError) return err.message;
   const text = errorText(err);
   const code = Object.keys(PROBLEMS).find((known) => text.includes(known));
+  if (code === USAGE_LIMIT) return `${PROBLEMS[code]}${limitDetails(text)}`;
   if (code !== undefined) return PROBLEMS[code];
   if (statusOf(err) === 401) {
     return 'ChatGPT refused the sign-in. Sign in again under API keys… or with "larkcode chatgpt signin"';
@@ -66,6 +69,27 @@ export function chatGptProblem(err: unknown): string | undefined {
   // The API streams its errors as plain objects, whose own message String() would hide.
   if (err instanceof Error) return undefined;
   return streamedMessage(err) ?? errorMessage(err);
+}
+
+/**
+ * When the limit in an error's `text` ends, as far as OpenAI says, and its own words, which can tell which limit it is.
+ * The fields aren't documented for plans in other apps, so every one of them may be missing.
+ */
+function limitDetails(text: string): string {
+  const field = (name: string) => new RegExp(`"${name}"\\s*:\\s*"?(\\d+)`).exec(text)?.[1];
+  const [at, inSeconds] = [field("resets_at"), field("resets_in_seconds") ?? field("retry-after")];
+  const end =
+    at !== undefined ? Number(at) * 1000 : inSeconds !== undefined ? Date.now() + Number(inSeconds) * 1000 : 0;
+  const ends =
+    end > Date.now()
+      ? `. It resets on ${new Date(end).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}`
+      : "";
+  const said = /"message"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(text)?.[1];
+  const says =
+    said === undefined || !said.includes(" ")
+      ? ""
+      : `. OpenAI says: "${said.replace(/\\(.)/g, "$1").replace(/\.$/, "")}"`;
+  return `${ends}${says}`;
 }
 
 /** The HTTP status the AI SDK put on an API error, if any. */
@@ -77,8 +101,13 @@ function statusOf(err: unknown): unknown {
 function errorText(err: unknown, depth = 0): string {
   if (typeof err !== "object" || err === null || depth > 3) return String(err);
   if (!(err instanceof Error)) return JSON.stringify(err);
-  const { responseBody, data, lastError } = err as { responseBody?: unknown; data?: unknown; lastError?: unknown };
-  const own = [err.message, typeof responseBody === "string" ? responseBody : "", data ? JSON.stringify(data) : ""];
+  const { responseBody, responseHeaders, data, lastError } = err as Error & Partial<Record<string, unknown>>;
+  const own = [
+    err.message,
+    typeof responseBody === "string" ? responseBody : "",
+    data ? JSON.stringify(data) : "",
+    responseHeaders ? JSON.stringify(responseHeaders) : "",
+  ];
   const wrapped = [err.cause, lastError].filter((inner) => inner !== undefined);
   return [...own, ...wrapped.map((inner) => errorText(inner, depth + 1))].join("\n");
 }
