@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import type { Chunk, Cursor, Phase, Plan, PlanChunk } from "@larkcode/schema";
+import { forChunk } from "./call-log.js";
 import { applyChunk, takeBackWrittenFiles } from "./chunk-files.js";
 import { chunkCheckpointLabel, currentChunk, withStatus } from "./chunk-state.js";
 import { type ChunkWriterOptions, writeChunk } from "./chunk-writer.js";
@@ -87,7 +88,7 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
     const written =
       planChunk.status === "skipped"
         ? undefined
-        : await writeChunk({ root, store, git, plan, index, options, now }, how);
+        : await forChunk(planChunk.id, () => writeChunk({ root, store, git, plan, index, options, now }, how));
     if (written) {
       ({ chunk, isApproved } = written);
       await store.writeChunk(chunk);

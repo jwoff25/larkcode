@@ -9,6 +9,7 @@ import {
   type PlanChunk,
   PREFETCH_REF_PREFIX,
 } from "@larkcode/schema";
+import { forChunk } from "./call-log.js";
 import { changedFiles } from "./changed-files.js";
 import { isFixing } from "./chunk-fix.js";
 import { currentChunk, PROJECT_PATHSPEC } from "./chunk-state.js";
@@ -66,7 +67,10 @@ export async function prefetchNextChunk(projectRoot: string, options: PrefetchOp
 
   const [config, spec] = await Promise.all([store.readConfig(), store.readText(HARNESS_FILES.spec)]);
   const context = { root, store, git, plan, index: index + 1, options, now, config, spec };
-  const chunk = (await movedOnto(context, target)) ?? (await written(context, target));
+  const chunk = await forChunk(
+    next.id,
+    async () => (await movedOnto(context, target)) ?? (await written(context, target)),
+  );
   if (chunk === undefined) return { outcome: "discarded" };
 
   // The user may have gone back or changed the plan while the chunk was written. If they approved the current chunk,

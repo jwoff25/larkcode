@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { ModelProvider, TextRequest, TextResponse, TokenUsage } from "@larkcode/providers";
 import { estimateRequestTokens } from "@larkcode/providers";
 import { MAX_RETRY_REASON, type Role } from "@larkcode/schema";
@@ -6,6 +7,13 @@ import type { HarnessStore } from "./store.js";
 
 /** Where call records go: the session's store. */
 type LogSink = Pick<HarnessStore, "appendLog">;
+
+const chunkBeingWritten = new AsyncLocalStorage<string>();
+
+/** Runs `action`, and has every model call made in it logged as made for chunk `chunkId`. */
+export function forChunk<T>(chunkId: string, action: () => Promise<T>): Promise<T> {
+  return chunkBeingWritten.run(chunkId, action);
+}
 
 /**
  * `provider`, with every request it makes recorded in `log.jsonl` as a `model-call` event: what it was asked for, how
@@ -17,6 +25,7 @@ export function loggingCalls(provider: ModelProvider, role: Role, log: LogSink):
     capabilities: provider.capabilities,
     async generateText(request: TextRequest): Promise<TextResponse> {
       const startedAt = Date.now();
+      const chunkId = chunkBeingWritten.getStore();
       const record = (outcome: "ok" | "failed", response?: TextResponse) =>
         log.appendLog({
           ts: new Date().toISOString(),
@@ -26,6 +35,7 @@ export function loggingCalls(provider: ModelProvider, role: Role, log: LogSink):
           ms: Date.now() - startedAt,
           outcome,
           model: provider.id,
+          ...(chunkId === undefined ? {} : { chunkId }),
           promptTokens: estimateRequestTokens(request),
           ...definedCounts(response?.usage ?? {}),
           ...(response?.stopped ? { stoppedInputTokens: response.stopped.inputTokens } : {}),

@@ -114,6 +114,8 @@ export const ModelCallEventSchema = z.strictObject({
   stoppedInputTokens: z.int().nonnegative().optional(),
   /** The tools the reply called, in order, such as `edit_file`: what a step of a chunk did. */
   tools: z.array(z.string()).optional(),
+  /** The chunk it was asked for, while one is written or fixed: the next one is often written during this one's fixes. */
+  chunkId: ChunkIdSchema.optional(),
   /** Set when the model was asked again: what was wrong with its last reply. */
   retryReason: z.string().max(MAX_RETRY_REASON).optional(),
 });

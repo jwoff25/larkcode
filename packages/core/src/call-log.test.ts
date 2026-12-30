@@ -2,7 +2,7 @@ import { ProviderRequestError } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { MAX_RETRY_REASON } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
-import { logCheckRun, loggingCalls } from "./call-log.js";
+import { forChunk, logCheckRun, loggingCalls } from "./call-log.js";
 import { HarnessStore } from "./store.js";
 import { useTempDirs } from "./test-utils.js";
 
@@ -37,6 +37,19 @@ describe("loggingCalls", () => {
     const [event] = await store.readLog();
     expect(event).toMatchObject({ model: provider.id, inputTokens: 1000, outputTokens: 50, cacheReadTokens: 800 });
     expect(event).not.toHaveProperty("cacheWriteTokens");
+  });
+
+  it("records which chunk a call was for, also when two are written at once", async () => {
+    const store = new HarnessStore(await tempDir());
+    const { provider } = scriptedProvider(["a", "b", "c"]);
+    const ask = () => loggingCalls(provider, "chunker", store).generateText({ system: "S", messages: [] });
+
+    await Promise.all([forChunk("001", ask), forChunk("002", ask)]);
+    await ask();
+
+    const ids = (await store.readLog()).map((event) => (event.type === "model-call" ? event.chunkId : "other"));
+    expect(ids.slice(0, 2).sort()).toEqual(["001", "002"]);
+    expect(ids[2]).toBeUndefined();
   });
 
   it("records why a reply was asked for again, what it called, and a request stopped at the thinking limit", async () => {
