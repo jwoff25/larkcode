@@ -5,7 +5,7 @@ import { CheckWorktree } from "./checks.js";
 import { chunkPathRule } from "./chunk-code.js";
 import { unapplyChunk } from "./chunk-files.js";
 import { GitHelper } from "./git.js";
-import { withLockfiles } from "./lockfiles.js";
+import { withInstallStep, withLockfiles } from "./lockfiles.js";
 import { git, makeRepoWithCommit, useTempDirs } from "./test-utils.js";
 
 const tempDir = useTempDirs();
@@ -105,5 +105,27 @@ describe("a chunk's lockfiles", () => {
 
   it("are never written by the model, even when the plan lists one", () => {
     expect(chunkPathRule([LOCKFILE], [], {})(LOCKFILE)).toContain("updated by LarkCode");
+  });
+});
+
+describe("the install step of a chunk's Verify line", () => {
+  const manifest = (scripts: object, dependencies: object) => JSON.stringify({ scripts, dependencies });
+  const verify = async (paths: string[], before: string, after: string) =>
+    withInstallStep({ tryShowFile: async (sha) => (sha === "old" ? before : after) }, "Open the page.", {
+      baseSha: "old",
+      sha: "new",
+      paths,
+      setup: ["npm", "install"],
+    });
+
+  it("comes first when the chunk changes the project's packages", async () => {
+    const expected = "Run `npm install` in the project first: this chunk changes its packages.\n\nOpen the page.";
+    expect(await verify([LOCKFILE], "", "")).toBe(expected);
+    expect(await verify(["package.json"], manifest({}, {}), manifest({}, { zod: "4" }))).toBe(expected);
+    expect(await verify(["requirements.txt"], "", "")).toBe(expected);
+  });
+
+  it("is left out when only scripts or code change", async () => {
+    expect(await verify(["package.json", "a.ts"], manifest({}, {}), manifest({ dev: "x" }, {}))).toBe("Open the page.");
   });
 });

@@ -3,10 +3,17 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createProvider } from "./factory.js";
 import { InlineThoughts } from "./inline-thoughts.js";
+import { generateObject } from "./structured.js";
 import { openAiTextReply, openAiToolReply, scriptedFetch } from "./testing.js";
 import { isSelfPaced, thinkingLimitOf } from "./thinking.js";
 
-const env = { MOONSHOT_API_KEY: "k", ZAI_API_KEY: "k", MINIMAX_API_KEY: "k", DASHSCOPE_API_KEY: "k" };
+const env = {
+  MOONSHOT_API_KEY: "k",
+  DEEPSEEK_API_KEY: "k",
+  ZAI_API_KEY: "k",
+  MINIMAX_API_KEY: "k",
+  DASHSCOPE_API_KEY: "k",
+};
 const request = { system: "S", messages: [{ role: "user" as const, content: "Hi" }] };
 /** A window with room for the longest thinking. */
 const maxContext = 1_000_000;
@@ -185,5 +192,22 @@ describe("InlineThoughts", () => {
 
   it("leaves a reply without tags as it is", () => {
     expect(split("\n", "<div>", "x")).toEqual({ thought: "", text: "\n<div>x" });
+  });
+});
+
+describe("the reply limit", () => {
+  it("stops a reply that never comes to an end, and has the model answer again without thinking", async () => {
+    const runaway = { body: openAiTextReply(`{"a": "${"again and ".repeat(2_000)}`) };
+    const { provider, bodies } = connect({ provider: "deepseek", model: "deepseek-v4.1-flash" }, [
+      runaway,
+      { body: openAiTextReply('{"a": "b"}') },
+    ]);
+    const schema = z.strictObject({ a: z.string() });
+
+    const reply = await generateObject(provider, { ...request, name: "note", schema, maxReplyTokens: 1_000 });
+
+    expect(reply).toMatchObject({ value: { a: "b" }, attempts: 2 });
+    expect(bodies()[1]).toMatchObject({ thinking: { type: "disabled" } });
+    expect(bodies()[0]).not.toHaveProperty("maxReplyTokens");
   });
 });

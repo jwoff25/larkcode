@@ -316,7 +316,8 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   (2025.1) aren't majors, a lookup that fails counts as unknown, and `LARKCODE_NO_REGISTRY=1` turns lookups off (the
   test suites set it). A chunk written in a loop hears it right after it writes the manifest instead. The answer key (answer-key chunking) gets the same check. Each fix round's answer is merged over the previous attempt (`withOmittedFiles`), so a fix
   that resends only the file it corrected no longer drops the rest of the chunk.
-- **Replies cut off at the output limit.** The chunk prompts state the line budget as a guide (`lineBudgetLine`:
+- **Replies cut off at the output limit.** An explanation that runs past 32,000 tokens is stopped by LarkCode itself
+  (`maxReplyTokens`) and asked for again, as one that repeats itself goes on to the model's own limit. The chunk prompts state the line budget as a guide (`lineBudgetLine`:
   "about N lines … don't count lines while you work"): "at most N lines" sent DeepSeek on the Token Plan, which ignores
   the thinking budget, into recounting its draft until all 32k output tokens were reasoning. After a cut-off reply,
   `generateObject` retries with `thinking: false` (reasoning off, or as low as the model goes, for that

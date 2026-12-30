@@ -25,6 +25,8 @@ export interface ObjectRequest<T> {
   /** Total attempts, including the first. Defaults to `DEFAULT_MAX_ATTEMPTS`. */
   maxAttempts?: number;
   maxOutputTokens?: number;
+  /** See `TextRequest.maxReplyTokens`. */
+  maxReplyTokens?: number;
   /** See `TextRequest.effort`. */
   effort?: "low";
   /** See `TextRequest.maxThinkingTokens`. */
@@ -104,6 +106,7 @@ export async function generateObject<T>(
         ? { name: `${request.name}_repair`, schema: RepairSchema }
         : { name: request.name, schema: request.schema },
       maxOutputTokens: request.maxOutputTokens,
+      ...(request.maxReplyTokens === undefined ? {} : { maxReplyTokens: request.maxReplyTokens }),
       signal: request.signal,
       onReasoning: request.onReasoning,
       ...(request.effort === undefined ? {} : { effort: request.effort, maxThinkingTokens: request.maxThinkingTokens }),

@@ -32,7 +32,7 @@ import { describeFiles, fileSummariesBefore } from "./file-summaries.js";
 import { isLockfile } from "./generated-files.js";
 import { type Checkpoint, GitHelper } from "./git.js";
 import { dropKeptAfter, keptChunksAfter, takeKeptChunk } from "./kept-chunks.js";
-import { withLockfiles } from "./lockfiles.js";
+import { withInstallStep, withLockfiles } from "./lockfiles.js";
 import type { PageRenderer } from "./page-audit.js";
 import type { SessionOptions } from "./phases.js";
 import { commitExplorer, commitSource, snapshotExplorer } from "./project-tools.js";
@@ -202,8 +202,14 @@ export async function writeChunk(
   const explained = explaining.take(writtenSha ?? appliedSha);
   const changes = files.map((f) => ({ file: f.path, patch: f.patch }));
   planChunk = await planChunkAsWritten(git, planChunk, { baseSha: base.sha, sha: appliedSha, files });
+  const verify = await withInstallStep(git, planChunk.verify, {
+    baseSha: base.sha,
+    sha: appliedSha,
+    paths: files.map((file) => file.path),
+    setup: config.checks?.setup,
+  });
   if (prefetched !== undefined) {
-    return { chunk: { ...prefetched, baseSha: base.sha, appliedSha, source, changes }, planChunk, isApproved };
+    return { chunk: { ...prefetched, baseSha: base.sha, appliedSha, source, changes, verify }, planChunk, isApproved };
   }
   onProgress({ type: "chunk-explaining" });
   const explanation = await (explained ?? explainChunk({ ...context, spec, config, planChunk, files }));
@@ -215,7 +221,7 @@ export async function writeChunk(
       source,
       changes,
       ...explanation,
-      verify: planChunk.verify,
+      verify,
     },
     planChunk,
     isApproved: false,

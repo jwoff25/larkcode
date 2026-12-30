@@ -668,7 +668,11 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
           ? ""
           : `\nOne test failed the first time and passed when run again: ${outcome.onceFailed}\nIf your changes can ` +
             "cause that (a timer or connection left open, say), fix it. Otherwise leave it alone.";
-      return { output: `Everything passes (${ran.join(", ")}).${once}` };
+      // Not knowing this, a model looked up what was installed and wrote the lockfile by hand.
+      const locks = [...this.changed.keys()].some(isDependencyManifest)
+        ? "\nThe packages are installed as you changed them. LarkCode updates the lockfile to match and adds it to the chunk."
+        : "";
+      return { output: `Everything passes (${ran.join(", ")}).${locks}${once}` };
     }
     const comparison = await compareWithBase(
       worktree,

@@ -5499,7 +5499,7 @@ for it again; asking "explain this chunk again" with a better model fills in the
 2. Ask for something that needs a package the project doesn't have yet.
 
 **Expected:** the chunk's checks pass, and the chunk's changes include the updated `package-lock.json`. Running `npm ci`
-in the project afterwards works.
+in the project afterwards works. The chunk's Verify section starts with running the setup command.
 
 ## Notifications (NT)
 

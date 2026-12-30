@@ -43,6 +43,13 @@ describe("runRole", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it("limits how long an explanation may get, but not the replies that carry code or plans", async () => {
+    const { provider, requests } = scriptedProvider(['{"summary":"A."}', '{"summary":"B."}']);
+    await runRole(provider, echoPrompt, { topic: "parsers" });
+    await runRole(provider, { ...echoPrompt, role: "chunker" }, { topic: "parsers" });
+    expect(requests.map(({ maxReplyTokens }) => maxReplyTokens)).toEqual([32_000, undefined]);
+  });
+
   it("renders the input, validates the output and returns it", async () => {
     const { provider, requests } = scriptedProvider(['{"summary":"Short."}']);
 

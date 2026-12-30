@@ -217,8 +217,23 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         thoughtTokens += fractionalTokens(thought);
         return !isAnswering && thoughtTokens > thinkingLimit;
       };
+      const maxReplyTokens = request.maxReplyTokens ?? Number.POSITIVE_INFINITY;
+      let answered = "";
+      let replyTokens = 0;
       for await (const part of result.fullStream) {
         idle.reset();
+        if (part.type === "text-delta" || part.type === "reasoning-delta") {
+          replyTokens += fractionalTokens(part.text);
+          if (replyTokens > maxReplyTokens) {
+            overthinking.abort();
+            return {
+              text: answered,
+              usage: { outputTokens: Math.round(replyTokens) },
+              finishReason: "length",
+              warnings,
+            };
+          }
+        }
         if (part.type === "tool-call") toolCalls.push(toToolCall(part));
         if (part.type === "error") throw part.error;
         if (part.type === "reasoning-delta" && part.text !== "") {
@@ -233,6 +248,7 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
           }
           if (text === "") continue;
           isAnswering = true;
+          answered += text;
           request.onText?.(text);
         } else if (part.type === "tool-input-start") {
           isAnswering = true;

@@ -51,6 +51,12 @@ export function thinkingRule({ capabilities }: ModelProvider): string {
   return capabilities.thinksFreely ? GROUNDED_RULE : DECISIVE_THINKING_RULE;
 }
 
+/**
+ * The longest reply of the explainer. Its longest useful one took 17,000 tokens, and one that never came to an end
+ * took seven minutes to reach the model's own limit of 128,000 and more.
+ */
+const MAX_EXPLAINER_REPLY_TOKENS = 32_000;
+
 /** Per-call options for `callRole`. */
 export interface CallRoleOptions {
   signal?: AbortSignal;
@@ -92,6 +98,7 @@ export async function callRole<TInput, TOutput>(
       draft: options.draft,
       effort: options.effort,
       maxThinkingTokens: options.maxThinkingTokens,
+      ...(prompt.role === "explainer" ? { maxReplyTokens: MAX_EXPLAINER_REPLY_TOKENS } : {}),
     });
   } catch (err) {
     const imageHint =

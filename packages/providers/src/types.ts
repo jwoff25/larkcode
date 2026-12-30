@@ -107,6 +107,11 @@ export interface TextRequest {
   /** Tools the model may call instead of (or as well as) answering. Only for providers with `capabilities.toolCalls`. */
   tools?: readonly ToolDefinition[];
   maxOutputTokens?: number;
+  /**
+   * Stops a reply, thoughts included, that runs past about this many tokens, and hands it back as cut off. Unlike
+   * `maxOutputTokens` it isn't sent, so it may be more than the model can write.
+   */
+  maxReplyTokens?: number;
   /** Aborts the request. The provider also applies its own timeout. */
   signal?: AbortSignal;
   /**
