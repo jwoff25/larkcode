@@ -47,7 +47,9 @@ export async function explainWithParts(
     (await explain({ notesOn: paths })).annotations.filter(({ file }) => paths.includes(file));
   try {
     const [overview, ...notes] = await Promise.all([explain("overview"), ...splitForNotes(files).map(notesOn)]);
-    return { ...overview, annotations: notes.flat() };
+    const order = files.map(({ path }) => path);
+    const annotations = notes.flat().toSorted((a, b) => order.indexOf(a.file) - order.indexOf(b.file));
+    return { ...overview, annotations };
   } catch (err) {
     failed.abort();
     throw err;

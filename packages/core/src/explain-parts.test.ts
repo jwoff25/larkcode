@@ -90,7 +90,7 @@ describe("explainWithParts", () => {
     };
     const explanation = await explainWithParts(scripted.provider, { ...input, files }, undefined);
     expect(asked).toEqual(["a.ts, d.ts", "b.ts", "c.ts"]);
-    expect(explanation.annotations.map((note) => note.file).sort()).toEqual(paths);
+    expect(explanation.annotations.map((note) => note.file)).toEqual(paths);
   });
 
   it("fails when the explainer can't be reached", async () => {

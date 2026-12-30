@@ -345,7 +345,7 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   the user's folder before LarkCode's own checks have passed on what it hands over (the same budget, path, wiring,
   package and base comparison checks as ever; a check run on the same tree is reused, see `rememberingRuns`). Problems
   LarkCode finds go back into the same conversation, without a separate diagnosis. Limits: 40 requests and 8 check
-  runs per stretch, 4 replies in a row that get nowhere, the same call 3 times; a model that goes silent is asked once more; older tool output is cleared once the
+  runs per stretch, 4 replies in a row that get nowhere, the same call 3 times; a model that goes silent, or whose reply breaks off because its server failed (`hasBrokenOff`), is asked once more, as every role is for an object; older tool output is cleared once the
   conversation takes 75% of the prompt's room. `FilesWriter` falls back to the one-reply way below, for good in that
   chunk, when the API refuses the tools (then also for the model's later chunks, until LarkCode restarts) or the model
   gets nowhere. `chunks.loop` in `config.json` turns loops off. Every step sends the whole conversation again, so

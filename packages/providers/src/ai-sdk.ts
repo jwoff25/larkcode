@@ -11,6 +11,7 @@ import {
   streamText,
   type TextPart,
   type ToolSet,
+  TypeValidationError,
   tool,
   type Warning,
 } from "ai";
@@ -287,10 +288,15 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         );
       }
       if (request.signal?.aborted) throw new ProviderRequestError(id, "request was aborted", { cause: err });
-      throw new ProviderRequestError(id, `request failed: ${options.explainError?.(err) ?? errorMessage(err)}`, {
-        cause: err,
-        isRefused: isRefusal(err),
-      });
+      throw new ProviderRequestError(
+        id,
+        `request failed: ${options.explainError?.(err) ?? streamedError(err) ?? errorMessage(err)}`,
+        {
+          cause: err,
+          isRefused: isRefusal(err),
+          hasBrokenOff: !(APICallError.isInstance(err) || RetryError.isInstance(err)),
+        },
+      );
     } finally {
       idle.stop();
     }
@@ -350,6 +356,17 @@ const REFUSED_STATUSES: ReadonlySet<number | undefined> = new Set([400, 404, 422
 function isRefusal(err: unknown): boolean {
   return APICallError.isInstance(err) && REFUSED_STATUSES.has(err.statusCode);
 }
+
+/**
+ * What a server said went wrong in the middle of its stream, when the SDK doesn't expect errors there: it then only
+ * says that a piece of the stream isn't valid.
+ */
+function streamedError(err: unknown): string | undefined {
+  if (!TypeValidationError.isInstance(err)) return undefined;
+  return StreamedErrorSchema.safeParse(err.value).data?.error.message;
+}
+
+const StreamedErrorSchema = z.object({ error: z.object({ message: z.string().min(1) }) });
 
 /** Statuses about the key, the account or the limits: asking again another way changes nothing. */
 const ACCOUNT_STATUSES: ReadonlySet<number | undefined> = new Set([undefined, 401, 402, 403, 429]);

@@ -424,7 +424,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     this.pending = [];
   }
 
-  /** The model's next reply. A model that goes silent is asked once more, as its work so far would be lost. */
+  /** The model's next reply. A model that goes silent or breaks off is asked once more, as its work so far would be lost. */
   private async ask(shouldThink: boolean, isRetry = false): Promise<TextResponse | "refused"> {
     const { provider, signal } = this.context;
     const { role } = this.prompt;
@@ -440,7 +440,8 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       });
     } catch (err) {
       if (err instanceof ProviderRequestError && err.isRefused) return "refused";
-      if (!(err instanceof ProviderRequestError && err.hasStalled) || isRetry) throw roleFailure(role, err);
+      const mayPass = err instanceof ProviderRequestError && (err.hasStalled || err.hasBrokenOff);
+      if (!mayPass || isRetry || signal?.aborted) throw roleFailure(role, err);
       narrate(`${modelName(provider.id)} stopped answering, so I'm asking it again.`);
       return this.ask(shouldThink, true);
     }

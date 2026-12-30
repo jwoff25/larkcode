@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type RejectedAttempt, StructuredOutputError } from "./errors.js";
+import { ProviderRequestError, type RejectedAttempt, StructuredOutputError } from "./errors.js";
 import { parseLeniently } from "./lenient-parse.js";
 import {
   applyRepair,
@@ -10,7 +10,7 @@ import {
   RepairSchema,
   readRepair,
 } from "./repair.js";
-import type { Message, ModelProvider, TextResponse, TokenUsage, ToolResult } from "./types.js";
+import type { Message, ModelProvider, TextRequest, TextResponse, TokenUsage, ToolResult } from "./types.js";
 
 /** Attempts per `generateObject` call: the first try plus two retries with feedback. */
 export const DEFAULT_MAX_ATTEMPTS = 3;
@@ -70,7 +70,8 @@ interface Draft {
  * drifting quietly. For a long reply with a few problems the model is asked for the corrections only, which core
  * applies: writing it all again costs as much as the first time, and may break what was right.
  * @throws StructuredOutputError when no attempt produced a valid value.
- * @throws ProviderRequestError when a call fails; API errors are not retried here (adapters retry transient ones).
+ * @throws ProviderRequestError when a call fails. Only a reply that broke off is asked for again here: adapters retry
+ *   other errors that may pass.
  */
 export async function generateObject<T>(
   provider: ModelProvider,
@@ -99,7 +100,7 @@ export async function generateObject<T>(
   let isThinkingOff = false;
   let retryReason: string | undefined;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const response = await provider.generateText({
+    const response = await askTwiceIfBroken(provider, {
       system,
       messages,
       json: draft
@@ -135,6 +136,16 @@ export async function generateObject<T>(
     messages.push({ role: "user", content: feedbackFor(parsed, response.text, isCutOff) });
   }
   throw new StructuredOutputError(provider.id, rejected);
+}
+
+/** The provider's reply, asked for once more when the first broke off: half an object is no use to anyone. */
+async function askTwiceIfBroken(provider: ModelProvider, request: TextRequest): Promise<TextResponse> {
+  try {
+    return await provider.generateText(request);
+  } catch (err) {
+    if (!(err instanceof ProviderRequestError && err.hasBrokenOff) || request.signal?.aborted) throw err;
+    return provider.generateText(request);
+  }
 }
 
 /** What was wrong with a reply, with the draft to correct when only parts of it were. */

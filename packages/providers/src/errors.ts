@@ -9,11 +9,12 @@ export class ProviderRequestError extends Error {
   constructor(
     readonly providerId: string,
     message: string,
-    options?: ErrorOptions & { isRefused?: boolean; hasStalled?: boolean },
+    options?: ErrorOptions & { isRefused?: boolean; hasStalled?: boolean; hasBrokenOff?: boolean },
   ) {
     super(`${providerId}: ${message}`, options);
     this.isRefused = options?.isRefused ?? false;
     this.hasStalled = options?.hasStalled ?? false;
+    this.hasBrokenOff = options?.hasBrokenOff ?? false;
   }
 
   /** True when the API turned this request down as it is (a feature the model lacks, say), so sending it again is no use. */
@@ -21,6 +22,9 @@ export class ProviderRequestError extends Error {
 
   /** True when the model went silent until the time limit, so the same request may well work a second time. */
   readonly hasStalled: boolean;
+
+  /** True when the server or the connection failed after the reply had begun, which the SDK doesn't try again. */
+  readonly hasBrokenOff: boolean;
 }
 
 /** Why one attempt at structured output was rejected. */

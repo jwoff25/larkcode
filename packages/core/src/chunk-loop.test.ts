@@ -54,6 +54,7 @@ async function deliver(
     isLocal = false,
     logicProblem = "",
     stalls = (): boolean => false,
+    failure = { hasStalled: true } as { hasStalled?: boolean; hasBrokenOff?: boolean },
   } = {},
 ) {
   const chunker = scriptedProvider(replies, { toolCalls: true, maxContext });
@@ -76,7 +77,7 @@ async function deliver(
           return { text: logicReply(request, isFixed ? [] : [problem]), usage: {}, finishReason: "stop", warnings: [] };
         }
         if (request.tools && stalls()) {
-          throw new ProviderRequestError("fake:model", "no reply for 180s", { hasStalled: true });
+          throw new ProviderRequestError("fake:model", "no reply for 180s", failure);
         }
         if (request.tools) asked.withTools += 1;
         if (request.tools && refuses) {
@@ -266,9 +267,9 @@ describe("a chunk written in a loop", () => {
   });
 });
 
-describe("a model that goes silent", () => {
+describe("a model that goes silent or whose reply breaks off", () => {
   /** A chunker whose request `n` and the `times - 1` after it stall. */
-  async function stalling(n: number, times: number) {
+  async function stalling(n: number, times: number, failure = {}) {
     const { root } = await justInTimeProject(await tempDir());
     let asked = 0;
     const stalls = () => {
@@ -276,18 +277,21 @@ describe("a model that goes silent", () => {
       return asked >= n && asked < n + times;
     };
     const replies = [uses(write(SUM, SUM_V1)), uses(call("finish"))];
-    return { root, delivered: deliver(root, replies, { stalls }) };
+    return { root, delivered: deliver(root, replies, { stalls, failure }) };
   }
 
-  it("is asked once more, with its work so far kept", async () => {
-    const { root, delivered } = await stalling(2, 1);
-    const { notes } = await delivered;
-    expect(notes).toContainEqual(expect.stringContaining("stopped answering, so I'm asking it again"));
-    expect(await readSum(root)).toBe(SUM_V1);
-  });
+  it.each([{ hasStalled: true }, { hasBrokenOff: true }])(
+    "is asked once more, with its work so far kept: %o",
+    async (failure) => {
+      const { root, delivered } = await stalling(2, 1, failure);
+      const { notes } = await delivered;
+      expect(notes).toContainEqual(expect.stringContaining("stopped answering, so I'm asking it again"));
+      expect(await readSum(root)).toBe(SUM_V1);
+    },
+  );
 
   it("fails the chunk when it stays silent", async () => {
-    const { delivered } = await stalling(2, 2);
+    const { delivered } = await stalling(2, 2, { hasStalled: true });
     await expect(delivered).rejects.toThrow("The chunker model failed. fake:model: no reply");
   });
 });
