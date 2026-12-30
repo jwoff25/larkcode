@@ -2300,6 +2300,14 @@ Use a project with a real planner model and a vague request such as `a todo app`
 button, in both light and dark mode. Each option is a single, short answer. Clicking sends it at once: the card
 moves on to the next question (or the spec), and the turn's steps show the chosen option's text as your answer.
 
+### SQ-1b Your answers stay in the design
+
+1. Answer a question with something exact, such as `at most 12 items, and never sort them`.
+2. Send feedback on the HLD, then approve it and read the LLD's chunks.
+
+**Expected:** under **What you asked for since**, the HLD quotes the answer and then the feedback. A question you left to
+the planner isn't listed. The LLD's items follow the answer exactly.
+
 ### SQ-2 Other, a typed number, and letting the planner decide
 
 1. Start another request. On the first question click `Other (type your own)`, type an answer and press Enter.

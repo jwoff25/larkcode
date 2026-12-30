@@ -362,7 +362,10 @@ export function outlinePrompt(
       "write that code on target: in items, list every function, class, component, route, type, constant, config " +
       "value, dependency, script and test the chunk adds or changes, with its file and, in detail, its signature, " +
       "values or behaviour. Together the items must cover everything the spec asks for; anything left out of them " +
-      "will be missing from the project. Rules:\n" +
+      "will be missing from the project. The request, the user's answers and their feedback are quoted at the top of " +
+      "the HLD, and they are decisions: follow each to the letter, and where two disagree, or the HLD's own text reads " +
+      "differently, the user's latest words win. Before you finish, go through them and the requirements one by one, " +
+      "and check that an item delivers each and that none contradicts it. Rules:\n" +
       `${JUST_IN_TIME_ORDER_RULE}\n` +
       `${PROTECTED_FILES_RULE}\n` +
       "- One piece of behaviour per chunk. A chunk may touch several files when that behaviour needs them, such as " +

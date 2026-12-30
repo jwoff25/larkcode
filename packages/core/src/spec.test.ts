@@ -75,7 +75,9 @@ describe("writeSpec", () => {
     expect(requests[0]?.messages[0]?.content).not.toMatch(/^\.harness\/\S/m);
     expect(requests[1]?.messages[0]?.content).toContain("Q: Count lines too?\nA: Words only");
     expect(requests[0]?.system).toContain("suggest 2 to 4 short answers");
-    expect(await store.readText(HARNESS_FILES.spec)).toBe(renderSpec(result.draft, "count words"));
+    expect(await store.readText(HARNESS_FILES.spec)).toBe(
+      renderSpec(result.draft, "count words", ["Count lines too? “Words only”"]),
+    );
     expect(await store.readText(HARNESS_FILES.request)).toBe("count words\n");
     expect((await store.readConfig()).checks).toEqual({ build: ["node", "build.mjs"], test: ["node", "--test"] });
     expect((await store.readCursor()).phase).toBe("SPEC_REVIEW");
@@ -284,6 +286,34 @@ describe("writeSpec", () => {
     // The corrected HLD is the one the next feedback starts from.
     await writeSpec(root, { kind: "feedback", feedback: "again" }, { providerFor: only(provider) });
     expect(requests[1]?.messages[1]?.content).toContain("Word and line counter");
+  });
+
+  it("keeps the user's answers and feedback in the HLD in their words, through every revision", async () => {
+    const { root, store } = await project();
+    const questions = [
+      { question: "Which files?", suggestions: ["Text files"] },
+      { question: "Which language?", suggestions: ["Rust"] },
+    ];
+    const first = scriptedProvider([JSON.stringify({ questions, views: null }), JSON.stringify(longDraft)]);
+    const replies = ["Only *.txt,\nnever hidden ones", ""];
+    await writeSpec(
+      root,
+      { kind: "request", request: "count words" },
+      { providerFor: only(first.provider), ask: async () => replies.shift() ?? "" },
+    );
+    const answered = "## What you asked for since\n\n- Which files? “Only *.txt, never hidden ones”\n";
+    expect(await store.readText(HARNESS_FILES.spec)).toContain(`${answered}\n## Description`);
+
+    const correction = JSON.stringify({ changes: [{ path: "/title", action: "set", value: '"Counter"' }] });
+    const second = scriptedProvider([correction, correction]);
+    for (const feedback of ["also count lines", "and bytes"]) {
+      await writeSpec(root, { kind: "feedback", feedback }, { providerFor: only(second.provider) });
+    }
+    // Still corrected in place: the words the HLD gained don't count as the user's edits.
+    expect(second.requests.map((request) => request.json?.name)).toEqual(["spec_repair", "spec_repair"]);
+    expect(await store.readText(HARNESS_FILES.spec)).toContain(
+      `${answered}- Feedback on the HLD: “also count lines”\n- Feedback on the HLD: “and bytes”\n\n## Description`,
+    );
   });
 
   it("asks once more when a full HLD leaves out its architecture diagram", async () => {

@@ -241,7 +241,9 @@ with the HLD, and it is deleted with the plan on a restart from the spec or a ne
   and alternatives, which show only a few files, always may. On a terminal it asks up to five clarifying questions, each
   with up to four suggested answers the user can pick by number or ignore for their own answer (or leave blank to let
   the planner decide); otherwise it records its assumptions instead. The structured spec is rendered into `spec.md`, and
-  the request is saved in `request.md`. The spec also proposes the project's `setup`, `build` and `test` commands
+  the request is saved in `request.md`. The user's answers and their feedback on the HLD follow the quoted request word
+  for word (`userWords`), since the LLD, the chunks and the reviews read only the HLD, and the LLD's prompt has them
+  checked one by one. The spec also proposes the project's `setup`, `build` and `test` commands
   (argument arrays, never shell strings), stored as `checks` in `config.json` where the user can change them.
   `larkcode spec --feedback` revises the spec from the current `spec.md`, including the user's own edits. The HLD's
   Architecture section holds numbered Mermaid figures; the flows (UML sequence, activity or state diagrams, class

@@ -594,7 +594,7 @@ export async function writeSpec(
   if (!options.quick) narrate(hldNote(draft));
   await Promise.all([
     store.writeText(HARNESS_FILES.request, `${request}\n`),
-    store.writeText(HARNESS_FILES.spec, renderSpec(draft, request)),
+    store.writeText(HARNESS_FILES.spec, renderSpec(draft, request, userWords(answers, revision))),
     writeSpecChecks(store, draft.checks),
     // The models that write the task get these skills in full (see `loadProjectGuidance`).
     store.writeActiveSkills({ active: draft.skills }),
@@ -656,7 +656,7 @@ async function withReviewedMocks(
 /** The draft that `spec.md` was rendered from, or undefined when none was kept or the user has edited the file. */
 async function draftBehind(store: HarnessStore, spec: string, request: string): Promise<SpecDraft | undefined> {
   const draft = SpecDraftSchema.safeParse((await store.readDesignDrafts()).hld);
-  return draft.success && renderSpec(draft.data, request) === spec ? draft.data : undefined;
+  return draft.success && renderSpec(draft.data, request, userWordsIn(spec)) === spec ? draft.data : undefined;
 }
 
 /**
@@ -772,8 +772,40 @@ export function resolveSuggestedAnswer(answer: string, suggestions: readonly str
   return suggestions[Number(choice[1]) - 1] ?? trimmed;
 }
 
-/** Renders a High Level Design draft as the Markdown in `spec.md`. */
-export function renderSpec(draft: SpecDraft, request: string): string {
+/** The heading over what the user said while the HLD was written. */
+const USER_WORDS_HEADING = "## What you asked for since";
+
+/** Most of one answer or one round of feedback that is kept in the HLD. */
+const MAX_USER_WORDS_CHARS = 1_000;
+
+/**
+ * What the user has said about the task besides the request, in the order they said it: the answers to the planner's
+ * questions and their feedback on the HLD. It stays in the HLD word for word, because everything after it (the LLD, the
+ * chunks, the reviews) reads only that: an answer the planner took over loosely used to be lost there.
+ */
+function userWords(answers: readonly QuestionAndAnswer[], revision: SpecPromptInput["revision"]): string[] {
+  return [
+    ...(revision === undefined ? [] : userWordsIn(revision.spec)),
+    ...answers
+      .filter(({ answer }) => answer !== NO_ANSWER)
+      .map(({ question, answer }) => `${clip(question, MAX_USER_WORDS_CHARS)} “${clip(answer, MAX_USER_WORDS_CHARS)}”`),
+    ...(revision === undefined ? [] : [`Feedback on the HLD: “${clip(revision.feedback, MAX_USER_WORDS_CHARS)}”`]),
+  ];
+}
+
+/** The entries `userWords` left in an HLD, as they are there now: the user may have edited them. */
+function userWordsIn(spec: string): string[] {
+  const lines = spec.split(/\r?\n/);
+  const start = lines.indexOf(USER_WORDS_HEADING);
+  if (start === -1) return [];
+  const length = lines.slice(start + 1).findIndex((line) => line.startsWith("## "));
+  return lines
+    .slice(start + 1, length === -1 ? undefined : start + 1 + length)
+    .flatMap((line) => (line.startsWith("- ") ? [line.slice(2)] : []));
+}
+
+/** Renders a High Level Design draft as the Markdown in `spec.md`, with what the user `said` besides the request. */
+export function renderSpec(draft: SpecDraft, request: string, said: readonly string[] = []): string {
   const quoted = request
     .trim()
     .split("\n")
@@ -783,6 +815,7 @@ export function renderSpec(draft: SpecDraft, request: string): string {
     `# ${draft.title}`,
     "_High Level Design (HLD)_",
     `> **Request**\n>\n${quoted}`,
+    ...(said.length === 0 ? [] : [`${USER_WORDS_HEADING}\n\n${bullets(said)}`]),
     `## Description\n\n${draft.description.trim()}`,
     `## Background\n\n${draft.background.trim()}`,
     `## Suggested tech stack\n\n${renderTechStack(draft.techStack)}`,
