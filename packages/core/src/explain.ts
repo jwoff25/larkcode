@@ -186,7 +186,7 @@ export interface ExplainPromptInput {
   previous?: Pick<Explanation, "summary" | "annotations" | "whyNotes">;
   /** What the user found unclear, when they said. */
   focus?: string;
-  /** Set when the chunk was only fixed since it was explained: that explanation is corrected, not written again. */
+  /** Set when the chunk was only fixed since it was explained, for the user or by its reviews: that explanation is corrected, not written again. */
   correcting?: ExplanationToCorrect;
 }
 
@@ -254,7 +254,7 @@ function renderExplainInput(input: ExplainPromptInput): string {
   }
   if (correcting) {
     parts.push(
-      "The user had this chunk explained, asked for a fix, and now gets the chunk above with the fix in it. Your " +
+      "You explained this chunk, a fix was made to it, and the chunk above is what the user gets, with the fix in it. Your " +
         `explanation from before the fix:\n${renderNumbered(correcting.explanation)}\n\nWhat the fix changed:\n` +
         `${correcting.changes}\n\nCorrect the explanation where the fix makes it wrong or leaves something out: notes on ` +
         "changed code, new tests, summaries of the changed files. The summary and the why notes describe the code as it " +

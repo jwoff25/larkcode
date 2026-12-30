@@ -185,6 +185,8 @@ export async function writeChunk(
     if (!(await repeatsRejected(git, sha, planChunk.attempts, planChunk.files))) appliedSha = sha;
     else {
       narrate("The planned code for this chunk is the approach you turned down, so I'm writing a different one.");
+      explaining.stop();
+      writtenSha = undefined;
       source = "alternative";
       prefetched = undefined;
       isApproved = false;
@@ -220,7 +222,11 @@ export async function writeChunk(
     return { chunk: { ...prefetched, baseSha: base.sha, appliedSha, source, changes, verify }, planChunk, isApproved };
   }
   onProgress({ type: "chunk-explaining" });
-  const correcting = await explanationBeforeFix(context, plannedChunk, { sha: appliedSha, files });
+  const correcting =
+    explained === undefined
+      ? ((await explaining.toCorrect({ sha: writtenSha ?? appliedSha, files })) ??
+        (await explanationBeforeFix(context, plannedChunk, { sha: appliedSha, files })))
+      : undefined;
   const explanation = await (explained ?? explainChunk({ ...context, spec, config, planChunk, files, correcting }));
   return {
     chunk: {
@@ -246,7 +252,12 @@ async function explanationBeforeFix(
   if (!isFixing(planChunk)) return undefined;
   const shown = await store.tryReadChunk(planChunk.id);
   if (shown === undefined || shown.appliedSha !== planChunk.attempts.at(-1)?.sha) return undefined;
-  return explanationToCorrect(git, shown, { ...fixed, files: fixed.files.filter((file) => !isLockfile(file.path)) });
+  return explanationToCorrect(git, shown, { ...fixed, files: withoutLockfiles(fixed.files) });
+}
+
+/** A lockfile has nothing to explain, and is longer than the rest of the project. */
+function withoutLockfiles(files: readonly ExplainedFile[]): ExplainedFile[] {
+  return files.filter((file) => !isLockfile(file.path));
 }
 
 /** Whether the chunk is being fixed and the one after it, written ahead, may still be of use. */
@@ -270,7 +281,7 @@ async function planChunkAsWritten(
 
 /**
  * Explains a version of the chunk while its reviews still run, so the user doesn't wait for one after the other. When
- * the reviews change the chunk, what was said about it no longer counts.
+ * the reviews change the chunk, what was said about it is corrected.
  */
 function explainingAhead(context: WriteChunkContext & { spec: string; config: Config; baseSha: string }) {
   const { git, baseSha, options } = context;
@@ -290,11 +301,21 @@ function explainingAhead(context: WriteChunkContext & { spec: string; config: Co
       explanation.catch(() => undefined);
       ahead = { sha, stop: stopping, explanation };
     },
-    /** The explanation of `sha`, when that is the version it was begun for; otherwise it is stopped. */
+    /** The explanation of `sha`, when that is the version it was begun for. */
     take(sha: string): Promise<ChunkExplanation> | undefined {
-      if (ahead?.sha === sha) return ahead.explanation;
-      stop();
-      return undefined;
+      return ahead?.sha === sha ? ahead.explanation : undefined;
+    },
+    /**
+     * The explanation of the version before the reviews' fixes, to correct for `fixed`. One still being written is
+     * waited for: it began long before a new one would. Undefined when there is none, or little of its code is left.
+     */
+    async toCorrect(fixed: { sha: string; files: ExplainedFile[] }): Promise<ExplanationToCorrect | undefined> {
+      if (ahead === undefined) return undefined;
+      const { sha: appliedSha, explanation } = ahead;
+      const said = await explanation.catch(() => undefined);
+      return (
+        said && explanationToCorrect(git, { appliedSha, ...said }, { ...fixed, files: withoutLockfiles(fixed.files) })
+      );
     },
     stop,
   };
@@ -317,8 +338,7 @@ export async function explainChunk(
   },
 ): Promise<ChunkExplanation> {
   const { store, plan, index, options, spec, config, planChunk, correcting } = context;
-  // A lockfile has nothing to explain, and is longer than the rest of the project.
-  const files = context.files.filter((file) => !isLockfile(file.path));
+  const files = withoutLockfiles(context.files);
   const explainer = options.providerFor("explainer");
   const paths = files.map((f) => f.path);
   const summariesBefore = new Map([

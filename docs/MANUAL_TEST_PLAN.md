@@ -5510,6 +5510,12 @@ in the project afterwards works. The chunk's Verify section starts with running 
 the changed code describe it as it is now. `log.jsonl` has a `chunk_explanation_repair` call and no full
 `chunk_explanation` after the fix.
 
+### CR-16b A chunk fixed from the command line
+
+1. With a chunk on show, run `larkcode fix --problem "<something small>"`, and then `larkcode fix` on a terminal.
+
+**Expected:** the first shows the same chunk with the problem fixed and its approach kept. The second asks what is wrong.
+
 ### CR-17 A fix is checked on the screen
 
 1. When a chunk with a page is shown, ask in the chat for a visible fix, such as "the score is far too small".

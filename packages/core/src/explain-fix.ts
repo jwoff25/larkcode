@@ -4,7 +4,21 @@ import type { ExplainedFile, Explanation } from "./explain.js";
 import { isGeneratedFile } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 
-/** The explanation of a chunk from before the user had it fixed, and what the fix changed since, for the explainer. */
+/** A version of a chunk with what was said about it. */
+export type ExplainedVersion = Pick<
+  Chunk,
+  | "appliedSha"
+  | "summary"
+  | "annotations"
+  | "whyNotes"
+  | "unitTests"
+  | "filePurposes"
+  | "folderPurposes"
+  | "fileSummaries"
+  | "next"
+>;
+
+/** The explanation of a chunk from before it was fixed, and what the fix changed since, for the explainer. */
 export interface ExplanationToCorrect {
   explanation: Explanation;
   /** The fix as a diff. */
@@ -19,7 +33,7 @@ export interface ExplanationToCorrect {
  */
 export async function explanationToCorrect(
   git: GitHelper,
-  chunk: Chunk,
+  chunk: ExplainedVersion,
   { sha, files }: { sha: string; files: readonly ExplainedFile[] },
 ): Promise<ExplanationToCorrect | undefined> {
   const before = new Map<string, string[]>();

@@ -51,6 +51,7 @@ larkcode approve                                         # or: larkcode plan --f
 larkcode approve                                         # approve each chunk; the next one appears
 larkcode review                                          # after editing a chunk: see what LarkCode made of your edits
 larkcode review accept 1                                 # (or reject 1 / answer 1 style) then approve
+larkcode fix --problem "it crashes on an empty list"     # have a problem in the current chunk fixed
 larkcode reject --reason "too clever"                    # or ask for a different approach to the current chunk
 larkcode replan                                          # after a change of direction: see the plan diff, then approve or reject
 larkcode back                                            # or take the current chunk out and reopen the last one

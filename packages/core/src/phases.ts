@@ -227,7 +227,7 @@ export function nextStepHint(phase: Phase): string {
     case "PRESENT":
       return 'Run "larkcode next" to see the next chunk.';
     case "AWAIT_DECISION":
-      return 'Review the chunk (it is in your files; "larkcode next" shows it again), then run "larkcode approve", "larkcode reject [--reason <why>]" for a different approach, or "larkcode back" to undo it.';
+      return 'Review the chunk (it is in your files; "larkcode next" shows it again), then run "larkcode approve", "larkcode fix --problem <text>" to have something in it fixed, "larkcode reject [--reason <why>]" for a different approach, or "larkcode back" to undo it.';
     case "RECONCILE":
       return 'LarkCode has reviewed your edits to the chunk and needs you: see "larkcode review", answer its questions and accept or reject its proposals, then run "larkcode approve" (or "larkcode back" to keep reviewing the chunk).';
     case "ALTERNATIVE":

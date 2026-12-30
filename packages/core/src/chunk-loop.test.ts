@@ -381,13 +381,16 @@ describe("a chunk with a lean start", () => {
     expect(reviews[0]?.messages[0]?.content).toContain("People kept adding by hand.");
   });
 
-  it("explains the chunk while it is reviewed, and again only when the review changed it", async () => {
+  it("explains the chunk while it is reviewed, and corrects that when the review changed it", async () => {
     const [kept, changed] = await Promise.all([leanProject(), leanProject()]);
     const first = await deliver(kept.root, [uses(write(SUM, SUM_V1), call("finish"))]);
     expect(first.explainer.requests).toHaveLength(1);
     const second = await deliver(changed.root, reviewed, { logicProblem: "It needs a comment." });
     expect(second.explainer.requests).toHaveLength(2);
-    expect(second.explainer.requests[1]?.messages[0]?.content).toContain("// Adds.");
+    const asked = second.explainer.requests[1]?.messages[0]?.content;
+    expect(asked).toContain("Correct the explanation where the fix makes it wrong");
+    expect(asked).toContain("+// Adds.");
+    expect(asked).toContain('"range":{"startLine":2,"endLine":2}');
   });
 
   it("takes a reply without a tool call as done once the checks have passed", async () => {

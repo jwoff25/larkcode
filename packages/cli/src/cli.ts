@@ -33,7 +33,7 @@ import { migrateCommand } from "./migrate-commands.js";
 import { permissionsCommand } from "./permissions-commands.js";
 import { quizCommand, reexplainCommand } from "./quiz-commands.js";
 import { recoverCommand } from "./recover-commands.js";
-import { rejectCommand, replanCommand } from "./replan-commands.js";
+import { fixCommand, rejectCommand, replanCommand } from "./replan-commands.js";
 import { reviewCommand } from "./review-commands.js";
 import { approveCommand, planCommand, specCommand, statusCommand } from "./session-commands.js";
 import { trustCommand } from "./trust-commands.js";
@@ -102,6 +102,9 @@ Working on a project:
                  current chunk or a re-plan. If you edited the chunk, LarkCode
                  reviews your edits first; if you changed direction, it updates
                  the rest of the plan. Then shows the next chunk
+  fix [path]     Have a problem in the current chunk fixed, keeping its approach
+                   --problem <text>            What is wrong with it (asked if not given)
+                   --discard-edits             Even if you have changed the chunk's files
   reject [path]  Reject the current chunk and get a different approach, or turn
                  down a proposed re-plan (the old plan stays)
                    --reason <why>              Why, such as "too complex" (asked if not given)
@@ -268,6 +271,8 @@ export async function run(argv: string[], io: Io, version = "0.0.0"): Promise<nu
         return await revertCommand(rest, io);
       case "review":
         return await showingActivity(io, async () => reviewCommand(rest, await withKeys(io)));
+      case "fix":
+        return await showingActivity(io, async () => fixCommand(rest, await withKeys(io)));
       case "reject":
         return await showingActivity(io, async () => rejectCommand(rest, await withKeys(io)));
       case "quiz":

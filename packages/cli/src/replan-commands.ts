@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { LarkCodeError, nextStepHint, type ReplanEvent, reject, replan } from "@larkcode/core";
+import { fixChunk, LarkCodeError, nextStepHint, type ReplanEvent, reject, replan } from "@larkcode/core";
 import {
   assertNever,
   chunkName,
@@ -15,6 +15,8 @@ import type { Io } from "./io.js";
 
 const REASON_QUESTION =
   "Why are you rejecting this chunk? (for example: too complex, wrong library; press Enter to skip) ";
+
+const PROBLEM_QUESTION = "What is wrong with this chunk? ";
 
 /**
  * `larkcode reject [path] [--reason <why>] [--discard-edits]`: rejects the presented chunk and shows a different
@@ -50,6 +52,25 @@ export async function rejectCommand(args: string[], io: Io): Promise<number> {
       : "LarkCode won't offer that approach again.",
   );
   return await continueAfterApproval(root, io, "Your rejection is saved.");
+}
+
+/**
+ * `larkcode fix [path] [--problem <text>] [--discard-edits]`: sends the presented chunk back for a problem in it and
+ * shows it fixed, in the same approach. Asks for the problem on a terminal when none is given.
+ */
+export async function fixCommand(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { problem: { type: "string" }, "discard-edits": { type: "boolean", default: false } },
+  });
+  if (positionals.length > 1) throw new LarkCodeError('fix takes at most one path; quote the problem: --problem "..."');
+  const root = resolve(io.cwd, positionals[0] ?? ".");
+  const store = await openStore(root, io);
+  const problem = values.problem ?? (await io.ask?.(PROBLEM_QUESTION)) ?? "";
+  const { chunkId } = await fixChunk(root, { problem, discardEdits: values["discard-edits"], signal: io.signal });
+  io.out(`Sent "${chunkName(await store.readPlan(), chunkId)}" back to be fixed.`);
+  return await continueAfterApproval(root, io, "What you want fixed is saved.");
 }
 
 /**

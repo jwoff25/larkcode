@@ -80,7 +80,7 @@ function reply(request: RecordedRequest): string {
     });
   }
   if (body.includes("You are the explainer")) return explanation(body);
-  if (body.includes("The user sent this chunk back")) {
+  if (body.includes("The user tried this chunk and sent it back") || body.includes("The user sent this chunk back")) {
     return JSON.stringify({
       approach: "A function declaration.",
       title: "Add sum as a function",
@@ -197,6 +197,19 @@ describe("larkcode reject and replan", () => {
     expect(await run(["approve"], io)).toBe(0);
     expect(out.slice(0, 3)).toEqual(["Updated the LLD.", 'Preparing "Total the list"...', "Explaining it..."]);
     expect(err).toEqual([]);
+    expect((await store.readCursor()).phase).toBe("AWAIT_DECISION");
+  });
+
+  it("has a chunk fixed, and refuses without a problem", async () => {
+    const { io, out, err, store } = await presentedProject();
+    expect(await run(["fix"], io)).toBe(1);
+    expect(err.join("\n")).toContain("Say what's wrong with the chunk");
+
+    expect(await run(["fix", "--problem", "use a declaration"], io)).toBe(0);
+
+    expect(out[0]).toBe('Sent "Chunk 001" back to be fixed.');
+    expect(out).toContain("(Fixed as you asked.)");
+    expect((await store.readPlan()).chunks[0]?.attempts[0]).toMatchObject({ kind: "fix", reason: "use a declaration" });
     expect((await store.readCursor()).phase).toBe("AWAIT_DECISION");
   });
 

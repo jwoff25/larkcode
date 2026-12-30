@@ -9,6 +9,7 @@ The first public release.
 
 ### Added
 
+- `larkcode fix --problem "..."` has a problem in the current chunk fixed, as asking in the app's chat does.
 - Models that can use tools write each chunk step by step: they read the code they need, make their changes on a copy,
   and build and test them until they pass. Models that can't still write the chunk in one answer.
 - A logic review of each chunk: the planner's model looks for bugs and missed requirements before you see it, and the
@@ -19,6 +20,7 @@ The first public release.
 
 ### Changed
 
+- When a review changes a chunk, its explanation is corrected instead of written again.
 - Rust and Go files a chunk writes are formatted with `rustfmt` and `gofmt` before they are checked.
 - A new project's first lockfile is added to the chunk that adds its first packages.
 - LarkCode doesn't ask which screens to support for a program that opens its own window on a computer.
