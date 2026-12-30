@@ -56,6 +56,36 @@ export function renderDesignSystem(system: DesignSystem): string {
   ].join("\n\n");
 }
 
+/** The most colours and type sizes a design system may have (see `DesignSystemSchema`). */
+const MAX_COLORS = 24;
+const MAX_TYPE_SIZES = 12;
+
+/** Whether a drafted design system keeps the look of the one before it: at least half of its colours. */
+export function keepsLook(known: DesignSystem | null, drafted: DesignSystem | null): boolean {
+  if (known === null || drafted === null) return known !== null;
+  return missingColors(known, drafted).length <= known.colors.length / 2;
+}
+
+/**
+ * The design system of a new task in a project that already has one. Models retype it with a colour or a size missing,
+ * and the checks would then have the chunker take that out of screens the user approved. So unless the task brings a
+ * new look, what is missing is put back.
+ */
+export function continuedDesignSystem(known: DesignSystem | null, drafted: DesignSystem | null): DesignSystem | null {
+  if (known === null || drafted === null || !keepsLook(known, drafted)) return drafted;
+  const sizes = [...new Set([...drafted.typeScale, ...known.typeScale])].sort((a, b) => a - b);
+  return {
+    ...drafted,
+    colors: [...drafted.colors, ...missingColors(known, drafted)].slice(0, MAX_COLORS),
+    typeScale: sizes.length > MAX_TYPE_SIZES ? drafted.typeScale : sizes,
+  };
+}
+
+function missingColors(known: DesignSystem, drafted: DesignSystem): DesignSystem["colors"] {
+  const palette = drafted.colors.map((color) => hexToRgb(color.hex));
+  return known.colors.filter((color) => !isNearAny(color.hex, palette));
+}
+
 /** How many palette colours a file must hold to count as the file that defines the tokens. */
 const TOKEN_FILE_MIN_COLORS = 3;
 

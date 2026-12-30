@@ -1,6 +1,12 @@
 import { DesignSystemSchema } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
-import { DESIGN_SYSTEM_HEADING, offPaletteIssues, renderDesignSystem } from "./design-system.js";
+import {
+  continuedDesignSystem,
+  DESIGN_SYSTEM_HEADING,
+  keepsLook,
+  offPaletteIssues,
+  renderDesignSystem,
+} from "./design-system.js";
 
 const system = DesignSystemSchema.parse({
   kit: "shadcn/ui on Tailwind CSS, tokens in the main stylesheet's @theme",
@@ -29,6 +35,35 @@ describe("renderDesignSystem", () => {
           "- **Corner radius:** 6, 12 px",
       ].join("\n\n"),
     );
+  });
+});
+
+describe("continuedDesignSystem", () => {
+  it("puts back a colour and a size the new draft left out", () => {
+    const drafted = {
+      ...system,
+      colors: system.colors.filter((color) => color.name !== "Lark"),
+      typeScale: [14, 16, 24, 28],
+    };
+    const continued = continuedDesignSystem(system, drafted);
+    expect(continued?.colors.map((color) => color.name)).toEqual(["Paper", "Ink", "Night", "Lark"]);
+    expect(continued?.typeScale).toEqual([14, 16, 20, 24, 28]);
+  });
+
+  it("leaves a new look alone", () => {
+    const colors = system.colors.map((color, i) => ({
+      ...color,
+      hex: ["#fdf2f8", "#500724", "#be185d", "#022c22"][i] ?? "",
+    }));
+    const drafted = { ...system, colors };
+    expect(keepsLook(system, drafted)).toBe(false);
+    expect(continuedDesignSystem(system, drafted)).toBe(drafted);
+  });
+
+  it("keeps a task without a user interface, or a first one, as drafted", () => {
+    expect(continuedDesignSystem(system, null)).toBeNull();
+    expect(continuedDesignSystem(null, system)).toBe(system);
+    expect(keepsLook(null, system)).toBe(false);
   });
 });
 

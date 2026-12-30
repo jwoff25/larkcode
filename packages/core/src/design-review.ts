@@ -313,7 +313,10 @@ export interface ReviewedChunk {
     hasWebUi: boolean;
     /** The project when the task began, when it already had a web UI by then. */
     startSha: string | undefined;
-    /** The colours that came into the chunk's files during the task, before the chunk. */
+    /**
+     * The colours of the chunk's files before it: all of them when the task keeps the project's look, otherwise those
+     * that came in during the task.
+     */
     colors: readonly string[];
   };
 }
@@ -395,7 +398,10 @@ export async function reviewChunkDesign(
   // The reviewer has to see what was already there, or it would ask to undo the user's own changes.
   const { before: allBefore, start } = await earlierPages();
   const before = hidden === undefined || hidden.withFirstPage ? allBefore : [];
-  const accepted = allBefore.map((page) => ({ ...page, audit: withoutApproved(page.audit, start) }));
+  // A new look replaces what the pages showed when the task began; a task that keeps the look keeps that too.
+  const accepted = design.isContinued
+    ? allBefore
+    : allBefore.map((page) => ({ ...page, audit: withoutApproved(page.audit, start) }));
   const approved = [...mocks.map((mock) => mock.capture), ...accepted];
   const auditOf = (pages: readonly PageCapture[]) =>
     pages.flatMap((capture) =>

@@ -4,6 +4,7 @@ import {
   type CheckCommands,
   CheckCommandsSchema,
   type DesignReference,
+  type DesignSystem,
   DesignSystemSchema,
   MAX_ACTIVE_SKILLS,
   MOCK_VIEWS,
@@ -15,7 +16,13 @@ import { z } from "zod";
 import { narrate } from "./activity.js";
 import { mocksOf } from "./design-code.js";
 import { collectDesignReferences, loadReferenceImages } from "./design-references.js";
-import { DESIGN_REFERENCE_RULE, DESIGN_SYSTEM_RULE, renderDesignSystem } from "./design-system.js";
+import {
+  continuedDesignSystem,
+  DESIGN_REFERENCE_RULE,
+  DESIGN_SYSTEM_RULE,
+  keepsLook,
+  renderDesignSystem,
+} from "./design-system.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { reviewMocks } from "./mock-review.js";
@@ -204,6 +211,8 @@ export interface SpecPromptInput {
   revision?: { spec: string; checks: CheckCommands | undefined; feedback: string; previous?: SpecDraft };
   /** The check commands LarkCode already runs in the project, for a new task in it. */
   checks?: CheckCommands;
+  /** The design system the project got in an earlier task, for a new task in it. */
+  designSystem?: DesignSystem | null;
   /** True for a quick change from the chat: a short spec, approved without review. */
   quick?: boolean;
   /** Set when the planner's draft left out required diagrams: that draft, and what is missing. */
@@ -313,7 +322,7 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     writingGuide("spec"),
   schema: SpecDraftSchema,
   draftOf: ({ missing, revision }) => missing?.draft ?? revision?.previous,
-  render: ({ request, project, answers, revision, checks, quick, missing, references }) => {
+  render: ({ request, project, answers, revision, checks, designSystem, quick, missing, references }) => {
     const parts = [`Request: ${request}`, project, ...(references ? [references] : [])];
     if (quick) {
       parts.push(
@@ -330,6 +339,13 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
       parts.push(
         "LarkCode already runs these check commands in the project. Return them as they are, word for word, unless the " +
           `request changes how the project is built, tested or started: ${JSON.stringify(checks)}`,
+      );
+    }
+    if (!revision && designSystem) {
+      parts.push(
+        "The project already has this design system, which the user approved. If the work has a user interface, return " +
+          "it as designSystem word for word, with at most what the request adds to it, unless the request asks for a " +
+          `new look: ${JSON.stringify(designSystem)}`,
       );
     }
     if (revision && !revision.previous) {
@@ -511,6 +527,8 @@ export async function writeSpec(
     renderPage: options.renderPage,
     signal: options.signal,
   });
+  const earlier = await store.readDesign();
+  const known = revision ? null : earlier.system;
   const roleOptions = { signal: options.signal, images: design.images, explorer };
   const input: SpecPromptInput = {
     request,
@@ -518,6 +536,7 @@ export async function writeSpec(
     answers,
     revision,
     checks,
+    designSystem: known,
     quick: options.quick,
     references: design.note,
   };
@@ -559,7 +578,11 @@ export async function writeSpec(
           uiKindOfText([request, draft.designDirection, ...draft.techStack.map((t) => t.choice)].join("\n")) ??
             "native",
         );
-  draft = { ...draft, skills: withSkills(draft.skills, uiSkills) };
+  draft = {
+    ...draft,
+    skills: withSkills(draft.skills, uiSkills),
+    designSystem: continuedDesignSystem(known, draft.designSystem),
+  };
   if (!options.quick) narrate(hldNote(draft));
   await Promise.all([
     store.writeText(HARNESS_FILES.request, `${request}\n`),
@@ -567,7 +590,14 @@ export async function writeSpec(
     writeSpecChecks(store, draft.checks),
     // The models that write the task get these skills in full (see `loadProjectGuidance`).
     store.writeActiveSkills({ active: draft.skills }),
-    store.writeDesign({ system: draft.designSystem, references: design.references }),
+    store.writeDesign({
+      // A task without a user interface leaves the project's look for the next one that has it.
+      system: draft.designSystem ?? known,
+      references: design.references,
+      ...((!revision || earlier.isContinued) && keepsLook(earlier.system, draft.designSystem)
+        ? { isContinued: true }
+        : {}),
+    }),
     // An LLD kept from before belongs to the HLD this one replaces.
     store.writeDesignDrafts({ hld: draft }),
   ]);

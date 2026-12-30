@@ -1124,6 +1124,9 @@ at before the user sees them:
   scale, spacing and radius. `paletteProblems` checks every text role against its backgrounds for WCAG AA (4.5:1); a
   palette that fails goes back to the planner once, with the diagrams check. `renderDesignSystem` adds it to the
   design direction as "### Design system", and `writeSpec` saves it in `design.json` (`DesignFileSchema`).
+  A new task in the same project is shown the saved one and told to keep it; `continuedDesignSystem` puts back colours
+  and sizes its draft left out, unless most colours changed (a new look). `isContinued` then tells the design review
+  to accept every colour and font the pages had when the task began.
 - **Screen mocks** (`screen-mocks.ts`): in place of wireframes, a UI task's HLD carries up to 5 `mocks`
   (`ScreenMockSchema`: screen, caption, `views` out of `MOCK_VIEWPORTS` (`desktop` 1280x800, `tablet` 820x1180, `mobile`
   390x844, `terminal` 880x640), and a whole self-contained HTML page of at most 24,000 characters; a terminal mock is one `pre`), styled with the design system and the design

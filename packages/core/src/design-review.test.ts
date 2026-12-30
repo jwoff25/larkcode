@@ -85,8 +85,11 @@ describe("viewportsFor", () => {
 /** A just-in-time project whose first chunk writes the page `index.html`, with a design in its HLD. */
 async function uiProject(
   detail = "score page",
+  pageAtStart?: string,
 ): Promise<{ root: string; store: Awaited<ReturnType<typeof justInTimeProject>>["store"] }> {
-  const project = await justInTimeProject(await tempDir(), {
+  const dir = await tempDir();
+  if (pageAtStart !== undefined) await writeFile(join(dir, "index.html"), pageAtStart);
+  const project = await justInTimeProject(dir, {
     design: LLD_DESIGN,
     chunks: [outlined("001", ["index.html"], [item(detail, "index.html")])],
   });
@@ -443,6 +446,29 @@ describe("the design review of a just-in-time UI chunk", () => {
     expect(review?.content).toContain("3. The page before this chunk, at the desktop width");
     expect(review?.content).toContain("The automatic checks found nothing.");
     expect(review?.images).toHaveLength(4);
+    expect(chunker.requests).toHaveLength(1);
+  });
+
+  it("accepts the colours a page had when the task began, when the task keeps the project's look", async () => {
+    const page = '<main style="color: #7c3aed">Score</main>\n';
+    const { root, store } = await uiProject("score page", page);
+    await store.writeDesign({ system: SYSTEM, references: [], isContinued: true });
+    const written = page.replace("Score", "Score 7");
+    const chunker = scriptedProvider([JSON.stringify(filesReply({ "index.html": written }))]);
+    const planner = scriptedProvider([JSON.stringify({ summary: "Fine.", problems: [] })]);
+    const explainer = scriptedProvider([explanationReply("index.html", 1, false)]);
+    const purple = { colors: { "#ffffff": 1, "#7c3aed": 2 } };
+
+    await presentChunk(root, {
+      providerFor: (role) =>
+        role === "explainer"
+          ? explainer.provider
+          : skippingExplore(role === "planner" ? planner.provider : chunker.provider),
+      env: process.env,
+      renderPage: renderer([purple, purple, purple]),
+    });
+
+    expect(planner.requests[0]?.messages[0]?.content).toContain("The automatic checks found nothing.");
     expect(chunker.requests).toHaveLength(1);
   });
 

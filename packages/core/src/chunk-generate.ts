@@ -413,9 +413,9 @@ async function reviewedDesign(context: GenerateChunkContext, written: CheckedChu
 
 function projectBeforeChunk(
   { git, baseSha, input, existingPaths }: GenerateChunkContext,
-  { startSha }: DesignReviewContext,
+  { startSha, design }: DesignReviewContext,
 ): Promise<ReviewedChunk["before"]> {
-  return projectBefore({ git, baseSha, existingPaths, files: input.files, startSha });
+  return projectBefore({ git, baseSha, existingPaths, files: input.files, startSha, keepsLook: design.isContinued });
 }
 
 function narrateDesignIssues(issues: readonly string[]): void {
@@ -572,6 +572,8 @@ export interface ProjectBeforeContext {
   existingPaths?: readonly string[];
   files: ChunkGeneratePromptInput["files"];
   startSha: string;
+  /** Whether the task keeps the look the project had when it began. */
+  keepsLook?: boolean;
 }
 
 /** The project before the chunk, for the design review (see `ReviewedChunk`). */
@@ -581,9 +583,11 @@ export async function projectBefore({
   existingPaths = [],
   files,
   startSha,
+  keepsLook = false,
 }: ProjectBeforeContext): Promise<ReviewedChunk["before"]> {
   const colors = await Promise.all(
     files.map(async ({ path, content }) => {
+      if (keepsLook) return hexColorsIn(content ?? "");
       const atStart = hexColorsIn((await git.tryShowFile(startSha, path)) ?? "");
       return hexColorsIn(content ?? "").filter((color) => !atStart.includes(color));
     }),

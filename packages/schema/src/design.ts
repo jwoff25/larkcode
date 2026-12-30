@@ -97,6 +97,8 @@ export type DesignReference = z.infer<typeof DesignReferenceSchema>;
 export const DesignFileSchema = z.strictObject({
   system: DesignSystemSchema.nullable(),
   references: z.array(DesignReferenceSchema).max(MAX_DESIGN_REFERENCES),
+  /** The task keeps the look an earlier task gave the project, so what its pages already show is part of the design. */
+  isContinued: z.boolean().optional(),
 });
 export type DesignFile = z.infer<typeof DesignFileSchema>;
 

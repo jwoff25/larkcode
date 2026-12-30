@@ -169,6 +169,39 @@ describe("writeSpec", () => {
     expect(spec).toContain("## Design direction\n\nQuiet.\n\n### Design system\n\n**Kit:** plain CSS");
   });
 
+  it("keeps the approved design system for the next task, and puts back what its draft leaves out", async () => {
+    const { root, store } = await project();
+    const colors = [
+      { name: "Paper", hex: "#ffffff", role: "background" as const, scheme: "light" as const },
+      { name: "Ink", hex: "#1f2937", role: "text" as const, scheme: "light" as const },
+      { name: "Lark", hex: "#b45309", role: "primary" as const, scheme: "light" as const },
+      { name: "Coral", hex: "#ff8a73", role: "accent" as const, scheme: "light" as const },
+    ];
+    const system = {
+      kit: "plain CSS",
+      colors,
+      fonts: { heading: "Inter", body: "Inter", mono: null },
+      typeScale: [14, 16, 20],
+      spacing: [4, 8, 16],
+      radius: [6],
+    };
+    await store.writeDesign({ system, references: [] });
+    const retyped = { ...draft, designDirection: "Quiet.", designSystem: { ...system, colors: colors.slice(0, 3) } };
+    const { provider, requests } = scriptedProvider([JSON.stringify(retyped), JSON.stringify(draft)]);
+
+    await writeSpec(
+      root,
+      { kind: "request", request: "fix the web page" },
+      { providerFor: only(provider), quick: true },
+    );
+
+    expect(requests[0]?.messages[0]?.content).toContain(
+      `The project already has this design system, which the user approved.`,
+    );
+    expect(await store.readDesign()).toEqual({ system, references: [], isContinued: true });
+    expect(await store.readText(HARNESS_FILES.spec)).toContain("#ff8a73");
+  });
+
   it("writes no design for work without a user interface", async () => {
     const { root, store } = await project();
     const { provider } = scriptedProvider([JSON.stringify(draft)]);
