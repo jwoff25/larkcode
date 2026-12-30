@@ -13,10 +13,16 @@ const SHELL_SYNTAX = /[&|;<>$`"'()*]|^\w+=/;
 
 /** What a test says when its own code is at fault (a wrong import, a typo), so it shows nothing about the project. */
 const BROKEN_TEST =
-  /SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find (?:module|package)|does not provide an export|ModuleNotFoundError|ImportError|IndentationError|ReferenceError|NameError|No test (?:files|suite) found|no tests ran|\[(?:setup|build) failed\]|error\[E\d+\]|could not compile|no test target named/i;
+  /COMPILATION ERROR|Unhandled error between tests|Compilation failed|compilation error|error CS\d+|CompileError|LoadError|Parse error|No tests? found|No tests matching|No matching test cases|No test matches|No tests were executed|SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find (?:module|package)|does not provide an export|ModuleNotFoundError|ImportError|IndentationError|ReferenceError|NameError|No test (?:files|suite) found|no tests ran|\[(?:setup|build) failed\]|error\[E\d+\]|could not compile|no test target named/i;
 
 /** `cargo test` ending well without having run anything: its filter matched no test. */
 const NO_CARGO_TEST = /^(?![\s\S]*^running [1-9])[\s\S]*^running 0 tests$/m;
+
+/** The same from runners that say so in words. */
+const NO_TEST_RAN =
+  /No test matches the given|No matching test cases were run|No tests (?:executed|found)|There are no tests to run/i;
+
+const SOME_TEST_PASSED = /\bPassed!|Executed [1-9]\d* tests?|with [1-9]\d* tests? .*passed/;
 
 /** Flags of `cargo test` that take no value and change how the tests are built, so one test needs them too. */
 const CARGO_BUILD_FLAGS: ReadonlySet<string> = new Set([
@@ -65,7 +71,7 @@ export async function singleTestRunner(
       content === undefined ? undefined : { path, content },
     );
     const shown = output.trim().slice(-MAX_OUTPUT_CHARS) || "(no output)";
-    if (exitCode === 0) return { result: NO_CARGO_TEST.test(output) ? "broken" : "passes", output: shown };
+    if (exitCode === 0) return { result: ranNothing(output) ? "broken" : "passes", output: shown };
     return { result: !timedOut && BROKEN_TEST.test(output) ? "broken" : "fails", output: shown };
   };
 }
@@ -78,7 +84,8 @@ export function singleTestCommand(
   command: Command,
   scripts: Readonly<Record<string, string>> = {},
 ): ((path: string) => Command) | undefined {
-  const script = SCRIPT_RUNNER.exec(command.join(" "))?.[1];
+  // `bun test` is Bun's own test runner, whatever package.json has under "test".
+  const script = command.join(" ") === "bun test" ? undefined : SCRIPT_RUNNER.exec(command.join(" "))?.[1];
   if (script !== undefined) {
     const text = scripts[script]?.trim();
     if (text === undefined || SHELL_SYNTAX.test(text)) return undefined;
@@ -94,8 +101,27 @@ export function singleTestCommand(
   }
   if (at("vitest") >= 0) return (path) => [...upTo("vitest"), "run", path];
   if (at("unittest") > 0) return (path) => [...upTo("unittest"), path];
-  for (const runner of ["jest", "pytest", "rspec"]) {
+  for (const runner of ["jest", "pytest", "rspec", "mocha", "ava"]) {
     if (at(runner) >= 0) return (path) => [...upTo(runner), path];
+  }
+  const phpRunner = command.findIndex((arg) => /(?:^|[\\/])(?:phpunit|pest)$/.test(arg));
+  if (phpRunner >= 0) return (path) => [...command.slice(0, phpRunner + 1), path];
+  const [program = "", verb = ""] = command;
+  // These take a file after their own options; Deno's say what a test may do, so they stay.
+  if (["mix", "dart", "flutter", "bun", "deno"].includes(program) && verb === "test") {
+    return (path) => [program, "test", ...(program === "deno" ? flagsAfter("test") : []), path];
+  }
+  // These know tests by class, not by file, and a class is named as its file.
+  if (program === "dotnet" && verb === "test") {
+    return (path) => ["dotnet", "test", ...projectsIn(command), "--filter", `FullyQualifiedName~${classOf(path)}`];
+  }
+  if (program === "swift" && verb === "test") return (path) => ["swift", "test", "--filter", classOf(path)];
+  if (/^(?:gradle|(?:\.\/)?gradlew(?:\.bat)?)$/.test(program) && command.includes("test")) {
+    return (path) => [program, `${gradleProject(path)}test`, "--tests", `*${classOf(path)}`];
+  }
+  if (/^(?:mvn|(?:\.\/)?mvnw(?:\.cmd)?)$/.test(program) && ["test", "verify", "package"].some((goal) => at(goal) > 0)) {
+    // In a project of several modules, those without the test have to pass over it.
+    return (path) => [program, "-q", `-Dtest=${classOf(path)}`, "-Dsurefire.failIfNoSpecifiedTests=false", "test"];
   }
   if (command[0] === "go" && command[1] === "test") {
     return (path) => ["go", "test", `./${path.split("/").slice(0, -1).join("/")}`];
@@ -105,6 +131,27 @@ export function singleTestCommand(
     return (path) => ["cargo", "test", ...flags, ...cargoTarget(path)];
   }
   return undefined;
+}
+
+/** Whether a run that ended well ran no test at all. Of several test projects, only one has the test. */
+function ranNothing(output: string): boolean {
+  return NO_CARGO_TEST.test(output) || (NO_TEST_RAN.test(output) && !SOME_TEST_PASSED.test(output));
+}
+
+/** The class or suite a test file holds, by its name. */
+function classOf(path: string): string {
+  return path.replace(/^.*\//, "").replace(/\.[^.]*$/, "");
+}
+
+/** The project or solution file a `dotnet test` names. */
+function projectsIn(command: Command): string[] {
+  return command.slice(2).filter((arg) => /\.(?:\w+proj|slnx?)$/.test(arg));
+}
+
+/** The Gradle path of the subproject a test file is in, such as `:app:`; "" for the root project. */
+function gradleProject(path: string): string {
+  const folder = /^(.+?)\/src\//.exec(path)?.[1];
+  return folder === undefined ? "" : `:${folder.replaceAll("/", ":")}:`;
 }
 
 /**

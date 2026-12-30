@@ -18,6 +18,14 @@ describe("singleTestCommand", () => {
     ["python3 -m unittest discover -s test -t .", "python3 -m unittest t/a.x"],
     ["python -m pytest -q", "python -m pytest t/a.x"],
     ["go test ./...", "go test ./t"],
+    ["uv run pytest -q", "uv run pytest t/a.x"],
+    ["npx mocha --exit", "npx mocha t/a.x"],
+    ["php vendor/bin/phpunit --colors", "php vendor/bin/phpunit t/a.x"],
+    ["mix test", "mix test t/a.x"],
+    ["bun test", "bun test t/a.x"],
+    ["deno test --allow-read", "deno test --allow-read t/a.x"],
+    ["dotnet test App.sln --no-restore", "dotnet test App.sln --filter FullyQualifiedName~a"],
+    ["swift test", "swift test --filter a"],
   ])("narrows %s", (command, narrowed) => {
     expect(singleTestCommand(command.split(" "))?.("t/a.x")).toEqual(narrowed.split(" "));
   });
@@ -41,6 +49,14 @@ describe("singleTestCommand", () => {
   ])("runs the Rust tests of %s", (path, target) => {
     const narrow = singleTestCommand(["cargo", "test", "--workspace", "--release"]);
     expect(narrow?.(path).join(" ")).toBe(`cargo test --release ${target}`.trim());
+  });
+
+  it("runs the tests of a Java or Kotlin class with Gradle and Maven", () => {
+    const narrow = (command: string, path: string) => singleTestCommand(command.split(" "))?.(path).join(" ");
+    const test = "app/src/test/java/shop/PriceTest.java";
+    expect(narrow("./gradlew test", test)).toBe("./gradlew :app:test --tests *PriceTest");
+    expect(narrow("gradle test", "src/test/kotlin/PriceTest.kt")).toBe("gradle test --tests *PriceTest");
+    expect(narrow("mvn -B verify", test)).toBe("mvn -q -Dtest=PriceTest -Dsurefire.failIfNoSpecifiedTests=false test");
   });
 
   it("leaves a program it doesn't know alone", () => {
@@ -84,7 +100,9 @@ describe("singleTestRunner", () => {
     ["broken", "running 0 tests\n\ntest result: ok. 0 passed\n", 0],
     ["broken", "error[E0425]: cannot find function `walk`\n", 101],
     ["fails", "running 1 test\nthread 'slides' panicked at tests/walls.rs:4:5\n", 101],
-  ])("reads %s from what cargo prints", async (result, output, exitCode) => {
+    ["broken", "No test matches the given testcase filter `FullyQualifiedName~a` in Shop.dll", 0],
+    ["passes", "No test matches the given testcase filter in A.dll\nPassed!  - Failed: 0, Passed: 2\n", 0],
+  ])("reads %s from what a runner prints", async (result, output, exitCode) => {
     const worktree = {
       commandFor: (): Command => ["cargo", "test"],
       runCommandAt: async () => ({ exitCode, output, timedOut: false }),

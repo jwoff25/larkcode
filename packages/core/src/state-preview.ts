@@ -93,8 +93,10 @@ const statePreviewPrompt: RolePrompt<StatePreviewInput, z.infer<typeof StatePrev
     "longest name, a message of full length and a full list, and another the least, such as a one-word message: that " +
     "is where a layout breaks.\n" +
     `- Every file you write is new and has "${PREVIEW_NAME}" in its path, where the framework finds it: for example ` +
-    `app/${PREVIEW_NAME}/page.tsx in Next.js, or ${PREVIEW_NAME}.html with its own entry script for Vite.\n` +
-    "- Return `preview: null` when the chunk changes nothing that can be seen, or a person sees all of it on the first " +
+    `app/${PREVIEW_NAME}/page.tsx in Next.js, or ${PREVIEW_NAME}.html with its own entry script for Vite. In a project ` +
+    "whose server renders its pages from templates, that is a new page that renders the real template with made-up " +
+    "values, where the framework serves a new file without a change to another one.\n" +
+    "- Return `preview: null` when new files alone can't show it, the chunk changes nothing that can be seen, or a person sees all of it on the first " +
     "page. Look up the types and imports you aren't sure of first.",
   schema: StatePreviewReplySchema,
   render: ({ chunk, files, paths, address, request, failed }) => [

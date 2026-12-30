@@ -39,6 +39,12 @@ export const MAX_FAILURE_LINES = 60;
 const FAILURE_LINE_PATTERN =
   /\bFAIL(?:ED)?\b|^\s*(?:\S+:\s+)?[×✗✖]\s|\berror(?: [A-Z]+\d+|\[E\d+\])?:|\bpanicked at |\b\w*Error:|Test timed out|^E\s{2,}\S/;
 
+/**
+ * What every command in a check worktree runs with. Python takes a compiled file for up to date when the source has the
+ * same size and was written in the same second, which two versions checked out one after the other often are.
+ */
+const CHECK_ENV: Readonly<Record<string, string>> = { PYTHONDONTWRITEBYTECODE: "1" };
+
 /** Terminal colour and cursor codes, which some tools print even into a pipe. */
 const ANSI_PATTERN = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g");
 
@@ -81,13 +87,30 @@ const DEPENDENCY_MANIFESTS = new Set([
   "settings.gradle.kts",
   "Package.swift",
   "pubspec.yaml",
+  "pubspec.lock",
   "mix.exs",
+  "mix.lock",
+  "deno.json",
+  "deno.jsonc",
+  "deno.lock",
+  "Podfile",
+  "build.sbt",
+  "libs.versions.toml",
+  "Directory.Packages.props",
+  "packages.lock.json",
+  "vcpkg.json",
+  "conanfile.txt",
+  "conanfile.py",
 ]);
 
 /** Whether `path` is a dependency manifest or lock file (see `DEPENDENCY_MANIFESTS`), at any depth. */
 export function isDependencyManifest(path: string): boolean {
   const name = path.slice(path.lastIndexOf("/") + 1);
-  return DEPENDENCY_MANIFESTS.has(name) || /^requirements.*\.txt$/.test(name) || name.endsWith(".csproj");
+  return (
+    DEPENDENCY_MANIFESTS.has(name) ||
+    /^requirements.*\.txt$/.test(name) ||
+    /\.(?:cs|fs|vb)proj$|\.(?:gemspec|cabal)$/.test(name)
+  );
 }
 
 /** A check command, in the order they run. */
@@ -102,6 +125,34 @@ export type CheckStep = "setup" | "build" | "test";
 export function smokeSteps(projectFiles: readonly string[]): CheckStep[] {
   const mayHaveTests = projectFiles.some((path) => isTestFile(path) || /(?:^|\/)Cargo\.toml$/.test(path));
   return mayHaveTests ? ["build", "test"] : ["build"];
+}
+
+/** Runs `command` at `sha`; undefined when its program isn't on this computer. */
+async function runOrMissing(
+  worktree: Pick<CheckWorktree, "runCommandAt">,
+  sha: string,
+  command: Command,
+): Promise<CommandResult | undefined> {
+  try {
+    return await worktree.runCommandAt(sha, command);
+  } catch (err) {
+    if (err instanceof LarkCodeError && err.message.startsWith("Could not run")) return undefined;
+    throw err;
+  }
+}
+
+/** Whether a command that fails on the chunk already reported all of it on the code before the chunk. */
+async function failedBefore(
+  worktree: Pick<CheckWorktree, "runCommandAt">,
+  baseSha: string,
+  { command, result }: { command: Command; result: CommandResult },
+): Promise<boolean> {
+  const lines = linesOf(result);
+  if (lines.length === 0) return false;
+  const before = await runOrMissing(worktree, baseSha, command);
+  if (before === undefined || before.exitCode === 0) return false;
+  const known = new Set(linesOf(before));
+  return lines.every((line) => known.has(line));
 }
 
 /**
@@ -123,16 +174,19 @@ export function rememberingRuns(
       const command = worktree.commandFor(step);
       return command === undefined ? [] : [command];
     });
-    for (const command of namedChecks(verify, await git.tryShowFile(sha, "package.json"), known)) {
-      const result = await worktree.runCommandAt(sha, command);
-      if (result.exitCode === 0) continue;
-      if (result.timedOut || couldNotRunHere(result.output)) {
+    for (const command of await namedChecks(verify, (path) => git.tryShowFile(sha, path), known)) {
+      const result = await runOrMissing(worktree, sha, command);
+      if (result?.exitCode === 0) continue;
+      const failed = result && ({ ok: false, step: "test", command, result } as const);
+      if (!failed || result.timedOut || couldNotRunHere(result.output) || isEnvironmentFailure(failed)) {
         narrate(
           `I couldn't try \`${command.join(" ")}\` in the copy LarkCode checks the chunk in, so run it yourself.`,
         );
         continue;
       }
-      return { ok: false, step: "test", command, result };
+      // A linter the project never passed says nothing about the chunk.
+      if (await failedBefore(worktree, baseSha, failed)) continue;
+      return failed;
     }
     return outcome;
   };
@@ -640,7 +694,7 @@ export class CheckWorktree {
       const run = (toRun: Command) =>
         runCommand(toRun, {
           cwd: dir,
-          env: this.options.env,
+          env: { ...CHECK_ENV, ...this.options.env },
           timeoutMs: this.options.checks?.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
           signal: AbortSignal.any(signals),
         });
@@ -712,7 +766,7 @@ export class CheckWorktree {
     const { env, signal, onTrial } = this.options;
     const guarded = trial ? await sandboxed(command, { dir: this.dir ?? cwd, project: this.git.cwd }) : command;
     const result = await trackActivity(`Running \`${command.join(" ")}\``, () =>
-      runCommand(guarded, { cwd, env, signal, timeoutMs: SINGLE_COMMAND_TIMEOUT_MS }),
+      runCommand(guarded, { cwd, env: { ...CHECK_ENV, ...env }, signal, timeoutMs: SINGLE_COMMAND_TIMEOUT_MS }),
     );
     if (trial) await onTrial?.(trial, result);
     return result;
@@ -729,7 +783,7 @@ export class CheckWorktree {
     return trackActivity(`Running \`${command.join(" ")}\``, () =>
       runCommand(command, {
         cwd,
-        env: { ...this.options.env, ...env },
+        env: { ...CHECK_ENV, ...this.options.env, ...env },
         signal,
         timeoutMs: checks?.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
       }),

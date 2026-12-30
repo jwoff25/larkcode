@@ -14,10 +14,17 @@ describe("GitHelper", () => {
     const root = await makeRepoWithCommit(await tempDir());
     await mkdir(join(root, "crates", "engine", "target"), { recursive: true });
     await writeFile(join(root, "crates", "engine", "target", "built"), "");
+    await writeFile(join(root, "crates", "engine", "Cargo.toml"), "[package]\n");
+    git(root, "add", "crates/engine/Cargo.toml");
+    git(root, "commit", "--quiet", "-m", "Start");
+    await mkdir(join(root, "notes", "target"), { recursive: true });
+    await writeFile(join(root, "notes", "target", "own.txt"), "");
     await writeFile(join(root, "left.txt"), "");
     await new GitHelper(root).checkoutClean("HEAD");
     expect(existsSync(join(root, "crates", "engine", "target", "built"))).toBe(true);
     expect(existsSync(join(root, "left.txt"))).toBe(false);
+    // The name alone doesn't make it build output.
+    expect(existsSync(join(root, "notes"))).toBe(false);
   });
 
   it("tells a repository from a plain folder", async () => {

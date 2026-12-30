@@ -60,7 +60,7 @@ export function placementDifferences(
         .join("\n") +
       (more > 0 ? `\n  and ${more} smaller differences, probably for the same reasons` : "") +
       "\nFind the cause rather than move each one: a part that is too tall, too narrow or missing moves everything " +
-      "after it. Things that belong together (a figure and its shadow, a lamp and its beam) must line up at every " +
+      "after it. Things that belong together (a label and its field, a drawing and its shadow) must line up at every " +
       "width. Leave what is only off because a later chunk adds the part before it.",
   ];
 }

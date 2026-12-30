@@ -1,0 +1,30 @@
+{
+  "spec": "# rooms\n\n## Description\n\nA command, in Go, that answers questions about the bookings of a building's rooms.\n\n## Behaviour\n\n`rooms free --from TIME --to TIME [--min LENGTH] FILE` prints when each room is free between two moments.\n\n- `FILE` has one booking per line, as `rooms count` reads them already: room, start and end, in any order. Bookings of a room may overlap. A booking ends the moment its end comes, so two that meet leave no gap between them.\n- Each gap is one line of CSV: room, start, end. Gaps are sorted by room, then by start. Only the part of a gap between `--from` and `--to` counts, and a gap of no length is none.\n- Times are in RFC 3339 and may have any offset. The output is always in UTC, such as `2026-03-01T09:00:00Z`.\n- `--min` leaves out gaps shorter than a length such as `30m` or `1h30m`. A gap of exactly that length stays.\n- Every room in the file is listed, also when none of its bookings is in the period: then it is free for all of it. A room that is booked throughout has no line.\n- A missing or unreadable `--from`, `--to` or `--min`, a `--to` that isn't after `--from`, or a negative `--min` is a wrong call: a message on standard error, nothing on standard output, exit code 2. A file that can't be used gives exit code 1, as with `rooms count`.\n- `rooms count FILE` stays as it is.\n\n## Architecture\n\nOne package, `main`, with Go 1.21 or later and only the standard library. `bookings.go` reads bookings, `free.go` finds the gaps and `main.go` handles the command line.\n",
+  "checks": {
+    "build": ["go", "vet", "./..."],
+    "test": ["go", "test", "./..."]
+  },
+  "chunk": {
+    "title": "Show when each room is free",
+    "intent": "Adds `rooms free`, which prints the gaps between a room's bookings in a period.",
+    "files": ["free.go", "free_test.go", "main.go"],
+    "estLines": 110,
+    "verify": "Run go run . free --from 2026-03-01T08:00:00Z --to 2026-03-01T18:00:00Z --min 30m bookings.csv.",
+    "items": [
+      {
+        "action": "add",
+        "kind": "function",
+        "name": "freeGaps",
+        "file": "free.go",
+        "detail": "Finds when each room is free in a period, for at least a given length."
+      },
+      {
+        "action": "change",
+        "kind": "function",
+        "name": "run",
+        "file": "main.go",
+        "detail": "Handles free and its options next to count."
+      }
+    ]
+  }
+}

@@ -49,8 +49,8 @@ const mockReviewPrompt: RolePrompt<
     "Go through every picture in `pictures` first: say what it really shows, from the background to the front and from " +
     "top to bottom, not what it was meant to. Then judge it as a demanding designer would: is everything the screen " +
     "needs in view, in the order the design's own words give it? Is any text or control on top of another, cut off, " +
-    "squeezed or hard to read? Is each drawing whole, in proportion, large enough and together with its labels, light " +
-    "and shadows? Does the background reach every edge, without bare stripes or bands? Does a narrow view use its " +
+    "squeezed or hard to read? Is each drawing whole, in proportion, large enough and together with its labels " +
+    "and shadows? Do columns line up, and is each table, chart and list complete and easy to scan? Does the background reach every edge, without bare stripes or bands? Does a narrow view use its " +
     "space as well as the wide one, and show the same parts? Views of one screen must be the same product.\n\n" +
     "Report in `problems` only what a designer would fix before showing it, each with the picture, what is wrong and " +
     "the specific change to the HTML or CSS that puts it right in that view and leaves the others alone. Skip what " +

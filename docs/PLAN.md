@@ -480,7 +480,13 @@ undoes one step.
   can be the cause.
 - **Checks a chunk names.** When a chunk's `verify` names one of the project's check scripts (`npm run smoke`, say), it
   runs after the build and tests (`namedChecks`), so the user isn't handed a chunk that fails its own check list. Only
-  scripts called check, e2e, lint, smoke, test, typecheck or verify; one that can't run in the copy is only noted.
+  tasks called check, e2e, lint, smoke, test, typecheck or verify, of a package.json, composer.json, Makefile or justfile,
+  and quoted commands of a language's own tools that only check (`cargo clippy`, `go vet ./...`, `python -m mypy src`). One
+  that can't run in the copy is only noted, and one that reported the same before the chunk doesn't count against it.
+- **Every kind of project.** What is only true of one language or kind of program is a table entry in code
+  (`single-test.ts`, `source-format.ts`, `named-checks.ts`, `dependency-folders.ts`, `dependency-ecosystems.ts`) or text sent
+  for that kind only. The shared prompts name no project's parts: what a run on one project teaches is written down as
+  the general rule behind it.
 - **Lockfiles.** A model never writes one. When a chunk changes a dependency manifest, `withLockfiles` adds the
   lockfiles to its commit as the setup command left them in the check worktree (a frozen install such as `npm ci` that
   refuses the new manifest is run again in its updating form, `lockUpdatingInstall`), so `npm ci` works on the project after

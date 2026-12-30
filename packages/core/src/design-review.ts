@@ -171,16 +171,17 @@ export const thoroughDesignReviewPrompt: RolePrompt<DesignReviewInput, DesignRev
   system:
     `${designReviewPrompt.system}\n\n` +
     "Fill in `widths` first, one entry for each screenshot of the finished page. Go through what this chunk built from " +
-    "the back to the front: background, light and shadows, each drawing, its labels, then the controls on top. For " +
+    "the back to the front and from top to bottom: background, panels and sections, each drawing, table, chart or list, " +
+    "its labels, then the controls. For " +
     "each, say where the approved picture (the mock, or the direction's words) has it and what it touches, then what " +
     "the screenshot really shows: is it whole, in proportion, unstretched, not cut off with a hard edge, not covered " +
-    "by something else, and still together with what it belongs to (light with what it lights, a shadow with what " +
-    "casts it, a label with its object)? When parts of one picture have come apart, or keep getting in each other's " +
-    "way, report it once, with one fix for the picture as a whole. On a narrow screen that is each group (a figure " +
-    "with its platform, label, light and shadow) kept whole and large, and the groups moved closer together, not " +
-    "everything shrunk. The narrow screen goes wrong most often, and being " +
-    "right on the wide one says nothing about it. For each drawing, also count its pieces against the approved one's " +
-    "(both eyes, every light, each hand): a missing piece is easy to overlook. Every part that isn't right is also a problem.",
+    "by something else, and still together with what it belongs to (a label with its field, a heading with its " +
+    "section, an axis with its chart, a shadow with what casts it)? When parts of one picture have come apart, or keep getting in each other's " +
+    "way, report it once, with one fix for the picture as a whole. On a narrow screen that is each group (a " +
+    "drawing with its parts and label, a field with its label and hint) kept whole and large enough to use, and the " +
+    "groups moved closer together, not everything shrunk. The narrow screen goes wrong most often, and being " +
+    "right on the wide one says nothing about it. Also count the pieces of each drawing, and the columns, entries or " +
+    "controls of each group, against the approved one's: a missing piece is easy to overlook. Every part that isn't right is also a problem.",
   schema: ThoroughDesignReviewSchema,
 };
 
@@ -225,11 +226,11 @@ const designComparePrompt: RolePrompt<DesignCompareInput, z.infer<typeof DesignC
     "You are the design reviewer in LarkCode, a coding harness that builds software in small reviewed chunks. The page " +
     "you see was changed to fix what a review found, and the user gets one of the two versions. Fixing one part often " +
     "spoils another, or takes apart things that belong together.\n\n" +
-    "For each width, first go through the approved picture's parts: every text, label, drawing, light, shadow and the " +
+    "For each width, first go through the approved picture's parts: every text, label, control, table, chart and drawing, and the " +
     "background. Say in `parts` how each looks before and after, from the two screenshots and not from what you " +
     "expect: there or gone, whole, covered, its size and place. Then compare both versions with the approved picture as a whole: the same parts, whole and in " +
-    "proportion, in front of the right background, with light falling on what it lights, shadows under what casts " +
-    "them, labels on their objects, and nothing covered or squeezed. Say in `why` what each version gets wrong and " +
+    "proportion, on the right background, everything together with what it belongs to (labels, " +
+    "shadows, headings), and nothing covered or squeezed. Say in `why` what each version gets wrong and " +
     "which one is closer. Then give `keep`: `before` when the changes made the page worse overall at any width " +
     "without making up for it, otherwise `after`. A part of the approved picture that the changes hid or took out is " +
     "worse than one in slightly the wrong place. In `spoiled`, list what the changes made worse, each with where it is " +

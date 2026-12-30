@@ -670,7 +670,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     const note =
       formatted.length === 0
         ? ""
-        : `\nLarkCode ran the language's formatter, which changed ${formatted.join(", ")}. Read a part again before you edit it.`;
+        : `\nLarkCode ran the formatter for these files, which changed ${formatted.join(", ")}. Read a part again before you edit it.`;
     const sha = await this.currentCommit();
     onChecking();
     const steps: CheckStep[] = ["setup", ...smokeSteps(await git.listFilesAt(sha))];
@@ -706,13 +706,13 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
   }
 
   /**
-   * Formats the changed files with their language's own formatter (see `sourceFormatter`), and returns those it changed.
+   * Formats the changed files with their language's or project's own formatter (see `sourceFormatter`), and returns those it changed.
    * A file that wasn't formatted before the chunk is left alone: the chunk would change lines it has nothing to do with.
    */
   private async formatChanges(): Promise<string[]> {
     const { git, baseSha } = this.context;
     const changed = [...this.changed].flatMap(([path, content]) => (content === undefined ? [] : [{ path, content }]));
-    if (!changed.some(({ path }) => /\.(?:rs|go)$/.test(path))) return [];
+    if (changed.length === 0) return [];
     const format = sourceFormatter(git, await this.currentCommit());
     const formatted: string[] = [];
     for (const { path, content } of changed) {

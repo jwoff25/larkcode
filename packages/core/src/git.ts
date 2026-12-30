@@ -108,12 +108,6 @@ export interface FileChange {
 /** The tree with no files, which every repository can name without storing it. */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
-/**
- * What tools install and build, kept in a check worktree even while the project's `.gitignore` doesn't name it yet: only
- * tools can have put it there, and without it every check of a new Rust project would compile all its packages again.
- */
-const KEPT_FOLDERS: readonly string[] = ["node_modules", "target", ".venv"];
-
 /** Files in the git folder that mean an operation is under way, with how to name it to the user. */
 const OPERATION_MARKERS: readonly (readonly [string, string])[] = [
   ["MERGE_HEAD", "a merge"],
@@ -801,11 +795,14 @@ export class GitHelper {
 
   /**
    * In a worktree, switches to `sha` and removes untracked files left from the last checkout. Ignored files, such as
-   * installed dependencies, are kept so setup doesn't need to run again, and so are the folders in `KEPT_FOLDERS`.
+   * installed dependencies, are kept so setup doesn't need to run again, and so is what tools
+   * installed and built (see `dependencyFolders`) while the project's `.gitignore` doesn't name it yet: without it every
+   * check of a new project would compile or install all its packages again.
    */
   async checkoutClean(sha: string): Promise<void> {
     await this.git(["checkout", "--quiet", "--detach", "--force", sha]);
-    await this.git(["clean", "-fdq", ...KEPT_FOLDERS.flatMap((folder) => ["-e", `${folder}/`])]);
+    const kept = await this.untrackedDependencyFolders();
+    await this.git(["clean", "-fdq", ...kept.flatMap((folder) => ["-e", `/${escapedPattern(folder)}/`])]);
   }
 
   /** Each blob path in `sha`'s tree mapped to its mode, such as `100755` for executables. */
@@ -1051,4 +1048,9 @@ async function exists(path: string): Promise<boolean> {
     if (hasErrorCode(err, "ENOENT") || hasErrorCode(err, "ENOTDIR")) return false;
     throw err;
   }
+}
+
+/** `path` as a `.gitignore` pattern that matches only itself. */
+function escapedPattern(path: string): string {
+  return path.replace(/[\\*?[\]!# ]/g, "\\$&");
 }

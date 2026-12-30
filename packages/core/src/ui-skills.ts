@@ -45,6 +45,22 @@ export const WEB_EXTENSIONS: ReadonlySet<string> = new Set([
   ".hbs",
   ".njk",
   ".liquid",
+  ".pug",
+  ".haml",
+  ".slim",
+  ".mustache",
+  ".jinja",
+  ".jinja2",
+  ".j2",
+  ".twig",
+  ".phtml",
+  ".jsp",
+  ".cshtml",
+  ".razor",
+  ".heex",
+  ".eex",
+  ".gohtml",
+  ".templ",
 ]);
 const NATIVE_EXTENSIONS = new Set([".swift", ".storyboard", ".xib", ".xaml", ".dart"]);
 

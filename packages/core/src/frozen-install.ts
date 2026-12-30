@@ -1,7 +1,7 @@
 import type { Command } from "@larkcode/schema";
 
 /** Flags that make a package manager refuse to change its lockfile. */
-const FROZEN_FLAGS = new Set(["--frozen-lockfile", "--immutable", "--frozen", "--locked"]);
+const FROZEN_FLAGS = new Set(["--frozen-lockfile", "--immutable", "--frozen", "--locked", "--locked-mode"]);
 
 /** The command that installs the same way as `command` but may bring the lockfile up to date; undefined for others. */
 export function lockUpdatingInstall(command: Command): Command | undefined {

@@ -26,7 +26,11 @@ The first public release.
 - What you had fixed in one chunk is remembered when later chunks are written.
 - When your ChatGPT plan runs out, LarkCode says when the limit resets, if OpenAI tells it.
 - When a review changes a chunk, its explanation is corrected instead of written again.
-- Rust and Go files a chunk writes are formatted with `rustfmt` and `gofmt` before they are checked.
+- Files a chunk writes are formatted before they are checked: Rust and Go with `rustfmt` and `gofmt`, others with the
+  formatter the project has set up (Prettier, Biome, Ruff or Black).
+- Models can run one test file at a time in Java, Kotlin, C#, PHP, Swift, Elixir, Dart, Deno and Bun projects too.
+- The checks a chunk names are run whatever the language: Makefile, justfile and Composer tasks, and tools such as
+  `cargo clippy` or `go vet`.
 - A new project's first lockfile is added to the chunk that adds its first packages.
 - LarkCode doesn't ask which screens to support for a program that opens its own window on a computer.
 - In Rust projects, single test files and throwaway tests run with Cargo, compiler errors and panics are named when a

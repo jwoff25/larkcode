@@ -5516,7 +5516,7 @@ the changed code describe it as it is now. `log.jsonl` has a `chunk_explanation_
 
 **Expected:** the first shows the same chunk with the problem fixed and its approach kept. The second asks what is wrong.
 
-### CR-17 A fix is checked on the screen
+### CR-19 A fix is checked on the screen
 
 1. When a chunk with a page is shown, ask in the chat for a visible fix, such as "the score is far too small".
 2. Ask for one on a screen the first page doesn't show, such as a box that a long message pushes off the screen.
@@ -5533,6 +5533,16 @@ back for how it looks. No `larkcode-preview` file ends up in the project.
 2. When the first chunk is shown, run `cargo metadata --locked` and `cargo fmt --check` in the project.
 
 **Expected:** both succeed, `Cargo.lock` is one of the chunk's files, and no review asked the chunker for it.
+
+### CR-20 The checks work in any language
+
+1. In a Java (Gradle or Maven), Go or Python project with tests and a `Makefile` that has a `lint` target, ask for a small
+   feature and tell LarkCode that `make lint` has to pass.
+2. Do the same in a JavaScript project that has Prettier or Biome.
+
+**Expected:** `log.jsonl` has single test files run by the model or the logic review, with the project's own test runner. A
+chunk whose "how to check" names `make lint` is shown only once it passes, but isn't sent back for what lint reported
+before. In the JavaScript project, new files are formatted as the project's own formatter does.
 
 ### CR-18 A program with its own window is looked at too
 

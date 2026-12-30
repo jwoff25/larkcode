@@ -229,6 +229,21 @@ describe("CheckWorktree", () => {
     expect(git(root, "status", "--porcelain")).toBe("");
   });
 
+  it("keeps Python from trusting a compiled file of another version written in the same second", async () => {
+    const { root, good } = await repoWithTwoCommits();
+    const worktree = new CheckWorktree(new GitHelper(root), { checks, env: { PATH: process.env.PATH ?? "" } });
+    try {
+      const { output } = await worktree.runCommandAt(good, [
+        node,
+        "-e",
+        "console.log('bytecode', process.env.PYTHONDONTWRITEBYTECODE)",
+      ]);
+      expect(output).toContain("bytecode 1");
+    } finally {
+      await worktree.dispose();
+    }
+  });
+
   it("reports each command as it starts and how it ended", async () => {
     const { root, good, bad } = await repoWithTwoCommits();
     const worktree = new CheckWorktree(new GitHelper(root), { checks, env: { PATH: process.env.PATH ?? "" } });

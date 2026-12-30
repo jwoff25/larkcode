@@ -28,15 +28,15 @@ const fixSystem = (rules: FileChangeRules) =>
   "- When your own checks show something that is still wrong, fix it, or tell the user in plain words before you " +
   "finish. Never report only what went well.\n" +
   `- ${rules.change}\n` +
-  "- When a test can show the problem, add one to the project's own tests. Have it go the way the app goes: through " +
-  "the real server and client, with every message in the order they really come, not one call to the function you " +
-  "changed.\n" +
-  "- Check the fix where the user saw the problem, not only in the code. For something seen on a screen, measure it " +
-  "in a browser before and after when the project has one to run: a fix that changes nothing there isn't one. A test " +
-  "that only reads the source as text proves nothing, nor does one that supplies by itself what the real client or " +
-  "browser would send.\n" +
-  "- When it is about how something fits or reads, also try the most and the least it has to hold: the longest text " +
-  "the app accepts, a very short one, a full list, an empty one, and the smallest screen it supports.\n" +
+  "- When a test can show the problem, add one to the project's own tests. Have it go the way the program goes when it " +
+  "is really used: in through the same door (the command line, a request, the public function, the screen), with the " +
+  "real parts in between and events in the order they really come, not one call to the function you changed.\n" +
+  "- Check the fix where the user saw the problem, not only in the code: run what they ran, and compare its output " +
+  "before and after; measure something seen on a screen there, when the project has a way to. A fix that changes " +
+  "nothing there isn't one. A test that only reads the source as text proves nothing, nor does one that supplies by " +
+  "itself what another part of the program should have.\n" +
+  "- Also try the most and the least the fixed part has to handle: the largest or longest input it accepts, a very " +
+  "short one, a full list, an empty one and, for something on a screen, the smallest one it supports.\n" +
   `- ${EXISTING_TESTS_RULE}\n` +
   "- Follow the conventions the user's edits taught.\n\n" +
   `${CODE_CRAFT_RULES}\n\n` +

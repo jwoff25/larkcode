@@ -7,7 +7,11 @@ import type { Command } from "@larkcode/schema";
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
 /** Folders in the user's home where compilers and test runners keep their caches. */
-const CACHES = ["Library/Caches", ".cache", ".npm", ".cargo", "go/pkg", ".gradle", ".m2"];
+const CACHES: readonly string[] = [
+  "Library/Caches",
+  ...[".cache", ".npm", ".bun", ".cargo", "go/pkg", ".gradle", ".m2", ".ivy2", ".sbt", ".nuget", ".composer"],
+  ...[".bundle", ".gem", ".pub-cache", ".hex", ".mix", ".swiftpm", ".cabal", ".stack"],
+];
 
 /**
  * `command`, unable to write anywhere but in `dir`, temporary folders and tools' caches, and never in `project`: for a

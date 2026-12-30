@@ -13,8 +13,13 @@ import { runReviewBench } from "./review-bench.js";
 const BENCH_DIR = fileURLToPath(new URL("../../../../bench", import.meta.url));
 const MODELS = { chunker: { provider: "ollama" as const, model: "test" } };
 const tasks = await benchTasks(BENCH_DIR);
-const PYTHON_TASKS = new Set(["log-cli", "repeating-events"]);
-const python = hasPython();
+/** What a task needs on the computer besides Node; a task whose program is missing is left out. */
+const PROGRAMS: Readonly<Record<string, string[]>> = {
+  "log-cli": ["python3", "--version"],
+  "repeating-events": ["python3", "--version"],
+  "free-rooms": ["go", "version"],
+};
+const canRun = (task: string) => PROGRAMS[task] === undefined || starts(PROGRAMS[task]);
 
 let configDir: string | undefined;
 let dir: string;
@@ -27,9 +32,9 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-function hasPython(): boolean {
+function starts([program = "", ...args]: readonly string[]): boolean {
   try {
-    execFileSync("python3", ["--version"], { stdio: "ignore" });
+    execFileSync(program, args, { stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -41,7 +46,7 @@ const env = { ...process.env, NODE_OPTIONS: undefined, NODE_TEST_CONTEXT: undefi
 
 describe("the tasks in bench/", () => {
   it.each(tasks)("%s: its hidden tests tell the project before the chunk from a finished one", async (task) => {
-    if (PYTHON_TASKS.has(task) && !python) return;
+    if (!canRun(task)) return;
     const taskDir = join(BENCH_DIR, task);
     const project = join(dir, "project");
     await cp(join(taskDir, "project"), project, { recursive: true });
@@ -65,7 +70,7 @@ describe("setUpTask", () => {
     expect(plan.chunks).toHaveLength(1);
     // Or a chunk could never pass them.
     const check = async () => (await runCommand(checks?.test ?? [], { cwd: root, env, timeoutMs: 20_000 })).exitCode;
-    if (PYTHON_TASKS.has(task) && !python) return;
+    if (!canRun(task)) return;
     expect(await check()).toBe(0);
     await cp(join(BENCH_DIR, task, "solution"), root, { recursive: true });
     expect(await check()).toBe(0);
