@@ -133,6 +133,7 @@ project and state back together; the working tree never has that folder.
   design.json        # the task's design system (kit and tokens) and design references (written with the HLD)
   design-drafts.json # the HLD and LLD as the models returned them, so feedback is answered with corrections
   design/            # the design references' images: attached pictures and screenshots of linked pages
+  past-tasks/        # the request, designs and plan of each finished task, copied as the next one starts
   chunks/
     003/
       chunk.json     # code changes + annotations (see below)

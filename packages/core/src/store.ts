@@ -107,6 +107,9 @@ export const HARNESS_FILES = {
 /** The folder in the state folder that keeps the design references' images. */
 export const DESIGN_DIR = "design";
 
+/** The folder in the state folder that keeps the request, designs and plan of each finished task, one folder a task. */
+export const PAST_TASKS_DIR = "past-tasks";
+
 /**
  * Reads and writes the state folder of one project. Every JSON read and write goes through the
  * schema package, so a file on disk is never in a shape the rest of core doesn't expect.

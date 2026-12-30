@@ -2156,7 +2156,8 @@ task is finished. The chunk stays as it was.
 1. Approve the last chunk so the card above the chat box says `Done`. Send a small change.
 
 **Expected:** a new quick change starts (CH-2) without `larkcode init --force`; the settings, the chat history and the
-project's git history are kept, and the Plan panel shows only the new task's chunks.
+project's git history are kept, and the Plan panel shows only the new task's chunks. The finished task's request, HLD
+(`spec.md`), LLD and plan are in `past-tasks/<date and time>/` in the project's state folder.
 
 ### CH-7 Button presses, errors and streaming in the chat
 

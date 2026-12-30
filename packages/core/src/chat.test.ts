@@ -502,6 +502,22 @@ describe("startNewTask", () => {
     expect((await store.readLog()).at(-1)).toMatchObject({ type: "transition", from: "DONE", to: "SPEC" });
   });
 
+  it("keeps the finished task's request, designs and plan", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    await store.writeText(HARNESS_FILES.lld, "# How it is built");
+    await rm(store.path(HARNESS_FILES.request), { force: true });
+    const [spec, plan] = [await store.readText(HARNESS_FILES.spec), await store.readPlan()];
+    await store.writeCursor({ ...(await store.readCursor()), phase: "DONE", chunkId: null });
+
+    await startNewTask(root, { now: () => new Date("2026-12-30T10:20:30Z") });
+
+    const kept = (file: string) => readFile(store.path(`past-tasks/2026-12-30T10-20-30/${file}`), "utf8");
+    expect(await kept("lld.md")).toBe("# How it is built");
+    expect(await kept("spec.md")).toBe(spec);
+    expect(JSON.parse(await kept("plan.json"))).toEqual(plan);
+    await expect(kept("request.md")).rejects.toThrow("ENOENT");
+  });
+
   it("catches up an older project's .gitignore before the new task's checkpoint", async () => {
     const { root, store } = await deliveringProject(await tempDir());
     await rm(join(root, ".gitignore"), { force: true });

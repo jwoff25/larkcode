@@ -1,5 +1,5 @@
-import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
+import { copyFile, mkdir, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import type { MessageImage, ModelProvider } from "@larkcode/providers";
 import {
   type Budget,
@@ -68,7 +68,7 @@ import { approve } from "./session.js";
 import { isPrivatePath, readProjectSnapshot, renderSnapshot, workingTreeReader } from "./snapshot.js";
 import { snapshotFor } from "./snapshot-fit.js";
 import { writeSpec } from "./spec.js";
-import { HARNESS_FILES, HarnessStore } from "./store.js";
+import { HARNESS_FILES, HarnessStore, PAST_TASKS_DIR } from "./store.js";
 import { SPEC_TEMPLATE } from "./templates.js";
 import { fitToolResults } from "./tool-results.js";
 import { writingGuide } from "./writing-guide.js";
@@ -507,8 +507,8 @@ export type StartNewTaskOptions = SessionOptions;
 
 /**
  * Starts the next task in the same session once the last one is DONE: clears the finished task's request, spec,
- * plan, chunks and answer key from LarkCode's state (the config, conventions, log and chat stay), adds any missing
- * LarkCode rules to `.gitignore` (see `ensureGitignore`), takes a `new-task`
+ * plan, chunks and answer key from LarkCode's state (the config, conventions, log and chat stay, and a copy of the
+ * request, designs and plan goes to `past-tasks/`), adds any missing LarkCode rules to `.gitignore` (see `ensureGitignore`), takes a `new-task`
  * checkpoint of the project as it is, and moves to SPEC. Does nothing at SPEC.
  * @throws LarkCodeError at any other phase.
  */
@@ -520,6 +520,7 @@ export async function startNewTask(projectRoot: string, options: StartNewTaskOpt
   const cursor = await store.readCursor();
   if (cursor.phase === "SPEC") return false;
   requirePhase(cursor, ["DONE"], "start a new task");
+  await keepFinishedTask(store, now());
   await Promise.all([
     rm(store.path("chunks"), { recursive: true, force: true, maxRetries: 5 }),
     rm(store.path(HARNESS_FILES.request), { force: true }),
@@ -537,6 +538,20 @@ export async function startNewTask(projectRoot: string, options: StartNewTaskOpt
   await store.appendLog({ ts: now().toISOString(), type: "checkpoint", ...checkpoint, chunkId: null });
   await moveTo(store, cursor, "SPEC", { now, chunkId: null, approvedSha: checkpoint.sha });
   return true;
+}
+
+/** Copies what was asked for and how it was designed to `past-tasks/<when>/`, for the user to read later. */
+async function keepFinishedTask(store: HarnessStore, finishedAt: Date): Promise<void> {
+  const folder = join(store.path(PAST_TASKS_DIR), finishedAt.toISOString().slice(0, 19).replaceAll(":", "-"));
+  await mkdir(folder, { recursive: true });
+  for (const file of [HARNESS_FILES.request, HARNESS_FILES.spec, HARNESS_FILES.lld, HARNESS_FILES.plan]) {
+    try {
+      await copyFile(store.path(file), join(folder, file));
+    } catch (error) {
+      // A small change has no designs.
+      if (!hasErrorCode(error, "ENOENT")) throw error;
+    }
+  }
 }
 
 /** Options for `startSplitChange`. */
