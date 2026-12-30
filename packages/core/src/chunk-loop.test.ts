@@ -134,6 +134,21 @@ describe("a chunk written in a loop", () => {
     expect(chunker.requests[0]?.system).not.toContain("with either `edits` or `content`");
   });
 
+  it("reminds a model that looks things up one by one to ask for several at once, once in a row of them", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { chunker } = await deliver(root, [
+      uses(call("list_files")),
+      uses(call("read_file", { path: "build.mjs" })),
+      uses(call("search", { pattern: "syntax" })),
+      uses(write(SUM, SUM_V1), call("run_checks")),
+      uses(call("finish")),
+    ]);
+
+    const reminded = (n: number) =>
+      JSON.stringify(chunker.requests[n]?.messages.at(-1)).includes("looking things up one step at a time");
+    expect([1, 2, 3, 4].map(reminded)).toEqual([false, true, false, false]);
+  });
+
   it("keeps notes the model writes to itself in tags out of the chat", async () => {
     const { root } = await justInTimeProject(await tempDir());
     const { notes } = await deliver(root, [

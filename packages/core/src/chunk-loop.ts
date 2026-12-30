@@ -328,6 +328,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     /** Steps left without thinking, for a model that already thought up to the limit and now carries that out. */
     let stepsToAct = 0;
     let isLastRequest = false;
+    let loneLookups = 0;
     for (let turn = 1; turn <= MAX_LOOP_TURNS && wasted < MAX_WASTED_TURNS; turn++) {
       if (!(await this.makeRoom())) break;
       const reply = await this.ask(shouldThink);
@@ -377,7 +378,11 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
         this.say(LAST_REQUEST_NOTE);
         continue;
       }
-      this.say(wasCutOff ? CUT_OFF_NOTE : turn === MAX_LOOP_TURNS - LAST_CALL_TURNS ? LAST_CALL_NOTE : "");
+      loneLookups = calls.length === 1 && LOOKING_TOOLS.has(calls[0]?.name ?? "") ? loneLookups + 1 : 0;
+      if (wasCutOff) this.say(CUT_OFF_NOTE);
+      else if (turn === MAX_LOOP_TURNS - LAST_CALL_TURNS) this.say(LAST_CALL_NOTE);
+      // Once for each run of them: a model that has to follow one thing to the next can't do otherwise.
+      else this.say(loneLookups === LONE_LOOKUPS ? LONE_LOOKUPS_NOTE : "");
       wasted = isWasted ? wasted + 1 : 0;
     }
     // Out of turns, or it stopped calling tools: what it has done may still be the whole chunk, which the checks tell.
@@ -756,6 +761,15 @@ const MAX_REPEATS = 3;
 
 /** How many turns before the last the model is told to wrap up. */
 const LAST_CALL_TURNS = 5;
+
+/** The tools that only look something up. */
+const LOOKING_TOOLS: ReadonlySet<string> = new Set(["read_file", "search", "list_files", "read_design"]);
+
+/** After how many look-ups in a row, each in a step of its own, the model is reminded to ask for several at once. */
+const LONE_LOOKUPS = 2;
+
+const LONE_LOOKUPS_NOTE =
+  "You are looking things up one step at a time. Ask for everything else you need to see now, as several calls in one reply.";
 
 const NO_TOOL_NOTE = "Keep working with the tools. If the chunk is complete, call finish.";
 const LAST_CALL_NOTE = "Only a few steps are left. Complete the most important part, then call finish.";
