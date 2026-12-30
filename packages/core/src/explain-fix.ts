@@ -1,6 +1,7 @@
 import type { Chunk } from "@larkcode/schema";
 import { changedFiles } from "./changed-files.js";
 import type { ExplainedFile, Explanation } from "./explain.js";
+import { isGeneratedFile } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
 
 /** The explanation of a chunk from before the user had it fixed, and what the fix changed since, for the explainer. */
@@ -8,6 +9,8 @@ export interface ExplanationToCorrect {
   explanation: Explanation;
   /** The fix as a diff. */
   changes: string;
+  /** How files read before the chunk, by path, as the explanation had it. */
+  summariesBefore: ReadonlyMap<string, string>;
 }
 
 /**
@@ -29,6 +32,7 @@ export async function explanationToCorrect(
   const annotations = chunk.annotations.flatMap(moved);
   if (annotations.length === 0) return undefined;
   const fix = await changedFiles(git, chunk.appliedSha, sha);
+  const summaries = new Map((chunk.fileSummaries ?? []).map((entry) => [entry.file, entry]));
   return {
     explanation: {
       summary: chunk.summary,
@@ -40,10 +44,14 @@ export async function explanationToCorrect(
       }),
       filePurposes: chunk.filePurposes ?? [],
       folderPurposes: chunk.folderPurposes ?? [],
-      fileSummaries: (chunk.fileSummaries ?? []).filter(({ file }) => after.has(file)),
+      // Without how each read before, which often holds the same sentences, so a correction can't tell them apart.
+      fileSummaries: files
+        .filter(({ path, content }) => content !== undefined && !isGeneratedFile(path, content))
+        .map(({ path }) => ({ file: path, summary: summaries.get(path)?.summary ?? "", before: null })),
       next: chunk.next && { summary: chunk.next.summary, connectsVia: chunk.next.connectsVia },
     },
     changes: fix.map(({ patch }) => patch).join("\n"),
+    summariesBefore: new Map([...summaries].flatMap(([file, { before }]) => (before === null ? [] : [[file, before]]))),
   };
 }
 

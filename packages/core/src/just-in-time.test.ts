@@ -669,6 +669,7 @@ describe("prefetchNextChunk", () => {
     expect(asked).toContain("Correct the explanation where the fix makes it wrong");
     expect(asked).toContain('"range":{"startLine":2,"endLine":2}');
     expect(asked).toContain("+// Adds numbers.");
+    expect(asked).toMatch(/^\/fileSummaries\/0: \{"file":"src\/sum\.mjs","summary":"[^"]+","before":null\}$/m);
     expect(models.explainer.requests[0]?.messages[0]?.content).not.toContain("Correct the explanation");
   });
 

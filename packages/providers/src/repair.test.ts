@@ -80,6 +80,18 @@ describe("applyRepair", () => {
     expect(replace("/notes/0/text", "Closes")).toMatchObject({ ok: false, value: notes });
   });
 
+  it("takes a replacement that quotes nothing for the whole new value", () => {
+    expect(apply({ path: "/steps/1", action: "replace", value: '{"name":"B"}' })).toMatchObject({
+      ok: true,
+      value: { steps: [{ name: "a" }, { name: "B" }, { name: "c" }] },
+    });
+    expect(apply({ path: "/title", action: "replace", find: "", value: "New plan" })).toMatchObject({
+      ok: true,
+      value: { title: "New plan" },
+    });
+    expect(apply({ path: "/nowhere", action: "replace", value: "x" })).toMatchObject({ ok: false });
+  });
+
   it("replaces the whole value for an empty path", () => {
     expect(apply({ path: "", action: "set", value: "[]" })).toEqual({ ok: true, value: [] });
   });

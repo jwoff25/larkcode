@@ -257,8 +257,9 @@ function renderExplainInput(input: ExplainPromptInput): string {
       "The user had this chunk explained, asked for a fix, and now gets the chunk above with the fix in it. Your " +
         `explanation from before the fix:\n${renderNumbered(correcting.explanation)}\n\nWhat the fix changed:\n` +
         `${correcting.changes}\n\nCorrect the explanation where the fix makes it wrong or leaves something out: notes on ` +
-        "changed code, new tests, summaries of the changed files. The line numbers have been moved already. Keep " +
-        "everything else as it is.",
+        "changed code, new tests, summaries of the changed files. The summary and the why notes describe the code as it " +
+        "is now: change what they say about a way of doing it that the fix replaced. A file with an empty summary is " +
+        "new, so write one. The line numbers have been moved already. Keep everything else as it is.",
     );
   }
   if (focus) parts.push(`What the user found unclear: ${focus}`);

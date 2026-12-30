@@ -314,7 +314,10 @@ export async function explainChunk(
   const files = context.files.filter((file) => !isLockfile(file.path));
   const explainer = options.providerFor("explainer");
   const paths = files.map((f) => f.path);
-  const summariesBefore = await fileSummariesBefore(store, plan, index, paths);
+  const summariesBefore = new Map([
+    ...(correcting?.summariesBefore ?? []),
+    ...(await fileSummariesBefore(store, plan, index, paths)),
+  ]);
   const nextPlanChunk = nextDeliveredChunk(plan, index);
   const explanation = await runRole(
     explainer,

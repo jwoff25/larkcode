@@ -67,7 +67,7 @@ describe("the explainer's prompt for a fixed chunk", () => {
       position: { index: 1, total: 1 },
       files,
       nextChunk: undefined,
-      correcting: { explanation, changes: "+two();" },
+      correcting: { explanation, changes: "+two();", summariesBefore: new Map() },
     });
     const text = JSON.stringify(messages.map(({ content }) => content));
     expect(text).toContain(JSON.stringify(`/annotations/1: ${JSON.stringify(note(2, "Calls two."))}`).slice(1, -1));

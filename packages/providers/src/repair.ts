@@ -123,6 +123,10 @@ function applyChange(
   if (change.action === "insert") return insertAt(parent, key, readValue(change.value, reads));
   if (change.action === "set") return setAt(parent, key, readValue(change.value, reads));
   const find = change.find ?? "";
+  // Models also say "replace" for a value they give whole.
+  if (find === "" && change.value != null && valueAt(parent, [key]) !== undefined) {
+    return setAt(parent, key, readValue(change.value, reads));
+  }
   const elsewhere = holds(parent, key, find) ? undefined : onlyTextWith(root.value, parts, find);
   if (elsewhere !== undefined) return applyChange(root, elsewhere, change, reads);
   const text = valueAt(parent, [key]);
