@@ -1121,6 +1121,13 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   optional `designDirection` renders as "## Design direction" after the requirements. Plain Markdown, no scripts. Listed after every
   other skill, and replaced by a project or user skill of the same name. `skills.builtin` in `config.json` (absent
   means on; only `false` is written) turns them off, from Settings or `larkcode config set skills.builtin off`.
+- **Language guides** (`packages/core/language-guides/`, compiled into `language-guides.generated.ts` by
+  `scripts/generate-language-guides.mjs`): one short guide for each of 15 languages with its install, build and test
+  commands, what breaks a setup, common mistakes and testing. `language-guides.ts` picks them: a chunk's files decide
+  for the calls that write and review it (`TextRequest.languages`, set by `aboutLanguages`), and everything else goes by
+  the plan's files, or before there is a plan by the request, the answers, the tech stack and the project's files. SQL
+  also goes by a chunk's words. At most four a request, last in the system prompt, none for looking at pictures. Off
+  with `skills.builtin`.
 - **Delivery** (core `guidedProviders`, used by the CLI's `providersFor` and the desktop session service): the
   planner, chunker and reconciler get, at the end of every system prompt, the instruction files, a list of every
   skill (name, description, path) and the full instructions of the skills in use. The guidance is read again for

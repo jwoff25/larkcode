@@ -1,9 +1,11 @@
 import { resolve } from "node:path";
 import { estimateTokens, type ModelProvider, type TextRequest, type TextResponse } from "@larkcode/providers";
 import { type ActiveSkills, builtinSkillsOn, chatFileStandIn, type Role } from "@larkcode/schema";
+import { z } from "zod";
 import { listChatFiles } from "./chat-files.js";
 import { GitHelper } from "./git.js";
 import { type InstructionFile, type InstructionsOptions, loadInstructions } from "./instructions.js";
+import { type LanguageId, renderLanguageGuides, taskLanguages } from "./language-guides.js";
 import { discoverSkills, PROJECT_SKILLS_DIR, readSkillBody, SKILL_FILE, type Skill } from "./skills.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
 import {
@@ -38,11 +40,21 @@ export interface ProjectGuidance {
   active: ActiveSkill[];
   /** The names of the files the user sent in the chat, which code can bring into the project. */
   chatFiles: string[];
+  /** The languages of the current task, or of the project without one, whose guides the models get. */
+  languages: readonly LanguageId[];
+  /** Whether LarkCode adds its language guides: they go off with its built-in skills. */
+  hasGuides: boolean;
   /** Files that couldn't be read or were left out, one sentence each. */
   problems: string[];
 }
 
 const NO_ACTIVE_SKILLS: ActiveSkills = { active: [] };
+
+/** What there is to tell a task's languages by when there is no task. */
+const NO_TASK = { request: "", techStack: [], planned: [] };
+
+/** The part of the kept High Level Design that names the languages. */
+const DraftStackSchema = z.looseObject({ techStack: z.array(z.looseObject({ choice: z.string() })) });
 
 /** Reads the project's and the user's instruction files and skills, and the skills the current task uses. */
 export async function loadProjectGuidance(projectRoot: string, options: InstructionsOptions): Promise<ProjectGuidance> {
@@ -50,11 +62,12 @@ export async function loadProjectGuidance(projectRoot: string, options: Instruct
   const store = new HarnessStore(root);
   const git = new GitHelper(root);
   const hasHarness = await store.exists();
-  const [files, config, chosen, uiKind] = await Promise.all([
-    git.listFiles(),
+  const files = await git.listFiles();
+  const [config, chosen, uiKind, languages] = await Promise.all([
     hasHarness ? store.readConfig() : undefined,
     hasHarness ? store.readActiveSkills() : NO_ACTIVE_SKILLS,
     hasHarness ? taskUiKind(store) : undefined,
+    hasHarness ? languagesOfTask(store, files) : taskLanguages({ ...NO_TASK, project: files }),
   ]);
   const builtin = config === undefined || builtinSkillsOn(config);
   const discovered = await discoverSkills(root, { ...options, builtin });
@@ -67,6 +80,8 @@ export async function loadProjectGuidance(projectRoot: string, options: Instruct
     skills: discovered.skills,
     active,
     chatFiles: await listChatFiles(root),
+    hasGuides: builtin,
+    languages: builtin ? languages : [],
     problems: [...instructions.problems, ...discovered.problems],
   };
 }
@@ -91,6 +106,27 @@ export async function taskUiKind(store: HarnessStore): Promise<UiKind> {
   );
 }
 
+/** The languages of the current task, from its plan, tech stack and request, and the project's `files`. */
+async function languagesOfTask(store: HarnessStore, files: readonly string[]): Promise<LanguageId[]> {
+  const [plan, drafts, request] = await Promise.all([
+    store.readPlan().catch(() => undefined),
+    store.readDesignDrafts().catch(() => undefined),
+    store.readText(HARNESS_FILES.request).catch(() => ""),
+  ]);
+  return taskLanguages({
+    request,
+    techStack: techStackOf(drafts?.hld),
+    planned: plan?.chunks.flatMap((chunk) => chunk.files) ?? [],
+    project: files,
+  });
+}
+
+/** The tech stack's choices in a kept High Level Design; none when it has another shape. */
+export function techStackOf(hld: unknown): string[] {
+  const draft = DraftStackSchema.safeParse(hld);
+  return draft.success ? draft.data.techStack.map(({ choice }) => choice) : [];
+}
+
 /** Where a new skill goes, for every guided role, since a request can ask for one in a project that has none yet. */
 const NEW_SKILLS_GUIDE =
   "# New skills\n\n" +
@@ -99,12 +135,15 @@ const NEW_SKILLS_GUIDE =
   "its name and a description of when to use it. Never put a new skill anywhere else, such as .claude/skills.";
 
 /** The guidance as text for the end of a role's system prompt. */
-export function renderProjectGuidance(guidance: ProjectGuidance): string {
+export function renderProjectGuidance(
+  guidance: Omit<ProjectGuidance, "languages"> & { languages: readonly string[] },
+): string {
   return [
     renderInstructions(guidance.instructions),
     renderSkills(guidance),
     NEW_SKILLS_GUIDE,
     renderChatFiles(guidance.chatFiles),
+    renderLanguageGuides(guidance.languages),
   ]
     .filter((part) => part !== undefined)
     .join("\n\n");
@@ -146,7 +185,7 @@ function renderInstructions(files: readonly InstructionFile[]): string | undefin
   );
 }
 
-function renderSkills(guidance: ProjectGuidance): string | undefined {
+function renderSkills(guidance: Pick<ProjectGuidance, "skills" | "active">): string | undefined {
   if (guidance.skills.length === 0) return undefined;
   const activeNames = new Set(guidance.active.map((a) => a.skill.name));
   const listed = guidance.skills.map(
@@ -172,14 +211,17 @@ function renderSkills(guidance: ProjectGuidance): string | undefined {
   ].join("\n\n");
 }
 
+/** What of a request decides which guidance goes with it. */
+type GuidedRequest = Pick<TextRequest, "omitSkills" | "languages">;
+
 /**
  * `provider` with the project's guidance (see `loadProjectGuidance`) added to the end of each request's system
  * prompt. `load` is called on every request, so edits to the files, and the skills chosen for a new task, reach
- * the next model call. It is given the request's `omitSkills`.
+ * the next model call. It is given the request, for its `omitSkills` and `languages`.
  */
 export function withProjectGuidance(
   provider: ModelProvider,
-  load: (omitSkills?: readonly string[]) => Promise<string | undefined>,
+  load: (request?: GuidedRequest) => Promise<string | undefined>,
 ): ModelProvider {
   return {
     id: provider.id,
@@ -191,7 +233,7 @@ export function withProjectGuidance(
       },
     },
     async generateText(request: TextRequest): Promise<TextResponse> {
-      const guidance = await load(request.omitSkills);
+      const guidance = await load(request);
       return provider.generateText(guidance ? { ...request, system: `${request.system}\n\n${guidance}` } : request);
     },
   };
@@ -206,11 +248,16 @@ export function guidedProviders(
   providerFor: (role: Role) => ModelProvider,
   options: InstructionsOptions,
 ): (role: Role) => ModelProvider {
-  const load = async (omitSkills: readonly string[] = []) => {
+  const load = async ({ omitSkills = [], languages }: GuidedRequest = {}) => {
     const guidance = await loadProjectGuidance(projectRoot, options);
     // Only LarkCode's own: a skill the user wrote is theirs to have followed, whatever its name.
     const isOmitted = ({ skill }: ActiveSkill) => skill.scope === "builtin" && omitSkills.includes(skill.name);
-    return renderProjectGuidance({ ...guidance, active: guidance.active.filter((active) => !isOmitted(active)) });
+    return renderProjectGuidance({
+      ...guidance,
+      active: guidance.active.filter((active) => !isOmitted(active)),
+      // Turned off with the built-in skills, the guides stay out whatever the request is about.
+      languages: guidance.hasGuides && languages !== undefined ? languages : guidance.languages,
+    });
   };
   return (role) => (GUIDED_ROLES.includes(role) ? withProjectGuidance(providerFor(role), load) : providerFor(role));
 }

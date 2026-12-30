@@ -341,6 +341,7 @@ describe("a chunk with a lean start", () => {
     expect(first).toContain("- High Level Design: Background");
     expect(first).toContain("- Mock 1: Lobby");
     expect(chunker.requests[0]?.omitSkills).toContain("frontend-design");
+    expect(chunker.requests.map((request) => request.languages)).toEqual([["javascript"], ["javascript"]]);
     const [background, lobby, unknown] = results(1).map((result) => result.output);
     expect(background).toContain("People kept adding by hand.");
     expect(lobby).toContain("<h1>Lobby screen</h1>");

@@ -9,6 +9,8 @@ The first public release.
 
 ### Added
 
+- Language guides: for 15 languages, how a project is built and tested and what to look out for. The models only get the
+  guides of the languages a chunk or task is in, and `larkcode skills` shows which.
 - Games and native apps: LarkCode has the program draw its screens to picture files and compares them with the approved
   mocks after each chunk, as it does for web pages (`checks.pictures`, **Pictures command** in Settings).
 - `larkcode fix --problem "..."` has a problem in the current chunk fixed, as asking in the app's chat does.

@@ -6,9 +6,8 @@
 export const CODE_CRAFT_RULES = [
   "How to write the code:",
   "- Document each function, method, class and interface declaration in the language's standard doc-comment " +
-    "format (TSDoc or JSDoc for TypeScript and JavaScript, Javadoc for Java, KDoc for Kotlin, docstrings for " +
-    "Python, /// comments for Rust, C# and Swift, Go doc comments): what it does, and its parameters, return value " +
-    "and errors where the signature doesn't make them obvious. Follow the project's own style when it has one.",
+    "format: what it does, and its parameters, return value and errors where the signature doesn't make them " +
+    "obvious. Follow the project's own style when it has one.",
   "- No other comments, except one that explains a non-obvious why. Never restate the code, narrate steps, mark " +
     "sections or leave TODOs.",
   "- Don't repeat yourself. Logic needed twice goes in one function; a value used twice goes in one named " +

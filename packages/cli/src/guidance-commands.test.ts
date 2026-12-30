@@ -43,6 +43,7 @@ describe("larkcode skills", () => {
     await put(io.cwd, "AGENTS.md", "Use pnpm.");
     await put(io.cwd, "api/CLAUDE.md", "Return Results.");
     await put(io.cwd, ".claude/skills/routes/SKILL.md", "---\nname: routes\ndescription: Adds routes.\n---\nBody");
+    await put(io.cwd, "main.go", "package main");
     await put(io.home ?? "", ".agents/skills/broken/SKILL.md", "no front matter");
     await new HarnessStore(io.cwd).writeActiveSkills({ active: ["routes"] });
 
@@ -66,6 +67,7 @@ describe("larkcode skills", () => {
       expect.stringMatching(/^ {2}test-driven-development {2}\(built-in\) /),
       expect.stringMatching(/^ {2}ui-design-fundamentals {2}\(built-in\) /),
       expect.stringMatching(/^ {2}web-interface-guidelines {2}\(built-in\) /),
+      "Language guides [in use]: Go",
       "Left out:",
       "  ~/.agents/skills/broken/SKILL.md was left out: it has no front matter (a block between --- lines at the top).",
     ]);

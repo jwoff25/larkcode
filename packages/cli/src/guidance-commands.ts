@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { loadProjectGuidance } from "@larkcode/core";
+import { languageName, loadProjectGuidance } from "@larkcode/core";
 import { prepareState, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 
@@ -32,6 +32,9 @@ export async function skillsCommand(args: string[], io: Io): Promise<number> {
       const scope = skill.scope === "builtin" ? "built-in" : skill.scope;
       io.out(`  ${skill.name}${active.has(skill.name) ? " [in use]" : ""}  (${scope}) ${skill.description}`);
     }
+  }
+  if (guidance.languages.length > 0) {
+    io.out(`Language guides [in use]: ${guidance.languages.map(languageName).join(", ")}`);
   }
   if (guidance.problems.length > 0) {
     io.out("Left out:");

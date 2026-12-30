@@ -40,6 +40,7 @@ import { type FixReviewer, fixReviewer } from "./fix-review.js";
 import { isLockfile } from "./generated-files.js";
 import { type Checkpoint, GitHelper } from "./git.js";
 import { dropKeptAfter, keptChunksAfter, takeKeptChunk } from "./kept-chunks.js";
+import { aboutLanguages, chunkLanguages } from "./language-guides.js";
 import { withInstallStep, withLockfiles } from "./lockfiles.js";
 import type { PageRenderer } from "./page-audit.js";
 import type { SessionOptions } from "./phases.js";
@@ -421,7 +422,8 @@ export async function generateForPlan(
     snapshotAt(git, baseSha),
     Promise.all(planChunk.files.map(async (path) => ({ path, content: await git.tryShowFile(baseSha, path) }))),
   ]);
-  const chunker = options.providerFor("chunker");
+  const languages = chunkLanguages(planChunk);
+  const chunker = aboutLanguages(options.providerFor("chunker"), languages);
   const design = splitDesignCode(spec, planChunk);
   const designTokens = estimateTokens(design.spec + design.designCode + lld);
   const { loop, review, lean } = chunkSettings(config);
@@ -450,7 +452,7 @@ export async function generateForPlan(
       design: designReview && lean ? { ...designReview, depth: "thorough" } : designReview,
       loop,
       start: lean ? "lean" : "full",
-      logicReviewer: review ? options.providerFor("planner") : undefined,
+      logicReviewer: review ? aboutLanguages(options.providerFor("planner"), languages) : undefined,
       chunker,
       git,
       worktree,
@@ -513,7 +515,8 @@ export async function designReviewFor(context: {
   const design = await store.readDesign();
   if (design.system === null && !specHasDesignDirection(spec)) return undefined;
   return {
-    reviewer: isReviewed ? options.providerFor("planner") : undefined,
+    // It judges pictures, which no language guide helps with.
+    reviewer: isReviewed ? aboutLanguages(options.providerFor("planner"), []) : undefined,
     git: new GitHelper(store.projectRoot, { signal: options.signal }),
     mocks,
     startSha,
@@ -612,7 +615,7 @@ async function rewriteForUserChanges(
   try {
     return await rewriteChunk({
       loop: chunkSettings(config).loop,
-      chunker: options.providerFor("chunker"),
+      chunker: aboutLanguages(options.providerFor("chunker"), chunkLanguages(planChunk)),
       git,
       worktree,
       baseSha: base.sha,
@@ -683,7 +686,7 @@ async function alternativeForChunk(
   try {
     const context: WriteAlternativeContext = {
       loop: chunkSettings(config).loop,
-      chunker: options.providerFor("chunker"),
+      chunker: aboutLanguages(options.providerFor("chunker"), chunkLanguages(planChunk)),
       git,
       worktree,
       baseSha: base.sha,

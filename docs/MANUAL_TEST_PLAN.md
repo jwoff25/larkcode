@@ -3867,6 +3867,15 @@ rather than drawing them. The illustration is made of a few clean shapes in the 
 subject, its parts join up, everything stands on one ground line, and nothing is cut off. Photos in the mocks are
 plain labelled panels.
 
+### BS-16 Only the guides of the languages at hand
+
+1. In a Rust project, run `larkcode skills`. Then do the same in a Python project, and in a folder with no code.
+2. In a project with a TypeScript frontend and a Python backend, have a chunk written that only changes the frontend.
+3. Run `larkcode config set skills.builtin off`, then `larkcode skills`.
+
+**Expected:** step 1 ends with "Language guides [in use]: Rust", then "Python", then no such line. In step 2 the chunk uses
+the TypeScript project's own commands, and nothing about Python shows up in it. In step 3 the line is gone.
+
 ## Changes panel header (CH)
 
 The header of the Changes tab (the file count, the file tabs, the `+/−` line counts and the Diff / Full file toggle)

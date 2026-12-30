@@ -171,6 +171,51 @@ describe("a request that can do without a skill", () => {
   });
 });
 
+describe("language guides", () => {
+  const request = { system: "S", messages: [{ role: "user" as const, content: "hi" }] };
+
+  it("go with a request for its own languages, or else the project's, and with no other", async () => {
+    const { root, options } = await guidedProject();
+    await put(root, "src/main.rs", "fn main() {}");
+    const { provider, requests } = scriptedProvider(["one", "two", "three"]);
+    const chunker = guidedProviders(root, () => provider, options)("chunker");
+
+    await chunker.generateText(request);
+    await chunker.generateText({ ...request, languages: ["python"] });
+    await chunker.generateText({ ...request, languages: [] });
+
+    expect(requests[0]?.system).toContain("## Rust\n");
+    expect(requests[0]?.system).not.toContain("## Python\n");
+    expect(requests[1]?.system).toContain("## Python\n");
+    expect(requests[1]?.system).not.toContain("## Rust\n");
+    expect(requests[2]?.system).not.toContain("# Language guides");
+  });
+
+  it("go off with the built-in skills", async () => {
+    const { root, options } = await guidedProject();
+    const store = new HarnessStore(root);
+    await store.writeConfig({ ...(await store.readConfig()), skills: { builtin: false } });
+    const { provider, requests } = scriptedProvider(["one"]);
+
+    await guidedProviders(root, () => provider, options)("chunker").generateText({ ...request, languages: ["go"] });
+
+    expect(requests[0]?.system).not.toContain("# Language guides");
+  });
+
+  it("follow the language the user names for a new project, before anything is saved", async () => {
+    const { root, options } = await guidedProject();
+    const { provider, requests } = scriptedProvider([JSON.stringify(specDraftFixture())]);
+
+    await writeSpec(
+      root,
+      { kind: "request", request: "a small job queue in Rust" },
+      { providerFor: guidedProviders(root, () => provider, options) },
+    );
+
+    expect(requests[0]?.system).toContain("## Rust\n");
+  });
+});
+
 describe("writeSpec with skills", () => {
   it("shows the planner the skills, and saves the ones it chose for the models that write the task", async () => {
     const { root, options } = await guidedProject();

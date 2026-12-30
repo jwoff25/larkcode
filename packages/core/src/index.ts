@@ -53,6 +53,7 @@ export * from "./hunks.js";
 export * from "./init.js";
 export * from "./instructions.js";
 export * from "./kept-chunks.js";
+export * from "./language-guides.js";
 export * from "./later-work.js";
 export * from "./layout.js";
 export * from "./lean-start.js";

@@ -26,6 +26,7 @@ import {
 } from "./design-system.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
+import { aboutLanguages, taskLanguages } from "./language-guides.js";
 import { reviewMocks } from "./mock-review.js";
 import type { PageRenderer } from "./page-audit.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
@@ -487,7 +488,6 @@ export async function writeSpec(
     store.readConfig(),
     git.listFiles().then((paths) => readProjectSnapshot(paths, workingTreeReader(root))),
   ]);
-  const planner = options.providerFor("planner");
 
   const { timeoutMs: _timeoutMs, ...checks } = config.checks ?? {};
   let request: string;
@@ -508,9 +508,20 @@ export async function writeSpec(
       ...(previous ? { previous: { ...previous, checks } } : {}),
     };
   }
+  /** The planner, given the guides of the languages the task is known to be in by now. */
+  const plannerFor = (answers: readonly QuestionAndAnswer[]) =>
+    aboutLanguages(
+      options.providerFor("planner"),
+      taskLanguages({
+        request: [request, ...answers.map((a) => a.answer), revision?.feedback ?? ""].join("\n"),
+        techStack: revision?.previous?.techStack.map((t) => t.choice) ?? [],
+        planned: [],
+        project: snapshot.paths,
+      }),
+    );
   const shown = await snapshotFor(
     snapshot,
-    [planner],
+    [plannerFor([])],
     revision ? { text: revision.feedback, background: `${request}\n${revision.spec}` } : { text: request },
   );
   const explorer = snapshotExplorer((paths) => workingTreeSource(git, root, paths), shown);
@@ -519,8 +530,9 @@ export async function writeSpec(
     ? await askForViews(revision, options.ask)
     : options.quick
       ? []
-      : await askQuestions(planner, { request, project }, { ...options, explorer });
+      : await askQuestions(plannerFor([]), { request, project }, { ...options, explorer });
 
+  const planner = plannerFor(answers);
   if (revision) narrate(`Revising the HLD with your feedback: “${clip(revision.feedback, 200)}”.`);
   else if (answers.length > 0) narrate(answersNote(answers));
   // A task with a user interface gets the design skills while the planner designs it, not only afterwards.

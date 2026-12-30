@@ -146,6 +146,11 @@ export interface TextRequest {
    * prompt leaves them out. Never sent.
    */
   omitSkills?: readonly string[];
+  /**
+   * The programming languages this request is about, for whatever adds LarkCode's language guides to the prompt. Unset:
+   * those of the task. Never sent.
+   */
+  languages?: readonly string[];
   /** Set when the model is asked again: what was wrong with its last reply. For logs only; never sent. */
   retryReason?: string;
 }

@@ -84,6 +84,16 @@ always follows `ui-design-fundamentals` and `frontend-design` (and, on the web, 
 the planner didn't choose them, and its HLD has a **Design direction** section that every chunk follows. A skill of yours with the same name replaces one, and **Use LarkCode's built-in skills** in Settings (or
 `larkcode config set skills.builtin off`) turns them off.
 
+### Language guides
+
+LarkCode has a short guide for each of these languages: JavaScript and TypeScript, Python, Go, Rust, Java, Kotlin, C# and
+.NET, C and C++, Swift, Ruby, PHP, Dart and Flutter, Elixir, shell scripts, and SQL. Each says how such a project is
+installed, built and tested, what tends to break its setup, and which mistakes to look out for.
+
+The models only get the guides of the languages at hand: those of a chunk's own files while it is written and reviewed,
+and those of the plan, the request or the project otherwise. Your instruction files and the project's own commands win
+over a guide. `larkcode skills` shows which guides are in use, and turning off the built-in skills turns them off too.
+
 ## Design review
 
 For a task with a user interface, the HLD's **Design direction** ends with a **Design system**: the component kit
