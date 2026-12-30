@@ -2466,7 +2466,7 @@ runs asks nothing.
 **Expected:** the card reads `Resume: Write the plan` with a line saying how many finished steps were saved, and a
 `Start over` button. Pressing Resume skips straight past the replies and checks it already had (the steps go by in
 seconds) and asks the model only for what was left. The plan ends the same as an uninterrupted run, and the resume line
-is gone afterwards.
+is gone afterwards. Pressing `Start over` instead writes the plan from its beginning at once, with nothing more to press.
 
 ### RS-3 Resume an interrupted Plan-mode message
 

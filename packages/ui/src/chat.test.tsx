@@ -455,12 +455,13 @@ describe("resuming an interrupted step", () => {
     await waitFor(() => expect(handlers["session.plan"]).toHaveBeenCalledWith({}));
   });
 
-  it("throws the saved work away on Start over", async () => {
+  it("throws the saved work away on Start over, and runs the step from its beginning", async () => {
     const { handlers } = await openApp(
       idle({ phase: "PLAN", resume: { trigger: { type: "action", label: "Write the LLD" }, ...saved } }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Start over" }));
     await waitFor(() => expect(handlers["session.discardResume"]).toHaveBeenCalledWith({}));
+    await waitFor(() => expect(handlers["session.plan"]).toHaveBeenCalledWith({}));
   });
 
   it("offers to send an interrupted message again", async () => {

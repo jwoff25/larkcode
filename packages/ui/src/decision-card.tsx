@@ -91,6 +91,12 @@ function PhaseCard({
   // The phase's main step picks up the interrupted one. Going back is never that step.
   const isResuming = resume !== null && actions[0]?.id !== "back";
 
+  /** Throws the saved work away and runs the step from its beginning, as the button says. */
+  const startOver = async () => {
+    const isDiscarded = await controls.run("Discarding the saved work", "session.discardResume", {});
+    if (isDiscarded && actions[0]) await runAction(actions[0].id);
+  };
+
   return (
     <section className="decision-card" aria-label="Next step">
       <div className="decision-text">
@@ -152,12 +158,7 @@ function PhaseCard({
             </button>
           ))}
           {isResuming ? (
-            <button
-              type="button"
-              className="ghost"
-              disabled={isBusy}
-              onClick={() => void controls.run("Discarding the saved work", "session.discardResume", {})}
-            >
+            <button type="button" className="ghost" disabled={isBusy} onClick={() => void startOver()}>
               Start over
             </button>
           ) : null}
