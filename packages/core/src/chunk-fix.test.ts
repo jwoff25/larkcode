@@ -94,6 +94,7 @@ describe("a fix to the chunk the user sent back", () => {
     expect(chunker.requests).toHaveLength(1);
     const request = chunker.requests[0];
     expect(request?.json?.name).toBe("chunk_fix");
+    expect(request?.system).toContain("Check the fix where the user saw the problem");
     expect(request?.messages[0]?.content).toContain(`<file path="src/server.mjs">\n${SERVER}`);
     expect(request?.messages[0]?.content).toContain("What the user wants fixed:\nThe port should be 3000.");
   });

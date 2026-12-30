@@ -88,7 +88,8 @@ const statePreviewPrompt: RolePrompt<StatePreviewInput, z.infer<typeof StatePrev
     "server, wait for one, or depend on the time of day: pass fixed values. Where a component makes its own " +
     "connection, render the part below it.\n" +
     "- Where people write text or a list grows, give one of the states the most the product accepts, such as the " +
-    "longest name, a message of full length and a full list: that is where a layout breaks.\n" +
+    "longest name, a message of full length and a full list, and another the least, such as a one-word message: that " +
+    "is where a layout breaks.\n" +
     `- Every file you write is new and has "${PREVIEW_NAME}" in its path, where the framework finds it: for example ` +
     `app/${PREVIEW_NAME}/page.tsx in Next.js, or ${PREVIEW_NAME}.html with its own entry script for Vite.\n` +
     "- Return `preview: null` when the chunk changes nothing that can be seen, or a person sees all of it on the first " +

@@ -31,8 +31,12 @@ const fixSystem = (rules: FileChangeRules) =>
   "- When a test can show the problem, add one to the project's own tests. Have it go the way the app goes: through " +
   "the real server and client, with every message in the order they really come, not one call to the function you " +
   "changed.\n" +
-  "- When the fix is about how something fits or reads, also try it with the most it has to hold: the longest text " +
-  "the app accepts, a full list, the smallest screen it supports.\n" +
+  "- Check the fix where the user saw the problem, not only in the code. For something seen on a screen, measure it " +
+  "in a browser before and after when the project has one to run: a fix that changes nothing there isn't one. A test " +
+  "that only reads the source as text proves nothing, nor does one that supplies by itself what the real client or " +
+  "browser would send.\n" +
+  "- When it is about how something fits or reads, also try the most and the least it has to hold: the longest text " +
+  "the app accepts, a very short one, a full list, an empty one, and the smallest screen it supports.\n" +
   `- ${EXISTING_TESTS_RULE}\n` +
   "- Follow the conventions the user's edits taught.\n\n" +
   `${CODE_CRAFT_RULES}\n\n` +
