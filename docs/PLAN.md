@@ -421,7 +421,7 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   is dropped for the next. The limit grows with the prompt (`thinkingLimitOf`), since a stop costs that prompt again,
   is higher for makers whose models think hard by default (Kimi, GLM, MiniMax, unknown servers) and lower in a small
   context window. Thinking in `<think>` tags counts too (`InlineThoughts`). A step of a chunk is also stopped once the
-  model has written 20 lines of code in its thoughts (`stopsAtDraft`, `DraftedCode`, for any language): told not to, models
+  model has written 60 lines of code in its thoughts (`maxDraftLines`, `DraftedCode`, for any language): told not to, models
   still drafted whole files there and then wrote them again. A
   model-call log event has `stoppedInputTokens` for such stops and `retryReason` when a reply was asked for again.
 - **Tests on every chunk** (`smokeSteps`). Once the project has a test file, its test command runs after every chunk,

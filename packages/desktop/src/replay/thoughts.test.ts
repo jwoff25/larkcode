@@ -48,11 +48,11 @@ it("can let a model draft code in its thoughts", async () => {
   const provider: ModelProvider = {
     id: "test:model",
     capabilities: { maxContext: 100_000 } as ModelProvider["capabilities"],
-    generateText: async ({ stopsAtDraft }) => {
-      drafts.push(stopsAtDraft);
+    generateText: async ({ maxDraftLines }) => {
+      drafts.push(maxDraftLines);
       return { text: "", usage: {}, finishReason: "stop", warnings: [] };
     },
   };
-  await lettingDraft(provider).generateText({ system: "", messages: [], stopsAtDraft: true });
+  await lettingDraft(provider).generateText({ system: "", messages: [], maxDraftLines: 20 });
   expect(drafts).toEqual([undefined]);
 });

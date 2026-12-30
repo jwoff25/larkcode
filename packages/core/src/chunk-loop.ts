@@ -232,6 +232,9 @@ const RUN_TEST_GUIDE =
  */
 const MAX_ACTING_STEPS = 4;
 
+/** How many lines of code a step may write in its thoughts: enough to try out a few, not to draft whole files. */
+const MAX_DRAFT_LINES = 60;
+
 const READ_DESIGN_TOOL: ToolDefinition = {
   name: "read_design",
   description: "Returns a part of the approved designs that the request names but leaves out, in full.",
@@ -436,7 +439,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
         signal,
         ...(this.start.omitSkills.length === 0 ? {} : { omitSkills: this.start.omitSkills }),
         ...(shouldThink ? {} : { thinking: false as const }),
-        ...(this.prompt.loop.isFrugal ? { keepsCache: true, stopsAtDraft: true } : {}),
+        ...(this.prompt.loop.isFrugal ? { keepsCache: true, maxDraftLines: MAX_DRAFT_LINES } : {}),
       });
     } catch (err) {
       if (err instanceof ProviderRequestError && err.isRefused) return "refused";

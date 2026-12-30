@@ -43,6 +43,6 @@ export function lettingDraft(provider: ModelProvider): ModelProvider {
   return {
     id: provider.id,
     capabilities: provider.capabilities,
-    generateText: (request) => provider.generateText({ ...request, stopsAtDraft: undefined }),
+    generateText: (request) => provider.generateText({ ...request, maxDraftLines: undefined }),
   };
 }

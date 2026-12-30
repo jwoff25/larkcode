@@ -158,7 +158,7 @@ export function createProvider(ref: ModelRef, options: CreateProviderOptions): M
         : provider.generateText({
             ...request,
             maxThinkingTokens: undefined,
-            stopsAtDraft: mayStopDrafts && request.stopsAtDraft,
+            maxDraftLines: mayStopDrafts ? request.maxDraftLines : undefined,
           }),
   };
 }

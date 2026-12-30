@@ -147,12 +147,14 @@ describe("the thinking limit", () => {
   it("stops a model that drafts the code of its reply in its thoughts, when asked to, unless the user set its thinking", async () => {
     const deepseek: ModelRef = { provider: "deepseek", model: "deepseek-v4.1-flash" };
     const drafting = { body: openAiToolReply([], `First the parser.\n${"  const next = read(source);\n".repeat(60)}`) };
-    const drafts = { ...request, stopsAtDraft: true };
+    const drafts = { ...request, maxDraftLines: 20 };
     const asked = connect(deepseek, [drafting, done]);
     expect((await asked.provider.generateText(drafts)).stopped).toBeDefined();
     expect(asked.bodies()).toHaveLength(2);
     expect(asked.bodies()[1]).toMatchObject(off);
-    expect(JSON.stringify(asked.bodies()[1]?.messages)).toContain("First the parser.");
+    const retold = JSON.stringify(asked.bodies()[1]?.messages);
+    expect(retold).toContain("First the parser.");
+    expect(retold).toContain("name, in a line or two, the unusual inputs");
 
     const others: [ModelRef, typeof request][] = [
       [deepseek, request],
