@@ -55,6 +55,23 @@ describe("startPreview", () => {
     await expect(fetch(preview.url)).rejects.toThrow();
   });
 
+  it("finds a server that goes by PORT although the URL names another port", async () => {
+    const dir = await tempDir();
+    await writeFile(join(dir, "server.mjs"), SERVER.replaceAll("process.argv[2]", "process.env.PORT"));
+    const preview = await startPreview(
+      { command: [process.execPath, "server.mjs"], url: "http://127.0.0.1:3999/play" },
+      { projectDir: dir, env },
+    );
+    try {
+      const { port, pathname } = new URL(preview.url);
+      expect(port).not.toBe("3999");
+      expect(pathname).toBe("/play");
+      expect(await (await fetch(preview.url)).text()).toBe(`ok ${port}`);
+    } finally {
+      await preview.stop();
+    }
+  });
+
   it("says what the server printed when it stops before serving", async () => {
     const dir = await tempDir();
     await writeFile(join(dir, "crash.mjs"), 'console.error("Port in use"); process.exit(1);');

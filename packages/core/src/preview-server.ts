@@ -61,14 +61,28 @@ export async function startPreview(
   }
   const [program, ...args] = preview.command.map((word) => word.replaceAll(PREVIEW_PORT_PLACEHOLDER, port));
   if (program === undefined) throw new PreviewError("The preview command is empty.");
+  const urls = await possibleUrls(url, args, port);
   const server = spawnServer(program, args, { ...options, env: { ...options.env, PORT: port } });
   try {
-    await waitForServer(url, server, options.signal);
+    return { url: await waitForServer(urls, server, options.signal), stop: server.stop };
   } catch (err) {
     await server.stop();
     throw err;
   }
-  return { url, stop: server.stop };
+}
+
+/**
+ * Where the server may answer. A URL with a port of its own (`http://localhost:3000/`) is wrong when the server goes by
+ * `PORT`, as most do, so the free port is tried as well, unless the command names the URL's port. The URL's own is left
+ * out when something answers there already: that is another server, with other code.
+ */
+async function possibleUrls(url: string, args: readonly string[], freePort: string): Promise<string[]> {
+  const { hostname, port } = new URL(url);
+  const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+  if (!isLocal || port === "" || port === freePort || args.some((arg) => arg.includes(port))) return [url];
+  const moved = new URL(url);
+  moved.port = freePort;
+  return (await answers(url)) ? [moved.href] : [moved.href, url];
 }
 
 /** The file URL of a page inside the project. */
@@ -149,23 +163,33 @@ function spawnServer(
   return { child, output: () => output, exited: () => hasExited, stop };
 }
 
-/** Waits until `url` answers (any status below 500), the server exits, or `PREVIEW_START_TIMEOUT_MS` passes. */
-async function waitForServer(url: string, server: SpawnedServer, signal: AbortSignal | undefined): Promise<void> {
+/** Whether something serves `url`: any status below 500 will do. */
+async function answers(url: string): Promise<boolean> {
+  try {
+    return (await fetch(url, { signal: AbortSignal.timeout(2_000) })).status < 500;
+  } catch {
+    // Nothing listens there.
+    return false;
+  }
+}
+
+/** The first of `urls` to answer. Fails when the server exits or `PREVIEW_START_TIMEOUT_MS` passes first. */
+async function waitForServer(
+  urls: readonly string[],
+  server: SpawnedServer,
+  signal: AbortSignal | undefined,
+): Promise<string> {
+  const shown = urls.join(" or ");
   const deadline = Date.now() + PREVIEW_START_TIMEOUT_MS;
   while (Date.now() < deadline) {
     signal?.throwIfAborted();
     if (server.exited()) {
-      throw new PreviewError(`The preview server stopped before it served ${url}:\n${server.output().trim()}`);
+      throw new PreviewError(`The preview server stopped before it served ${shown}:\n${server.output().trim()}`);
     }
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(2_000) });
-      if (response.status < 500) return;
-    } catch {
-      // Not listening yet.
-    }
+    for (const url of urls) if (await answers(url)) return url;
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
   throw new PreviewError(
-    `The preview server didn't answer at ${url} within ${PREVIEW_START_TIMEOUT_MS / 1000}s:\n${server.output().trim()}`,
+    `The preview server didn't answer at ${shown} within ${PREVIEW_START_TIMEOUT_MS / 1000}s:\n${server.output().trim()}`,
   );
 }
