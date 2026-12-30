@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { Dirent } from "node:fs";
-import { copyFile, lstat, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECKPOINT_REF_PREFIX, chatFileNamed, isTestFile, LEGACY_REF_ROOT, REF_ROOT } from "@larkcode/schema";
@@ -963,10 +963,18 @@ function parseRefList(stdout: string): { sha: string; ref: string }[] {
     });
 }
 
-/** Start from the real index so unchanged files don't need re-hashing. A fresh repo has no index yet. */
+/**
+ * Start from the real index so unchanged files don't need re-hashing. A fresh repo has no index yet. The copy keeps the
+ * index's time: git reads a file again when it is as new as the index, and by a newer copy it would miss a change of
+ * the same length made right after the user's `git add`.
+ */
 async function copyRealIndex(from: string, to: string): Promise<void> {
   try {
+    const { mtimeMs } = await stat(from);
     await copyFile(from, to);
+    // Whole seconds, rounded down: too old only means that a few more files are read.
+    const seconds = Math.floor(mtimeMs / 1000);
+    await utimes(to, seconds, seconds);
   } catch (err) {
     if (!hasErrorCode(err, "ENOENT")) throw err;
   }

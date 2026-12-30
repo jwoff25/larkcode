@@ -1,4 +1,4 @@
-import { mkdir, readdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, symlink, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LarkCodeError } from "./errors.js";
@@ -198,6 +198,26 @@ describe("GitHelper", () => {
 
   // A project with no .gitignore, where a chunk's npm install put thousands of files in node_modules: the approval
   // checkpoint copied them all, and reviewing them broke the approval.
+  it("sees a change of the same length made in the same moment as the user's git add", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    // Leaves only the file's length and time to go by, as when both writes fall in one tick of the clock.
+    git(root, "config", "core.trustctime", "false");
+    const moment = new Date("2026-01-01T00:00:00Z");
+    const write = async (text: string) => {
+      await writeFile(join(root, "a.js"), text);
+      await utimes(join(root, "a.js"), moment, moment);
+    };
+    await write("v1\n");
+    git(root, "add", "a.js");
+    await utimes(join(root, ".git", "index"), moment, moment);
+    await write("v2\n");
+
+    const helper = new GitHelper(root);
+    const { sha } = await helper.checkpoint("same", "same");
+
+    expect(await helper.showFile(sha, "a.js")).toBe("v2\n");
+  });
+
   it("leaves untracked dependency, build and cache folders out of checkpoints and file lists, without a .gitignore", async () => {
     const root = await makeRepoWithCommit(await tempDir());
     const files: Record<string, string> = {
