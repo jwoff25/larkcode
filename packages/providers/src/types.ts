@@ -142,6 +142,12 @@ export interface TextRequest {
    */
   keepsCache?: boolean;
   /**
+   * `true` when the code the model is asked for goes into its reply: a model that starts to write it in its thoughts is
+   * stopped there and told to go on in the reply, instead of writing it twice. Ignored, as the thinking limit is, for a
+   * model that paces itself, and for one whose effort or thinking budget the user set. Never sent.
+   */
+  stopsAtDraft?: boolean;
+  /**
    * Names of LarkCode's built-in skills this request can do without, so whatever adds the project's skills to the
    * prompt leaves them out. Never sent.
    */

@@ -416,7 +416,9 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   Qwen, Kimi K2.5 and K2.6, GLM up to 5.2, MiniMax M3), else down to low (`quickOptions`); a setting the server refuses
   is dropped for the next. The limit grows with the prompt (`thinkingLimitOf`), since a stop costs that prompt again,
   is higher for makers whose models think hard by default (Kimi, GLM, MiniMax, unknown servers) and lower in a small
-  context window. Thinking in `<think>` tags counts too (`InlineThoughts`). A
+  context window. Thinking in `<think>` tags counts too (`InlineThoughts`). A step of a chunk is also stopped once the
+  model has written 20 lines of code in its thoughts (`stopsAtDraft`, `DraftedCode`, for any language): told not to, models
+  still drafted whole files there and then wrote them again. A
   model-call log event has `stoppedInputTokens` for such stops and `retryReason` when a reply was asked for again.
 - **Tests on every chunk** (`smokeSteps`). Once the project has a test file, its test command runs after every chunk,
   so a chunk that breaks an earlier feature is sent back. Tests that failed the same way before it are excused

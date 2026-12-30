@@ -31,7 +31,7 @@ import { type BenchRun, benchTasks, runBench } from "./bench.js";
 import { phoneDesign } from "./phone-design.js";
 import { type ReplayRun, replayChunk } from "./replay.js";
 import { runReviewBench } from "./review-bench.js";
-import { savingThoughts } from "./thoughts.js";
+import { lettingDraft, savingThoughts } from "./thoughts.js";
 
 // `pnpm replay <project> --chunk <id or title>`: writes a chunk of a real project again with the full and the lean
 // start, on copies, and compares them. With `--phone-design`, the copies get the design in that file, which the
@@ -42,11 +42,11 @@ import { savingThoughts } from "./thoughts.js";
 //
 // `pnpm bench <project>`: writes the chunks of the small projects in `bench/` with that project's models, and scores
 // them with tests the models never see. With `--no-guides`, the models get no language guides, to see what those are
-// worth. With `--reviews`, only the logic review runs, on chunks written before.
+// worth; with `--let-draft`, they may draft the code in their thoughts. With `--reviews`, only the logic review runs, on chunks written before.
 
 const USAGE = `Usage:
   pnpm replay <project folder> --chunk <id or title> [--only full|lean] [--phone-design <file>] [--out <new folder>] [--dry-run]
-  pnpm bench <project folder> [--task <name>]... [--rounds <n>] [--only full|lean] [--no-guides] [--out <new folder>] [--dry-run]
+  pnpm bench <project folder> [--task <name>]... [--rounds <n>] [--only full|lean] [--no-guides] [--let-draft] [--out <new folder>] [--dry-run]
   pnpm bench <project folder> --reviews <results folder>... [--max-thinking <tokens>] [--rounds <n>] [--out <new folder>]`;
 const BENCH_DIR = fileURLToPath(new URL("../../../../bench", import.meta.url));
 
@@ -66,6 +66,7 @@ async function main(): Promise<void> {
       "dry-run": { type: "boolean" },
       bench: { type: "boolean" },
       "no-guides": { type: "boolean" },
+      "let-draft": { type: "boolean" },
       task: { type: "string", multiple: true },
       reviews: { type: "string", multiple: true },
       "max-thinking": { type: "string" },
@@ -100,8 +101,11 @@ async function main(): Promise<void> {
     const config = await withModelWindows(await store.readConfig(), { env, trustFile });
     console.log(`Chunks by ${config.models.chunker?.provider}:${config.models.chunker?.model}`);
     const thoughts = join(out, "thoughts", `${basename(store.projectRoot)}-${basename(dirname(store.projectRoot))}.md`);
-    const providerFor = (role: Role) =>
-      loggingCalls(savingThoughts(providerForRole(config, role, { env, trust }), role, thoughts), role, store);
+    const modelFor = (role: Role) => {
+      const provider = providerForRole(config, role, { env, trust });
+      return values["let-draft"] ? lettingDraft(provider) : provider;
+    };
+    const providerFor = (role: Role) => loggingCalls(savingThoughts(modelFor(role), role, thoughts), role, store);
     if (!canLoop(providerFor("chunker"))) {
       throw new LarkCodeError("This chunker can't work step by step, so both ways would be the same.");
     }

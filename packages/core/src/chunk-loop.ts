@@ -436,7 +436,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
         signal,
         ...(this.start.omitSkills.length === 0 ? {} : { omitSkills: this.start.omitSkills }),
         ...(shouldThink ? {} : { thinking: false as const }),
-        ...(this.prompt.loop.isFrugal ? { keepsCache: true } : {}),
+        ...(this.prompt.loop.isFrugal ? { keepsCache: true, stopsAtDraft: true } : {}),
       });
     } catch (err) {
       if (err instanceof ProviderRequestError && err.isRefused) return "refused";

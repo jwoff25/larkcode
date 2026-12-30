@@ -15,6 +15,7 @@ import {
   type Warning,
 } from "ai";
 import { z } from "zod";
+import { DraftedCode } from "./drafted-code.js";
 import { errorMessage, ProviderRequestError } from "./errors.js";
 import { InlineThoughts } from "./inline-thoughts.js";
 import { estimateRequestTokens, fractionalTokens } from "./prompt-size.js";
@@ -123,7 +124,10 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
 
   async function generate(request: TextRequest): Promise<TextResponse> {
     if (request.thinking === false || options.isAlwaysQuick) return generateQuickly(request);
-    const response = await attempt(request, { thinkingLimit: limitFor(request) });
+    const response = await attempt(request, {
+      thinkingLimit: limitFor(request),
+      maxDraftLines: request.stopsAtDraft ? MAX_DRAFT_LINES : undefined,
+    });
     if (!("stoppedThinking" in response)) return response;
     const stopped = { thoughts: response.stoppedThinking, inputTokens: estimateRequestTokens(request) };
     return answerFrom(stopped, request);
@@ -172,11 +176,15 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
 
   /**
    * One call, with `quick` in place of the usual provider options. With `thinkingLimit`, a model that thinks past it is
-   * stopped, and only its thoughts are returned.
+   * stopped, and only its thoughts are returned; with `maxDraftLines`, so is one that writes more lines of code in them.
    */
   async function attempt(
     request: TextRequest,
-    { thinkingLimit, quick }: { thinkingLimit?: number; quick?: ProviderOptions },
+    {
+      thinkingLimit,
+      maxDraftLines,
+      quick,
+    }: { thinkingLimit?: number; maxDraftLines?: number; quick?: ProviderOptions },
   ): Promise<TextResponse | { stoppedThinking: string }> {
     const total = AbortSignal.timeout(options.maxRequestMs ?? MAX_REQUEST_MS);
     const idle = idleTimer(timeoutMs);
@@ -209,13 +217,15 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
       let thoughtTokens = 0;
       let isAnswering = false;
       const inline = new InlineThoughts();
+      const draft = new DraftedCode();
       /** Passes a piece of reasoning on. True once the model has thought past its limit. */
       const think = (thought: string): boolean => {
         request.onReasoning?.(thought);
         if (thinkingLimit === undefined) return false;
         thoughts += thought;
         thoughtTokens += fractionalTokens(thought);
-        return !isAnswering && thoughtTokens > thinkingLimit;
+        const isDrafting = maxDraftLines !== undefined && draft.push(thought) > maxDraftLines;
+        return !isAnswering && (isDrafting || thoughtTokens > thinkingLimit);
       };
       const maxReplyTokens = request.maxReplyTokens ?? Number.POSITIVE_INFINITY;
       let answered = "";
@@ -313,6 +323,12 @@ function stopThinkingNote(thoughts: string, hasTools: boolean): string {
     `request for anything still open. ${hasTools ? "Call the tools for everything you have decided on, all in this one reply: each file to read and each edit to make." : "Give the answer asked for above."}`
   );
 }
+
+/**
+ * How many lines of code a model may write in its thoughts when they belong in its reply (`TextRequest.stopsAtDraft`):
+ * enough to weigh a few lines against others, or to note down a type.
+ */
+const MAX_DRAFT_LINES = 20;
 
 /** The same for every request of one conversation: a hash of how it starts. */
 function conversationKey({ system, messages }: TextRequest): string {

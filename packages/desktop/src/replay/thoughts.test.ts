@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { savingThoughts } from "./thoughts.js";
+import { lettingDraft, savingThoughts } from "./thoughts.js";
 
 let dir: string;
 beforeEach(async () => {
@@ -41,4 +41,18 @@ it("saves what each request was thought, answered and called, in order, and pass
   expect(first).toContain('I\'ll read it.\n\nread_file {"path":"a.py"}');
   expect(second).toContain("asked not to think");
   expect(heard.join("")).toBe("First the empty file.First the empty file.");
+});
+
+it("can let a model draft code in its thoughts", async () => {
+  const drafts: unknown[] = [];
+  const provider: ModelProvider = {
+    id: "test:model",
+    capabilities: { maxContext: 100_000 } as ModelProvider["capabilities"],
+    generateText: async ({ stopsAtDraft }) => {
+      drafts.push(stopsAtDraft);
+      return { text: "", usage: {}, finishReason: "stop", warnings: [] };
+    },
+  };
+  await lettingDraft(provider).generateText({ system: "", messages: [], stopsAtDraft: true });
+  expect(drafts).toEqual([undefined]);
 });
