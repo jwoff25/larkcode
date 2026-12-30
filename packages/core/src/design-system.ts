@@ -60,10 +60,13 @@ export function renderDesignSystem(system: DesignSystem): string {
 const MAX_COLORS = 24;
 const MAX_TYPE_SIZES = 12;
 
-/** Whether a drafted design system keeps the look of the one before it: at least half of its colours. */
+/**
+ * Whether a drafted design system keeps the look of the one before it: at least half of its colours come from there.
+ * How many it left out says nothing, since a short HLD names only the few colours its work needs.
+ */
 export function keepsLook(known: DesignSystem | null, drafted: DesignSystem | null): boolean {
   if (known === null || drafted === null) return known !== null;
-  return missingColors(known, drafted).length <= known.colors.length / 2;
+  return missingColors(drafted, known).length <= drafted.colors.length / 2;
 }
 
 /**
@@ -81,9 +84,10 @@ export function continuedDesignSystem(known: DesignSystem | null, drafted: Desig
   };
 }
 
-function missingColors(known: DesignSystem, drafted: DesignSystem): DesignSystem["colors"] {
-  const palette = drafted.colors.map((color) => hexToRgb(color.hex));
-  return known.colors.filter((color) => !isNearAny(color.hex, palette));
+/** The colours of `system` that `other` doesn't have. */
+function missingColors(system: DesignSystem, other: DesignSystem): DesignSystem["colors"] {
+  const palette = other.colors.map((color) => hexToRgb(color.hex));
+  return system.colors.filter((color) => !isNearAny(color.hex, palette));
 }
 
 /** How many palette colours a file must hold to count as the file that defines the tokens. */

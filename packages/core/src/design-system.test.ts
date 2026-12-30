@@ -50,6 +50,17 @@ describe("continuedDesignSystem", () => {
     expect(continued?.typeScale).toEqual([14, 16, 20, 24, 28]);
   });
 
+  it("puts back most of a large palette when the draft names only a few of its colours", () => {
+    const extra = ["#ff8a73", "#0f766e", "#7c3aed", "#be185d", "#4d7c0f"].map((hex, i) => ({
+      name: `Extra ${i}`,
+      hex,
+      role: "accent" as const,
+      scheme: "light" as const,
+    }));
+    const known = { ...system, colors: [...system.colors, ...extra] };
+    expect(continuedDesignSystem(known, system)?.colors).toEqual(known.colors);
+  });
+
   it("leaves a new look alone", () => {
     const colors = system.colors.map((color, i) => ({
       ...color,
