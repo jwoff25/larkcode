@@ -5484,6 +5484,15 @@ the fix, except one `merge_clashes` call when both changed the same lines. If th
 **Expected:** the chunk always shows. When parts of the explanation were unusable, a note in the chat says so and to ask
 for it again; asking "explain this chunk again" with a better model fills in the notes.
 
+### CR-14 Servers a chunk starts are stopped (macOS or Linux)
+
+1. In a web project with a dev server as its preview, have LarkCode write a chunk, and quit the app while it says it is
+   looking at the page.
+2. Run `ps -ax | grep larkcode-check`.
+3. Open the app again, and let it write the chunk.
+
+**Expected:** step 2 finds no process. After step 3 the temporary folder has no `larkcode-check-` folder of the first run.
+
 ## Notifications (NT)
 
 ### NT-1 A chunk, a quiz and manual tests while you are in another app

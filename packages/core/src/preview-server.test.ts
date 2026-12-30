@@ -55,6 +55,22 @@ describe("startPreview", () => {
     await expect(fetch(preview.url)).rejects.toThrow();
   });
 
+  it("stops a server that ignores being asked to, started by a command that ends first", async () => {
+    const dir = await tempDir();
+    await writeFile(join(dir, "server.mjs"), `process.on("SIGTERM", () => {});\n${SERVER}`);
+    const start = `import { spawn } from "node:child_process";
+spawn(process.execPath, ["server.mjs", process.argv[2]], { stdio: "inherit" });
+process.on("SIGTERM", () => process.exit(0));
+`;
+    await writeFile(join(dir, "start.mjs"), start);
+    const preview = await startPreview(
+      { command: [process.execPath, "start.mjs", "{port}"], url: "http://127.0.0.1:{port}/" },
+      { projectDir: dir, env },
+    );
+    await preview.stop();
+    await expect(fetch(preview.url)).rejects.toThrow();
+  });
+
   it("finds a server that goes by PORT although the URL names another port", async () => {
     const dir = await tempDir();
     await writeFile(join(dir, "server.mjs"), SERVER.replaceAll("process.argv[2]", "process.env.PORT"));

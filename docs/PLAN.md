@@ -1175,7 +1175,8 @@ at before the user sees them:
   its checks, changes a web UI file and belongs to a task with a design direction or design system is reviewed once:
   colours outside the palette in the files it wrote (`offPaletteIssues`, which lets the token file define shades);
   then, with a page renderer, the preview is opened in the check worktree (`checks.preview`, or a plain `index.html`
-  found by `detectStaticPreview`; a dev server is started with `{port}` replaced by a free port and stopped after),
+  found by `detectStaticPreview`; a dev server is started with `{port}` replaced by a free port and stopped after, with
+  everything it started: check commands and servers run in process groups of their own, see `process-group.ts`),
   captured at 1280 and 390 px (desktop only for a desktop app), audited by `PAGE_AUDIT_SCRIPT`, and shown to the
   planner model with up to 3 references (`design_review` prompt: summary and problems, major or minor). The audit and
   the major problems go back to the chunker for up to `MAX_DESIGN_FIX_ROUNDS` (2); a fix that never builds is

@@ -1,6 +1,6 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type Activity, withActivity } from "./activity.js";
 import {
   type CheckOutcome,
@@ -17,6 +17,7 @@ import {
   MAX_FAILURE_LINES,
   newFailureLines,
   rememberingRuns,
+  removeOrphanedFolders,
   runChecks,
   runCommand,
   scrubEnv,
@@ -36,6 +37,19 @@ describe("smokeSteps", () => {
     expect(smokeSteps(["src/a.ts", "src/a.test.ts"])).toEqual(["build", "test"]);
     expect(smokeSteps(["src/test/java/AppTest.java"])).toEqual(["build", "test"]);
     expect(smokeSteps(["src/main.rs", "Cargo.toml"])).toEqual(["build", "test"]);
+  });
+});
+
+describe("removeOrphanedFolders", () => {
+  it("removes the check folders of processes that have ended, and nothing else", async () => {
+    const dir = await tempDir();
+    const { output } = await runCommand([node, "-e", "console.log(process.pid)"], opts(dir));
+    const kept = [`larkcode-check-${process.pid}-Ab12Cd`, "larkcode-check-Xy34Zw", "someone-else"];
+    for (const name of [...kept, `larkcode-check-${output.trim()}-Ef56Gh`]) await mkdir(join(dir, name));
+
+    await removeOrphanedFolders(dir);
+
+    expect((await readdir(dir)).sort()).toEqual([...kept].sort());
   });
 });
 
@@ -62,6 +76,48 @@ describe("runCommand", () => {
     });
     expect(result.timedOut).toBe(true);
     expect(result.exitCode).toBeNull();
+  });
+
+  /** A command that starts a server, which prints its URL, and then ends or waits. */
+  const withServer = (end: string) => {
+    const server =
+      "const s = require('node:http').createServer((_, r) => r.end('up'));" +
+      "s.listen(0, '127.0.0.1', () => console.log('http://127.0.0.1:' + s.address().port + '/'));";
+    return [
+      node,
+      "-e",
+      `const child = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(server)}], ` +
+        "{ stdio: ['ignore', 'pipe', 'inherit'] });" +
+        `child.stdout.on('data', (d) => { process.stdout.write(d); ${end} });`,
+    ];
+  };
+
+  it.runIf(process.platform !== "win32")("stops a server the command left running", async () => {
+    const result = await runCommand(withServer("setTimeout(() => process.exit(0), 100)"), opts(await tempDir()));
+    expect(result).toMatchObject({ exitCode: 0, timedOut: false });
+    await expect(fetch(result.output.trim())).rejects.toThrow();
+  });
+
+  it("stops what the command started when it runs past its time limit", async () => {
+    const result = await runCommand(withServer(""), { ...opts(await tempDir()), timeoutMs: 2_000 });
+    expect(result).toMatchObject({ exitCode: null, timedOut: true });
+    await expect(fetch(result.output.trim())).rejects.toThrow();
+  });
+
+  it("stops what the command started before it reports an abort", async () => {
+    const dir = await tempDir();
+    const controller = new AbortController();
+    const save = "require('node:fs').writeFileSync('url.txt', d);";
+    const running = runCommand(withServer(save), { ...opts(dir), signal: controller.signal });
+    const aborted = expect(running).rejects.toMatchObject({ name: "AbortError" });
+    const url = await vi.waitFor(async () => {
+      const text = (await readFile(join(dir, "url.txt"), "utf8")).trim();
+      expect(text).not.toBe("");
+      return text;
+    }, 10_000);
+    controller.abort();
+    await aborted;
+    await expect(fetch(url)).rejects.toThrow();
   });
 
   it("throws a LarkCodeError naming a program that isn't installed", async () => {

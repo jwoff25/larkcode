@@ -16,6 +16,9 @@ export async function runCli(version: string): Promise<void> {
     controller.abort();
   };
   process.on("SIGINT", onInterrupt);
+  // Ending through `exit` stops the project's commands that still run; the signals' own way would leave them behind.
+  process.on("SIGTERM", () => process.exit(143));
+  process.on("SIGHUP", () => process.exit(129));
   const terminal = { signal: controller.signal, onInterrupt };
 
   try {

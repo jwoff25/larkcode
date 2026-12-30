@@ -1,11 +1,10 @@
-import type { ChildProcess } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { isAbsolute, join, normalize, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PREVIEW_PORT_PLACEHOLDER, type Preview } from "@larkcode/schema";
-import crossSpawn from "cross-spawn";
 import { hasErrorCode } from "./errors.js";
+import { startCommand, stopProcesses } from "./process-group.js";
 
 /** How long a preview's dev server may take to answer before LarkCode gives up on it. */
 export const PREVIEW_START_TIMEOUT_MS = 90_000;
@@ -109,16 +108,12 @@ function freePort(): Promise<number> {
 }
 
 interface SpawnedServer {
-  child: ChildProcess;
   output: () => string;
   exited: () => boolean;
   stop: () => Promise<void>;
 }
 
-/**
- * Starts a dev server without a shell. On macOS and Linux it gets its own process group, so stopping it also stops
- * what it started (`npm run dev` runs the real server as a child); on Windows `taskkill /T` does that.
- */
+/** Starts a dev server. Stopping it also stops what it started. */
 function spawnServer(
   program: string,
   args: readonly string[],
@@ -126,41 +121,24 @@ function spawnServer(
 ): SpawnedServer {
   let output = "";
   let hasExited = false;
-  const child = crossSpawn(program, [...args], {
+  const child = startCommand(program, args, {
     cwd: options.projectDir,
     env: options.env,
     stdio: ["ignore", "pipe", "pipe"],
-    detached: process.platform !== "win32",
-    windowsHide: true,
   });
   const append = (data: Buffer) => {
     output = (output + data.toString("utf8")).slice(-MAX_PREVIEW_OUTPUT_CHARS);
   };
   child.stdout?.on("data", append);
   child.stderr?.on("data", append);
-  const exit = new Promise<void>((resolve) => {
-    child.on("error", (err) => {
-      append(Buffer.from(`\n${err.message}`));
-      hasExited = true;
-      resolve();
-    });
-    child.on("exit", () => {
-      hasExited = true;
-      resolve();
-    });
+  child.on("error", (err) => {
+    append(Buffer.from(`\n${err.message}`));
+    hasExited = true;
   });
-  const stop = async () => {
-    if (hasExited || child.pid === undefined) return;
-    try {
-      if (process.platform === "win32") crossSpawn("taskkill", ["/pid", String(child.pid), "/T", "/F"]);
-      else process.kill(-child.pid, "SIGTERM");
-    } catch (err) {
-      // Already gone: nothing to stop.
-      if (!hasErrorCode(err, "ESRCH")) throw err;
-    }
-    await Promise.race([exit, new Promise((resolve) => setTimeout(resolve, 5_000))]);
-  };
-  return { child, output: () => output, exited: () => hasExited, stop };
+  child.on("exit", () => {
+    hasExited = true;
+  });
+  return { output: () => output, exited: () => hasExited, stop: () => stopProcesses(child) };
 }
 
 /** Whether something serves `url`: any status below 500 will do. */

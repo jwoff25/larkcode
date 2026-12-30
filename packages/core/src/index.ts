@@ -70,6 +70,7 @@ export * from "./phases.js";
 export * from "./planning.js";
 export * from "./prefetch.js";
 export * from "./preview-server.js";
+export { killAllCommands } from "./process-group.js";
 export * from "./project-files.js";
 export * from "./project-git.js";
 export * from "./project-guidance.js";

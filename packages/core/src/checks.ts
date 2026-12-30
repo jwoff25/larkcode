@@ -1,15 +1,15 @@
 import type { ChildProcess } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { type Checks, type Command, type Config, isTestFile } from "@larkcode/schema";
-import crossSpawn from "cross-spawn";
 import { formatDuration, narrate, reportActivity, trackActivity, uniqueActivityKey } from "./activity.js";
 import { fillEnvValues, isEnvFile, readUserFile } from "./env-files.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { isLockfile } from "./generated-files.js";
 import { type FileContent, GitHelper } from "./git.js";
 import { couldNotRunHere, namedChecks } from "./named-checks.js";
+import { startCommand, stopLeftovers, stopProcesses } from "./process-group.js";
 
 /** Time limit for one check command when the config doesn't set `checks.timeoutMs`. */
 export const DEFAULT_CHECK_TIMEOUT_MS = 10 * 60_000;
@@ -276,11 +276,14 @@ export interface RunCommandOptions {
  * Runs a project command and reports how it ended. A failing or timed-out command is a normal result, since that is
  * what checks are for. No shell is involved on macOS and Linux; on Windows, `cross-spawn` finds the program through
  * PATHEXT and runs `.cmd` shims such as `npm` with each argument escaped, which plain `spawn` refuses to do.
+ * Nothing the command started outlives it.
  * @throws LarkCodeError when the program can't be started at all, which is a config problem rather than a failure.
  */
 export function runCommand(command: Command, options: RunCommandOptions): Promise<CommandResult> {
   const [program, ...args] = command;
   if (program === undefined) throw new Error("runCommand needs a program to run");
+  const { signal } = options;
+  if (signal?.aborted) return Promise.reject(abortError(signal));
   return new Promise((resolve, reject) => {
     let output = "";
     let head = "";
@@ -295,12 +298,10 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
     };
     let child: ChildProcess;
     try {
-      child = crossSpawn(program, args, {
+      child = startCommand(program, args, {
         cwd: options.cwd,
         env: definedEntries(options.env),
-        signal: options.signal,
         stdio: ["ignore", "pipe", "pipe"],
-        windowsHide: true,
       });
     } catch (err) {
       // spawn throws synchronously for some bad programs (EINVAL, for example).
@@ -311,12 +312,21 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
     child.stderr?.on("data", append);
     // Our own timer rather than spawn's `timeout` option: Node never clears that one when the program fails to
     // start, so it kept the process alive for the whole timeout after the error was reported.
-    const timer = setTimeout(() => child.kill("SIGTERM"), options.timeoutMs);
+    let hasTimedOut = false;
+    const timer = setTimeout(() => {
+      hasTimedOut = true;
+      void stopProcesses(child);
+    }, options.timeoutMs);
+    // Aborts are the caller's to handle. It may remove the command's folder next, so everything has to have stopped.
+    const onAbort = () => void stopProcesses(child).then(() => reject(abortError(signal)));
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const settle = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
     let hasFailedToStart = false;
     child.on("error", (err) => {
-      clearTimeout(timer);
-      // Aborts are the caller's to handle; timeouts surface through "close" with a null code.
-      if (options.signal?.aborted) return reject(err);
+      settle();
       // On Windows, cross-spawn runs a program it can't find through cmd.exe, which starts (so there is a pid) and
       // exits 1; cross-spawn then reports ENOENT in place of the exit. Either way the program never ran.
       if (child.pid === undefined || hasErrorCode(err, "ENOENT")) {
@@ -324,19 +334,32 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
         reject(cannotStart(program, err));
       }
     });
-    child.on("close", (code) => {
+    // A process left behind holds the output open, so "close" would only come once it ends.
+    let leftovers = Promise.resolve();
+    child.on("exit", () => {
+      leftovers = stopLeftovers(child);
+    });
+    child.on("close", async (code) => {
       clearTimeout(timer);
-      if (options.signal?.aborted || hasFailedToStart) return;
+      await leftovers;
+      settle();
+      if (signal?.aborted || hasFailedToStart) return;
       const wasCut = total > MAX_CHECK_OUTPUT_CHARS;
       resolve({
-        exitCode: code,
-        timedOut: code === null,
+        exitCode: hasTimedOut ? null : code,
+        timedOut: hasTimedOut || code === null,
         output,
         failureLines: failures.result(),
         ...(wasCut ? { head } : {}),
       });
     });
   });
+}
+
+function abortError(signal: AbortSignal | undefined): Error {
+  const error = new Error("The operation was aborted", { cause: signal?.reason });
+  error.name = "AbortError";
+  return error;
 }
 
 function cannotStart(program: string, cause: unknown): LarkCodeError {
@@ -465,6 +488,30 @@ export interface CheckWorktreeOptions {
   /** The environment commands run with; scrub it with `scrubEnv` first. */
   env: Readonly<Record<string, string>>;
   signal?: AbortSignal;
+}
+
+/** What the name of a check folder starts with; the id of the process it belongs to follows. */
+const CHECK_FOLDER = "larkcode-check-";
+let orphansRemoved: Promise<void> | undefined;
+
+/** Removes the check folders in `parent` of LarkCode processes that ended without removing them. Never throws. */
+export async function removeOrphanedFolders(parent: string): Promise<void> {
+  const names = await readdir(parent).catch(() => []);
+  for (const name of names) {
+    const pid = name.startsWith(CHECK_FOLDER) ? /^(\d+)-/.exec(name.slice(CHECK_FOLDER.length))?.[1] : undefined;
+    if (pid === undefined || isRunning(Number(pid))) continue;
+    // One that can't be removed now is tried again next time.
+    await rm(join(parent, name), { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch (err) {
+    // Anything else, such as EPERM, means that there is a process.
+    return !hasErrorCode(err, "ESRCH");
+  }
 }
 
 /**
@@ -671,7 +718,9 @@ export class CheckWorktree {
     if (this.dir !== undefined && this.projectDir !== undefined) {
       await new GitHelper(this.dir, { signal: this.options.signal }).checkoutClean(sha);
     } else {
-      const dir = await mkdtemp(join(tmpdir(), "larkcode-check-"));
+      // Behind the work: a folder with installed dependencies takes a while to remove.
+      orphansRemoved ??= removeOrphanedFolders(tmpdir());
+      const dir = await mkdtemp(join(tmpdir(), `${CHECK_FOLDER}${process.pid}-`));
       this.dir = dir;
       await this.git.addWorktree(dir, sha);
       // Run commands from the project's folder, which may sit below the repository's top.

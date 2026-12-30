@@ -7,6 +7,7 @@ import {
   defaultKeysFile,
   defaultPermissionsFile,
   defaultTrustFile,
+  killAllCommands,
   LarkCodeError,
   trustQuestion,
   UserKeyStore,
@@ -551,6 +552,9 @@ app.on("before-quit", () => {
   isQuitting = true;
   isOpenWindowsListFinal = true;
 });
+
+// A check or a preview server that still runs would go on without the app.
+app.on("quit", killAllCommands);
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
