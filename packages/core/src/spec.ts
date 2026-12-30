@@ -202,6 +202,8 @@ export interface SpecPromptInput {
    * then sends only corrections to it.
    */
   revision?: { spec: string; checks: CheckCommands | undefined; feedback: string; previous?: SpecDraft };
+  /** The check commands LarkCode already runs in the project, for a new task in it. */
+  checks?: CheckCommands;
   /** True for a quick change from the chat: a short spec, approved without review. */
   quick?: boolean;
   /** Set when the planner's draft left out required diagrams: that draft, and what is missing. */
@@ -311,7 +313,7 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     writingGuide("spec"),
   schema: SpecDraftSchema,
   draftOf: ({ missing, revision }) => missing?.draft ?? revision?.previous,
-  render: ({ request, project, answers, revision, quick, missing, references }) => {
+  render: ({ request, project, answers, revision, checks, quick, missing, references }) => {
     const parts = [`Request: ${request}`, project, ...(references ? [references] : [])];
     if (quick) {
       parts.push(
@@ -323,6 +325,12 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     }
     if (answers.length > 0) {
       parts.push(`Clarifying questions and the user's answers:\n${answers.map(formatAnswer).join("\n")}`);
+    }
+    if (!revision && checks && Object.keys(checks).length > 0) {
+      parts.push(
+        "LarkCode already runs these check commands in the project. Return them as they are, word for word, unless the " +
+          `request changes how the project is built, tested or started: ${JSON.stringify(checks)}`,
+      );
     }
     if (revision && !revision.previous) {
       parts.push(
@@ -457,6 +465,7 @@ export async function writeSpec(
   ]);
   const planner = options.providerFor("planner");
 
+  const { timeoutMs: _timeoutMs, ...checks } = config.checks ?? {};
   let request: string;
   let revision: SpecPromptInput["revision"];
   if (source.kind === "request") {
@@ -467,7 +476,6 @@ export async function writeSpec(
       store.readText(HARNESS_FILES.spec),
     ]);
     request = savedRequest.trim();
-    const { timeoutMs: _timeoutMs, ...checks } = config.checks ?? {};
     const previous = await draftBehind(store, spec, request);
     revision = {
       spec,
@@ -509,6 +517,7 @@ export async function writeSpec(
     project,
     answers,
     revision,
+    checks,
     quick: options.quick,
     references: design.note,
   };

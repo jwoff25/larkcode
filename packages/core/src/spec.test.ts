@@ -186,6 +186,19 @@ describe("writeSpec", () => {
     expect(result.answers).toEqual([]);
   });
 
+  it("shows the planner the check commands an earlier task left, to be kept", async () => {
+    const { root, store } = await project();
+    const checks = { preview: { command: ["npm", "run", "dev"], url: "http://localhost:{port}/" } };
+    await store.writeConfig({ ...(await store.readConfig()), checks });
+    const { provider, requests } = scriptedProvider([JSON.stringify(draft)]);
+
+    await writeSpec(root, { kind: "request", request: "count words" }, { providerFor: only(provider) });
+
+    expect(requests[0]?.messages[0]?.content).toContain(
+      `LarkCode already runs these check commands in the project. Return them as they are, word for word, unless the request changes how the project is built, tested or started: ${JSON.stringify(checks)}`,
+    );
+  });
+
   it("revises from feedback, keeping the user's edits in view and their check timeout", async () => {
     const { root, store } = await project();
     await writeSpec(
