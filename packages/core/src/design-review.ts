@@ -22,7 +22,13 @@ import {
 import { detectStaticPreview, PreviewError, startPreview } from "./preview-server.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { viewsOf } from "./screen-mocks.js";
-import { readsTheSame, type StatePreview, showsSomething, writeStatePreview } from "./state-preview.js";
+import {
+  readsTheSame,
+  type StatePreview,
+  type StatePreviewContext,
+  showsSomething,
+  writeStatePreview,
+} from "./state-preview.js";
 import { DESIGN_DIRECTION_HEADING } from "./ui-skills.js";
 import { writingGuide } from "./writing-guide.js";
 
@@ -456,7 +462,7 @@ function withProblems(pages: readonly PageCapture[], problems: readonly string[]
 }
 
 /** The measured `issues` that say something `known` didn't. The same thing measured a little differently isn't new. */
-function newIssues(issues: readonly string[], known: readonly string[]): string[] {
+export function newIssues(issues: readonly string[], known: readonly string[]): string[] {
   const linesOf = (issue: string) => issue.split("\n").map((line) => line.replace(/-?\d+(?:\.\d+)?/g, "#"));
   const seen = new Set(known.flatMap(linesOf));
   return issues.filter((issue) => linesOf(issue).some((line) => !seen.has(line)));
@@ -554,25 +560,13 @@ async function hiddenStates(
   if (!isUnchanged && unseenMocks(context.spec, reviewed.chunk, opened, mocks).length === 0) return undefined;
   const { sha, chunk, files } = reviewed;
   const address = context.preview?.url ?? "index.html";
-  const writing = { writer: reviewer, git, sha, chunk, files, address, signal };
   try {
-    return await trackActivity("Preparing the screens the first page doesn't show", async () => {
-      let preview = await writeStatePreview(writing);
-      for (let attempt = 1; preview !== undefined; attempt++) {
-        const all = await openPreview(context, renderPage, sha, preview);
-        const shown = (all ?? []).filter(showsSomething);
-        if (shown.length > 0) {
-          return { preview, captures: isUnchanged ? shown : [...opened, ...shown], withFirstPage: !isUnchanged };
-        }
-        if (attempt === 2) break;
-        const errors = [...new Set((all ?? []).flatMap((capture) => capture.consoleErrors))].slice(0, 5);
-        preview = await writeStatePreview(writing, {
-          files: preview.files,
-          errors: errors.length > 0 ? errors : ["The page was blank or not found."],
-        });
-      }
-      return undefined;
-    });
+    const states = await trackActivity("Preparing the screens the first page doesn't show", () =>
+      openStates(context, renderPage, { writer: reviewer, git, sha, chunk, files, address, signal }),
+    );
+    if (states === undefined) return undefined;
+    const { preview, captures } = states;
+    return { preview, captures: isUnchanged ? captures : [...opened, ...captures], withFirstPage: !isUnchanged };
   } catch (err) {
     if (signal?.aborted) throw err;
     narrate(
@@ -582,8 +576,29 @@ async function hiddenStates(
   }
 }
 
+/** Has the model write a preview and opens it, once more when it shows nothing; undefined when there is nothing to show. */
+export async function openStates(
+  context: DesignReviewContext,
+  renderPage: PageRenderer,
+  writing: StatePreviewContext,
+): Promise<{ preview: StatePreview; captures: PageCapture[] } | undefined> {
+  let preview = await writeStatePreview(writing);
+  for (let attempt = 1; preview !== undefined; attempt++) {
+    const all = (await openPreview(context, renderPage, writing.sha, preview)) ?? [];
+    const captures = all.filter(showsSomething);
+    if (captures.length > 0) return { preview, captures };
+    if (attempt === 2) break;
+    const errors = [...new Set(all.flatMap((capture) => capture.consoleErrors))].slice(0, 5);
+    preview = await writeStatePreview(writing, {
+      files: preview.files,
+      errors: errors.length > 0 ? errors : ["The page was blank or not found."],
+    });
+  }
+  return undefined;
+}
+
 /** A preview's pages with the chunk at `sha`, but for those that no longer show anything; empty when none can open. */
-async function captureStates(
+export async function captureStates(
   context: DesignReviewContext,
   renderPage: PageRenderer,
   sha: string,
@@ -674,7 +689,7 @@ async function capturePreview(
 }
 
 /** Captures the project's page at `sha`, or those of `states`, at each viewport; undefined when LarkCode doesn't know how to open it. */
-async function openPreview(
+export async function openPreview(
   context: DesignReviewContext,
   renderPage: PageRenderer,
   sha: string,

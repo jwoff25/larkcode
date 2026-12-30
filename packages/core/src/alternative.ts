@@ -49,8 +49,9 @@ import { refineUniquePaths } from "./file-content.js";
 import { FileChangeSchema, type WithWholeFiles } from "./file-edits.js";
 import { FilesWriter } from "./files-writer.js";
 import { diagnoseFailure, diagnosisIssue, diagnosisNote, fixRoundGaveUp } from "./fix-diagnosis.js";
+import type { FixReviewer } from "./fix-review.js";
 import { isGeneratedPath, isLockfile } from "./generated-files.js";
-import type { GitHelper } from "./git.js";
+import type { FileContent, GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import { renderCurrentFile } from "./snapshot.js";
 import { writingGuide } from "./writing-guide.js";
@@ -172,6 +173,8 @@ export interface CheckedAlternative {
   appliedSha: string;
   /** The plan entry rewritten for the new approach: title, intent, files and line count. */
   planChunk: PlanChunk;
+  /** Whether it is the best of several that all fail their checks. */
+  isFailing?: boolean;
 }
 
 /** What `writeAlternative` needs. */
@@ -366,13 +369,64 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
         (stopped === undefined ? `${failureSummary(furthest.outcome)}. ` : "") +
         "Ask in the chat to fix it (it can read the error and the project), or reject the chunk and say what's wrong.",
     });
-    return { appliedSha: furthest.appliedSha, planChunk: furthest.planChunk };
+    return { appliedSha: furthest.appliedSha, planChunk: furthest.planChunk, isFailing: true };
   }
   throw new LarkCodeError(
     `No alternative to chunk ${input.chunk.id} passed LarkCode's checks after ${MAX_CHUNK_CODE_ROUNDS} attempts:\n` +
       `${failures.map((i) => `  - ${i}`).join("\n")}\n` +
       'Run "larkcode next" to try again, or "larkcode back" to return to the previous chunk.',
   );
+}
+
+/**
+ * `writeAlternative` for a chunk sent back to be fixed, whose screen `review` then looks at. What it finds goes back to
+ * the chunker once, as another fix on top of this one. A second try that fails its checks or has more wrong with it is
+ * dropped, and the user hears what is still open.
+ */
+export async function writeReviewedFix(
+  context: WriteAlternativeContext,
+  review: FixReviewer,
+): Promise<CheckedAlternative> {
+  const { git, baseSha, input, onProgress, signal } = context;
+  const { chunk } = input;
+  const sentBack = chunk.attempts.at(-1);
+  const first = await writeAlternative(context);
+  if (first.isFailing || sentBack === undefined) return first;
+  const lookAt = async ({ appliedSha }: CheckedAlternative) =>
+    review(appliedSha, await filesOf(git, baseSha, appliedSha));
+  const issues = await lookAt(first);
+  if (issues.length === 0) return first;
+  const listed = (found: readonly string[]) => found.map((issue) => `- ${issue}`).join("\n");
+  narrate(`I compared the screen before and after the fix, and it isn't right yet:\n${listed(issues)}`);
+  const reason =
+    `${sentBack.reason ?? "(no reason given)"}\n\nYour fix for that is in the files above. LarkCode opened the screen ` +
+    `as the user saw it and with your fix, and it isn't right yet:\n${listed(issues)}`;
+  const again: PlanChunk = { ...chunk, attempts: [...chunk.attempts, { ...sentBack, reason, sha: first.appliedSha }] };
+  try {
+    const second = await writeAlternative({
+      ...context,
+      input: { ...input, chunk: again },
+      // Its failure isn't shown, so the user shouldn't hear that it is.
+      onProgress: (event) => event.type !== "chunk-unchecked" && onProgress(event),
+    });
+    const left = second.isFailing ? issues : await lookAt(second);
+    const isBetter = !second.isFailing && left.length <= issues.length;
+    const open = isBetter ? left : issues;
+    if (!isBetter) narrate("A second try at the fix was no better, so I kept the first.");
+    if (open.length > 0) narrate(`Still open after the fix, so have a look at it yourself:\n${listed(open)}`);
+    return isBetter ? { ...second, planChunk: { ...second.planChunk, attempts: chunk.attempts } } : first;
+  } catch (err) {
+    if (!(err instanceof LarkCodeError) || signal?.aborted) throw err;
+    narrate(`A second try at the fix couldn't be finished, so I kept the first. Still open:\n${listed(issues)}`);
+    return first;
+  }
+}
+
+/** The files a chunk's commit has that its base doesn't, or has differently. */
+async function filesOf(git: GitHelper, baseSha: string, sha: string): Promise<FileContent[]> {
+  const paths = (await git.changedFiles(baseSha, sha, ["."])).filter((path) => !isLockfile(path));
+  const files = await Promise.all(paths.map(async (path) => ({ path, content: await git.tryShowFile(sha, path) })));
+  return files.flatMap(({ path, content }) => (content === undefined ? [] : [{ path, content }]));
 }
 
 /**

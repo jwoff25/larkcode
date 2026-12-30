@@ -5510,6 +5510,17 @@ in the project afterwards works. The chunk's Verify section starts with running 
 the changed code describe it as it is now. `log.jsonl` has a `chunk_explanation_repair` call and no full
 `chunk_explanation` after the fix.
 
+### CR-17 A fix is checked on the screen
+
+1. When a chunk with a page is shown, ask in the chat for a visible fix, such as "the score is far too small".
+2. Ask for one on a screen the first page doesn't show, such as a box that a long message pushes off the screen.
+3. Ask for one that no picture shows, such as "clicking Save does nothing".
+
+**Expected:** after the checks, the steps say "Comparing the screen before and after the fix", for the second one also
+"Preparing the screen you spoke of". If the fix changed nothing you can see or spoiled something, the chat says so and
+the chunker goes on once; what is then still wrong is listed under "Still open after the fix". The third one isn't sent
+back for how it looks. No `larkcode-preview` file ends up in the project.
+
 ## Notifications (NT)
 
 ### NT-1 A chunk, a quiz and manual tests while you are in another app

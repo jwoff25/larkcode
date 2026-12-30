@@ -41,6 +41,7 @@ export * from "./explain.js";
 export * from "./explain-mode.js";
 export * from "./file-content.js";
 export * from "./file-summaries.js";
+export * from "./fix-review.js";
 export * from "./forward.js";
 export * from "./generated-files.js";
 export * from "./git.js";

@@ -583,6 +583,12 @@ an approved alternative) re-plans only the chunks it affects, and the user appro
   asks for the smallest change and says nothing about size. It used to get the project from before the chunk and the
   code as a diff, and wrote everything again: 376k output tokens and a lost feature for three small things. Only when
   the project's own copy of those files has changed since is the chunk written again.
+- **The screen after a fix** (`fix-review.ts`, `writeReviewedFix`). A fix of a chunk with a web UI is looked at once its
+  checks pass, under the same settings as the design review: the page is opened at the version the user saw and at the
+  fixed one, and the planner (`fix_review`) says whether what they said is gone and what got worse; new measured
+  faults count too. When the first page is unchanged or doesn't show the place, a state preview is written for the
+  user's words and opened at both. What is found goes back once; a second try that is no better is dropped, and what is
+  still open is told. Behaviour a picture can't show is let through. Before this, six faults of fixes passed every test.
 - **Approving a change of direction → REPLAN.** When an approval brings a direction change (from the review) or an
   approved alternative (which also adds a decisions-log entry naming the rejected approach and the new one), and
   chunks remain, the session moves to REPLAN with the change recorded in `replan.json`. The CLI runs the re-plan at

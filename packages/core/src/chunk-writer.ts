@@ -12,7 +12,13 @@ import {
   type Role,
 } from "@larkcode/schema";
 import { narrate } from "./activity.js";
-import { type RejectedApproach, repeatsRejected, writeAlternative } from "./alternative.js";
+import {
+  type RejectedApproach,
+  repeatsRejected,
+  type WriteAlternativeContext,
+  writeAlternative,
+  writeReviewedFix,
+} from "./alternative.js";
 import { logCheckRun, logTrial } from "./call-log.js";
 import { changedFiles } from "./changed-files.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
@@ -30,6 +36,7 @@ import { type ExplainedFile, explainPrompt } from "./explain.js";
 import { explanationWithout } from "./explain-fallback.js";
 import { type ExplanationToCorrect, explanationToCorrect } from "./explain-fix.js";
 import { describeFiles, fileSummariesBefore } from "./file-summaries.js";
+import { type FixReviewer, fixReviewer } from "./fix-review.js";
 import { isLockfile } from "./generated-files.js";
 import { type Checkpoint, GitHelper } from "./git.js";
 import { dropKeptAfter, keptChunksAfter, takeKeptChunk } from "./kept-chunks.js";
@@ -641,7 +648,7 @@ async function alternativeForChunk(
     onTrial: logTrial(store),
   });
   try {
-    const written = await writeAlternative({
+    const context: WriteAlternativeContext = {
       loop: chunkSettings(config).loop,
       chunker: options.providerFor("chunker"),
       git,
@@ -664,10 +671,32 @@ async function alternativeForChunk(
       }),
       onProgress,
       signal: options.signal,
-    });
+    };
+    const review = await reviewerOfFix(context, { store, config, spec, options });
+    const written = review ? await writeReviewedFix(context, review) : await writeAlternative(context);
     const appliedSha = await withLockfiles(git, worktree, { baseSha: base.sha, sha: written.appliedSha });
     return { ...written, appliedSha };
   } finally {
     await worktree.dispose();
   }
+}
+
+/** What looks at the screen after a fix the user asked for; undefined for work whose design isn't reviewed. */
+async function reviewerOfFix(
+  { git, worktree, baseSha, input }: WriteAlternativeContext,
+  { store, config, spec, options }: Pick<WriteChunkContext, "store" | "options"> & { config: Config; spec: string },
+): Promise<FixReviewer | undefined> {
+  const { chunk } = input;
+  const sentBack = chunk.attempts.at(-1);
+  if (!isFixing(chunk) || sentBack?.sha === undefined || sentBack.reason === undefined) return undefined;
+  const env = scrubEnv(options.env, apiKeyEnvNames(config));
+  const design = await designReviewFor({
+    ...{ store, config, spec, options, worktree, env, startSha: baseSha },
+    // A fix may lie in any file of the project, so what decides is whether that project has a web UI.
+    planChunk: { ...chunk, files: [...chunk.files, ...(await git.listFilesAt(sentBack.sha))] },
+  });
+  const { reviewer, renderPage } = design ?? {};
+  if (!design || !reviewer || !renderPage) return undefined;
+  const { sha: shownSha, reason: request } = sentBack;
+  return fixReviewer({ ...design, reviewer, renderPage }, { request, chunk, shownSha });
 }

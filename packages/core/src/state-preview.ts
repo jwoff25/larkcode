@@ -67,6 +67,8 @@ interface StatePreviewInput {
   paths: readonly string[];
   /** The preview's address as the project's settings have it. */
   address: string;
+  /** What the user said is wrong with the chunk, when the page is to show that rather than what the chunk built. */
+  request?: string;
   /** What went wrong with the last try, when there was one. */
   failed?: { files: readonly FileContent[]; errors: readonly string[] };
 }
@@ -95,12 +97,20 @@ const statePreviewPrompt: RolePrompt<StatePreviewInput, z.infer<typeof StatePrev
     "- Return `preview: null` when the chunk changes nothing that can be seen, or a person sees all of it on the first " +
     "page. Look up the types and imports you aren't sure of first.",
   schema: StatePreviewReplySchema,
-  render: ({ chunk, files, paths, address, failed }) => [
+  render: ({ chunk, files, paths, address, request, failed }) => [
     {
       role: "user",
       content: [
         `The chunk: ${chunk.title}\nIntent: ${chunk.intent}`,
         `The page the reviewer opens: ${address}`,
+        ...(request === undefined
+          ? []
+          : [
+              `The user sent the chunk back with this:\n${request}\n` +
+                "It was changed to fix that. Show only the screen and state they mean, with the data that brings it " +
+                "about, so the reviewer can compare it before and after the fix. The page has to work with both " +
+                "versions. Return `preview: null` when a still picture can't show it, as with what a click does.",
+            ]),
         `The project's files:\n${paths.join("\n")}`,
         `What the chunk wrote:\n\n${files.map((file) => renderFile(file.path, file.content)).join("\n\n")}`,
         ...(failed === undefined
@@ -122,19 +132,21 @@ export interface StatePreviewContext {
   chunk: PlanChunk;
   files: readonly FileContent[];
   address: string;
+  /** See `StatePreviewInput`. */
+  request?: string;
   signal?: AbortSignal;
 }
 
 /** Has the model write a page for what the chunk built and the opened page doesn't show; undefined when there is nothing. */
 export async function writeStatePreview(
-  { writer, git, sha, chunk, files, address, signal }: StatePreviewContext,
+  { writer, git, sha, chunk, files, address, request, signal }: StatePreviewContext,
   failed?: StatePreviewInput["failed"],
 ): Promise<StatePreview | undefined> {
   const paths = await git.listFilesAt(sha);
   const { value } = await runRole(
     writer,
     statePreviewPrompt,
-    { chunk, files, paths, address, failed },
+    { chunk, files, paths, address, request, failed },
     { signal, explorer: await commitExplorer(git, sha) },
   );
   return value.preview ?? undefined;
