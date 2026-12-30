@@ -23,10 +23,14 @@ const fixSystem = (rules: FileChangeRules) =>
   "- Everything the chunk did before has to keep working, and what the user asked for in earlier rounds stays fixed.\n" +
   "- The chunk's size is settled: never cut or shorten it.\n" +
   "- Return the chunk's title and intent as they are. `approach` says in one sentence what you fixed.\n" +
+  "- When your own checks show something that is still wrong, fix it, or tell the user in plain words before you " +
+  "finish. Never report only what went well.\n" +
   `- ${rules.change}\n` +
   "- When a test can show the problem, add one to the project's own tests. Have it go the way the app goes: through " +
   "the real server and client, with every message in the order they really come, not one call to the function you " +
   "changed.\n" +
+  "- When the fix is about how something fits or reads, also try it with the most it has to hold: the longest text " +
+  "the app accepts, a full list, the smallest screen it supports.\n" +
   `- ${EXISTING_TESTS_RULE}\n` +
   "- Follow the conventions the user's edits taught.\n\n" +
   `${CODE_CRAFT_RULES}\n\n` +
@@ -50,7 +54,9 @@ export function chunkFixPrompt(
       system: fixSystem(LOOP_FILE_RULES),
       // Nothing it has to say, so a fix whose checks pass is done even when the model never calls `finish`.
       finish: z
-        .strictObject({ approach: z.string().optional().describe("What you fixed, in one sentence") })
+        .strictObject({
+          approach: z.string().optional().describe("What you fixed, in one sentence"),
+        })
         .transform((said) => ({ approach: said.approach ?? approach, title, intent })),
       isFrugal: true,
     },
