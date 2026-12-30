@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
@@ -31,11 +31,14 @@ import { type BenchRun, benchTasks, runBench } from "./bench.js";
 import { phoneDesign } from "./phone-design.js";
 import { type ReplayRun, replayChunk } from "./replay.js";
 import { runReviewBench } from "./review-bench.js";
+import { savingThoughts } from "./thoughts.js";
 
 // `pnpm replay <project> --chunk <id or title>`: writes a chunk of a real project again with the full and the lean
 // start, on copies, and compares them. With `--phone-design`, the copies get the design in that file, which the
 // project's planner makes first if it doesn't exist: the project's own, with its mocks drawn for a phone too. Runs in Electron because the page is measured in its browser and the API keys
 // may be in the OS keychain. It calls real models, so it costs what writing the chunk twice costs.
+//
+// Both keep what the models thought in the results' `thoughts` folder.
 //
 // `pnpm bench <project>`: writes the chunks of the small projects in `bench/` with that project's models, and scores
 // them with tests the models never see. With `--no-guides`, the models get no language guides, to see what those are
@@ -96,7 +99,9 @@ async function main(): Promise<void> {
   const providersFor = async (store: HarnessStore) => {
     const config = await withModelWindows(await store.readConfig(), { env, trustFile });
     console.log(`Chunks by ${config.models.chunker?.provider}:${config.models.chunker?.model}`);
-    const providerFor = (role: Role) => loggingCalls(providerForRole(config, role, { env, trust }), role, store);
+    const thoughts = join(out, "thoughts", `${basename(store.projectRoot)}-${basename(dirname(store.projectRoot))}.md`);
+    const providerFor = (role: Role) =>
+      loggingCalls(savingThoughts(providerForRole(config, role, { env, trust }), role, thoughts), role, store);
     if (!canLoop(providerFor("chunker"))) {
       throw new LarkCodeError("This chunker can't work step by step, so both ways would be the same.");
     }
