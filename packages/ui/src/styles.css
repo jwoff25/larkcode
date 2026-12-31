@@ -491,9 +491,10 @@ code {
   gap: 2px;
 }
 
+/* Keeps room for the chat box: a tall terminal shrinks before the chat does. */
 .workspace-body {
   flex: 1;
-  min-height: 0;
+  min-height: 240px;
   display: grid;
   grid-template-columns: 420px 0 minmax(0, 1fr);
 }
@@ -750,9 +751,10 @@ body.is-resizing .splitter::after {
   color: var(--fg-muted);
 }
 
+/* Keeps a few lines of the conversation in view; .chat-pending gives way first. */
 .chat-scroll {
   flex: 1;
-  min-height: 0;
+  min-height: 56px;
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
@@ -1349,7 +1351,25 @@ body.is-resizing .splitter::after {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-height: 0;
   padding: 8px 14px 14px;
+}
+
+/* What waits above the chat box (errors, the decision card, the queue). It shrinks and scrolls; the box never does. */
+.chat-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.chat-pending:empty {
+  display: none;
+}
+
+.chat-pending > * {
+  flex: none;
 }
 
 .chat-banner {
@@ -1511,6 +1531,7 @@ body.is-resizing .splitter::after {
 
 .composer {
   position: relative;
+  flex: none;
   display: flex;
   flex-direction: column;
   background: var(--bg-elevated);
@@ -1538,6 +1559,7 @@ body.is-resizing .splitter::after {
   padding: 0;
   resize: none;
   min-height: 22px;
+  max-height: 20vh;
   line-height: 1.5;
   outline: none;
 }

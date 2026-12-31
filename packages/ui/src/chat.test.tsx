@@ -293,6 +293,30 @@ describe("the chat", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
   });
 
+  it("scrolls to a message as it is queued, in the area above the chat box that scrolls in a short window", async () => {
+    // jsdom has no scrollIntoView.
+    const scrollIntoView = vi.fn(function (this: Element) {
+      return this;
+    });
+    Object.defineProperty(Element.prototype, "scrollIntoView", { value: scrollIntoView, configurable: true });
+    try {
+      await openApp(idle(), { "session.chat": vi.fn(() => new Promise<ActionResult>(() => {})) });
+      fireEvent.change(messageBox(), { target: { value: "first" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await screen.findByRole("button", { name: "Stop" });
+      fireEvent.change(messageBox(), { target: { value: "second" } });
+      fireEvent.keyDown(messageBox(), { key: "Enter" });
+
+      const queue = screen.getByRole("region", { name: "Queued messages" });
+      expect(scrollIntoView.mock.contexts).toContain(within(queue).getByRole("listitem"));
+      const pending = queue.closest(".chat-pending");
+      expect(pending).not.toBeNull();
+      expect(pending?.contains(messageBox())).toBe(false);
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
   it("lets a queued message be edited (also with Up) or removed before it is sent", async () => {
     let finish: (value: ActionResult) => void = () => {};
     const chat = vi.fn(() => new Promise<ActionResult>((resolve) => (finish = resolve)));

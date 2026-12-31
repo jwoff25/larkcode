@@ -2805,6 +2805,17 @@ width once it is selected.
 below the panel. 2. Only the terminal's own scrollback moves; the header and the window never shift. 3. The panel
 shrinks with the window (down to its smallest height) and nothing in the window scrolls.
 
+### TM-14 The chat box stays in view with the terminal open
+
+1. Open a project with a chunk waiting for your decision and show the terminal. Make the window short, or drag the
+   terminal's top edge up.
+2. While LarkCode works, attach an image, type a message and press Enter to queue it. Queue two more.
+3. Type several lines in the chat box, then drag the terminal's top edge as high as it goes.
+
+**Expected:** the whole chat box, with its buttons, is always in view above the terminal. The newest queued message is
+scrolled into view as it is queued. The decision card and the queue scroll when they don't fit, and a few lines of the
+conversation stay above them.
+
 ## Runnable from the start (RF)
 
 The chunker delivers the files the user runs (a server, a CLI, anything a package.json script names) in the first
