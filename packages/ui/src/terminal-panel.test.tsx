@@ -227,7 +227,7 @@ describe("the terminal panel", () => {
 
     await waitFor(() => expect(terminalTabs()).toHaveLength(2));
     expect(terminalRegion()).toBeTruthy();
-    expect(handlers["terminal.open"]).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(handlers["terminal.open"]).toHaveBeenCalledTimes(2));
   });
 
   it("reattaches to the shells still running after a reload", async () => {
