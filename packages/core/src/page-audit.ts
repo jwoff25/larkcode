@@ -552,12 +552,13 @@ export interface PageCapture {
  */
 export interface PageRenderer {
   /**
-   * Loads `url` at each viewport, waits for it to settle, runs `script` and screenshots the window.
+   * Loads `url` at each viewport, waits for it to settle, runs `script` and screenshots the window. A page opened from a
+   * file may load files from `folder` only, by default the one it is in.
    * @throws Error when the page can't be loaded.
    */
   capture(
     url: string,
-    options: { viewports: readonly Viewport[]; script: string; signal?: AbortSignal },
+    options: { viewports: readonly Viewport[]; script: string; folder?: string; signal?: AbortSignal },
   ): Promise<PageCapture[]>;
 }
 

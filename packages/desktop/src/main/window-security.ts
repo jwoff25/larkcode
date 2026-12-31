@@ -87,16 +87,18 @@ export function isExternalLink(url: string): boolean {
 }
 
 /**
- * The in-memory session previews load in: nothing they store (cookies, local storage) outlives the app, and none of
- * it mixes with the app's own pages.
+ * The in-memory session a preview loads in, by number: previews open at the same time each have their own, as each may
+ * load other files. Nothing they store (cookies, local storage) outlives the app or mixes with the app's own pages.
  */
-export const PREVIEW_PARTITION = "larkcode-preview";
+export function previewPartition(index: number): string {
+  return `larkcode-preview-${index}`;
+}
 
 /**
  * The `webPreferences` a preview window gets: the page is code a model wrote, or a site the user linked, so it runs
  * like any web page, sandboxed, with no Node, no preload and no access to the app.
  */
-export function previewWebPreferences(): {
+export function previewWebPreferences(partition: string): {
   partition: string;
   contextIsolation: true;
   nodeIntegration: false;
@@ -106,7 +108,7 @@ export function previewWebPreferences(): {
   backgroundThrottling: false;
 } {
   return {
-    partition: PREVIEW_PARTITION,
+    partition,
     contextIsolation: true,
     nodeIntegration: false,
     sandbox: true,
@@ -115,10 +117,4 @@ export function previewWebPreferences(): {
     // Hidden windows otherwise slow their timers, and some UIs render from them.
     backgroundThrottling: false,
   };
-}
-
-/** Whether `url` is on `origin` (a file URL's origin is "null", so every file counts as one site). */
-export function isSameOrigin(url: string, origin: string): boolean {
-  if (!URL.canParse(url)) return false;
-  return new URL(url).origin === origin;
 }

@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { ProviderRequestError } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { DesignSystemSchema } from "@larkcode/schema";
@@ -106,12 +106,15 @@ async function uiProject(
 }
 
 /** A renderer that serves each audit in turn, and records the URLs it opened. */
-function renderer(audits: Partial<PageAudit>[]): PageRenderer & { urls: string[] } {
+function renderer(audits: Partial<PageAudit>[]): PageRenderer & { urls: string[]; folders: (string | undefined)[] } {
   const urls: string[] = [];
+  const folders: (string | undefined)[] = [];
   return {
     urls,
-    capture: async (url, { viewports }) => {
+    folders,
+    capture: async (url, { viewports, folder }) => {
       urls.push(url);
+      folders.push(folder);
       const audit = { ...AUDIT, ...audits.shift() };
       return viewports.map((viewport) => ({
         viewport,
@@ -163,6 +166,8 @@ describe("the design review of a just-in-time UI chunk", () => {
     expect(await readFile(join(root, "index.html"), "utf8")).toBe(PAGE_V2);
     expect(page.urls).toHaveLength(1);
     expect(page.urls[0]).toMatch(/^file:.*\/index\.html$/);
+    // The page may load files of the project it was opened in, and no others.
+    expect(pathToFileURL(join(page.folders[0] ?? "", "index.html")).href).toBe(page.urls[0]);
     const review = planner.requests[0];
     expect(review?.messages[0]?.images?.map((image) => image.data)).toEqual(["desktop", "mobile"]);
     expect(review?.messages[0]?.content).toContain("Calm and paper-like.");

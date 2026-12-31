@@ -1245,8 +1245,10 @@ at before the user sees them:
   a design system, fonts, font sizes and colours that aren't in it. What a dev server draws over the page (Next's
   badge) is hidden first.
 - **Page renderer** (`PageRenderer` in core; `createElectronPageRenderer` in the desktop main process): a hidden,
-  sandboxed window in the in-memory `larkcode-preview` session with no preload, no popups, no permissions and no
-  navigation to another origin. Short animations are brought to their end before a page is measured and pictured, so a
+  sandboxed window in an in-memory `larkcode-preview-<n>` session (one for each preview open at a time) with no preload, no
+  popups, no permissions and no navigation to another origin. A page opened from a file could otherwise read any file on
+  the computer, so its session loads only files of the project folder, links followed, and no env files
+  (`previewFile`). Short animations are brought to their end before a page is measured and pictured, so a
   dialog isn't judged halfway through fading in. The CLI has none, so there the review checks only the code and links stay text.
 
 ### Margin notes and explain mode

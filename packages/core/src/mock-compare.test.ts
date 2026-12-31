@@ -198,7 +198,7 @@ describe("captureMocks", () => {
     );
     expect(mocks.map((m) => m.mock.screen)).toEqual(["Lobby"]);
     expect(pages).toHaveLength(1);
-    expect(pages[0]).toContain('<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"');
+    expect(pages[0]).toMatch(/^<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"/);
   });
 
   it("renders a mock once for each view it is laid out for", async () => {
@@ -211,8 +211,12 @@ describe("captureMocks", () => {
     expect(mocks.map((m) => m.capture.viewport.name)).toEqual(["desktop", "mobile"]);
   });
 
-  it("keeps a page's doctype first", () => {
-    expect(withMockHead("<!DOCTYPE html><p>x</p>")).toMatch(/^<!DOCTYPE html><meta charset/);
-    expect(withMockHead("<p>x</p>")).toMatch(/^<!doctype html><meta charset/);
+  it("puts its rules before anything in the mock, which could otherwise hide them in a comment", () => {
+    for (const html of ["<!DOCTYPE html><p>x</p>", "<!-- <head> --><html><head></head></html>", "<p>x</p>"]) {
+      expect(withMockHead(html)).toMatch(
+        /^<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"/,
+      );
+      expect(withMockHead(html).endsWith(html)).toBe(true);
+    }
   });
 });

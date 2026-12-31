@@ -715,6 +715,7 @@ export async function openPreview(
         renderPage.capture(url, {
           viewports: viewportsFor(context.spec),
           script: PAGE_AUDIT_SCRIPT,
+          folder: projectDir,
           signal: context.signal,
         });
       if (states === undefined) return await capture(running.url);

@@ -68,12 +68,12 @@ export async function captureMocks(
   }
 }
 
-/** `html` with `MOCK_HEAD` first in its head, after any doctype so the page stays in standards mode. */
+/**
+ * `html` with a doctype and `MOCK_HEAD` before anything of its own, so nothing in it (a comment, say) can keep the rules
+ * from applying. The browser reads what follows as the rest of the same page.
+ */
 export function withMockHead(html: string): string {
-  const anchor = [/<head\b[^>]*>/i, /<html\b[^>]*>/i, /<!doctype[^>]*>/i].map((tag) => tag.exec(html)).find(Boolean);
-  if (!anchor) return `<!doctype html>${MOCK_HEAD}${html}`;
-  const end = anchor.index + anchor[0].length;
-  return html.slice(0, end) + MOCK_HEAD + html.slice(end);
+  return `<!doctype html>${MOCK_HEAD}${html}`;
 }
 
 /**

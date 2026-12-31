@@ -4696,6 +4696,15 @@ listening; check with `lsof -i` or Task Manager).
 **Expected:** `index.html` is screenshotted without any preview setting; faint text, a page that scrolls sideways on
 a phone, or tiny buttons come back as fixes before you see the chunk.
 
+### DQ-6b A static page only sees its project
+
+1. In a static project with a stylesheet and a picture of its own, put `<img src="file:///Users/you/Pictures/some.png">`
+   (a picture outside the project) and `<iframe src=".env"></iframe>` on the page, with a value in `.env`.
+2. Have a small visible change made to the page.
+
+**Expected:** the design review's screenshot has the project's own styles and picture. The outside picture and the env
+file are missing, and the review names both as files the page couldn't load.
+
 ### DQ-7 No preview and no static page
 
 1. In Settings, clear the preview command and page of a Vite project, then step to a UI chunk.

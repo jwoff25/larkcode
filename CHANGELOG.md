@@ -25,6 +25,8 @@ The first public release.
 
 ### Security
 
+- Pages opened for the design review, and the mocks LarkCode checks before you see them, can only load files of their
+  project, and never its env files. A mock can no longer run scripts by hiding LarkCode's rules in a comment.
 - Commands the chat runs no longer show the model the values in your env files, or follow a link out of the project
   without asking. Links out of the project are left out of what the models read.
 - "Always allow" saves exactly the command for programs that can do anything (`node`, `python`, `find`), and never offers
