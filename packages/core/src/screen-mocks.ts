@@ -111,7 +111,7 @@ export function mockProblems(draft: {
 }): string | undefined {
   if (draft.designDirection.trim() === "") return undefined;
   if (draft.mocks.length === 0) {
-    return "The HLD has a design direction but no mocks: add a styled HTML mock of each main screen.";
+    return "The HLD has a design direction but no mocks: add a styled HTML mock of each main screen, or in an existing product of each screen that changes.";
   }
   const problems: string[] = [];
   for (const view of draft.views) {

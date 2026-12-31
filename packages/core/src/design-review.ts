@@ -822,12 +822,16 @@ async function lookAtScreenshots(
   }
 }
 
-/** The HLD renders the design system inside its design direction; an edited spec may have dropped it. */
+/**
+ * The HLD renders the design system inside its design direction; an edited spec may have dropped it. In a project that
+ * keeps its look the HLD has only the parts the task uses, so the whole of it is added: the rest is no mistake either.
+ */
 export function directionFor({ spec, design }: DesignReviewContext): string {
-  return (
-    designDirectionOf(spec) ||
-    (design.system ? renderDesignSystem(design.system) : "(none written: judge by the design skills)")
-  );
+  const direction = designDirectionOf(spec);
+  if (!design.system) return direction || "(none written: judge by the design skills)";
+  if (direction === "") return renderDesignSystem(design.system);
+  if (!design.isContinued) return direction;
+  return `${direction}\n\nThe project's whole design system, which its screens may use:\n\n${renderDesignSystem(design.system)}`;
 }
 
 /** What the last fixes spoiled, when the reviewer finds the page worse after them; empty when it can't tell. */

@@ -50,6 +50,12 @@ describe("continuedDesignSystem", () => {
     expect(continued?.typeScale).toEqual([14, 16, 20, 24, 28]);
   });
 
+  it("puts back the spacing, the corner radii and the monospace font the new draft doesn't use", () => {
+    const known = { ...system, fonts: { ...system.fonts, mono: "Menlo" } };
+    const continued = continuedDesignSystem(known, { ...system, spacing: [8, 16, 24], radius: [6] });
+    expect(continued).toMatchObject({ fonts: known.fonts, spacing: [4, 8, 16, 24], radius: [6, 12] });
+  });
+
   it("puts back most of a large palette when the draft names only a few of its colours", () => {
     const extra = ["#ff8a73", "#0f766e", "#7c3aed", "#be185d", "#4d7c0f"].map((hex, i) => ({
       name: `Extra ${i}`,

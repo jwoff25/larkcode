@@ -15,6 +15,7 @@ import {
 } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
+import { HLD_CHANGES_RULE, hasProgram } from "./changes-only.js";
 import { mocksOf } from "./design-code.js";
 import { collectDesignReferences, loadReferenceImages } from "./design-references.js";
 import {
@@ -154,6 +155,9 @@ export const SpecDraftSchema = z.strictObject({
   description: z.string().min(1),
   /** The context: who it is for, what exists today, and why the work matters now. */
   background: z.string().min(1),
+  /** For a project that already has code, the stack the work builds on unchanged, in a sentence; empty otherwise. */
+  existingStack: z.string().trim().default(""),
+  /** The whole suggested stack of a new project, or only what the work changes in an existing one's. */
   techStack: z.array(TechChoiceSchema),
   /** What users need to be able to do, in their terms. */
   userRequirements: z.array(z.string().min(1)),
@@ -215,6 +219,8 @@ export interface SpecPromptInput {
   checks?: CheckCommands;
   /** The design system the project got in an earlier task, for a new task in it. */
   designSystem?: DesignSystem | null;
+  /** True when the project already has a program, so the HLD describes only what changes (see `HLD_CHANGES_RULE`). */
+  isExisting?: boolean;
   /** True for a quick change from the chat: a short spec, approved without review. */
   quick?: boolean;
   /** Set when the planner's draft left out required diagrams: that draft, and what is missing. */
@@ -291,6 +297,7 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     "- background: who it is for, what exists today, and why the work matters.\n" +
     "- techStack: the suggested languages, frameworks, libraries, stores and services, each with what it is for " +
     "and why. Fit what the existing project already uses.\n" +
+    "- existingStack: empty for a new project.\n" +
     "- userRequirements: what users need to be able to do, in their terms; functionalRequirements: what the " +
     "system must do to meet them (behaviour, data it keeps, limits, errors, performance, security), each one " +
     "specific and checkable, the must-haves first.\n" +
@@ -331,8 +338,9 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     writingGuide("spec"),
   schema: SpecDraftSchema,
   draftOf: ({ missing, revision }) => missing?.draft ?? revision?.previous,
-  render: ({ request, project, answers, revision, checks, designSystem, quick, missing, references }) => {
+  render: ({ request, project, answers, revision, checks, designSystem, isExisting, quick, missing, references }) => {
     const parts = [`Request: ${request}`, project, ...(references ? [references] : [])];
+    if (isExisting) parts.push(HLD_CHANGES_RULE);
     if (quick) {
       parts.push(
         "This is a quick change the user asked for in chat, delivered in a few small chunks without a " +
@@ -352,9 +360,10 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     }
     if (!revision && designSystem) {
       parts.push(
-        "The project already has this design system, which the user approved. If the work has a user interface, return " +
-          "it as designSystem word for word, with at most what the request adds to it, unless the request asks for a " +
-          `new look: ${JSON.stringify(designSystem)}`,
+        "The project already has this design system, which the user approved. If the work changes how a screen looks, " +
+          "return as designSystem only the parts of it those screens use, word for word, with at most what the request " +
+          "adds to it: LarkCode keeps the rest. Return another one only when the request asks for a new look: " +
+          JSON.stringify(designSystem),
       );
     }
     if (revision && !revision.previous) {
@@ -396,16 +405,18 @@ const CODE_REFERENCE_PATTERN =
 
 /**
  * What is wrong with a full HLD that a retry may fix: no architecture diagram, or prose that names code or files.
- * Undefined when nothing is.
+ * Undefined when nothing is. Work in an existing project (`isExisting`) may leave its architecture as it is, so there
+ * the diagram isn't missed.
  */
-export function missingDiagrams(draft: SpecDraft): string | undefined {
+export function missingDiagrams(draft: SpecDraft, isExisting: boolean): string | undefined {
   const problems: string[] = [];
-  if (!draft.diagrams.some((d) => d.kind === "architecture")) {
+  if (!isExisting && !draft.diagrams.some((d) => d.kind === "architecture")) {
     problems.push("The HLD needs an architecture diagram of the components and how they connect.");
   }
   const prose = [
     draft.description,
     draft.background,
+    draft.existingStack,
     ...draft.userRequirements,
     ...draft.functionalRequirements,
     ...draft.risks.flatMap((r) => [r.risk, r.mitigation]),
@@ -548,7 +559,9 @@ export async function writeSpec(
     signal: options.signal,
   });
   const earlier = await store.readDesign();
-  const known = revision ? null : earlier.system;
+  // A revision builds on its draft, but the parts of the project's look the draft left out must outlive it too.
+  const known = revision && !earlier.isContinued ? null : earlier.system;
+  const isExisting = hasProgram(snapshot.paths);
   const roleOptions = { signal: options.signal, images: design.images, explorer };
   const input: SpecPromptInput = {
     request,
@@ -557,6 +570,7 @@ export async function writeSpec(
     revision,
     checks,
     designSystem: known,
+    isExisting,
     quick: options.quick,
     references: design.note,
   };
@@ -566,7 +580,7 @@ export async function writeSpec(
   }
   let { value: draft } = await runRole(planner, specDraftPrompt, input, roleOptions);
   const problem = joinProblems(
-    options.quick ? undefined : missingDiagrams(draft),
+    options.quick ? undefined : missingDiagrams(draft, isExisting),
     designSystemProblem(draft),
     options.quick ? undefined : mockProblems(draft),
   );
@@ -595,14 +609,11 @@ export async function writeSpec(
     draft.designDirection.trim() === ""
       ? designSkills
       : uiSkillsFor(
-          uiKindOfText([request, draft.designDirection, ...draft.techStack.map((t) => t.choice)].join("\n")) ??
-            "native",
+          uiKindOfText(
+            [request, draft.designDirection, draft.existingStack, ...draft.techStack.map((t) => t.choice)].join("\n"),
+          ) ?? "native",
         );
-  draft = {
-    ...draft,
-    skills: withSkills(draft.skills, uiSkills),
-    designSystem: continuedDesignSystem(known, draft.designSystem),
-  };
+  draft = { ...draft, skills: withSkills(draft.skills, uiSkills) };
   if (!options.quick) narrate(hldNote(draft));
   await Promise.all([
     store.writeText(HARNESS_FILES.request, `${request}\n`),
@@ -612,7 +623,7 @@ export async function writeSpec(
     store.writeActiveSkills({ active: draft.skills }),
     store.writeDesign({
       // A task without a user interface leaves the project's look for the next one that has it.
-      system: draft.designSystem ?? known,
+      system: continuedDesignSystem(known, draft.designSystem) ?? known,
       references: design.references,
       ...((!revision || earlier.isContinued) && keepsLook(earlier.system, draft.designSystem)
         ? { isContinued: true }
@@ -830,7 +841,7 @@ export function renderSpec(draft: SpecDraft, request: string, said: readonly str
     ...(said.length === 0 ? [] : [`${USER_WORDS_HEADING}\n\n${bullets(said)}`]),
     `## Description\n\n${draft.description.trim()}`,
     `## Background\n\n${draft.background.trim()}`,
-    `## Suggested tech stack\n\n${renderTechStack(draft.techStack)}`,
+    `## Suggested tech stack\n\n${renderTechStack(draft)}`,
     `## Requirements\n\n### User requirements\n\n${bullets(draft.userRequirements)}\n\n` +
       `### Functional requirements\n\n${bullets(draft.functionalRequirements)}`,
     ...renderDesign(draft),
@@ -874,8 +885,13 @@ function renderArchitecture(diagrams: readonly SpecDiagram[]): string {
   return renderFigures("## Architecture", diagrams);
 }
 
-function renderTechStack(stack: readonly TechChoice[]): string {
-  if (stack.length === 0) return "_None._";
+function renderTechStack({ existingStack, techStack }: Pick<SpecDraft, "existingStack" | "techStack">): string {
+  const table = techStack.length === 0 ? undefined : renderTechChoices(techStack);
+  if (existingStack === "") return table ?? "_None._";
+  return `**Already in the project, unchanged:** ${existingStack}\n\n${table ?? "This work adds nothing to it."}`;
+}
+
+function renderTechChoices(stack: readonly TechChoice[]): string {
   return [
     "| Area | Choice | Why |",
     "| --- | --- | --- |",
@@ -916,10 +932,10 @@ function formatAnswer({ question, answer }: QuestionAndAnswer): string {
   return `Q: ${question}\nA: ${answer}`;
 }
 
-/** The note that says what the HLD decided: its title, the stack it builds on, and its main decisions with why. */
+/** The note that says what the HLD decided: its title, the stack it builds on or adds to, and its main decisions with why. */
 export function hldNote(draft: SpecDraft): string {
   const stack = draft.techStack.map((t) => t.choice).slice(0, 5);
-  const opening = `The HLD is ready: **${draft.title}**.${stack.length > 0 ? ` It builds on ${listText(stack)}.` : ""}`;
+  const opening = `The HLD is ready: **${draft.title}**.${stack.length > 0 ? ` ${draft.existingStack === "" ? "It builds on" : "New in the tech stack:"} ${listText(stack)}.` : ""}`;
   const decisions = draft.decisions.slice(0, 3).map((d) => `- ${d.decision}: ${lowerFirst(d.reason)}`);
   return decisions.length === 0 ? opening : `${opening}\n\nThe main decisions:\n${decisions.join("\n")}`;
 }

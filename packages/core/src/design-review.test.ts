@@ -593,7 +593,9 @@ describe("the design review of a just-in-time UI chunk", () => {
       renderPage: renderer([purple, purple, purple]),
     });
 
-    expect(planner.requests[0]?.messages[0]?.content).toContain("The automatic checks found nothing.");
+    const review = planner.requests[0]?.messages[0]?.content;
+    expect(review).toContain("The automatic checks found nothing.");
+    expect(review).toContain("The project's whole design system, which its screens may use:");
     expect(chunker.requests).toHaveLength(1);
   });
 

@@ -56,9 +56,11 @@ export function renderDesignSystem(system: DesignSystem): string {
   ].join("\n\n");
 }
 
-/** The most colours and type sizes a design system may have (see `DesignSystemSchema`). */
+/** The most colours and steps of each scale a design system may have (see `DesignSystemSchema`). */
 const MAX_COLORS = 24;
 const MAX_TYPE_SIZES = 12;
+const MAX_SPACING_STEPS = 16;
+const MAX_RADII = 8;
 
 /**
  * Whether a drafted design system keeps the look of the one before it: at least half of its colours come from there.
@@ -70,18 +72,26 @@ export function keepsLook(known: DesignSystem | null, drafted: DesignSystem | nu
 }
 
 /**
- * The design system of a new task in a project that already has one. Models retype it with a colour or a size missing,
- * and the checks would then have the chunker take that out of screens the user approved. So unless the task brings a
- * new look, what is missing is put back.
+ * The design system of a project after a task in it. The task's HLD lists only the parts its screens use, and the checks
+ * would have the chunker take the rest out of screens the user approved. So unless the task brings a new look, what is
+ * missing is put back.
  */
 export function continuedDesignSystem(known: DesignSystem | null, drafted: DesignSystem | null): DesignSystem | null {
   if (known === null || drafted === null || !keepsLook(known, drafted)) return drafted;
-  const sizes = [...new Set([...drafted.typeScale, ...known.typeScale])].sort((a, b) => a - b);
   return {
     ...drafted,
     colors: [...drafted.colors, ...missingColors(known, drafted)].slice(0, MAX_COLORS),
-    typeScale: sizes.length > MAX_TYPE_SIZES ? drafted.typeScale : sizes,
+    fonts: { ...drafted.fonts, mono: drafted.fonts.mono ?? known.fonts.mono },
+    typeScale: joinedSteps(drafted.typeScale, known.typeScale, MAX_TYPE_SIZES),
+    spacing: joinedSteps(drafted.spacing, known.spacing, MAX_SPACING_STEPS),
+    radius: joinedSteps(drafted.radius, known.radius, MAX_RADII),
   };
+}
+
+/** The steps of both scales, smallest first; only the `drafted` ones when together they are more than `max`. */
+function joinedSteps(drafted: number[], known: readonly number[], max: number): number[] {
+  const steps = [...new Set([...drafted, ...known])].sort((a, b) => a - b);
+  return steps.length > max ? drafted : steps;
 }
 
 /** The colours of `system` that `other` doesn't have. */

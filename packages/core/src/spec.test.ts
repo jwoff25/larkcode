@@ -4,6 +4,7 @@ import type { ModelProvider } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { describe, expect, it } from "vitest";
 import { withActivity } from "./activity.js";
+import { HLD_CHANGES_RULE } from "./changes-only.js";
 import { viewportsFor } from "./design-review.js";
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
@@ -171,7 +172,7 @@ describe("writeSpec", () => {
     expect(spec).toContain("## Design direction\n\nQuiet.\n\n### Design system\n\n**Kit:** plain CSS");
   });
 
-  it("keeps the approved design system for the next task, and puts back what its draft leaves out", async () => {
+  it("keeps the whole approved design system for the next task, whose HLD shows only what it uses", async () => {
     const { root, store } = await project();
     const colors = [
       { name: "Paper", hex: "#ffffff", role: "background" as const, scheme: "light" as const },
@@ -201,7 +202,15 @@ describe("writeSpec", () => {
       `The project already has this design system, which the user approved.`,
     );
     expect(await store.readDesign()).toEqual({ system, references: [], isContinued: true });
-    expect(await store.readText(HARNESS_FILES.spec)).toContain("#ff8a73");
+    expect(await store.readText(HARNESS_FILES.spec)).not.toContain("#ff8a73");
+
+    const revised = scriptedProvider([JSON.stringify(retyped)]);
+    await writeSpec(
+      root,
+      { kind: "feedback", feedback: "quieter" },
+      { providerFor: only(revised.provider), quick: true },
+    );
+    expect(await store.readDesign()).toEqual({ system, references: [], isContinued: true });
   });
 
   it("writes no design for work without a user interface", async () => {
@@ -209,6 +218,40 @@ describe("writeSpec", () => {
     const { provider } = scriptedProvider([JSON.stringify(draft)]);
     await writeSpec(root, { kind: "request", request: "count words" }, { providerFor: only(provider) });
     expect(await store.readDesign()).toEqual({ system: null, references: [] });
+  });
+
+  it("describes only what changes in a project that already has a program, without forcing a diagram", async () => {
+    const { root, store } = await project();
+    await writeFile(join(root, "count.mjs"), "console.log(0);\n");
+    const change = {
+      ...draft,
+      existingStack: "Node.js with its own test runner.",
+      techStack: [{ area: "Cache", choice: "Redis", reason: "Counts are shared." }],
+      diagrams: [],
+    };
+    const { provider, requests } = scriptedProvider([JSON.stringify(change)]);
+
+    await writeSpec(root, { kind: "request", request: "cache the counts" }, { providerFor: only(provider) });
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.messages[0]?.content).toContain(HLD_CHANGES_RULE);
+    expect(await store.readText(HARNESS_FILES.spec)).toContain(
+      "## Suggested tech stack\n\n**Already in the project, unchanged:** Node.js with its own test runner.\n\n" +
+        "| Area | Choice | Why |\n| --- | --- | --- |\n| Cache | Redis | Counts are shared. |\n\n",
+    );
+  });
+
+  it("asks for the whole design, with its diagram, in a project without a program", async () => {
+    const { root } = await project();
+    const { provider, requests } = scriptedProvider([
+      JSON.stringify({ ...draft, diagrams: [] }),
+      JSON.stringify(draft),
+    ]);
+
+    await writeSpec(root, { kind: "request", request: "count words" }, { providerFor: only(provider) });
+
+    expect(requests[0]?.messages[0]?.content).not.toContain(HLD_CHANGES_RULE);
+    expect(requests[1]?.messages.at(-1)?.content).toContain("The HLD needs an architecture diagram");
   });
 
   it("skips the questions when nobody can answer them", async () => {
@@ -619,6 +662,8 @@ describe("hldNote", () => {
     expect(hldNote(specDraftFixture() as unknown as SpecDraft)).toBe(
       "The HLD is ready: **Word counter**. It builds on Node.js.\n\nThe main decisions:\n- No dependencies: the task is small.",
     );
+    const change = { ...(specDraftFixture() as unknown as SpecDraft), existingStack: "TypeScript with Vitest." };
+    expect(hldNote(change)).toMatch(/^The HLD is ready: \*\*Word counter\*\*\. New in the tech stack: Node\.js\.\n/);
   });
 });
 
@@ -626,23 +671,28 @@ describe("missingDiagrams", () => {
   const base = specDraftFixture() as unknown as SpecDraft;
 
   it("is undefined for an HLD with an architecture diagram and no code", () => {
-    expect(missingDiagrams(base)).toBeUndefined();
+    expect(missingDiagrams(base, false)).toBeUndefined();
   });
 
   it("asks for the architecture diagram", () => {
-    expect(missingDiagrams({ ...base, diagrams: [] })).toBe(
+    expect(missingDiagrams({ ...base, diagrams: [] }, false)).toBe(
       "The HLD needs an architecture diagram of the components and how they connect.",
     );
   });
 
+  it("doesn't miss the diagram when work in an existing project leaves its architecture as it is", () => {
+    expect(missingDiagrams({ ...base, diagrams: [] }, true)).toBeUndefined();
+    expect(missingDiagrams({ ...base, description: "Change src/count.ts." }, true)).toMatch(/names code or files/);
+  });
+
   it("flags code and file names in the prose, but not product names", () => {
-    expect(missingDiagrams({ ...base, description: "Add `countWords` to src/count.ts." })).toMatch(
+    expect(missingDiagrams({ ...base, description: "Add `countWords` to src/count.ts." }, false)).toMatch(
       /names code or files/,
     );
-    expect(missingDiagrams({ ...base, functionalRequirements: ["Read settings from config.json."] })).toMatch(
+    expect(missingDiagrams({ ...base, functionalRequirements: ["Read settings from config.json."] }, false)).toMatch(
       /names code or files/,
     );
-    expect(missingDiagrams({ ...base, background: "Built on Node.js and Next.js." })).toBeUndefined();
+    expect(missingDiagrams({ ...base, background: "Built on Node.js and Next.js." }, false)).toBeUndefined();
   });
 });
 
@@ -657,6 +707,14 @@ describe("SpecDraftSchema", () => {
 });
 
 describe("renderSpec", () => {
+  it("says in a sentence that an existing project's tech stack doesn't change", () => {
+    const draft = SpecDraftSchema.parse({ ...specDraftFixture(), existingStack: "TypeScript.", techStack: [] });
+    expect(renderSpec(draft, "r")).toContain(
+      "## Suggested tech stack\n\n**Already in the project, unchanged:** TypeScript.\n\n" +
+        "This work adds nothing to it.\n\n## Requirements",
+    );
+  });
+
   it("renders the design direction after the requirements, and leaves it out when empty", () => {
     const draft = SpecDraftSchema.parse({ ...specDraftFixture(), designDirection: "  Ink on paper.  " });
     const text = renderSpec(draft, "r");
@@ -693,6 +751,7 @@ describe("renderSpec", () => {
       views: [],
       description: "D",
       background: "B",
+      existingStack: "",
       techStack: [{ area: "Runtime", choice: "Node.js", reason: "It is there." }],
       userRequirements: ["U"],
       functionalRequirements: ["F1", "F2"],

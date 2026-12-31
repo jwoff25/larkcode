@@ -21,6 +21,9 @@ changes: the functions, types, constants, config values, dependencies and tests,
 constant, so nothing arrives before the code that needs it. The LLD and the chunks take one model call, usually a
 minute or two, and you approve them together.
 
+In a project that already has code, both documents cover only what the work adds or changes. The stack you already have
+gets one sentence, and the diagrams, mocks and file structure show only the new and changed parts and what they connect to.
+
 Each chunk's code is written when you reach it from the LLD, against your project as it is then, your own edits included.
 LarkCode builds it (and runs all the project's tests, once it has any) and only shows it once it passes. While you review a
 chunk, the desktop app writes the next one in the background, so it is usually ready when you approve. Each check

@@ -2238,6 +2238,21 @@ image. 2 and 3. It copies the right image and shows the change again in one chun
 3 says the old try is saved in a checkpoint. 4. It asks to run the move and reports it, with no chunk. 5. The LLD is
 short, with about two chunks, and only diagrams that help.
 
+### CH-10c A plan for an existing project covers only what changes
+
+1. Open a project that already has an app with a few screens and services. Ask for a full plan for a feature that needs
+   one new library and changes one screen, and read the HLD.
+2. Approve it and read the LLD.
+3. Plan work that changes no library, screen or component, such as faster loading of a list.
+4. In an empty folder, plan a new app.
+
+**Expected:** 1. The tech stack names the existing stack in one sentence, and its table has only the new library. The
+background, requirements, risks and architecture diagram are about the feature, with existing parts only where it
+connects to them and labels that mark what is new or changed. There is a mock of the screen that changes and of no
+other. 2. The file structure lists only files the plan touches, and the diagrams show only new or changed flows. The
+chunks still fit the project's stack. 3. The tech stack says that nothing is added, and there are no mocks; there may be
+no diagram. 4. The HLD and the LLD describe the whole app, with the full tech stack table and the diagrams.
+
 ## Margin notes, the Code panel and explain mode (MN)
 
 Explanations outlive the chunk: approved chunks' annotations and explain mode's answers are saved as margin notes and

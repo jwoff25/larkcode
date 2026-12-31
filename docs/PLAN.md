@@ -228,11 +228,19 @@ architecture diagrams, risks with mitigations, assumptions, out of scope, checks
 code or files: `missingDiagrams` (`spec.ts`) rejects code spans, fenced code and file names in its prose (product
 names such as Node.js pass) and asks once more, and its schema refuses flow diagrams. The plan is the **Low Level
 Design (LLD)**: for just-in-time chunking the chunker's outline starts with a `design` (`LldDesignSchema`,
-`outline-plan.ts`: overview, file structure, diagrams, data schemas) rendered to `lld.md` beside `plan.json`. A full
-LLD needs an architecture diagram and a UML flow diagram (`lldIssues`), and no code block in it may run past 15
+`outline-plan.ts`: overview, file structure, diagrams, data schemas) rendered to `lld.md` beside `plan.json`. A new
+project's full LLD needs an architecture diagram and a UML flow diagram (`lldIssues`), and no code block in it may run past 15
 lines, so it shows parts of important functions or pseudocode, never whole functions. The chunk writer gets `lld.md`
 with the HLD, and it is deleted with the plan on a restart from the spec or a new task. Answer-key plans have no
 `lld.md`. The app's Plan panel switches between the HLD and the LLD; the LLD shows `lld.md` above the chunks.
+
+In a project that already has a program (`hasProgram`, `changes-only.ts`), both documents describe only what the work
+adds or changes: `HLD_CHANGES_RULE` and `LLD_CHANGES_RULE` go with the request. The unchanged stack is one sentence
+(`existingStack`) above a tech stack table of only the changes, diagrams show new and changed parts and flows with what
+they connect to, mocks show the screens that change, and the file structure lists the files the plan touches. Diagrams
+are optional there, since the architecture and the flows may stay as they are. The HLD's design system lists only what
+those screens use; `design.json` keeps the whole of it (`continuedDesignSystem`) for the checks and the design review.
+Later steps learn the rest of the stack from that sentence and from the project's own files.
 
 - **SPEC.** The planner sees the request and a snapshot of the project (git's file list without ignored files, the state
   folder or `.git/`, plus the project's env files with their values hidden; text contents of the files relevant to the request, see "Context window"). When

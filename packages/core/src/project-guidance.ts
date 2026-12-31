@@ -54,7 +54,10 @@ const NO_ACTIVE_SKILLS: ActiveSkills = { active: [] };
 const NO_TASK = { request: "", techStack: [], planned: [] };
 
 /** The part of the kept High Level Design that names the languages. */
-const DraftStackSchema = z.looseObject({ techStack: z.array(z.looseObject({ choice: z.string() })) });
+const DraftStackSchema = z.looseObject({
+  existingStack: z.string().default(""),
+  techStack: z.array(z.looseObject({ choice: z.string() })),
+});
 
 /** Reads the project's and the user's instruction files and skills, and the skills the current task uses. */
 export async function loadProjectGuidance(projectRoot: string, options: InstructionsOptions): Promise<ProjectGuidance> {
@@ -121,10 +124,12 @@ async function languagesOfTask(store: HarnessStore, files: readonly string[]): P
   });
 }
 
-/** The tech stack's choices in a kept High Level Design; none when it has another shape. */
+/** The tech stack, unchanged and new, in a kept High Level Design; none when it has another shape. */
 export function techStackOf(hld: unknown): string[] {
   const draft = DraftStackSchema.safeParse(hld);
-  return draft.success ? draft.data.techStack.map(({ choice }) => choice) : [];
+  if (!draft.success) return [];
+  const { existingStack, techStack } = draft.data;
+  return [...(existingStack === "" ? [] : [existingStack]), ...techStack.map(({ choice }) => choice)];
 }
 
 /** Where a new skill goes, for every guided role, since a request can ask for one in a project that has none yet. */

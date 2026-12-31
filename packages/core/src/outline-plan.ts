@@ -10,6 +10,7 @@ import {
   SUPPORT_ITEM_KINDS,
 } from "@larkcode/schema";
 import { z } from "zod";
+import { hasProgram, LLD_CHANGES_RULE } from "./changes-only.js";
 import {
   CHUNK_TITLE_RULE,
   chunkIdAt,
@@ -66,7 +67,7 @@ export const MAX_LLD_DIAGRAMS = 10;
 export const LldDesignSchema = z.strictObject({
   /** Markdown: the approach, each component's responsibility, interface and error handling, and how it is tested. */
   overview: z.string().min(1),
-  /** The project's files and folders after the plan, as an indented tree, each with a few words on its role. */
+  /** The files and folders the plan leaves (in an existing project, those it changes), as an indented tree with roles. */
   fileStructure: z.string().min(1),
   /** The architecture first, then a UML diagram for each user flow, then class or entity diagrams where useful. */
   diagrams: z.array(SpecDiagramSchema).max(MAX_LLD_DIAGRAMS),
@@ -82,10 +83,10 @@ export interface OutlineOutput {
 }
 
 /**
- * Problems with a Low Level Design: code blocks long enough to be whole functions and, unless the work `isSmall`, a
+ * Problems with a Low Level Design: code blocks long enough to be whole functions and, when it `needsDiagrams`, a
  * missing architecture or flow diagram. Pure, so it runs inside schema validation.
  */
-export function lldIssues(design: LldDesign, isSmall: boolean): PlanIssue[] {
+export function lldIssues(design: LldDesign, needsDiagrams: boolean): PlanIssue[] {
   const issues: PlanIssue[] = [];
   const texts: [keyof LldDesign, string][] = [
     ["overview", design.overview],
@@ -102,7 +103,7 @@ export function lldIssues(design: LldDesign, isSmall: boolean): PlanIssue[] {
       }
     }
   }
-  if (isSmall) return issues;
+  if (!needsDiagrams) return issues;
   const kinds = new Set(design.diagrams.map((d) => d.kind));
   if (!kinds.has("architecture")) {
     issues.push({ path: ["design", "diagrams"], message: "the LLD needs an architecture diagram first" });
@@ -339,8 +340,10 @@ export function outlineOutputSchema(existingPaths: readonly string[], quick = fa
     .strictObject({ design: LldDesignSchema, chunks: z.array(OutlinedChunkSchema).min(1).max(MAX_PLAN_CHUNKS) })
     .transform((outline) => ({ ...outline, chunks: repairOutlineChunks(outline.chunks, existingPaths) }))
     .superRefine((outline, ctx) => {
-      const isSmall = quick || isSmallWork(outline.chunks);
-      for (const issue of [...lldIssues(outline.design, isSmall), ...outlineIssues(outline.chunks, existingPaths)]) {
+      // Work in an existing project may leave its architecture and its flows as they are.
+      const needsDiagrams = !quick && !hasProgram(existingPaths) && !isSmallWork(outline.chunks);
+      const issues = [...lldIssues(outline.design, needsDiagrams), ...outlineIssues(outline.chunks, existingPaths)];
+      for (const issue of issues) {
         ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
       }
     });
@@ -396,7 +399,7 @@ export function outlinePrompt(
       writingGuide("plan"),
     schema: outlineOutputSchema(existingPaths, quick),
     render: (input) => {
-      const request: Message = { role: "user", content: renderOutlineRequest(input) };
+      const request: Message = { role: "user", content: renderOutlineRequest(input, hasProgram(existingPaths)) };
       const { revision } = input;
       if (!revision?.previous) return [request];
       return [
@@ -412,12 +415,13 @@ export function outlinePrompt(
   };
 }
 
-function renderOutlineRequest(input: OutlinePromptInput): string {
+function renderOutlineRequest(input: OutlinePromptInput, isExisting: boolean): string {
   const { spec, project, budget, revision, guidance, quick, entryPoints = [] } = input;
   const parts = [
     `Approved High Level Design:\n${spec}`,
     ...(mocksOf(spec).length === 0 ? [] : [DESIGN_PLAN_RULE]),
     `The project as it is now:\n${project}`,
+    ...(isExisting ? [LLD_CHANGES_RULE] : []),
     `Line budget per chunk (lines added plus removed, not counting test files): aim for ${budget.targetMin} to ` +
       `${budget.targetMax}. A boilerplate chunk may go up to ${budget.boilerplateMax}.`,
   ];

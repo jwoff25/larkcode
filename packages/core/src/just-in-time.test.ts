@@ -4,10 +4,11 @@ import type { ModelProvider } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import { ANSWER_KEY_REF, ANSWER_KEY_STAGE_REF_PREFIX, PREFETCH_REF_PREFIX } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
+import { LLD_CHANGES_RULE } from "./changes-only.js";
 import { MAX_CHUNK_GENERATE_ROUNDS } from "./chunk-generate.js";
 import type { DeliveryEvent } from "./chunk-writer.js";
 import { nextChunk } from "./delivery.js";
-import { lldIssues, outlineIssues, outlineOutputSchema, repairOutlineChunks } from "./outline-plan.js";
+import { lldIssues, outlineIssues, outlineOutputSchema, outlinePrompt, repairOutlineChunks } from "./outline-plan.js";
 import { type PlanningEvent, planSession } from "./planning.js";
 import { canPrefetchNextChunk, isPrefetchUsable, type PrefetchBase, prefetchNextChunk } from "./prefetch.js";
 import { fixChunk } from "./reject.js";
@@ -156,26 +157,41 @@ describe("lldIssues", () => {
   it("rejects whole functions and asks for the architecture and a flow, except for a quick change", () => {
     const longBlock = `\`\`\`ts\n${Array.from({ length: 16 }, (_, i) => `line${i}();`).join("\n")}\n\`\`\``;
     const design = { ...LLD_DESIGN, overview: longBlock, diagrams: [] };
-    expect(lldIssues(LLD_DESIGN, false)).toEqual([]);
-    expect(lldIssues(design, false).map((i) => i.message)).toEqual([
+    expect(lldIssues(LLD_DESIGN, true)).toEqual([]);
+    expect(lldIssues(design, true).map((i) => i.message)).toEqual([
       expect.stringMatching(/^a 16-line code block is too long for the LLD/),
       "the LLD needs an architecture diagram first",
       "the LLD needs a UML sequence, activity or state diagram for each user flow",
     ]);
-    expect(lldIssues(design, true)).toHaveLength(1);
+    expect(lldIssues(design, false)).toHaveLength(1);
   });
 
   it("asks for diagrams only when the whole plan is bigger than a small change", () => {
-    const accepts = (...estLines: number[]) => {
+    const accepts = (project: "new" | "existing", ...estLines: number[]) => {
       const chunks = estLines.map((lines, i) => ({
         ...outlined(`00${i + 1}`, [`src/${i}.ts`], [item(`f${i}`, `src/${i}.ts`)]),
         estLines: lines,
       }));
-      return outlineOutputSchema([]).safeParse({ design: { ...LLD_DESIGN, diagrams: [] }, chunks }).success;
+      const outline = { design: { ...LLD_DESIGN, diagrams: [] }, chunks };
+      return { new: outlineOutputSchema([]), existing: outlineOutputSchema(["src/app.ts"]) }[project].safeParse(outline)
+        .success;
     };
-    expect(accepts(5)).toBe(true);
-    expect(accepts(100, 100)).toBe(true);
-    expect(accepts(100, 101)).toBe(false);
+    expect(accepts("new", 5)).toBe(true);
+    expect(accepts("new", 100, 100)).toBe(true);
+    expect(accepts("new", 100, 101)).toBe(false);
+    // Work in an existing project may change neither its architecture nor its flows.
+    expect(accepts("existing", 100, 101)).toBe(true);
+  });
+
+  it("has the LLD of an existing project describe only what changes", () => {
+    const input = {
+      spec: "# Cache",
+      project: "(files)",
+      budget: { targetMin: 30, targetMax: 70, boilerplateMax: 200 },
+    };
+    const request = (paths: string[]) => outlinePrompt(paths).render(input)[0]?.content;
+    expect(request(["package.json", "src/app.ts"])).toContain(LLD_CHANGES_RULE);
+    expect(request(["package.json", "README.md"])).not.toContain(LLD_CHANGES_RULE);
   });
 });
 

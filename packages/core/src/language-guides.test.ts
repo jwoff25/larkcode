@@ -12,6 +12,7 @@ import {
   renderLanguageGuides,
   taskLanguages,
 } from "./language-guides.js";
+import { techStackOf } from "./project-guidance.js";
 
 /** Every request in a language pays for its guide. */
 const MAX_GUIDE_CHARS = 3_000;
@@ -91,6 +92,14 @@ describe("languagesOfText", () => {
     "mail me at info@example.net",
   ])("finds none in %j", (text) => {
     expect(languagesOfText(text)).toEqual([]);
+  });
+});
+
+describe("techStackOf", () => {
+  it("has an existing project's unchanged stack as well as what the work adds, also from an older HLD", () => {
+    const techStack = [{ area: "Cache", choice: "Redis", reason: "Shared." }];
+    expect(techStackOf({ existingStack: "Go with SQLite.", techStack })).toEqual(["Go with SQLite.", "Redis"]);
+    expect(techStackOf({ techStack })).toEqual(["Redis"]);
   });
 });
 

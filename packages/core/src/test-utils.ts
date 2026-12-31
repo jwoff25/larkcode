@@ -39,6 +39,7 @@ export function specDraftFixture(checks: Record<string, string[]> = {}): Record<
     title: "Word counter",
     description: "A command that counts the words in a text file.",
     background: "Writers want a quick word count without opening an editor.",
+    existingStack: "",
     techStack: [{ area: "Runtime", choice: "Node.js", reason: "Already installed with the project." }],
     userRequirements: ["A user can count the words in a file from the terminal."],
     functionalRequirements: ["Words are runs of characters between whitespace.", "A missing file is an error."],
