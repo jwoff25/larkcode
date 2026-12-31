@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appBundleOf, renameBundle } from "./dev-app-name.mjs";
+import { appBundleOf, renameBundle, SOURCE_APP_ID } from "./dev-app-name.mjs";
 
 const ELECTRON_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
@@ -8,6 +8,8 @@ const ELECTRON_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 	<string>Electron</string>
 	<key>CFBundleExecutable</key>
 	<string>Electron</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.github.Electron</string>
 	<key>CFBundleName</key>
 	<string>Electron</string>
 </dict>
@@ -15,26 +17,32 @@ const ELECTRON_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 
 describe("renameBundle", () => {
   it("renames the bundle but not the executable", () => {
-    const renamed = renameBundle(ELECTRON_PLIST, "LarkCode");
+    const renamed = renameBundle(ELECTRON_PLIST, "LarkCode", SOURCE_APP_ID);
     expect(renamed).toContain("<key>CFBundleName</key>\n\t<string>LarkCode</string>");
     expect(renamed).toContain("<key>CFBundleDisplayName</key>\n\t<string>LarkCode</string>");
     expect(renamed).toContain("<key>CFBundleExecutable</key>\n\t<string>Electron</string>");
   });
 
+  it("gives the bundle its own ID, so macOS doesn't take it for another Electron", () => {
+    const renamed = renameBundle(ELECTRON_PLIST, "LarkCode", SOURCE_APP_ID);
+    expect(renamed).toContain(`<key>CFBundleIdentifier</key>\n\t<string>${SOURCE_APP_ID}</string>`);
+    expect(renamed).not.toContain("com.github.Electron");
+  });
+
   it("adds a display name when the plist has none", () => {
     const plist = ELECTRON_PLIST.replace("\t<key>CFBundleDisplayName</key>\n\t<string>Electron</string>\n", "");
-    const renamed = renameBundle(plist, "LarkCode");
+    const renamed = renameBundle(plist, "LarkCode", SOURCE_APP_ID);
     expect(renamed).toContain("<key>CFBundleDisplayName</key>\n\t<string>LarkCode</string>");
     expect(renamed).toContain("<key>CFBundleName</key>\n\t<string>LarkCode</string>");
   });
 
   it("changes nothing the second time", () => {
-    const once = renameBundle(ELECTRON_PLIST, "LarkCode");
-    expect(renameBundle(once, "LarkCode")).toBe(once);
+    const once = renameBundle(ELECTRON_PLIST, "LarkCode", SOURCE_APP_ID);
+    expect(renameBundle(once, "LarkCode", SOURCE_APP_ID)).toBe(once);
   });
 
   it("refuses a file that isn't a plist dictionary", () => {
-    expect(() => renameBundle("<plist/>", "LarkCode")).toThrow(/no <dict>/);
+    expect(() => renameBundle("<plist/>", "LarkCode", SOURCE_APP_ID)).toThrow(/no <dict>/);
   });
 });
 

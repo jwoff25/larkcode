@@ -1,10 +1,15 @@
 /**
  * Names the stock Electron.app "LarkCode" for runs from source (`pnpm desktop`, `pnpm dev`, `pnpm start`). macOS takes
  * the name in the Dock, the app switcher and the menu bar from the bundle's Info.plist, which `app.setName` can't
- * change, so without this the Dock says "Electron". A packaged app has its own Info.plist from electron-builder.
+ * change, so without this the Dock says "Electron". It also gets an ID of its own: with Electron's, macOS shares one
+ * notification switch between every Electron run from source, calls it "Electron", and opens any one of them when a
+ * notification is clicked. A packaged app has its own Info.plist from electron-builder.
  *
  * Plain JavaScript (types in dev-app-name.d.mts) so every Node 22 runs it, without type stripping.
  */
+
+/** The app ID of a LarkCode run from source: not the installed app's, so both can be on one Mac. */
+export const SOURCE_APP_ID = "dev.larkcode.desktop.source";
 
 /** The bundle keys macOS reads the app's name from. */
 const NAME_KEYS = ["CFBundleName", "CFBundleDisplayName"];
@@ -15,13 +20,13 @@ function escapeXml(text) {
 }
 
 /**
- * Returns the Info.plist XML with the bundle's name set to `name`: each name key's value replaced, and
- * CFBundleDisplayName added when missing. Leaves the rest of the file alone.
+ * Returns the Info.plist XML with the bundle's name set to `name` and its ID to `id`: each key's value replaced, or
+ * added when missing. Leaves the rest of the file alone.
  */
-export function renameBundle(plist, name) {
-  const value = `<string>${escapeXml(name)}</string>`;
+export function renameBundle(plist, name, id) {
   let result = plist;
-  for (const key of NAME_KEYS) {
+  for (const [key, text] of [...NAME_KEYS.map((nameKey) => [nameKey, name]), ["CFBundleIdentifier", id]]) {
+    const value = `<string>${escapeXml(text)}</string>`;
     const pattern = new RegExp(`(<key>${key}</key>\\s*)<string>[^<]*</string>`);
     if (pattern.test(result)) {
       result = result.replace(pattern, `$1${value}`);

@@ -140,6 +140,8 @@ export interface SessionServiceOptions {
   projectRoot: string;
   /** Sends progress and questions to the client. */
   notify: RpcServer["notify"];
+  /** Called when an action the user started begins. */
+  onStart?: () => void;
   /** Called when an action ends with something new for the user: an HLD, LLD or chunk to review, a quiz or manual tests. */
   onReady?: (step: ReadyStep) => void;
   /**
@@ -427,6 +429,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       turn = context.turn;
       journal = context.journal;
       notices = context.notices;
+      if (trigger) options.onStart?.();
       try {
         await withActivity(activity, () => action(context));
       } catch (err) {

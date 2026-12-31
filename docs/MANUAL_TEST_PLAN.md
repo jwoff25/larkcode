@@ -5714,3 +5714,16 @@ or for going back: the next one comes when the LLD or the chunk is written.
 
 **Expected:** 1 and 2. "HLD ready in <project>", with the HLD's title. 3. "LLD ready in <project>", with the number of
 chunks. 4. "LLD changes ready in <project>". Clicking each one brings the project's window to the front.
+
+### NT-4 Allowing notifications on macOS
+
+1. Run `pnpm desktop` on a Mac that never ran this version, and start a step.
+2. Press Allow, switch to another app, and click the notification when it comes.
+3. In a macOS account that never ran LarkCode, start a step, press Don't Allow, switch away until the step is done, and come back.
+4. Choose **LarkCode > Notifications…**, then **Send a Test**. Do it again with **Open System Settings**.
+5. Install the app from its .dmg and repeat steps 1 and 2 with it.
+
+**Expected:** 1. macOS asks whether "LarkCode" may send notifications, while you are still in the app. 2. It has the
+LarkCode icon and brings the project's window to the front; no other app opens. 3. A message says notifications are off,
+once, with a button that opens LarkCode's page in System Settings. 4. The test shows when they are allowed. The settings
+open on LarkCode's page. 5. The same as 1 and 2.

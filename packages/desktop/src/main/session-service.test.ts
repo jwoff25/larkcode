@@ -135,12 +135,14 @@ type Sent = { [N in NotificationName]: { name: N; params: NotificationParams<N> 
 function start(root: string, replies: Partial<Record<Role, unknown[]>>, onSent: (sent: Sent) => void = () => {}) {
   const sent: Sent[] = [];
   const ready: ReadyStep[] = [];
+  const onStart = vi.fn();
   const requests = new Map<Role, TextRequest[]>();
   const service = createSessionService({
     projectRoot: root,
     env: async () => process.env,
     providerFor: models(replies, requests),
     trustFile: join(root, "..", "trusted-endpoints.json"),
+    onStart,
     onReady: (step) => ready.push(step),
     notify: (name, params) => {
       // The service only ever sends a name together with that name's params.
@@ -159,7 +161,7 @@ function start(root: string, replies: Partial<Record<Role, unknown[]>>, onSent: 
       return result;
     },
   };
-  return { handlers, sent, ready, requests, service: { ...service, handlers } };
+  return { handlers, sent, ready, onStart, requests, service: { ...service, handlers } };
 }
 
 /** Sets the project to plan from an answer key (`chunking: "answer-key"`). */
@@ -1031,12 +1033,14 @@ describe("the desktop session service", () => {
 
   it("announces a revised HLD and a revised LLD", async () => {
     const root = await repo();
-    const { handlers, ready } = start(root, {
+    const { handlers, ready, onStart } = start(root, {
       planner: [NO_QUESTIONS, SPEC_DRAFT, { ...SPEC_DRAFT, title: "Two numbers" }, ANSWER_KEY, ANSWER_KEY],
       chunker: [PLAN, PLAN],
     });
     await handlers["session.init"]({ mode: "pro" });
+    onStart.mockClear();
     await handlers["session.writeSpec"]({ request: "export two constants" });
+    expect(onStart).toHaveBeenCalledOnce();
 
     await handlers["session.writeSpec"]({ feedback: "call them numbers" });
     await handlers["session.approve"]({});

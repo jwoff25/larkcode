@@ -1067,8 +1067,12 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   set of manual tests, the session service reports it (`onReady`) and the window shows a system notification if no
   LarkCode window has the focus (`ready-notice.ts`).
   Clicking it brings the project's window to the front. A window has one notification at a time, taken away when it gets
-  the focus. There is no setting: the OS's own notification settings turn them off. macOS shows them only for a signed
-  app (`dev-app-name.mjs` signs the one run from source); where it refuses, the Dock icon bounces instead.
+  the focus. There is no setting: the OS's own notification settings turn them off. macOS asks the user to
+  allow them when their first step starts (`notification-access.ts`). When it refuses one, the Dock icon bounces and
+  LarkCode says so once, with a button for the system settings; **Notifications…** in the menu does the same and sends
+  a test, because macOS doesn't report every switch-off. macOS keys the permission to the app's ID and signature, so
+  `dev-app-name.mjs` gives the Electron that runs from source LarkCode's name, icon and an ID of its own, signs it and
+  registers it with Launch Services.
 
 - **Attachments.** The chat box takes images (PNG, JPEG, GIF, WebP, up to 5 MB) and UTF-8 text files (up to 256 KB each,
   512 KB in all), at most 10 per message, from the paperclip button, a paste (a screenshot; copied text still pastes as

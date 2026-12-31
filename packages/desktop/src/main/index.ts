@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -33,6 +33,7 @@ import { ApiKeyStore, safeStorageCipher } from "./api-key-store.js";
 import { sourceRunIconPath } from "./app-icon.js";
 import { addLineOnce, appLocationProblem, cliBinDir, installCliLauncher, pathSetup } from "./cli-install.js";
 import { contextMenuChoices } from "./context-menu.js";
+import { createNotificationAccess, notificationSettingsUrl } from "./notification-access.js";
 import { OpenProjects } from "./open-projects.js";
 import { OpenWindowsStore } from "./open-windows-store.js";
 import { createElectronPageRenderer } from "./page-renderer.js";
@@ -119,17 +120,89 @@ function showOpenFailure(projectRoot: string, message: string): void {
   dialog.showErrorBox(`${projectRoot} couldn't be opened`, message);
 }
 
+const NOTIFICATIONS_TOLD_FILE = join(app.getPath("userData"), "told-notifications-off");
+const NOTIFICATION_SETTINGS_URL = notificationSettingsUrl(process.platform, app.isPackaged);
+/** Asks for permission to notify, and says so once when the OS refuses; shared by every window. */
+const notificationAccess = createNotificationAccess({
+  requestPermission: () => {
+    if (process.platform !== "darwin") return;
+    // Electron has macOS ask when it first uses the notification center, which listing the old ones does.
+    Notification.getHistory().catch((err: unknown) => appLog.write(`couldn't ask to send notifications: ${err}`));
+  },
+  isAppFocused: () => BrowserWindow.getFocusedWindow() !== null,
+  explain: () => void explainNotificationsOff(),
+  wasTold: () => existsSync(NOTIFICATIONS_TOLD_FILE),
+  markTold: () => {
+    try {
+      writeFileSync(NOTIFICATIONS_TOLD_FILE, "");
+    } catch (err) {
+      appLog.write(`couldn't save that notifications being off was mentioned: ${err}`);
+    }
+  },
+});
+
+/** The last test notification, held so it isn't garbage collected (and taken away) while on show. */
+let dismissTestNotification = (): void => {};
+
+/** Shows a message about notifications with a button for the OS's settings; resolves true for `action`, if given. */
+async function showNotificationsMessage(message: string, detail: string, action?: string): Promise<boolean> {
+  const settings = NOTIFICATION_SETTINGS_URL ? ["Open System Settings"] : [];
+  const buttons = [...(action ? [action] : []), ...settings, "Close"];
+  const { response } = await dialog.showMessageBox({
+    type: "info",
+    message,
+    detail,
+    buttons,
+    defaultId: 0,
+    cancelId: buttons.length - 1,
+  });
+  if (NOTIFICATION_SETTINGS_URL && buttons[response] === settings[0]) {
+    await shell.openExternal(NOTIFICATION_SETTINGS_URL);
+  }
+  return action !== undefined && response === 0;
+}
+
+async function explainNotificationsOff(): Promise<void> {
+  await showNotificationsMessage(
+    `Notifications are off for ${APP_NAME}`,
+    `${APP_NAME} couldn't tell you that a step was ready. Allow its notifications in the system settings to hear ` +
+      "about it while you're in another app.",
+  );
+}
+
+/** Notifications…: sends a test, as the OS doesn't always say when the user has switched them off. */
+async function openNotificationsHelp(): Promise<void> {
+  const wantsTest = await showNotificationsMessage(
+    "Notifications",
+    `${APP_NAME} notifies you when an HLD, LLD, chunk, quiz or set of manual tests is ready while you're in another ` +
+      "app. If the test doesn't show, allow notifications in the system settings.",
+    "Send a Test",
+  );
+  if (!wantsTest) return;
+  dismissTestNotification();
+  dismissTestNotification = showNotification(
+    { title: `Test from ${APP_NAME}`, body: "Notifications work." },
+    () => {},
+    () => void explainNotificationsOff(),
+  );
+}
+
 /**
- * Shows a system notification and returns a function that takes it away. When the OS refuses it (macOS does for an
- * unsigned app), the reason goes to the app log and the Dock icon bounces once instead.
+ * Shows a system notification and returns a function that takes it away. When the OS refuses it, the reason goes to
+ * the app log, the Dock icon bounces once instead and `onRefused` is called.
  */
-function showNotification({ title, body }: Notice, onClick: () => void): () => void {
+function showNotification(
+  { title, body }: Notice,
+  onClick: () => void,
+  onRefused: () => void = notificationAccess.refused,
+): () => void {
   if (!Notification.isSupported()) return () => {};
   const notification = new Notification({ title, body });
   notification.on("click", onClick);
   notification.on("failed", (_event, error) => {
     appLog.write(`couldn't show a notification: ${error}`);
     app.dock?.bounce("informational");
+    onRefused();
   });
   notification.show();
   return () => notification.close();
@@ -171,15 +244,19 @@ function createWindow(projectRoot?: string, onOpenFailed = showOpenFailure): Bro
   };
   const readyNotifier = createReadyNotifier({
     isAppFocused: () => BrowserWindow.getFocusedWindow() !== null,
-    show: showNotification,
+    show: (notice, onClick) => showNotification(notice, onClick),
     focusWindow,
   });
-  window.on("focus", () => readyNotifier.clear());
+  window.on("focus", () => {
+    readyNotifier.clear();
+    notificationAccess.focused();
+  });
 
   let notify: RpcServer["notify"] = () => {};
   const session = createWindowSession({
     renderPage: pageRenderer,
     notify: (name, params) => notify(name, params),
+    onStart: notificationAccess.stepStarted,
     onReady: readyNotifier.notify,
     env: process.env,
     apiKeys,
@@ -391,6 +468,10 @@ function buildMenu(): Menu {
   };
   const apiKeysItem: MenuItemConstructorOptions = { label: "API Keys…", click: () => sendCommand("apiKeys") };
   const githubItem: MenuItemConstructorOptions = { label: "GitHub…", click: () => sendCommand("github") };
+  const notificationsItem: MenuItemConstructorOptions = {
+    label: "Notifications…",
+    click: () => void openNotificationsHelp(),
+  };
   const cliItem: MenuItemConstructorOptions = {
     label: "Install Command Line Tool…",
     click: () => void installCommandLineTool(),
@@ -413,6 +494,7 @@ function buildMenu(): Menu {
               settingsItem,
               apiKeysItem,
               githubItem,
+              notificationsItem,
               { type: "separator" as const },
               { role: "services" as const },
               { type: "separator" as const },
@@ -435,7 +517,7 @@ function buildMenu(): Menu {
           accelerator: "CmdOrCtrl+Shift+O",
           click: () => sendCommand("openProjectHere"),
         },
-        ...(isMac ? [] : [{ type: "separator" as const }, settingsItem, apiKeysItem, githubItem]),
+        ...(isMac ? [] : [{ type: "separator" as const }, settingsItem, apiKeysItem, githubItem, notificationsItem]),
         { type: "separator" },
         isMac ? { role: "close" } : { role: "quit" },
       ],
