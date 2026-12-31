@@ -2,6 +2,7 @@ import { Book, Close, ListPlan, Pencil } from "../icons.js";
 import type { QueuedMessage } from "../use-session.js";
 import { PendingAttachments } from "./attachments.js";
 import { CodeSelectionView } from "./code-selection-view.js";
+import { scrollToShow } from "./scroll-to-show.js";
 
 type Props = {
   queue: readonly QueuedMessage[];
@@ -32,7 +33,7 @@ export function QueuedMessages({ queue, isPaused, onEdit, onRemove, onResume }: 
       </div>
       <ol>
         {queue.map((item) => (
-          <li key={item.id} className="chat-queue-item">
+          <li key={item.id} ref={scrollToShow} className="chat-queue-item">
             <div className="chat-queue-text">
               {item.mode === "plan" ? (
                 <span className="chat-mode-tag">

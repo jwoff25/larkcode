@@ -135,12 +135,14 @@ type Sent = { [N in NotificationName]: { name: N; params: NotificationParams<N> 
 function start(root: string, replies: Partial<Record<Role, unknown[]>>, onSent: (sent: Sent) => void = () => {}) {
   const sent: Sent[] = [];
   const ready: ReadyStep[] = [];
+  const onStart = vi.fn();
   const requests = new Map<Role, TextRequest[]>();
   const service = createSessionService({
     projectRoot: root,
     env: async () => process.env,
     providerFor: models(replies, requests),
     trustFile: join(root, "..", "trusted-endpoints.json"),
+    onStart,
     onReady: (step) => ready.push(step),
     notify: (name, params) => {
       // The service only ever sends a name together with that name's params.
@@ -159,7 +161,7 @@ function start(root: string, replies: Partial<Record<Role, unknown[]>>, onSent: 
       return result;
     },
   };
-  return { handlers, sent, ready, requests, service: { ...service, handlers } };
+  return { handlers, sent, ready, onStart, requests, service: { ...service, handlers } };
 }
 
 /** Sets the project to plan from an answer key (`chunking: "answer-key"`). */
@@ -182,6 +184,7 @@ async function presentFirstChunk(
     chunker: [PLAN, ...(extra.chunker ?? [])],
     explainer: [explanation("src/a.mjs", 1, true), ...(extra.explainer ?? [])],
     quizmaster: extra.quizmaster ?? [],
+    reconciler: extra.reconciler ?? [],
   });
   const { handlers } = session;
   await handlers["session.init"]({ mode });
@@ -465,8 +468,10 @@ describe("the desktop session service", () => {
         "you left them. If you change this chunk, the approved ones after it are written again and need approving again.",
     ]);
     expect(back.view.harness?.phase).toBe("AWAIT_DECISION");
-    // Each new chunk is announced once; the designs, the end of the plan and an approved chunk reopened aren't.
+    // Each design and new chunk is announced once; approvals, the end of the plan and an approved chunk reopened aren't.
     expect(ready).toEqual([
+      { kind: "hld", title: "Two constants" },
+      { kind: "lld", chunkCount: 2 },
       { kind: "chunk", title: "Add src/a.mjs", position: 1, total: 2 },
       { kind: "chunk", title: "Add src/b.mjs", position: 2, total: 2 },
     ]);
@@ -1026,6 +1031,70 @@ describe("the desktop session service", () => {
     expect(discarded.view.harness?.resume).toBeNull();
   });
 
+  it("announces a revised HLD and a revised LLD", async () => {
+    const root = await repo();
+    const { handlers, ready, onStart } = start(root, {
+      planner: [NO_QUESTIONS, SPEC_DRAFT, { ...SPEC_DRAFT, title: "Two numbers" }, ANSWER_KEY, ANSWER_KEY],
+      chunker: [PLAN, PLAN],
+    });
+    await handlers["session.init"]({ mode: "pro" });
+    onStart.mockClear();
+    await handlers["session.writeSpec"]({ request: "export two constants" });
+    expect(onStart).toHaveBeenCalledOnce();
+
+    await handlers["session.writeSpec"]({ feedback: "call them numbers" });
+    await handlers["session.approve"]({});
+    await handlers["session.plan"]({});
+    await handlers["session.plan"]({ feedback: "say more about each chunk" });
+
+    expect(ready).toEqual([
+      { kind: "hld", title: "Two constants" },
+      { kind: "hld", title: "Two numbers" },
+      { kind: "lld", chunkCount: 2 },
+      { kind: "lld", chunkCount: 2 },
+    ]);
+  });
+
+  it("announces proposed changes to the LLD after an edit that changes direction", async () => {
+    const root = await repo();
+    const renamed = 'import { one } from "./a.mjs";\nexport const b = one + 1;\n';
+    const { handlers, ready } = await presentFirstChunk(root, {
+      reconciler: [
+        {
+          items: [
+            {
+              hunks: ["h1"],
+              category: "direction-change",
+              summary: "Renames a to one.",
+              confidence: 0.9,
+              specChange: "The constant in a.mjs is called one.",
+            },
+          ],
+        },
+      ],
+      chunker: [
+        {
+          chunks: [
+            {
+              kind: "new",
+              ...planned("002", "src/b.mjs", ["001"]),
+              replaces: ["002"],
+              contents: [{ path: "src/b.mjs", content: renamed }],
+              reason: "Uses the renamed constant.",
+            },
+          ],
+          removed: [],
+        },
+      ],
+    });
+    await writeFile(join(root, "src", "a.mjs"), "export const one = 1;\n");
+
+    const approved = await handlers["session.approve"]({});
+
+    expect(approved.view.harness?.phase).toBe("REPLAN_REVIEW");
+    expect(ready.at(-1)).toEqual({ kind: "lld-changes" });
+  });
+
   it("opens a project with a broken chat to the recovery screen, and repairs it even though the chat holds the mode", async () => {
     const root = await repo();
     const { handlers } = start(root, {});
@@ -1163,6 +1232,60 @@ describe("the desktop session service", () => {
       });
       expect(turn?.steps).toContainEqual({ kind: "step", text: "Doing it in one chunk: Two constants" });
       expect(sent).toContainEqual({ name: "session.reasoning", params: { delta: "Assessment: quick in 10 lines." } });
+    });
+
+    it("does a small change again in one chunk, never with an LLD, when the user wants it different", async () => {
+      const root = await repo();
+      const move = { action: "restart-plan", chunkId: null, note: "Name the constant b instead." };
+      const { handlers, requests } = start(root, {
+        planner: [
+          { ...triage("quick", 10, "I'll add `a`."), change: SMALL_CHANGE },
+          triage("session", 0, "Doing it again.", move),
+        ],
+        chunker: [BOTH_FILES, BOTH_FILES],
+        explainer: [EXPLAINS_BOTH, EXPLAINS_BOTH],
+      });
+      await handlers["session.init"]({ mode: "pro" });
+      await handlers["session.chat"]({ message: "export a", mode: "code" });
+
+      const { view, notices } = await handlers["session.chat"]({ message: "should be called b", mode: "code" });
+
+      expect(view.harness).toMatchObject({
+        phase: "AWAIT_DECISION",
+        request: "export a\n\nName the constant b instead.\n",
+        plan: { chunks: [{ title: "Two constants", wholeRequest: true, status: "presented" }] },
+      });
+      expect(notices[0]).toBe("Took 1 chunk out of your files.");
+      expect(notices.join(" ")).not.toContain("LLD");
+      const [, again, ...more] = requests.get("chunker") ?? [];
+      expect(more).toEqual([]);
+      expect(again?.messages[0]?.content).toContain("Export `a` and `b`.");
+      expect(again?.messages[0]?.content).toContain("this wins:\nName the constant b instead.");
+    });
+
+    it("starts over with a small new request in one chunk, and with a design when nobody sized it", async () => {
+      const root = await repo();
+      await presentFirstChunk(root, {});
+      const move = { action: "start-fresh", chunkId: null, note: "export a and fix the readme" };
+      const chat = start(root, {
+        planner: [{ ...triage("session", 10, "Starting over with that.", move), change: SMALL_CHANGE }],
+        chunker: [BOTH_FILES],
+        explainer: [EXPLAINS_BOTH],
+      });
+
+      const { view } = await chat.handlers["session.chat"]({ message: "scrap it, just export a", mode: "code" });
+
+      expect(view.harness).toMatchObject({
+        phase: "AWAIT_DECISION",
+        request: "export a and fix the readme\n",
+        plan: { chunks: [{ title: "Two constants", wholeRequest: true }] },
+      });
+
+      const unsized = start(root, {
+        planner: [triage("session", 0, "Starting over.", move), NO_QUESTIONS, SPEC_DRAFT],
+      });
+      const planned = await unsized.handlers["session.chat"]({ message: "scrap it for a new app", mode: "code" });
+      expect(planned.view.harness?.phase).toBe("SPEC_REVIEW");
     });
 
     it("asks one chunk or split when the size is unclear, and does the choice from the planner's first read", async () => {

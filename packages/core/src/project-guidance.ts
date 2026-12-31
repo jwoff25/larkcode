@@ -154,11 +154,11 @@ function renderChatFiles(names: readonly string[]): string | undefined {
   if (names.length === 0) return undefined;
   return (
     "# Files the user sent\n\n" +
-    `The user sent these files in the chat: ${names.join(", ")}. They are kept outside the project, so code can't ` +
-    "refer to them there. When the task needs one in the project (a logo a page shows, a data file it loads), add it " +
+    `These files came with the chat, sent by the user or fetched for them: ${names.join(", ")}. They are ` +
+    "kept outside the project, so code can't refer to them there. When the task needs one in the project (a logo a page shows, a data file it loads), add it " +
     "where the project keeps such files (public/logo.png, say) like any other file it needs, and give as that file's " +
-    `whole content its stand-in, such as ${chatFileStandIn(names[0] ?? "")}: LarkCode writes the real file in its ` +
-    "place. Only bring in files the task uses, and never redraw or retype one."
+    `whole content its stand-in and nothing else, such as \`${chatFileStandIn(names[0] ?? "")}\`. LarkCode writes the ` +
+    "real file in its place. Only bring in files the task uses, and never redraw or retype one."
   );
 }
 

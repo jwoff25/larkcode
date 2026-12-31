@@ -25,6 +25,7 @@ import { CodeSelectionView } from "./code-selection-view.js";
 import { ContextMeter } from "./context-meter.js";
 import { ModeMenu, nextMode } from "./mode-menu.js";
 import { QueuedMessages } from "./queued-messages.js";
+import { scrollToShow } from "./scroll-to-show.js";
 import type { SlashCommand } from "./slash-commands.js";
 import { SlashMenu, slashOptionId } from "./slash-menu.js";
 import { LiveTurnView, TurnView } from "./turn-view.js";
@@ -417,34 +418,37 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
         )}
       </div>
       <div className="chat-footer">
-        {showError ? (
-          <div role="alert" className="chat-banner">
-            <Alert size={13} />
-            <span>{state.error}</span>
-            <button type="button" className="ghost" onClick={controls.dismissError}>
-              Dismiss
-            </button>
-          </div>
-        ) : null}
-        <DecisionCard projectRoot={projectRoot} harness={harness} {...decision} />
-        {startingOver && startOverTargets(harness).includes(startingOver) ? (
-          <section className="decision-card" aria-label="Start fresh">
-            <StartOverConfirm
-              target={startingOver}
-              disabled={isBusy || mode === "explain"}
-              onClose={() => setStartingOver(undefined)}
+        {/* Scrolls in a short window (the terminal open under it), so the chat box below always stays in view. */}
+        <div className="chat-pending">
+          {showError ? (
+            <div key={state.error} ref={scrollToShow} role="alert" className="chat-banner">
+              <Alert size={13} />
+              <span>{state.error}</span>
+              <button type="button" className="ghost" onClick={controls.dismissError}>
+                Dismiss
+              </button>
+            </div>
+          ) : null}
+          <DecisionCard projectRoot={projectRoot} harness={harness} {...decision} />
+          {startingOver && startOverTargets(harness).includes(startingOver) ? (
+            <section ref={scrollToShow} className="decision-card" aria-label="Start fresh">
+              <StartOverConfirm
+                target={startingOver}
+                disabled={isBusy || mode === "explain"}
+                onClose={() => setStartingOver(undefined)}
+              />
+            </section>
+          ) : null}
+          {state.queue.length > 0 ? (
+            <QueuedMessages
+              queue={state.queue}
+              isPaused={state.queuePaused}
+              onEdit={editQueued}
+              onRemove={(id) => void controls.unqueueMessage(id)}
+              onResume={controls.resumeQueue}
             />
-          </section>
-        ) : null}
-        {state.queue.length > 0 ? (
-          <QueuedMessages
-            queue={state.queue}
-            isPaused={state.queuePaused}
-            onEdit={editQueued}
-            onRemove={(id) => void controls.unqueueMessage(id)}
-            onResume={controls.resumeQueue}
-          />
-        ) : null}
+          ) : null}
+        </div>
         <form
           className={`composer${question || answering ? " is-answering" : ""}`}
           onSubmit={(event) => {

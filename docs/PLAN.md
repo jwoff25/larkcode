@@ -943,7 +943,7 @@ by the code.
   own shell, so explain mode doesn't block it.
 - **Packaging.** electron-builder 26 (pinned exactly), configured by `packages/desktop/src/build/builder-config.ts`, a
   tested pure function of the environment that `electron-builder.config.mjs` runs directly (Node's type stripping):
-  macOS dmg + zip (arm64, x64; hardened runtime; notarized when Apple credentials are set), Windows NSIS (x64,
+  macOS dmg + zip (arm64, x64; hardened runtime and notarized when Apple credentials are set, ad-hoc signed without them), Windows NSIS (x64,
   arm64; Azure Trusted Signing when configured), Linux AppImage + deb (the deb only when a home page is known, since
   it requires one). electron-vite bundles every dependency into `out/` (`externalizeDeps: false`) except node-pty,
   the terminal's native module: it is the desktop package's only `dependencies` entry, so electron-builder copies it
@@ -953,12 +953,13 @@ by the code.
   executable `larkcode`. `pnpm dist` builds an unsigned installer locally.
 - **Auto-update.** electron-updater (pinned exactly) from GitHub Releases. `updatePolicy` decides whether to check:
   only packaged builds with an update feed (`app-update.yml`, written when a release repository is known), not with
-  `LARKCODE_DISABLE_UPDATES=1`, and on Linux only the AppImage (a deb updates by installing the next one).
+  `LARKCODE_DISABLE_UPDATES=1`, not in a macOS app without a developer's signature, and on Linux only the AppImage (a deb updates by installing the next one).
   `startUpdates` checks at launch, downloads in the background, asks before restarting (or installs on quit), only
   logs background failures, and answers Check for Updates… with what it found or why this copy can't update.
 - **Release CI.** `.github/workflows/release.yml` on `v*` tags: lint/build/typecheck/test, then builds, signs and
-  uploads to a draft release on each OS; signing secrets are optional. `ci.yml` gains a job that packages the app
-  unsigned on Linux. The docs site is not published anywhere; `pnpm docs` serves it locally. Hardening (checked by
+  uploads to a draft release on each OS; signing secrets are optional. Installer names have no version, so
+  `releases/latest/download/<name>` always gets the newest. `ci.yml` has a job that packages the app unsigned on each OS.
+  Both start the packaged app (`smoke-packaged.mjs`). The docs site is not published anywhere; `pnpm docs` serves it locally. Hardening (checked by
   `workflows.test.ts`): actions pinned to commit SHAs, checkout without a persisted token, a read-only token for CI,
   releases only from `v*` tags, and signing secrets only on the sign-and-upload step for the OS that uses them.
 - **API keys in the OS keychain.** `ApiKeyStore` (desktop main process) saves keys under the environment variable
@@ -1012,7 +1013,10 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   (`answer`, `quick`, `unsure` or `plan`), `estimatedLines` (everything asked for, added up, tests left out), the
   `reply` and, for `quick` and `unsure`, a `change` (title, brief, files, how to check it). `routeFor` applies the
   rules: only `answer` while a task is under way (any phase but SPEC and DONE); `quick` for at most
-  `SMALL_CHANGE_MAX_LINES` (200) lines; `unsure` when the planner says so or its route and line count disagree. In
+  `SMALL_CHANGE_MAX_LINES` (200) lines; `unsure` when the planner says so or its route and line count disagree. Size
+  is the lines somebody has to write: files only moved or copied count 0. A file the change needs from another folder or
+  repository is first copied by the chat's tools to the files the user sent, where the chunker, which sees only the
+  project, can use it by its stand-in. In
   Code mode a quick change runs `startSmallChange`: no HLD, no LLD and no further planning call. The triage's brief
   stands in for `spec.md`, and the plan is one `wholeRequest` chunk that may change any project file, has a 200-line
   budget and skips the design review, so the only model calls left are the
@@ -1021,6 +1025,9 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   from the saved brief, `split` runs `startSplitChange` (a short HLD and an LLD with one chunk for each feature, both
   approved without a stop), `plan` drafts a full plan. The user can also choose in words (session actions `one-chunk`,
   `split-chunks` and `draft-hld`). In Plan mode any change writes a full spec with questions.
+  A small change stays one: asked for differently (`restart-plan` with a note, or feedback on its plan), it is done
+  again in one chunk by `redoSmallChange`, never with an LLD, and the planner is told it has no HLD or LLD.
+  `start-fresh` with a small new request does that in one chunk too.
   At DONE, new work first runs `startNewTask`, which clears the finished task (request, spec, plan, chunks, answer key)
   but keeps the config, log and chat, takes a `new-task` checkpoint and returns to SPEC.
 - **Turns.** Every action the chat shows is recorded as one turn in `chat.json` (`ChatSchema`, at most 200
@@ -1056,11 +1063,16 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   backend still runs one action at a time. Each can be taken back into the box (Edit, or Up in an empty box) or
   removed. A failure or Stop pauses the queue until Resume, so queued messages never run on into a state the user
   didn't expect. The queue is per window and is dropped when the window switches project.
-- **Notifications.** When an action ends with a new chunk, quiz or set of manual tests, the session service reports it
-  (`onReady`) and the window shows a system notification if no LarkCode window has the focus (`ready-notice.ts`).
+- **Notifications.** When an action ends with a new or revised HLD or LLD, proposed LLD changes, a new chunk, a quiz or a
+  set of manual tests, the session service reports it (`onReady`) and the window shows a system notification if no
+  LarkCode window has the focus (`ready-notice.ts`).
   Clicking it brings the project's window to the front. A window has one notification at a time, taken away when it gets
-  the focus. There is no setting: the OS's own notification settings turn them off. macOS shows them only for a signed
-  app (`dev-app-name.mjs` signs the one run from source); where it refuses, the Dock icon bounces instead.
+  the focus. There is no setting: the OS's own notification settings turn them off. macOS asks the user to
+  allow them when their first step starts (`notification-access.ts`). When it refuses one, the Dock icon bounces and
+  LarkCode says so once, with a button for the system settings; **Notifications…** in the menu does the same and sends
+  a test, because macOS doesn't report every switch-off. macOS keys the permission to the app's ID and signature, so
+  `dev-app-name.mjs` gives the Electron that runs from source LarkCode's name, icon and an ID of its own, signs it and
+  registers it with Launch Services.
 
 - **Attachments.** The chat box takes images (PNG, JPEG, GIF, WebP, up to 5 MB) and UTF-8 text files (up to 256 KB each,
   512 KB in all), at most 10 per message, from the paperclip button, a paste (a screenshot; copied text still pastes as

@@ -5,14 +5,18 @@ or MiniMax, a [ChatGPT Plus or Pro plan](models.md#use-your-chatgpt-plan), or a 
 
 ## Install the desktop app
 
-Download the installer for your system from the project's GitHub Releases page:
+Download the newest version for your system, or see [every download](https://github.com/jwoff25/larkcode/releases/latest):
 
-| System  | File                                                                     | Updates                                      |
-| ------- | ------------------------------------------------------------------------ | -------------------------------------------- |
-| macOS   | `LarkCode-<version>-mac-arm64.dmg` (Apple silicon) or `-x64.dmg` (Intel) | automatic                                    |
-| Windows | `LarkCode-<version>-win-x64.exe` (or `-arm64.exe`)                       | automatic                                    |
-| Linux   | `LarkCode-<version>-linux-x86_64.AppImage`                               | automatic                                    |
-| Linux   | `LarkCode-<version>-linux-amd64.deb`                                     | install the new `.deb` from the next release |
+| System                | Download                                                                                                                                                                                               | Updates                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| macOS, Apple silicon  | [LarkCode-mac-arm64.dmg](https://github.com/jwoff25/larkcode/releases/latest/download/LarkCode-mac-arm64.dmg)                                                                                          | automatic in signed releases                 |
+| macOS, Intel          | [LarkCode-mac-x64.dmg](https://github.com/jwoff25/larkcode/releases/latest/download/LarkCode-mac-x64.dmg)                                                                                              | automatic in signed releases                 |
+| Windows               | [LarkCode-win-x64.exe](https://github.com/jwoff25/larkcode/releases/latest/download/LarkCode-win-x64.exe) ([Arm](https://github.com/jwoff25/larkcode/releases/latest/download/LarkCode-win-arm64.exe)) | automatic                                    |
+| Linux                 | [LarkCode-linux-x86_64.AppImage](https://github.com/jwoff25/larkcode/releases/latest/download/LarkCode-linux-x86_64.AppImage)                                                                          | automatic                                    |
+| Linux (Debian/Ubuntu) | [LarkCode-linux-amd64.deb](https://github.com/jwoff25/larkcode/releases/latest/download/LarkCode-linux-amd64.deb)                                                                                      | install the new `.deb` from the next release |
+
+If a release isn't signed yet, your system warns you the first time. On macOS, open LarkCode once, then choose **Open
+Anyway** in System Settings, Privacy & Security. On Windows, choose **More info**, then **Run anyway**.
 
 The app checks for updates when it starts and downloads them in the background; it asks before restarting. Use
 **Check for Updates…** (the LarkCode menu on macOS, Help elsewhere) to check now. Set `LARKCODE_DISABLE_UPDATES=1` to

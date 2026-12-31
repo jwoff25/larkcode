@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PermissionStore } from "@larkcode/core";
@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "larkcode-permissions-"));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "larkcode-permissions-")));
   dirs.push(dir);
   return dir;
 }

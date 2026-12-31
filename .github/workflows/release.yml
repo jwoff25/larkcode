@@ -20,7 +20,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Makes the draft before the installers' jobs start: each would otherwise make its own when none exists yet, and the
+  # installers would end up spread over several drafts.
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the draft release
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+              --title "LarkCode ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   installers:
+    needs: draft
     # Releases are made from version tags only, also when started by hand (pick the tag in "Use workflow from").
     if: startsWith(github.ref, 'refs/tags/v')
     strategy:
@@ -78,3 +93,7 @@ jobs:
           AZURE_TRUSTED_SIGNING_PUBLISHER: ${{ runner.os == 'Windows' && vars.AZURE_TRUSTED_SIGNING_PUBLISHER || '' }}
           # Without a certificate, don't let electron-builder pick an identity from the runner's keychain.
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Start the packaged app
+        shell: bash
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node packages/desktop/smoke-packaged.mjs

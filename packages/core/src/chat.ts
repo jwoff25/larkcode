@@ -150,17 +150,30 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "- answer: a question, an explanation, or anything that needs no code change. Put the full answer in reply, " +
     "grounded in the project's files. Name files and functions in `backticks`. Also answer, with tools that do it " +
     "and estimatedLines 0, when the user asks you to do something on their machine rather than write code: " +
-    "delete files, wipe the project to start over, install a package, run a command or a git operation.\n" +
+    "delete files, wipe the project to start over, install a package, run a command or a git operation. Moving, " +
+    "copying or renaming files (an image, a font, a document), from another repository or folder too, is this when no " +
+    "code has to change with it.\n" +
+    "Size a code change by the lines somebody has to write, and by nothing else. Files that are only moved, copied or " +
+    "renamed count 0 lines, images and other binary files too; only the references to them that change count. Touching " +
+    "several files, another folder or another repository doesn't make a change bigger, and neither does having to look " +
+    "something up first: look it up with the tools.\n" +
     `- quick: a small, clear code change: about ${SMALL_CHANGE_MAX_LINES} changed lines or fewer in all, not counting ` +
-    "tests (a bug fix, spacing or styling, broken images, a flag, a small function). Add up everything the message " +
-    "asks for: several small fixes are still quick when together they stay under that, however many files they " +
+    "tests (a bug fix, spacing or styling, broken images, a moved file and the lines that point to it, a flag, a small " +
+    "function). Add up everything the message asks for: several small fixes are still quick when together they stay under that, however many files they " +
     "touch. reply says in one or two sentences what you will change; LarkCode then writes all of it at once, in one " +
-    "chunk, with no design or plan first.\n" +
+    "chunk, with no design or plan first. The chunker sees only the project and the files the user sent, " +
+    "and writes only text. So when a change, a fix or a second try needs a file from another folder or repository (a " +
+    "logo, a font), find the right one with the tools, look at it when it is an image, and cp it into the folder with " +
+    "the files the user sent, named below (mkdir -p it first when it holds none yet), under a clear name nothing there " +
+    "has. Then name its stand-in, `larkcode-file:` and that name, in brief (or in the session move's note), with what " +
+    "it is for.\n" +
     "- unsure: a clear code change that you can't tell is under or over that size, even after a look at the files. " +
     "reply says briefly what makes the size hard to tell; LarkCode then asks the user whether they want it in one " +
     "chunk or split into chunks by feature, so don't ask that yourself.\n" +
-    "- plan: anything clearly bigger, or open-ended (a new feature, several components, unclear scope). reply says briefly " +
-    "why it deserves a full plan with a reviewed HLD, and what the plan would cover. Requests already waiting for a " +
+    "- plan: anything clearly bigger, or with real design decisions for the user to review (a feature with several new " +
+    "parts, a data model, an architecture), or any code change the user asks to have designed or planned first. A " +
+    "design costs the user minutes of waiting and reading, so never choose it for a small change to be safe. reply " +
+    "says briefly why it deserves a full plan with a reviewed HLD, and what the plan would cover. Requests already waiting for a " +
     "plan are folded in with this one by LarkCode, so the plan covers all of them; never say one was dropped.\n" +
     "- feedback: only while an HLD, LLD or LLD update is under review: the user wants something in it changed. reply " +
     "says in a sentence what will change; LarkCode then revises it.\n" +
@@ -182,8 +195,9 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "run a larkcode command, open a terminal or pass a flag: everything in the session can be done from the app.\n\n" +
     "assessment is your reasoning in two to four sentences: what is asked, which files it touches and roughly how " +
     "many lines. estimatedLines is your estimate of the lines it changes in all (0 for a question or a session " +
-    "move). With quick and unsure, also fill in change; leave it null otherwise. change is all the chunker is told, " +
-    "so it must stand on its own: title names the change; brief says everything the user asked for, one item for each, " +
+    "move, except start-fresh with a new request in note: size that request, and fill in change when it is small, so " +
+    "that a small one is done in one chunk instead of getting an HLD). With quick and unsure, also fill in change; " +
+    "leave it null otherwise. change is all the chunker is told, so it must stand on its own: title names the change; brief says everything the user asked for, one item for each, " +
     "with what is wrong now, what it should be and where in the code, and what matters in any image attached to the " +
     "message, which the chunker can't see; files lists the project files to change; verify says how the user can check it; checks " +
     'gives the project\'s install, build and test commands as lists of words, such as ["npm", "install"], leaving ' +
@@ -419,6 +433,11 @@ export function routeFor(triage: Triage, phase: Phase): TriageResult["route"] {
 /** The session actions that start the requests waiting (see `pendingRequests`), and how each does them. */
 const START_ACTIONS: readonly SessionMove["action"][] = ["draft-hld", "one-chunk", "split-chunks"];
 
+/** Whether a change of `estimatedLines` is small enough for one chunk; 0 means nobody sized it, or it writes nothing. */
+export function isSmallSize(estimatedLines: number): boolean {
+  return estimatedLines > 0 && estimatedLines <= SMALL_CHANGE_MAX_LINES;
+}
+
 /**
  * How big a change is, from both things the planner said about it: its route and its line count. When they agree, the
  * change is `quick` (at most `SMALL_CHANGE_MAX_LINES`) or a `plan`; when they don't, nobody knows, so it is `unsure`
@@ -426,12 +445,13 @@ const START_ACTIONS: readonly SessionMove["action"][] = ["draft-hld", "one-chunk
  */
 function sizedRoute(triage: Triage): "quick" | "unsure" | "plan" {
   const { route, estimatedLines: lines } = triage;
-  const isSmall = lines > 0 && lines <= SMALL_CHANGE_MAX_LINES;
+  const isSmall = isSmallSize(lines);
+  // A quick change of no lines only moves files about.
   switch (route) {
     case "unsure":
       return "unsure";
     case "quick":
-      return isSmall ? "quick" : "unsure";
+      return isSmall || lines === 0 ? "quick" : "unsure";
     case "plan":
       return isSmall ? "unsure" : "plan";
     default:

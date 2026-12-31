@@ -9,6 +9,7 @@ import {
   type QuizMode,
 } from "@larkcode/schema";
 import { z } from "zod";
+import { smallChangeOf } from "./chunk-plan.js";
 import { hasErrorCode } from "./errors.js";
 import { phaseSummary, uiNextStepHint } from "./phases.js";
 import { HARNESS_FILES, type HarnessStore } from "./store.js";
@@ -108,6 +109,8 @@ export interface SessionFacts {
   phase: Phase;
   hld: { status: DesignStatus; title: string | null };
   lld: { status: DesignStatus; chunkCount: number };
+  /** Whether the task is a small change, done in one chunk with no HLD or LLD to go back to (see `startSmallChange`). */
+  isSmallChange: boolean;
   /** The chunks approved so far. */
   approvedChunks: number;
   /** The chunk the session is on, if any: on show, being written, or rejected. */
@@ -180,6 +183,7 @@ export function sessionFacts(
     phase,
     hld: { status: hldStatus, title: hldStatus === "none" ? null : specTitle(spec) },
     lld: { status: lldStatus, chunkCount: lldStatus === "none" ? 0 : plan.chunks.length },
+    isSmallChange: smallChangeOf(plan) !== undefined,
     approvedChunks: plan.chunks.filter((c) => c.status === "approved").length,
     currentChunk:
       current && DELIVERY_PHASES.includes(phase) && phase !== "DONE"
@@ -208,8 +212,9 @@ export function renderSessionFacts(facts: SessionFacts): string {
       "(your own earlier replies included) says otherwise, the conversation is out of date. Never contradict them; " +
       "when an earlier reply was wrong, say so plainly.",
     `- Where things stand: ${capitalize(phaseSummary(facts.phase))} (phase ${facts.phase})`,
-    `- High Level Design (HLD): ${hldLine(facts)}`,
-    `- Low Level Design (LLD): ${lldLine(facts)}`,
+    ...(facts.isSmallChange
+      ? ["- The task is a small change, done in one chunk: it has no HLD and no LLD, and needs none."]
+      : [`- High Level Design (HLD): ${hldLine(facts)}`, `- Low Level Design (LLD): ${lldLine(facts)}`]),
   ];
   if (facts.lld.status === "approved") {
     lines.push(`- Chunks approved: ${facts.approvedChunks} of ${facts.lld.chunkCount}.`);
@@ -359,13 +364,24 @@ export function checkSessionAction(action: SessionAction, facts: SessionFacts): 
   }
 }
 
+/** What an action does to a small change, where that differs from `SESSION_ACTION_HELP`. */
+const SMALL_CHANGE_ACTION_HELP: Partial<Readonly<Record<SessionAction, string>>> = {
+  "restart-plan":
+    "do the small change again from the start, still in one chunk; note is everything the user now wants different, " +
+    "with what you found out about it. This is the move when the user says it came out wrong and fix-chunk isn't " +
+    "possible",
+  "restart-spec":
+    "write a full HLD for the change after all; only when the user asks for a design. note is what they want in it",
+};
+
 /** Each action that can run now, and each that can't with why, for the planner's prompt. */
 export function renderSessionActions(facts: SessionFacts): string {
   const allowed: string[] = [];
   const refused: string[] = [];
   for (const action of SessionActionSchema.options) {
     const reason = checkSessionAction(action, facts);
-    if (reason === null) allowed.push(`- ${action}: ${SESSION_ACTION_HELP[action]}`);
+    const help = (facts.isSmallChange ? SMALL_CHANGE_ACTION_HELP[action] : undefined) ?? SESSION_ACTION_HELP[action];
+    if (reason === null) allowed.push(`- ${action}: ${help}`);
     else refused.push(`- ${action}: ${reason.replace(/^I can't [^:]+ right now: /, "")}`);
   }
   return [

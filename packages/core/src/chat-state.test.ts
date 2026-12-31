@@ -57,6 +57,19 @@ describe("session facts", () => {
     expect(text).not.toMatch(/larkcode [a-z]/);
   });
 
+  it("says a small change has no HLD or LLD, and that starting over does it again in one chunk", () => {
+    const [chunk] = PLAN.chunks;
+    if (!chunk) throw new Error("PLAN has no chunk");
+    const small: Plan = { chunks: [{ ...chunk, wholeRequest: true }] };
+    const cursor = { phase: "GENERATE_CHUNK", chunkId: "001", approvedSha: null, attempt: 0 } as const;
+    const f = sessionFacts(cursor, defaultConfig("learn"), small, SPEC, []);
+    expect(f.isSmallChange).toBe(true);
+    expect(facts("GENERATE_CHUNK", { chunkId: "001" }).isSmallChange).toBe(false);
+    expect(renderSessionFacts(f)).toContain("it has no HLD and no LLD");
+    expect(renderSessionFacts(f)).not.toContain("(HLD): written");
+    expect(renderSessionActions(f)).toContain("- restart-plan: do the small change again from the start, still in one");
+  });
+
   it("lists the requests waiting for a plan", () => {
     const text = renderSessionFacts(facts("SPEC", { pending: ["Attach images", "Terminal tabs"] }));
     expect(text).toContain("HLD): none written yet.");

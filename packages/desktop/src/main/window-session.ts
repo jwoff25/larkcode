@@ -27,6 +27,8 @@ import { createTerminalHost, type SpawnPty } from "./terminal-host.js";
 /** What one window needs from its host. */
 export interface WindowSessionOptions {
   notify: RpcServer["notify"];
+  /** Called when a step the user started begins. */
+  onStart?: () => void;
   /** Called when a step ends with something new for the user in the project called `projectName`. */
   onReady?: (step: ReadyStep, projectName: string) => void;
   /** The environment the app was started from. */
@@ -174,6 +176,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
     service = createSessionService({
       projectRoot: root,
       notify: options.notify,
+      onStart: options.onStart,
       onReady: (step) => options.onReady?.(step, basename(root) || root),
       env: () => modelEnv(options.env, options.apiKeys, options.cliKeys),
       providerFor: options.providerFor,

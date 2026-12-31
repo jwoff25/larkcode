@@ -105,6 +105,8 @@ describe("the GitHub workflows", () => {
 
     expect(release.permissions).toEqual({ contents: "write" });
     expect(job?.if).toBe("startsWith(github.ref, 'refs/tags/v')");
+    expect(release.jobs.draft?.if).toBe(job?.if);
+    expect(job?.needs).toBe("draft");
     const writeKey = stepOf(release, (step) => step.name === "Write the notarization key");
     expect(writeKey.if).toBe("runner.os == 'macOS' && env.HAS_APPLE_API_KEY == 'true'");
     expect(job?.env?.HAS_APPLE_API_KEY).toBe(expression("secrets.APPLE_API_KEY_BASE64 != ''"));
@@ -115,10 +117,14 @@ describe("the GitHub workflows", () => {
     if (!release) throw new Error("no release workflow");
     const upload = stepOf(release, (step) => step.name === "Build and upload the installers");
     const writeKey = stepOf(release, (step) => step.name === "Write the notarization key");
+    const draft = stepOf(release, (step) => step.name === "Create the draft release");
 
+    // Creating the draft runs only GitHub's own command, before any code is checked out.
+    expect(release.jobs.draft?.steps).toEqual([draft]);
+    expect(draft.env).toEqual({ GH_TOKEN: expression("secrets.GITHUB_TOKEN") });
     // Every other step (install, lint, build, test) runs third-party code and sees no secrets.
     for (const step of allSteps(release)) {
-      if (step === upload || step === writeKey) continue;
+      if (step === upload || step === writeKey || step === draft) continue;
       expect(secretRefs(JSON.stringify(step)), step.name ?? step.run).toEqual([]);
     }
     expect(secretRefs(JSON.stringify(release.env ?? {}))).toEqual([]);

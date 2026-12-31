@@ -2,7 +2,7 @@ import type { ActionResult, MethodHandlers, SessionView } from "@larkcode/rpc";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
-import { chatTurn, fakeSession, harnessView, result, sessionView } from "./test-fixtures.js";
+import { chatTurn, fakeSession, findPanel, harnessView, result, sessionView } from "./test-fixtures.js";
 
 afterEach(() => localStorage.clear());
 
@@ -16,7 +16,7 @@ async function openApp(view: SessionView, overrides: Partial<MethodHandlers> = {
     ...overrides,
   });
   render(<App client={session.client} />);
-  await screen.findByRole("region", { name: "Chat" });
+  await findPanel("Chat");
   return session;
 }
 

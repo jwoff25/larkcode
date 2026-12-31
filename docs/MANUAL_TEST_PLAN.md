@@ -289,8 +289,8 @@ and `status [path]`.
 - Step 3: status shows `Phase: SPEC_REVIEW`; approve prints the `refs/larkcode/checkpoints/spec` checkpoint and lists
   the commands `larkcode plan` will run.
 - Step 4: progress lines (`Writing the answer key (hidden)...`, `Answer key ready: N files, build ..., tests
-  passed.`, `Planning the chunks...`, one `Building after chunk NNN of M...` per chunk), then the plan: usually 6 to
-  10 chunks, each with a title, its files, a real line count within the budget (30 to 50 in learn mode, up to 150
+  passed.`, `Planning the chunks...`, one `Building after chunk NNN of M...` per chunk), then the plan: as many
+  chunks as the work needs, each with a title, its files, a real line count within the budget (30 to 50 in learn mode, up to 150
   for chunks marked `[boilerplate]`) and an intent; then `The project builds after every chunk, applied in order.`
   No answer-key code is printed. The second `larkcode plan` shows the same plan instantly, with no model call.
   Approve prints `Approved the plan (M chunks).` and then prepares and shows chunk 001 (see M3); status shows
@@ -1307,8 +1307,8 @@ than failing outright. Note the model and how many retries it needed: this feeds
 2. Install the result (macOS: open the dmg and drag LarkCode to Applications; Windows: run the .exe; Linux: `chmod +x`
    the AppImage and run it).
 
-**Expected:** `packages/desktop/release/` holds `LarkCode-0.1.0-mac-<arch>.dmg` and `.zip`, `LarkCode-0.1.0-win-<arch>.exe`
-or `LarkCode-0.1.0-linux-x86_64.AppImage`. The unsigned app needs the OS's "open anyway" step on macOS and a
+**Expected:** `packages/desktop/release/` holds `LarkCode-mac-<arch>.dmg` and `.zip`, `LarkCode-win-<arch>.exe`
+or `LarkCode-linux-x86_64.AppImage`. The unsigned app needs the OS's "open anyway" step on macOS and a
 SmartScreen "Run anyway" on Windows, then starts on the project picker, named LarkCode, with the app icon (three
 stepped bars). About LarkCode shows 0.1.0.
 
@@ -1399,6 +1399,18 @@ rearrange your panels.
 **Expected:** each app downloads the update in the background and asks to restart; Later installs it on quit (the next
 start shows 0.1.1 in About); Restart Now restarts into 0.1.1. With `LARKCODE_DISABLE_UPDATES=1` nothing is checked.
 Check for Updates… on the latest version says it is the latest.
+
+### M9-11b Download links and an unsigned Mac copy (release)
+
+1. With a release published, click the download button from `docs/RELEASING.md` (Download links) on a page opened on
+   macOS, Windows, Linux and a phone.
+2. On an Apple silicon Mac, open an unsigned release's dmg from a browser download, drag LarkCode to Applications and
+   open it. Allow it in System Settings, Privacy & Security, Open Anyway.
+3. Choose Check for Updates….
+
+**Expected:** 1. The newest installer for that system downloads; the phone opens the release page. 2. macOS says it can't
+verify LarkCode, never that it is damaged, and after Open Anyway the app starts and its terminal works. 3. A dialog says
+the copy isn't signed by Apple and to download the latest version; nothing downloads.
 
 ### M9-12 Signed installers (release)
 
@@ -2211,6 +2223,20 @@ turn is still answered from the chat box (Enter answers, it does not queue). Ope
 both go straight to one chunk, as in CH-2, and the offer then reads `You chose one chunk.` (LarkCode may judge the
 request small or big outright; then try one nearer 200 changed lines.)
 
+### CH-10b A small change stays small
+
+1. With no task under way, in Code mode, ask for an image from another project on your computer: `Use the logo in the
+   other-site repo for this site's header and browser icon`.
+2. When the chunk is on show, say it is wrong: `That's the wrong logo, use the one with the yellow background`.
+3. Say it in a way that starts over: `Scrap this and do it again with the white logo`.
+4. Ask only for a file to be moved: `Move docs/logo.png to public/`.
+5. Ask for a full plan for a feature of about 100 lines, and approve its HLD.
+
+**Expected:** 1. LarkCode looks in the other project, asks to copy the image, then shows one chunk; the page shows that
+image. 2 and 3. It copies the right image and shows the change again in one chunk. Neither writes an HLD or an LLD, and
+3 says the old try is saved in a checkpoint. 4. It asks to run the move and reports it, with no chunk. 5. The LLD is
+short, with about two chunks, and only diagrams that help.
+
 ## Margin notes, the Code panel and explain mode (MN)
 
 Explanations outlive the chunk: approved chunks' annotations and explain mode's answers are saved as margin notes and
@@ -2804,6 +2830,17 @@ width once it is selected.
 **Expected:** 1. The last rows sit at the bottom of the panel; there is no black bar under them and no empty strip
 below the panel. 2. Only the terminal's own scrollback moves; the header and the window never shift. 3. The panel
 shrinks with the window (down to its smallest height) and nothing in the window scrolls.
+
+### TM-14 The chat box stays in view with the terminal open
+
+1. Open a project with a chunk waiting for your decision and show the terminal. Make the window short, or drag the
+   terminal's top edge up.
+2. While LarkCode works, attach an image, type a message and press Enter to queue it. Queue two more.
+3. Type several lines in the chat box, then drag the terminal's top edge as high as it goes.
+
+**Expected:** the whole chat box, with its buttons, is always in view above the terminal. The newest queued message is
+scrolled into view as it is queued. The decision card and the queue scroll when they don't fit, and a few lines of the
+conversation stay above them.
 
 ## Runnable from the start (RF)
 
@@ -5672,7 +5709,30 @@ project's window to the front, also when it was minimized.
 
 1. Stay in LarkCode while a chunk is written.
 2. Switch away while a chunk is written, wait for the notification, then come back without clicking it.
-3. Switch away while the HLD is written.
+3. Approve the HLD or the LLD, or go back a chunk, and switch away at once.
 
-**Expected:** 1. No notification. 2. It is gone from the notification center. 3. No notification: only chunks, quizzes
-and manual tests send one.
+**Expected:** 1. No notification. 2. It is gone from the notification center. 3. No notification for the approval
+or for going back: the next one comes when the LLD or the chunk is written.
+
+### NT-3 The HLD and the LLD while you are in another app
+
+1. Ask for something that needs a plan, answer its questions, then switch to another app while the HLD is written.
+2. Click the notification, ask for a change to the HLD, and switch away again.
+3. Approve the HLD and switch away while the LLD is written. Then ask for a change to the LLD and switch away again.
+4. During the chunks, ask for a change that affects later chunks, and switch away while the LLD is updated.
+
+**Expected:** 1 and 2. "HLD ready in <project>", with the HLD's title. 3. "LLD ready in <project>", with the number of
+chunks. 4. "LLD changes ready in <project>". Clicking each one brings the project's window to the front.
+
+### NT-4 Allowing notifications on macOS
+
+1. Run `pnpm desktop` on a Mac that never ran this version, and start a step.
+2. Press Allow, switch to another app, and click the notification when it comes.
+3. In a macOS account that never ran LarkCode, start a step, press Don't Allow, switch away until the step is done, and come back.
+4. Choose **LarkCode > Notifications…**, then **Send a Test**. Do it again with **Open System Settings**.
+5. Install the app from its .dmg and repeat steps 1 and 2 with it.
+
+**Expected:** 1. macOS asks whether "LarkCode" may send notifications, while you are still in the app. 2. It has the
+LarkCode icon and brings the project's window to the front; no other app opens. 3. A message says notifications are off,
+once, with a button that opens LarkCode's page in System Settings. 4. The test shows when they are allowed. The settings
+open on LarkCode's page. 5. The same as 1 and 2.

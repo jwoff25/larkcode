@@ -17,6 +17,7 @@ import {
   type PlanIssue,
   PROTECTED_FILES_RULE,
   RUNNABLE_FIRST_RULE,
+  SMALL_CHANGE_MAX_LINES,
   SPLIT_BY_FEATURE_RULE,
 } from "./chunk-plan.js";
 import { DESIGN_PLAN_RULE, mocksOf } from "./design-code.js";
@@ -81,10 +82,10 @@ export interface OutlineOutput {
 }
 
 /**
- * Problems with a Low Level Design: code blocks long enough to be whole functions and, unless `quick`, a missing
- * architecture or flow diagram. Pure, so it runs inside schema validation.
+ * Problems with a Low Level Design: code blocks long enough to be whole functions and, unless the work `isSmall`, a
+ * missing architecture or flow diagram. Pure, so it runs inside schema validation.
  */
-export function lldIssues(design: LldDesign, quick: boolean): PlanIssue[] {
+export function lldIssues(design: LldDesign, isSmall: boolean): PlanIssue[] {
   const issues: PlanIssue[] = [];
   const texts: [keyof LldDesign, string][] = [
     ["overview", design.overview],
@@ -101,7 +102,7 @@ export function lldIssues(design: LldDesign, quick: boolean): PlanIssue[] {
       }
     }
   }
-  if (quick) return issues;
+  if (isSmall) return issues;
   const kinds = new Set(design.diagrams.map((d) => d.kind));
   if (!kinds.has("architecture")) {
     issues.push({ path: ["design", "diagrams"], message: "the LLD needs an architecture diagram first" });
@@ -322,6 +323,13 @@ export function repairOutlineChunks(
   });
 }
 
+/** Whether the whole plan is no bigger than a small change (`SMALL_CHANGE_MAX_LINES`), so its design needs no diagrams. */
+function isSmallWork(chunks: readonly OutlinedChunk[]): boolean {
+  let lines = 0;
+  for (const chunk of chunks) lines += chunk.estLines;
+  return lines <= SMALL_CHANGE_MAX_LINES;
+}
+
 /**
  * The outline's output schema for one project: shape, then `repairOutlineChunks`, then `lldIssues` and the
  * `outlineIssues` the repair couldn't fix.
@@ -331,7 +339,8 @@ export function outlineOutputSchema(existingPaths: readonly string[], quick = fa
     .strictObject({ design: LldDesignSchema, chunks: z.array(OutlinedChunkSchema).min(1).max(MAX_PLAN_CHUNKS) })
     .transform((outline) => ({ ...outline, chunks: repairOutlineChunks(outline.chunks, existingPaths) }))
     .superRefine((outline, ctx) => {
-      for (const issue of [...lldIssues(outline.design, quick), ...outlineIssues(outline.chunks, existingPaths)]) {
+      const isSmall = quick || isSmallWork(outline.chunks);
+      for (const issue of [...lldIssues(outline.design, isSmall), ...outlineIssues(outline.chunks, existingPaths)]) {
         ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
       }
     });
@@ -357,6 +366,10 @@ export function outlinePrompt(
       "payloads, as Markdown tables or short type sketches). Never write whole functions: illustrate an important " +
       `point with a short snippet or pseudocode, at most ${MAX_LLD_SNIPPET_LINES} lines.\n\n` +
       `${DIAGRAM_RULES}\n\n` +
+      "Fit the design to the work. When all of it comes to about " +
+      `${SMALL_CHANGE_MAX_LINES} lines or fewer, keep overview and dataSchemas to a few sentences each ("None." when ` +
+      "nothing is stored or exchanged), show only the files that change in fileStructure, and leave out every " +
+      "diagram that wouldn't tell the user something the text doesn't: none at all is fine then.\n\n" +
       "Then the chunks. Don't write code: each chunk's code is written later, " +
       "when the user reaches it, against the project as it is then. So the plan must carry everything needed to " +
       "write that code on target: in items, list every function, class, component, route, type, constant, config " +
@@ -371,8 +384,9 @@ export function outlinePrompt(
       "- One piece of behaviour per chunk. A chunk may touch several files when that behaviour needs them, such as " +
       "a function, its test and the line that wires it in.\n" +
       "- Size chunks to the line budget and give estLines, your estimate of the lines each chunk adds plus " +
-      "removes. A small feature is usually 6 to 10 chunks. Number them 001, 002, ... in order. dependsOn lists " +
-      "the earlier chunks a chunk builds on.\n" +
+      "removes. The number of chunks follows from the work: its lines divided by the budget, and no more. Work that " +
+      "fits one chunk is one chunk; never split it, or add work, to have more of them. Number them 001, 002, ... in " +
+      "order. dependsOn lists the earlier chunks a chunk builds on.\n" +
       "- files lists every file the chunk changes, and every file has at least one item.\n" +
       "- boilerplate is only for chunks of scaffolding, config or data with no program code.\n" +
       `${CHUNK_TITLE_RULE}\n` +

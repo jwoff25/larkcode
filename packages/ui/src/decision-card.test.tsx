@@ -2,7 +2,7 @@ import type { HarnessView, SessionView } from "@larkcode/rpc";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
-import { fakeSession, harnessView, planChunk, result, sessionView } from "./test-fixtures.js";
+import { fakeSession, findPanel, harnessView, planChunk, result, sessionView } from "./test-fixtures.js";
 
 const plan = { chunks: [planChunk("001", "approved")] };
 const done = (overrides: Partial<HarnessView> = {}): SessionView =>
@@ -18,7 +18,7 @@ async function openApp(view: SessionView, overrides: Parameters<typeof fakeSessi
   });
   render(<App client={session.client} />);
   fireEvent.click(await screen.findByRole("button", { name: /demo/ }));
-  await screen.findByRole("region", { name: "Chat" });
+  await findPanel("Chat");
   return session;
 }
 

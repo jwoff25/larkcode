@@ -35,6 +35,7 @@ import {
   initHarness,
   isPrefetchUsable,
   isReadOnly,
+  isSmallSize,
   type KeyedEndpoint,
   LarkCodeError,
   type LoadedAttachments,
@@ -58,6 +59,7 @@ import {
   providerForRole,
   providerKeyName,
   ReadOnlyModeError,
+  type RestartResult,
   type RestartTarget,
   ResumeJournal,
   readBrowsableFile,
@@ -67,6 +69,7 @@ import {
   readTokenUsage,
   recordChatTurn,
   recoverHarness,
+  redoSmallChange,
   reexplainChunk,
   reject,
   reopenChatOffer,
@@ -82,6 +85,7 @@ import {
   setChatMode,
   skipManualTests,
   skipQuiz,
+  smallChangeOf,
   startManualTests,
   startNewTask,
   startQuiz,
@@ -136,7 +140,9 @@ export interface SessionServiceOptions {
   projectRoot: string;
   /** Sends progress and questions to the client. */
   notify: RpcServer["notify"];
-  /** Called when an action ends with something new for the user: a chunk to review, a quiz or manual tests. */
+  /** Called when an action the user started begins. */
+  onStart?: () => void;
+  /** Called when an action ends with something new for the user: an HLD, LLD or chunk to review, a quiz or manual tests. */
   onReady?: (step: ReadyStep) => void;
   /**
    * The environment, read afresh for each action (keys saved in the app join it): API keys are read from it, and
@@ -423,6 +429,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       turn = context.turn;
       journal = context.journal;
       notices = context.notices;
+      if (trigger) options.onStart?.();
       try {
         await withActivity(activity, () => action(context));
       } catch (err) {
@@ -568,6 +575,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     });
     if (result.outcome === "proposed") {
       ctx.notices.push("LarkCode proposes changes to the rest of the LLD. Look them over in the Plan tab.");
+      ctx.ready = { kind: "lld-changes" };
       return;
     }
     ctx.notices.push("No later chunk depends on the change, so the plan stays as it is.");
@@ -633,6 +641,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     ctx.notices.push(
       `Wrote the HLD: **${result.draft.title}**. Read it in the Plan tab, then approve it, or tell me what to change.`,
     );
+    ctx.ready = { kind: "hld", title: result.draft.title };
   };
 
   const reviseSpec = async (
@@ -653,6 +662,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       },
     );
     ctx.notices.push(`Revised the HLD: **${result.draft.title}**. Approve it when it looks right.`);
+    ctx.ready = { kind: "hld", title: result.draft.title };
   };
 
   const writePlan = async (
@@ -673,6 +683,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     ctx.notices.push(
       `${feedback === undefined ? "Wrote the LLD" : fresh ? "Wrote a new LLD" : "Revised the LLD"}: ${count} chunk${count === 1 ? "" : "s"}. Look it over in the Plan tab, then approve it.`,
     );
+    ctx.ready = { kind: "lld", chunkCount: count };
   };
 
   /** Does a request in chunks split by feature, planned without review stops, and shows the first one. */
@@ -773,7 +784,9 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     if (route === "answer") return setRoute("answer");
     if (route === "session" && move) {
       setRoute("session");
-      return moveSession(ctx, move, { pending, offers }, attachments);
+      const isSmall = mode === "code" && isSmallSize(triage.estimatedLines);
+      const small = isSmall ? { change: triage.change ?? undefined, estimatedLines: triage.estimatedLines } : undefined;
+      return moveSession(ctx, move, { pending, offers, small }, attachments);
     }
     if (route === "feedback") {
       setRoute("feedback");
@@ -781,7 +794,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       if (phase === "SPEC_REVIEW") return reviseSpec(ctx, message, attachments);
       // The plan's writers get attached text files in the feedback; images only reach the spec's writer.
       const feedback = withAttachments(message, attachments);
-      if (phase === "PLAN_REVIEW") return writePlan(ctx, feedback);
+      if (phase === "PLAN_REVIEW") return (await isSmallTask()) ? redoSmall(ctx, feedback) : writePlan(ctx, feedback);
       return runReplan(ctx, feedback);
     }
     // New work covers every request still waiting for a plan, not just this message.
@@ -929,29 +942,46 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     return followUp(ctx, "Your fix request is saved.", () => presentNext(ctx, true));
   };
 
+  /** Says what starting over took out of the user's files, and where it is kept. */
+  const reportRestart = (ctx: ActionContext, { moved, undoneChunks: count, saved }: RestartResult): void => {
+    if (moved) markStartsOver(ctx);
+    if (count > 0) ctx.notices.push(`Took ${count} chunk${count === 1 ? "" : "s"} out of your files.`);
+    if (saved) {
+      ctx.notices.push(`Everything as it was is saved in the checkpoint \`${saved.ref}\`, in case you want it back.`);
+    }
+  };
+
+  /** Whether the task under way is a small change, which has no LLD to write again. */
+  const isSmallTask = async (): Promise<boolean> =>
+    smallChangeOf(await new HarnessStore(root).readPlan()) !== undefined;
+
+  /** Does the small change under way again, in one chunk, with what the user now wants different. */
+  const redoSmall = async (ctx: ActionContext, note: string): Promise<void> => {
+    stopPrefetch();
+    progress("Saving a checkpoint, then doing the change again...");
+    const { restart: restarted, chunk } = await redoSmallChange(root, note, { signal: ctx.signal });
+    reportRestart(ctx, restarted);
+    progress(`Doing it in one chunk: ${chunk.title}`);
+    return followUp(ctx, "Your request is saved.", () => presentNext(ctx));
+  };
+
   /**
    * Starts the task over from `target` (see `restartSession`) and says where it stands. With `note`, carries on
-   * straight away: rewrites the plan or the spec from it, or writes a spec for it as a new request.
+   * straight away: does a small change again, rewrites the plan or the spec from the note, or takes it as a new
+   * request, done in one chunk when it is `small` and with a spec first otherwise.
    */
   const restart = async (
     ctx: ActionContext,
     target: RestartTarget,
     note: string | undefined,
     attachments: LoadedAttachments = NO_ATTACHMENTS,
+    small?: SmallSize,
   ): Promise<void> => {
-    progress(RESTART_STEPS[target]);
-    const result = await restartSession(root, target, { signal: ctx.signal });
-    if (result.moved) markStartsOver(ctx);
-    if (result.undoneChunks > 0) {
-      const count = result.undoneChunks;
-      ctx.notices.push(`Took ${count} chunk${count === 1 ? "" : "s"} out of your files.`);
-    }
-    if (result.saved) {
-      ctx.notices.push(
-        `Everything as it was is saved in the checkpoint \`${result.saved.ref}\`, in case you want it back.`,
-      );
-    }
     const hasNote = note !== undefined && note.trim() !== "";
+    if (target === "plan" && hasNote && (await isSmallTask()))
+      return redoSmall(ctx, withAttachments(note, attachments));
+    progress(RESTART_STEPS[target]);
+    reportRestart(ctx, await restartSession(root, target, { signal: ctx.signal }));
     switch (target) {
       case "plan":
         // A note asks for a new plan: written from the HLD alone, never as a revision of the one thrown away.
@@ -965,6 +995,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         ctx.notices.push("Back at the HLD's review. Approve it to plan again, or tell me what to change.");
         return;
       case "fresh":
+        if (hasNote && small) return smallChange(ctx, { ...small, request: withAttachments(note, attachments) });
         if (hasNote) return writeFullSpec(ctx, note, attachments);
         ctx.notices.push("Started over with a blank request. Describe what to build in the chat.");
         return;
@@ -1032,7 +1063,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   const moveSession = async (
     ctx: ActionContext,
     move: SessionMove,
-    { pending, offers }: Pick<TriageResult, "pending" | "offers">,
+    { pending, offers, small }: Pick<TriageResult, "pending" | "offers"> & { small: SmallSize | undefined },
     attachments: LoadedAttachments,
   ): Promise<void> => {
     const startPending = (kind: OfferChoice): Promise<void> => {
@@ -1065,7 +1096,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       case "restart-spec":
         return restart(ctx, "spec", note, attachments);
       case "start-fresh":
-        return restart(ctx, "fresh", note, attachments);
+        return restart(ctx, "fresh", note, attachments, small);
       case "draft-hld":
         return startPending("plan");
       case "one-chunk":
@@ -1550,6 +1581,9 @@ const RESTART_LABELS: Readonly<Record<RestartTarget, string>> = {
   spec: "Start fresh from the HLD",
   fresh: "Start a new task",
 };
+
+/** A small change as the planner sized it up, without the request it is for. */
+type SmallSize = Omit<SmallChangeRequest, "request">;
 
 /** The step shown while each restart runs. */
 const RESTART_STEPS: Readonly<Record<RestartTarget, string>> = {

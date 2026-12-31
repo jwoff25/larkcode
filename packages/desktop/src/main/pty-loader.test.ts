@@ -14,11 +14,11 @@ const isWindows = process.platform === "win32";
 
 describe("node-pty's macOS helper", () => {
   it("is looked for in the prebuilt and compiled folders, outside the asar archive", () => {
-    expect(
-      spawnHelperPaths("/Apps/LarkCode.app/Contents/Resources/app.asar/node_modules/node-pty", "darwin", "arm64"),
-    ).toEqual([
-      "/Apps/LarkCode.app/Contents/Resources/app.asar.unpacked/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper",
-      "/Apps/LarkCode.app/Contents/Resources/app.asar.unpacked/node_modules/node-pty/build/Release/spawn-helper",
+    const resources = join("/Apps", "LarkCode.app", "Contents", "Resources");
+    const unpacked = join(resources, "app.asar.unpacked", "node_modules", "node-pty");
+    expect(spawnHelperPaths(join(resources, "app.asar", "node_modules", "node-pty"), "darwin", "arm64")).toEqual([
+      join(unpacked, "prebuilds", "darwin-arm64", "spawn-helper"),
+      join(unpacked, "build", "Release", "spawn-helper"),
     ]);
     expect(spawnHelperPaths("/repo/node_modules/node-pty", "linux", "x64")).toEqual([]);
   });

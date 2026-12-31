@@ -27,6 +27,11 @@ export function canNotarize(env: Env): boolean {
   return apiKey || appleId;
 }
 
+/** Whether macOS builds are signed with the developer's certificate (`CSC_LINK`, or `CSC_NAME` in the keychain). */
+export function canSignMac(env: Env): boolean {
+  return Boolean(env.CSC_LINK || env.CSC_NAME);
+}
+
 /** Windows signing with Azure Trusted Signing, when its account is configured. */
 export function azureSignOptions(env: Env): Record<string, string> | undefined {
   const endpoint = env.AZURE_TRUSTED_SIGNING_ENDPOINT;
@@ -53,6 +58,7 @@ export function homepage(env: Env): string | undefined {
 export function builderConfig(env: Env): Record<string, unknown> {
   const repository = releaseRepository(env);
   const azure = azureSignOptions(env);
+  const isMacSigned = canSignMac(env);
   const home = homepage(env);
   // A .deb must name a home page; without one (a local build), only the AppImage is made.
   const linuxTargets = home ? ["AppImage", "deb"] : ["AppImage"];
@@ -73,10 +79,12 @@ export function builderConfig(env: Env): Record<string, unknown> {
     // would need a cross compiler.
     npmRebuild: false,
     // A plain package name for the installed app (updater cache folder, .deb package name).
-    extraMetadata: { name: "larkcode", ...(home ? { homepage: home } : {}) },
+    // `isMacSigned` tells the installed app whether macOS will let it replace itself (updates.ts).
+    extraMetadata: { name: "larkcode", isMacSigned, ...(home ? { homepage: home } : {}) },
+    // No version in the names, so releases/latest/download/<name> is always the newest installer (docs/RELEASING.md).
     // electron-builder's own placeholders, not a template literal.
     // biome-ignore lint/suspicious/noTemplateCurlyInString: see above
-    artifactName: "${productName}-${version}-${os}-${arch}.${ext}",
+    artifactName: "${productName}-${os}-${arch}.${ext}",
     // Without a repository the build still works, but can't update itself (the app then says so).
     publish: repository
       ? [{ provider: "github", owner: repository.owner, repo: repository.repo, releaseType: "draft" }]
@@ -88,7 +96,10 @@ export function builderConfig(env: Env): Record<string, unknown> {
         { target: "dmg", arch: ["arm64", "x64"] },
         { target: "zip", arch: ["arm64", "x64"] },
       ],
-      hardenedRuntime: true,
+      // Without a certificate, an ad-hoc signature: macOS calls a download whose signature is broken "damaged" and
+      // offers no way to open it. The hardened runtime would stop an ad-hoc signed app loading its own frameworks.
+      ...(isMacSigned ? {} : { identity: "-" }),
+      hardenedRuntime: isMacSigned,
       entitlements: "build/entitlements.mac.plist",
       entitlementsInherit: "build/entitlements.mac.plist",
       notarize: canNotarize(env),

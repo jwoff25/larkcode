@@ -120,8 +120,11 @@ export function oversizedAttachmentMessage(name: string, kind: "image" | "text",
     : `Can't attach \`${name}\`: it is ${formatBytes(bytes)}, and text files can be at most ${limit}. Attach the part that matters.`;
 }
 
-/** What a file's whole content is when it stands for a file the user sent in the chat (see `chatFileStandIn`). */
-const CHAT_FILE_STAND_IN = /^\s*larkcode-file:([^\r\n]+?)\s*$/;
+/**
+ * What a file's whole content is when it stands for a file the user sent in the chat (see `chatFileStandIn`). Models
+ * put it in quotes or end it with a colon now and then, which no file's name has.
+ */
+const CHAT_FILE_STAND_IN = /^\s*[`"]?larkcode-file:([^\r\n]+?)[`":]*\s*$/;
 
 /**
  * The content a model gives a project file to say it is the chat file `name`: LarkCode writes the file's real bytes in

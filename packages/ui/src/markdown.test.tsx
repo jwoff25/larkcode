@@ -4,7 +4,7 @@ import { AnnotatedCode } from "./annotated-code.js";
 import { App } from "./app.js";
 import { InlineMarkdown, Markdown, parseBlocks, RichText } from "./chat/markdown.js";
 import { QuestionCard } from "./chat/turn-view.js";
-import { fakeSession, harnessView, planChunk, sessionView } from "./test-fixtures.js";
+import { fakeSession, findPanel, harnessView, planChunk, sessionView } from "./test-fixtures.js";
 
 /** A spec as core's `renderSpec` writes it. */
 const SPEC = [
@@ -218,7 +218,7 @@ describe("model-written text elsewhere", () => {
     const session = fakeSession({ "app.chooseProject": vi.fn(async () => view) });
     render(<App client={session.client} />);
     fireEvent.click(screen.getByRole("button", { name: "Open a project folder…" }));
-    const plan = await screen.findByRole("region", { name: "LLD" });
+    const plan = await findPanel("LLD");
 
     expect(within(plan).getByText("sum", { selector: "code" })).toBeTruthy();
     expect(within(plan).getByText("reduce", { selector: "strong" })).toBeTruthy();

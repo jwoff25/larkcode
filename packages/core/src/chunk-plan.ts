@@ -220,6 +220,12 @@ export function chunkContents(
 /** The most lines (added plus removed) a change may take for the chat to do it in one chunk without asking. */
 export const SMALL_CHANGE_MAX_LINES = 200;
 
+/** The one chunk of a small change (see `startSmallChange`), or undefined when `plan` was planned in chunks. */
+export function smallChangeOf(plan: Plan): PlanChunk | undefined {
+  const [only, ...others] = plan.chunks;
+  return only?.wholeRequest && others.length === 0 ? only : undefined;
+}
+
 /** What a chunk's line limit depends on. */
 type SizedChunk = Pick<PlanChunk, "boilerplate" | "wholeRequest">;
 
@@ -362,8 +368,8 @@ export function chunkPlanPrompt(answerKeyPaths: readonly string[]): RolePrompt<C
       `${HUMAN_ORDER_RULE}\n` +
       "- One piece of behaviour per chunk. A chunk may touch several files when that behaviour needs them, such as " +
       "a function, its test and the line that wires it in.\n" +
-      "- Size chunks to the line budget; a small feature is usually 6 to 10 chunks. Number them 001, 002, ... in " +
-      "order. dependsOn lists the earlier chunks a chunk builds on.\n" +
+      "- Size chunks to the line budget; the number of chunks follows from the work, and work that fits one chunk is " +
+      "one chunk. Number them 001, 002, ... in order. dependsOn lists the earlier chunks a chunk builds on.\n" +
       "- files lists every file the chunk changes. Every answer-key file must be delivered by some chunk.\n" +
       "- When several chunks build up one file, every chunk except the last one to touch it gives that file's " +
       "full contents after the chunk in intermediate. Leave intermediate empty otherwise. Intermediate contents " +

@@ -3,12 +3,22 @@
 All notable changes to LarkCode. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project uses [semantic versioning](https://semver.org/) (before 1.0, minor versions may break things).
 
-## [0.1.0] - unreleased
+## [Unreleased]
+
+### Changed
+
+- A chunk that passes its build and tests is held back by its reviews for 3 minutes at most, or 5 when the logic review
+  found bugs. What is still open then is listed in the chat for you to judge.
+- Problems with a page LarkCode made up to see a chunk's screens are no longer sent back as problems with the chunk.
+- A test a model tries out that runs into the time limit is reported as such, not as a failure.
+
+## [0.1.0] - 2026-12-31
 
 The first public release.
 
 ### Added
 
+- Installers for macOS, Windows and Linux with links that always download the newest version.
 - Language guides: for 15 languages, how a project is built and tested and what to look out for. The models only get the
   guides of the languages a chunk or task is in, and `larkcode skills` shows which.
 - Games and native apps: LarkCode has the program draw its screens to picture files and compares them with the approved
@@ -25,6 +35,8 @@ The first public release.
 
 ### Security
 
+- A deny or ask rule on a folder that is a link now covers what it leads to, and a project opened through a link is saved
+  in a checkpoint before the chat changes it.
 - Pages opened for the design review, and the mocks LarkCode checks before you see them, can only load files of their
   project, and never its env files. A mock can no longer run scripts by hiding LarkCode's rules in a comment.
 - Commands the chat runs no longer show the model the values in your env files, or follow a link out of the project
@@ -35,10 +47,6 @@ The first public release.
 
 ### Changed
 
-- A chunk that passes its build and tests is held back by its reviews for 3 minutes at most, or 5 when the logic review
-  found bugs. What is still open then is listed in the chat for you to judge.
-- Problems with a page LarkCode made up to see a chunk's screens are no longer sent back as problems with the chunk.
-- A test a model tries out that runs into the time limit is reported as such, not as a failure.
 - Commands the chat runs may take up to 15 minutes, so installs and builds finish, and the chat shows their progress.
 - A small change is named after the first sentence of your request, and long names are cut between words.
 - A finished task's request, designs and plan are kept in the state folder (`past-tasks/`) when a new task starts.

@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
 import { stagesFor } from "./stage-bar.js";
-import { fakeSession, harnessView, planChunk, result, sessionView } from "./test-fixtures.js";
+import { fakeSession, findPanel, harnessView, planChunk, result, sessionView } from "./test-fixtures.js";
 
 function states(overrides: Partial<HarnessView>): string[] {
   return stagesFor(harnessView(overrides)).map((stage) => `${stage.label}:${stage.state}`);
@@ -96,7 +96,7 @@ describe("the stage bar", () => {
     expect(screen.getByRole("region", { name: "HLD" })).toBeTruthy();
 
     fireEvent.click(within(bar).getByRole("button", { name: "LLD" }));
-    expect(await screen.findByRole("region", { name: "LLD" })).toBeTruthy();
+    expect(await findPanel("LLD")).toBeTruthy();
 
     fireEvent.click(current);
     await waitFor(() => expect(activeTab()).toBe("Changes"));

@@ -254,7 +254,7 @@ This is the core loop with real models. Use the `wc` project (pro mode, so chunk
 - [ ] **M2-5** Add a sentence of your own to the spec's Design section, then
       `larkcode spec --feedback "also support reading from stdin"`. The new spec covers stdin and keeps your sentence.
 - [ ] **M2-2 (plan)** `larkcode approve`, then `larkcode plan`. Progress lines for the hidden answer key, its checks,
-      and `Building after chunk NNN of M...` per chunk; then the plan (usually 6 to 10 chunks, each within its line
+      and `Building after chunk NNN of M...` per chunk; then the plan (as many chunks as the work needs, each within its line
       budget). No answer-key code is shown. `git status` shows no new source files. Running `larkcode plan` again
       shows the same plan instantly.
 - [ ] **M2-6** (P2) `larkcode plan --feedback "merge the test chunks into the chunks they test"` gives a new plan
@@ -477,7 +477,7 @@ Copy the snapshot (`cp -R wc-plan r7 && cd r7`; it is pro mode) and start
 
 ### Run 8: A local installer (20 minutes, P1)
 
-- [ ] **M9-3** `pnpm dist` from the repo root writes `LarkCode-0.1.0-mac-<arch>.dmg` and `.zip` to
+- [ ] **M9-3** `pnpm dist` from the repo root writes `LarkCode-mac-<arch>.dmg` and `.zip` to
       `packages/desktop/release/`. Open the dmg, drag LarkCode to Applications, open it. It is unsigned, so macOS blocks
       it the first time: System Settings → Privacy & Security → **Open Anyway**. It starts on the project picker, with
       the stepped-bars icon; About LarkCode says 0.1.0.
