@@ -1,6 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { APP_ID, azureSignOptions, builderConfig, canNotarize, homepage, releaseRepository } from "./builder-config.js";
+import {
+  APP_ID,
+  azureSignOptions,
+  builderConfig,
+  canNotarize,
+  emptySigningVariables,
+  homepage,
+  releaseRepository,
+} from "./builder-config.js";
 
 describe("the electron-builder configuration", () => {
   it("ships node-pty, the only runtime dependency, outside the asar archive without rebuilding it", async () => {
@@ -63,6 +71,11 @@ describe("the electron-builder configuration", () => {
     expect(config.mac).not.toHaveProperty("identity");
     expect(config.extraMetadata).toMatchObject({ isMacSigned: true });
     expect(builderConfig({ CSC_LINK: "" }).mac).toMatchObject({ identity: "-" });
+  });
+
+  it("finds the signing variables a missing secret leaves empty, which would break an unsigned build", () => {
+    expect(emptySigningVariables({ CSC_LINK: "", CSC_KEY_PASSWORD: "" })).toEqual(["CSC_LINK", "CSC_KEY_PASSWORD"]);
+    expect(emptySigningVariables({ CSC_LINK: "base64", CSC_KEY_PASSWORD: "pw" })).toEqual([]);
   });
 
   it("notarizes only with a complete set of Apple credentials", () => {

@@ -32,6 +32,11 @@ export function canSignMac(env: Env): boolean {
   return Boolean(env.CSC_LINK || env.CSC_NAME);
 }
 
+/** The signing variables that are set but empty, as the release workflow leaves them when a secret isn't there. */
+export function emptySigningVariables(env: Env): string[] {
+  return ["CSC_LINK", "CSC_KEY_PASSWORD", "CSC_NAME"].filter((name) => env[name] === "");
+}
+
 /** Windows signing with Azure Trusted Signing, when its account is configured. */
 export function azureSignOptions(env: Env): Record<string, string> | undefined {
   const endpoint = env.AZURE_TRUSTED_SIGNING_ENDPOINT;

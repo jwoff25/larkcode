@@ -54,6 +54,9 @@ jobs:
       - run: pnpm --filter @larkcode/desktop dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          # Set but empty, as in the release workflow when there is no certificate.
+          CSC_LINK: ""
+          CSC_KEY_PASSWORD: ""
       - name: Start the packaged app
         shell: bash
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node packages/desktop/smoke-packaged.mjs
