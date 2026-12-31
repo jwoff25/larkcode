@@ -2,9 +2,9 @@
 // an ID of its own, so the Dock and notifications say LarkCode. electron.vite.config.ts starts it. The logic is in
 // src/build/dev-app-name.mjs (tested there), plain JavaScript so any Node 22 runs it.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appBundleOf, renameBundle, SOURCE_APP_ID, sourceAppOf } from "./src/build/dev-app-name.mjs";
 
@@ -55,14 +55,20 @@ function register(bundle) {
   }
 }
 
-/** Copies Electron.app to `app` and makes it LarkCode's. The copy gets its name last, so a half-made one never runs. */
+/**
+ * Copies Electron.app to `app` and makes it LarkCode's. The copy is made in a folder of its own and moved out last, so a
+ * half-made one never runs. It has its final file name from the start, because macOS can keep showing the first one.
+ */
 function makeSourceApp(electronApp, app) {
-  const draft = `${app}.new`;
-  rmSync(draft, { recursive: true, force: true });
+  const draftFolder = join(dirname(app), ".larkcode-draft");
+  const draft = join(draftFolder, basename(app));
+  rmSync(draftFolder, { recursive: true, force: true });
+  mkdirSync(draftFolder);
   // -c clones the files on APFS: it takes no time and no space.
   execFileSync("cp", ["-Rc", electronApp, draft], { stdio: "ignore" });
   brandSourceApp(draft);
   renameSync(draft, app);
+  rmSync(draftFolder, { recursive: true, force: true });
 }
 
 function brandSourceApp(bundle) {
