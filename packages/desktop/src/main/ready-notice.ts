@@ -2,6 +2,9 @@ import { assertNever } from "@larkcode/schema";
 
 /** Something a step finished that now waits for the user. */
 export type ReadyStep =
+  | { kind: "hld"; title: string }
+  | { kind: "lld"; chunkCount: number }
+  | { kind: "lld-changes" }
   | { kind: "chunk"; title: string; position: number; total: number }
   | { kind: "quiz"; chunkTitle: string }
   | { kind: "manual-tests"; chunkTitle: string; count: number };
@@ -35,6 +38,18 @@ export interface ReadyNotifier {
 /** The notification for `step` in the project called `projectName`. */
 export function readyNotice(step: ReadyStep, projectName: string): Notice {
   switch (step.kind) {
+    case "hld":
+      return { title: `HLD ready in ${projectName}`, body: `${step.title} is ready to review.` };
+    case "lld":
+      return {
+        title: `LLD ready in ${projectName}`,
+        body: `The plan of ${step.chunkCount} chunk${step.chunkCount === 1 ? "" : "s"} is ready to review.`,
+      };
+    case "lld-changes":
+      return {
+        title: `LLD changes ready in ${projectName}`,
+        body: "The proposed changes to the rest of the plan are ready to review.",
+      };
     case "chunk":
       return {
         title: `Chunk ready in ${projectName}`,

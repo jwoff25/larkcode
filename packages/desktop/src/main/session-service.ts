@@ -136,7 +136,7 @@ export interface SessionServiceOptions {
   projectRoot: string;
   /** Sends progress and questions to the client. */
   notify: RpcServer["notify"];
-  /** Called when an action ends with something new for the user: a chunk to review, a quiz or manual tests. */
+  /** Called when an action ends with something new for the user: an HLD, LLD or chunk to review, a quiz or manual tests. */
   onReady?: (step: ReadyStep) => void;
   /**
    * The environment, read afresh for each action (keys saved in the app join it): API keys are read from it, and
@@ -568,6 +568,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     });
     if (result.outcome === "proposed") {
       ctx.notices.push("LarkCode proposes changes to the rest of the LLD. Look them over in the Plan tab.");
+      ctx.ready = { kind: "lld-changes" };
       return;
     }
     ctx.notices.push("No later chunk depends on the change, so the plan stays as it is.");
@@ -633,6 +634,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     ctx.notices.push(
       `Wrote the HLD: **${result.draft.title}**. Read it in the Plan tab, then approve it, or tell me what to change.`,
     );
+    ctx.ready = { kind: "hld", title: result.draft.title };
   };
 
   const reviseSpec = async (
@@ -653,6 +655,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       },
     );
     ctx.notices.push(`Revised the HLD: **${result.draft.title}**. Approve it when it looks right.`);
+    ctx.ready = { kind: "hld", title: result.draft.title };
   };
 
   const writePlan = async (
@@ -673,6 +676,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     ctx.notices.push(
       `${feedback === undefined ? "Wrote the LLD" : fresh ? "Wrote a new LLD" : "Revised the LLD"}: ${count} chunk${count === 1 ? "" : "s"}. Look it over in the Plan tab, then approve it.`,
     );
+    ctx.ready = { kind: "lld", chunkCount: count };
   };
 
   /** Does a request in chunks split by feature, planned without review stops, and shows the first one. */

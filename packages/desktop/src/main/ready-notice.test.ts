@@ -6,6 +6,22 @@ const QUIZ: ReadyStep = { kind: "quiz", chunkTitle: "Add the parser" };
 
 describe("readyNotice", () => {
   it.each<[ReadyStep, Notice]>([
+    [
+      { kind: "hld", title: "Word counter" },
+      { title: "HLD ready in demo", body: "Word counter is ready to review." },
+    ],
+    [
+      { kind: "lld", chunkCount: 5 },
+      { title: "LLD ready in demo", body: "The plan of 5 chunks is ready to review." },
+    ],
+    [
+      { kind: "lld", chunkCount: 1 },
+      { title: "LLD ready in demo", body: "The plan of 1 chunk is ready to review." },
+    ],
+    [
+      { kind: "lld-changes" },
+      { title: "LLD changes ready in demo", body: "The proposed changes to the rest of the plan are ready to review." },
+    ],
     [CHUNK, { title: "Chunk ready in demo", body: "Add the parser (2 of 5) is ready to review." }],
     [QUIZ, { title: "Quiz ready in demo", body: "The questions on Add the parser are ready." }],
     [
@@ -20,7 +36,7 @@ describe("readyNotice", () => {
       { kind: "manual-tests", chunkTitle: "Add the parser", count: 0 },
       { title: "Manual tests ready in demo", body: "Add the parser has nothing to test by hand yet." },
     ],
-  ])("names the project and the chunk for %o", (step, notice) => {
+  ])("names the project and what is ready for %o", (step, notice) => {
     expect(readyNotice(step, "demo")).toEqual(notice);
   });
 });

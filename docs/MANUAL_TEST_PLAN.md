@@ -5674,7 +5674,17 @@ project's window to the front, also when it was minimized.
 
 1. Stay in LarkCode while a chunk is written.
 2. Switch away while a chunk is written, wait for the notification, then come back without clicking it.
-3. Switch away while the HLD is written.
+3. Approve the HLD or the LLD, or go back a chunk, and switch away at once.
 
-**Expected:** 1. No notification. 2. It is gone from the notification center. 3. No notification: only chunks, quizzes
-and manual tests send one.
+**Expected:** 1. No notification. 2. It is gone from the notification center. 3. No notification for the approval
+or for going back: the next one comes when the LLD or the chunk is written.
+
+### NT-3 The HLD and the LLD while you are in another app
+
+1. Ask for something that needs a plan, answer its questions, then switch to another app while the HLD is written.
+2. Click the notification, ask for a change to the HLD, and switch away again.
+3. Approve the HLD and switch away while the LLD is written. Then ask for a change to the LLD and switch away again.
+4. During the chunks, ask for a change that affects later chunks, and switch away while the LLD is updated.
+
+**Expected:** 1 and 2. "HLD ready in <project>", with the HLD's title. 3. "LLD ready in <project>", with the number of
+chunks. 4. "LLD changes ready in <project>". Clicking each one brings the project's window to the front.
