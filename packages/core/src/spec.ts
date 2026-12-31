@@ -316,7 +316,10 @@ export const specDraftPrompt: RolePrompt<SpecPromptInput, SpecDraft> = {
     `${DESIGN_REFERENCE_RULE}\n` +
     `${VIEWS_RULE}\n` +
     `- ${SCREEN_MOCK_RULES}\n` +
-    "Keep the scope to what was asked; list sensible extras under outOfScope rather than building them. Record " +
+    "Keep the scope to what was asked; list sensible extras under outOfScope rather than building them. Read the " +
+    "request's own words for its size: something simple, small or a first version gets the plainest behaviour that does " +
+    "everything asked. Recovery, resuming, backups, comparisons, limits and settings nobody asked for are extras too, " +
+    "unless leaving one out would lose the user's work or expose a secret. Record " +
     "each assumption you made and each real design choice (with the reason) in decisions.\n\n" +
     `${HLD_DIAGRAM_RULES}\n\n` +
     "checks are the project's own commands, each a program and its arguments with no shell (for example " +

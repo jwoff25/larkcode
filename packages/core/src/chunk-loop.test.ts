@@ -150,6 +150,21 @@ describe("a chunk written in a loop", () => {
     expect([1, 2, 3, 4].map(reminded)).toEqual([false, true, false, false]);
   });
 
+  it("tells a model that checks in a step of its own to do it in the reply with its changes, once", async () => {
+    const { root } = await justInTimeProject(await tempDir());
+    const { chunker } = await deliver(root, [
+      uses(write(SUM, SUM_V1)),
+      uses(call("run_checks")),
+      uses(write(SUM, `${SUM_V1}// again\n`)),
+      uses(call("run_checks")),
+      uses(call("finish")),
+    ]);
+
+    const reminded = (n: number) =>
+      JSON.stringify(chunker.requests[n]?.messages.at(-1)).includes("end the reply that makes the last change");
+    expect([1, 2, 3, 4].map(reminded)).toEqual([false, true, false, false]);
+  });
+
   it("keeps notes the model writes to itself in tags out of the chat", async () => {
     const { root } = await justInTimeProject(await tempDir());
     const { notes } = await deliver(root, [

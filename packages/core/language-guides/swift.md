@@ -17,6 +17,7 @@ Watch out for
 - Integer overflow crashes. `count` on a String counts characters and is slow; its indices aren't integers. Money is `Decimal`.
 - `Codable` fails on a missing key unless the property is optional: decide what a missing field means. Set the date strategy.
 - SwiftUI: `@State` is private and owned by the view; use `@Observable` for models when the deployment target allows. No work in `body`. List items need stable ids, not their index.
+- Pictures of a Mac screen without showing a window: an `NSHostingView` in an `NSWindow` never ordered in, layout, one turn of the main run loop, then `cacheDisplay`. `ImageRenderer` leaves out split views and native controls. On macOS 26 a `NavigationSplitView`'s sidebar comes out blank: draw its `NSGlassEffectView`'s `contentView` over it the same way. Keep this code out of the app itself.
 - Check that an API exists in the deployment target; otherwise use `if #available`.
 - Foundation differs on Linux: networking is in `FoundationNetworking`, and there is no UIKit, AppKit or SwiftUI.
 

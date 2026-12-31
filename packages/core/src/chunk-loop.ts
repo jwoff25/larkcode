@@ -91,7 +91,8 @@ export const LOOP_FILE_RULES: FileChangeRules = {
 export const LOOP_GUIDE =
   "You work with tools, in as many steps as the work needs. Start with what you don't know: search for the code yours " +
   "builds on and read it. Then make the changes, call `run_checks` in the same reply as the last of them, read what " +
-  "fails, fix the cause, and check again until everything passes. Call several tools at once when they don't depend on each other. You work on a copy: the " +
+  "fails, fix the cause, and check again until everything passes. Call several tools at once when they don't depend on each other. The calls " +
+  "of one reply run in the order you give them, so a check sees the changes before it. You work on a copy: the " +
   "user sees nothing until you finish. Where the text above talks about returning files, change them with the tools " +
   "instead. Before a step that decides something, say in a sentence what you found or what you are about to do; the " +
   "user reads it as you work. When the chunk is complete and the checks pass, call `finish`.";
@@ -343,6 +344,9 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     let stepsToAct = 0;
     let isLastRequest = false;
     let loneLookups = 0;
+    /** Whether the last reply only changed files, and whether the model was told that it could have checked too. */
+    let hasOnlyChanged = false;
+    let isToldToCheckAtOnce = false;
     for (let turn = 1; turn <= MAX_LOOP_TURNS && wasted < MAX_WASTED_TURNS; turn++) {
       if (!(await this.makeRoom())) break;
       const reply = await this.ask(shouldThink);
@@ -396,8 +400,14 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
         continue;
       }
       loneLookups = calls.length === 1 && LOOKING_TOOLS.has(calls[0]?.name ?? "") ? loneLookups + 1 : 0;
+      const isLoneCheck = hasOnlyChanged && calls.length === 1 && calls[0]?.name === "run_checks";
+      hasOnlyChanged = calls.every(({ name }) => CHANGING_TOOLS.has(name));
       if (wasCutOff) this.say(CUT_OFF_NOTE);
       else if (turn === MAX_LOOP_TURNS - LAST_CALL_TURNS) this.say(LAST_CALL_NOTE);
+      else if (isLoneCheck && !isToldToCheckAtOnce) {
+        isToldToCheckAtOnce = true;
+        this.say(LONE_CHECK_NOTE);
+      }
       // Once for each run of them: a model that has to follow one thing to the next can't do otherwise.
       else this.say(loneLookups === LONE_LOOKUPS ? LONE_LOOKUPS_NOTE : "");
       wasted = isWasted ? wasted + 1 : 0;
@@ -816,6 +826,10 @@ const LONE_LOOKUPS = 2;
 
 const LONE_LOOKUPS_NOTE =
   "You are looking things up one step at a time. Ask for everything else you need to see now, as several calls in one reply.";
+
+const LONE_CHECK_NOTE =
+  "You made your changes in one step and checked them in the next. From now on, end the reply that makes the last " +
+  "change with `run_checks`: the calls of one reply run in order, so it sees the changes.";
 
 const NO_TOOL_NOTE = "Keep working with the tools. If the chunk is complete, call finish.";
 const LAST_CALL_NOTE = "Only a few steps are left. Complete the most important part, then call finish.";
