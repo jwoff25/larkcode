@@ -229,6 +229,22 @@ describe("runChatTool", () => {
   });
 
   it.skipIf(process.platform === "win32")(
+    "checkpoints a project opened through a link, and offers no folder of it to always allow",
+    async () => {
+      const { root, other, store } = await setup();
+      const link = join(other, "project");
+      await symlink(root, link);
+      const { options, questions } = toolOptions(store, [{ kind: "once" }]);
+      options.checkpoint = chatCheckpointer(link);
+
+      const result = await runChatTool(link, node(".", "process.exit(0)"), options);
+
+      expect(result.output).toContain("saved in the checkpoint");
+      expect(questions[0]?.always.directories).toEqual([]);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
     "deletes files when the user allows it, asking every time and never touching LarkCode's state",
     async () => {
       const { root, store } = await setup();
