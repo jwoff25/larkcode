@@ -1230,6 +1230,60 @@ describe("the desktop session service", () => {
       expect(sent).toContainEqual({ name: "session.reasoning", params: { delta: "Assessment: quick in 10 lines." } });
     });
 
+    it("does a small change again in one chunk, never with an LLD, when the user wants it different", async () => {
+      const root = await repo();
+      const move = { action: "restart-plan", chunkId: null, note: "Name the constant b instead." };
+      const { handlers, requests } = start(root, {
+        planner: [
+          { ...triage("quick", 10, "I'll add `a`."), change: SMALL_CHANGE },
+          triage("session", 0, "Doing it again.", move),
+        ],
+        chunker: [BOTH_FILES, BOTH_FILES],
+        explainer: [EXPLAINS_BOTH, EXPLAINS_BOTH],
+      });
+      await handlers["session.init"]({ mode: "pro" });
+      await handlers["session.chat"]({ message: "export a", mode: "code" });
+
+      const { view, notices } = await handlers["session.chat"]({ message: "should be called b", mode: "code" });
+
+      expect(view.harness).toMatchObject({
+        phase: "AWAIT_DECISION",
+        request: "export a\n\nName the constant b instead.\n",
+        plan: { chunks: [{ title: "Two constants", wholeRequest: true, status: "presented" }] },
+      });
+      expect(notices[0]).toBe("Took 1 chunk out of your files.");
+      expect(notices.join(" ")).not.toContain("LLD");
+      const [, again, ...more] = requests.get("chunker") ?? [];
+      expect(more).toEqual([]);
+      expect(again?.messages[0]?.content).toContain("Export `a` and `b`.");
+      expect(again?.messages[0]?.content).toContain("this wins:\nName the constant b instead.");
+    });
+
+    it("starts over with a small new request in one chunk, and with a design when nobody sized it", async () => {
+      const root = await repo();
+      await presentFirstChunk(root, {});
+      const move = { action: "start-fresh", chunkId: null, note: "export a and fix the readme" };
+      const chat = start(root, {
+        planner: [{ ...triage("session", 10, "Starting over with that.", move), change: SMALL_CHANGE }],
+        chunker: [BOTH_FILES],
+        explainer: [EXPLAINS_BOTH],
+      });
+
+      const { view } = await chat.handlers["session.chat"]({ message: "scrap it, just export a", mode: "code" });
+
+      expect(view.harness).toMatchObject({
+        phase: "AWAIT_DECISION",
+        request: "export a and fix the readme\n",
+        plan: { chunks: [{ title: "Two constants", wholeRequest: true }] },
+      });
+
+      const unsized = start(root, {
+        planner: [triage("session", 0, "Starting over.", move), NO_QUESTIONS, SPEC_DRAFT],
+      });
+      const planned = await unsized.handlers["session.chat"]({ message: "scrap it for a new app", mode: "code" });
+      expect(planned.view.harness?.phase).toBe("SPEC_REVIEW");
+    });
+
     it("asks one chunk or split when the size is unclear, and does the choice from the planner's first read", async () => {
       const root = await repo();
       const { handlers, requests } = start(root, {

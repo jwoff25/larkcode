@@ -164,6 +164,19 @@ describe("lldIssues", () => {
     ]);
     expect(lldIssues(design, true)).toHaveLength(1);
   });
+
+  it("asks for diagrams only when the whole plan is bigger than a small change", () => {
+    const accepts = (...estLines: number[]) => {
+      const chunks = estLines.map((lines, i) => ({
+        ...outlined(`00${i + 1}`, [`src/${i}.ts`], [item(`f${i}`, `src/${i}.ts`)]),
+        estLines: lines,
+      }));
+      return outlineOutputSchema([]).safeParse({ design: { ...LLD_DESIGN, diagrams: [] }, chunks }).success;
+    };
+    expect(accepts(5)).toBe(true);
+    expect(accepts(100, 100)).toBe(true);
+    expect(accepts(100, 101)).toBe(false);
+  });
 });
 
 describe("outlineIssues", () => {

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, oversizedAttachmentMessage, sniffAttachment } from "./attachment.js";
+import {
+  chatFileNamed,
+  chatFileStandIn,
+  formatBytes,
+  oversizedAttachmentMessage,
+  sniffAttachment,
+} from "./attachment.js";
 import { ChatTriggerSchema } from "./chat.js";
 
 const bytes = (...values: number[]) => new Uint8Array(values);
@@ -58,5 +64,19 @@ describe("ChatTriggerSchema", () => {
         attachments: [{ ...attachment, id: "../../etc/passwd" }],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("chatFileNamed", () => {
+  it("reads a stand-in, also one a model quoted or ended with a colon", () => {
+    for (const content of [
+      chatFileStandIn("my logo.png"),
+      "`larkcode-file:my logo.png`\n",
+      "larkcode-file:my logo.png:",
+    ]) {
+      expect(chatFileNamed(content)).toBe("my logo.png");
+    }
+    expect(chatFileNamed("see larkcode-file:logo.png")).toBeUndefined();
+    expect(chatFileNamed("larkcode-file:../logo.png")).toBeUndefined();
   });
 });

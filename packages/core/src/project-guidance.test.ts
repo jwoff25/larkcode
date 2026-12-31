@@ -101,7 +101,7 @@ describe("loadProjectGuidance and renderProjectGuidance", () => {
 
     const text = renderProjectGuidance(await loadProjectGuidance(root, options));
 
-    expect(text).toContain("The user sent these files in the chat: logo.png.");
+    expect(text).toContain("These files came with the chat, sent by the user or fetched for them: logo.png.");
     expect(text).toContain("larkcode-file:logo.png");
   });
 

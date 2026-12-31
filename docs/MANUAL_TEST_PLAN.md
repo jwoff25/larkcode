@@ -289,8 +289,8 @@ and `status [path]`.
 - Step 3: status shows `Phase: SPEC_REVIEW`; approve prints the `refs/larkcode/checkpoints/spec` checkpoint and lists
   the commands `larkcode plan` will run.
 - Step 4: progress lines (`Writing the answer key (hidden)...`, `Answer key ready: N files, build ..., tests
-  passed.`, `Planning the chunks...`, one `Building after chunk NNN of M...` per chunk), then the plan: usually 6 to
-  10 chunks, each with a title, its files, a real line count within the budget (30 to 50 in learn mode, up to 150
+  passed.`, `Planning the chunks...`, one `Building after chunk NNN of M...` per chunk), then the plan: as many
+  chunks as the work needs, each with a title, its files, a real line count within the budget (30 to 50 in learn mode, up to 150
   for chunks marked `[boilerplate]`) and an intent; then `The project builds after every chunk, applied in order.`
   No answer-key code is printed. The second `larkcode plan` shows the same plan instantly, with no model call.
   Approve prints `Approved the plan (M chunks).` and then prepares and shows chunk 001 (see M3); status shows
@@ -2210,6 +2210,20 @@ turn is still answered from the chat box (Enter answers, it does not queue). Ope
 (first), `Split into chunks by feature` and `Draft a full plan`. Nothing is written until you choose. Steps 2 and 3
 both go straight to one chunk, as in CH-2, and the offer then reads `You chose one chunk.` (LarkCode may judge the
 request small or big outright; then try one nearer 200 changed lines.)
+
+### CH-10b A small change stays small
+
+1. With no task under way, in Code mode, ask for an image from another project on your computer: `Use the logo in the
+   other-site repo for this site's header and browser icon`.
+2. When the chunk is on show, say it is wrong: `That's the wrong logo, use the one with the yellow background`.
+3. Say it in a way that starts over: `Scrap this and do it again with the white logo`.
+4. Ask only for a file to be moved: `Move docs/logo.png to public/`.
+5. Ask for a full plan for a feature of about 100 lines, and approve its HLD.
+
+**Expected:** 1. LarkCode looks in the other project, asks to copy the image, then shows one chunk; the page shows that
+image. 2 and 3. It copies the right image and shows the change again in one chunk. Neither writes an HLD or an LLD, and
+3 says the old try is saved in a checkpoint. 4. It asks to run the move and reports it, with no chunk. 5. The LLD is
+short, with about two chunks, and only diagrams that help.
 
 ## Margin notes, the Code panel and explain mode (MN)
 

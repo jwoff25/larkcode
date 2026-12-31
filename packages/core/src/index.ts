@@ -106,6 +106,7 @@ export * from "./session.js";
 export * from "./settings.js";
 export * from "./single-test.js";
 export * from "./skills.js";
+export * from "./small-change-redo.js";
 export * from "./snapshot.js";
 export * from "./snapshot-fit.js";
 export * from "./spec.js";

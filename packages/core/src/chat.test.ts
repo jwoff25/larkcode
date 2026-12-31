@@ -287,10 +287,15 @@ describe("routeFor", () => {
     expect(routeFor(triage({ route: "answer", estimatedLines: 0 }), "SPEC")).toBe("answer");
   });
 
+  it("does a quick change that writes no lines, such as moving an image, without asking", () => {
+    expect(routeFor(triage({ estimatedLines: 0 }), "SPEC")).toBe("quick");
+    expect(routeFor(triage({ estimatedLines: 0 }), "DONE")).toBe("quick");
+  });
+
   it("asks the user when the planner is unsure of the size, or its route and line count disagree", () => {
     expect(routeFor(triage({ route: "unsure", estimatedLines: 180 }), "SPEC")).toBe("unsure");
     expect(routeFor(triage({ estimatedLines: 201 }), "DONE")).toBe("unsure");
-    expect(routeFor(triage({ estimatedLines: 0 }), "SPEC")).toBe("unsure");
+    expect(routeFor(triage({ route: "unsure", estimatedLines: 0 }), "SPEC")).toBe("unsure");
     expect(routeFor(triage({ route: "plan", estimatedLines: 90 }), "SPEC")).toBe("unsure");
     expect(routeFor(triage({ route: "unsure" }), "AWAIT_DECISION")).toBe("answer");
     expect(routeFor(triage({ route: "unsure" }), "SPEC_REVIEW")).toBe("feedback");

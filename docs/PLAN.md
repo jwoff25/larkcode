@@ -1012,7 +1012,10 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   (`answer`, `quick`, `unsure` or `plan`), `estimatedLines` (everything asked for, added up, tests left out), the
   `reply` and, for `quick` and `unsure`, a `change` (title, brief, files, how to check it). `routeFor` applies the
   rules: only `answer` while a task is under way (any phase but SPEC and DONE); `quick` for at most
-  `SMALL_CHANGE_MAX_LINES` (200) lines; `unsure` when the planner says so or its route and line count disagree. In
+  `SMALL_CHANGE_MAX_LINES` (200) lines; `unsure` when the planner says so or its route and line count disagree. Size
+  is the lines somebody has to write: files only moved or copied count 0. A file the change needs from another folder or
+  repository is first copied by the chat's tools to the files the user sent, where the chunker, which sees only the
+  project, can use it by its stand-in. In
   Code mode a quick change runs `startSmallChange`: no HLD, no LLD and no further planning call. The triage's brief
   stands in for `spec.md`, and the plan is one `wholeRequest` chunk that may change any project file, has a 200-line
   budget and skips the design review, so the only model calls left are the
@@ -1021,6 +1024,9 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   from the saved brief, `split` runs `startSplitChange` (a short HLD and an LLD with one chunk for each feature, both
   approved without a stop), `plan` drafts a full plan. The user can also choose in words (session actions `one-chunk`,
   `split-chunks` and `draft-hld`). In Plan mode any change writes a full spec with questions.
+  A small change stays one: asked for differently (`restart-plan` with a note, or feedback on its plan), it is done
+  again in one chunk by `redoSmallChange`, never with an LLD, and the planner is told it has no HLD or LLD.
+  `start-fresh` with a small new request does that in one chunk too.
   At DONE, new work first runs `startNewTask`, which clears the finished task (request, spec, plan, chunks, answer key)
   but keeps the config, log and chat, takes a `new-task` checkpoint and returns to SPEC.
 - **Turns.** Every action the chat shows is recorded as one turn in `chat.json` (`ChatSchema`, at most 200
