@@ -839,6 +839,19 @@ describe("the desktop session service", () => {
     expect(result.view.harness?.plan.chunks[0]?.status).toBe("approved");
   });
 
+  it("goes on from what the step after a decision had finished when its model couldn't be reached", async () => {
+    const root = await repo();
+    const { handlers } = await presentFirstChunk(root, {
+      explainer: ["no explanation", API_DOWN, explanation("src/b.mjs", 2, false)],
+    });
+
+    const failed = await handlers["session.approve"]({});
+    expect(failed.view.harness).toMatchObject({ phase: "GENERATE_CHUNK", resume: { savedSteps: 1 } });
+
+    const { view } = await handlers["session.next"]({});
+    expect(view.harness).toMatchObject({ phase: "AWAIT_DECISION", resume: null });
+  });
+
   it("gates a chunk on its quiz, keeping the open round's answers out of the view until it is graded", async () => {
     const root = await repo();
     // Leave the choices in the order written, so "B" stays wrong in the first round and right in the second.

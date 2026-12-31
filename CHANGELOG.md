@@ -57,6 +57,9 @@ The first public release.
 - What you had fixed in one chunk is remembered when later chunks are written.
 - After a small change done in one chunk, LarkCode compares the screen before and after it, as it does after a fix.
 - When your ChatGPT plan runs out, LarkCode says when the limit resets, if OpenAI tells it.
+- A chunk stopped by a usage limit or an outage goes on from what it had finished, tests included, instead of being
+  written again. `larkcode next` does the same after Ctrl-C.
+- The planner sizes the HLD to the request's own words, so a simple app gets a simple design.
 - When a review changes a chunk, its explanation is corrected instead of written again.
 - Files a chunk writes are formatted before they are checked: Rust and Go with `rustfmt` and `gofmt`, others with the
   formatter the project has set up (Prettier, Biome, Ruff or Black).

@@ -537,6 +537,8 @@ export function failureSummary(outcome: Extract<CheckOutcome, { ok: false }>): s
 export interface CheckCache {
   /** The saved outcome for `key`, or `run()`'s, which is saved unless the run was aborted. */
   remember(key: string, run: () => Promise<CheckOutcome>): Promise<CheckOutcome>;
+  /** The same for a single command, such as one test: its output has times in it, so a second run is never the same. */
+  rememberCommand(key: string, run: () => Promise<CommandResult>): Promise<CommandResult>;
 }
 
 /** One finished check command, for the log (see `logCheckRun`). */
@@ -784,6 +786,13 @@ export class CheckWorktree {
 
   /** Runs `command` on `sha`, with its dependencies installed, such as for one test file. */
   async runCommandAt(sha: string, command: Command, trial?: Trial): Promise<CommandResult> {
+    const { cache } = this.options;
+    if (!cache) return this.runCommandUncached(sha, command, trial);
+    const key = JSON.stringify({ tree: await this.git.treeOf(sha), command });
+    return cache.rememberCommand(key, () => this.runCommandUncached(sha, command, trial));
+  }
+
+  private async runCommandUncached(sha: string, command: Command, trial?: Trial): Promise<CommandResult> {
     const cwd = await this.prepare(sha);
     const { env, onTrial } = this.options;
     const guarded = trial ? await sandboxed(command, { dir: this.dir ?? cwd, project: this.git.cwd }) : command;

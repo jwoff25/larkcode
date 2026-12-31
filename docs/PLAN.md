@@ -1113,15 +1113,18 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   (keyed by the commit's tree, the steps and the commands, since a re-made commit has a new sha) and answer is saved as
   it finishes, keyed by a SHA-256 of exactly what was asked plus how many times the turn asked it. Running the step
   again replays matching entries in order and asks the model only from the first change on; a different model, spec or
-  check command is asked afresh. Work cut short by the abort is never saved.
-- **Lifetime.** A cancelled or closed step keeps everything. A step that ends otherwise removes everything when the
+  check command is asked afresh. Work cut short by the abort is never saved. A single test's run is saved too: its
+  output has times in it, so a second run would change every later request.
+- **Lifetime.** A cancelled or closed step keeps everything, and so does one whose model can't be reached (a usage
+  limit, a refused key, an outage), so a finished chunk isn't written again because its explanation failed. A step that ends otherwise removes everything when the
   cursor moved (the session went on) and only its own entries when it didn't (a question answered, a step that failed),
   so an earlier interrupted step stays resumable. `session.discardResume` (Start over / Discard) removes the file.
   Checkpoints leave it out, so a rewind never brings back a stale one.
 - **UI.** `HarnessView.resume` (trigger, saved steps). The decision card's main step becomes `Resume: <step>`, with
   Start over; a message cut short before it changed the phase gets its own card that sends it again. Closing a window
   (or quitting) while a step runs asks first (`SessionService.busyWith`), then cancels it and waits up to 5 s
-  (`stop()`) so its work is saved. The CLI doesn't journal yet.
+  (`stop()`) so its work is saved. The CLI journals writing a chunk
+  (`resumable`); its other steps start over.
 
 ### Project instructions and skills
 

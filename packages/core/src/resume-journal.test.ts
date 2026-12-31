@@ -1,8 +1,9 @@
-import type { ModelProvider } from "@larkcode/providers";
+import { type ModelProvider, ProviderRequestError } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import type { ChatTrigger } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import type { CheckOutcome } from "./checks.js";
+import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import { moveTo } from "./phases.js";
 import { ResumeJournal } from "./resume-journal.js";
@@ -154,5 +155,36 @@ describe("ResumeJournal", () => {
     await ask(journal.provider(scriptedProvider(["bad reply"]).provider), "a");
     await journal.finish();
     expect(await store.tryReadResumeJournal()).toBeUndefined();
+  });
+
+  it("keeps a step's work when its model can't be reached, but not when the API refuses the request", async () => {
+    const { root, store } = await project();
+    const signal = new AbortController().signal;
+    const failWith = async (isRefused: boolean) => {
+      const journal = await ResumeJournal.open(root, { trigger: PLAN, signal });
+      await ask(journal.provider(scriptedProvider(["one"]).provider), "a");
+      const cause = new ProviderRequestError("fake:model", "usage limit reached", { isRefused });
+      await journal.finish(new LarkCodeError("The explainer model failed.", { cause }));
+    };
+    await failWith(true);
+    expect(await store.tryReadResumeJournal()).toBeUndefined();
+    await failWith(false);
+
+    const again = await ResumeJournal.open(root, { trigger: PLAN, signal });
+    expect((await ask(again.provider(scriptedProvider([]).provider), "a")).text).toBe("one");
+  });
+
+  it("replays how a single command ended, since its output is never the same twice", async () => {
+    const { root } = await project();
+    const interrupted = new AbortController();
+    const journal = await ResumeJournal.open(root, { trigger: PLAN, signal: interrupted.signal });
+    const first = { exitCode: 1, timedOut: false, output: "1 test failed after 0.012 seconds" };
+    expect(await journal.checks.rememberCommand("tree-1", async () => first)).toEqual(first);
+    interrupted.abort();
+    await journal.finish();
+
+    const again = await ResumeJournal.open(root, { trigger: PLAN, signal: new AbortController().signal });
+    const second = { ...first, output: "1 test failed after 0.034 seconds" };
+    expect(await again.checks.rememberCommand("tree-1", async () => second)).toEqual(first);
   });
 });

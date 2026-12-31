@@ -12,7 +12,7 @@ import {
   restartSession,
 } from "@larkcode/core";
 import { assertNever, type Chunk, type ChunkSource, chunkName, type PlanChunk } from "@larkcode/schema";
-import { openStore, providersFor, singlePath } from "./command-utils.js";
+import { openStore, providersFor, resumable, singlePath } from "./command-utils.js";
 import type { Io } from "./io.js";
 
 /** `larkcode next [path]`: prepares the current chunk if needed, then shows it. */
@@ -107,12 +107,15 @@ function plural(count: number, noun: string): string {
 async function presentNext(root: string, io: Io): Promise<void> {
   const store = await openStore(root, io);
   const providerFor = await providersFor(store, io);
-  const presented = await nextChunk(root, {
-    providerFor,
-    env: io.env,
-    onProgress: (event) => printDeliveryProgress(event, io),
-    signal: io.signal,
-  });
+  const presented = await resumable(root, io, "Write the next chunk", (journal) =>
+    nextChunk(root, {
+      providerFor: (role) => journal.provider(providerFor(role)),
+      env: io.env,
+      onProgress: (event) => printDeliveryProgress(event, io),
+      signal: io.signal,
+      checkCache: journal.checks,
+    }),
+  );
   if (presented.done) {
     io.out("Every remaining chunk was already in your code: the whole plan is built.");
     io.out(`Next: ${nextStepHint("DONE")}`);

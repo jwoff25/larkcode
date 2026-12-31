@@ -197,6 +197,8 @@ interface ActionContext {
   turn: ChatTurnBuilder | undefined;
   /** Saves the action's finished work so it can be resumed if it is interrupted; undefined when it isn't saved. */
   journal: ResumeJournal | undefined;
+  /** Why the step after a saved decision failed, if it did: the action itself went well (see `followUp`). */
+  followUpFailure?: unknown;
 }
 
 /** A short name for the step `trigger` started, such as "Write the plan" or "Your message: Add a --verbose flag". */
@@ -466,7 +468,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       try {
         await withActivity(activity, () => action(context));
       } catch (err) {
-        await context.journal?.finish();
+        await context.journal?.finish(err);
         if (context.turn) {
           context.turn.addReply(...forUi(context.notices), signal.aborted ? "Cancelled." : errorText(err));
           await record(context.turn, signal.aborted ? "cancelled" : "failed");
@@ -481,7 +483,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         journal = undefined;
         notices = undefined;
       }
-      await context.journal?.finish();
+      await context.journal?.finish(context.followUpFailure);
       if (context.turn) {
         context.turn.addReply(...forUi(context.notices));
         await record(context.turn, "done");
@@ -555,6 +557,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         return;
       }
       if (!(err instanceof LarkCodeError)) throw err;
+      ctx.followUpFailure = err;
       ctx.notices.push(err.message, `${saved} ${RETRY_HINT}`);
     }
   };

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
-import type { ModelProvider, TextRequest, TextResponse } from "@larkcode/providers";
+import { type ModelProvider, ProviderRequestError, type TextRequest, type TextResponse } from "@larkcode/providers";
 import {
   type ChatTrigger,
   type Cursor,
@@ -8,7 +8,7 @@ import {
   MAX_RESUME_REASONING,
   type ResumeEntry,
 } from "@larkcode/schema";
-import type { CheckCache, CheckOutcome } from "./checks.js";
+import type { CheckCache, CheckOutcome, CommandResult } from "./checks.js";
 import { HarnessStore } from "./store.js";
 
 /** Options for `ResumeJournal.open`. */
@@ -23,8 +23,8 @@ export interface ResumeJournalOptions {
 
 /**
  * Saves each finished piece of a long step (every model reply, every check run and every answer to the planner's
- * questions) in `resume.json` as it finishes, so that when the step is cancelled or the app is closed,
- * running it again reuses that work instead of starting over. Each entry is keyed by a hash of exactly what was asked
+ * questions) in `resume.json` as it finishes, so that when the step is cancelled, the app is closed or the model can't be
+ * reached (a usage limit, a lost connection), running it again reuses that work instead of starting over. Each entry is keyed by a hash of exactly what was asked
  * plus how many times the step has asked it, so a rerun that asks the same things in the same order gets the same
  * answers, and anything that changed (a new spec, other check commands, another model) is asked afresh.
  *
@@ -102,6 +102,14 @@ export class ResumeJournal {
       this.save(entryKey, { kind: "check", outcome });
       return outcome;
     },
+    rememberCommand: async (key, run) => {
+      const entryKey = this.keyFor("command", key);
+      const saved = this.reuse(entryKey, "command");
+      if (saved) return saved.result as CommandResult;
+      const result = await run();
+      this.save(entryKey, { kind: "command", result });
+      return result;
+    },
   };
 
   /**
@@ -122,13 +130,14 @@ export class ResumeJournal {
   }
 
   /**
-   * Ends the step. An interrupted step (its signal aborted) keeps everything for next time. Otherwise the session
-   * has either moved on, which makes every entry stale, or it hasn't (a question answered, a step that failed), and
-   * only this step's own entries go, so an earlier interrupted step can still be resumed.
+   * Ends the step, with `err` when it failed. An interrupted step (its signal aborted, or its model out of reach)
+   * keeps everything for next time. Otherwise the session has either moved on, which makes every entry stale, or it
+   * hasn't (a question answered, a step that failed), and only this step's own entries go, so an earlier interrupted
+   * step can still be resumed.
    */
-  async finish(): Promise<void> {
+  async finish(err?: unknown): Promise<void> {
     await this.writes;
-    if (this.options.signal.aborted || this.isBroken) return;
+    if (this.options.signal.aborted || this.isBroken || isOutOfReach(err)) return;
     const cursor = await this.store.readCursor().catch(() => undefined);
     const hasMoved = JSON.stringify(cursor) !== JSON.stringify(this.startCursor);
     if (hasMoved) this.entries.clear();
@@ -179,6 +188,15 @@ export class ResumeJournal {
       entries: Object.fromEntries(this.entries),
     });
   }
+}
+
+/**
+ * Whether a step failed because its model couldn't be reached: a usage limit, a refused key, an outage. What it had
+ * finished is as good as before, unlike when the model's own answers were at fault or the API refuses the request.
+ */
+function isOutOfReach(err: unknown): boolean {
+  if (err instanceof ProviderRequestError) return !err.isRefused;
+  return err instanceof Error && isOutOfReach(err.cause);
 }
 
 /** What identifies a model request: everything sent to the model, but not the signal or the reasoning callback. */

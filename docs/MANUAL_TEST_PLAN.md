@@ -2540,6 +2540,16 @@ turn's steps). Discard removes the card, and sending the message again then asks
 (nothing is reused from the other model). The Cancel button in the chat still cancels as before, and a cancelled step
 is resumable the same way.
 
+### RS-5 A chunk survives a usage limit
+
+1. On a ChatGPT plan with a low limit for LarkCode (or with the network turned off once `Explaining it` shows), approve
+   a chunk so that the next one is written and then fails.
+2. Raise the limit (or turn the network on) and run `larkcode next`, or press the card's `Resume` in the app.
+3. Do the same, but press Ctrl-C in the terminal while the chunk is being written.
+
+**Expected:** 1. The error says what is wrong and that the approval is saved. 2. The steps that had finished, tests
+included, go by in seconds, and only what was left is asked of the model. 3. `larkcode next` goes on the same way.
+
 ## Best-effort chunk sizes (CB)
 
 The line budget is something the chunker aims for, not a reason to retry or fail: the first attempt that builds is

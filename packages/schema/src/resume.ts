@@ -10,6 +10,17 @@ export const MAX_RESUME_REASONING = 20_000;
 /** A check step, as `CheckWorktree` runs them. */
 export const CheckStepSchema = z.enum(["setup", "build", "test"]);
 
+/** How a command ended. */
+const SavedCommandResultSchema = z.strictObject({
+  exitCode: z.number().int().nullable(),
+  timedOut: z.boolean(),
+  output: z.string(),
+  /** The lines naming a failure, from the whole output (see `failureLines` in core). */
+  failureLines: z.array(z.string()).optional(),
+  /** The start of an output too long to keep whole. */
+  head: z.string().optional(),
+});
+
 /** How check steps ended on one tree: all passed (or had no command), or the first that failed and its output. */
 export const SavedCheckOutcomeSchema = z.discriminatedUnion("ok", [
   z.strictObject({ ok: z.literal(true), passed: z.array(CheckStepSchema), skipped: z.array(CheckStepSchema) }),
@@ -17,21 +28,13 @@ export const SavedCheckOutcomeSchema = z.discriminatedUnion("ok", [
     ok: z.literal(false),
     step: CheckStepSchema,
     command: CommandSchema,
-    result: z.strictObject({
-      exitCode: z.number().int().nullable(),
-      timedOut: z.boolean(),
-      output: z.string(),
-      /** The lines naming a failure, from the whole output (see `failureLines` in core). */
-      failureLines: z.array(z.string()).optional(),
-      /** The start of an output too long to keep whole. */
-      head: z.string().optional(),
-    }),
+    result: SavedCommandResultSchema,
   }),
 ]);
 
 /**
  * One finished piece of work in a step that was interrupted: a model's reply, how the check commands ended on one
- * tree, or the user's answer to one of the planner's questions.
+ * tree, how a single command such as one test ended, or the user's answer to one of the planner's questions.
  */
 export const ResumeEntrySchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -55,13 +58,14 @@ export const ResumeEntrySchema = z.discriminatedUnion("kind", [
     turn: z.unknown().optional(),
   }),
   z.strictObject({ kind: z.literal("check"), outcome: SavedCheckOutcomeSchema }),
+  z.strictObject({ kind: z.literal("command"), result: SavedCommandResultSchema }),
   z.strictObject({ kind: z.literal("answer"), answer: z.string() }),
 ]);
 export type ResumeEntry = z.infer<typeof ResumeEntrySchema>;
 
 /**
  * `resume.json`: what a long step (writing the spec, the answer key, the plan, a chunk) had finished when it
- * was cancelled or the app was closed. Running the same step again reuses each entry whose request is unchanged
+ * was cancelled, the app was closed or the model couldn't be reached. Running the same step again reuses each entry whose request is unchanged
  * instead of asking the model again, so it picks up where it stopped. Entries are keyed by a hash of exactly what
  * was asked, so an entry is only ever reused for the same question. Removed once the session moves on.
  */

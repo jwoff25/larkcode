@@ -12,6 +12,7 @@ import {
   loggingCalls,
   openProjectState,
   providerForRole,
+  ResumeJournal,
   showPath,
   trustQuestion,
   withModelWindows,
@@ -60,6 +61,28 @@ export async function providersFor(store: HarnessStore, io: Io): Promise<(role: 
     (role) => loggingCalls(providerForRole(config, role, { env: io.env, fetch: io.fetch, trust }), role, store),
     { home: io.home ?? homedir(), env: io.env },
   );
+}
+
+/**
+ * Runs `step`, named `label`, with a journal of what it finishes, so that running it again after Ctrl-C or a usage
+ * limit goes on from there (see `ResumeJournal`).
+ */
+export async function resumable<T>(
+  root: string,
+  io: Io,
+  label: string,
+  step: (journal: ResumeJournal) => Promise<T>,
+): Promise<T> {
+  const signal = io.signal ?? new AbortController().signal;
+  const journal = await ResumeJournal.open(root, { trigger: { type: "action", label }, signal });
+  try {
+    const result = await step(journal);
+    await journal.finish();
+    return result;
+  } catch (err) {
+    await journal.finish(err);
+    throw err;
+  }
 }
 
 /** The user's allowed endpoints, asking on the terminal about a new one (and refusing it when there is none). */
