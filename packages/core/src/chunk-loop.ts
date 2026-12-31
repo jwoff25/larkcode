@@ -21,6 +21,7 @@ import {
   compareWithBase,
   describeFailure,
   isDependencyManifest,
+  SINGLE_COMMAND_TIMEOUT_MS,
   smokeSteps,
 } from "./checks.js";
 import { promptAllowance, promptRoom, windowScale } from "./context-window.js";
@@ -40,7 +41,7 @@ import type { LoopSpending } from "./loop-spending.js";
 import { commitSource, ProjectExplorer, type ProjectToolCall } from "./project-tools.js";
 import { fitInput } from "./prompt-fit.js";
 import { type RolePrompt, roleFailure } from "./role-call.js";
-import { type SingleTestRunner, singleTestRunner } from "./single-test.js";
+import { type SingleTestRun, type SingleTestRunner, singleTestRunner } from "./single-test.js";
 import { sourceFormatter } from "./source-format.js";
 
 /** The smallest context window a loop makes sense in: every look and check it makes stays in the conversation. */
@@ -217,6 +218,17 @@ const RUN_TEST_TOOL: ToolDefinition = {
     "throwaway test: it is run and forgotten, and never part of the chunk. It only tries code: it never installs " +
     "packages or writes outside the project's copy it runs in. Lockfiles are updated by run_checks.",
   input: RunTestSchema,
+};
+
+/** What a run of one test says, before where it ran. */
+const TEST_RESULTS: Record<SingleTestRun["result"], string> = {
+  passes: "It passes",
+  fails: "It fails",
+  broken: "The test itself can't run",
+  "timed-out":
+    `It was stopped after ${SINGLE_COMMAND_TIMEOUT_MS / 1000} seconds without coming to an end, the most one test may ` +
+    "take. That is not a failure and shows nothing about the code, and the same test again will end the same way: try " +
+    "something much smaller, without starting a server or a browser, or do without. It ran",
 };
 
 /** When to run something small, for a loop that has `run_test`. */
@@ -658,7 +670,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     this.testsLeft -= 1;
     const { result, output } = await this.runSingleTest(sha, { path, ...(content == null ? {} : { content }) });
     const where = before ? "on the project before your changes" : "on your changes";
-    return { output: `${result === "broken" ? "The test itself can't run" : `It ${result}`} ${where}:\n${output}` };
+    return { output: `${TEST_RESULTS[result]} ${where}:\n${output}` };
   }
 
   private async runChecks(): Promise<CallResult> {

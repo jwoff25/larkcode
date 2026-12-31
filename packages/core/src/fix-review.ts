@@ -7,6 +7,7 @@ import { LarkCodeError } from "./errors.js";
 import type { FileContent } from "./git.js";
 import { withoutApproved } from "./mock-compare.js";
 import { auditIssues, type PageCapture, type PageRenderer } from "./page-audit.js";
+import { eitherSignal } from "./review-limit.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import type { StatePreview } from "./state-preview.js";
 import { uiKindOfFiles } from "./ui-skills.js";
@@ -100,8 +101,8 @@ export interface ReviewedFix {
   isChange?: boolean;
 }
 
-/** Looks at the screen with the fix at `sha`, whose chunk has `files`: what is wrong with it, or empty. */
-export type FixReviewer = (sha: string, files: readonly FileContent[]) => Promise<string[]>;
+/** Looks at the screen with the fix at `sha`, whose chunk has `files`: what is wrong with it, or empty. `signal` stops it early. */
+export type FixReviewer = (sha: string, files: readonly FileContent[], signal?: AbortSignal) => Promise<string[]>;
 
 /**
  * A reviewer of tries at one fix. It compares the first page, and when that doesn't show what the user spoke of, a page
@@ -112,12 +113,16 @@ export function fixReviewer(
   { request, chunk, shownSha, isChange = false }: ReviewedFix,
 ): FixReviewer {
   const work = isChange ? "change" : "fix";
-  const { renderPage, reviewer, git, signal } = context;
+  const { renderPage, reviewer, git } = context;
   let firstPage: Promise<PageCapture[]> | undefined;
   /** The page made for the fix, once the first page turned out not to show it; undefined inside when none can. */
   let ownPage: { preview: StatePreview | undefined; before: PageCapture[] } | undefined;
 
-  const compare = async (before: readonly PageCapture[], after: readonly PageCapture[]): Promise<FixVerdict> => {
+  const compare = async (
+    before: readonly PageCapture[],
+    after: readonly PageCapture[],
+    signal: AbortSignal | undefined,
+  ): Promise<FixVerdict> => {
     const isOwnPage = after.some(({ state }) => state !== undefined);
     const { value } = await trackActivity(`Comparing the screen before and after the ${work}`, () =>
       runRole(
@@ -140,13 +145,14 @@ export function fixReviewer(
     return value;
   };
 
-  const review: FixReviewer = async (sha, files) => {
+  const review: FixReviewer = async (sha, files, signal) => {
+    const looking = { ...context, signal };
     const changed = await git.changedFiles(shownSha, sha, ["."]);
     if (uiKindOfFiles([...chunk.files, ...changed]) !== "web") return [];
     if (ownPage === undefined) {
-      firstPage ??= openPreview(context, renderPage, shownSha).then((pages) => pages ?? []);
+      firstPage ??= openPreview(looking, renderPage, shownSha).then((pages) => pages ?? []);
       const before = await firstPage;
-      const after = (await openPreview(context, renderPage, sha)) ?? [];
+      const after = (await openPreview(looking, renderPage, sha)) ?? [];
       if (after.length === 0) {
         if (isChange) narrate("I don't know how to open this project's page, so nobody has looked at the screen yet.");
         return [];
@@ -154,7 +160,7 @@ export function fixReviewer(
       const measured = newlyMeasured(before, after);
       // A page that didn't change at all doesn't show the place, or the fix does nothing there: its own page tells.
       if (before.length > 0 && !looksTheSame(before, after)) {
-        const verdict = await compare(before, after);
+        const verdict = await compare(before, after, signal);
         if (verdict.verdict !== "not_shown") return [...measured, ...problemsOf(verdict)];
         measured.push(...problemsOf(verdict));
       }
@@ -165,26 +171,27 @@ export function fixReviewer(
     if (ownPage === undefined) {
       const address = context.preview?.url ?? "index.html";
       const opened = await trackActivity("Preparing the screen you spoke of", () =>
-        openStates(context, renderPage, { writer: reviewer, git, sha, chunk, files, address, request, signal }),
+        openStates(looking, renderPage, { writer: reviewer, git, sha, chunk, files, address, request, signal }),
       );
-      const before = opened ? await captureStates(context, renderPage, shownSha, opened.preview) : [];
+      const before = opened ? await captureStates(looking, renderPage, shownSha, opened.preview) : [];
       ownPage = { preview: opened?.preview, before };
       after = opened?.captures ?? [];
     } else {
-      after = ownPage.preview ? await captureStates(context, renderPage, sha, ownPage.preview) : [];
+      after = ownPage.preview ? await captureStates(looking, renderPage, sha, ownPage.preview) : [];
     }
     // Without the version they saw there is nothing to compare with.
     if (after.length === 0 || ownPage.before.length === 0) return [];
-    const verdict = await compare(ownPage.before, after);
+    const verdict = await compare(ownPage.before, after, signal);
     if (verdict.verdict === "not_shown" && isFirstLook) {
       narrate(`Pictures of the screen can't show whether this ${work} works, so try it yourself.`);
     }
     return [...newlyMeasured(ownPage.before, after), ...problemsOf(verdict)];
   };
 
-  return async (sha, files) => {
+  return async (sha, files, limit) => {
+    const signal = eitherSignal(context.signal, limit);
     try {
-      return await review(sha, files);
+      return await review(sha, files, signal);
     } catch (err) {
       if (signal?.aborted) throw err;
       const why = err instanceof LarkCodeError ? `: ${err.message.split("\n")[0]}` : "";

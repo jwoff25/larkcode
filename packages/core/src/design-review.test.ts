@@ -406,6 +406,121 @@ describe("the design review of a just-in-time UI chunk", () => {
     await expect(readFile(join(root, "larkcode-preview.html"))).rejects.toThrow();
   });
 
+  /** A chunk behind a match, whose review opens a page made for it, and what the chunker is asked after the review. */
+  async function reviewedOnMadeUpPage(problems: object[], fix?: string) {
+    const { root, store } = await uiProject();
+    await writeFile(join(root, "index.html"), "<main>Home</main>\n");
+    await writeFile(join(root, "game.js"), "// nothing yet\n");
+    const plan = await store.readPlan();
+    await store.writePlan({ chunks: plan.chunks.map((chunk) => ({ ...chunk, files: ["index.html", "game.js"] })) });
+    await store.writeConfig({ ...(await store.readConfig()), chunks: { loop: true, review: false, lean: true } });
+    const written = "// Live debate\n";
+    const chunker = scriptedProvider([
+      JSON.stringify(filesReply({ "game.js": written })),
+      JSON.stringify(filesReply({ "game.js": fix ?? written })),
+    ]);
+    const planner = scriptedProvider([]);
+    let reviews = 0;
+    planner.provider.generateText = async (request) => {
+      const isPreview = request.json?.name === "state_preview";
+      if (!isPreview) reviews += 1;
+      const preview = {
+        files: [{ path: "larkcode-preview.html", content: "<main>Live stage</main>" }],
+        states: [{ name: "live debate", path: "larkcode-preview.html" }],
+      };
+      const reply = isPreview ? { preview } : { widths: [], summary: "Looked.", problems };
+      return { text: JSON.stringify(reply), usage: {}, finishReason: "stop", warnings: [] };
+    };
+    const page: PageRenderer = {
+      capture: async (url, { viewports }) =>
+        viewports.map((viewport) => {
+          const isMadeUp = url.includes("larkcode-preview");
+          return {
+            viewport,
+            screenshot: { mediaType: "image/png", data: url },
+            audit: { ...AUDIT, texts: [textStyle({ text: isMadeUp ? "Live stage" : "Home" })] },
+            consoleErrors: isMadeUp ? ["A tree hydrated but some attributes didn't match"] : [],
+          };
+        }),
+    };
+    const notes: string[] = [];
+    const explanation = explanationReply("game.js", 1, false);
+    await withActivity(
+      ({ message }) => void notes.push(message),
+      () =>
+        presentChunk(root, {
+          providerFor: (role) =>
+            role === "explainer"
+              ? scriptedProvider([explanation, explanation]).provider
+              : skippingExplore(role === "planner" ? planner.provider : chunker.provider),
+          env: process.env,
+          renderPage: page,
+        }),
+    );
+    return { fixes: chunker.requests.slice(1), notes: notes.join("\n"), reviews };
+  }
+
+  const STAGE = { where: "the stage", problem: "Too narrow.", fix: "Widen it.", severity: "major" };
+
+  it("doesn't send back the faults of a page it made up itself", async () => {
+    const { fixes, reviews } = await reviewedOnMadeUpPage([{ ...STAGE, isFromThrowawayPage: true }]);
+    expect(reviews).toBe(1);
+    expect(fixes).toHaveLength(0);
+  });
+
+  it("tells the chunker about the made-up page, and doesn't ask again when it finds nothing to change", async () => {
+    const { fixes, notes, reviews } = await reviewedOnMadeUpPage([STAGE]);
+    const asked = fixes[0]?.messages.at(-1)?.content ?? "";
+    expect(asked).toContain("the stage: Too narrow.");
+    expect(asked).toContain("That page isn't in the project");
+    expect(asked).not.toContain("hydrated");
+    expect(fixes).toHaveLength(1);
+    expect(reviews).toBe(1);
+    expect(notes).toContain("found nothing to change in this chunk for the design review");
+    expect(notes).toContain("- Design review, the stage: Too narrow.");
+    expect(notes).not.toContain("- The project's first page doesn't show");
+  });
+
+  it.each([
+    { what: "look", limits: { designLookMs: 1_000, designMs: 60_000, totalMs: 60_000 }, note: "took too long to look" },
+    { what: "fix", limits: { designLookMs: 60_000, designMs: 3_000, totalMs: 60_000 }, note: "the score: Too small." },
+  ])("shows the chunk as it passed its checks when the $what takes too long", async ({ what, limits, note }) => {
+    const { root } = await uiProject();
+    /** A reply that never comes, until the request is stopped. */
+    const never = (signal: AbortSignal | undefined) =>
+      new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }));
+    const chunker = scriptedProvider([JSON.stringify(filesReply({ "index.html": PAGE_V2 }))]);
+    const write = chunker.provider.generateText.bind(chunker.provider);
+    let writes = 0;
+    chunker.provider.generateText = (request) => (writes++ === 0 ? write(request) : never(request.signal));
+    const planner = scriptedProvider([
+      JSON.stringify({
+        summary: "Small.",
+        problems: [{ where: "the score", problem: "Too small.", fix: "28px.", severity: "major" }],
+      }),
+    ]);
+    if (what === "look") planner.provider.generateText = (request) => never(request.signal);
+    const notes: string[] = [];
+
+    await withActivity(
+      ({ message }) => void notes.push(message),
+      () =>
+        presentChunk(root, {
+          providerFor: (role) =>
+            role === "explainer"
+              ? scriptedProvider([explanationReply("index.html", 1, false)]).provider
+              : skippingExplore(role === "planner" ? planner.provider : chunker.provider),
+          env: process.env,
+          renderPage: renderer([]),
+          reviewLimits: limits,
+        }),
+    );
+
+    expect(await readFile(join(root, "index.html"), "utf8")).toBe(PAGE_V2);
+    expect(notes.join("\n")).toContain(note);
+    expect(writes).toBe(what === "look" ? 1 : 2);
+  });
+
   it("never sends back what the page already looked like before the chunk, such as the user's own edits", async () => {
     const { root, store } = await uiProject();
     await writeFile(join(root, "index.html"), '<main style="color: #7c3aed">Score</main>\n');

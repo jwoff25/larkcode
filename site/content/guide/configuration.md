@@ -133,3 +133,7 @@ model compares those with the mocks, in the CLI too. **Screenshot and review UI 
 turns off the checks
 and the planner's look; comparing the page with its mock stays on, since it calls no model but the chunker, to fix what
 differs.
+
+The reviews don't hold a finished chunk back for long: from the moment it passes its build and tests, the design review
+and its fixes have 3 minutes, or 5 together with the logic review when that found bugs. After that you get the chunk as
+it last passed its checks, and the chat lists what is still open, for you to judge.

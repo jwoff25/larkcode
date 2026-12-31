@@ -42,8 +42,11 @@ export interface SingleTest {
 
 /** What one test file did. */
 export interface SingleTestRun {
-  /** `broken`: the test itself couldn't run, so it says nothing about the code. */
-  result: "passes" | "fails" | "broken";
+  /**
+   * `broken`: the test itself couldn't run, so it says nothing about the code. `timed-out`: it was stopped before it
+   * ended, which says nothing either.
+   */
+  result: "passes" | "fails" | "broken" | "timed-out";
   output: string;
 }
 
@@ -72,7 +75,8 @@ export async function singleTestRunner(
     );
     const shown = output.trim().slice(-MAX_OUTPUT_CHARS) || "(no output)";
     if (exitCode === 0) return { result: ranNothing(output) ? "broken" : "passes", output: shown };
-    return { result: !timedOut && BROKEN_TEST.test(output) ? "broken" : "fails", output: shown };
+    if (timedOut) return { result: "timed-out", output: shown };
+    return { result: BROKEN_TEST.test(output) ? "broken" : "fails", output: shown };
   };
 }
 

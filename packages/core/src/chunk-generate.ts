@@ -52,6 +52,7 @@ import { reviewChunkLogic } from "./logic-review.js";
 import { LoopSpending } from "./loop-spending.js";
 import { drawsPictures, reviewChunkPictures } from "./picture-review.js";
 import type { ProjectExplorer } from "./project-tools.js";
+import { bothSettled, REVIEW_LIMITS, ReviewLimit, type ReviewLimits } from "./review-limit.js";
 import { singleTestRunner } from "./single-test.js";
 import { renderCurrentFile } from "./snapshot.js";
 import { uiKindOfFiles } from "./ui-skills.js";
@@ -290,6 +291,8 @@ export interface GenerateChunkContext {
   /** The snapshot the chunk applies to. */
   baseSha: string;
   input: Omit<ChunkGeneratePromptInput, "problems">;
+  /** How long the reviews and their fixes may hold the chunk back once it passes its checks. Default `REVIEW_LIMITS`. */
+  reviewLimits?: ReviewLimits;
   /** Lets the chunker look at project files the request leaves out. */
   explorer?: ProjectExplorer;
   /** The project's files at `baseSha`; the chunker may change its program files to wire the chunk in. */
@@ -327,27 +330,87 @@ export interface GenerateChunkContext {
  * found is fixed (see `reviewedLogic`). With `design`, a chunk that
  * passes then has its design reviewed (see `reviewChunkDesign`), and the chunker fixes what the review found in up to
  * `MAX_REVIEW_FIX_ROUNDS` (twice when the reviews still find something after it); a fix that never builds is dropped for the
- * chunk as it was. Returns the commit (objects
+ * chunk as it was. The reviews and their fixes have limited time (see `ReviewLimit`): when it is up, the last version that
+ * passed its checks is the chunk, and the user hears what is still open. Returns the commit (objects
  * only), which is `baseSha`'s tree unchanged when the project already does what the chunk asks.
  * @throws LarkCodeError when the chunker fails or no attempt builds after the last round.
  */
 export async function generateChunk(context: GenerateChunkContext): Promise<string> {
-  const checked = generateContext(context);
-  if (context.start === "lean") return generateLean(context, checked);
-  const written = await reviewedLogic(context, checked, await writeCheckedChunkFiles(checked));
-  const { issues, remaining, spoiled } = await reviewedDesign(context, written);
-  if (issues.length === 0) return written.sha;
-  narrateDesignIssues(issues);
-  const left = async (sha: string) => {
-    const found = await remaining(sha);
-    return found.length === 0 ? [] : designFixIssues(found);
-  };
-  return fixedAfterReview(context, checked, { written, issues: designFixIssues(issues), remaining: left, spoiled });
+  const { design, worktree, reviewLimits = REVIEW_LIMITS } = context;
+  const limit = new ReviewLimit(reviewLimits, context.signal);
+  const { signal } = limit;
+  const limited: LimitedContext = { ...context, design: design && { ...design, signal }, signal, limit };
+  worktree.limitTo(signal);
+  try {
+    const checked = generateContext(limited);
+    return await (context.start === "lean" ? generateLean(limited, checked) : generateFull(limited, checked));
+  } finally {
+    limit.stop();
+    // The caller still brings the lockfiles in line with it.
+    worktree.limitTo(undefined);
+  }
+}
+
+/** A `GenerateChunkContext` whose `signal` also fires when the reviews have had their time. */
+interface LimitedContext extends GenerateChunkContext {
+  limit: ReviewLimit;
+}
+
+/** The chunk to hand over if the reviews' time is up now. */
+interface HandOver {
+  sha: string;
+  /** What the user hears is unsettled about it; empty when nothing is known to be. */
+  open: string;
+}
+
+/** What `review` returns, or, when its time is up first, the chunk as `handOver` has it by then. */
+async function untilTimeIsUp(
+  { limit }: LimitedContext,
+  handOver: HandOver,
+  review: () => Promise<string>,
+): Promise<string> {
+  try {
+    return await review();
+  } catch (err) {
+    if (!limit.isUp) throw err;
+    narrate(
+      `The chunk passes its build and tests, and its reviews have had their time, so here it is. ${
+        handOver.open || "They hadn't finished, so look at it yourself when you try it."
+      }`,
+    );
+    return handOver.sha;
+  }
+}
+
+/** `generateChunk` where each review's fixes come before the next review. */
+async function generateFull(
+  context: LimitedContext,
+  checked: CheckedChunkContext<ChunkGeneratePromptInput>,
+): Promise<string> {
+  const { limit } = context;
+  const first = await writeCheckedChunkFiles(checked);
+  limit.start();
+  const handOver: HandOver = { sha: first.sha, open: "" };
+  return untilTimeIsUp(context, handOver, async () => {
+    const written = await reviewedLogic(context, checked, first, handOver);
+    if (written.sha === first.sha) limit.onlyDesignLeft();
+    handOver.sha = written.sha;
+    handOver.open = "";
+    const { issues, remaining, spoiled, isOfThrowawayPage } = await reviewedDesign(context, written);
+    if (issues.length === 0) return written.sha;
+    narrateDesignIssues(issues);
+    const left = async (sha: string) => {
+      const found = await remaining(sha);
+      return found.length === 0 ? [] : designFixIssues(found, isOfThrowawayPage);
+    };
+    const review = { issues: designFixIssues(issues, isOfThrowawayPage), remaining: left, spoiled };
+    return fixedAfterReview(context, checked, { ...review, written, handOver, isOnlyDesign: true });
+  });
 }
 
 /** `generateChunk` for a lean start: both reviews read the same version, and what they find is fixed in one go. */
 async function generateLean(
-  context: GenerateChunkContext,
+  context: LimitedContext,
   checked: CheckedChunkContext<ChunkGeneratePromptInput>,
 ): Promise<string> {
   await checkBaseAhead(context, checked);
@@ -383,52 +446,80 @@ async function earlierPagesFor(context: GenerateChunkContext): Promise<EarlierCa
 }
 
 async function reviewedAtOnce(
-  context: GenerateChunkContext,
+  context: LimitedContext,
   checked: CheckedChunkContext<ChunkGeneratePromptInput>,
 ): Promise<string> {
   const written = await writeCheckedChunkFiles(checked);
   const isDone = !written.isFailing && written.sha !== context.baseSha;
   if (isDone && !checked.spending?.isSpent) context.onChecked?.(written.sha);
+  context.limit.start();
+  const handOver: HandOver = { sha: written.sha, open: "" };
+  return untilTimeIsUp(context, handOver, () => reviewBoth(context, checked, { written, handOver }));
+}
+
+/** The commit of `written` once both reviews have read it and what they found is fixed. */
+async function reviewBoth(
+  context: LimitedContext,
+  checked: CheckedChunkContext<ChunkGeneratePromptInput>,
+  { written, handOver }: { written: CheckedChunk; handOver: HandOver },
+): Promise<string> {
   const designing = reviewedDesign(context, written);
-  const [logic, { issues: design, remaining: designLeft, spoiled }] = await Promise.all([
+  const [logic, { issues: design, remaining: designLeft, spoiled, isOfThrowawayPage }] = await bothSettled(
     logicIssues(context, written, { worktreeFree: designing }),
     designing,
-  ]);
+  );
   if (design.length > 0) narrateDesignIssues(design);
   const issues = [
     ...(logic.length === 0 ? [] : [...logic, LOGIC_FIX_NOTE]),
-    ...(design.length === 0 ? [] : designFixIssues(design)),
+    ...(design.length === 0 ? [] : designFixIssues(design, isOfThrowawayPage)),
   ];
   if (issues.length === 0) return written.sha;
+  const isOnlyDesign = logic.length === 0;
+  if (isOnlyDesign) context.limit.onlyDesignLeft();
   let fixesLogic = false;
   /** Each review that found something looks again, whatever kind of code the chunk is. */
   const remaining = async (sha: string) => {
     const lookingAtPage = designLeft(sha);
-    const [logicLeft, pageLeft] = await Promise.all([
-      logic.length === 0
-        ? []
-        : logicIssues(context, { ...written, sha }, { sentBack: logic, worktreeFree: lookingAtPage }),
-      lookingAtPage,
-    ]);
+    const lookingAtCode = isOnlyDesign
+      ? Promise.resolve([])
+      : logicIssues(context, { ...written, sha }, { sentBack: logic, worktreeFree: lookingAtPage });
+    const [logicLeft, pageLeft] = await bothSettled(lookingAtCode, lookingAtPage);
     fixesLogic = logicLeft.length > 0;
-    return [...logicLeft, ...(pageLeft.length === 0 ? [] : designFixIssues(pageLeft))];
+    return [...logicLeft, ...(pageLeft.length === 0 ? [] : designFixIssues(pageLeft, isOfThrowawayPage))];
   };
   // Going back to the page before the last fixes would also bring back the bugs they fixed.
   const canGoBack = () => !fixesLogic;
-  return fixedAfterReview(context, checked, { written, issues, remaining, spoiled, canGoBack });
+  const review = { issues, remaining, spoiled, canGoBack };
+  return fixedAfterReview(context, checked, { ...review, written, handOver, isOnlyDesign });
 }
 
 const NOTHING_TO_FIX: ChunkDesignReview = { issues: [], remaining: async () => [], spoiled: async () => [] };
 
-/** What the design review finds in `written`; nothing for a chunk that isn't reviewed or changes nothing. */
-async function reviewedDesign(context: GenerateChunkContext, written: CheckedChunk): Promise<ChunkDesignReview> {
-  const { design, screen, git, baseSha, input } = context;
+/**
+ * What the design review finds in `written`; nothing for a chunk that isn't reviewed or changes nothing, or when the
+ * review takes too long to look.
+ */
+async function reviewedDesign(context: LimitedContext, written: CheckedChunk): Promise<ChunkDesignReview> {
+  const { limit } = context;
+  const found = await limit.firstLook((signal) => firstDesignLook(context, written, signal));
+  if (found !== undefined) return found;
+  narrate("The design review took too long to look at this chunk, so check how it looks yourself when you try it.");
+  return NOTHING_TO_FIX;
+}
+
+async function firstDesignLook(
+  context: LimitedContext,
+  written: CheckedChunk,
+  signal: AbortSignal,
+): Promise<ChunkDesignReview> {
+  const { screen, git, baseSha, input } = context;
   if (written.sha === baseSha) return NOTHING_TO_FIX;
   if (screen && !written.isFailing) {
-    const look = (sha: string) => screen(sha, written.output.files);
-    return { ...NOTHING_TO_FIX, issues: await look(written.sha), remaining: look };
+    const look = (sha: string, stop = context.signal) => screen(sha, written.output.files, stop);
+    return { ...NOTHING_TO_FIX, issues: await look(written.sha, signal), remaining: (sha) => look(sha) };
   }
-  if (!design) return NOTHING_TO_FIX;
+  if (!context.design) return NOTHING_TO_FIX;
+  const design = { ...context.design, signal };
   const { chunk, laterChunks } = input;
   const reviewed = {
     sha: written.sha,
@@ -469,9 +560,11 @@ function whyDropped(err: LarkCodeError): string {
  * The commit of `written` with a review's `issues` fixed, and then once more with what `remaining` still finds on its
  * chunk. A fix that doesn't pass the checks is dropped for the version before it. So is a last one that spoiled the page,
  * after one more try, and the user hears what is still open; or, where that would lose more than the page's looks (`canGoBack`), what it spoiled is put right.
+ * There is no second time when the chunker changed nothing for problems that are only the design review's (`isOnlyDesign`):
+ * they aren't in the chunk's code. `handOver` is kept up to date with the version to show when the time is up.
  */
 async function fixedAfterReview(
-  context: GenerateChunkContext,
+  context: LimitedContext,
   checked: CheckedChunkContext<ChunkGeneratePromptInput>,
   {
     written,
@@ -479,12 +572,27 @@ async function fixedAfterReview(
     remaining,
     spoiled,
     canGoBack = () => true,
-  }: ChunkDesignReview & { written: CheckedChunk; canGoBack?: () => boolean },
+    handOver,
+    isOnlyDesign,
+  }: ChunkDesignReview & {
+    written: CheckedChunk;
+    canGoBack?: () => boolean;
+    handOver: HandOver;
+    isOnlyDesign: boolean;
+  },
 ): Promise<string> {
   try {
+    handOver.open = stillOpen(issues);
     const fixed = await fixReviewed(checked, written, issues);
+    if (isOnlyDesign && (await hasSameFiles(context.git, fixed.sha, written.sha))) {
+      narrate(`The chunker found nothing to change in this chunk for the design review. ${stillOpen(issues)}`);
+      return written.sha;
+    }
+    handOver.sha = fixed.sha;
+    handOver.open = notLookedAtAgain(issues);
     const left = await remaining(fixed.sha);
     if (left.length === 0) return fixed.sha;
+    handOver.open = stillOpen(left);
     narrate("The reviews still find problems after the fixes, so the chunker gets one more try at those.");
     let kept = fixed;
     try {
@@ -499,6 +607,8 @@ async function fixedAfterReview(
         return fixed.sha;
       }
       kept = last;
+      handOver.sha = last.sha;
+      handOver.open = stillOpen(worse);
       narrate("The last fixes made the page look worse, so the chunker puts that right.");
       const repaired = await fixReviewed(checked, last, designFixIssues(worse));
       // A small repair can take the page apart too, and nothing else looks at it before the user does.
@@ -527,9 +637,11 @@ async function reviewedLogic(
   context: GenerateChunkContext,
   checked: CheckedChunkContext<ChunkGeneratePromptInput>,
   written: CheckedChunk,
+  handOver: HandOver,
 ): Promise<CheckedChunk> {
   const issues = await logicIssues(context, written);
   if (issues.length === 0) return written;
+  handOver.open = stillOpen(issues);
   try {
     return await fixReviewed(checked, written, [...issues, LOGIC_FIX_NOTE]);
   } catch (err) {
@@ -587,6 +699,18 @@ function avoiding(worse: readonly string[]): string {
 function stillOpen(left: readonly string[]): string {
   const known = left.filter((issue) => !REVIEW_NOTES.has(issue));
   return `Still open, so have a look at them yourself:\n${known.map((issue) => `- ${headline(issue)}`).join("\n")}`;
+}
+
+/** The same for problems the chunker made changes for that no review has seen. */
+function notLookedAtAgain(sentBack: readonly string[]): string {
+  const known = sentBack.filter((issue) => !REVIEW_NOTES.has(issue));
+  return `The chunker made changes for these, but there was no time to check them, so have a look yourself:\n${known
+    .map((issue) => `- ${headline(issue)}`)
+    .join("\n")}`;
+}
+
+async function hasSameFiles(git: GitHelper, sha: string, other: string): Promise<boolean> {
+  return (await git.treeOf(sha)) === (await git.treeOf(other));
 }
 
 const LOGIC_FIX_NOTE =
@@ -661,8 +785,8 @@ function fixReviewed(
 }
 
 /** The design review's issues as the chunker gets them: a fix to the chunk, keeping what already works. */
-function designFixIssues(issues: readonly string[]): string[] {
-  return [...issues, DESIGN_FIX_NOTE];
+function designFixIssues(issues: readonly string[], isOfThrowawayPage = false): string[] {
+  return [...issues, DESIGN_FIX_NOTE, ...(isOfThrowawayPage ? [THROWAWAY_PAGE_NOTE] : [])];
 }
 
 const DESIGN_FIX_NOTE =
@@ -670,8 +794,14 @@ const DESIGN_FIX_NOTE =
   "files, the mocks and the design system, and keep everything else the chunk does. Move, resize or redraw a part " +
   "of the approved design that is in the wrong place; never hide it or take it out, at any width.";
 
+const THROWAWAY_PAGE_NOTE =
+  "The project's first page doesn't show what this chunk built, so the screenshots of states are of a page LarkCode " +
+  "wrote for the review, with made-up people and data. That page isn't in the project, so don't look for it, and don't " +
+  "start the program to find it. Check each problem against the chunk's own code: when that code is right, the made-up " +
+  "page caused the problem, so change nothing for it and say so.";
+
 /** What follows the reviews' problems, for the chunker only. */
-const REVIEW_NOTES: ReadonlySet<string> = new Set([LOGIC_FIX_NOTE, DESIGN_FIX_NOTE]);
+const REVIEW_NOTES: ReadonlySet<string> = new Set([LOGIC_FIX_NOTE, DESIGN_FIX_NOTE, THROWAWAY_PAGE_NOTE]);
 
 function generateContext(context: GenerateChunkContext): CheckedChunkContext<ChunkGeneratePromptInput> {
   const { input, start } = context;

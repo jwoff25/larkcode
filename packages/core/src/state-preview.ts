@@ -86,6 +86,10 @@ const statePreviewPrompt: RolePrompt<StatePreviewInput, z.infer<typeof StatePrev
     "- Import the project's real components and styles, and render the largest one that takes its data from outside, " +
     "inside the same wrappers as in the product. Never copy their markup or restyle anything: the reviewer judges the " +
     "real code. Add no heading, menu or frame of your own.\n" +
+    "- When the product's layout has something beside or around that component, such as a side column, keep its place " +
+    "filled with the real component, or use the layout the product has without it: an empty column looks like a fault.\n" +
+    "- Read which state to show while the page renders, on the server too when it renders there, and never in an effect " +
+    "afterwards: a screenshot taken early would show another state than it should.\n" +
     "- Give it realistic made-up data through props, or through the context or store it reads. It must not connect to a " +
     "server, wait for one, or depend on the time of day: pass fixed values. Where a component makes its own " +
     "connection, render the part below it.\n" +

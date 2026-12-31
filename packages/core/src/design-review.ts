@@ -47,6 +47,8 @@ export const DesignProblemSchema = z.strictObject({
   fix: z.string().trim().min(1).max(500),
   /** `major`: a careful designer would send the chunk back for it. `minor`: polish. */
   severity: z.enum(["major", "minor"]),
+  /** For a state opened on its own: true when the throwaway page around the chunk's parts causes it, not those parts. */
+  isFromThrowawayPage: z.boolean().optional(),
 });
 export type DesignProblem = z.infer<typeof DesignProblemSchema>;
 
@@ -136,7 +138,9 @@ export const designReviewPrompt: RolePrompt<DesignReviewInput, DesignReview> = {
     "Compare those with the mock part by part, from the back to the front, before you say a width is right.\n" +
     "- A screenshot of a state opened on its own shows only the parts this chunk built, on a throwaway page with " +
     "made-up data. What is missing around or beside them is in the real app: never report it. Judge how the parts that " +
-    "are there look, next to the same parts of a mock, if one shows that very state.\n" +
+    "are there look, next to the same parts of a mock, if one shows that very state. A gap, an edge or a bare area where " +
+    "the app has something else, or a picture that shows another state than its name says, comes from that page too. If " +
+    "you report something that may, set `isFromThrowawayPage`.\n" +
     "- Skip what the automatic checks already found. Return no problems when the screen is right.\n" +
     `- At most ${MAX_DESIGN_PROBLEMS} problems, the worst first.\n\n` +
     writingGuide("code"),
@@ -418,7 +422,10 @@ export async function reviewChunkDesign(
   const system = withColors(design.system, reviewed.before.colors);
   const auditOf = (pages: readonly PageCapture[]) =>
     pages.flatMap((capture) =>
-      onItsPage(capture, auditIssues({ ...capture, audit: withoutApproved(capture.audit, approved) }, system)),
+      onItsPage(
+        capture,
+        auditIssues({ ...withoutPageErrors(capture), audit: withoutApproved(capture.audit, approved) }, system),
+      ),
     );
   const automatic = [...differences, ...sourceIssues, ...auditOf(captures)];
   const look = { ...context, reviewer };
@@ -438,7 +445,7 @@ export async function reviewChunkDesign(
         ...(await lookAtScreenshots(look, reviewed, { ...seen, captures: withProblems(pages, looked) })),
       ];
     };
-    return { issues, remaining: unfixed, spoiled };
+    return { issues, remaining: unfixed, spoiled, isOfThrowawayPage: true };
   }
   let last: { pages: readonly PageCapture[]; found: readonly string[] } = { pages: captures, found: automatic };
   const lookAgain = async (sha: string) => {
@@ -518,6 +525,13 @@ export interface ChunkDesignReview {
    * the page is no worse for them. Only a thorough review compares them.
    */
   spoiled: (sha: string) => Promise<string[]>;
+  /** Set when a page LarkCode made up was looked at (see `StatePreview`), which the chunker can't find in the project. */
+  isOfThrowawayPage?: true;
+}
+
+/** `capture` without the errors its page logged when LarkCode made that page up: they are most likely that page's own. */
+function withoutPageErrors(capture: PageCapture): PageCapture {
+  return isFirstPage(capture) ? capture : { ...capture, consoleErrors: [] };
 }
 
 function sameWidth(captures: readonly PageCapture[], capture: PageCapture): PageCapture | undefined {
@@ -792,7 +806,10 @@ async function lookAtScreenshots(
       ),
     );
     const sendsMinor = context.depth === "thorough" && sentBack === undefined;
-    const problems = value.problems.filter((p) => sendsMinor || p.severity === "major");
+    const showsStates = !captures.every(isFirstPage);
+    const problems = value.problems.filter(
+      (p) => (sendsMinor || p.severity === "major") && !(showsStates && p.isFromThrowawayPage),
+    );
     narrate(`Design review: ${value.summary}`);
     return problems.map((p) => `Design review, ${p.where}: ${p.problem} Fix: ${p.fix}`);
   } catch (err) {

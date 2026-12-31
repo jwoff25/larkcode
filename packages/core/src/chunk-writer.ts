@@ -47,6 +47,7 @@ import type { SessionOptions } from "./phases.js";
 import { drawsPictures, pictureFixReviewer } from "./picture-review.js";
 import { commitExplorer, commitSource, snapshotExplorer } from "./project-tools.js";
 import type { RequestFocus } from "./relevant-files.js";
+import type { ReviewLimits } from "./review-limit.js";
 import { withCorrections } from "./review-outcome.js";
 import { renderSnapshot, snapshotAt } from "./snapshot.js";
 import { LEAN_PROJECT_TOKENS, snapshotFor } from "./snapshot-fit.js";
@@ -71,6 +72,8 @@ export interface ChunkWriterOptions extends SessionOptions {
    * review of a UI chunk only checks its code.
    */
   renderPage?: PageRenderer;
+  /** How long a finished chunk's reviews may hold it back. Default `REVIEW_LIMITS`. */
+  reviewLimits?: ReviewLimits;
 }
 
 /** Everything `writeChunk` needs about the session. */
@@ -447,6 +450,7 @@ export async function generateForPlan(
       ? await reviewerOfChange({ git, worktree, baseSha, chunk: planChunk }, { store, config, spec, options })
       : undefined;
     const writtenSha = await generateChunk({
+      reviewLimits: options.reviewLimits,
       screen,
       design: designReview && lean ? { ...designReview, depth: "thorough" } : designReview,
       loop,
@@ -685,6 +689,7 @@ async function alternativeForChunk(
   });
   try {
     const context: WriteAlternativeContext = {
+      reviewLimits: options.reviewLimits,
       loop: chunkSettings(config).loop,
       chunker: aboutLanguages(options.providerFor("chunker"), chunkLanguages(planChunk)),
       git,

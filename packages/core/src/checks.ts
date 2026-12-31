@@ -318,7 +318,7 @@ function withoutDurations(line: string): string {
 }
 
 /** Time limit for a command that runs one thing, such as a test file. */
-const SINGLE_COMMAND_TIMEOUT_MS = 60_000;
+export const SINGLE_COMMAND_TIMEOUT_MS = 60_000;
 
 /** Options for `runCommand`. */
 export interface RunCommandOptions {
@@ -607,11 +607,23 @@ export class CheckWorktree {
   private starting: Promise<unknown> = Promise.resolve();
   /** The checks `runAhead` goes on with, which a run stops. */
   private ahead: { stop: AbortController; done: Promise<unknown> } | undefined;
+  /** Stops commands besides the options' signal, for as long as it is set (see `limitTo`). */
+  private limit: AbortSignal | undefined;
 
   constructor(
     private readonly git: GitHelper,
     private readonly options: CheckWorktreeOptions,
   ) {}
+
+  /** Has `signal` stop the commands run from now on too, until the next call: the worktree outlives work with a time limit. */
+  limitTo(signal: AbortSignal | undefined): void {
+    this.limit = signal;
+  }
+
+  /** What stops a command: the step's signal, the time limit and `stop`, as far as there are any. */
+  private stoppedBy(stop?: AbortSignal): AbortSignal {
+    return AbortSignal.any([this.options.signal, this.limit, stop].filter((signal) => signal !== undefined));
+  }
 
   /** Whether the config has a command for `step`. */
   hasCommand(step: CheckStep): boolean {
@@ -662,7 +674,7 @@ export class CheckWorktree {
 
   /** A second worktree with the same checks, for work that can go on while this one is in use. Dispose of it too. */
   another(): CheckWorktree {
-    return new CheckWorktree(this.git, { ...this.options, cache: undefined });
+    return new CheckWorktree(this.git, { ...this.options, cache: undefined, signal: this.stoppedBy() });
   }
 
   /**
@@ -683,7 +695,6 @@ export class CheckWorktree {
   }
 
   private async runNow(sha: string, requested: readonly CheckStep[], stop?: AbortSignal): Promise<CheckOutcome> {
-    const signals = [this.options.signal, stop].filter((signal) => signal !== undefined);
     const dir = await this.checkout(sha);
     const manifests = await this.manifestsAt(sha);
     const needsSetup = this.hasCommand("setup") && manifests !== this.setUpFor;
@@ -708,8 +719,10 @@ export class CheckWorktree {
           cwd: dir,
           env: { ...CHECK_ENV, ...this.options.env },
           timeoutMs: this.options.checks?.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
-          signal: AbortSignal.any(signals),
+          signal: this.stoppedBy(stop),
         });
+      // An install that is stopped half way leaves the folder unfit for the files it was set up for before.
+      if (step === "setup") this.setUpFor = undefined;
       let result = await run(command);
       const updating = step === "setup" && !result.timedOut ? lockUpdatingInstall(command) : undefined;
       // `npm ci` refuses a manifest that its lockfile doesn't match yet, and only LarkCode may write the lockfile.
@@ -717,10 +730,7 @@ export class CheckWorktree {
       const ms = Date.now() - startedAt;
       reportActivity({ key, message: `${shown} ${checkResultText(result)} in ${formatDuration(ms)}`, done: true });
       await this.options.onRun?.({ step, ms, result });
-      if (result.exitCode !== 0) {
-        if (step === "setup") this.setUpFor = undefined;
-        return { ok: false, step, command, result };
-      }
+      if (result.exitCode !== 0) return { ok: false, step, command, result };
       if (step === "setup") {
         this.setUpFor = manifests;
         this.rewrittenLockfiles = await this.lockfilesChangedIn(dir, sha);
@@ -775,10 +785,15 @@ export class CheckWorktree {
   /** Runs `command` on `sha`, with its dependencies installed, such as for one test file. */
   async runCommandAt(sha: string, command: Command, trial?: Trial): Promise<CommandResult> {
     const cwd = await this.prepare(sha);
-    const { env, signal, onTrial } = this.options;
+    const { env, onTrial } = this.options;
     const guarded = trial ? await sandboxed(command, { dir: this.dir ?? cwd, project: this.git.cwd }) : command;
     const result = await trackActivity(`Running \`${command.join(" ")}\``, () =>
-      runCommand(guarded, { cwd, env: { ...CHECK_ENV, ...env }, signal, timeoutMs: SINGLE_COMMAND_TIMEOUT_MS }),
+      runCommand(guarded, {
+        cwd,
+        env: { ...CHECK_ENV, ...env },
+        signal: this.stoppedBy(),
+        timeoutMs: SINGLE_COMMAND_TIMEOUT_MS,
+      }),
     );
     if (trial) await onTrial?.(trial, result);
     return result;
@@ -791,12 +806,12 @@ export class CheckWorktree {
     env: Readonly<Record<string, string>> = {},
   ): Promise<CommandResult> {
     const cwd = await this.prepare(sha);
-    const { signal, checks } = this.options;
+    const { checks } = this.options;
     return trackActivity(`Running \`${command.join(" ")}\``, () =>
       runCommand(command, {
         cwd,
         env: { ...CHECK_ENV, ...this.options.env, ...env },
-        signal,
+        signal: this.stoppedBy(),
         timeoutMs: checks?.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
       }),
     );

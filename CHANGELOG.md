@@ -35,6 +35,10 @@ The first public release.
 
 ### Changed
 
+- A chunk that passes its build and tests is held back by its reviews for 3 minutes at most, or 5 when the logic review
+  found bugs. What is still open then is listed in the chat for you to judge.
+- Problems with a page LarkCode made up to see a chunk's screens are no longer sent back as problems with the chunk.
+- A test a model tries out that runs into the time limit is reported as such, not as a failure.
 - Commands the chat runs may take up to 15 minutes, so installs and builds finish, and the chat shows their progress.
 - A small change is named after the first sentence of your request, and long names are cut between words.
 - A finished task's request, designs and plan are kept in the state folder (`past-tasks/`) when a new task starts.

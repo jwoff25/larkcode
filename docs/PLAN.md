@@ -1220,6 +1220,12 @@ at before the user sees them:
   `design.review` in `config.json` (absent means on; Settings or `larkcode config set design.review off`) turns it
   off, but for the mock comparison. Cost per UI chunk: a page load per viewport and mock, one planner call with 2 to 7
   images, and at most two chunker calls (four when the page still differs from its mock).
+- **Time limit on the reviews** (`review-limit.ts`): the clock starts when a chunk passes its checks. The design review's
+  first look gets 2 minutes and, when only it found something, the look and the fixes 3 minutes together. When the
+  logic review found bugs, all of it gets 5. When the time is up, model calls and commands are stopped, the
+  last version that passed its checks is the chunk, and the chat lists what is still open: how a page looks is the user's
+  to judge in the end. The screen comparison after a fix the user asked for has the 3 minutes too. When the chunker
+  changes nothing for the design review's problems, they aren't sent back a second time.
 - **Pictures of a program with its own window** (`picture-review.ts`): a game or native app has no page to open, so the
   planner sets `checks.pictures`, a command that draws each screen to a PNG file in the folder `LARKCODE_PICTURES`
   names, with the program's own drawing code and no window. The first chunk that draws a screen builds it and later ones
@@ -1239,7 +1245,9 @@ at before the user sees them:
   blank). It is committed on top of the chunk's commit, opened in the check worktree and forgotten: every file of it has
   `larkcode-preview` in its path, and none reaches the user. A state's page has less around it than the app, so it is
   not measured against the mocks, the reviewer is told so, and a second look asks only whether the first one's
-  problems are gone; there is no third.
+  problems are gone; there is no third. Errors that page logs are ignored, so are problems the reviewer puts down to it
+  (`isFromThrowawayPage`), and the chunker is told that the page isn't in the project: it once spent six minutes looking
+  in the user's app for faults of a made-up page.
 - **Automatic checks** (`auditIssues`): a blank page, console errors, text below WCAG AA contrast (computed colours,
   blended over the real background), a page wider than a phone, controls under 24 px, images without alt, and, with
   a design system, fonts, font sizes and colours that aren't in it. What a dev server draws over the page (Next's

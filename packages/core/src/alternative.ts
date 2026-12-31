@@ -53,6 +53,7 @@ import type { FixReviewer } from "./fix-review.js";
 import { isGeneratedPath, isLockfile } from "./generated-files.js";
 import type { FileContent, GitHelper } from "./git.js";
 import type { ProjectExplorer } from "./project-tools.js";
+import { REVIEW_LIMITS, ReviewLimit, type ReviewLimits } from "./review-limit.js";
 import { renderCurrentFile } from "./snapshot.js";
 import { writingGuide } from "./writing-guide.js";
 
@@ -191,6 +192,8 @@ export interface WriteAlternativeContext {
   latestVersion?: LatestVersionLookup;
   /** Whether a model that can may write it in a loop (see `FilesWriter`). Default true. */
   loop?: boolean;
+  /** How long looking at a fix, and a second try at it, may hold it back once it passes its checks. */
+  reviewLimits?: ReviewLimits;
   onProgress: (event: ChunkCodeEvent) => void;
   signal?: AbortSignal;
 }
@@ -387,14 +390,37 @@ export async function writeReviewedFix(
   context: WriteAlternativeContext,
   review: FixReviewer,
 ): Promise<CheckedAlternative> {
+  const first = await writeAlternative(context);
+  if (first.isFailing) return first;
+  const limit = new ReviewLimit(context.reviewLimits ?? REVIEW_LIMITS, context.signal);
+  context.worktree.limitTo(limit.signal);
+  limit.start();
+  limit.onlyDesignLeft();
+  try {
+    return await lookedAt({ ...context, signal: limit.signal }, first, { review, limit });
+  } finally {
+    limit.stop();
+    context.worktree.limitTo(undefined);
+  }
+}
+
+/** `first`, or the second try at it when `review` finds something wrong on the screen and the time allows one. */
+async function lookedAt(
+  context: WriteAlternativeContext,
+  first: CheckedAlternative,
+  { review, limit }: { review: FixReviewer; limit: ReviewLimit },
+): Promise<CheckedAlternative> {
   const { git, baseSha, input, onProgress, signal } = context;
   const { chunk } = input;
   const sentBack = chunk.attempts.at(-1);
-  const first = await writeAlternative(context);
-  if (first.isFailing || sentBack === undefined) return first;
-  const lookAt = async ({ appliedSha }: CheckedAlternative) =>
-    review(appliedSha, await filesOf(git, baseSha, appliedSha));
-  const issues = await lookAt(first);
+  if (sentBack === undefined) return first;
+  const lookAt = async ({ appliedSha }: CheckedAlternative, stop = signal) =>
+    review(appliedSha, await filesOf(git, baseSha, appliedSha), stop);
+  const issues = await limit.firstLook((stop) => lookAt(first, stop));
+  if (issues === undefined) {
+    narrate("Comparing the screen before and after the fix took too long, so try the fix yourself.");
+    return first;
+  }
   if (issues.length === 0) return first;
   const listed = (found: readonly string[]) => found.map((issue) => `- ${issue}`).join("\n");
   narrate(`I compared the screen before and after the fix, and it isn't right yet:\n${listed(issues)}`);
@@ -416,7 +442,7 @@ export async function writeReviewedFix(
     if (open.length > 0) narrate(`Still open after the fix, so have a look at it yourself:\n${listed(open)}`);
     return isBetter ? { ...second, planChunk: { ...second.planChunk, attempts: chunk.attempts } } : first;
   } catch (err) {
-    if (!(err instanceof LarkCodeError) || signal?.aborted) throw err;
+    if (!limit.isUp && (!(err instanceof LarkCodeError) || signal?.aborted)) throw err;
     narrate(`A second try at the fix couldn't be finished, so I kept the first. Still open:\n${listed(issues)}`);
     return first;
   }

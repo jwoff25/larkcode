@@ -229,6 +229,22 @@ describe("CheckWorktree", () => {
     expect(git(root, "status", "--porcelain")).toBe("");
   });
 
+  it("stops a command at a time limit, and goes on working once the limit is gone", async () => {
+    const { root, good } = await repoWithTwoCommits();
+    const worktree = new CheckWorktree(new GitHelper(root), { checks, env: { PATH: process.env.PATH ?? "" } });
+    try {
+      await worktree.prepare(good);
+      worktree.limitTo(AbortSignal.timeout(200));
+      await expect(worktree.runCommandAt(good, [node, "-e", "setTimeout(() => {}, 30_000)"])).rejects.toThrow(
+        "aborted",
+      );
+      worktree.limitTo(undefined);
+      expect((await worktree.run(good, ["build"])).ok).toBe(true);
+    } finally {
+      await worktree.dispose();
+    }
+  });
+
   it("keeps Python from trusting a compiled file of another version written in the same second", async () => {
     const { root, good } = await repoWithTwoCommits();
     const worktree = new CheckWorktree(new GitHelper(root), { checks, env: { PATH: process.env.PATH ?? "" } });

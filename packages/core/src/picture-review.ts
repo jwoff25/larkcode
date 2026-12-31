@@ -19,6 +19,7 @@ import {
 } from "./design-review.js";
 import { LarkCodeError } from "./errors.js";
 import { type FixReviewer, fixReviewPrompt, problemsOf, type ReviewedFix } from "./fix-review.js";
+import { eitherSignal } from "./review-limit.js";
 import { runRole } from "./roles.js";
 
 // A program that draws its own window has no page to open. It draws each of its screens to a PNG file instead
@@ -93,10 +94,11 @@ export function pictureFixReviewer(
   context: PictureReviewContext,
   { request, chunk, shownSha, isChange = false }: ReviewedFix,
 ): FixReviewer {
-  const { reviewer, signal } = context;
+  const { reviewer } = context;
   const work = isChange ? "change" : "fix";
   let asSeen: Promise<Picture[]> | undefined;
-  return async (sha) => {
+  return async (sha, _files, limit) => {
+    const signal = eitherSignal(context.signal, limit);
     try {
       asSeen ??= drawPictures(context, shownSha);
       const before = await asSeen;

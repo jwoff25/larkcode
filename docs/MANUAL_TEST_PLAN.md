@@ -5531,6 +5531,15 @@ line, and a chunk over the line budget isn't made shorter.
 **Expected:** the steps say "Preparing the screens the first page doesn't show", the design review's summary is about that
 screen, and no file with `larkcode-preview` in its name is in the chunk or the project.
 
+### CR-11b The reviews don't hold up a finished chunk
+
+1. In the desktop app, reach a chunk that changes a web UI. Note in `log.jsonl` when its build and tests first pass.
+2. Do it again with a slow planner model, so that the design review can't finish.
+
+**Expected:** 1. The chunk shows within about 3 minutes of its passed checks, or 5 when the logic review found bugs, plus
+the time to explain it. 2. The chunk still shows in that time, with the code that passed. The chat says that the design
+review took too long, or lists what is still open for you to look at.
+
 ### CR-12 A small fix doesn't cost the next chunk
 
 1. In the desktop app, with a just-in-time plan, wait until the next chunk has been written in the background

@@ -110,4 +110,13 @@ describe("singleTestRunner", () => {
     const run = await singleTestRunner({ tryShowFile: async () => undefined } as never, worktree, "base");
     expect(await run?.("sha", { path: "tests/walls.rs" })).toMatchObject({ result });
   });
+
+  it("tells a test that was stopped before it ended from one that failed", async () => {
+    const worktree = {
+      commandFor: (): Command => ["vitest", "run"],
+      runCommandAt: async () => ({ exitCode: null, output: "RUN  v5.1.2\nReferenceError: x", timedOut: true }),
+    };
+    const run = await singleTestRunner({ tryShowFile: async () => undefined } as never, worktree, "base");
+    expect(await run?.("sha", { path: "a.test.ts" })).toMatchObject({ result: "timed-out" });
+  });
 });
