@@ -1,7 +1,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
+import { isInside } from "./command-files.js";
 import { hasErrorCode } from "./errors.js";
-import { isInside } from "./permissions.js";
 import { userConfigDir } from "./user-config.js";
 
 /**

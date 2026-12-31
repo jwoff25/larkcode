@@ -175,7 +175,7 @@ describe("runChatTool", () => {
 
     expect(second.output).toContain("Exit code 3.");
     expect(questions).toHaveLength(1);
-    expect((await store.forProject(root)).allow).toEqual([`Bash(${process.execPath}:*)`]);
+    expect((await store.forProject(root)).allow).toEqual([`Bash(${process.execPath} -e process.exit(3))`]);
   });
 
   it("reports a missing file, a missing folder, an empty command and a program that won't start", async () => {
@@ -325,6 +325,65 @@ describe("runChatTool", () => {
     const result = await runChatTool(root, read("elsewhere/notes.txt"), options);
 
     expect(result.status).toBe("denied");
+    expect(questions).toHaveLength(1);
+  });
+
+  it("hides the user's env values in what any command prints", async () => {
+    const { root, store } = await setup();
+    await writeFile(join(root, ".env"), "API_KEY=sk-12345678\nPORT=3000\n");
+    const { options } = toolOptions(store, [{ kind: "once" }]);
+    const script = "console.log(require('fs').readFileSync('.env','utf8'))";
+
+    const result = await runChatTool(root, node(root, script), options);
+
+    expect(result.output).toContain("API_KEY=<hidden>\nPORT=<hidden>");
+    expect(result.output).not.toContain("sk-1234");
+  });
+
+  it.skipIf(process.platform === "win32")("searches the project without asking, leaving env files out", async () => {
+    const { root, store } = await setup();
+    await mkdir(join(root, "server"));
+    await writeFile(join(root, "server", ".env.local"), "API_KEY=sk-12345678\n");
+    await writeFile(join(root, ".env.example"), "API_KEY=\n");
+    await writeFile(join(root, "server", "a.js"), "process.env.API_KEY\n");
+    const { options, questions } = toolOptions(store);
+
+    const all = await runChatTool(root, run(".", "grep", "-ro", "API_KEY.*", "."), options);
+    const included = await runChatTool(root, run(".", "grep", "-r", "--include=.env*", "--", "KEY", "server"), options);
+
+    expect(questions).toEqual([]);
+    expect(all.output).toContain("server/a.js:API_KEY");
+    expect(all.output).toContain(".env.example:API_KEY=");
+    expect(all.output).not.toContain("sk-1");
+    expect(all.output).toContain("Env files (.env.local) were left out");
+    expect(included.output).toContain("(no output)");
+  });
+
+  it.skipIf(process.platform === "win32")("asks before a recursive command follows a link out", async () => {
+    const { root, other, store } = await setup();
+    await mkdir(join(root, "docs"));
+    await symlink(other, join(root, "docs", "elsewhere"));
+    const { options, questions } = toolOptions(store);
+
+    const followed = await runChatTool(root, run(".", "grep", "-R", "milk", "."), options);
+    const stayed = await runChatTool(root, run(".", "grep", "-r", "milk", "."), options);
+
+    expect(followed.status).toBe("denied");
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.always).toEqual({ rules: [], directories: [] });
+    expect(stayed).toMatchObject({ status: "done", output: expect.stringContaining("(no output)") });
+  });
+
+  it.skipIf(process.platform === "win32")("asks before a command reads a linked file outside the project", async () => {
+    const { root, other, store } = await setup();
+    await symlink(join(other, "notes.txt"), join(root, "notes.txt"));
+    const { options, questions } = toolOptions(store, [{ kind: "always" }]);
+
+    const first = await runChatTool(root, run(".", "cat", "notes.txt"), options);
+    const second = await runChatTool(root, run(".", "cat", "notes.txt"), options);
+
+    expect(first.output).toContain("Remember the milk.");
+    expect(second.output).toContain("Remember the milk.");
     expect(questions).toHaveLength(1);
   });
 });

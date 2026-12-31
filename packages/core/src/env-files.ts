@@ -37,7 +37,9 @@ export function isEnvFile(path: string): boolean {
 const ASSIGNMENT = /^(\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*)(.*)$/;
 
 /** One line of an env file: an assignment (with its raw value, which may span lines) or any other text. */
-type EnvLine = { kind: "assignment"; prefix: string; key: string; value: string } | { kind: "text"; text: string };
+export type EnvLine =
+  | { kind: "assignment"; prefix: string; key: string; value: string }
+  | { kind: "text"; text: string };
 
 /** Whether `value` opens a quote it doesn't close on the same line, so the value goes on to the next lines. */
 function opensMultilineQuote(value: string): boolean {
@@ -56,7 +58,7 @@ function closesQuote(text: string, quote: string): boolean {
 }
 
 /** Splits an env file into lines, keeping a quoted value that spans several lines as one assignment. */
-function parseEnv(text: string): EnvLine[] {
+export function parseEnv(text: string): EnvLine[] {
   const lines = text.split("\n");
   const parsed: EnvLine[] = [];
   for (let i = 0; i < lines.length; i++) {

@@ -3,9 +3,9 @@ import { join, relative, sep } from "node:path";
 import { type SkillFrontMatter, SkillFrontMatterSchema } from "@larkcode/schema";
 import { parse as parseYaml } from "yaml";
 import { BUILTIN_SKILL_FILES } from "./builtin-skills.generated.js";
+import { isInside } from "./command-files.js";
 import { errorMessage, hasErrorCode } from "./errors.js";
 import { type InstructionScope, type InstructionsOptions, realFolder } from "./instructions.js";
-import { isInside } from "./permissions.js";
 import { userConfigDir } from "./user-config.js";
 
 /** The file that makes a folder a skill. */

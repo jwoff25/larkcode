@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -76,6 +76,37 @@ describe("readProjectSnapshot", () => {
     const root = await tempDir();
     await mkdir(join(root, "vendor", "lib"), { recursive: true });
     expect(await workingTreeReader(root)("vendor/lib")).toBeUndefined();
+  });
+});
+
+describe.skipIf(process.platform === "win32")("workingTreeReader with links", () => {
+  it("reads a link inside the project, and nothing a link reaches outside it", async () => {
+    const [root, other] = await Promise.all([tempDir(), tempDir()]);
+    await mkdir(join(root, ".git"));
+    await writeFile(join(root, ".git", "config"), "token");
+    await writeFile(join(other, "key"), "secret");
+    await writeFile(join(root, "a.txt"), "a");
+    await writeFile(join(root, ".env"), "KEY=sk-1\n");
+    await symlink("a.txt", join(root, "same.txt"));
+    await symlink(join(other, "key"), join(root, "notes.txt"));
+    await symlink(other, join(root, "docs"));
+    await symlink(".git/config", join(root, "git.txt"));
+    await symlink(".env", join(root, "settings"));
+    const read = workingTreeReader(root);
+
+    expect(await read("same.txt")).toBe("a");
+    expect(await read("notes.txt")).toBeUndefined();
+    expect(await read("docs/key")).toBeUndefined();
+    expect(await read("git.txt")).toBeUndefined();
+    expect(await read("settings")).toBe("KEY=<hidden>\n");
+  });
+
+  it("shows only the settings of an env file shared from outside the project", async () => {
+    const [root, other] = await Promise.all([tempDir(), tempDir()]);
+    await writeFile(join(other, "shared"), "# Keys\nKEY=sk-1\n-----BEGIN-----\nabc\n");
+    await symlink(join(other, "shared"), join(root, ".env"));
+
+    expect(await workingTreeReader(root)(".env")).toBe("# Keys\nKEY=<hidden>\n");
   });
 });
 

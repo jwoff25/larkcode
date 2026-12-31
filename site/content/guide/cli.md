@@ -84,13 +84,20 @@ larkcode permissions remove "Bash(git log:*)"
 A rule is `Read`, `Read(<path or glob>)`, `Bash`, `Bash(<command>)` or `Bash(<prefix>:*)`. `deny` wins, then `ask`,
 then `allow`. With no rule, reading in the project and the extra folders, and read-only commands there (`ls`, `cat`,
 `head`, `tail`, `wc`, `grep`, `stat`, `du`, `pwd`), go ahead; anything else asks in the chat, where "always allow"
-saves a rule for that project. Allowing more (`allow`, `add-dir`, `add-repo`, `remove`) only works in a terminal.
+saves a rule for that project. For programs that can do anything, such as `node`, `python` or `find`, it saves exactly the
+command you allowed. A link that leads out of those folders asks too. Allowing more (`allow`, `add-dir`, `add-repo`, `remove`) only works in a terminal.
 
 In Code mode the chat also does what you ask of your machine once you allow it: delete or move files, wipe the project
-to start over, install packages, run git or scripts. Commands that can delete files (`rm`, `rmdir`, shells such as
-`bash -c`, `git clean`, `git reset --hard`, `git checkout .`) ask every time, with no "always" choice. Before the first
+to start over, install packages, run git or scripts. Commands that can delete files or other work (`rm`, `find -delete`,
+shells such as `bash -c`, `git clean`, `git reset --hard`, `git push --force`, also through `sudo` and the like) ask
+every time, with no "always" choice. A rule covers one only if it names it: `Bash(rm:*)` does, `Bash(git:*)` doesn't
+cover `git reset --hard`. Before the first
 command that may change the project in a message, LarkCode saves it in the checkpoint
 `refs/larkcode/checkpoints/before-chat-command`. Explain mode only looks.
+
+The values in your env files stay hidden from the model: a command that would print one asks first, searches leave them
+out, and the values of the env files in the project's top folder and the command's folder are taken out of what any
+command prints. A script that prints them in another form can still show them.
 
 LarkCode's own folder for the project, outside it, is open to the chat: it reads it, inspects its files and copies them
 (such as pictures you sent) into the project without asking. Changing or deleting a file in it asks every time. The folder

@@ -3472,6 +3472,32 @@ Use a project whose chat has pictures you sent, best of all one from an older ve
 **Expected:** 1 and 2. No permission cards. The folder is made, and the copies open and match what you sent. 3. A card
 asks, with only "Yes, this once" and "No". 4. Refused. 5. Nothing is copied without a card.
 
+### CP-9 Commands don't show secrets or follow links out
+
+Use a git project with a `.env` holding `API_KEY=sk-test-12345678`, and outside it a file `~/lc-other/notes.txt`. In the
+project, run `ln -s ~/lc-other/notes.txt linked.txt`.
+
+1. Ask the chat to run `cat .env`, and allow it once if a card appears.
+2. Ask it to run `grep -rn API_KEY .`.
+3. Ask it to run `cat linked.txt`, and choose "No".
+4. Ask "What does linked.txt say?" in Explain mode, and choose "No" if a card appears.
+5. Ask it to run `cat` on an ordinary project file and `grep -rn` for a word in the code.
+
+**Expected:** 1. It reads `.env` with its own read tool, or a card says the command could show the values in an env file;
+either way the answer never holds the key. 2. No card; matches in the code are listed and `.env` is said to be left out.
+3. A card says it reaches outside the project; after "No" the chat doesn't know the text. 4. It doesn't know the text.
+5. No cards.
+
+### CP-10 "Always allow" stays narrow
+
+1. Ask the chat to run `node build.mjs` (any small script), and look at the card's choices.
+2. Ask it to run `find . -name "*.tmp" -delete`, then `git restore <a file you changed>`.
+3. Ask it to run `git log -3`, always allow it, and ask for `git log -5`.
+4. Ask it to run `npm run build` (or another script) and always allow it, then ask again.
+
+**Expected:** 1. "Always allow" offers exactly `Bash(node build.mjs)`, not every `node` command. 2. Both cards have only
+"Yes, this once" and "No". 3 and 4. The second request goes ahead with no card.
+
 ## Several projects at once (MW)
 
 Run these in the desktop app (`pnpm desktop`) with two or three set-up projects, on macOS and on Windows or Linux.

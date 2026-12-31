@@ -1,7 +1,8 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile, realpath } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
 import { isBinaryContent } from "./binary-content.js";
-import { hideIfEnvFile, isEnvFile, readHiddenEnvFile } from "./env-files.js";
+import { isInside } from "./command-files.js";
+import { hideEnvLine, hideIfEnvFile, isEnvFile, readHiddenEnvFile } from "./env-files.js";
 import { hasErrorCode } from "./errors.js";
 import { isGeneratedFile, isGeneratedPath } from "./generated-files.js";
 import type { GitHelper } from "./git.js";
@@ -48,18 +49,36 @@ export type FileReader = (path: string) => Promise<string | undefined>;
 
 /**
  * A `FileReader` for the working tree under `root`. A folder, such as a nested repository or submodule, reads as
- * missing. An env file reads with its values hidden (`hideEnvValues`), as everywhere outside the user's own files.
+ * missing, and so does a link out of the project or to a private file: a cloned project could point one at the user's
+ * own files. An env file reads with its values hidden (`hideEnvValues`), as everywhere outside the user's own files; one
+ * that links out of the project, as some setups share one, shows its settings and nothing else.
  */
 export function workingTreeReader(root: string): FileReader {
   return async (path) => {
     try {
-      if (isEnvFile(path)) return await readHiddenEnvFile(root, path);
-      return await readFile(join(root, ...path.split("/")), "utf8");
+      const [realRoot, real] = await Promise.all([realpath(root), realpath(join(root, ...path.split("/")))]);
+      const target = relative(realRoot, real).split(sep).join("/");
+      const isOutside = !isInside(realRoot, real);
+      if (isEnvFile(path)) {
+        const text = await readHiddenEnvFile(root, path);
+        return isOutside ? onlySettings(text) : text;
+      }
+      if (isOutside || isPrivatePath(target)) return undefined;
+      if (isEnvFile(target)) return await readHiddenEnvFile(root, target);
+      return await readFile(real, "utf8");
     } catch (err) {
       if (hasErrorCode(err, "ENOENT") || hasErrorCode(err, "EISDIR")) return undefined;
       throw err;
     }
   };
+}
+
+/** The lines of a hidden env file that are settings or comments, since a file outside the project may be anything. */
+function onlySettings(text: string | undefined): string | undefined {
+  return text
+    ?.split("\n")
+    .filter((line) => hideEnvLine(line) !== undefined)
+    .join("\n");
 }
 
 /**

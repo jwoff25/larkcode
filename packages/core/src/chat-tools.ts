@@ -5,7 +5,9 @@ import { formatBytes, MAX_IMAGE_ATTACHMENT_BYTES, sniffAttachment } from "@larkc
 import { z } from "zod";
 import { narrate } from "./activity.js";
 import { runCommand, scrubEnv } from "./checks.js";
+import { type CommandRun, isInside, searchReach, withoutFiles } from "./command-files.js";
 import { hideEnvValues, isEnvFile } from "./env-files.js";
+import { envFilesNear, hideValuesIn } from "./env-output.js";
 import { errorMessage, hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { GitHubClient, githubToken } from "./github.js";
@@ -14,11 +16,11 @@ import {
   alwaysAllowFor,
   decidePermission,
   expandPath,
-  isInside,
   type PermissionContext,
   type PermissionRule,
   type PermissionStore,
   READ_ONLY_COMMANDS,
+  readableFolders,
   type ToolRequest,
 } from "./permissions.js";
 import { skillRoots } from "./skills.js";
@@ -133,7 +135,8 @@ const TOOLS_HOW =
   "redirects, globs, variables or &&: list a folder first and name each file, and ask for several tools in the order " +
   "they must run. Paths are absolute, start with ~, or are relative to the project. Reading in the project and the " +
   "extra folders the user allowed, and read-only commands there (ls, cat, head, tail, wc, grep, ...), go ahead; " +
-  "anything else asks the user first, and a command that deletes files asks every time. LarkCode's own folder for " +
+  "anything else asks the user first, and a command that deletes files asks every time. Look at env files (.env and " +
+  "the like) with read, never with a command: it shows their settings with the values hidden. LarkCode's own folder for " +
   "this project, named below, is open to you too: reading it, looking at its files (file, sips -g, find, diff, ...) " +
   "and copying files from it into the project with cp go ahead without asking, even if an earlier message says they " +
   "were refused. Only changing or deleting something in it asks. " +
@@ -276,7 +279,14 @@ export async function runChatTool(
     : await localRequest(call, context);
   const label = describeRequest(request, context);
   const permissions = await options.permissions.forProject(context.projectRoot);
-  const decision = decidePermission(request, permissions, context);
+  let decision = decidePermission(request, permissions, context);
+  let leftOut: string[] = [];
+  if (request.tool === "run" && decision.decision === "allow" && decision.rule === undefined) {
+    const reach = await searchReach(request, readableFolders(permissions, context), options.signal);
+    if (reach?.leavesFolders) {
+      decision = { decision: "ask", reason: "It may follow links out of the project and the extra folders" };
+    } else leftOut = reach?.envFiles ?? [];
+  }
   if (decision.decision === "deny") {
     step(`Not allowed to ${label}`);
     return { call, status: "denied", output: `Not allowed: ${decision.reason}.` };
@@ -314,9 +324,14 @@ export async function runChatTool(
   step(`${capitalise(label)}`);
   try {
     if (github) return { call, status: "done", output: cut(await runGitHub(github, options)) };
-    return request.tool === "read"
-      ? { call, status: "done", ...(await readForChat(request.path)) }
-      : { call, status: "done", output: `${saved}${await runForChat(request as RunRequest, options)}` };
+    if (request.tool === "read") return { call, status: "done", ...(await readForChat(request.path)) };
+    const { cwd, command } = request as RunRequest;
+    const toRun = leftOut.length > 0 ? { cwd, command: withoutFiles(command, leftOut) } : { cwd, command };
+    const note =
+      leftOut.length > 0
+        ? `\nEnv files (${leftOut.join(", ")}) were left out: read one to see its settings, with the values hidden.`
+        : "";
+    return { call, status: "done", output: `${saved}${await runForChat(context.projectRoot, toRun, options)}${note}` };
   } catch (err) {
     if (options.signal?.aborted) throw err;
     return { call, status: "failed", output: errorMessage(err) };
@@ -442,13 +457,14 @@ async function readForChat(path: string): Promise<Pick<ChatToolResult, "output" 
   return { output: cut(isEnvFile(path.split(sep).join("/")) ? hideEnvValues(text) : text) };
 }
 
-async function runForChat(request: Extract<ToolRequest, { tool: "run" }>, options: ChatToolsOptions): Promise<string> {
+async function runForChat(root: string, request: CommandRun, options: ChatToolsOptions): Promise<string> {
   // Spawning in a missing folder reports the program as missing, which would mislead the model.
   const folder = await stat(request.cwd).catch((err: unknown) => {
     if (hasErrorCode(err, "ENOENT")) return undefined;
     throw err;
   });
   if (!folder?.isDirectory()) throw new LarkCodeError(`${request.cwd} isn't a folder, so the command can't run there.`);
+  const envFiles = await envFilesNear(root, request);
   const result = await runCommand([...request.command], {
     cwd: request.cwd,
     env: scrubEnv(options.env, options.secretEnvNames),
@@ -458,7 +474,8 @@ async function runForChat(request: Extract<ToolRequest, { tool: "run" }>, option
   const ending = result.timedOut
     ? `Timed out after ${CHAT_COMMAND_TIMEOUT_MS / 1000}s.`
     : `Exit code ${result.exitCode ?? "none"}.`;
-  return `${cut(result.output) || "(no output)"}\n${ending}`;
+  const output = hideValuesIn(result.output, envFiles);
+  return `${cut(output) || "(no output)"}\n${ending}`;
 }
 
 function cut(text: string): string {

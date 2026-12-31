@@ -510,7 +510,8 @@ undoes one step.
   `..`), and no path may go through a symbolic link. Env files (`.env`, `.env.*` except `.env.example`) are project
   files too, but LarkCode keeps them with the user's values hidden (`KEY=<hidden>`) in prompts, checkpoints and chunk
   commits; writing one fills the user's values back in, values a model wrote stay visible (`env-values.json`), and chunk
-  commits on the user's branch leave env files out (core `env-files.ts`). The session then moves to QUIZ when quizzes
+  commits on the user's branch leave env files out (core `env-files.ts`). The chat's commands hide the values too
+  (`env-output.ts`), and a link that leads out of the project is never read into a prompt (`workingTreeReader`). The session then moves to QUIZ when quizzes
   are on (see "Quiz mode (M7)"), otherwise to AWAIT_DECISION.
 - **approve → CHECKPOINT.** Approval snapshots the working tree as it is, user edits included, as
   `refs/larkcode/checkpoints/chunk-NNN`, marks the chunk approved and moves to the next chunk's GENERATE_CHUNK, or to

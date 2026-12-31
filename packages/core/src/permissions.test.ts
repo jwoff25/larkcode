@@ -1,14 +1,14 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, symlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { chatFilesDir } from "./chat-files.js";
+import { isDestructiveCommand } from "./command-risk.js";
 import { LarkCodeError } from "./errors.js";
 import {
   alwaysAllowFor,
   decidePermission,
   defaultPermissionsFile,
   emptyPermissions,
-  isDestructiveCommand,
   PermissionStore,
   type Permissions,
   PermissionsSchema,
@@ -92,7 +92,8 @@ describe("decidePermission", () => {
     const state = projectStateDir("/work/app");
     const logo = join(chatFilesDir("/work/app"), "logo.png");
     expect(decide("/work/app", "sips", "-Z", "200", logo)).toBe("ask");
-    expect(decide("/work/app", "find", state, "-delete")).toBe("ask");
+    expect(decide("/work/app", "find", join(state, "attachments"), "-delete")).toBe("ask");
+    expect(decide("/work/app", "find", state, "-delete")).toBe("deny");
     expect(decide("/work/app", "node", join(state, "x.mjs"))).toBe("ask");
     expect(decide("/work/app", "cp", logo, "/srv/logo.png")).toBe("ask");
     expect(decide("/work/app", "cp", logo, ".git/hooks/pre-commit")).toBe("ask");
@@ -129,7 +130,7 @@ describe("decidePermission", () => {
   it("asks every time before a command that can delete files, and never remembers it", () => {
     expect(decidePermission(run("/work/app", "rm", "-rf", "dist"), rules(), context)).toMatchObject({
       decision: "ask",
-      reason: "It can delete files, so LarkCode asks every time",
+      reason: "It can delete files or other work, so LarkCode asks every time",
     });
     expect(alwaysAllowFor(run("/work/app", "rm", "-rf", "dist"), rules(), context)).toEqual({
       rules: [],
@@ -184,8 +185,95 @@ describe("decidePermission", () => {
     expect(decidePermission(read("/work/app/.env"), permissions, context).decision).toBe("deny");
   });
 
+  it("doesn't let a rule for a wider command cover one that deletes, unless it names it", () => {
+    const decide = (allow: string, ...command: string[]) =>
+      decidePermission(run("/work/app", ...command), rules({ allow: [allow] }), context).decision;
+    expect(decide("Bash(find:*)", "find", ".", "-name", "x")).toBe("allow");
+    expect(decide("Bash(find:*)", "find", ".", "-delete")).toBe("ask");
+    expect(decide("Bash(git reset:*)", "git", "reset", "HEAD~")).toBe("allow");
+    expect(decide("Bash(git reset:*)", "git", "reset", "--hard")).toBe("ask");
+    expect(decide("Bash(git push:*)", "git", "push", "--force")).toBe("ask");
+    expect(decide("Bash(rm:*)", "rm", "-rf", "dist")).toBe("allow");
+    expect(decide("Bash(git reset --hard)", "git", "reset", "--hard")).toBe("allow");
+    expect(decide("Bash", "find", ".", "-delete")).toBe("allow");
+  });
+
+  it("asks before a command prints an env file, but not before it searches for the name", () => {
+    const decide = (...command: string[]) => decidePermission(run("/work/app", ...command), rules(), context).decision;
+    expect(decide("cat", ".env")).toBe("ask");
+    expect(decide("head", "-c", "20", "server/.env.local")).toBe("ask");
+    expect(decide("grep", "KEY", ".env")).toBe("ask");
+    expect(decide("grep", "-e", "KEY", ".env")).toBe("ask");
+    expect(decide("grep", "-f.env", "KEY", "a.txt")).toBe("ask");
+    expect(decide("grep", "--", "KEY", ".env")).toBe("ask");
+    expect(decide("wc", "--files0-from=.env")).toBe("ask");
+    expect(decide("cat", ".env.example")).toBe("allow");
+    expect(decide("ls", "-la", ".env")).toBe("allow");
+    expect(decide("grep", "-n", ".env", ".gitignore")).toBe("allow");
+    expect(alwaysAllowFor(run("/work/app", "cat", ".env"), rules(), context)).toEqual({ rules: [], directories: [] });
+  });
+
   it("asks for a command with no program", () => {
     expect(decidePermission(run("/work/app"), rules(), context).decision).toBe("ask");
+  });
+});
+
+describe.skipIf(process.platform === "win32")("links", () => {
+  /** A project with links to a file and a folder outside it, and to its own env file. */
+  async function linkedProject() {
+    const [root, other] = await Promise.all([realTempDir(), realTempDir()]);
+    await mkdir(join(other, "dir"));
+    await writeFile(join(other, "key"), "secret");
+    await writeFile(join(root, "a.txt"), "a");
+    await symlink(join(other, "key"), join(root, "notes.txt"));
+    await symlink(join(other, "dir"), join(root, "docs"));
+    await symlink(".env", join(root, "settings"));
+    await writeFile(join(root, ".env"), "A=1");
+    await symlink("a.txt", join(root, "same.txt"));
+    await symlink("loop", join(root, "loop"));
+    return { root, other };
+  }
+  const realTempDir = async () => realpath(await tempDir());
+
+  it("follows a command's links before it decides", async () => {
+    const { root, other } = await linkedProject();
+    const linked = { projectRoot: root, home: context.home };
+    const decide = (...command: string[]) => decidePermission(run(root, ...command), rules(), linked).decision;
+    expect(decide("cat", "a.txt")).toBe("allow");
+    expect(decide("cat", "same.txt")).toBe("allow");
+    expect(decide("cat", "missing.txt")).toBe("allow");
+    expect(decide("cat", "notes.txt")).toBe("ask");
+    expect(decide("cat", "--", "notes.txt")).toBe("ask");
+    expect(decide("cat", "docs/../key")).toBe("ask");
+    expect(decide("grep", "-vfnotes.txt", "a.txt")).toBe("ask");
+    expect(decide("cat", "settings")).toBe("ask");
+    expect(decide("cat", "loop")).toBe("ask");
+    const allowed = rules({ additionalDirectories: [other] });
+    expect(decidePermission(run(root, "cat", "notes.txt"), allowed, linked).decision).toBe("allow");
+    expect(alwaysAllowFor(run(root, "cat", "notes.txt"), rules(), linked).directories).toEqual([other]);
+    // An extra folder that can't be followed must not break every other request.
+    const broken = rules({ additionalDirectories: [join(root, "loop")] });
+    expect(decidePermission(run(root, "cat", "a.txt"), broken, linked).decision).toBe("allow");
+    const denied = rules({ deny: [`Read(${other})`] });
+    expect(decidePermission(run(root, "cat", "notes.txt"), denied, linked).decision).toBe("deny");
+  });
+
+  it("doesn't copy or compare a linked or env file with LarkCode's folder unasked", async () => {
+    const { root } = await linkedProject();
+    const linked = { projectRoot: root, home: context.home };
+    const file = join(projectStateDir(root), "spec.md");
+    const decide = (...command: string[]) => decidePermission(run(root, ...command), rules(), linked).decision;
+    expect(decide("diff", file, "a.txt")).toBe("allow");
+    expect(decide("diff", file, "notes.txt")).toBe("ask");
+    expect(decide("cp", file, ".env", ".")).toBe("ask");
+  });
+
+  it("works in a project opened through a link", async () => {
+    const { root, other } = await linkedProject();
+    await symlink(root, join(other, "project"));
+    const linked = { projectRoot: join(other, "project"), home: context.home };
+    expect(decidePermission(run(root, "cat", "a.txt"), rules(), linked).decision).toBe("allow");
+    expect(decidePermission(run(root, "cat", "notes.txt"), rules(), linked).decision).toBe("ask");
   });
 });
 
@@ -290,7 +378,22 @@ describe("alwaysAllowFor", () => {
       rules: ["Bash(make:*)"],
       directories: [],
     });
-    expect(alwaysAllowFor(run("/work/app", "node", "script.mjs"), rules(), context).rules).toEqual(["Bash(node:*)"]);
+  });
+
+  it("remembers exactly the command when any arguments would allow anything", () => {
+    const saved = (...command: string[]) => alwaysAllowFor(run("/work/app", ...command), rules(), context).rules;
+    expect(saved("node", "script.mjs")).toEqual(["Bash(node script.mjs)"]);
+    expect(saved("/usr/bin/python3.12", "-m", "pytest")).toEqual(["Bash(/usr/bin/python3.12 -m pytest)"]);
+    expect(saved("find", ".", "-name", "x")).toEqual(["Bash(find . -name x)"]);
+    expect(saved("git", "-C", "lib", "status")).toEqual(["Bash(git -C lib status)"]);
+    expect(saved("pnpm", "dlx", "cowsay")).toEqual(["Bash(pnpm dlx cowsay)"]);
+    // Commands that say what they do keep their wider rule.
+    expect(saved("npm", "install", "left-pad")).toEqual(["Bash(npm install:*)"]);
+    expect(saved("npm", "run", "build")).toEqual(["Bash(npm run:*)"]);
+    // A rule can't tell where an argument with a space ends, and one ending in :* would be a prefix.
+    expect(saved("node", "-e", "a b")).toEqual([]);
+    expect(saved("node", ":*")).toEqual([]);
+    expect(saved("node", "x".repeat(300))).toEqual([]);
   });
 
   it("needs no rule for a read-only command, only the folders it reached", () => {

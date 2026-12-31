@@ -23,6 +23,14 @@ The first public release.
 - A system notification when a chunk, a quiz or manual tests are ready while the app is in the background. Click it to go
   to the project.
 
+### Security
+
+- Commands the chat runs no longer show the model the values in your env files, or follow a link out of the project
+  without asking. Links out of the project are left out of what the models read.
+- "Always allow" saves exactly the command for programs that can do anything (`node`, `python`, `find`), and never offers
+  itself for more commands that delete (`sudo rm`, `find -delete`, `git restore`, `git push --force`). A wider rule such as
+  `Bash(git:*)` no longer covers those.
+
 ### Changed
 
 - A small change is named after the first sentence of your request, and long names are cut between words.

@@ -1,8 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { type GitHubWriteAccess, GitHubWriteAccessSchema } from "@larkcode/schema";
 import { z } from "zod";
+import { fileArguments, isInside, namesEnvFile, printsEnvFile, realTarget } from "./command-files.js";
+import { isDestructiveCommand, needsExactRule } from "./command-risk.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { projectStateDir, projectsDir, realPathOfNearest } from "./state-dir.js";
 import { atomicWrite } from "./store.js";
@@ -101,44 +103,6 @@ export interface PermissionContext {
  * checked for options that write (such as `sort -o`) by leaving those programs out altogether.
  */
 export const READ_ONLY_COMMANDS: readonly string[] = ["ls", "cat", "head", "tail", "wc", "pwd", "stat", "grep", "du"];
-
-/**
- * Programs that delete files, or (shells) can do anything. They always ask, unless a rule says otherwise, and "always
- * allow" never remembers them: each one is the user's call, every time.
- */
-export const DESTRUCTIVE_COMMANDS: readonly string[] = [
-  "rm",
-  "rmdir",
-  "unlink",
-  "shred",
-  "trash",
-  "del",
-  "erase",
-  "rd",
-  "Remove-Item",
-  "sh",
-  "bash",
-  "zsh",
-  "fish",
-  "dash",
-  "cmd",
-  "cmd.exe",
-  "powershell",
-  "powershell.exe",
-  "pwsh",
-];
-
-/** True when `command` is in `DESTRUCTIVE_COMMANDS` or is a `git` command that throws work away. */
-export function isDestructiveCommand(command: readonly string[]): boolean {
-  const [program, subcommand] = command;
-  if (program === undefined) return false;
-  if (DESTRUCTIVE_COMMANDS.includes(program)) return true;
-  if (program !== "git") return false;
-  if (subcommand === "clean") return true;
-  if (subcommand === "reset") return command.includes("--hard");
-  if (subcommand === "checkout" || subcommand === "restore") return command.includes(".");
-  return false;
-}
 
 /** Programs that only look at files, besides `READ_ONLY_COMMANDS`, that the chat may use on LarkCode's folder unasked. */
 const VIEWING_COMMANDS: readonly string[] = ["cmp", "diff", "file", "md5", "md5sum", "sha256sum", "shasum", "strings"];
@@ -273,7 +237,9 @@ function isSafeOnOwnState(
   const own = stateFolders(context.projectRoot);
   const [program = "", ...options] = request.command;
   if (!touchesOwnState(request, own)) return false;
-  if (![request.cwd, ...pathArguments(request)].every((path) => isInsideAny([...folders, ...own], path))) return false;
+  const allowed = [...folders, ...own];
+  if (![request.cwd, ...pathArguments(request)].every((path) => isInsideAny(allowed, path))) return false;
+  if (!staysInside(request, allowed) || namesEnvFile(request)) return false;
   if (program === "cp") {
     const target = copyTarget(request);
     return target !== undefined && !context.isLookOnly && isProjectFile(target, context.projectRoot);
@@ -301,6 +267,26 @@ function isProjectFile(path: string, projectRoot: string): boolean {
   return isInside(root, real) && !relative(root, real).split(sep).includes(".git");
 }
 
+/** True when the files a command names are really inside `folders`, wherever links lead. */
+function staysInside(request: Extract<ToolRequest, { tool: "run" }>, folders: readonly string[]): boolean {
+  const real = realFolders(folders);
+  return [".", ...fileArguments(request.command)].every((file) => {
+    const target = realTarget(request.cwd, file);
+    return target !== undefined && isInsideAny(real, target);
+  });
+}
+
+/**
+ * True unless `rule` allows a command that can delete work only by the way: `Bash(git reset:*)` doesn't cover
+ * `git reset --hard`, nor `Bash(find:*)` a `find -delete`. `Bash`, `Bash(rm:*)` and an exact command do.
+ */
+function coversDestruction(rule: PermissionRule, request: ToolRequest): boolean {
+  if (request.tool !== "run" || !isDestructiveCommand(request.command)) return true;
+  const { spec } = parseRule(rule);
+  if (!spec?.endsWith(":*")) return true;
+  return isDestructiveCommand(spec.slice(0, -2).trim().split(/\s+/));
+}
+
 const CHANGES_STATE_REASON = "It changes LarkCode's own files for this project, so LarkCode asks every time";
 
 /**
@@ -309,7 +295,9 @@ const CHANGES_STATE_REASON = "It changes LarkCode's own files for this project, 
  * project always asks. Then a matching `allow` rule allows it. With no matching rule, reading inside the project, an extra
  * folder or LarkCode's folder for the project is allowed, and so is a read-only command (see `READ_ONLY_COMMANDS`)
  * whose folder and paths are all inside them, a copy from LarkCode's folder into the project, and a new folder in the
- * project; anything else asks.
+ * project; anything else asks. An `allow` rule for a wider command doesn't cover one that deletes (see
+ * `coversDestruction`), and a read-only command that would print an env file asks, as it would show the user's values.
+ * What a recursive command finds on its way isn't looked at here (see `searchReach`).
  */
 export function decidePermission(
   request: ToolRequest,
@@ -322,7 +310,9 @@ export function decidePermission(
     if (list === "allow" && request.tool === "run" && changesOwnState(request, context)) {
       return { decision: "ask", reason: CHANGES_STATE_REASON };
     }
-    const rule = permissions[list].find((r) => ruleMatches(r, request, context));
+    const rule = permissions[list].find(
+      (r) => ruleMatches(r, request, context) && (list !== "allow" || coversDestruction(r, request)),
+    );
     if (rule)
       return {
         decision: list,
@@ -333,16 +323,13 @@ export function decidePermission(
   if (request.tool === "github") return decideGitHub(request, permissions);
   // A read-only command is still a read: `cat` mustn't reach a file that Read rules keep the chat out of.
   if (request.tool === "run") {
-    const denied = pathArguments(request).find((path) =>
+    const targets = fileArguments(request.command).flatMap((file) => realTarget(request.cwd, file) ?? []);
+    const denied = [...pathArguments(request), ...targets].find((path) =>
       permissions.deny.some((rule) => ruleMatches(rule, { tool: "read", path }, context)),
     );
     if (denied) return { decision: "deny", reason: `${denied} is denied to Read` };
   }
-  const folders = [
-    ...workingDirectories(permissions, context),
-    ...stateFolders(context.projectRoot),
-    ...(context.readableFolders ?? []),
-  ];
+  const folders = readableFolders(permissions, context);
   if (request.tool === "read") {
     return folders.some((folder) => isInside(folder, request.path))
       ? { decision: "allow", reason: "Inside a folder LarkCode may read" }
@@ -350,7 +337,7 @@ export function decidePermission(
   }
   const program = request.command[0];
   if (isDestructiveCommand(request.command)) {
-    return { decision: "ask", reason: "It can delete files, so LarkCode asks every time" };
+    return { decision: "ask", reason: "It can delete files or other work, so LarkCode asks every time" };
   }
   if (isSafeOnOwnState(request, folders, context)) {
     return { decision: "allow", reason: "Safe to do with LarkCode's files for this project" };
@@ -362,9 +349,26 @@ export function decidePermission(
     return { decision: "ask", reason: "Not a read-only command" };
   }
   const paths = [request.cwd, ...pathArguments(request)];
-  return paths.every((path) => folders.some((folder) => isInside(folder, path)))
-    ? { decision: "allow", reason: "A read-only command inside a folder LarkCode may read" }
-    : { decision: "ask", reason: "Reaches outside the project and the extra folders" };
+  if (!paths.every((path) => isInsideAny(folders, path)) || !staysInside(request, folders)) {
+    return { decision: "ask", reason: "Reaches outside the project and the extra folders" };
+  }
+  if (printsEnvFile(request)) return { decision: "ask", reason: "It could show the values in an env file" };
+  return { decision: "allow", reason: "A read-only command inside a folder LarkCode may read" };
+}
+
+/** Every folder the chat may read without asking, as named and as it really is: any can be behind a link. */
+export function readableFolders(permissions: Permissions, context: PermissionContext): string[] {
+  const folders = [
+    ...workingDirectories(permissions, context),
+    ...stateFolders(context.projectRoot),
+    ...(context.readableFolders ?? []),
+  ];
+  return [...new Set([...folders, ...realFolders(folders)])];
+}
+
+/** Where `folders` really are, leaving out any that can't be told, such as a link that goes round. */
+function realFolders(folders: readonly string[]): string[] {
+  return folders.flatMap((folder) => realTarget(folder, ".") ?? []);
 }
 
 /**
@@ -409,12 +413,6 @@ export function expandPath(path: string, context: PermissionContext): string {
   if (path === "~") return resolve(context.home);
   if (path.startsWith("~/") || path.startsWith("~\\")) return resolve(context.home, path.slice(2));
   return resolve(context.projectRoot, path);
-}
-
-/** True when `path` is `folder` or inside it. */
-export function isInside(folder: string, path: string): boolean {
-  const rel = relative(folder, path);
-  return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel));
 }
 
 /** Whether `rule` covers `request`. */
@@ -496,7 +494,8 @@ function pathArguments(request: Extract<ToolRequest, { tool: "run" }>): string[]
 /**
  * What "always allow" remembers for `request`, so the same kind of request goes ahead next time: the folder it
  * reached outside the working folders, and for a command that isn't read-only, a rule for that command and its
- * subcommand (`Bash(git status:*)`, `Bash(ls:*)`). Nothing for a command that can delete files
+ * subcommand (`Bash(git status:*)`, `Bash(make:*)`), or for exactly that command when more would allow anything
+ * (`Bash(node build.mjs)`, see `needsExactRule`). Nothing for a command that can delete files
  * (`isDestructiveCommand`) or changes LarkCode's own files, which asks every time.
  */
 export function alwaysAllowFor(
@@ -517,17 +516,37 @@ export function alwaysAllowFor(
     return { rules: [], directories: outside(request.path) ? [request.path] : [] };
   }
   if (isDestructiveCommand(request.command) || changesOwnState(request, context)) return { rules: [], directories: [] };
-  const directories = [request.cwd, ...pathArguments(request)]
-    .filter(outside)
-    .map((path) => (path === request.cwd ? path : dirname(path)));
   const [program, second] = request.command;
-  const isReadOnly = program !== undefined && READ_ONLY_COMMANDS.includes(program);
+  if (program === undefined) return { rules: [], directories: [] };
+  const isReadOnly = READ_ONLY_COMMANDS.includes(program);
+  const isExact = !isReadOnly && needsExactRule(request.command);
+  if (isExact && !canBeExactRule(request.command)) return { rules: [], directories: [] };
+  // A link inside the working folders leads to the folder that has to be allowed.
+  const targets = isReadOnly
+    ? fileArguments(request.command).flatMap((file) => realTarget(request.cwd, file) ?? [])
+    : [];
+  const real = readableFolders(permissions, context);
+  const linked = targets.filter((path) => !isInsideAny(real, path));
+  const directories = [
+    ...[request.cwd, ...pathArguments(request)].filter(outside).map((p) => (p === request.cwd ? p : dirname(p))),
+    ...linked.map((path) => dirname(path)),
+  ];
   const words =
     second !== undefined && !second.startsWith("-") && !/[\\/.]/.test(second) ? [program, second] : [program];
-  return {
-    rules: isReadOnly || program === undefined ? [] : [`Bash(${words.join(" ")}:*)`],
-    directories: [...new Set(directories)],
-  };
+  const rule = isExact ? `Bash(${request.command.join(" ")})` : `Bash(${words.join(" ")}:*)`;
+  return { rules: isReadOnly ? [] : [rule], directories: [...new Set(directories)] };
+}
+
+/** The longest command "always allow" remembers word for word: the user has to be able to read it on the card. */
+const MAX_EXACT_RULE_CHARS = 200;
+
+/**
+ * Whether a rule can stand for exactly `command`. A rule is the words joined by spaces, so an argument with a space in
+ * it would match other commands too; one that ends in `:*` would be a prefix.
+ */
+function canBeExactRule(command: readonly string[]): boolean {
+  const text = command.join(" ");
+  return command.every((arg) => /^\S+$/.test(arg)) && !text.endsWith(":*") && text.length <= MAX_EXACT_RULE_CHARS;
 }
 
 /** Where the permissions file is kept: `permissions.json` in the user's LarkCode folder (see `userConfigDir`). */
