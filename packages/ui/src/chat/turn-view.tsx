@@ -7,7 +7,7 @@ import {
   OFFER_CHOICE_LABELS,
   type OfferChoice,
 } from "@larkcode/schema";
-import { type ReactNode, useEffect, useState } from "react";
+import { memo, type ReactNode, useEffect, useState } from "react";
 import { Alert, Book, Check, ChevronRight, ListPlan, Pencil, Question, Spinner, Wrench } from "../icons.js";
 import type { LiveStep, LiveTurn, PendingQuestion } from "../use-session.js";
 import { type PendingAttachment, PendingAttachments, SavedAttachments } from "./attachments.js";
@@ -184,14 +184,18 @@ function SavedStepsView({ steps }: { steps: readonly ChatStep[] }) {
   );
 }
 
-/** A recorded turn: the trigger, then LarkCode's reasoning and steps (collapsed), its reply and any offer. */
-export function TurnView({
+/**
+ * A recorded turn: the trigger, then LarkCode's reasoning and steps (collapsed), its reply and any offer. Memoised, as a
+ * long chat has hundreds: typing in the chat box or a live step must not draw them all again. So `onTakeOffer` has to be
+ * the same function each time, and `canTakeOffer` change only for a turn whose offer is open.
+ */
+export const TurnView = memo(function TurnView({
   turn,
-  isBusy,
+  canTakeOffer,
   onTakeOffer,
 }: {
   turn: ChatTurn;
-  isBusy: boolean;
+  canTakeOffer: boolean;
   onTakeOffer: (turnId: string, choice: OfferChoice) => void;
 }) {
   const failed = turn.outcome !== "done";
@@ -220,7 +224,7 @@ export function TurnView({
                 key={choice}
                 type="button"
                 className={i === 0 ? "primary" : undefined}
-                disabled={isBusy}
+                disabled={!canTakeOffer}
                 onClick={() => onTakeOffer(turn.id, choice)}
               >
                 {OFFER_CHOICE_LABELS[choice]}
@@ -234,7 +238,7 @@ export function TurnView({
       </div>
     </article>
   );
-}
+});
 
 /** The choices an open offer has, the likeliest first: one chunk only when the request may be small. */
 function offerChoices(offer: ChatOffer): OfferChoice[] {

@@ -2177,11 +2177,12 @@ project's git history are kept, and the Plan panel shows only the new task's chu
 2. Make a step fail (for example remove the API key and send a change).
 3. On a thinking model (DeepSeek, Qwen, Kimi), send a change and open `Thinking…` while it runs.
 4. Scroll up in a long chat while a turn is running.
+5. In a project with a long chat (100 turns or more), type a few sentences quickly in the chat box.
 
 **Expected:** each press shows as a small line on the right (for example `Approve chunk 001`) followed by what
 happened. A failure shows once, in red in that turn (no second banner). The reasoning streams into the open section
 as the model thinks. The chat keeps your scroll position while you read, and follows new content again once you
-scroll back to the bottom.
+scroll back to the bottom. In a long chat, letters appear as you type them, with no delay.
 
 ### CH-8 Layout and look
 

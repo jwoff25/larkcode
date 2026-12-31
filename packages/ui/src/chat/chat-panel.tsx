@@ -1,9 +1,10 @@
 import type { HarnessView } from "@larkcode/rpc";
-import { assertNever, type ChatMode, type Phase } from "@larkcode/schema";
+import { assertNever, type ChatMode, type OfferChoice, type Phase } from "@larkcode/schema";
 import {
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -135,6 +136,11 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
   // A failure the chat already shows as the last turn's reply needn't be repeated in the banner.
   const showError =
     state.error !== undefined && !(lastTurn?.outcome === "failed" && lastTurn.reply.at(-1) === state.error);
+
+  // The same function for the panel's whole life, so the saved turns aren't drawn again (see `TurnView`).
+  const takeOffer = useRef(controls.takeOffer);
+  takeOffer.current = controls.takeOffer;
+  const onTakeOffer = useCallback((turnId: string, choice: OfferChoice) => void takeOffer.current(turnId, choice), []);
 
   /** Switches the chat's mode; resolves true once it is `next`. */
   const setMode = async (next: ChatMode): Promise<boolean> => {
@@ -387,8 +393,8 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
               <TurnView
                 key={turn.id}
                 turn={turn}
-                isBusy={isBusy}
-                onTakeOffer={(turnId, choice) => void controls.takeOffer(turnId, choice)}
+                canTakeOffer={turn.offer?.status === "open" && !isBusy}
+                onTakeOffer={onTakeOffer}
               />
             ))}
             {reviewQuestion ? (
