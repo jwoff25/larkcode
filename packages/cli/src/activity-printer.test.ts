@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTIVITY_UPDATE_INTERVAL_MS, activityPrinter } from "./activity-printer.js";
+import { ACTIVITY_UPDATE_INTERVAL_MS, activityPrinter, openNotePrinter } from "./activity-printer.js";
 
 describe("activityPrinter", () => {
   it("prints a sub-step when it starts and ends, and a running one's updates at most every interval", () => {
@@ -28,5 +28,16 @@ describe("activityPrinter", () => {
     const print = activityPrinter({ out: (line) => lines.push(line) }, () => 0);
     print({ key: "note-1", message: "You changed 2 files, so I'm reviewing them.", done: true, isNote: true });
     expect(lines).toEqual(["You changed 2 files, so I'm reviewing them."]);
+  });
+});
+
+describe("openNotePrinter", () => {
+  it("prints what is still open and leaves out sub-steps and other notes", () => {
+    const errors: string[] = [];
+    const print = openNotePrinter({ err: (line) => errors.push(line) });
+    print({ key: "model:1", message: "Waiting for the chunker (qwen3.8-max)..." });
+    print({ key: "note-1", message: "The design review found one thing to fix.", done: true, isNote: true });
+    print({ key: "note-2", message: "Still open: the button is cut off.", done: true, isNote: true, isOpen: true });
+    expect(errors).toEqual(["Still open: the button is cut off."]);
   });
 });

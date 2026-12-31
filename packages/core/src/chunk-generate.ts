@@ -7,7 +7,7 @@ import {
   type PlanChunk,
   type PlanItem,
 } from "@larkcode/schema";
-import { narrate } from "./activity.js";
+import { narrate, narrateOpen } from "./activity.js";
 import { changedFiles } from "./changed-files.js";
 import { type CheckStep, type CheckWorktree, smokeSteps } from "./checks.js";
 import {
@@ -373,7 +373,7 @@ async function untilTimeIsUp(
     return await review();
   } catch (err) {
     if (!limit.isUp) throw err;
-    narrate(
+    narrateOpen(
       `The chunk passes its build and tests, and its reviews have had their time, so here it is. ${
         handOver.open || "They hadn't finished, so look at it yourself when you try it."
       }`,
@@ -585,7 +585,7 @@ async function fixedAfterReview(
     handOver.open = stillOpen(issues);
     const fixed = await fixReviewed(checked, written, issues);
     if (isOnlyDesign && (await hasSameFiles(context.git, fixed.sha, written.sha))) {
-      narrate(`The chunker found nothing to change in this chunk for the design review. ${stillOpen(issues)}`);
+      narrateOpen(`The chunker found nothing to change in this chunk for the design review. ${stillOpen(issues)}`);
       return written.sha;
     }
     handOver.sha = fixed.sha;
@@ -603,7 +603,7 @@ async function fixedAfterReview(
         narrate("The last fixes made the page look worse, so the chunker tries them once more on the version before.");
         const again = await fixReviewed(checked, fixed, [...left, avoiding(worse), LAST_FIX_NOTE]);
         if (again.sha !== fixed.sha && (await spoiled(again.sha)).length === 0) return again.sha;
-        narrate(`Those fixes didn't help either, so I kept the version before them. ${stillOpen(left)}`);
+        narrateOpen(`Those fixes didn't help either, so I kept the version before them. ${stillOpen(left)}`);
         return fixed.sha;
       }
       kept = last;
@@ -613,18 +613,18 @@ async function fixedAfterReview(
       const repaired = await fixReviewed(checked, last, designFixIssues(worse));
       // A small repair can take the page apart too, and nothing else looks at it before the user does.
       if (repaired.sha !== last.sha && (await spoiled(repaired.sha)).length === 0) return repaired.sha;
-      narrate(`That didn't put it right, so I kept the version before it. ${stillOpen(worse)}`);
+      narrateOpen(`That didn't put it right, so I kept the version before it. ${stillOpen(worse)}`);
       return last.sha;
     } catch (err) {
       if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
-      narrate(
+      narrateOpen(
         `The last fixes ${whyDropped(err)}, so I kept the version before them. ${kept === fixed ? stillOpen(left) : ""}`,
       );
       return kept.sha;
     }
   } catch (err) {
     if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
-    narrate(`The fixes ${whyDropped(err)}, so you get the chunk as it was before the design review.`);
+    narrateOpen(`The fixes ${whyDropped(err)}, so you get the chunk as it was before them. ${stillOpen(issues)}`);
     return written.sha;
   }
 }
@@ -646,7 +646,9 @@ async function reviewedLogic(
     return await fixReviewed(checked, written, [...issues, LOGIC_FIX_NOTE]);
   } catch (err) {
     if (!(err instanceof LarkCodeError) || context.signal?.aborted) throw err;
-    narrate("The fixes for the logic review didn't pass the checks, so you get the chunk as it was before them.");
+    narrateOpen(
+      `The fixes for the logic review ${whyDropped(err)}, so you get the chunk as it was before them. ${stillOpen(issues)}`,
+    );
     return written;
   }
 }

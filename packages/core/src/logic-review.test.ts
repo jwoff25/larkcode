@@ -94,7 +94,8 @@ describe("the logic review of a chunk", () => {
     const missing: LogicProblem = { ...BUG, kind: "missing", quote: "", problem: "No total.", evidence: "Add a total" };
     const { chunker, notes, code } = await deliver(root, [SUM_V1, broken, broken], [missing]);
     expect(chunker.requests[1]?.messages.at(-1)?.content).toContain("Missing from the chunk, in src/sum.mjs");
-    expect(notes.at(-1)).toContain("you get the chunk as it was before them");
+    expect(notes.at(-1)).toContain("didn't pass the checks, so you get the chunk as it was before them");
+    expect(notes.at(-1)).toContain("No total.");
     expect(code).toBe(SUM_V1);
   });
 

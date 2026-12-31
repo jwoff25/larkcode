@@ -14,7 +14,7 @@ import {
 import type { TokenUsage } from "@larkcode/providers";
 import { type ModelRef, ModelRefSchema, ProviderKindSchema } from "@larkcode/schema";
 import { z } from "zod";
-import { activityPrinter } from "./activity-printer.js";
+import { activityPrinter, openNotePrinter } from "./activity-printer.js";
 import { printBanner } from "./banner.js";
 import { chatModeCommand } from "./chat-mode-commands.js";
 import { chatGptCommand } from "./chatgpt-commands.js";
@@ -216,11 +216,11 @@ Options:
 
 /**
  * Runs a command that does long work (model calls, checks, checkpoints), printing its sub-steps as they happen (see
- * `activityPrinter`) when a person is watching the terminal. Piped output keeps to the step's own lines, and commands
- * whose output programs read, such as `hook`, don't use it at all.
+ * `activityPrinter`) when a person is watching the terminal. Piped output keeps to the step's own lines, with what is left for
+ * the user to look at on stderr, and commands whose output programs read, such as `hook`, don't use it at all.
  */
 function showingActivity(io: Io, command: () => Promise<number>): Promise<number> {
-  return io.stdoutIsTTY ? withActivity(activityPrinter(io), command) : command();
+  return withActivity(io.stdoutIsTTY ? activityPrinter(io) : openNotePrinter(io), command);
 }
 
 /** Runs one CLI invocation and returns the exit code. Kept free of process globals so tests can drive it. */

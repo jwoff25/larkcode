@@ -23,6 +23,8 @@ export interface Activity {
    * chunker to fix the dependency versions"), shown as text in the conversation rather than among the steps.
    */
   isNote?: boolean;
+  /** Set for a note about something the user has to look at themself, which even output nobody watches must show. */
+  isOpen?: boolean;
 }
 
 /** Receives activities as they happen. */
@@ -47,6 +49,11 @@ export function reportActivity(activity: Activity): void {
  */
 export function narrate(text: string): void {
   reportActivity({ key: uniqueActivityKey("note"), message: text, done: true, isNote: true });
+}
+
+/** Narrates what LarkCode couldn't settle and leaves for the user to look at. */
+export function narrateOpen(text: string): void {
+  reportActivity({ key: uniqueActivityKey("note"), message: text, done: true, isNote: true, isOpen: true });
 }
 
 /** A key no other activity in this process has used, for sub-steps that each need their own line. */

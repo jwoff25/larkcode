@@ -25,3 +25,10 @@ export function activityPrinter(io: Pick<Io, "out">, now: () => number = Date.no
     io.out(`  · ${message}`);
   };
 }
+
+/** Prints only the notes about what is left for the user to look at, for output nobody watches, such as a log. */
+export function openNotePrinter(io: Pick<Io, "err">): ActivityListener {
+  return ({ message, isOpen }) => {
+    if (isOpen) io.err(message);
+  };
+}

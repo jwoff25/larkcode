@@ -453,6 +453,7 @@ describe("a chunk with a lean start", () => {
     const stalls = () => ++asked > 1;
     const { notes } = await deliver(root, reviewed, { logicProblem: "It needs a comment.", stalls });
     expect(notes).toContainEqual(expect.stringMatching(/^The fixes couldn't be finished \(.*no reply for 180s\)/));
+    expect(notes.at(-1)).toMatch(/Still open, so have a look at them yourself:\n- .*It needs a comment\./);
     expect(await readSum(root)).toBe(SUM_V1);
   });
 
