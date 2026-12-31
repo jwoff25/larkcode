@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
 import { shortPath } from "./chat/chat-context.js";
-import { fakeSession, GITHUB_STATUS, harnessView, sessionView, userError } from "./test-fixtures.js";
+import { fakeSession, findPanel, GITHUB_STATUS, harnessView, sessionView, userError } from "./test-fixtures.js";
 
 afterEach(() => cleanup());
 
@@ -14,7 +14,7 @@ async function openApp(view: SessionView, overrides: Partial<MethodHandlers> = {
   const session = fakeSession({ "app.chooseProject": vi.fn(async () => view), ...overrides });
   render(<App client={session.client} />);
   fireEvent.click(screen.getByRole("button", { name: "Open a project folder…" }));
-  await screen.findByRole("region", { name: "Chat" });
+  await findPanel("Chat");
   return session;
 }
 

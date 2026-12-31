@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
 import type { Highlighter } from "./highlight.js";
-import { CHUNK, fakeSession, harnessView, planChunk, result, SUM, sessionView } from "./test-fixtures.js";
+import { CHUNK, fakeSession, findPanel, harnessView, planChunk, result, SUM, sessionView } from "./test-fixtures.js";
 import { NOTES_MODE_STORAGE_KEY } from "./workspace-nav.js";
 
 async function openApp(view: SessionView, overrides: Partial<MethodHandlers> = {}, highlighter?: Highlighter) {
@@ -28,7 +28,7 @@ describe("the Changes panel", () => {
   it("shows a note while a marked line is hovered or focused, and pins it on click", async () => {
     notesBeside();
     await openApp(sessionView());
-    const changes = await screen.findByRole("region", { name: "Changes" });
+    const changes = await findPanel("Changes");
     expect(within(notes()).getByText(/Hover over a marked line/)).toBeTruthy();
 
     const firstLine = within(changes).getByText("export function sum(a, b) {").closest("tr");
@@ -57,7 +57,7 @@ describe("the Changes panel", () => {
 
   it("keeps the file tabs and the view toggle above the code, out of its scroll area", async () => {
     await openApp(sessionView());
-    const changes = await screen.findByRole("region", { name: "Changes" });
+    const changes = await findPanel("Changes");
     const code = within(changes).getByTestId("changes-code");
     // Only the code scrolls, so the header stays in view however far down the file is scrolled.
     expect(within(code).getByText("export function sum(a, b) {")).toBeTruthy();
@@ -85,7 +85,7 @@ describe("the Changes panel", () => {
       }),
     );
     await openApp(view);
-    const changes = await screen.findByRole("region", { name: "Changes" });
+    const changes = await findPanel("Changes");
 
     expect(within(changes).getByText("2 files")).toBeTruthy();
     fireEvent.click(within(changes).getByRole("tab", { name: "src/main.js" }));
@@ -115,7 +115,7 @@ describe("the Changes panel", () => {
       { file: "src/main.js", content: "new\n" },
     ];
     await openApp(sessionView(harnessView({ presented: { chunk, position: 1, total: 2, files } })));
-    const changes = await screen.findByRole("region", { name: "Changes" });
+    const changes = await findPanel("Changes");
 
     // A new file is all new, so nothing in its summary is marked.
     const added = within(changes).getByRole("region", { name: "About src/sum.js" });
@@ -165,7 +165,7 @@ describe("the Changes panel", () => {
       }),
     );
     await openApp(view);
-    const changes = await screen.findByRole("region", { name: "Changes" });
+    const changes = await findPanel("Changes");
 
     expect(within(changes).getByRole("tab", { name: "src/sum.js" }).className).toContain("file-kind-code");
     expect(within(changes).getByRole("tab", { name: "package.json" }).className).toContain("file-kind-config");
@@ -209,7 +209,7 @@ describe("the Changes panel", () => {
         code.split("\n").map((line) => [{ content: line, color: line.includes("return") ? "#ff0000" : undefined }]),
     };
     await openApp(sessionView(), {}, highlighter);
-    const changes = await screen.findByRole("region", { name: "Changes" });
+    const changes = await findPanel("Changes");
 
     await waitFor(() => {
       const token = within(changes).getByText("return a + b;");
@@ -222,7 +222,7 @@ describe("the Changes panel", () => {
 describe("Changes", () => {
   it("reads top to bottom: the chunk's title and summary, its code with the notes in it, then why and how to check it", async () => {
     await openApp(sessionView());
-    const chunk = await screen.findByRole("region", { name: "Changes" });
+    const chunk = await findPanel("Changes");
 
     expect(within(chunk).getByText(/^Chunk \d+ of \d+$/)).toBeTruthy();
     const summary = within(chunk).getByText("Adds a sum function.");
@@ -238,7 +238,7 @@ describe("Changes", () => {
 
   it("shows each note in the code just above the first line it explains, widest first", async () => {
     await openApp(sessionView());
-    const chunk = await screen.findByRole("region", { name: "Changes" });
+    const chunk = await findPanel("Changes");
     const code = within(chunk).getByTestId("changes-code");
 
     // No hovering needed, and no card beside the code.
@@ -260,7 +260,7 @@ describe("Changes", () => {
 
   it("moves the notes beside the code or hides them, and the window remembers the choice", async () => {
     await openApp(sessionView());
-    const chunk = await screen.findByRole("region", { name: "Changes" });
+    const chunk = await findPanel("Changes");
     const toggle = within(chunk).getByRole("group", { name: "Notes" });
     expect(within(toggle).getByRole("button", { name: "In the code" }).getAttribute("aria-pressed")).toBe("true");
 
@@ -313,7 +313,7 @@ describe("the Review panel", () => {
   it("decides on proposals and answers questions, and holds Approve until nothing is pending", async () => {
     const view = sessionView(harnessView({ phase: "RECONCILE", review: REVIEW, pendingReviewItems: [1, 2] }));
     const { handlers } = await openApp(view, { "session.decideReviewItem": vi.fn(async () => result(view)) });
-    const review = await screen.findByRole("region", { name: "Review" });
+    const review = await findPanel("Review");
 
     expect(within(review).getByText("2 items need you before the chunk can be approved.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Approve" })).toHaveProperty("disabled", true);
@@ -331,9 +331,9 @@ describe("the Review panel", () => {
   it("answers a question in the user's own words in its own box", async () => {
     const view = sessionView(harnessView({ phase: "RECONCILE", review: REVIEW, pendingReviewItems: [2] }));
     const { handlers } = await openApp(view);
-    const review = await screen.findByRole("region", { name: "Review" });
+    const review = await findPanel("Review");
 
-    fireEvent.click(await within(review).findByRole("button", { name: "Other (say it in your own words)" }));
+    fireEvent.click(within(review).getByRole("button", { name: "Other (say it in your own words)" }));
     const answer = within(review).getByRole("button", { name: "Answer" });
     expect(answer).toHaveProperty("disabled", true);
     fireEvent.change(within(review).getByRole("textbox", { name: "What is this edit?" }), {
@@ -355,7 +355,7 @@ describe("the Review panel's diffs", () => {
     };
     const view = sessionView(harnessView({ phase: "RECONCILE", review: REVIEW, pendingReviewItems: [1, 2] }));
     await openApp(view, {}, highlighter);
-    const review = await screen.findByRole("region", { name: "Review" });
+    const review = await findPanel("Review");
 
     // The proposed fix removes `return a - b;` and adds `return a + b;`; both sides are coloured.
     const coloured = (text: string, side: string) =>
@@ -371,7 +371,7 @@ describe("the HLD panel", () => {
   it("has a ? that explains the High Level Design", async () => {
     const view = sessionView(harnessView({ phase: "SPEC_REVIEW", chunkId: null, presented: null }));
     await openApp(view);
-    const panel = await screen.findByRole("region", { name: "HLD" });
+    const panel = await findPanel("HLD");
 
     const help = within(panel).getByRole("button", { name: "What is the High Level Design?" });
     const tip = document.getElementById(help.getAttribute("aria-describedby") ?? "");
@@ -383,7 +383,7 @@ describe("the Plan panel", () => {
   it("lists the chunks at plan review, with feedback going through the chat", async () => {
     const view = sessionView(harnessView({ phase: "PLAN_REVIEW", chunkId: null, presented: null }));
     const { handlers } = await openApp(view);
-    const plan = await screen.findByRole("region", { name: "LLD" });
+    const plan = await findPanel("LLD");
 
     expect(within(plan).getAllByRole("listitem")).toHaveLength(2);
     // Chunks go by their titles, which say what each one is for, not by their numbers.
@@ -404,7 +404,7 @@ describe("the Plan panel", () => {
     const lld = "# Sum\n\n_Low Level Design (LLD)_\n\n## File structure\n\nsrc/sum.mjs";
     const view = sessionView(harnessView({ phase: "PLAN_REVIEW", chunkId: null, presented: null, lld }));
     await openApp(view);
-    const plan = await screen.findByRole("region", { name: "LLD" });
+    const plan = await findPanel("LLD");
 
     expect(within(plan).getByRole("heading", { name: "File structure" })).toBeTruthy();
     const help = within(plan).getByRole("button", { name: "What is the Low Level Design?" });
@@ -441,7 +441,7 @@ describe("the Plan panel", () => {
     );
     const reject = vi.fn(async () => result(sessionView()));
     await openApp(view, { "session.reject": reject });
-    const plan = await screen.findByRole("region", { name: "LLD" });
+    const plan = await findPanel("LLD");
 
     expect(within(plan).getByText("Proposed changes after “Chunk 001 title”")).toBeTruthy();
     expect(within(plan).getByText("Use subtraction instead.")).toBeTruthy();
@@ -509,7 +509,7 @@ describe("the Quiz panel", () => {
       }),
     );
     const { handlers } = await openApp(view);
-    const quiz = await screen.findByRole("region", { name: "Quiz" });
+    const quiz = await findPanel("Quiz");
     const check = within(quiz).getByRole("button", { name: "Check my answers" });
 
     expect(screen.getByRole("button", { name: "Take the quiz" }).hasAttribute("disabled")).toBe(true);
@@ -554,7 +554,7 @@ describe("the Quiz panel", () => {
       }),
     );
     const { handlers } = await openApp(view);
-    const quiz = await screen.findByRole("region", { name: "Quiz" });
+    const quiz = await findPanel("Quiz");
 
     expect(within(quiz).getByText("Not passed yet: 50%")).toBeTruthy();
     expect(within(quiz).getByText(/1 of 2 right/)).toBeTruthy();
@@ -596,7 +596,7 @@ describe("the Quiz panel", () => {
       }),
     );
     const { handlers } = await openApp(view);
-    const quiz = await screen.findByRole("region", { name: "Quiz" });
+    const quiz = await findPanel("Quiz");
 
     expect(within(quiz).getByText("Passed: 100%")).toBeTruthy();
     expect(within(quiz).queryByRole("button", { name: "New questions" })).toBeNull();
@@ -606,7 +606,7 @@ describe("the Quiz panel", () => {
 
   it("asks for the chunk to be explained again, aimed at what was unclear", async () => {
     const { handlers } = await openApp(sessionView());
-    const description = await screen.findByRole("region", { name: "Changes" });
+    const description = await findPanel("Changes");
 
     fireEvent.change(within(description).getByRole("textbox"), { target: { value: "the return" } });
     fireEvent.click(within(description).getByRole("button", { name: "Explain it differently" }));
@@ -658,7 +658,7 @@ describe("the Manual tests panel", () => {
       testData: ["/home/dana/.config/larkcode/projects/app-1/test-data/numbers.txt"],
     });
     const { handlers } = await openApp(view, { "session.checkManualTests": vi.fn(async () => result(view)) });
-    const panel = await screen.findByRole("region", { name: "Manual tests" });
+    const panel = await findPanel("Manual tests");
 
     expect(within(panel).getByText("1 of 2 checked off")).toBeTruthy();
     expect(within(panel).getByText("Open a terminal first.")).toBeTruthy();
@@ -686,7 +686,7 @@ describe("the Manual tests panel", () => {
       testData: ["/home/dana/.config/larkcode/projects/app-1/test-data/numbers.txt"],
     });
     await openApp(view);
-    const panel = await screen.findByRole("region", { name: "Manual tests" });
+    const panel = await findPanel("Manual tests");
 
     const prerequisites = within(panel).getByRole("region", { name: "Prerequisites" });
     const cases = within(panel).getByRole("region", { name: "Test cases" });
@@ -702,7 +702,7 @@ describe("the Manual tests panel", () => {
 
   it("shows no Prerequisites heading when there is nothing to prepare", async () => {
     await openApp(verifying({ isWritten: true, tests }));
-    const panel = await screen.findByRole("region", { name: "Manual tests" });
+    const panel = await findPanel("Manual tests");
     expect(within(panel).queryByRole("region", { name: "Prerequisites" })).toBeNull();
     expect(within(panel).getByRole("region", { name: "Test cases" })).toBeTruthy();
   });
@@ -715,7 +715,7 @@ describe("the Manual tests panel", () => {
       tests: [{ title: "Sums a list", steps: [step], expected: "6", checked: false }],
     });
     await openApp(view);
-    const panel = await screen.findByRole("region", { name: "Manual tests" });
+    const panel = await findPanel("Manual tests");
 
     expect(within(panel).getByText("Send this body to /sum:")).toBeTruthy();
     // Laid out at once, then by Prettier, which spreads the long object and keeps the short array on one line.
@@ -895,7 +895,7 @@ describe("asking about selected lines", () => {
   it("selects a chunk's lines by their numbers and asks about them in the chat", async () => {
     notesBeside();
     const { handlers } = await openApp(sessionView());
-    const changes = await screen.findByRole("region", { name: "Changes" });
+    const changes = await findPanel("Changes");
 
     fireEvent.click(lineNumber(changes, "export function sum(a, b) {"));
     fireEvent.click(lineNumber(changes, "return a + b;"), { shiftKey: true });
@@ -965,7 +965,7 @@ describe("asking about selected lines", () => {
   it("lets the selection be cleared, or taken out of the chat box", async () => {
     notesBeside();
     await openApp(sessionView());
-    const changes = await screen.findByRole("region", { name: "Changes" });
+    const changes = await findPanel("Changes");
     fireEvent.click(lineNumber(changes, "return a + b;"));
     expect(within(notes()).getByText("Line 2 of src/sum.js selected")).toBeTruthy();
     fireEvent.click(within(notes()).getByRole("button", { name: "Clear the selection" }));
@@ -983,13 +983,8 @@ describe("notes beside the code while scrolling", () => {
   it("measures the sticky header, so the notes stick under it rather than behind it", async () => {
     notesBeside();
     await openApp(sessionView());
-    const chunk = await screen.findByRole("region", { name: "Changes" });
-    // The region shows before its panel has loaded.
-    const panel = await waitFor(() => {
-      const found = chunk.querySelector<HTMLElement>(".panel.changes");
-      if (!found) throw new Error("the Changes panel is still loading");
-      return found;
-    });
+    const chunk = await findPanel("Changes");
+    const panel = chunk.querySelector(".panel.changes") as HTMLElement;
     // jsdom has no layout, so the heights are 0px here; in the app they're the header's and the panel's.
     expect(panel.style.getPropertyValue("--changes-header-height")).toMatch(/^\d+px$/);
     expect(panel.style.getPropertyValue("--changes-view-height")).toMatch(/^\d+px$/);
