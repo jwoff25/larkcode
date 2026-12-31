@@ -1,9 +1,10 @@
 /**
- * Names the stock Electron.app "LarkCode" for runs from source (`pnpm desktop`, `pnpm dev`, `pnpm start`). macOS takes
- * the name in the Dock, the app switcher and the menu bar from the bundle's Info.plist, which `app.setName` can't
- * change, so without this the Dock says "Electron". It also gets an ID of its own: with Electron's, macOS shares one
- * notification switch between every Electron run from source, calls it "Electron", and opens any one of them when a
- * notification is clicked. A packaged app has its own Info.plist from electron-builder.
+ * Makes LarkCode's own app out of the stock Electron.app for runs from source (`pnpm desktop`, `pnpm dev`, `pnpm start`).
+ * macOS takes the name in the app switcher and the menu bar from the bundle's Info.plist, and the one in the Dock from
+ * the bundle's file name; `app.setName` changes neither. So the app runs from a copy called LarkCode.app. It also gets
+ * an ID of its own: with Electron's, macOS shares one notification switch between every Electron run from source, calls
+ * it "Electron", and opens any one of them when a notification is clicked. A packaged app has its own Info.plist from
+ * electron-builder.
  *
  * Plain JavaScript (types in dev-app-name.d.mts) so every Node 22 runs it, without type stripping.
  */
@@ -43,6 +44,11 @@ export function renameBundle(plist, name, id, iconFile) {
     }
   }
   return result;
+}
+
+/** The LarkCode.app made from the Electron.app at `electronApp`, beside it: a new Electron comes without one. */
+export function sourceAppOf(electronApp) {
+  return electronApp.replace(/[^/]+\.app$/, "LarkCode.app");
 }
 
 /** The Electron.app bundle folder, from the path of the binary inside it (`.../Electron.app/Contents/MacOS/Electron`). */

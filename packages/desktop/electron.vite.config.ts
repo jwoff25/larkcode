@@ -1,5 +1,9 @@
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { defineConfig } from "electron-vite";
 import type { Plugin } from "vite";
+import { sourceAppOf } from "./src/build/dev-app-name.mjs";
 import { contentSecurityPolicy } from "./src/main/window-security.js";
 
 /** Adds the content security policy to index.html: strict in builds, relaxed only as far as Vite's dev server needs. */
@@ -21,6 +25,16 @@ function contentSecurityPolicyPlugin(): Plugin {
     },
   };
 }
+
+/** Has electron-vite start the LarkCode.app that dev-app-name.mjs made (macOS only), if it is there. */
+function useSourceApp(): void {
+  if (process.platform !== "darwin" || process.env.ELECTRON_EXEC_PATH) return;
+  const electronDir = dirname(createRequire(import.meta.url).resolve("electron"));
+  const binary = join(sourceAppOf(join(electronDir, "dist", "Electron.app")), "Contents", "MacOS", "Electron");
+  if (existsSync(binary)) process.env.ELECTRON_EXEC_PATH = binary;
+}
+
+useSourceApp();
 
 // Vitest and electron-vite only discover a default export here.
 export default defineConfig({

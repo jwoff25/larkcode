@@ -1073,8 +1073,8 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   allow them when their first step starts (`notification-access.ts`). When it refuses one, the Dock icon bounces and
   LarkCode says so once, with a button for the system settings; **Notifications…** in the menu does the same and sends
   a test, because macOS doesn't report every switch-off. macOS keys the permission to the app's ID and signature, so
-  `dev-app-name.mjs` gives the Electron that runs from source LarkCode's name, icon and an ID of its own, signs it and
-  registers it with Launch Services.
+  from source the app runs in a copy of Electron.app that `dev-app-name.mjs` makes: LarkCode.app (the Dock shows the
+  file's name), with LarkCode's name, icon and an ID of its own, signed and registered with Launch Services.
 
 - **Attachments.** The chat box takes images (PNG, JPEG, GIF, WebP, up to 5 MB) and UTF-8 text files (up to 256 KB each,
   512 KB in all), at most 10 per message, from the paperclip button, a paste (a screenshot; copied text still pastes as

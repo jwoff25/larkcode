@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appBundleOf, renameBundle, SOURCE_APP_ID } from "./dev-app-name.mjs";
+import { appBundleOf, renameBundle, SOURCE_APP_ID, sourceAppOf } from "./dev-app-name.mjs";
 
 const ELECTRON_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
@@ -47,6 +47,11 @@ describe("renameBundle", () => {
     expect(renamed).toContain("<key>CFBundleName</key>\n\t<string>LarkCode</string>");
   });
 
+  it("gives a renamed bundle its old name and ID back", () => {
+    const renamed = renameBundle(ELECTRON_PLIST, "LarkCode", SOURCE_APP_ID);
+    expect(renameBundle(renamed, "Electron", "com.github.Electron")).toBe(ELECTRON_PLIST);
+  });
+
   it("changes nothing the second time", () => {
     const once = renameBundle(ELECTRON_PLIST, "LarkCode", SOURCE_APP_ID);
     expect(renameBundle(once, "LarkCode", SOURCE_APP_ID)).toBe(once);
@@ -54,6 +59,12 @@ describe("renameBundle", () => {
 
   it("refuses a file that isn't a plist dictionary", () => {
     expect(() => renameBundle("<plist/>", "LarkCode", SOURCE_APP_ID)).toThrow(/no <dict>/);
+  });
+});
+
+describe("sourceAppOf", () => {
+  it("puts LarkCode.app beside Electron.app, as the Dock shows the file's name", () => {
+    expect(sourceAppOf("/x/electron/dist/Electron.app")).toBe("/x/electron/dist/LarkCode.app");
   });
 });
 
