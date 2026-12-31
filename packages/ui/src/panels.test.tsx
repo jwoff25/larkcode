@@ -333,7 +333,7 @@ describe("the Review panel", () => {
     const { handlers } = await openApp(view);
     const review = await screen.findByRole("region", { name: "Review" });
 
-    fireEvent.click(within(review).getByRole("button", { name: "Other (say it in your own words)" }));
+    fireEvent.click(await within(review).findByRole("button", { name: "Other (say it in your own words)" }));
     const answer = within(review).getByRole("button", { name: "Answer" });
     expect(answer).toHaveProperty("disabled", true);
     fireEvent.change(within(review).getByRole("textbox", { name: "What is this edit?" }), {
