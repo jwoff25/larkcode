@@ -3,7 +3,7 @@
 All notable changes to LarkCode. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project uses [semantic versioning](https://semver.org/) (before 1.0, minor versions may break things).
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-31
 
 The first public release.
 

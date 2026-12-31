@@ -31,9 +31,10 @@ These need decisions and accounts, so they are done by a maintainer, once.
    Repository secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, and repository variables
    `AZURE_TRUSTED_SIGNING_ENDPOINT`, `AZURE_TRUSTED_SIGNING_ACCOUNT`, `AZURE_TRUSTED_SIGNING_PROFILE`,
    `AZURE_TRUSTED_SIGNING_PUBLISHER`. Without them Windows shows a SmartScreen warning.
-6. **Sign before the first public release.** An installed app only checks an update's code signature when the build
-   it was installed from was signed: an unsigned Windows build accepts any update the release feed points to, and an
-   unsigned macOS build can't update at all. Set up steps 4 and 5 before publishing a release people will install.
+6. **v0.1.0 goes out unsigned; sign the next releases.** An installed app only checks an update's code signature when
+   the build it was installed from was signed: an unsigned Windows build accepts any update the release feed points to,
+   and an unsigned macOS build can't update at all, so those users download the next version by hand. Set up steps 4
+   and 5 as soon as there are accounts for them.
 7. **Contacts.** Turn on private vulnerability reporting (Settings → Security) for `SECURITY.md`, and add a contact
    for code of conduct reports.
 
