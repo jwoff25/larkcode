@@ -5233,8 +5233,9 @@ allows this for Plus and Pro plans only.
 3. In **Settings…**, halve the planner's context size and save.
 4. Run `larkcode usage` in the project.
 
-**Expected:** 1. No meter at first; a ring with a percentage once LarkCode has answered. 2. A small window gives the
-tokens sent, the model's context size and a line for each role that has run; Escape closes it. 3. The percentage about
+**Expected:** 1. No meter at first; a ring with a percentage once LarkCode has answered. 2. A small window says
+how full "This chat" is, with the tokens sent and the model's context size. Below, "Each role's latest request" has a line
+for each role that has run and says that they don't add up to the chat's percentage; Escape closes it. 3. The percentage about
 doubles without another message. 4. The same numbers under "Context window, latest request of each role".
 
 ### CX-2 A long conversation is summarized

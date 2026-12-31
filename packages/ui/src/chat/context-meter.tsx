@@ -86,7 +86,7 @@ export function ContextMeter({ harness, isOpen, setOpen }: Props) {
         aria-label={`Context window ${percent}% full`}
         aria-expanded={isOpen}
         aria-controls={isOpen ? popoverId : undefined}
-        title="How full the model's context window is"
+        title="How full the model's context window was with your last message"
         onClick={() => setOpen(!isOpen)}
       >
         <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden="true">
@@ -106,11 +106,19 @@ export function ContextMeter({ harness, isOpen, setOpen }: Props) {
         <section className="mode-popover context-popover" id={popoverId} aria-label="Context window">
           <h3>Context window</h3>
           <p>
-            Your last message sent {describeUse(usage.chat)} to {modelName(usage.chat.model)}: the project, the
-            conversation and LarkCode's instructions.
+            <strong>This chat: {percent}% full.</strong> Your last message sent {describeUse(usage.chat)} to{" "}
+            {modelName(usage.chat.model)}: the project, the conversation and LarkCode's instructions.
+          </p>
+          <p className="muted">
+            {summarizedTurns > 0
+              ? `The oldest ${summarizedTurns} of this task's ${summarizedTurns + recentTurns} exchanges are sent as a summary. They stay in the chat for you.`
+              : "When the conversation gets long, LarkCode summarizes the older messages to make room."}
           </p>
           <table>
-            <caption>Latest request of each role</caption>
+            <caption>
+              <strong>Each role's latest request</strong>
+              Every request has a window of its own, so these don't add up to the chat's {percent}%.
+            </caption>
             <tbody>
               {usage.byRole.map((use) => (
                 <tr key={use.role}>
@@ -123,11 +131,6 @@ export function ContextMeter({ harness, isOpen, setOpen }: Props) {
               ))}
             </tbody>
           </table>
-          <p className="muted">
-            {summarizedTurns > 0
-              ? `The oldest ${summarizedTurns} of this task's ${summarizedTurns + recentTurns} exchanges are sent as a summary. They stay in the chat for you.`
-              : "When the conversation gets long, LarkCode summarizes the older messages to make room."}
-          </p>
           <p className="muted">Set each model's context size in Settings.</p>
         </section>
       ) : null}

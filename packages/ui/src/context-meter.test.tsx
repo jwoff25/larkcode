@@ -41,6 +41,21 @@ describe("the context meter", () => {
     expect(screen.queryByRole("region", { name: "Context window" })).toBeNull();
   });
 
+  it("tells the chat's share apart from the other roles' requests", async () => {
+    const chunker = { ...planner, role: "chunker" as const, promptTokens: 60_000 };
+    await openWith(usage({ byRole: [planner, chunker] }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Context window 17% full" }));
+
+    const details = screen.getByRole("region", { name: "Context window" });
+    expect(details.textContent).toContain("This chat: 17% full.");
+    const roles = within(details).getByRole("table", { name: /Each role's latest request/ });
+    expect(roles.textContent).toContain(
+      "Every request has a window of its own, so these don't add up to the chat's 17%.",
+    );
+    expect(within(roles).getByRole("row", { name: /chunker.*30%/ })).toBeTruthy();
+  });
+
   it("says when older messages are sent as a summary, and warns when nearly full", async () => {
     await openWith(
       usage({

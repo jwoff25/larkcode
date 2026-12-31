@@ -1841,6 +1841,11 @@ body.is-resizing .splitter::after {
   text-align: left;
 }
 
+.context-popover caption strong {
+  display: block;
+  color: var(--fg);
+}
+
 .context-popover th {
   font-weight: 400;
   text-align: left;
