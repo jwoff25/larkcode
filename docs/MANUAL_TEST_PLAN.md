@@ -2249,10 +2249,13 @@ real model on every role and a plan of at least two chunks.
 1. Open the **Code** tab (beside Changes). Browse a few files, including a folder, `README.md`, an image and `.env`
    if the project has one.
 2. Switch between light and dark mode.
+3. Open a source file of 1,500 lines or more, and scroll it at once.
 
 **Expected:** a folder tree on the left (folders first, collapsible) and the chosen file on the right with line numbers
 and syntax highlighting in both themes. An image says it is binary or too large to show. The state folder, `.env` files
 and symbolic links are never listed. Before any chunk is approved the header says `0 margin notes`.
+
+The long file opens within about a second and scrolls straight away; its colours may fill in a moment later.
 
 ### MN-2 A chunk's explanations stay after it is approved
 

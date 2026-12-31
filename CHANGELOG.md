@@ -39,6 +39,7 @@ The first public release.
 ### Changed
 
 - Typing in the chat box stays quick in a long chat: only the turns that changed are drawn again.
+- Long files open in the Code tab without freezing the window; their colours are filled in while you read.
 - When you approve a chunk while the next one is still being written in the background, the chat shows the thinking,
   notes and steps of that chunk so far and goes on live, instead of one "Finishing the chunk" line.
 - A chunk that passes its build and tests is held back by its reviews for 3 minutes at most, or 5 when the logic review

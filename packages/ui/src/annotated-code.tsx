@@ -247,7 +247,7 @@ export function AnnotatedCode({
                     </td>
                     <td className="code-text" style={wrapIndent(row.text)}>
                       <span className="diff-marker">{MARKERS[row.kind]}</span>
-                      <LineText row={row} tokens={tokens} removedTokens={removedTokens} />
+                      <TokenText text={row.text} tokens={lineTokens(row, tokens, removedTokens)} />
                     </td>
                   </tr>
                 </Fragment>
@@ -335,20 +335,15 @@ const MARKERS: Readonly<Record<CodeRow["kind"], string>> = {
   line: "",
 };
 
-function LineText({
-  row,
-  tokens,
-  removedTokens,
-}: {
-  row: CodeRow;
-  tokens: readonly CodeToken[][] | undefined;
-  removedTokens: ReadonlyMap<number, CodeToken[]> | undefined;
-}) {
-  const lineTokens =
-    row.newLine !== undefined
-      ? tokens?.[row.newLine - 1]
-      : row.oldLine !== undefined
-        ? removedTokens?.get(row.oldLine)
-        : undefined;
-  return <TokenText text={row.text} tokens={lineTokens} />;
+/**
+ * The tokens of `row` alone. Each line is given only these: handing every line the whole file's tokens made React's
+ * development build, which records changed props, go through all of them once per line.
+ */
+function lineTokens(
+  row: CodeRow,
+  tokens: readonly CodeToken[][] | undefined,
+  removedTokens: ReadonlyMap<number, CodeToken[]> | undefined,
+): readonly CodeToken[] | undefined {
+  if (row.newLine !== undefined) return tokens?.[row.newLine - 1];
+  return row.oldLine === undefined ? undefined : removedTokens?.get(row.oldLine);
 }

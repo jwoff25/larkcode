@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createShikiHighlighter, languageForFile, languageFromShebang } from "./highlight.js";
+import { createShikiHighlighter, LINES_PER_TASK, languageForFile, languageFromShebang } from "./highlight.js";
 
 describe("languageForFile", () => {
   it("maps extensions to Shiki languages", () => {
@@ -67,6 +67,22 @@ describe("createShikiHighlighter", () => {
 
     expect(lines.map((tokens) => tokens.map((t) => t.content).join(""))).toEqual(code.split("\n"));
     expect(lines[0]?.find((t) => t.content === "const")?.color).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+
+  it("lets the window work between the pieces of a long file, and carries a comment over from one to the next", async () => {
+    const comment = ["/* starts here", ...Array.from({ length: LINES_PER_TASK + 1 }, (_, i) => `line ${i}`), "ends */"];
+    const code = [...comment, "const a = 1;", ""].join("\n");
+    const highlighter = createShikiHighlighter();
+    await highlighter.tokenize("/* a */ const a = 1;", "a.ts", "light");
+
+    let tasksBetween = 0;
+    const timer = setInterval(() => tasksBetween++);
+    const lines = await highlighter.tokenize(code, "a.ts", "light").finally(() => clearInterval(timer));
+
+    expect(lines.map((tokens) => tokens.map((t) => t.content).join(""))).toEqual(code.split("\n"));
+    expect(lines[LINES_PER_TASK + 1]?.[0]?.color).toBe(lines[0]?.[0]?.color);
+    expect(lines[LINES_PER_TASK + 3]?.find((t) => t.content === "const")?.color).not.toBe(lines[0]?.[0]?.color);
+    expect(tasksBetween).toBeGreaterThan(0);
   });
 
   it("colours an extensionless script from its #! line", async () => {

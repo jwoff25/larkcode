@@ -1,4 +1,4 @@
-import { createHighlighterCore, type HighlighterCore } from "shiki/core";
+import { createHighlighterCore, type GrammarState, type HighlighterCore, type ThemedToken } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import { type BundledLanguage, bundledLanguages } from "shiki/langs";
 import { bundledThemes } from "shiki/themes";
@@ -18,6 +18,9 @@ export type ColorScheme = "light" | "dark";
 export interface Highlighter {
   tokenize(code: string, file: string, scheme: ColorScheme): Promise<CodeToken[][]>;
 }
+
+/** Lines coloured in one go. Colouring runs on the window's main thread, so a long file is done in pieces. */
+export const LINES_PER_TASK = 200;
 
 const THEMES = { light: "github-light", dark: "github-dark" } as const;
 
@@ -192,15 +195,40 @@ export function createShikiHighlighter(): Highlighter {
       if (!lang) return code.split("\n").map((content) => [{ content }]);
       const highlighter = await load();
       await highlighter.loadLanguage(bundledLanguages[lang]);
-      return highlighter.codeToTokensBase(code, { lang, theme: THEMES[scheme] }).map((line) =>
-        line.map((token) => ({
-          content: token.content,
-          color: token.color,
-          // Shiki's FontStyle flags: 1 italic, 2 bold.
-          isItalic: ((token.fontStyle ?? 0) & 1) !== 0,
-          isBold: ((token.fontStyle ?? 0) & 2) !== 0,
-        })),
-      );
+      const lines: CodeToken[][] = [];
+      let grammarState: GrammarState | undefined;
+      for (const piece of piecesOf(code)) {
+        if (grammarState) await nextTask();
+        const tokens = highlighter.codeToTokensBase(piece, { lang, theme: THEMES[scheme], grammarState });
+        grammarState = highlighter.getLastGrammarState(tokens);
+        for (const line of tokens) lines.push(line.map(toCodeToken));
+      }
+      return lines;
     },
   };
+}
+
+/** Shiki's token as the UI draws it. */
+function toCodeToken(token: ThemedToken): CodeToken {
+  // Shiki's FontStyle flags: 1 italic, 2 bold.
+  const fontStyle = token.fontStyle ?? 0;
+  return {
+    content: token.content,
+    color: token.color,
+    isItalic: (fontStyle & 1) !== 0,
+    isBold: (fontStyle & 2) !== 0,
+  };
+}
+
+/** `code` in pieces of at most `LINES_PER_TASK` whole lines. */
+function piecesOf(code: string): string[] {
+  const lines = code.split("\n");
+  const pieces: string[] = [];
+  for (let i = 0; i < lines.length; i += LINES_PER_TASK) pieces.push(lines.slice(i, i + LINES_PER_TASK).join("\n"));
+  return pieces;
+}
+
+/** Resolves in a later task, so the window can draw and take input first. */
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve));
 }
