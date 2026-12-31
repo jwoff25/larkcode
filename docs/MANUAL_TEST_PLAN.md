@@ -3498,6 +3498,17 @@ either way the answer never holds the key. 2. No card; matches in the code are l
 **Expected:** 1. "Always allow" offers exactly `Bash(node build.mjs)`, not every `node` command. 2. Both cards have only
 "Yes, this once" and "No". 3 and 4. The second request goes ahead with no card.
 
+### CP-11 Long commands finish, and can be stopped
+
+1. In a project with many dependencies and no `node_modules`, ask the chat to "run npm install" and allow it. It should
+   take longer than 30 seconds (delete npm's cache or use a slow connection if it doesn't).
+2. Ask it to run a slow command again, and press Stop while it runs.
+3. Ask "start the dev server".
+
+**Expected:** 1. The steps show `Running npm install for 12s: ...`, counting up with the latest output, then how long it
+ran, and the answer says it worked. 2. The command stops right away and nothing of it keeps running. 3. The chat gives
+you the command to run in the Terminal panel. If it runs it anyway, it is stopped after 3 minutes of silence.
+
 ## Several projects at once (MW)
 
 Run these in the desktop app (`pnpm desktop`) with two or three set-up projects, on macOS and on Windows or Linux.

@@ -46,7 +46,7 @@ const FAILURE_LINE_PATTERN =
 const CHECK_ENV: Readonly<Record<string, string>> = { PYTHONDONTWRITEBYTECODE: "1" };
 
 /** Terminal colour and cursor codes, which some tools print even into a pipe. */
-const ANSI_PATTERN = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g");
+export const ANSI_PATTERN = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g");
 
 /** Environment variables whose names look like credentials. Check commands run model-written code. */
 const SECRET_NAME_PATTERN = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|PRIVATE|COOKIE/i;
@@ -325,6 +325,10 @@ export interface RunCommandOptions {
   cwd: string;
   env: Readonly<Record<string, string | undefined>>;
   timeoutMs: number;
+  /** Stops the command, as `timeoutMs` does, once it has printed nothing for this long. Unset: silence is fine. */
+  silenceTimeoutMs?: number;
+  /** Told of each piece of output as it comes, which may end in the middle of a line. */
+  onOutput?: (text: string) => void;
   signal?: AbortSignal;
 }
 
@@ -351,6 +355,8 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
       if (head.length < MAX_CHECK_OUTPUT_HEAD_CHARS) head = (head + text).slice(0, MAX_CHECK_OUTPUT_HEAD_CHARS);
       total += text.length;
       output = (output + text).slice(-MAX_CHECK_OUTPUT_CHARS);
+      silence?.refresh();
+      options.onOutput?.(text);
     };
     let child: ChildProcess;
     try {
@@ -369,15 +375,21 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
     // Our own timer rather than spawn's `timeout` option: Node never clears that one when the program fails to
     // start, so it kept the process alive for the whole timeout after the error was reported.
     let hasTimedOut = false;
-    const timer = setTimeout(() => {
+    const timeOut = () => {
       hasTimedOut = true;
       void stopProcesses(child);
-    }, options.timeoutMs);
+    };
+    const timer = setTimeout(timeOut, options.timeoutMs);
+    const silence = options.silenceTimeoutMs === undefined ? undefined : setTimeout(timeOut, options.silenceTimeoutMs);
+    const clearTimers = () => {
+      clearTimeout(timer);
+      clearTimeout(silence);
+    };
     // Aborts are the caller's to handle. It may remove the command's folder next, so everything has to have stopped.
     const onAbort = () => void stopProcesses(child).then(() => reject(abortError(signal)));
     signal?.addEventListener("abort", onAbort, { once: true });
     const settle = () => {
-      clearTimeout(timer);
+      clearTimers();
       signal?.removeEventListener("abort", onAbort);
     };
     let hasFailedToStart = false;
@@ -396,7 +408,7 @@ export function runCommand(command: Command, options: RunCommandOptions): Promis
       leftovers = stopLeftovers(child);
     });
     child.on("close", async (code) => {
-      clearTimeout(timer);
+      clearTimers();
       await leftovers;
       settle();
       if (signal?.aborted || hasFailedToStart) return;

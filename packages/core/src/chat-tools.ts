@@ -3,8 +3,8 @@ import { relative, resolve, sep } from "node:path";
 import { type MessageImage, ProviderRequestError } from "@larkcode/providers";
 import { formatBytes, MAX_IMAGE_ATTACHMENT_BYTES, sniffAttachment } from "@larkcode/schema";
 import { z } from "zod";
-import { narrate } from "./activity.js";
-import { runCommand, scrubEnv } from "./checks.js";
+import { formatDuration, narrate, reportActivity, uniqueActivityKey } from "./activity.js";
+import { ANSI_PATTERN, runCommand, scrubEnv } from "./checks.js";
 import { type CommandRun, isInside, searchReach, withoutFiles } from "./command-files.js";
 import { hideEnvValues, isEnvFile } from "./env-files.js";
 import { envFilesNear, hideValuesIn } from "./env-output.js";
@@ -35,8 +35,29 @@ export const MAX_TOOL_ROUNDS = 5;
 /** Most characters of one tool's output the model is shown. */
 export const MAX_TOOL_OUTPUT_CHARS = 8000;
 
-/** How long a command the chat runs may take. */
-export const CHAT_COMMAND_TIMEOUT_MS = 30_000;
+/** How long a command may take, and how long it may print nothing before it counts as stuck, in milliseconds. */
+export interface CommandLimits {
+  total: number;
+  silence: number;
+}
+
+/**
+ * The limits for a command the chat runs: minutes for an install or a build. Something that never ends, such as a dev
+ * server, goes quiet and is stopped sooner.
+ */
+export const CHAT_COMMAND_LIMITS: CommandLimits = { total: 15 * 60_000, silence: 3 * 60_000 };
+
+/** The limits for a read-only command, which is quick unless it waits for something (`tail -f`). */
+export const CHAT_LOOK_LIMITS: CommandLimits = { total: 30_000, silence: 30_000 };
+
+/** How long a command runs before the chat shows how it is getting on. */
+const SHOW_PROGRESS_AFTER_MS = 2_000;
+
+/** Most characters of a running command's last line of output that the chat shows. */
+const MAX_PROGRESS_CHARS = 100;
+
+/** How much of a running command's latest output is kept to find its last line. */
+const MAX_RECENT_OUTPUT_CHARS = 4_000;
 
 /** Most folder entries one read lists. */
 const MAX_LISTED_ENTRIES = 300;
@@ -114,6 +135,8 @@ export interface ChatToolsOptions {
   signal?: AbortSignal;
   /** True in explain mode, which changes nothing: GitHub writes are refused. */
   isLookOnly?: boolean;
+  /** Limits for every command; tests shorten them. Unset: `CHAT_COMMAND_LIMITS`, or `CHAT_LOOK_LIMITS` to look. */
+  commandLimits?: CommandLimits;
   /** Makes GitHub's API requests; tests pass a fake. Unset: the global `fetch`. */
   fetch?: typeof fetch;
 }
@@ -150,7 +173,9 @@ export const CHAT_TOOLS_GUIDE =
   "files, wipe the project to start over, install packages, run git, scripts or builds. The user approves each " +
   "command that changes anything in a card before it runs, so never refuse such a request, never say you can't " +
   "change files, and never tell the user to do it themselves outside the app: ask for the commands. Before a " +
-  "command changes the project, LarkCode saves it in a checkpoint. To wipe the project, delete everything in it but " +
+  "command changes the project, LarkCode saves it in a checkpoint. A command may take minutes, but it can't ask " +
+  "anything (pass options such as --yes) and everything it started is stopped when it ends, so never start a dev " +
+  "server or a watcher: tell the user the command to run in the Terminal panel. To wipe the project, delete everything in it but " +
   ".git (unless the user asks to remove that too); LarkCode's own state isn't in the project, and to clear the " +
   "task use a session action. When the user asks to have a file they sent in the project itself, copy it there with " +
   "cp (mkdir a folder that is missing first; both go ahead without asking); code that needs one gets it through the quick or plan routes. New code or code changes the user wants built still go " +
@@ -465,17 +490,83 @@ async function runForChat(root: string, request: CommandRun, options: ChatToolsO
   });
   if (!folder?.isDirectory()) throw new LarkCodeError(`${request.cwd} isn't a folder, so the command can't run there.`);
   const envFiles = await envFilesNear(root, request);
-  const result = await runCommand([...request.command], {
-    cwd: request.cwd,
-    env: scrubEnv(options.env, options.secretEnvNames),
-    timeoutMs: CHAT_COMMAND_TIMEOUT_MS,
-    signal: options.signal,
-  });
-  const ending = result.timedOut
-    ? `Timed out after ${CHAT_COMMAND_TIMEOUT_MS / 1000}s.`
-    : `Exit code ${result.exitCode ?? "none"}.`;
-  const output = hideValuesIn(result.output, envFiles);
-  return `${cut(output) || "(no output)"}\n${ending}`;
+  const isLook = READ_ONLY_COMMANDS.includes(request.command[0] ?? "");
+  const limits = options.commandLimits ?? (isLook ? CHAT_LOOK_LIMITS : CHAT_COMMAND_LIMITS);
+  const progress = showProgress(request.command, (text) => hideValuesIn(text, envFiles));
+  try {
+    const result = await runCommand([...request.command], {
+      cwd: request.cwd,
+      env: scrubEnv(options.env, options.secretEnvNames),
+      timeoutMs: limits.total,
+      silenceTimeoutMs: limits.silence,
+      onOutput: progress.onOutput,
+      signal: options.signal,
+    });
+    const ending = result.timedOut
+      ? stoppedNote(progress.elapsed(), limits)
+      : `Exit code ${result.exitCode ?? "none"}.`;
+    return `${cut(hideValuesIn(result.output, envFiles)) || "(no output)"}\n${ending}`;
+  } finally {
+    progress.stop();
+  }
+}
+
+/** Why a command that didn't exit by itself ended, for the model. */
+function stoppedNote({ total, silence }: CommandLimits, limits: CommandLimits): string {
+  if (total >= limits.total) return `Stopped: it was still running after ${formatDuration(limits.total)}.`;
+  if (silence >= limits.silence) {
+    return (
+      `Stopped: it printed nothing for ${formatDuration(limits.silence)}, so it was stuck, waiting for input, or ` +
+      "something that keeps running, such as a server."
+    );
+  }
+  return "It was killed before it finished.";
+}
+
+/**
+ * Shows in the chat, once a second, how long a slow command has run and the last line it printed, as `hide` lets it be
+ * seen. `stop` ends that; `elapsed` is how long it has run and been silent.
+ */
+function showProgress(
+  command: readonly string[],
+  hide: (text: string) => string,
+): { onOutput: (text: string) => void; elapsed: () => CommandLimits; stop: () => void } {
+  const key = uniqueActivityKey("chat-command");
+  const startedAt = performance.now();
+  let printedAt = startedAt;
+  let recent = "";
+  let isShown = false;
+  const elapsed = () => ({ total: performance.now() - startedAt, silence: performance.now() - printedAt });
+  const name = cutLine(command.join(" "));
+  const timer = setInterval(() => {
+    const { total } = elapsed();
+    if (total < SHOW_PROGRESS_AFTER_MS) return;
+    isShown = true;
+    // A progress bar goes back to the start of its line rather than on to the next.
+    const lines = hide(recent.replace(ANSI_PATTERN, "")).split(/[\r\n]+/);
+    const last = lines.findLast((line) => line.trim() !== "")?.trim();
+    reportActivity({
+      key,
+      message: `Running \`${name}\` for ${formatDuration(total)}${last ? `: ${cutLine(last)}` : "..."}`,
+    });
+  }, 1_000);
+  return {
+    onOutput: (text) => {
+      printedAt = performance.now();
+      recent = (recent + text).slice(-MAX_RECENT_OUTPUT_CHARS);
+    },
+    elapsed,
+    stop: () => {
+      clearInterval(timer);
+      if (!isShown) return;
+      reportActivity({ key, message: `\`${name}\` ran for ${formatDuration(elapsed().total)}`, done: true });
+    },
+  };
+}
+
+function cutLine(text: string): string {
+  const line = text.replace(/\s+/g, " ");
+  return line.length <= MAX_PROGRESS_CHARS ? line : `${line.slice(0, MAX_PROGRESS_CHARS)}…`;
 }
 
 function cut(text: string): string {

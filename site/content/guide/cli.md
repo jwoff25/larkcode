@@ -99,6 +99,9 @@ The values in your env files stay hidden from the model: a command that would pr
 out, and the values of the env files in the project's top folder and the command's folder are taken out of what any
 command prints. A script that prints them in another form can still show them.
 
+A command may run for 15 minutes, and is stopped sooner when it prints nothing for 3 minutes; the chat shows how it is
+getting on, and Stop ends it. Read-only commands get 30 seconds. Run dev servers in the Terminal panel.
+
 LarkCode's own folder for the project, outside it, is open to the chat: it reads it, inspects its files and copies them
 (such as pictures you sent) into the project without asking. Changing or deleting a file in it asks every time. The folder
 itself can't be deleted from the chat, and commands can't change other projects' folders. Wiping the project leaves it

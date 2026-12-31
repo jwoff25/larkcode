@@ -12,6 +12,8 @@ import { chatFilesDir } from "./chat-files.js";
 import {
   answerWithTools,
   BEFORE_CHAT_COMMAND_CHECKPOINT_LABEL,
+  CHAT_COMMAND_LIMITS,
+  CHAT_LOOK_LIMITS,
   type ChatToolCall,
   type ChatToolsOptions,
   chatCheckpointer,
@@ -326,6 +328,57 @@ describe("runChatTool", () => {
 
     expect(result.status).toBe("denied");
     expect(questions).toHaveLength(1);
+  });
+
+  it("stops a command that runs too long or goes quiet, and says which", async () => {
+    const { root, store } = await setup();
+    await store.add({ kind: "global" }, { rules: ["Bash"] });
+    const { options } = toolOptions(store);
+    const talkative = node(root, "setInterval(() => console.log('tick'), 50)");
+    const quiet = node(root, "console.log('ready'); setInterval(() => {}, 1000)");
+
+    const long = await runChatTool(root, talkative, { ...options, commandLimits: { total: 3000, silence: 2500 } });
+    const stuck = await runChatTool(root, quiet, { ...options, commandLimits: { total: 60_000, silence: 1500 } });
+
+    expect(long.output).toContain("tick");
+    expect(long.output).toContain("Stopped: it was still running after 3s.");
+    expect(stuck.output).toContain("ready");
+    expect(stuck.output).toContain("Stopped: it printed nothing for 2s");
+  });
+
+  it("gives an install or a build minutes, and a look 30 seconds", () => {
+    expect(CHAT_COMMAND_LIMITS.total).toBeGreaterThanOrEqual(10 * 60_000);
+    expect(CHAT_LOOK_LIMITS.total).toBe(30_000);
+  });
+
+  it("shows how a slow command is getting on, with env values hidden", async () => {
+    const { root, store } = await setup();
+    await store.add({ kind: "global" }, { rules: ["Bash"] });
+    await writeFile(join(root, ".env"), "API_KEY=sk-12345678\n");
+    const { options } = toolOptions(store);
+    const activity: Activity[] = [];
+    const script = "console.log('using sk-12345678'); setTimeout(() => {}, 4500)";
+
+    await withActivity(
+      (a) => activity.push(a),
+      () => runChatTool(root, node(root, script), options),
+    );
+
+    expect(activity[0]?.message).toMatch(/^Running `.*` for \ds: using <hidden>$/);
+    expect(activity.at(-1)).toMatchObject({ done: true, message: expect.stringMatching(/ran for \ds$/) });
+    expect(new Set(activity.map((a) => a.key)).size).toBe(1);
+  });
+
+  it("stops the command when the user stops the chat", async () => {
+    const { root, store } = await setup();
+    await store.add({ kind: "global" }, { rules: ["Bash"] });
+    const { options } = toolOptions(store);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 500);
+
+    await expect(
+      runChatTool(root, node(root, "setInterval(() => {}, 1000)"), { ...options, signal: controller.signal }),
+    ).rejects.toThrow(/aborted/);
   });
 
   it("hides the user's env values in what any command prints", async () => {
