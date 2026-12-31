@@ -5,7 +5,16 @@ import { App } from "./app.js";
 import { composerPlaceholder } from "./chat/chat-panel.js";
 import { parseBlocks } from "./chat/markdown.js";
 import { formatElapsed } from "./chat/turn-view.js";
-import { chatTurn, fakeSession, harnessView, planChunk, result, sessionView, userError } from "./test-fixtures.js";
+import {
+  chatTurn,
+  fakeSession,
+  findPanel,
+  harnessView,
+  planChunk,
+  result,
+  sessionView,
+  userError,
+} from "./test-fixtures.js";
 import { CHAT_MAX_WIDTH, CHAT_MIN_WIDTH, clampChatWidth } from "./workspace.js";
 
 afterEach(() => localStorage.clear());
@@ -17,7 +26,7 @@ async function openApp(view: SessionView, overrides: Partial<MethodHandlers> = {
   const session = fakeSession({ "app.chooseProject": vi.fn(async () => view), ...overrides });
   render(<App client={session.client} />);
   fireEvent.click(screen.getByRole("button", { name: "Open a project folder…" }));
-  await screen.findByRole("region", { name: "Chat" });
+  await findPanel("Chat");
   return session;
 }
 

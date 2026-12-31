@@ -1,15 +1,14 @@
 import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { sourceRunIconPath } from "./app-icon.js";
 
 describe("sourceRunIconPath", () => {
-  const mainDir = new URL("file:///repo/packages/desktop/out/main/");
+  const mainDir = pathToFileURL(`${resolve("/repo/packages/desktop/out/main")}/`);
 
   it("points at build/icon.png when running from source", () => {
-    expect(sourceRunIconPath(false, mainDir, () => true)).toBe(
-      fileURLToPath(new URL("file:///repo/packages/desktop/build/icon.png")),
-    );
+    expect(sourceRunIconPath(false, mainDir, () => true)).toBe(resolve("/repo/packages/desktop/build/icon.png"));
   });
 
   it("leaves a packaged app's icon to the installer", () => {

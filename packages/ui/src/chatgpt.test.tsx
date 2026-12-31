@@ -3,7 +3,7 @@ import { modelsForProvider } from "@larkcode/schema";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
-import { fakeSession, harnessView, sessionView, userError } from "./test-fixtures.js";
+import { fakeSession, findPanel, harnessView, sessionView, userError } from "./test-fixtures.js";
 
 afterEach(() => cleanup());
 
@@ -17,7 +17,7 @@ async function openApp(view: SessionView, overrides: Partial<MethodHandlers> = {
 }
 
 async function openConnection(session: Awaited<ReturnType<typeof openApp>>): Promise<HTMLElement> {
-  await screen.findByRole("region", { name: "Chat" });
+  await findPanel("Chat");
   session.server.notify("app.menuCommand", { command: "apiKeys" });
   return screen.findByRole("region", { name: "ChatGPT plan" });
 }
@@ -85,11 +85,11 @@ describe("the ChatGPT connection", () => {
 
   it("shows by the chat box when the project runs on the plan", async () => {
     await openApp(onChatGpt());
-    const chat = await screen.findByRole("region", { name: "Chat" });
+    const chat = await findPanel("Chat");
     expect(within(chat).getByText(/Using ChatGPT plan/)).toBeTruthy();
     cleanup();
     await openApp(sessionView(harnessView({})));
-    expect(within(await screen.findByRole("region", { name: "Chat" })).queryByText(/Using ChatGPT plan/)).toBeNull();
+    expect(within(await findPanel("Chat")).queryByText(/Using ChatGPT plan/)).toBeNull();
   });
 });
 
@@ -117,7 +117,7 @@ describe("choosing the ChatGPT plan", () => {
       "app.chatGptStatus": vi.fn(async () => SIGNED_IN),
       "session.listModels": listModels,
     });
-    await screen.findByRole("region", { name: "Chat" });
+    await findPanel("Chat");
     session.server.notify("app.menuCommand", { command: "settings" });
     const planner = await screen.findByRole("region", { name: "planner model" });
     fireEvent.click(within(planner).getByLabelText("Model name"));

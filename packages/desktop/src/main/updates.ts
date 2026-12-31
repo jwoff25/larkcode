@@ -3,6 +3,15 @@
  * tested; `index.ts` passes in the real updater and dialogs.
  */
 
+import { z } from "zod";
+
+const BuildInfoSchema = z.object({ isMacSigned: z.boolean().default(false) });
+
+/** Whether the build that wrote `packageJson` (the packaged app's package.json) signed the macOS app. */
+export function isMacSignedBuild(packageJson: string): boolean {
+  return BuildInfoSchema.parse(JSON.parse(packageJson)).isMacSigned;
+}
+
 /** Whether this copy of the app should look for updates, and if not, why. */
 export type UpdatePolicy = { check: true } | { check: false; reason: string };
 
@@ -13,6 +22,8 @@ export function updatePolicy(options: {
   env: Readonly<Record<string, string | undefined>>;
   /** Whether the build says where to look for updates (`app-update.yml`, written when a release repository is set). */
   hasUpdateFeed: boolean;
+  /** Whether the macOS app is signed with a developer's certificate (`isMacSignedBuild`). */
+  isMacSigned: boolean;
 }): UpdatePolicy {
   const { isPackaged, platform, env } = options;
   if (!isPackaged) return { check: false, reason: "This is a development build; it doesn't update itself." };
@@ -21,6 +32,13 @@ export function updatePolicy(options: {
   }
   if (env.LARKCODE_DISABLE_UPDATES === "1") {
     return { check: false, reason: "Updates are switched off (LARKCODE_DISABLE_UPDATES=1)." };
+  }
+  // macOS only replaces an app with one signed by the same developer.
+  if (platform === "darwin" && !options.isMacSigned) {
+    return {
+      check: false,
+      reason: "This copy isn't signed by Apple, so it can't update itself. Download the latest version to update it.",
+    };
   }
   // On Linux only the AppImage replaces itself; a .deb is updated by installing the new package.
   if (platform === "linux" && !env.APPIMAGE) {

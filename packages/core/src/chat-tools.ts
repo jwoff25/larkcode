@@ -24,6 +24,7 @@ import {
   type ToolRequest,
 } from "./permissions.js";
 import { skillRoots } from "./skills.js";
+import { realPathOfNearest } from "./state-dir.js";
 import { HarnessStore } from "./store.js";
 
 /** Most tool calls the chat may make while answering one message, over all its rounds. */
@@ -419,7 +420,9 @@ export function chatCheckpointer(
 /** True when `request` is a command that may change the project: not read-only, and run in it or naming it. */
 function changesProject(request: ToolRequest, context: PermissionContext): boolean {
   if (request.tool !== "run" || READ_ONLY_COMMANDS.includes(request.command[0] ?? "")) return false;
-  const inProject = (path: string) => isInside(context.projectRoot, path) || isInside(path, context.projectRoot);
+  // The request is on real paths, and the project can be opened through a link.
+  const roots = [context.projectRoot, realPathOfNearest(context.projectRoot)];
+  const inProject = (path: string) => roots.some((root) => isInside(root, path) || isInside(path, root));
   return inProject(request.cwd) || request.command.slice(1).some((arg) => inProject(resolve(request.cwd, arg)));
 }
 

@@ -454,10 +454,21 @@ function repositoryPatternMatches(spec: string, repository: string): boolean {
   return new RegExp(`^${source}$`).test(repository.toLowerCase());
 }
 
+/** Whether `path` is what `spec` names. Requests are on real paths, so a rule on a link covers what it leads to. */
 function pathMatches(spec: string, path: string, context: PermissionContext): boolean {
   const pattern = expandPath(spec, context);
-  if (!/[*?]/.test(spec)) return isInside(pattern, path);
-  return globToRegExp(pattern).test(path);
+  const patterns = [pattern, realPattern(pattern)];
+  if (!/[*?]/.test(spec)) return isInsideAny(patterns, path);
+  return patterns.some((p) => globToRegExp(p).test(path));
+}
+
+/** `pattern` with links followed in the folders before its first wildcard. */
+function realPattern(pattern: string): string {
+  const parts = pattern.split(sep);
+  const wildcard = parts.findIndex((part) => /[*?]/.test(part));
+  const fixed = wildcard === -1 ? parts : parts.slice(0, wildcard);
+  const folder = fixed.join(sep) || sep;
+  return join(realTarget(folder, ".") ?? folder, ...parts.slice(fixed.length));
 }
 
 /**
@@ -509,7 +520,8 @@ export function alwaysAllowFor(
       directories: [],
     };
   }
-  const folders = workingDirectories(permissions, context);
+  const working = workingDirectories(permissions, context);
+  const folders = [...working, ...realFolders(working)];
   const own = stateFolders(context.projectRoot);
   const outside = (path: string) => !isInsideAny([...folders, ...own], path);
   if (request.tool === "read") {

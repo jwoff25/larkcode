@@ -1,17 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
 
-/** A fresh temp directory per call, removed after the test. */
+/** A fresh temp directory per call, removed after the test, by its real path: macOS's and Windows's can be behind links. */
 export function useTempDirs(): () => Promise<string> {
   const dirs: string[] = [];
   afterEach(async () => {
     await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true, maxRetries: 5 })));
   });
   return async () => {
-    const dir = await mkdtemp(join(tmpdir(), "larkcode-"));
+    const dir = await realpath(await mkdtemp(join(tmpdir(), "larkcode-")));
     dirs.push(dir);
     return dir;
   };

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { HarnessStore, loggingCalls, runCommand } from "@larkcode/core";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import type { Role } from "@larkcode/schema";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { benchTasks, runBench, scoreFolder, scoreOf, setUpTask } from "./bench.js";
 import { runExplainBench } from "./explain-bench.js";
 import { runReviewBench } from "./review-bench.js";
@@ -21,6 +21,14 @@ const PROGRAMS: Readonly<Record<string, string[]>> = {
   "free-rooms": ["go", "version"],
 };
 const canRun = (task: string) => PROGRAMS[task] === undefined || starts(PROGRAMS[task]);
+
+// Go compiles its standard library the first time, which takes minutes on a slow computer: longer than a task's checks
+// may run.
+beforeAll(async () => {
+  if (!canRun("free-rooms")) return;
+  const cwd = join(BENCH_DIR, "free-rooms", "project");
+  for (const command of ["test", "vet"]) await runCommand(["go", command, "./..."], { cwd, env, timeoutMs: 280_000 });
+}, 600_000);
 
 let configDir: string | undefined;
 let dir: string;

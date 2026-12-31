@@ -1,6 +1,6 @@
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { HarnessStore } from "@larkcode/core";
 import { fakeModelServer } from "@larkcode/providers/testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -27,7 +27,8 @@ describe("larkcode CLI", () => {
     expect(out[1]).toBe("Created .gitignore ignoring .env, .env.*, .envrc, node_modules/, .DS_Store, !.env.example");
     expect(out[2]).toBe(`Set LarkCode up in ${io.cwd} (mode: pro)`);
     const store = new HarnessStore(io.cwd);
-    expect(out[3]).toBe(`Its files are kept outside the project, in ${join("~", relative(homedir(), store.dir))}`);
+    const shown = ["~", ...relative(homedir(), store.dir).split(sep)].join("/");
+    expect(out[3]).toBe(`Its files are kept outside the project, in ${shown}`);
     expect((await readdir(io.cwd)).sort()).toEqual([".git", ".gitignore"]);
     expect(out[4]).toMatch(/^Initial checkpoint [0-9a-f]{12} at refs\/larkcode\/checkpoints\/init$/);
     expect(err).toEqual([]);

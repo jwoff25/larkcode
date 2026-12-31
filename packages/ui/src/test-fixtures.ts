@@ -11,6 +11,7 @@ import {
   serveRpc,
 } from "@larkcode/rpc";
 import type { ChatTurn, Chunk, PlanChunk, ProjectSettings } from "@larkcode/schema";
+import { screen, waitFor } from "@testing-library/react";
 import { vi } from "vitest";
 
 class FakeUserError extends Error {}
@@ -249,4 +250,16 @@ export function fakeSession(overrides: Partial<MethodHandlers> = {}): {
     },
   });
   return { client: createRpcClient(clientEnd), server, handlers };
+}
+
+/**
+ * The workspace panel named `name`, once its content is there: dockview shows a panel's frame first and fills it a
+ * moment later, which a busy computer makes long enough to matter.
+ */
+export function findPanel(name: string): Promise<HTMLElement> {
+  return waitFor(() => {
+    const panel = screen.getByRole("region", { name });
+    if (panel.querySelector(".dv-react-part")?.childElementCount === 0) throw new Error(`${name} is still empty`);
+    return panel;
+  });
 }

@@ -241,7 +241,8 @@ export class GitHelper {
       const skipped = (await this.untrackedDependencyFolders(top)).map((folder) => `:(exclude,literal)${folder}`);
       await g(["add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul"], [".", ...skipped].join("\0"));
       // Tracked files inside those folders still follow the working tree, as the user chose to commit them.
-      await g(["add", "--update", "--", "."]);
+      // With no pathspec: newer git refuses one, even ".", that matches no tracked file, as in a repository without any.
+      await g(["add", "--update"]);
       await this.addState(prefix, g);
       // Env files go in with their values hidden, ignored or not, so chunks can change them and no secret is kept.
       const envFiles = await envFilesIn(top, splitNul(await g(["ls-files", "-z", "--cached"])));

@@ -15,7 +15,7 @@ describe("the electron-builder configuration", () => {
     const config = builderConfig({});
     expect(config).toMatchObject({ appId: APP_ID, productName: "LarkCode", files: ["out/**", "package.json"] });
     expect(config.publish).toBeNull();
-    expect(config.mac).toMatchObject({ notarize: false, hardenedRuntime: true });
+    expect(config.mac).toMatchObject({ notarize: false, identity: "-", hardenedRuntime: false });
     expect(config.win).not.toHaveProperty("azureSignOptions");
     const targets = (os: "mac" | "win" | "linux") =>
       ((config[os] as { target: Array<{ target: string }> }).target ?? []).map((t) => t.target);
@@ -31,7 +31,11 @@ describe("the electron-builder configuration", () => {
       "AppImage",
       "deb",
     ]);
-    expect(config.extraMetadata).toEqual({ name: "larkcode", homepage: "https://github.com/someone/larkcode" });
+    expect(config.extraMetadata).toEqual({
+      name: "larkcode",
+      isMacSigned: false,
+      homepage: "https://github.com/someone/larkcode",
+    });
     expect(homepage({ LARKCODE_HOMEPAGE: "https://larkcode.example", GITHUB_REPOSITORY: "a/b" })).toBe(
       "https://larkcode.example",
     );
@@ -46,6 +50,19 @@ describe("the electron-builder configuration", () => {
       repo: "d",
     });
     expect(releaseRepository({ GITHUB_REPOSITORY: "not a slug" })).toBeUndefined();
+  });
+
+  it("names installers without the version, so a link to the latest one keeps working", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder's own placeholders
+    expect(builderConfig({}).artifactName).toBe("${productName}-${os}-${arch}.${ext}");
+  });
+
+  it("signs macOS builds with the certificate when there is one", () => {
+    const config = builderConfig({ CSC_LINK: "base64" });
+    expect(config.mac).toMatchObject({ hardenedRuntime: true });
+    expect(config.mac).not.toHaveProperty("identity");
+    expect(config.extraMetadata).toMatchObject({ isMacSigned: true });
+    expect(builderConfig({ CSC_LINK: "" }).mac).toMatchObject({ identity: "-" });
   });
 
   it("notarizes only with a complete set of Apple credentials", () => {

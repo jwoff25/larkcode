@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
 import { focusMomentFor } from "./dock-layout.js";
-import { fakeSession, harnessView, result, sessionView } from "./test-fixtures.js";
+import { fakeSession, findPanel, harnessView, result, sessionView } from "./test-fixtures.js";
 
 afterEach(() => localStorage.clear());
 
@@ -29,7 +29,7 @@ async function openApp(first: SessionView, then: SessionView[]) {
   const session = fakeSession({ "app.chooseProject": vi.fn(async () => first), "session.chat": chat });
   render(<App client={session.client} />);
   fireEvent.click(screen.getByRole("button", { name: "Open a project folder…" }));
-  await screen.findByRole("region", { name: "Chat" });
+  await findPanel("Chat");
   await waitFor(() => expect(document.querySelectorAll(".dv-tab").length).toBeGreaterThan(0));
   return chat;
 }

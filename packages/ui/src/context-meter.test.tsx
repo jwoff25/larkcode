@@ -2,7 +2,7 @@ import type { ContextUsageView } from "@larkcode/rpc";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
-import { fakeSession, harnessView, sessionView } from "./test-fixtures.js";
+import { fakeSession, findPanel, harnessView, sessionView } from "./test-fixtures.js";
 
 const planner = {
   role: "planner" as const,
@@ -24,7 +24,7 @@ async function openWith(view: ContextUsageView) {
     "session.contextUsage": vi.fn(async () => view),
   });
   render(<App client={session.client} />);
-  await screen.findByRole("region", { name: "Chat" });
+  await findPanel("Chat");
 }
 
 describe("the context meter", () => {

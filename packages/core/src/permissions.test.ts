@@ -268,6 +268,18 @@ describe.skipIf(process.platform === "win32")("links", () => {
     expect(decide("cp", file, ".env", ".")).toBe("ask");
   });
 
+  it("applies a rule that names a link to what it leads to", async () => {
+    const { root, other } = await linkedProject();
+    const linked = { projectRoot: root, home: context.home };
+    const decide = (rule: string, path: string) =>
+      decidePermission(read(path), rules({ deny: [rule] }), linked).decision;
+    expect(decide(`Read(${join(root, "docs")})`, join(other, "dir", "a"))).toBe("deny");
+    expect(decide(`Read(${join(root, "docs")}/*.pem)`, join(other, "dir", "a.pem"))).toBe("deny");
+    expect(decide(`Read(${join(root, "docs")}/**)`, join(other, "dir", "deep", "a"))).toBe("deny");
+    expect(decide(`Read(${join(root, "docs")}/*.pem)`, join(other, "dir", "a"))).toBe("ask");
+    expect(decide(`Read(${join(root, "docs")})`, join(other, "key"))).toBe("ask");
+  });
+
   it("works in a project opened through a link", async () => {
     const { root, other } = await linkedProject();
     await symlink(root, join(other, "project"));

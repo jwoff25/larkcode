@@ -943,7 +943,7 @@ by the code.
   own shell, so explain mode doesn't block it.
 - **Packaging.** electron-builder 26 (pinned exactly), configured by `packages/desktop/src/build/builder-config.ts`, a
   tested pure function of the environment that `electron-builder.config.mjs` runs directly (Node's type stripping):
-  macOS dmg + zip (arm64, x64; hardened runtime; notarized when Apple credentials are set), Windows NSIS (x64,
+  macOS dmg + zip (arm64, x64; hardened runtime and notarized when Apple credentials are set, ad-hoc signed without them), Windows NSIS (x64,
   arm64; Azure Trusted Signing when configured), Linux AppImage + deb (the deb only when a home page is known, since
   it requires one). electron-vite bundles every dependency into `out/` (`externalizeDeps: false`) except node-pty,
   the terminal's native module: it is the desktop package's only `dependencies` entry, so electron-builder copies it
@@ -953,12 +953,13 @@ by the code.
   executable `larkcode`. `pnpm dist` builds an unsigned installer locally.
 - **Auto-update.** electron-updater (pinned exactly) from GitHub Releases. `updatePolicy` decides whether to check:
   only packaged builds with an update feed (`app-update.yml`, written when a release repository is known), not with
-  `LARKCODE_DISABLE_UPDATES=1`, and on Linux only the AppImage (a deb updates by installing the next one).
+  `LARKCODE_DISABLE_UPDATES=1`, not in a macOS app without a developer's signature, and on Linux only the AppImage (a deb updates by installing the next one).
   `startUpdates` checks at launch, downloads in the background, asks before restarting (or installs on quit), only
   logs background failures, and answers Check for Updates… with what it found or why this copy can't update.
 - **Release CI.** `.github/workflows/release.yml` on `v*` tags: lint/build/typecheck/test, then builds, signs and
-  uploads to a draft release on each OS; signing secrets are optional. `ci.yml` gains a job that packages the app
-  unsigned on Linux. The docs site is not published anywhere; `pnpm docs` serves it locally. Hardening (checked by
+  uploads to a draft release on each OS; signing secrets are optional. Installer names have no version, so
+  `releases/latest/download/<name>` always gets the newest. `ci.yml` has a job that packages the app unsigned on each OS.
+  Both start the packaged app (`smoke-packaged.mjs`). The docs site is not published anywhere; `pnpm docs` serves it locally. Hardening (checked by
   `workflows.test.ts`): actions pinned to commit SHAs, checkout without a persisted token, a read-only token for CI,
   releases only from `v*` tags, and signing secrets only on the sign-and-upload step for the OS that uses them.
 - **API keys in the OS keychain.** `ApiKeyStore` (desktop main process) saves keys under the environment variable
