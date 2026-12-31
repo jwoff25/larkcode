@@ -3051,8 +3051,8 @@ then ask the chat to fix it or reject the chunk with the problem (DV-9).
 1. In the app, with a chunk on show, wait a minute (read it, or take the quiz), then approve it.
 
 **Expected:** the next chunk appears within a few seconds, with no `Writing` or `Building` steps; `chunks/`
-of that chunk had a `prefetch.json` before the approval and has none after. Approving at once instead shows
-`Finishing the chunk LarkCode started writing while you reviewed the last one...` and then the chunk.
+of that chunk had a `prefetch.json` before the approval and has none after. Approving at once instead says "I started
+writing <title> while you reviewed the last one, so I'm carrying on from where I am." and then shows the chunk.
 
 ### JT-4b Approving early doesn't write the next chunk twice (desktop app)
 
@@ -3063,6 +3063,17 @@ of that chunk had a `prefetch.json` before the approval and has none after. Appr
 **Expected:** the chat says it is finishing the chunk it already started, and `log.jsonl` has one set of chunker calls
 for it, not two. With an edit, LarkCode doesn't wait for the old version: it starts a new one right after the review of
 your edit.
+
+### JT-4c A chunk started in the background is finished in the open (desktop app)
+
+1. Use a chunker model that shows its thinking. When a chunk appears, wait about 20 seconds, then approve it while the
+   next one is still being written.
+2. Watch the chat until the next chunk appears, then open the saved turn's thinking and steps.
+3. While another chunk is on show and the next one is being written, ask the chat a question.
+
+**Expected:** 1 and 2. The chat says it is carrying on with the chunk, shows the thinking, notes and steps from before
+you approved, and goes on live: the thinking grows, checks and reviews appear as they run. The saved turn keeps them.
+3. The answer's turn has nothing in it about the chunk being written.
 
 ### JT-5 Your edits are respected
 
@@ -4135,7 +4146,7 @@ asked a second time because it touched `package.json`. It never writes `package-
 1. Present a chunk in a just-in-time plan, quit the app, and open the project again.
 2. Wait a minute or two (take the quiz, read the chunk), then approve without editing anything.
 
-**Expected:** the approval shows "Finishing the chunk LarkCode started writing while you reviewed the last one..." or
+**Expected:** the approval says "I started writing <title> while you reviewed the last one..." or
 presents the next chunk within seconds, without a fresh round of chunker and explainer calls in `log.jsonl` after the
 approval.
 
@@ -4449,8 +4460,8 @@ tests (MU-3) shows no Prerequisites section.
 **Expected:** 2. Chunk 3 leaves your files and chunk 2 is shown again. 3. Chunk 2 still has its tick, chunk 3 reads
 as kept on hover, and the card says **Approved** with a **Next chunk** button instead of Approve; it warns that
 changing this chunk undoes the approval of the chunks kept after it. 4. Within a few seconds chunk 3 is back with the
-same code and notes, and the chat says it was ready because nothing before it changed. No "Finishing the chunk
-LarkCode started writing..." wait, and no model is called (`log.jsonl` has no new `model-call` events).
+same code and notes, and the chat says it was ready because nothing before it changed. No "I started writing
+..." wait, and no model is called (`log.jsonl` has no new `model-call` events).
 
 ### KC-2 Look back several chunks and come forward
 

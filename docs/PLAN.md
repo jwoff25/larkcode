@@ -453,7 +453,9 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   as edits to review. Either way the prefetch is used up. When the user has chunk N fixed instead, N+1 goes on being
   written and is then moved onto the fix (`movedOntoFix`): its changes are merged in and the checks run again. A
   model is asked only for the lines both changed (`settleClashes`) and to explain merged files. If that or a check
-  fails, N+1 is written afresh.
+  fails, N+1 is written afresh. What its writing says (steps, notes, reasoning) is kept out of the chat while the user
+  reviews (`BackgroundOutput`); when they approve before it is done, the approval's turn shows it from the start and
+  goes on live.
 - **Changes of direction.** There is no planned code to re-plan, so approving a chunk whose edits or alternative
   change direction goes straight to the next chunk; the change goes into the spec's decisions log, which every later
   chunk is written from. Answer-key plans still re-plan (section 5).

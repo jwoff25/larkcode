@@ -604,8 +604,22 @@ describe("the desktop session service", () => {
     };
     const fileReply = (path: string, content: string) => ({ files: [{ path, content }] });
 
-    /** A project showing chunk 001 of a just-in-time plan, opened with chunk 002's writer held until `release`. */
+    /** A project showing chunk 001 of a just-in-time plan, opened with chunk 002's writer held until it is waited for. */
     async function reviewing(replies: Partial<Record<Role, unknown[]>>) {
+      const session = await planApproved({ ...replies, held: 1, isFirstShown: true });
+      await session.writing;
+      return session;
+    }
+
+    /**
+     * A project with an approved just-in-time plan, opened with the chunker's `held`th chunk held until the user waits
+     * for it. `isFirstShown`: chunk 001 is on show already.
+     */
+    async function planApproved({
+      held: heldCall,
+      isFirstShown = false,
+      ...replies
+    }: Partial<Record<Role, unknown[]>> & { held: number; isFirstShown?: boolean }) {
       const root = await repo();
       const providerFor = models({
         planner: [SPEC_DRAFT],
@@ -617,7 +631,7 @@ describe("the desktop session service", () => {
       await approve(root);
       await planSession(root, { providerFor, env: process.env });
       await approve(root);
-      await nextChunk(root, { providerFor, env: process.env });
+      if (isFirstShown) await nextChunk(root, { providerFor, env: process.env });
 
       const requests = new Map<Role, TextRequest[]>();
       const scripted = models(replies, requests);
@@ -629,7 +643,8 @@ describe("the desktop session service", () => {
       const writing = new Promise<void>((resolve) => {
         onWriting = resolve;
       });
-      let isFirst = true;
+      let calls = 0;
+      const sent: Array<{ name: string; params: unknown }> = [];
       const service = createSessionService({
         projectRoot: root,
         env: async () => process.env,
@@ -637,21 +652,23 @@ describe("the desktop session service", () => {
         providerFor: (role) => ({
           ...scripted(role),
           generateText: async (request) => {
-            if (role === "chunker" && request.json?.name === "chunk_code" && isFirst) {
-              isFirst = false;
+            if (role === "chunker" && request.json?.name === "chunk_code") calls += 1;
+            if (role === "chunker" && request.json?.name === "chunk_code" && calls === heldCall) {
+              request.onReasoning?.("b needs a. ");
               onWriting();
               await held;
             }
+            if (role === "chunker") request.onReasoning?.("Now I'm sure.");
             return scripted(role).generateText(request);
           },
         }),
         notify: (name, params) => {
-          if (name === "session.progress" && JSON.stringify(params).includes("Finishing the chunk")) release();
+          sent.push({ name, params });
+          if (name === "session.progress" && JSON.stringify(params).includes("I started writing")) release();
         },
       });
       services.push(service);
-      await writing;
-      return { root, handlers: service.handlers, requests };
+      return { root, handlers: service.handlers, requests, sent, writing };
     }
 
     it("waits for that chunk and shows it, without writing it again", async () => {
@@ -666,6 +683,64 @@ describe("the desktop session service", () => {
       expect(await readFile(join(root, "src", "b.mjs"), "utf8")).toBe(B);
       expect(requests.get("chunker")).toHaveLength(1);
       expect(requests.get("explainer")).toHaveLength(1);
+    });
+
+    it("says nothing of that chunk while the user reviews, then shows its thinking and steps from the start", async () => {
+      const { handlers, sent } = await reviewing({
+        chunker: [fileReply("src/b.mjs", B)],
+        explainer: [explanation("src/b.mjs", 2, false)],
+      });
+      expect(sent).toEqual([]);
+
+      const approved = await handlers["session.approve"]({});
+
+      const deltas = sent.filter(({ name }) => name === "session.reasoning").map(({ params }) => params);
+      expect(deltas).toEqual([{ delta: "b needs a. " }, { delta: "Now I'm sure." }]);
+      const turn = approved.view.harness?.chat.at(-1);
+      expect(turn?.reasoning).toBe("b needs a. Now I'm sure.");
+      const steps = turn?.steps.map(({ text }) => text) ?? [];
+      const pickedUp = steps.findIndex((text) => text.startsWith("I started writing **Add src/b.mjs**"));
+      expect(pickedUp).toBeGreaterThan(-1);
+      expect(steps.slice(pickedUp)).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/^Chunker .* answered in/),
+          expect.stringMatching(/^Explainer .* answered in/),
+        ]),
+      );
+    });
+
+    it("keeps a chunk started by the last step out of the chat too", async () => {
+      const { handlers, sent, writing } = await planApproved({
+        chunker: [fileReply("src/a.mjs", A), fileReply("src/b.mjs", B)],
+        explainer: [explanation("src/a.mjs", 1, true), explanation("src/b.mjs", 2, false)],
+        held: 2,
+      });
+
+      const shown = await handlers["session.next"]({});
+      const count = sent.length;
+      await writing;
+
+      expect(shown.view.harness?.presented?.chunk.id).toBe("001");
+      expect(sent.slice(count)).toEqual([]);
+      expect(JSON.stringify(sent)).not.toContain("b needs a.");
+    });
+
+    it("says so when that chunk can't be finished, and writes it again", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { handlers } = await reviewing({
+        chunker: [API_DOWN, fileReply("src/b.mjs", B)],
+        explainer: [explanation("src/b.mjs", 2, false)],
+      });
+
+      const approved = await handlers["session.approve"]({});
+
+      expect(approved.view.harness?.presented?.chunk.id).toBe("002");
+      const notes = approved.view.harness?.chat.at(-1)?.steps.filter(({ kind }) => kind === "note");
+      expect(notes?.map(({ text }) => text)).toContainEqual(
+        expect.stringMatching(
+          /^I couldn't finish the chunk I had started, so I'm writing it again\..*the API is down/s,
+        ),
+      );
     });
 
     it("doesn't wait for that chunk when the user's edits mean it no longer fits", async () => {

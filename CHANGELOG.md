@@ -38,6 +38,8 @@ The first public release.
 
 ### Changed
 
+- When you approve a chunk while the next one is still being written in the background, the chat shows the thinking,
+  notes and steps of that chunk so far and goes on live, instead of one "Finishing the chunk" line.
 - A chunk that passes its build and tests is held back by its reviews for 3 minutes at most, or 5 when the logic review
   found bugs. What is still open then is listed in the chat for you to judge.
 - Problems with a page LarkCode made up to see a chunk's screens are no longer sent back as problems with the chunk.

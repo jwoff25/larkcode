@@ -47,6 +47,7 @@ import {
   type ModelCheckResult,
   modelCheckTargets,
   NO_ATTACHMENTS,
+  narrate,
   nextChunk,
   type PageRenderer,
   type PermissionAnswer,
@@ -127,6 +128,7 @@ import {
   providerRegions,
   type Role,
 } from "@larkcode/schema";
+import { BackgroundOutput, type OutputEvent } from "./background-output.js";
 import { describeProgress, isWarningEvent, type ProgressEvent } from "./progress-messages.js";
 import type { ReadyStep } from "./ready-notice.js";
 import { readSessionView } from "./session-view.js";
@@ -223,7 +225,9 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   /** The notices of the action in progress, which become its reply in the chat. */
   let notices: string[] | undefined;
   /** The next chunk being written in the background while the user reviews the current one. */
-  let prefetching: { controller: AbortController; done: Promise<void>; base?: PrefetchBase } | undefined;
+  let prefetching:
+    | { controller: AbortController; done: Promise<void>; output: BackgroundOutput; base?: PrefetchBase }
+    | undefined;
 
   /** Tells the client about a step of the action in progress, and records it in the action's chat turn. */
   const progress = (message: string): void => {
@@ -251,17 +255,37 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     if (isWarningEvent(event)) notices?.push(event.message);
   };
 
-  /** Passes a model's streamed reasoning on to the client and the chat turn; each call starts a new block. */
-  const showingReasoning = (provider: ModelProvider): ModelProvider => ({
+  /** Shows what the action in progress says, or background work it waits for (see `BackgroundOutput`). */
+  const show = (said: OutputEvent): void => {
+    switch (said.type) {
+      case "progress":
+        onProgress(said.event);
+        break;
+      case "activity":
+        activity(said.activity);
+        break;
+      case "model-call":
+        turn?.breakReasoning();
+        break;
+      case "reasoning":
+        reasoning(said.delta);
+        break;
+      default:
+        assertNever(said);
+    }
+  };
+
+  /** Passes a model's streamed reasoning on to `emit`; each call starts a new block. */
+  const showingReasoning = (provider: ModelProvider, emit: (said: OutputEvent) => void): ModelProvider => ({
     id: provider.id,
     capabilities: provider.capabilities,
     generateText: (request) => {
-      turn?.breakReasoning();
+      emit({ type: "model-call" });
       return provider.generateText({
         ...request,
         onReasoning: (delta) => {
           request.onReasoning?.(delta);
-          reasoning(delta);
+          emit({ type: "reasoning", delta });
         },
       });
     },
@@ -271,7 +295,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   /** The model for each role, answering from the resume journal what the action already asked before it stopped. */
   const providers = async (): Promise<(role: Role) => ModelProvider> => {
     const current = journal;
-    const journaled = (provider: ModelProvider) => showingReasoning(current ? current.provider(provider) : provider);
+    const journaled = (provider: ModelProvider) =>
+      showingReasoning(current ? current.provider(provider) : provider, show);
     if (options.providerFor) {
       const providerFor = options.providerFor;
       return (role) => journaled(providerFor(role));
@@ -306,28 +331,36 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 
   /**
    * Starts writing the next chunk of a just-in-time plan in the background (see `prefetchNextChunk`), unless that is
-   * already under way. It runs outside `exclusive`, so the user can take the quiz or read the chunk meanwhile, and its
-   * models' reasoning stays out of the chat.
+   * already under way. It runs outside `exclusive`, so the user can take the quiz or read the chunk meanwhile. What it
+   * says stays out of the chat until the user waits for it (see `presentNext`).
    */
   const startPrefetch = (): void => {
     if (prefetching) return;
     const controller = new AbortController();
-    const done = (async () => {
+    const output = new BackgroundOutput();
+    const emit = (said: OutputEvent) => output.emit(said);
+    const write = async () => {
       const environment = await env();
       const providerFor = options.providerFor ?? guidedRoleProviders(await sizedConfig(environment), environment);
       await prefetchNextChunk(root, {
-        providerFor,
+        providerFor: (role) => showingReasoning(providerFor(role), emit),
         env: environment,
         signal: controller.signal,
         renderPage: options.renderPage,
+        onProgress: (event) => emit({ type: "progress", event }),
         onStarted: (base) => {
           if (prefetching?.controller === controller) prefetching.base = base;
         },
       });
-    })()
+    };
+    // Its own listener, as it may start inside an action whose activities would otherwise get this one's too.
+    const done = withActivity((said) => emit({ type: "activity", activity: said }), write)
       .catch((err: unknown) => {
         // Only a head start is lost: when the user moves on, the chunk is written then, and any error shows there.
-        if (!controller.signal.aborted) console.warn("LarkCode: couldn't prepare the next chunk ahead of time", err);
+        if (controller.signal.aborted) return;
+        console.warn("LarkCode: couldn't prepare the next chunk ahead of time", err);
+        const message = `I couldn't finish the chunk I had started, so I'm writing it again. ${errorText(err)}`;
+        emit({ type: "activity", activity: { key: "background-failed", message, done: true, isNote: true } });
       })
       .finally(() => {
         if (prefetching?.controller !== controller) return;
@@ -336,7 +369,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         isPrefetchBehind = false;
         void startPrefetchIfWaiting();
       });
-    prefetching = { controller, done };
+    prefetching = { controller, done, output };
   };
 
   /**
@@ -531,8 +564,15 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     // unless the user's edits or a new plan mean it no longer fits.
     if (!isFix && prefetching?.base && !(await isPrefetchUsable(root, prefetching.base))) stopPrefetch();
     if (!isFix && prefetching) {
-      progress("Finishing the chunk LarkCode started writing while you reviewed the last one...");
-      await prefetching.done;
+      const { base, done, output } = prefetching;
+      const what = base ? `**${base.planChunk.title}**` : "the next chunk";
+      narrate(`I started writing ${what} while you reviewed the last one, so I'm carrying on from where I am.`);
+      const unfollow = output.follow(show);
+      try {
+        await done;
+      } finally {
+        unfollow();
+      }
     }
     const result = await nextChunk(root, {
       providerFor: await providers(),
