@@ -488,7 +488,11 @@ describe("the design review of a just-in-time UI chunk", () => {
     const { root } = await uiProject();
     /** A reply that never comes, until the request is stopped. */
     const never = (signal: AbortSignal | undefined) =>
-      new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      new Promise<never>((_, reject) => {
+        // On a slow computer the limit can pass before the request is made.
+        if (signal?.aborted) reject(signal.reason);
+        signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
     const chunker = scriptedProvider([JSON.stringify(filesReply({ "index.html": PAGE_V2 }))]);
     const write = chunker.provider.generateText.bind(chunker.provider);
     let writes = 0;
