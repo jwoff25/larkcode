@@ -2550,6 +2550,15 @@ is resumable the same way.
 **Expected:** 1. The error says what is wrong and that the approval is saved. 2. The steps that had finished, tests
 included, go by in seconds, and only what was left is asked of the model. 3. `larkcode next` goes on the same way.
 
+### RS-6 A review whose fixes can't be finished says what is open
+
+1. On a ChatGPT plan with a low limit for LarkCode, approve chunks until the limit is reached while the chunker fixes
+   what a review found (or turn the network off once the steps say the chunker is fixing it).
+2. Do the same with the output piped: `larkcode next > out.txt`.
+
+**Expected:** 1. The chunk is shown as it was before the fixes, with a note that gives the real reason (not that the
+checks failed) and lists what the review found. 2. The same note is on the terminal, and `out.txt` doesn't have it.
+
 ## Best-effort chunk sizes (CB)
 
 The line budget is something the chunker aims for, not a reason to retry or fail: the first attempt that builds is
