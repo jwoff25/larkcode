@@ -61,6 +61,8 @@ The first public release.
   written again. `larkcode next` does the same after Ctrl-C.
 - When a review's fixes can't be finished, LarkCode lists what is still open. `larkcode` prints that on stderr when
   its output goes to a file.
+- A step no longer fails, or hides its real error, because a tool it had just stopped was still writing in the temporary
+  folder where checks run.
 - The planner sizes the HLD to the request's own words, so a simple app gets a simple design.
 - When a review changes a chunk, its explanation is corrected instead of written again.
 - Files a chunk writes are formatted before they are checked: Rust and Go with `rustfmt` and `gofmt`, others with the

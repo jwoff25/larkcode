@@ -1,4 +1,6 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { type Activity, withActivity } from "./activity.js";
@@ -227,6 +229,25 @@ describe("CheckWorktree", () => {
     }
     expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);
     expect(git(root, "status", "--porcelain")).toBe("");
+  });
+
+  it("cleans up without failing while a tool it stopped is still writing", async () => {
+    const { root, good } = await repoWithTwoCommits();
+    const worktree = new CheckWorktree(new GitHelper(root), { checks, env: { PATH: process.env.PATH ?? "" } });
+    const dir = await worktree.prepare(good);
+    const script = `const fs = require("fs"); const end = Date.now() + 1000; console.log("writing");
+      for (let i = 0; Date.now() < end; i++) {
+        try { fs.mkdirSync("out/" + (i % 50), { recursive: true }); fs.writeFileSync("out/" + (i % 50) + "/" + i, ""); } catch {}
+      }`;
+    const writer = spawn(node, ["-e", script], { cwd: dir, stdio: ["ignore", "pipe", "ignore"] });
+    const ended = once(writer, "exit");
+    await once(writer.stdout, "data");
+
+    await worktree.dispose();
+
+    expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);
+    await ended;
+    await rm(dir, { recursive: true, force: true });
   });
 
   it("stops a command at a time limit, and goes on working once the limit is gone", async () => {

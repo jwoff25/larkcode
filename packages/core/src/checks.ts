@@ -834,12 +834,12 @@ export class CheckWorktree {
     this.dir = undefined;
     this.projectDir = undefined;
     this.setUpFor = undefined;
-    try {
-      // Without the session's signal: after Ctrl-C the cleanup must still run, or git keeps a stale worktree entry.
-      await new GitHelper(this.git.cwd).removeWorktree(dir);
-    } finally {
-      await rm(dir, { recursive: true, force: true, maxRetries: 5 });
-    }
+    // A tool that was just stopped can still be writing here, so this tries again for a moment. What stays is removed
+    // by a later run (see `removeOrphanedFolders`): it mustn't cost the work done here, or hide why that failed.
+    await rm(dir, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
+    // Without the session's signal: after Ctrl-C the cleanup must still run, or git keeps a stale worktree entry. Git
+    // drops the entry even when it can't remove the folder.
+    await new GitHelper(this.git.cwd).removeWorktree(dir).catch(() => {});
   }
 
   private async checkout(sha: string): Promise<string> {
