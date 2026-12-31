@@ -20,12 +20,17 @@ function escapeXml(text) {
 }
 
 /**
- * Returns the Info.plist XML with the bundle's name set to `name` and its ID to `id`: each key's value replaced, or
- * added when missing. Leaves the rest of the file alone.
+ * Returns the Info.plist XML with the bundle's name set to `name` and its ID to `id`, and with `iconFile` (a file in
+ * its Resources folder) its icon: each key's value replaced, or added when missing. Leaves the rest of the file alone.
  */
-export function renameBundle(plist, name, id) {
+export function renameBundle(plist, name, id, iconFile) {
+  const values = [
+    ...NAME_KEYS.map((key) => [key, name]),
+    ["CFBundleIdentifier", id],
+    ...(iconFile ? [["CFBundleIconFile", iconFile]] : []),
+  ];
   let result = plist;
-  for (const [key, text] of [...NAME_KEYS.map((nameKey) => [nameKey, name]), ["CFBundleIdentifier", id]]) {
+  for (const [key, text] of values) {
     const value = `<string>${escapeXml(text)}</string>`;
     const pattern = new RegExp(`(<key>${key}</key>\\s*)<string>[^<]*</string>`);
     if (pattern.test(result)) {

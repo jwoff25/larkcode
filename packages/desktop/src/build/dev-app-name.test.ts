@@ -29,6 +29,17 @@ describe("renameBundle", () => {
     expect(renamed).not.toContain("com.github.Electron");
   });
 
+  it("points the bundle at another icon only when given one", () => {
+    const plist = ELECTRON_PLIST.replace(
+      "<dict>",
+      "<dict>\n\t<key>CFBundleIconFile</key>\n\t<string>electron.icns</string>",
+    );
+    expect(renameBundle(plist, "LarkCode", SOURCE_APP_ID, "larkcode.icns")).toContain(
+      "<key>CFBundleIconFile</key>\n\t<string>larkcode.icns</string>",
+    );
+    expect(renameBundle(plist, "LarkCode", SOURCE_APP_ID)).toContain("<string>electron.icns</string>");
+  });
+
   it("adds a display name when the plist has none", () => {
     const plist = ELECTRON_PLIST.replace("\t<key>CFBundleDisplayName</key>\n\t<string>Electron</string>\n", "");
     const renamed = renameBundle(plist, "LarkCode", SOURCE_APP_ID);
