@@ -1,9 +1,9 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
-import { startUpdates, type UpdatePrompts, type Updater, updatePolicy } from "./updates.js";
+import { isMacSignedBuild, startUpdates, type UpdatePrompts, type Updater, updatePolicy } from "./updates.js";
 
 describe("updatePolicy", () => {
-  const installed = { isPackaged: true, platform: "darwin" as const, env: {}, hasUpdateFeed: true };
+  const installed = { isPackaged: true, platform: "darwin" as const, env: {}, hasUpdateFeed: true, isMacSigned: true };
 
   it("checks in installed builds on macOS, Windows and the Linux AppImage", () => {
     expect(updatePolicy(installed)).toEqual({ check: true });
@@ -17,11 +17,19 @@ describe("updatePolicy", () => {
     ["a development build", { ...installed, isPackaged: false }, "development build"],
     ["updates switched off", { ...installed, env: { LARKCODE_DISABLE_UPDATES: "1" } }, "switched off"],
     ["a Linux package", { ...installed, platform: "linux" as const }, "installed from a package"],
+    ["an unsigned macOS app", { ...installed, isMacSigned: false }, "can't update itself"],
     ["a build without a release channel", { ...installed, hasUpdateFeed: false }, "wasn't made for a release channel"],
   ])("doesn't check in %s", (_label, options, reason) => {
     const policy = updatePolicy(options);
     expect(policy.check).toBe(false);
     expect(policy.check === false && policy.reason).toContain(reason);
+  });
+});
+
+describe("isMacSignedBuild", () => {
+  it("reads what the build wrote, taking a missing value as unsigned", () => {
+    expect(isMacSignedBuild('{"name":"larkcode","isMacSigned":true}')).toBe(true);
+    expect(isMacSignedBuild('{"name":"larkcode"}')).toBe(false);
   });
 });
 

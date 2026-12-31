@@ -33,10 +33,14 @@ jobs:
       # --continue: run every package's tests even after one fails, so a run shows every failure at once.
       - run: pnpm test --continue
 
-  # Checks that the desktop app still packages (unsigned, nothing uploaded).
+  # Packages the desktop app (unsigned) and starts it. The installers can be downloaded from the run's page, to try a
+  # branch without making a release.
   package:
-    needs: check
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -47,4 +51,19 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm --filter @larkcode/desktop dist:dir
+      - run: pnpm --filter @larkcode/desktop dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Start the packaged app
+        shell: bash
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node packages/desktop/smoke-packaged.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: installers-${{ runner.os }}
+          retention-days: 7
+          path: |
+            packages/desktop/release/*.dmg
+            packages/desktop/release/*.exe
+            packages/desktop/release/*.AppImage
+            packages/desktop/release/*.deb
+            packages/desktop/release/*.yml

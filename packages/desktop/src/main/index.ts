@@ -1,4 +1,4 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -40,7 +40,7 @@ import { lazyNodePtySpawn } from "./pty-loader.js";
 import { createReadyNotifier, type Notice } from "./ready-notice.js";
 import { RecentProjectsStore } from "./recent-projects.js";
 import { fileLog, watchRenderer } from "./renderer-watch.js";
-import { startUpdates, updatePolicy } from "./updates.js";
+import { isMacSignedBuild, startUpdates, updatePolicy } from "./updates.js";
 import { isAppUrl, isExternalLink, isTrustedSender, secureWebPreferences } from "./window-security.js";
 import { APP_NAME, createWindowSession } from "./window-session.js";
 
@@ -517,6 +517,7 @@ void app.whenReady().then(() => {
       platform: process.platform,
       env: process.env,
       hasUpdateFeed: app.isPackaged && existsSync(join(process.resourcesPath, "app-update.yml")),
+      isMacSigned: app.isPackaged && isMacSignedBuild(readFileSync(join(app.getAppPath(), "package.json"), "utf8")),
     }),
     currentVersion: app.getVersion(),
     prompts: {

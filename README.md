@@ -80,8 +80,8 @@ accident; `git show refs/larkcode/answer-key/final --stat` reveals it if you wan
 
 ### The desktop app
 
-Install it from the project's GitHub Releases (macOS dmg, Windows installer, Linux AppImage or .deb); it updates itself
-from there. To run it from source (after `node scripts/install.mjs`, or `corepack enable pnpm` and `pnpm install`):
+Install it from the [latest release](https://github.com/jwoff25/larkcode/releases/latest) (macOS dmg, Windows installer,
+Linux AppImage or .deb); it updates itself from there, on macOS only once releases are signed. To run it from source (after `node scripts/install.mjs`, or `corepack enable pnpm` and `pnpm install`):
 
 ```bash
 pnpm desktop        # builds the packages, then starts the app with live reload of the UI

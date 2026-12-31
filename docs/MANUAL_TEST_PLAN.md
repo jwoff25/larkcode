@@ -1307,8 +1307,8 @@ than failing outright. Note the model and how many retries it needed: this feeds
 2. Install the result (macOS: open the dmg and drag LarkCode to Applications; Windows: run the .exe; Linux: `chmod +x`
    the AppImage and run it).
 
-**Expected:** `packages/desktop/release/` holds `LarkCode-0.1.0-mac-<arch>.dmg` and `.zip`, `LarkCode-0.1.0-win-<arch>.exe`
-or `LarkCode-0.1.0-linux-x86_64.AppImage`. The unsigned app needs the OS's "open anyway" step on macOS and a
+**Expected:** `packages/desktop/release/` holds `LarkCode-mac-<arch>.dmg` and `.zip`, `LarkCode-win-<arch>.exe`
+or `LarkCode-linux-x86_64.AppImage`. The unsigned app needs the OS's "open anyway" step on macOS and a
 SmartScreen "Run anyway" on Windows, then starts on the project picker, named LarkCode, with the app icon (three
 stepped bars). About LarkCode shows 0.1.0.
 
@@ -1399,6 +1399,18 @@ rearrange your panels.
 **Expected:** each app downloads the update in the background and asks to restart; Later installs it on quit (the next
 start shows 0.1.1 in About); Restart Now restarts into 0.1.1. With `LARKCODE_DISABLE_UPDATES=1` nothing is checked.
 Check for Updates… on the latest version says it is the latest.
+
+### M9-11b Download links and an unsigned Mac copy (release)
+
+1. With a release published, click the download button from `docs/RELEASING.md` (Download links) on a page opened on
+   macOS, Windows, Linux and a phone.
+2. On an Apple silicon Mac, open an unsigned release's dmg from a browser download, drag LarkCode to Applications and
+   open it. Allow it in System Settings, Privacy & Security, Open Anyway.
+3. Choose Check for Updates….
+
+**Expected:** 1. The newest installer for that system downloads; the phone opens the release page. 2. macOS says it can't
+verify LarkCode, never that it is damaged, and after Open Anyway the app starts and its terminal works. 3. A dialog says
+the copy isn't signed by Apple and to download the latest version; nothing downloads.
 
 ### M9-12 Signed installers (release)
 

@@ -25,8 +25,8 @@ These need decisions and accounts, so they are done by a maintainer, once.
      To export the certificate: in Keychain Access, under My Certificates, right-click "Developer ID Application: …"
      (it must show its private key), Export as .p12 with a password, then `base64 -i cert.p12 | pbcopy` and paste it
      as the secret.
-     Without them the macOS build is unsigned: it installs only after the user allows it in System Settings, and it can't
-     auto-update.
+     Without them the macOS build is only ad-hoc signed: it opens only after the user allows it in System Settings
+     (Privacy & Security, Open Anyway), and it can't auto-update, which Check for Updates… says.
 5. **Windows signing.** Azure Trusted Signing (or SignPath, free for open source, which needs a different setup).
    Repository secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, and repository variables
    `AZURE_TRUSTED_SIGNING_ENDPOINT`, `AZURE_TRUSTED_SIGNING_ACCOUNT`, `AZURE_TRUSTED_SIGNING_PROFILE`,
@@ -46,8 +46,10 @@ These need decisions and accounts, so they are done by a maintainer, once.
    today's date.
 3. Commit, tag and push: `git tag v0.1.0 && git push origin main v0.1.0`. (The workflow can also be started by hand
    from the Actions tab, but only on a `v*` tag: it does nothing on a branch.)
-4. The **Release** workflow builds, signs and notarizes the installers on each OS and uploads them, with the update
-   feeds (`latest.yml`, `latest-mac.yml`, `latest-linux.yml`), to a **draft** release for the tag.
+4. The **Release** workflow makes a **draft** release for the tag, then builds, signs and notarizes the installers on
+   each OS, uploads them with the update feeds (`latest.yml`, `latest-mac.yml`, `latest-linux.yml`), and starts the
+   packaged app to check that its window opens. To try installers without a tag, run **CI** on a branch from the Actions
+   tab and download them from the run's page.
 5. Download the installers from the draft and smoke-test them. Then publish the release: installed apps see the update
    only once the release is published.
 6. Publish the CLI packages to npm, in dependency order, from a clean checkout of the tag:
@@ -60,6 +62,42 @@ These need decisions and accounts, so they are done by a maintainer, once.
    `pnpm publish` replaces `workspace:*` with the real version numbers.
 7. The Claude Code plugin is installed from the repository's marketplace (`.claude-plugin/marketplace.json`), so
    pushing the tag is enough.
+
+## Download links
+
+The installers' names have no version in them, so these always download the newest published release (a draft or a
+prerelease doesn't count). Don't rename them (`artifactName` in `builder-config.ts`): websites link to them.
+
+| System                | Link                                                                                          |
+| --------------------- | --------------------------------------------------------------------------------------------- |
+| Every download        | `https://github.com/jwoff25/larkcode/releases/latest`                                         |
+| macOS, Apple silicon  | `https://github.com/jwoff25/larkcode/releases/latest/download/LarkCode-mac-arm64.dmg`         |
+| macOS, Intel          | `https://github.com/jwoff25/larkcode/releases/latest/download/LarkCode-mac-x64.dmg`           |
+| Windows               | `https://github.com/jwoff25/larkcode/releases/latest/download/LarkCode-win-x64.exe`           |
+| Windows on Arm        | `https://github.com/jwoff25/larkcode/releases/latest/download/LarkCode-win-arm64.exe`         |
+| Linux (AppImage)      | `https://github.com/jwoff25/larkcode/releases/latest/download/LarkCode-linux-x86_64.AppImage` |
+| Linux (Debian/Ubuntu) | `https://github.com/jwoff25/larkcode/releases/latest/download/LarkCode-linux-amd64.deb`       |
+
+A website's button can pick the visitor's system. Without JavaScript, or on a phone, it opens the list of downloads:
+
+```html
+<a id="larkcode-download" href="https://github.com/jwoff25/larkcode/releases/latest">Download LarkCode</a>
+<script>
+  (() => {
+    const agent = navigator.userAgent;
+    if (/Android|iPhone|iPad|CrOS/.test(agent) || navigator.maxTouchPoints > 1 && /Mac/.test(agent)) return;
+    // Browsers don't reliably say which chip a Mac has: Apple silicon is the default, Intel is in the list.
+    const file = /Mac/.test(agent)
+      ? "LarkCode-mac-arm64.dmg"
+      : /Windows/.test(agent)
+        ? "LarkCode-win-x64.exe"
+        : /Linux/.test(agent)
+          ? "LarkCode-linux-x86_64.AppImage"
+          : undefined;
+    if (file) document.getElementById("larkcode-download").href += `/download/${file}`;
+  })();
+</script>
+```
 
 ## Building installers locally
 

@@ -9,6 +9,7 @@ The first public release.
 
 ### Added
 
+- Installers for macOS, Windows and Linux with links that always download the newest version.
 - Language guides: for 15 languages, how a project is built and tested and what to look out for. The models only get the
   guides of the languages a chunk or task is in, and `larkcode skills` shows which.
 - Games and native apps: LarkCode has the program draw its screens to picture files and compares them with the approved
@@ -25,6 +26,8 @@ The first public release.
 
 ### Security
 
+- A deny or ask rule on a folder that is a link now covers what it leads to, and a project opened through a link is saved
+  in a checkpoint before the chat changes it.
 - Pages opened for the design review, and the mocks LarkCode checks before you see them, can only load files of their
   project, and never its env files. A mock can no longer run scripts by hiding LarkCode's rules in a comment.
 - Commands the chat runs no longer show the model the values in your env files, or follow a link out of the project

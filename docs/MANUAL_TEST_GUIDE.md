@@ -477,7 +477,7 @@ Copy the snapshot (`cp -R wc-plan r7 && cd r7`; it is pro mode) and start
 
 ### Run 8: A local installer (20 minutes, P1)
 
-- [ ] **M9-3** `pnpm dist` from the repo root writes `LarkCode-0.1.0-mac-<arch>.dmg` and `.zip` to
+- [ ] **M9-3** `pnpm dist` from the repo root writes `LarkCode-mac-<arch>.dmg` and `.zip` to
       `packages/desktop/release/`. Open the dmg, drag LarkCode to Applications, open it. It is unsigned, so macOS blocks
       it the first time: System Settings → Privacy & Security → **Open Anyway**. It starts on the project picker, with
       the stepped-bars icon; About LarkCode says 0.1.0.
