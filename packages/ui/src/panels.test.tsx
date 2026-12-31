@@ -984,7 +984,12 @@ describe("notes beside the code while scrolling", () => {
     notesBeside();
     await openApp(sessionView());
     const chunk = await screen.findByRole("region", { name: "Changes" });
-    const panel = chunk.querySelector(".panel.changes") as HTMLElement;
+    // The region shows before its panel has loaded.
+    const panel = await waitFor(() => {
+      const found = chunk.querySelector<HTMLElement>(".panel.changes");
+      if (!found) throw new Error("the Changes panel is still loading");
+      return found;
+    });
     // jsdom has no layout, so the heights are 0px here; in the app they're the header's and the panel's.
     expect(panel.style.getPropertyValue("--changes-header-height")).toMatch(/^\d+px$/);
     expect(panel.style.getPropertyValue("--changes-view-height")).toMatch(/^\d+px$/);
