@@ -2,24 +2,29 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import {
   type Activity,
+  addApprovedRequests,
   addPlannedFixes,
   answerReviewItem,
   apiKeyEnvNames,
   approve,
   back,
+  bigRequests,
   CHAT_IDLE_PHASES,
   type ChatToolsOptions,
   ChatTurnBuilder,
   type ChunkCommit,
   canPrefetchNextChunk,
+  changeBigRequest,
   changedSinceApproval,
   chatCheckpointer,
   checkManualTests,
   checkModels,
   compactConversation,
+  type DraftBigRequestOptions,
   decideReviewItem,
   describeRequest,
   displayPath,
+  draftBigRequest,
   EndpointTrustStore,
   endpointTrust,
   explainMessage,
@@ -33,6 +38,7 @@ import {
   goToChunk,
   guidedProviders,
   HarnessStore,
+  hasApprovedRequests,
   hasProviderKey,
   initHarness,
   isPrefetchUsable,
@@ -48,9 +54,12 @@ import {
   loggingCalls,
   type ModelCheckResult,
   modelCheckTargets,
+  type NewBigRequest,
   NO_ATTACHMENTS,
   narrate,
   nextChunk,
+  nextToDraft,
+  openChatOffers,
   type PageRenderer,
   type PermissionAnswer,
   type PermissionQuestion,
@@ -86,6 +95,7 @@ import {
   revertChunkCommit,
   type SessionMove,
   type SmallChangeRequest,
+  saveBigRequest,
   saveChatAttachments,
   saveLayout,
   saveSettings,
@@ -114,6 +124,7 @@ import {
 import type { ModelProvider } from "@larkcode/providers";
 import type {
   ActionResult,
+  BigRequestChange,
   ChunkCommitView,
   MethodHandlers,
   MethodName,
@@ -232,6 +243,16 @@ function fixRequest(message: string, { triage, move }: TriageResult): FixRequest
     estimatedLines: triage.estimatedLines,
     place: FixPlaceSchema.safeParse(move?.chunkId).data,
   };
+}
+
+/** The big request to save for a message, from what the chat decided about it. */
+function bigRequest(
+  message: string,
+  attachments: readonly ChatAttachment[],
+  { triage, move }: TriageResult,
+): NewBigRequest {
+  const { title = "", suggested = "next-plan", place = null } = triage.bigRequest ?? {};
+  return { title, request: move?.note?.trim() || message, attachments, suggested, place };
 }
 
 /**
@@ -356,53 +377,82 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 
   /** True once the service is being closed, so nothing new starts in the background. */
   let isStopped = false;
-  /** The fixes being planned in the background (see `startFixPlanning`). */
-  let planningFixes: { controller: AbortController; done: Promise<void> } | undefined;
-  /** Set while planned fixes join the plan between two steps; a step the user starts meanwhile waits for it. */
+  /** Set while fixes and approved requests join the plan between two steps; a step the user starts meanwhile waits for it. */
   let addingFixes: Promise<void> | undefined;
 
   /**
-   * Plans the fixes waiting in the queue in the background, one after the other, unless that is already under way. The
-   * user goes on with the chunk on show meanwhile. Each joins the plan between two steps (see `addFixesWhenIdle`).
+   * Work on requests that wait, done in the background while the user goes on with the chunk on show. `start` runs
+   * `step` until it returns false, unless that is already under way. What it plans joins the plan between two steps
+   * (see `addFixesWhenIdle`).
    */
-  const startFixPlanning = (): void => {
-    if (planningFixes) return;
-    const controller = new AbortController();
-    const plan = async () => {
-      const environment = await env();
-      const providerFor = options.providerFor ?? guidedRoleProviders(await sizedConfig(environment), environment);
-      while (await planQueuedFix(root, { providerFor, signal: controller.signal })) {
-        // The next one, until none is left.
-      }
+  const backgroundPlanner = (what: string, step: (options: DraftBigRequestOptions) => Promise<boolean>) => {
+    let current: { controller: AbortController; done: Promise<void> } | undefined;
+    return {
+      start: (): void => {
+        if (current) return;
+        const controller = new AbortController();
+        const plan = async () => {
+          const environment = await env();
+          const providerFor = options.providerFor ?? guidedRoleProviders(await sizedConfig(environment), environment);
+          while (await step({ providerFor, signal: controller.signal })) {
+            // The next one, until none is left.
+          }
+        };
+        let hasFailed = false;
+        // Its own listener, so a step running meanwhile doesn't show this work as its own.
+        const done = withActivity(() => {}, plan)
+          .catch((err: unknown) => {
+            hasFailed = true;
+            if (!controller.signal.aborted) console.warn(`LarkCode: couldn't plan ${what}`, err);
+          })
+          .finally(() => {
+            if (current?.controller === controller) current = undefined;
+          });
+        current = { controller, done };
+        // After a failure, the next step the user takes tries again.
+        void done.then(() => (hasFailed ? undefined : startPlanningIfWaiting()));
+      },
+      /** Ends when the work under way does. */
+      done: () => current?.done,
+      abort: () => current?.controller.abort(),
     };
-    let hasFailed = false;
-    // Its own listener, so a step running meanwhile doesn't show this work as its own.
-    const done = withActivity(() => {}, plan)
-      .catch((err: unknown) => {
-        hasFailed = true;
-        if (!controller.signal.aborted) console.warn("LarkCode: couldn't plan the fixes that wait", err);
-      })
-      .finally(() => {
-        if (planningFixes?.controller === controller) planningFixes = undefined;
-      });
-    planningFixes = { controller, done };
-    // After a failure, the next step the user takes tries again.
-    void done.then(() => (hasFailed ? undefined : startFixPlanningIfWaiting()));
+  };
+
+  const fixPlanner = backgroundPlanner("the fixes that wait", (planning) => planQueuedFix(root, planning));
+
+  /** Drafts what the big requests change in the plan; each then waits for the user's review. */
+  const requestPlanner = backgroundPlanner("what to add to the plan", async (planning) => {
+    const drafted = await draftBigRequest(root, planning);
+    if (!drafted) return false;
+    if (isStopped) return true;
+    notify("session.updated", { view: await readSessionView(root) });
+    if ((await bigRequests(root)).some(({ id, state }) => id === drafted.id && state === "review")) {
+      options.onReady?.({ kind: "lld-changes" });
+    }
+    return true;
+  });
+
+  /**
+   * Goes on with the fixes and big requests that wait, if any: after each step, when the user says where one goes, and
+   * when the project opens. Those that are ready join the plan, and the others are planned.
+   */
+  const startPlanningIfWaiting = async (): Promise<void> => {
+    if (isStopped) return;
+    const [waiting, toDraft, hasApproved] = await Promise.all([
+      waitingFixes(root).catch(() => []),
+      nextToDraft(root).catch(() => undefined),
+      hasApprovedRequests(root).catch(() => false),
+    ]);
+    if (isStopped) return;
+    if (readyFixes(waiting).length > 0 || hasApproved) addFixesWhenIdle();
+    if (waiting.some((fix) => fix.planned === null)) fixPlanner.start();
+    if (toDraft) requestPlanner.start();
   };
 
   /**
-   * Goes on with the fixes that wait, if any: after each step, when the user says where one goes, and when the project
-   * opens. Those that are ready join the plan, and the others are planned.
+   * Adds the fixes planned so far and the big requests the user approved to the plan, as part of the action in
+   * progress, and says so.
    */
-  const startFixPlanningIfWaiting = async (): Promise<void> => {
-    if (isStopped) return;
-    const waiting = await waitingFixes(root).catch(() => []);
-    if (isStopped) return;
-    if (readyFixes(waiting).length > 0) addFixesWhenIdle();
-    if (waiting.some((fix) => fix.planned === null)) startFixPlanning();
-  };
-
-  /** Adds the fixes planned so far to the plan, as part of the action in progress, and says so. */
   const addFixes = async (ctx: ActionContext): Promise<void> => {
     const { next, last } = await addPlannedFixes(root, { signal: ctx.signal });
     // The chunk being written ahead comes after the fix now: once it is done, the fix is written, and then it is moved.
@@ -415,15 +465,23 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       ctx.notices.push(
         `Planned ${fixNames(last)} and added ${last.length === 1 ? "it to the plan as the last chunk" : "them to the plan as the last chunks"}.`,
       );
+    for (const { title, chunks, before } of await addApprovedRequests(root, { signal: ctx.signal })) {
+      // The chunk being written ahead may now come after the new ones.
+      if (before && prefetching) isPrefetchBehind = true;
+      const where = before ? `before **${before.title}**` : "at the end";
+      ctx.notices.push(
+        `Added **${title}** to the plan: ${chunks.length} new chunk${chunks.length === 1 ? "" : "s"} ${where}. The HLD and the LLD say what changed.`,
+      );
+    }
   };
 
   /**
-   * Adds the planned fixes when no step is running, as a chat turn of its own, and shows the client the new plan. A
-   * step that is running adds them itself when it ends.
+   * Adds what is ready to join the plan when no step is running, as a chat turn of its own, and shows the client the
+   * new plan. A step that is running adds it itself when it ends.
    */
   const addFixesWhenIdle = (): void => {
     if (running || addingFixes || isStopped) return;
-    addingFixes = run({ type: "action", label: "Add the fix to the plan" }, addFixes, { savesWork: false, isOwn: true })
+    addingFixes = run({ type: "action", label: "Add to the plan" }, addFixes, { savesWork: false, isOwn: true })
       .then(({ view }) => {
         if (!isStopped) notify("session.updated", { view });
       })
@@ -600,7 +658,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       return context;
     });
     // Fixes that wait go on even when the step failed. LarkCode's own step adds them, so it doesn't start itself again.
-    if (!isOwn) void step.then(startFixPlanningIfWaiting, startFixPlanningIfWaiting);
+    if (!isOwn) void step.then(startPlanningIfWaiting, startPlanningIfWaiting);
     const ctx = await step;
     // Whatever the step was, if the session now waits on the user, the next chunk can be written meanwhile.
     void startPrefetchIfWaiting();
@@ -682,14 +740,16 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
    */
   const finishPlan = async (ctx: ActionContext, done: string): Promise<void> => {
     const waiting = await waitingFixes(root);
-    if (waiting.length === 0) {
+    if (waiting.length === 0 && !(await hasApprovedRequests(root))) {
       ctx.notices.push(done);
+      const open = (await bigRequests(root)).filter(({ state }) => state !== "next-plan");
+      if (open.length > 0) ctx.notices.push(`${fixNames(open)} can still join this plan: see the Plan tab.`);
       return;
     }
     if (waiting.some((fix) => fix.planned === null)) {
       narrate(`I'm still planning ${fixNames(waiting)}. I'll write the code as soon as the planning is done.`);
-      startFixPlanning();
-      await untilAborted(planningFixes?.done, ctx.signal);
+      fixPlanner.start();
+      await untilAborted(fixPlanner.done(), ctx.signal);
     }
     await addFixes(ctx);
     if (await isIdleNow()) {
@@ -773,8 +833,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     const wantedNext = unplanned.filter((fix) => fix.place === "next");
     if (wantedNext.length > 0) {
       narrate(`I'm still planning ${fixNames(wantedNext)}. I'll write the code as soon as the planning is done.`);
-      startFixPlanning();
-      await untilAborted(planningFixes?.done, ctx.signal);
+      fixPlanner.start();
+      await untilAborted(fixPlanner.done(), ctx.signal);
     }
     await addFixes(ctx);
     const others = (await waitingFixes(root)).filter((fix) => fix.planned === null);
@@ -991,7 +1051,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       const isSmall = mode === "code" && isSmallSize(triage.estimatedLines);
       const small = isSmall ? { change: triage.change ?? undefined, estimatedLines: triage.estimatedLines } : undefined;
       const fix = fixRequest(withAttachments(message, attachments), decided);
-      return moveSession(ctx, move, { pending, offers, small, fix }, attachments);
+      const big = bigRequest(message, attached, decided);
+      return moveSession(ctx, move, { pending, offers, small, fix, big }, attachments);
     }
     if (route === "feedback") {
       setRoute("feedback");
@@ -1158,6 +1219,75 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     ctx.notices.push(`**${title}** comes ${place}.`);
   };
 
+  /** Saves a big request, so the user never has to send it again, and says what happens to it. */
+  const queuePlanAction = async (ctx: ActionContext, asked: NewBigRequest): Promise<void> => {
+    const { title, state } = await saveBigRequest(root, asked);
+    const saved = `I saved **${title}**, so you don't have to ask again.`;
+    switch (state) {
+      case "undecided":
+        ctx.notices.push(
+          `${saved} Should I add it to the current plan, or make it the next plan after this one? You can go on with this plan meanwhile.`,
+        );
+        return;
+      case "drafting":
+        ctx.notices.push(`${saved} ${DRAFTING_NOTICE}`);
+        return;
+      default:
+        ctx.notices.push(`${saved} It is up next: start it from the Plan tab once this task is finished.`);
+    }
+  };
+
+  /** Makes the user's change to a big request that waits, and says what happens now. */
+  const changeRequestAction = async (ctx: ActionContext, id: string, change: BigRequestChange): Promise<void> => {
+    const { title } = await changeBigRequest(root, id, change);
+    switch (change.type) {
+      case "place":
+        ctx.notices.push(
+          change.place === "this-plan"
+            ? `**${title}**: ${DRAFTING_NOTICE}`
+            : `**${title}** is up next, after this plan.`,
+        );
+        return;
+      case "edit":
+        ctx.notices.push(`Saved your changes to **${title}**.`);
+        return;
+      case "remove":
+        ctx.notices.push(`Removed **${title}**.`);
+        return;
+      case "approve":
+        // It joins the plan as this step ends. With nothing left to deliver, its first chunk is written right away.
+        if (!(await isIdleNow())) return;
+        return followUp(ctx, "Your approval is saved.", () => finishPlan(ctx, LAST_CHUNK));
+      case "revise":
+        ctx.notices.push(`I'm drafting what **${title}** changes again, in the background.`);
+        return;
+      default:
+        return assertNever(change);
+    }
+  };
+
+  /**
+   * Starts a big request that waits as the next plan, which replaces the finished one. It stays saved until its HLD is
+   * written, so a failure loses nothing. Requests still open in the chat are saved too, as the new task would drop them.
+   */
+  const startNextPlan = async (ctx: ActionContext, id: string | undefined): Promise<void> => {
+    await requireIdle();
+    const waiting = await bigRequests(root);
+    const request = id === undefined ? waiting[0] : waiting.find((other) => other.id === id);
+    if (!request) throw new LarkCodeError("That request is no longer waiting.");
+    const attachments = await loadChatAttachments(root, request.attachments).catch((err: unknown) => {
+      // A file the user deleted since mustn't keep the request from being started.
+      ctx.notices.push(`I'm starting **${request.title}** without the files sent with it. ${errorText(err)}`);
+      return NO_ATTACHMENTS;
+    });
+    for (const open of await openChatOffers(root)) {
+      await saveBigRequest(root, { ...open, title: "", suggested: "next-plan", place: "next-plan" });
+    }
+    if (ctx.turn) ctx.turn.route = "plan";
+    await doRequest(ctx, { request: request.request, change: undefined }, "plan", attachments);
+    await changeBigRequest(root, request.id, { type: "remove" });
+  };
+
   /**
    * Sends the chunk on show back to be fixed (see `fixChunk`) and shows it again, fixed. `waitingFixId` is the fix
    * waiting as its own chunk that this one takes over, if any.
@@ -1301,7 +1431,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       offers,
       small,
       fix,
-    }: Pick<TriageResult, "pending" | "offers"> & { small: SmallSize | undefined; fix: FixRequest },
+      big,
+    }: Pick<TriageResult, "pending" | "offers"> & {
+      small: SmallSize | undefined;
+      fix: FixRequest;
+      big: NewBigRequest;
+    },
     attachments: LoadedAttachments,
   ): Promise<void> => {
     const startPending = (kind: OfferChoice): Promise<void> => {
@@ -1328,6 +1463,21 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       case "fix-next":
       case "fix-last":
         return placeFixAction(ctx, move.chunkId ?? "", move.action === "fix-next" ? "next" : "last");
+      case "queue-plan":
+        return queuePlanAction(ctx, big);
+      case "add-to-plan":
+        return changeRequestAction(ctx, move.chunkId ?? "", { type: "place", place: "this-plan" });
+      case "plan-later":
+        return changeRequestAction(ctx, move.chunkId ?? "", { type: "place", place: "next-plan" });
+      case "approve-addition":
+        return changeRequestAction(ctx, move.chunkId ?? "", { type: "approve" });
+      case "change-addition":
+        if (!note?.trim()) throw new LarkCodeError("Tell me what to change in it.");
+        return changeRequestAction(ctx, move.chunkId ?? "", { type: "revise", feedback: note });
+      case "drop-request":
+        return changeRequestAction(ctx, move.chunkId ?? "", { type: "remove" });
+      case "start-next-plan":
+        return startNextPlan(ctx, move.chunkId ?? undefined);
       case "back":
         return goBack(ctx, false);
       case "go-to-chunk":
@@ -1625,15 +1775,27 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
             : `Saved the ${layout.preset} layout as the project's layout.`,
         );
       }),
-    // Not `exclusive`: a step can run for many minutes, and the user mustn't have to wait for it to save.
     // Not `exclusive`: the user may answer while the next chunk is written. Only the queue changes here; the fix joins
     // the plan between steps.
     "session.placeFix": async ({ fixId, place }) => {
       await placeFix(root, fixId, place);
-      await startFixPlanningIfWaiting();
+      await startPlanningIfWaiting();
       while (addingFixes) await addingFixes;
       return { notices: [], view: await readSessionView(root) };
     },
+    // Not `exclusive`, for the same reason: only the list of requests changes here. With nothing left to deliver,
+    // approving one goes straight on to its first chunk, which is a step.
+    "session.changeRequest": async ({ id, change }) => {
+      if (change.type === "approve" && !running && (await isIdleNow())) {
+        return act("Approve what is added to the plan", (ctx) => changeRequestAction(ctx, id, change));
+      }
+      await changeBigRequest(root, id, change);
+      await startPlanningIfWaiting();
+      while (addingFixes) await addingFixes;
+      return { notices: [], view: await readSessionView(root) };
+    },
+    "session.startNextPlan": ({ id }) => act("Start next plan", (ctx) => startNextPlan(ctx, id)),
+    // Not `exclusive`: a step can run for many minutes, and the user mustn't have to wait for it to save.
     "session.saveSettings": async ({ settings, base }) => {
       const { changes } = await saveSettings(root, settings, base);
       void startPrefetchIfWaiting();
@@ -1689,12 +1851,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 
   // A project opened while a chunk waits for review gets its next chunk written now, not on approval.
   void startPrefetchIfWaiting();
-  void startFixPlanningIfWaiting();
+  void startPlanningIfWaiting();
   return {
     handlers: refusedInExplainMode(root, handlers),
     dispose: () => {
       isStopped = true;
-      planningFixes?.controller.abort();
+      fixPlanner.abort();
+      requestPlanner.abort();
       running?.controller.abort();
       prefetching?.controller.abort();
     },
@@ -1702,12 +1865,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     stop: async () => {
       const current = running;
       const background = prefetching;
-      const planning = planningFixes;
+      const planning = [fixPlanner.done(), requestPlanner.done()];
       isStopped = true;
-      planning?.controller.abort();
+      fixPlanner.abort();
+      requestPlanner.abort();
       current?.controller.abort();
       background?.controller.abort();
-      await Promise.all([current?.stopped, background?.done, planning?.done, addingFixes]);
+      await Promise.all([current?.stopped, background?.done, ...planning, addingFixes]);
     },
   };
 }
@@ -1754,6 +1918,8 @@ export const EXPLAIN_MODE_ACCESS: Readonly<Record<SessionMethod, "read" | "write
   "session.answerReviewItem": "write",
   "session.saveLayout": "read",
   "session.placeFix": "write",
+  "session.changeRequest": "write",
+  "session.startNextPlan": "write",
   "session.saveSettings": "read",
   "session.checkModels": "read",
   "session.listModels": "read",
@@ -1852,6 +2018,11 @@ async function untilAborted(work: Promise<void> | undefined, signal: AbortSignal
 }
 
 const LAST_CHUNK = "That was the last chunk: the whole plan is built.";
+
+/** What happens once the user wants a big request in the plan. */
+const DRAFTING_NOTICE =
+  "I'm drafting what it changes in the HLD, the LLD and the chunks, in the background. I'll show you only that to " +
+  "review. Approved chunks stay approved.";
 
 /** The chat label of each Start over choice. */
 const RESTART_LABELS: Readonly<Record<RestartTarget, string>> = {

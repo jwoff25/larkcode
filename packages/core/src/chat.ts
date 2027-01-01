@@ -2,6 +2,7 @@ import { copyFile, mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { MessageImage, ModelProvider } from "@larkcode/providers";
 import {
+  BigRequestPlaceSchema,
   type Budget,
   type ChatAttachment,
   type ChatMode,
@@ -14,6 +15,7 @@ import {
   type Cursor,
   emptyPlan,
   justInTimeAnswerKey,
+  MAX_BIG_REQUEST_TITLE,
   MAX_CHAT_REASONING,
   MAX_CHAT_STEPS,
   MAX_CHAT_TURNS,
@@ -27,6 +29,7 @@ import {
 } from "@larkcode/schema";
 import { z } from "zod";
 import { type LoadedAttachments, NO_ATTACHMENTS, removeUnusedAttachments, withAttachments } from "./attachments.js";
+import { keepForNextPlan } from "./big-requests.js";
 import { describeChatContext, withChatContext } from "./chat-context.js";
 import {
   type Conversation,
@@ -59,7 +62,7 @@ import { promptAllowance } from "./context-window.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import type { PageRenderer } from "./page-audit.js";
-import { moveTo, phaseSummary, requirePhase, type SessionOptions } from "./phases.js";
+import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { type PlanningEvent, planSession } from "./planning.js";
 import { ensureGitignore } from "./project-git.js";
 import { assertNotReadOnly } from "./read-only.js";
@@ -88,13 +91,15 @@ export const SessionMoveSchema = z.strictObject({
   /**
    * For `go-to-chunk`: the chunk's id, such as "007". For `fix-chunk`: the id of the waiting fix it takes over, if the
    * user wants that one done in the chunk on show. For `fix-next` and `fix-last`: the id of the fix to move. For
-   * `queue-fix`: "next" or "last" when the user said which. Otherwise null.
+   * `queue-fix`: "next" or "last" when the user said which. For a move of a big request that waits: its id. Otherwise
+   * null.
    */
   chunkId: z.string().nullable(),
   /**
    * What else the user said that the move needs, or null: the reason for `reject`, what to change in the new plan for
    * `restart-plan`, what to change in the spec for `restart-spec`, the new request for `start-fresh`, the problem for
-   * `fix-chunk` and `queue-fix`, anything added
+   * `fix-chunk` and `queue-fix`, the request for `queue-plan` when the message alone doesn't say it, what to change for
+   * `change-addition`, anything added
    * for `draft-hld`, `one-chunk` or `split-chunks`, the focus for `reexplain`.
    */
   note: z.string().nullable(),
@@ -112,6 +117,16 @@ export const TriageSchema = z.strictObject({
   estimatedLines: z.int().min(0).max(1_000_000),
   /** With route `quick` or `unsure`: the change, sized up well enough to write it in one chunk. Null otherwise. */
   change: SmallChangeSchema.nullable().default(null),
+  /** With session action `queue-plan`: what is saved about the big request. Null otherwise. */
+  bigRequest: z
+    .strictObject({
+      /** A short name for it, such as "Public profile pages". */
+      title: z.string().min(1).max(MAX_BIG_REQUEST_TITLE),
+      suggested: BigRequestPlaceSchema,
+      place: BigRequestPlaceSchema.nullable(),
+    })
+    .nullable()
+    .default(null),
   /** Shown to the user: the answer, what the quick change will do, or why it needs a full plan. Light Markdown. */
   reply: z.string().min(1).max(8000),
   /** Files, folders or commands to look at before answering; LarkCode asks again with the results. See `CHAT_TOOLS_GUIDE`. */
@@ -208,10 +223,18 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     'gives the project\'s install, build and test commands as lists of words, such as ["npm", "install"], leaving ' +
     "out any it doesn't have. Look at the files you need to be specific, then answer: a small change should start " +
     "quickly. " +
-    "While a task is under way, a new code change can't start until it is finished or scrapped: answer, and say " +
-    "the user can finish the task, or start over with the change (restart-plan, restart-spec or start-fresh). " +
-    "The exception is a problem the user reports or a small fix they ask for while the task's chunks are being " +
-    "delivered. Never choose quick then. First decide whether it belongs to the chunk on show, from what the facts say " +
+    "While a task is under way, a new code change never starts at once, and the user must never be told to ask for it " +
+    "again later. A change of more than about " +
+    `${SMALL_CHANGE_MAX_LINES} lines, or one with real design decisions, is a big request: choose session queue-plan, ` +
+    "which saves it, and fill in bigRequest. title names it in a few words. suggested is this-plan when it belongs to " +
+    "what the plan builds (it extends it, or the chunks still to come should know of it), and next-plan when it is a " +
+    "separate feature. place is what the user said about that, if they did, otherwise null. reply says in one or two sentences " +
+    "what you understood and why you suggest that place; the app then asks the user which they want, so don't ask it, and " +
+    "don't say that it can't be done now. Only when the user wants the change instead of what is planned, start over with it " +
+    "(restart-plan, restart-spec or start-fresh). While a design is under review, this is only for a request that has nothing to do with " +
+    "that design; otherwise it is feedback. " +
+    "A problem the user reports or a small fix they ask for while the task's chunks are being " +
+    "delivered is different. Never choose quick then. First decide whether it belongs to the chunk on show, from what the facts say " +
     "that chunk does and which files it changes:\n" +
     "- It belongs when it is about what the chunk adds or changes, or when the chunk caused it: choose session " +
     "fix-chunk, with the problem and your fix in note, even when the fix belongs in an earlier chunk's file.\n" +
@@ -221,9 +244,7 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "reply says that it isn't part of the chunk on show, in one sentence; the app then asks whether it comes next or " +
     "last, so don't ask that or say when it comes.\n" +
     "When you can't tell, choose queue-fix. When the user says where they want the fix, do as they say. With several " +
-    "unrelated fixes in one message, put them all in one queue-fix: each gets its own chunk when it is planned. A change of more than about " +
-    `${SMALL_CHANGE_MAX_LINES} lines is too big to add as one chunk: choose answer, say so, and ask whether they want it ` +
-    "added anyway or done as its own task after this one; once they have said to add it, choose queue-fix. " +
+    "unrelated fixes in one message, put them all in one queue-fix: each gets its own chunk when it is planned. " +
     "When no task is under way, a message that describes code to build or change is quick or plan, never " +
     "answer, whatever the conversation says was approved before. " +
     "Never say you did something you didn't: answer moves nothing in the session, so don't claim you approved, " +
@@ -386,8 +407,8 @@ function isChangeMidTask(triage: Triage, phase: Phase): boolean {
 /**
  * What a change asked for mid-task becomes, when the planner didn't say whether it belongs to the chunk on show. A
  * small one that changes a file of that chunk does, so the chunk is sent back to be fixed; any other small one becomes
- * a chunk of its own. Anything else can't start until the task is finished or scrapped, which
- * code says, since the planner's reply promises the change.
+ * a chunk of its own. Anything else is a big request, saved for the user to say where it goes, so they never have to
+ * send it again.
  */
 function changeMidTask(base: Omit<TriageResult, "route">, message: string): TriageResult {
   const { triage, facts } = base;
@@ -413,13 +434,13 @@ function changeMidTask(base: Omit<TriageResult, "route">, message: string): Tria
       reply: `${triage.assessment.trim()}\n\nI'm fixing it in the chunk on show: I'll write the chunk again with the fix and show it to you.`,
     };
   }
+  const refusal = checkSessionAction("queue-plan", facts);
+  if (refusal !== null) return { ...base, route: "answer", refusal };
   return {
     ...base,
-    route: "answer",
-    refusal:
-      `I can't start a new change while a task is under way: ${phaseSummary(facts.phase)} Finish the task first, ` +
-      (canQueue ? "ask me to add it to the plan as one more chunk anyway, " : "") +
-      "or ask me to start over with this change, from the LLD, from the HLD or from scratch.",
+    route: "session",
+    move: { action: "queue-plan", chunkId: null, note: null },
+    reply: triage.assessment.trim(),
   };
 }
 
@@ -461,8 +482,14 @@ export function routeFor(triage: Triage, phase: Phase): TriageResult["route"] {
   return sizedRoute(triage);
 }
 
-/** The session actions that start the requests waiting (see `pendingRequests`), and how each does them. */
-const START_ACTIONS: readonly SessionMove["action"][] = ["draft-hld", "one-chunk", "split-chunks"];
+/** The session actions on requests that wait for a task to be started, which need none under way. */
+const START_ACTIONS: readonly SessionMove["action"][] = [
+  "draft-hld",
+  "one-chunk",
+  "split-chunks",
+  "start-next-plan",
+  "drop-request",
+];
 
 /** Whether a change of `estimatedLines` is small enough for one chunk; 0 means nobody sized it, or it writes nothing. */
 export function isSmallSize(estimatedLines: number): boolean {
@@ -572,6 +599,7 @@ export async function startNewTask(projectRoot: string, options: StartNewTaskOpt
   if (cursor.phase === "SPEC") return false;
   requirePhase(cursor, ["DONE"], "start a new task");
   await keepFinishedTask(store, now());
+  await keepForNextPlan(store);
   await Promise.all([
     rm(store.path("chunks"), { recursive: true, force: true, maxRetries: 5 }),
     rm(store.path(HARNESS_FILES.request), { force: true }),
@@ -878,6 +906,16 @@ export async function recordChatTurn(projectRoot: string, turn: Omit<ChatTurn, "
   await store.writeChat({ ...rest, turns: kept, ...(summary && !turn.startsOver ? { summary } : {}) });
   await removeUnusedAttachments(projectRoot, kept, all.slice(0, all.length - kept.length));
   return recorded;
+}
+
+/** The open offers of the current task (see `openOffers`), each with the files sent with it. */
+export async function openChatOffers(projectRoot: string): Promise<Pick<TakenOffer, "request" | "attachments">[]> {
+  const { turns } = await new HarnessStore(resolve(projectRoot)).readChat();
+  return currentTaskTurns(turns).flatMap(({ offer, trigger }) =>
+    offer?.status === "open"
+      ? [{ request: offer.request, attachments: trigger.type === "message" ? (trigger.attachments ?? []) : [] }]
+      : [],
+  );
 }
 
 /** The request a taken offer was for, with the files attached to the message that asked for it. */

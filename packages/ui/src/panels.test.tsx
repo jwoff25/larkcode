@@ -1,4 +1,4 @@
-import type { HarnessView, MethodHandlers, QuizQuestionPrompt, SessionView } from "@larkcode/rpc";
+import type { BigRequestView, HarnessView, MethodHandlers, QuizQuestionPrompt, SessionView } from "@larkcode/rpc";
 import type { Review } from "@larkcode/schema";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -416,6 +416,66 @@ describe("the Plan panel", () => {
     // The ? sits in the design's summary but doesn't fold it away.
     fireEvent.click(help);
     expect(plan.querySelector("details.lld")?.hasAttribute("open")).toBe(true);
+  });
+
+  const atPlanTab = { phase: "PLAN_REVIEW", chunkId: null, presented: null } as const;
+  const big: Omit<BigRequestView, "state"> = {
+    id: "big-1",
+    title: "Profile pages",
+    request: "add public profile pages",
+    attachments: [],
+    suggested: "this-plan",
+    addition: null,
+    problem: null,
+  };
+
+  it("shows only what a big request adds to the plan, to approve or change", async () => {
+    const addition = {
+      hld: "Everyone gets a page.",
+      lld: "One module.",
+      chunks: [{ title: "Show a profile", intent: "Adds the page.", files: ["src/profile.ts"], estLines: 40 }],
+      before: null,
+    };
+    const { handlers } = await openApp(
+      sessionView(harnessView({ ...atPlanTab, bigRequests: [{ ...big, state: "review", addition }] })),
+    );
+    const review = await screen.findByRole("region", { name: "Added to the plan: Profile pages" });
+    expect(review.textContent).toContain("adds 1 chunk (about 40 lines) at the end");
+    expect(within(review).getByText("Everyone gets a page.")).toBeTruthy();
+
+    fireEvent.click(within(review).getByRole("button", { name: "Ask for changes" }));
+    fireEvent.change(within(review).getByLabelText("What should be different?"), { target: { value: "no photos" } });
+    fireEvent.click(within(review).getByRole("button", { name: "Draft it again" }));
+    await waitFor(() =>
+      expect(handlers["session.changeRequest"]).toHaveBeenCalledWith({
+        id: "big-1",
+        change: { type: "revise", feedback: "no photos" },
+      }),
+    );
+  });
+
+  it("lists the plans up next, to edit or remove", async () => {
+    const view = sessionView(harnessView({ ...atPlanTab, bigRequests: [{ ...big, state: "next-plan" }] }));
+    const { handlers } = await openApp(view, { "session.changeRequest": vi.fn(async () => result(view)) });
+    const upNext = await screen.findByRole("region", { name: "Up next" });
+    expect(within(upNext).queryByRole("button", { name: "Start next plan" })).toBeNull();
+
+    fireEvent.click(within(upNext).getByRole("button", { name: "Edit" }));
+    fireEvent.change(within(upNext).getByLabelText("What to build"), { target: { value: "profiles with photos" } });
+    fireEvent.click(within(upNext).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(handlers["session.changeRequest"]).toHaveBeenCalledWith({
+        id: "big-1",
+        change: { type: "edit", title: "Profile pages", request: "profiles with photos" },
+      }),
+    );
+
+    // One more press, so a slip doesn't lose the request.
+    fireEvent.click(await within(upNext).findByRole("button", { name: "Remove" }));
+    fireEvent.click(within(upNext).getByRole("button", { name: "Remove for good?" }));
+    await waitFor(() =>
+      expect(handlers["session.changeRequest"]).toHaveBeenCalledWith({ id: "big-1", change: { type: "remove" } }),
+    );
   });
 
   it("says which fixes are being planned, until the host reports that they joined the plan", async () => {

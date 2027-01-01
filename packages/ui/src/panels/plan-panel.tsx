@@ -1,5 +1,6 @@
 import type { HarnessView } from "@larkcode/rpc";
 import { chunkName, type PlanDiffEntry } from "@larkcode/schema";
+import { BigRequestList } from "../big-requests.js";
 import { InlineMarkdown, Markdown } from "../chat/markdown.js";
 import { HelpTip, LLD_HELP } from "../help-tip.js";
 import { useHarness, useSessionContext } from "../session-context.js";
@@ -34,6 +35,7 @@ export function PlanPanel() {
         <span className="muted">{planView === "hld" ? "High Level Design" : "Low Level Design and its chunks"}</span>
       </div>
       <section className="plan-view" aria-label={planView === "hld" ? "HLD" : "LLD"}>
+        <BigRequestList />
         {planView === "hld" ? <SpecPanel /> : <LldView />}
       </section>
     </div>

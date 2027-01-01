@@ -10,6 +10,7 @@ import {
   type Phase,
   type PlanChunk,
 } from "@larkcode/schema";
+import { keepForNextPlan } from "./big-requests.js";
 import { LarkCodeError } from "./errors.js";
 import { type Checkpoint, GitHelper } from "./git.js";
 import { moveTo, nextStepHint, type SessionOptions } from "./phases.js";
@@ -126,6 +127,7 @@ export async function restartSession(
 
   await Promise.all([
     ...(options.keepsFixes ? [] : [clearQueuedFixes(store)]),
+    keepForNextPlan(store),
     rm(store.path(HARNESS_FILES.request), { force: true }),
     store.writeText(HARNESS_FILES.spec, SPEC_TEMPLATE),
   ]);

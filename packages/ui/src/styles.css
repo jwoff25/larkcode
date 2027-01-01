@@ -4583,3 +4583,89 @@ tr.note-row.note-tested td.gutter {
 .chatgpt-connection .key-actions {
   align-items: center;
 }
+
+/* Big requests that wait: the cards above the chat box, and their place in the Plan tab. */
+.big-request-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+/* Beside two lines of text, the number would otherwise give way. */
+.question-option > .question-option-key {
+  min-width: 20px;
+}
+
+.big-requests > details {
+  margin-top: 12px;
+}
+
+.big-request-actions {
+  margin-top: 10px;
+}
+
+.big-requests {
+  margin: 12px 16px;
+  padding: 10px 14px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.big-requests.addition {
+  border-color: color-mix(in srgb, var(--lark) 45%, var(--border));
+}
+
+.big-requests h3,
+.big-requests h4 {
+  margin: 4px 0 8px;
+}
+
+.big-requests h4 {
+  margin-top: 14px;
+}
+
+.big-requests > ol {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.big-requests > .chunk-list {
+  margin-bottom: 12px;
+}
+
+.big-request-text {
+  margin: 4px 0 8px;
+  max-height: 120px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.big-request-note {
+  margin: 12px 16px;
+}
+
+.big-request-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.big-request-form textarea {
+  resize: vertical;
+}
+
+/* With requests above it, the design scrolls together with them. */
+.plan-view:has(> .big-requests, > .big-request-note) {
+  overflow: auto;
+}
+
+.plan-view:has(> .big-requests, > .big-request-note) > .panel {
+  height: auto;
+  overflow: visible;
+}

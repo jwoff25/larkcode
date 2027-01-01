@@ -180,6 +180,7 @@ describe("chat context", () => {
       session: null,
       estimatedLines: 0,
       change: null,
+      bigRequest: null,
       reply: "It's a library.",
       tools: [],
       say: "",

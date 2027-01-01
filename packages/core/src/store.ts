@@ -6,6 +6,8 @@ import {
   ActiveSkillsSchema,
   type AnswerKey,
   AnswerKeySchema,
+  type BigRequests,
+  BigRequestsSchema,
   type Chat,
   ChatSchema,
   type Chunk,
@@ -96,6 +98,8 @@ export const HARNESS_FILES = {
   resume: "resume.json",
   /** The fixes waiting to join the plan (see `QueuedFixesSchema`). */
   queuedFixes: "queued-fixes.json",
+  /** The big requests the user made while a plan was being delivered (see `BigRequestsSchema`). */
+  bigRequests: "big-requests.json",
   /** The skills the planner chose for the current task (see `ActiveSkillsSchema`). */
   skills: "skills.json",
   /** The env-file values LarkCode wrote, which stay visible (see `ShownEnvValuesSchema` and env-files.ts). */
@@ -270,6 +274,17 @@ export class HarnessStore {
   /** Validates and atomically writes `queued-fixes.json`. Change it with `updateQueuedFixes`, which holds its lock. */
   writeQueuedFixes(queued: QueuedFixes): Promise<void> {
     return this.writeJson(HARNESS_FILES.queuedFixes, QueuedFixesSchema, queued);
+  }
+
+  /** Reads and validates `big-requests.json`, or returns no requests when there is none yet. */
+  async readBigRequests(): Promise<BigRequests> {
+    if (!(await this.has(HARNESS_FILES.bigRequests))) return { requests: [] };
+    return this.readJson(HARNESS_FILES.bigRequests, BigRequestsSchema);
+  }
+
+  /** Validates and atomically writes `big-requests.json`. Change it with `updateBigRequests`, which holds its lock. */
+  writeBigRequests(waiting: BigRequests): Promise<void> {
+    return this.writeJson(HARNESS_FILES.bigRequests, BigRequestsSchema, waiting);
   }
 
   /** Reads and validates `margin-notes.json`, or returns no notes when there is none yet. */

@@ -21,6 +21,7 @@ import type { NotificationName, NotificationParams } from "@larkcode/rpc";
 import { type ChatTurn, DEFAULT_SETUP_MODELS, type Role } from "@larkcode/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReadyStep } from "./ready-notice.js";
+import type { SessionHandlers } from "./session-service.js";
 import {
   createSessionService,
   EXPLAIN_MODE_ACCESS,
@@ -831,6 +832,130 @@ describe("the desktop session service", () => {
         expect(fixed.notices).toContain("**Fix the footer** is no longer a chunk of its own.");
         expect(fixed.view.harness).toMatchObject({ chunkId: "001", waitingFixes: [] });
         expect(fixed.view.harness?.plan.chunks[0]?.attempts).toMatchObject([{ kind: "fix" }]);
+      });
+    });
+
+    describe("with a big request made meanwhile", () => {
+      const asks = (place: "this-plan" | "next-plan" | null = null) => ({
+        assessment: "A new feature.",
+        route: "session",
+        estimatedLines: 600,
+        reply: "Profiles are a feature of their own.",
+        session: { action: "queue-plan", chunkId: null, note: null },
+        bigRequest: { title: "Profile pages", suggested: "next-plan", place },
+      });
+      const HLD_ADDITION = {
+        summary: "Everyone gets a page.",
+        changes: [],
+        requirements: ["A visitor can open a profile."],
+        decisions: [],
+      };
+      const LLD_ADDITION = {
+        design: { overview: "One module.", fileStructure: "src/c.mjs", diagrams: [], dataSchemas: "None." },
+        chunks: [{ ...outlined("001", "c", []), title: "Show a profile" }],
+        before: null,
+      };
+      const message = { message: "add profile pages", mode: "code" as const };
+
+      /** A project with chunk 001 on show, whose next chunk's code is asked for: the scripted replies go in order. */
+      const onShow = async (replies: Partial<Record<Role, unknown[]>>) => {
+        const session = await planApproved({ ...replies, held: 99, isFirstShown: true });
+        await vi.waitFor(() => expect(session.requests.get("chunker")).toHaveLength(1), 10_000);
+        return session;
+      };
+
+      const waitFor = (handlers: SessionHandlers, state: string) =>
+        vi.waitFor(async () => {
+          const { harness } = await handlers["session.getView"]({});
+          expect(harness?.bigRequests).toMatchObject([{ state }]);
+        }, 10_000);
+
+      it("saves it, asks where it goes, and adds only what the user approved to the plan", async () => {
+        const { handlers, sent } = await onShow({
+          planner: [asks(), HLD_ADDITION],
+          chunker: [fileReply("src/b.mjs", B), LLD_ADDITION],
+          explainer: [explanation("src/b.mjs", 2, false)],
+        });
+        const asked = await handlers["session.chat"](message);
+        expect(asked.notices[0]).toContain("so you don't have to ask again");
+        expect(asked.view.harness).toMatchObject({
+          phase: "AWAIT_DECISION",
+          chunkId: "001",
+          bigRequests: [{ id: "big-1", title: "Profile pages", request: "add profile pages", state: "undecided" }],
+        });
+
+        await handlers["session.changeRequest"]({ id: "big-1", change: { type: "place", place: "this-plan" } });
+        await waitFor(handlers, "review");
+        expect(sent.map(({ name }) => name)).toContain("session.updated");
+        const review = (await handlers["session.getView"]({})).harness;
+        expect(review?.plan.chunks).toHaveLength(2);
+        expect(review?.bigRequests[0]?.addition).toMatchObject({ chunks: [{ title: "Show a profile" }], before: null });
+
+        const added = await handlers["session.changeRequest"]({ id: "big-1", change: { type: "approve" } });
+
+        expect(added.view.harness).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "001", bigRequests: [] });
+        expect(added.view.harness?.plan.chunks.map((c) => c.title)).toEqual([
+          "Add src/a.mjs",
+          "Add src/b.mjs",
+          "Show a profile",
+        ]);
+        expect(added.view.harness?.spec).toContain("## Added: Profile pages");
+      });
+
+      it("keeps the finished plan open until the user starts the next one", async () => {
+        const { handlers } = await onShow({
+          planner: [asks("next-plan"), NO_QUESTIONS, SPEC_DRAFT],
+          chunker: [fileReply("src/b.mjs", B)],
+          explainer: [explanation("src/b.mjs", 2, false)],
+        });
+        const asked = await handlers["session.chat"](message);
+        expect(asked.view.harness?.bigRequests).toMatchObject([{ state: "next-plan" }]);
+        await expect(handlers["session.startNextPlan"]({ id: "big-1" })).rejects.toThrow("Finish the current task");
+
+        await handlers["session.approve"]({});
+        const done = await handlers["session.approve"]({});
+        expect(done.view.harness).toMatchObject({ phase: "DONE", bigRequests: [{ id: "big-1" }] });
+        expect(done.view.harness?.plan.chunks).toHaveLength(2);
+
+        const started = await handlers["session.startNextPlan"]({ id: "big-1" });
+
+        expect(started.view.harness).toMatchObject({ phase: "SPEC_REVIEW", bigRequests: [], plan: { chunks: [] } });
+        expect(started.view.harness?.request).toContain("add profile pages");
+      });
+
+      it("keeps the next plan saved when its HLD can't be written", async () => {
+        const { handlers } = await onShow({
+          planner: [asks("next-plan"), API_DOWN],
+          chunker: [fileReply("src/b.mjs", B)],
+          explainer: [explanation("src/b.mjs", 2, false)],
+        });
+        await handlers["session.chat"](message);
+        await handlers["session.approve"]({});
+        await handlers["session.approve"]({});
+
+        await expect(handlers["session.startNextPlan"]({ id: "big-1" })).rejects.toThrow();
+
+        const { harness } = await handlers["session.getView"]({});
+        expect(harness).toMatchObject({ phase: "SPEC", bigRequests: [{ id: "big-1", state: "next-plan" }] });
+      });
+
+      it("writes the first new chunk at once when the rest of the plan is built already", async () => {
+        const { handlers } = await onShow({
+          planner: [asks("this-plan"), HLD_ADDITION],
+          chunker: [fileReply("src/b.mjs", B), LLD_ADDITION, fileReply("src/c.mjs", "export const c = 3;\n")],
+          explainer: [explanation("src/b.mjs", 2, false), explanation("src/c.mjs", 1, false)],
+        });
+        await handlers["session.approve"]({});
+        expect((await handlers["session.chat"](message)).view.harness?.chunkId).toBe("002");
+        await waitFor(handlers, "review");
+        const done = await handlers["session.approve"]({});
+        expect(done.view.harness?.phase).toBe("DONE");
+        expect(done.notices).toContainEqual(expect.stringContaining("**Profile pages** can still join this plan"));
+
+        const added = await handlers["session.changeRequest"]({ id: "big-1", change: { type: "approve" } });
+
+        expect(added.view.harness?.presented).toMatchObject({ position: 3, total: 3, chunk: { id: "003" } });
+        expect(added.view.harness?.plan.chunks.map((c) => c.status)).toEqual(["approved", "approved", "presented"]);
       });
     });
 
@@ -1922,7 +2047,7 @@ describe("the desktop session service", () => {
       expect(forward.notices).toEqual(["**Add src/b.mjs** is back in your files."]);
     });
 
-    it("only answers while a task is under way", async () => {
+    it("saves a big request while a task is under way, and leaves the task as it is", async () => {
       const root = await repo();
       const { handlers } = await presentFirstChunk(root, {});
       // The first chunk's session already used the planner's scripted replies, so give the chat its own.
@@ -1931,7 +2056,8 @@ describe("the desktop session service", () => {
       const result = await chat.handlers["session.chat"]({ message: "now add a web UI", mode: "code" });
 
       expect(result.view.harness?.phase).toBe("AWAIT_DECISION");
-      expect(result.view.harness?.chat.at(-1)).toMatchObject({ route: "answer" });
+      expect(result.view.harness?.chat.at(-1)).toMatchObject({ route: "session" });
+      expect(result.view.harness?.bigRequests).toMatchObject([{ request: "now add a web UI" }]);
       expect((await handlers["session.getView"]({})).harness?.chunkId).toBe("001");
     });
 
@@ -2210,6 +2336,8 @@ describe("the desktop session service", () => {
         "session.skipManualTests": {},
         "session.reexplain": {},
         "session.placeFix": { fixId: "fix-1", place: "next" },
+        "session.changeRequest": { id: "big-1", change: { type: "remove" } },
+        "session.startNextPlan": { id: "big-1" },
         "session.decideReviewItem": { item: 1, decision: "accept" },
         "session.answerReviewItem": { item: 1, category: "bug" },
         "session.revertCommit": { sha: "a".repeat(40) },

@@ -1,5 +1,6 @@
 import { basename, resolve } from "node:path";
 import {
+  bigRequests,
   checkHarness,
   checkpointLabel,
   currentChunk,
@@ -13,9 +14,11 @@ import {
   pendingItems,
   readCurrentManualTests,
   readCurrentQuiz,
+  type WaitingBigRequest,
   waitingFixes,
 } from "@larkcode/core";
 import type {
+  BigRequestView,
   ChunkFile,
   HarnessView,
   ManualTestsView,
@@ -74,7 +77,7 @@ async function readRecoveryView(root: string): Promise<RecoveryView | undefined>
 }
 
 async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
-  const [cursor, config, plan, request, spec, lld, chat, resume, waiting] = await Promise.all([
+  const [cursor, config, plan, request, spec, lld, chat, resume, waiting, big] = await Promise.all([
     store.readCursor(),
     store.readConfig(),
     store.readPlan(),
@@ -85,6 +88,7 @@ async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
     // A broken journal only means nothing can be resumed; it must not stop the project opening.
     store.tryReadResumeJournal().catch(() => undefined),
     waitingFixes(store.projectRoot),
+    bigRequests(store.projectRoot),
   ]);
   const isPresented = PRESENTED_PHASES.includes(cursor.phase);
   const chunkIndex = plan.chunks.findIndex((c) => c.id === cursor.chunkId);
@@ -117,6 +121,7 @@ async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
       asksPlace,
       isPlanned: planned !== null,
     })),
+    bigRequests: big.map((request) => toBigRequestView(request, plan)),
     replan,
     layout: config.layout ?? { preset: defaultLayoutPreset(config.mode) },
     settings: projectSettings(config),
@@ -125,6 +130,27 @@ async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
     resume: resume
       ? { trigger: resume.trigger, savedSteps: Object.keys(resume.entries).length, updatedAt: resume.updatedAt }
       : null,
+  };
+}
+
+function toBigRequestView(
+  { id, title, request, attachments, suggested, state, addition, problem }: WaitingBigRequest,
+  plan: Plan,
+): BigRequestView {
+  return {
+    id,
+    title,
+    request,
+    attachments: attachments.map(({ name }) => name),
+    suggested,
+    state,
+    addition: addition && {
+      hld: addition.hld,
+      lld: addition.lld,
+      chunks: addition.chunks.map(({ title, intent, files, estLines }) => ({ title, intent, files, estLines })),
+      before: plan.chunks.find((chunk) => chunk.id === addition.before && chunk.status === "pending")?.title ?? null,
+    },
+    problem,
   };
 }
 

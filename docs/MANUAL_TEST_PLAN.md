@@ -4751,6 +4751,61 @@ the fix is no longer a chunk of its own; the LLD doesn't list it. 5. LarkCode do
 
 **Expected:** In both, Approve is available again and approves the chunk as it was.
 
+## Big requests while a plan is being delivered
+
+Start each case with a plan of at least three chunks, its first chunk on show, and a model that answers.
+
+### BR-1 A big request is saved, never refused
+
+1. Ask in the chat for a new feature that has nothing to do with the plan, with a picture attached.
+2. Before answering the card, approve the chunk on show.
+3. Press **Queue as the next plan**. Open the Plan tab.
+4. Press **Edit** under Up next, change the text and save. Close the app and open the project again.
+
+**Expected:** 1. LarkCode says it saved the request, and a card asks whether to add it to the current plan or queue it as
+the next plan, with its suggestion first. It never asks you to send the request again. 2. Approve works, and the card stays.
+3. The Plan tab lists the request under Up next, with the picture's name. 4. The changed text is still there.
+
+### BR-2 Start the next plan
+
+1. With a request up next, approve every remaining chunk.
+2. Press **Not yet**. Go back to an earlier chunk from the Plan tab, then forward again to the end.
+3. Press **Start next plan** under Up next in the Plan tab.
+
+**Expected:** 1. A card offers to start the next plan, with Start next plan and Not yet. 2. The card goes away, the
+finished plan is still there, and going back works. 3. LarkCode writes an HLD for the saved request, which takes the
+picture into account. It replaces the finished plan, and the request leaves Up next.
+
+### BR-3 Add to the current plan
+
+1. Approve the first chunk. With the second on show, ask for a feature that extends the plan, and press **Add to the
+   current plan**.
+2. Go on with the chunk on show while the change is drafted.
+3. Press **Review it in the Plan tab** once the card shows. Press **Ask for changes** and say what should be different.
+4. Press **Add to the plan** on the new draft.
+
+**Expected:** 2. The chunk on show isn't touched, and a system notification comes when the draft is ready and the app is in the
+background. 3. The review shows only what changes in the HLD and the LLD and the new chunks; the new draft follows what
+you said. 4. The new chunks are in the LLD, last or before a chunk that needs them. The approved chunk is still approved,
+and the HLD and the LLD each have a section "Added: ..." for the request.
+
+### BR-4 Add to a plan that is finished
+
+1. Ask for an addition while the last chunk is on show, and choose the current plan.
+2. Approve the last chunk before you approve the addition. Then approve the addition.
+
+**Expected:** LarkCode says the plan is built and that the addition can still join it. After you approve it, its first
+chunk is written and shown.
+
+### BR-5 In the chat, and when drafting fails
+
+1. Ask for a big change and say where it goes: `after this plan, add public profiles`.
+2. Say `add that to this plan after all`, then turn the network off while it is drafted.
+3. Turn the network on and press **Try again**. Then say `forget the profiles`.
+
+**Expected:** 1. No question: it is up next. 2. A card says what failed, and the request is still there. 3. It is drafted,
+then removed.
+
 ## Spellcheck in the chat
 
 ### SP-1 Misspelt words are underlined and fixed from the right-click menu

@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { BigRequestCards } from "../big-requests.js";
 import { BirdLogo } from "../bird-logo.js";
 import { ChatGptPlanNote } from "../chatgpt-connection.js";
 import { DecisionCard } from "../decision-card.js";
@@ -440,6 +441,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
           {placeQuestions.map((fix) => (
             <FixPlaceCard key={fix.id} fix={fix} />
           ))}
+          <BigRequestCards projectRoot={projectRoot} />
           <DecisionCard projectRoot={projectRoot} harness={harness} {...decision} />
           {startingOver && startOverTargets(harness).includes(startingOver) ? (
             <section ref={scrollToShow} className="decision-card" aria-label="Start fresh">

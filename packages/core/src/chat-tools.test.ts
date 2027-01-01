@@ -531,6 +531,7 @@ const triage = (overrides: Partial<Triage> = {}): Triage => ({
   route: "answer",
   estimatedLines: 0,
   change: null,
+  bigRequest: null,
   reply: "It holds notes.txt.",
   session: null,
   tools: [],

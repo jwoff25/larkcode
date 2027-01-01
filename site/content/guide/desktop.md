@@ -64,6 +64,17 @@ moment. If it does, the chunk is fixed and shown again. If it doesn't, the chunk
 fix in the background and asks whether you want it as the next chunk or the last one. You can approve the chunk before
 you answer.
 
+### Big requests while a plan is under way
+
+Ask for a new feature in the middle of a plan and LarkCode saves it, with any files you attached, so you never have to send
+it again. It asks where the request goes, and you can carry on with the chunk on show meanwhile:
+
+- **Add to the current plan.** LarkCode drafts what changes in the HLD and the LLD and the new chunks, in the background. You
+  review only that in the Plan tab, then press **Add to the plan**. Chunks you approved stay approved.
+- **Queue as the next plan.** The request waits under **Up next** in the Plan tab, where you can edit or remove it. After
+  the last chunk, LarkCode offers to start it. Until you press **Start next plan**, the finished plan stays open, so you
+  can go back to its chunks or ask for more. The next plan then replaces it.
+
 ## Slash commands
 
 Type `/` in the chat box for a list of commands, and keep typing to narrow it. Enter runs the highlighted one, Tab fills

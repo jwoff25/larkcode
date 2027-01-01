@@ -1,4 +1,5 @@
 import {
+  BigRequestPlaceSchema,
   ChatAttachmentSchema,
   ChatAttachmentUploadSchema,
   ChatImageTypeSchema,
@@ -16,6 +17,8 @@ import {
   HarnessProblemSchema,
   LayoutFileSchema,
   LayoutSettingSchema,
+  MAX_BIG_REQUEST_CHARS,
+  MAX_BIG_REQUEST_TITLE,
   MAX_CHAT_ATTACHMENTS,
   ManualTestModeSchema,
   ManualTestSchema,
@@ -23,6 +26,7 @@ import {
   ModeSchema,
   OfferChoiceSchema,
   PhaseSchema,
+  PlanChunkSchema,
   PlanSchema,
   ProjectPathSchema,
   ProjectSettingsSchema,
@@ -134,6 +138,48 @@ export const WaitingFixViewSchema = z.strictObject({
 });
 export type WaitingFixView = z.infer<typeof WaitingFixViewSchema>;
 
+/**
+ * A big request the user made while a plan was being delivered (see `BigRequestSchema`). `undecided`: the user has to
+ * say where it goes. `drafting`, `failed`, `review`, `approved`: its change to the plan. `next-plan`: it waits to be
+ * started as a plan of its own.
+ */
+export const BigRequestViewSchema = z.strictObject({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  request: z.string().min(1),
+  /** The names of the files sent with it. */
+  attachments: z.array(z.string()),
+  suggested: BigRequestPlaceSchema,
+  state: z.enum(["undecided", "drafting", "failed", "review", "approved", "next-plan"]),
+  /** What it changes in the plan, once drafted. */
+  addition: z
+    .strictObject({
+      hld: z.string().min(1),
+      lld: z.string().min(1),
+      chunks: z.array(PlanChunkSchema.pick({ title: true, intent: true, files: true, estLines: true })),
+      /** The title of the chunk the new ones come before, or null when they come last. */
+      before: z.string().nullable(),
+    })
+    .nullable(),
+  /** With `failed`: why. */
+  problem: z.string().nullable(),
+});
+export type BigRequestView = z.infer<typeof BigRequestViewSchema>;
+
+/** A change the user makes to a big request that waits. */
+export const BigRequestChangeSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("place"), place: BigRequestPlaceSchema }),
+  z.strictObject({
+    type: z.literal("edit"),
+    title: z.string().trim().min(1).max(MAX_BIG_REQUEST_TITLE),
+    request: z.string().trim().min(1).max(MAX_BIG_REQUEST_CHARS),
+  }),
+  z.strictObject({ type: z.literal("remove") }),
+  z.strictObject({ type: z.literal("approve") }),
+  z.strictObject({ type: z.literal("revise"), feedback: z.string().trim().min(1) }),
+]);
+export type BigRequestChange = z.infer<typeof BigRequestChangeSchema>;
+
 /** The session in a project that has LarkCode's state. */
 export const HarnessViewSchema = z.strictObject({
   phase: PhaseSchema,
@@ -163,6 +209,8 @@ export const HarnessViewSchema = z.strictObject({
   keptChunks: z.array(KeptChunkViewSchema),
   /** The fixes the user asked for that haven't joined the plan yet. */
   waitingFixes: z.array(WaitingFixViewSchema),
+  /** The big requests that wait to join the plan, or to become the next one. */
+  bigRequests: z.array(BigRequestViewSchema),
   /** The re-plan being written or reviewed (REPLAN and REPLAN_REVIEW only). */
   replan: ReplanSchema.nullable(),
   /** The panel layout from `config.json`, or the preset that matches the mode. */
@@ -650,6 +698,13 @@ export const RPC_METHODS = {
     params: z.strictObject({ fixId: z.string().min(1), place: FixPlaceSchema }),
     result: ActionResultSchema,
   },
+  /** Changes a big request that waits (see `BigRequestView`). It may be called while a step runs. */
+  "session.changeRequest": {
+    params: z.strictObject({ id: z.string().min(1), change: BigRequestChangeSchema }),
+    result: ActionResultSchema,
+  },
+  /** Starts a big request as the next plan, once the task is finished: writes its HLD. It replaces the old plan. */
+  "session.startNextPlan": { params: z.strictObject({ id: z.string().min(1) }), result: ActionResultSchema },
   /** Sends a sample planner prompt to each model in the project's saved settings and reports which ones passed. */
   "session.checkModels": { params: NoParamsSchema, result: z.array(ModelCheckViewSchema) },
   /**

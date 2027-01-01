@@ -1,5 +1,6 @@
 import type {
   ActionResult,
+  BigRequestChange,
   MenuCommand,
   MethodName,
   MethodParams,
@@ -28,6 +29,7 @@ export type ActionMethod = Exclude<
   | "session.answerQuestion"
   | "session.cancel"
   | "session.placeFix"
+  | "session.changeRequest"
   | "session.saveSettings"
   | "session.checkModels"
   | "session.listModels"
@@ -215,6 +217,8 @@ export interface SessionControls {
   saveSettings(params: MethodParams<"session.saveSettings">): Promise<void>;
   /** Says where a fix that waits joins the plan, also while an action runs. */
   placeFix(fixId: string, place: FixPlace): Promise<void>;
+  /** Changes a big request that waits, also while an action runs; resolves true when it was saved. */
+  changeRequest(id: string, change: BigRequestChange): Promise<boolean>;
   answerQuestion(answer: string): Promise<void>;
   cancel(): Promise<void>;
   /**
@@ -468,6 +472,17 @@ export function useSession(
         setView(placed);
       } catch (err) {
         setError(messageOf(err));
+      }
+    },
+    changeRequest: async (id, change) => {
+      setError(undefined);
+      try {
+        const { view: changed } = await client.call("session.changeRequest", { id, change });
+        setView(changed);
+        return true;
+      } catch (err) {
+        setError(messageOf(err));
+        return false;
       }
     },
     answerQuestion: async (answer) => {

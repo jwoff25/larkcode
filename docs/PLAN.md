@@ -129,6 +129,7 @@ project and state back together; the working tree never has that folder.
   margin-notes.json  # saved explanations, each anchored to a hash of the lines it explains
   file-summaries.json # what each file is for in plain language, from the last approved chunk that changed it
   queued-fixes.json  # fixes the user asked for that wait to join the plan
+  big-requests.json  # big requests that wait to join the plan, or to become the next one
   resume.json        # what an interrupted step had finished (model replies, check runs, answers), to resume it
   skills.json        # the user's skills the planner chose for the current task (written with the HLD)
   design.json        # the task's design system (kit and tokens) and design references (written with the HLD)
@@ -481,6 +482,18 @@ slicing finished code pushed the chunker towards delivering it design-first (all
     written when a fix is put before it is moved onto the fix (`movedOntoFix`), or written again when it no longer fits.
   - Queued fixes survive a restart of the app, a new LLD and a new task; only starting fresh drops them. Answer-key
     plans can't take a new chunk, so there a small fix still goes into the chunk on show.
+- **Big requests** (`big-requests.ts`, `big-requests.json`). A change too big for one chunk, asked for while a task is
+  under way, is saved with its files (`queue-plan`), so the user never has to send it again. They say where it goes, on a
+  card that holds nothing up (`session.changeRequest`) or in the chat; LarkCode suggests one of the two.
+  - _Add to the current plan_: the planner drafts what it changes in the HLD, and the chunker its design and chunks, in
+    the background (`draftPlanAddition`). The user reviews only that, in the Plan tab. Once approved, it is added between
+    two steps (`addApprovedRequests`): the chunks go last, or before a pending chunk that needs them, never before the
+    chunk on show or an approved one, and both designs get an "Added: ..." section. A new LLD drafts it again.
+  - _Queue as the next plan_: it waits under Up next in the Plan tab, and can be edited or removed there. Once the last
+    chunk is approved, a card offers to start it (`session.startNextPlan`). Its HLD is written only then, from the
+    finished code, and until then the finished plan stays open. Starting it replaces that plan, as any new task does.
+  - Requests survive a restart, a new task and starting fresh. One that hasn't joined a plan that goes away is up next.
+    With no design to add to (a small change, an answer-key plan), a big request is always the next plan.
 - **Changes of direction.** There is no planned code to re-plan, so approving a chunk whose edits or alternative
   change direction goes straight to the next chunk; the change goes into the spec's decisions log, which every later
   chunk is written from. Answer-key plans still re-plan (section 5).

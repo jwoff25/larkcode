@@ -1,4 +1,5 @@
 import {
+  type BigRequestPlace,
   type Config,
   type Cursor,
   chunkName,
@@ -12,6 +13,7 @@ import {
   type QuizMode,
 } from "@larkcode/schema";
 import { z } from "zod";
+import { type BigRequestState, bigRequests } from "./big-requests.js";
 import { smallChangeOf } from "./chunk-plan.js";
 import { hasErrorCode } from "./errors.js";
 import { phaseSummary, uiNextStepHint } from "./phases.js";
@@ -29,6 +31,13 @@ export const SessionActionSchema = z.enum([
   "queue-fix",
   "fix-next",
   "fix-last",
+  "queue-plan",
+  "add-to-plan",
+  "plan-later",
+  "approve-addition",
+  "change-addition",
+  "drop-request",
+  "start-next-plan",
   "back",
   "go-to-chunk",
   "restart-plan",
@@ -65,6 +74,25 @@ export const SESSION_ACTION_HELP: Readonly<Record<SessionAction, string>> = {
     "which, otherwise null",
   "fix-next": "make a fix that waits the next chunk; chunkId is the fix's id from the facts",
   "fix-last": "make a fix that waits the last chunk; chunkId is the fix's id from the facts",
+  "queue-plan":
+    "save a big change the user asks for while a task is under way, so they never have to ask again; the app asks them " +
+    "whether it joins the plan being delivered or becomes the next plan, unless they said. Fill in bigRequest. note is " +
+    "null, or the whole request in the user's words when their message doesn't say it by itself (it points to " +
+    "something said earlier)",
+  "add-to-plan":
+    "put a big request that waits into the plan being delivered: its change to the HLD, the LLD and the chunks is " +
+    "drafted in the background for the user to review; approved chunks stay approved. chunkId is the request's id from the facts",
+  "plan-later": "make a big request that waits a plan of its own, after this one; chunkId is the request's id",
+  "approve-addition":
+    "approve the drafted change to the plan for a big request, which adds its chunks; only when the user clearly means " +
+    "that and not the chunk on show. chunkId is the request's id",
+  "change-addition":
+    "draft the change to the plan for a big request again with what the user wants different; chunkId is the request's " +
+    "id and note is what to change",
+  "drop-request": "forget a big request that waits, when the user no longer wants it; chunkId is the request's id",
+  "start-next-plan":
+    "start the plan for a big request that waits, once the task is finished: writes its HLD, and it replaces the " +
+    "finished plan. chunkId is the request's id, or null for the first",
   back: "undo the chunk on show and reopen the one before (from an approved HLD it goes back to the HLD's review)",
   "go-to-chunk": "go back to an earlier chunk and continue from there; chunkId is its id from the LLD",
   "restart-plan":
@@ -97,6 +125,13 @@ const ACTION_NAMES: Readonly<Record<SessionAction, string>> = {
   "queue-fix": "add a fix as its own chunk",
   "fix-next": "make a fix the next chunk",
   "fix-last": "make a fix the last chunk",
+  "queue-plan": "save that for later",
+  "add-to-plan": "add that to the plan",
+  "plan-later": "make that the next plan",
+  "approve-addition": "approve that change to the plan",
+  "change-addition": "change what is added to the plan",
+  "drop-request": "forget a request",
+  "start-next-plan": "start the next plan",
   back: "go back",
   "go-to-chunk": "go back to that chunk",
   "restart-plan": "start over from the LLD",
@@ -136,6 +171,8 @@ export interface SessionFacts {
   isJustInTime: boolean;
   /** Fixes that wait as chunks of their own: not planned yet, or in the plan and not written yet. */
   waitingFixes: readonly { id: string; title: string; place: FixPlace | null }[];
+  /** Big requests that wait to join the plan or to become the next one (see `saveBigRequest`). */
+  bigRequests: readonly { id: string; title: string; state: BigRequestState; suggested: BigRequestPlace }[];
   /** True when that chunk is in the user's files waiting for them (quiz, manual tests, decision or review). */
   isChunkOnShow: boolean;
   quizMode: QuizMode;
@@ -147,6 +184,8 @@ export interface SessionFacts {
 const HLD_REVIEW_PHASES: readonly Phase[] = ["SPEC_REVIEW"];
 const BEFORE_HLD_PHASES: readonly Phase[] = ["INIT", "SPEC"];
 const BEFORE_LLD_PHASES: readonly Phase[] = ["INIT", "SPEC", "SPEC_REVIEW", "ANSWER_KEY", "PLAN"];
+/** Phases with no task under way, where new work starts at once. */
+const CHAT_IDLE: readonly Phase[] = ["INIT", "SPEC", "DONE"];
 const CHUNK_ON_SHOW_PHASES: readonly Phase[] = ["QUIZ", "VERIFY", "AWAIT_DECISION", "RECONCILE"];
 /** Phases where a fix can be queued: chunks are being delivered and no change to the plan itself is under way. */
 export const QUEUE_FIX_PHASES: readonly Phase[] = [
@@ -177,11 +216,12 @@ export async function readSessionFacts(
   store: HarnessStore,
   pendingRequests: readonly string[] = [],
 ): Promise<SessionFacts> {
-  const [cursor, config, plan, queued, isPlanJustInTime, spec] = await Promise.all([
+  const [cursor, config, plan, queued, big, isPlanJustInTime, spec] = await Promise.all([
     store.readCursor(),
     store.readConfig(),
     store.readPlan(),
     store.readQueuedFixes(),
+    bigRequests(store.projectRoot),
     store.has(HARNESS_FILES.answerKey).then(async (has) => has && isJustInTime(await store.readAnswerKey())),
     store.readText(HARNESS_FILES.spec).catch((err: unknown) => {
       if (hasErrorCode(err, "ENOENT")) return "";
@@ -191,6 +231,7 @@ export async function readSessionFacts(
   return sessionFacts(cursor, config, plan, spec, pendingRequests, {
     isJustInTime: isPlanJustInTime,
     queuedFixes: queued.fixes,
+    bigRequests: big,
   });
 }
 
@@ -201,10 +242,11 @@ export function sessionFacts(
   plan: Plan,
   spec: string,
   pendingRequests: readonly string[],
-  adding: { isJustInTime: boolean; queuedFixes: readonly Pick<QueuedFix, "id" | "title" | "place">[] } = {
-    isJustInTime: false,
-    queuedFixes: [],
-  },
+  adding: {
+    isJustInTime: boolean;
+    queuedFixes: readonly Pick<QueuedFix, "id" | "title" | "place">[];
+    bigRequests: SessionFacts["bigRequests"];
+  } = { isJustInTime: false, queuedFixes: [], bigRequests: [] },
 ): SessionFacts {
   const { phase } = cursor;
   const hldStatus: DesignStatus = BEFORE_HLD_PHASES.includes(phase)
@@ -246,6 +288,7 @@ export function sessionFacts(
         })),
       ...adding.queuedFixes.map(({ id, title, place }) => ({ id, title, place })),
     ],
+    bigRequests: adding.bigRequests.map(({ id, title, state, suggested }) => ({ id, title, state, suggested })),
     isChunkOnShow: CHUNK_ON_SHOW_PHASES.includes(phase),
     quizMode: config.quiz.mode,
     manualTestMode: manualTestMode(config),
@@ -291,6 +334,14 @@ export function renderSessionFacts(facts: SessionFacts): string {
       ),
     );
   }
+  if (facts.bigRequests.length > 0) {
+    lines.push(
+      "- Big requests waiting (saved, so the user never has to send them again):",
+      ...facts.bigRequests.map(
+        ({ id, title, state }) => `  - ${id} "${oneLine(title)}" (${BIG_REQUEST_STATES[state]})`,
+      ),
+    );
+  }
   lines.push(`- Quizzes: ${facts.quizMode}. Manual tests: ${facts.manualTestMode}.`);
   if (facts.pendingRequests.length > 0) {
     lines.push(
@@ -301,6 +352,15 @@ export function renderSessionFacts(facts: SessionFacts): string {
   lines.push(`- Next step for the user: ${uiNextStepHint(facts.phase)}`);
   return lines.join("\n");
 }
+
+const BIG_REQUEST_STATES: Readonly<Record<BigRequestState, string>> = {
+  undecided: "the user hasn't said yet whether it joins this plan or becomes the next one",
+  drafting: "its change to this plan is being drafted",
+  failed: "drafting its change to this plan failed; add-to-plan tries again",
+  review: "its change to this plan waits for the user's review in the Plan tab",
+  approved: "approved, about to join this plan",
+  "next-plan": "up next as a plan of its own",
+};
 
 function hldLine(facts: SessionFacts): string {
   const title = facts.hld.title ? ` "${facts.hld.title}"` : "";
@@ -427,6 +487,27 @@ export function checkSessionAction(action: SessionAction, facts: SessionFacts): 
       return facts.isJustInTime
         ? null
         : why("this plan's code was written ahead of time, so it can't take a new chunk.");
+    case "queue-plan":
+      if (!CHAT_IDLE.includes(phase)) return null;
+      return why("no task is under way, so this is new work that can start now.");
+    case "add-to-plan":
+      if (facts.bigRequests.length === 0) return why(NO_BIG_REQUEST);
+      return DELIVERY_PHASES.includes(phase) && facts.isJustInTime && !facts.isSmallChange
+        ? null
+        : why("there is no plan being delivered that it could join.");
+    case "approve-addition":
+    case "change-addition":
+      return facts.bigRequests.some(({ state }) => state === "review")
+        ? null
+        : why("no change to the plan is waiting for your review.");
+    case "plan-later":
+    case "drop-request":
+      return facts.bigRequests.length > 0 ? null : why(NO_BIG_REQUEST);
+    case "start-next-plan":
+      if (facts.bigRequests.length === 0) return why(NO_BIG_REQUEST);
+      return CHAT_IDLE.includes(phase) && phase !== "INIT"
+        ? null
+        : why(`a task is under way: ${phaseSummary(phase)} Finish it or start over first.`);
     case "fix-chunk":
     case "reexplain":
       if (phase === "QUIZ" || phase === "VERIFY" || phase === "AWAIT_DECISION") return null;
@@ -468,6 +549,8 @@ export function renderSessionActions(facts: SessionFacts): string {
     ...refused,
   ].join("\n");
 }
+
+const NO_BIG_REQUEST = "no big request is waiting.";
 
 function nothingOnShow(facts: SessionFacts): string {
   if (facts.phase === "DONE") return "every chunk is approved already.";

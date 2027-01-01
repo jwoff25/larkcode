@@ -57,6 +57,7 @@ const triage = (overrides: Partial<Triage> = {}): Triage => ({
   route: "quick",
   estimatedLines: 20,
   change: null,
+  bigRequest: null,
   reply: "I'll add `sum` to src/sum.mjs.",
   session: null,
   tools: [],
@@ -100,18 +101,14 @@ describe("triageMessage", () => {
     expect(prompt).toContain("No task is under way:");
   });
 
-  it("only answers while a task is under way, and tells the planner what the task is", async () => {
+  it("saves a big request while a task is under way, and tells the planner what the task is", async () => {
     const { root } = await deliveringProject(await tempDir());
     const { planner, providerFor } = plannerOnly([triage({ route: "plan", estimatedLines: 400 })]);
 
     const result = await triageMessage(root, "Also add a web UI", "code", { providerFor });
 
-    // The planner's reply promises the change, so code says why it can't start instead.
-    expect(result).toMatchObject({
-      route: "answer",
-      canStartWork: false,
-      refusal: expect.stringMatching(/^I can't start a new change while a task is under way: .*Finish the task first/),
-    });
+    // The planner meant to start it; LarkCode saves it instead, so the user never has to ask again.
+    expect(result).toMatchObject({ route: "session", canStartWork: false, move: { action: "queue-plan", note: null } });
     const prompt = planner.requests[0]?.messages[0]?.content ?? "";
     expect(prompt).toContain("A task is under way");
     expect(prompt).toContain("- 001 Chunk 001 (pending) <- current");

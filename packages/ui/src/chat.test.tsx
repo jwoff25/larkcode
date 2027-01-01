@@ -1,5 +1,5 @@
-import type { ActionResult, MethodHandlers, SessionView } from "@larkcode/rpc";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ActionResult, BigRequestView, MethodHandlers, SessionView } from "@larkcode/rpc";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
 import { composerPlaceholder } from "./chat/chat-panel.js";
@@ -768,5 +768,52 @@ describe("a fix that gets a chunk of its own", () => {
 
     await waitFor(() => expect(screen.queryByText("Where should this fix go?")).toBeNull());
     expect(placeFix).toHaveBeenCalledWith({ fixId: "fix-1", place: "next" });
+  });
+});
+
+describe("a big request made while a plan is being delivered", () => {
+  const big: BigRequestView = {
+    id: "big-1",
+    title: "Profile pages",
+    request: "add public profile pages",
+    attachments: ["sketch.png"],
+    suggested: "next-plan",
+    state: "undecided",
+    addition: null,
+    problem: null,
+  };
+
+  it("asks where it goes, with the suggestion first, and leaves Approve available meanwhile", async () => {
+    const changeRequest = vi.fn(async () => result(sessionView(harnessView())));
+    await openApp(sessionView(harnessView({ bigRequests: [big] })), { "session.changeRequest": changeRequest });
+
+    const card = await screen.findByRole("region", { name: /^Add this to the current plan.*Profile pages$/ });
+    expect((screen.getByRole("button", { name: /^Approve/ }) as HTMLButtonElement).disabled).toBe(false);
+    const [first, second] = within(card).getAllByRole("button");
+    expect(first?.textContent).toContain("Queue as the next plan (suggested)");
+    fireEvent.click(second as HTMLElement);
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: /^Add this to the current plan/ })).toBeNull());
+    expect(changeRequest).toHaveBeenCalledWith({ id: "big-1", change: { type: "place", place: "this-plan" } });
+  });
+
+  it("offers to start the next plan once this one is done, and not before", async () => {
+    const next = { ...big, state: "next-plan" as const };
+    const { handlers, server } = await openApp(sessionView(harnessView({ bigRequests: [next] })));
+    expect(screen.queryByText("Start the next plan?")).toBeNull();
+
+    const done = harnessView({ phase: "DONE", chunkId: null, presented: null, bigRequests: [next] });
+    act(() => server.notify("session.updated", { view: sessionView(done) }));
+    const card = await screen.findByRole("region", { name: "Start the next plan?: Profile pages" });
+    fireEvent.click(within(card).getByRole("button", { name: "Start next plan" }));
+    await waitFor(() => expect(handlers["session.startNextPlan"]).toHaveBeenCalledWith({ id: "big-1" }));
+  });
+
+  it("puts the card away with Not yet, and keeps the plan up next", async () => {
+    const done = { phase: "DONE", chunkId: null, presented: null } as const;
+    await openApp(sessionView(harnessView({ ...done, bigRequests: [{ ...big, state: "next-plan" }] })));
+    fireEvent.click(await screen.findByRole("button", { name: "Not yet" }));
+    expect(screen.queryByText("Start the next plan?")).toBeNull();
+    expect(localStorage.length).toBeGreaterThan(0);
   });
 });

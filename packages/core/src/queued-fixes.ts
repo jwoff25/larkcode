@@ -96,8 +96,8 @@ function nextFixId(plan: Plan, fixes: readonly QueuedFix[]): string {
   return `fix-${Math.max(0, ...used.map((id) => Number(id.replace("fix-", "")) || 0)) + 1}`;
 }
 
-/** Whether the plan can take the queue's fixes now: its chunks are being delivered, or were just all approved. */
-async function canTakeFixes(store: HarnessStore): Promise<boolean> {
+/** Whether the plan can take new chunks now: its chunks are being delivered, or were just all approved. */
+export async function canTakeChunks(store: HarnessStore): Promise<boolean> {
   const { phase } = await store.readCursor();
   if (phase !== "DONE" && !QUEUE_FIX_PHASES.includes(phase)) return false;
   return !(await isReadOnly(store)) && isJustInTime(await store.readAnswerKey());
@@ -115,7 +115,7 @@ function hasChunksLeft(plan: Plan, cursor: Cursor): boolean {
 export async function waitingFixes(projectRoot: string): Promise<WaitingFix[]> {
   const store = new HarnessStore(resolve(projectRoot));
   const { fixes } = await store.readQueuedFixes();
-  if (fixes.length === 0 || !(await canTakeFixes(store))) return [];
+  if (fixes.length === 0 || !(await canTakeChunks(store))) return [];
   const isPlaceOpen = hasChunksLeft(await store.readPlan(), await store.readCursor());
   return fixes.map((fix) => ({ ...fix, asksPlace: fix.place === null && isPlaceOpen }));
 }

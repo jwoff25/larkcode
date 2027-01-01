@@ -235,7 +235,7 @@ export function attachmentNote(attachments: readonly ChatAttachment[] | undefine
 
 /**
  * Deletes the files in `ATTACHMENTS_DIR` that only `dropped` turns used, once those turns have left the chat.
- * Files another turn, still kept, also used stay, and so does everything in the chat files folder.
+ * Files another turn, still kept, or a big request that waits also used stay, and so does everything in the chat files folder.
  */
 export async function removeUnusedAttachments(
   projectRoot: string,
@@ -244,8 +244,11 @@ export async function removeUnusedAttachments(
 ): Promise<void> {
   const idsOf = (turns: readonly ChatTurn[]) =>
     new Set(turns.flatMap((t) => (t.trigger.type === "message" ? (t.trigger.attachments ?? []) : []).map((a) => a.id)));
-  const keptIds = idsOf(kept);
-  const unused = [...idsOf(dropped)].filter((id) => !keptIds.has(id));
   const store = new HarnessStore(projectRoot);
+  const keptIds = idsOf(kept);
+  // A big request that waits still needs the files sent with it, however long ago that was.
+  for (const { attachments } of (await store.readBigRequests()).requests)
+    for (const { id } of attachments) keptIds.add(id);
+  const unused = [...idsOf(dropped)].filter((id) => !keptIds.has(id));
   await Promise.all(unused.map((id) => rm(store.path(join(ATTACHMENTS_DIR, id)), { force: true })));
 }

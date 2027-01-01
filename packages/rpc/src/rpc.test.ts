@@ -90,6 +90,8 @@ function handlers(overrides: Partial<MethodHandlers> = {}): MethodHandlers {
     "session.answerReviewItem": result,
     "session.saveLayout": result,
     "session.placeFix": result,
+    "session.changeRequest": result,
+    "session.startNextPlan": result,
     "session.saveSettings": result,
     "session.checkModels": async () => [],
     "session.listModels": async () => ({ models: [], from: "account", problem: null }),

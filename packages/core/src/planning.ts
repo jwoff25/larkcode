@@ -13,6 +13,7 @@ import {
 } from "@larkcode/schema";
 import { narrate } from "./activity.js";
 import { type AnswerKeyEvent, writeAnswerKey } from "./answer-key.js";
+import { forgetAdditions } from "./big-requests.js";
 import { logCheckRun } from "./call-log.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { registryLookup } from "./dependency-versions.js";
@@ -86,6 +87,8 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
 
   // A new plan replaces the old one's chunks, but not the fixes the user added to it: they join the new one.
   await requeueAddedFixes(store);
+  // A big request that hasn't joined the old plan yet is drafted again for the new one.
+  await forgetAdditions(store);
   const git = new GitHelper(root, { signal: options.signal });
   const [config, spec] = await Promise.all([store.readConfig(), store.readText(HARNESS_FILES.spec)]);
   const snapshot = await snapshotAt(git, baseSha);
