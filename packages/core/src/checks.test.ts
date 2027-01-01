@@ -235,12 +235,13 @@ describe("CheckWorktree", () => {
     const { root, good } = await repoWithTwoCommits();
     const worktree = new CheckWorktree(new GitHelper(root), { checks, env: { PATH: process.env.PATH ?? "" } });
     const dir = await worktree.prepare(good);
-    // A millisecond between files: as many as fit in a second take a slow computer too long to delete again.
+    // One folder at a time: a recursive mkdir never returns once the folder it runs in is gone.
     const script = `const fs = require("fs"); const end = Date.now() + 1000; console.log("writing");
-      const pause = new Int32Array(new SharedArrayBuffer(4));
+      const attempt = (action) => { try { action(); } catch {} };
       for (let i = 0; Date.now() < end; i++) {
-        try { fs.mkdirSync("out/" + (i % 50), { recursive: true }); fs.writeFileSync("out/" + (i % 50) + "/" + i, ""); } catch {}
-        Atomics.wait(pause, 0, 0, 1);
+        attempt(() => fs.mkdirSync("out"));
+        attempt(() => fs.mkdirSync("out/" + (i % 50)));
+        attempt(() => fs.writeFileSync("out/" + (i % 50) + "/" + i, ""));
       }`;
     const writer = spawn(node, ["-e", script], { cwd: dir, stdio: ["ignore", "pipe", "ignore"] });
     const ended = once(writer, "exit");
