@@ -235,9 +235,12 @@ describe("CheckWorktree", () => {
     const { root, good } = await repoWithTwoCommits();
     const worktree = new CheckWorktree(new GitHelper(root), { checks, env: { PATH: process.env.PATH ?? "" } });
     const dir = await worktree.prepare(good);
+    // A millisecond between files: as many as fit in a second take a slow computer too long to delete again.
     const script = `const fs = require("fs"); const end = Date.now() + 1000; console.log("writing");
+      const pause = new Int32Array(new SharedArrayBuffer(4));
       for (let i = 0; Date.now() < end; i++) {
         try { fs.mkdirSync("out/" + (i % 50), { recursive: true }); fs.writeFileSync("out/" + (i % 50) + "/" + i, ""); } catch {}
+        Atomics.wait(pause, 0, 0, 1);
       }`;
     const writer = spawn(node, ["-e", script], { cwd: dir, stdio: ["ignore", "pipe", "ignore"] });
     const ended = once(writer, "exit");

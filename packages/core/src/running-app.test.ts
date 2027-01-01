@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdir, utimes, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   listSystemProcesses,
@@ -92,7 +92,9 @@ describe("what runs from the project", () => {
   });
 
   it("goes by the command line where the OS doesn't tell the folder", () => {
-    const all = [at(1, 0, `python "/work/app/main.py"`), at(2, 0, "python /work/app-two/main.py")];
+    // With a drive letter on Windows, as its command lines have.
+    const main = (folder: string) => resolve("/work", folder, "main.py");
+    const all = [at(1, 0, `python "${main("app")}"`), at(2, 0, `python ${main("app-two")}`)];
     expect(projectProcesses(all, { root: "/work/app", terminals: [], ownPid: 9 }).map(({ pid }) => pid)).toEqual([1]);
   });
 
