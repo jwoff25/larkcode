@@ -1296,7 +1296,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     // The next chunk goes on being written: it is moved onto the fix afterwards, rather than written twice.
     isPrefetchBehind = prefetching !== undefined;
     const result = await fixChunk(root, { problem, signal: ctx.signal });
-    ctx.notices.push(`Took **${await chunkTitle(result.chunkId)}** out of your files to fix it.`);
+    ctx.notices.push(`**${await chunkTitle(result.chunkId)}** stays in your files as it is until the fix is ready.`);
     if (waitingFixId !== null) {
       if (prefetching?.base?.planChunk.id === waitingFixId) stopPrefetch();
       const title = await withdrawFix(root, waitingFixId);

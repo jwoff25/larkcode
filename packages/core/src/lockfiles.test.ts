@@ -116,7 +116,6 @@ describe("a chunk's lockfiles", () => {
       helper,
       { id: "001", baseSha, appliedSha: sha, changes: [{ file: LOCKFILE }] },
       "refuse",
-      "fix",
     );
 
     await expect(taken).resolves.toEqual([LOCKFILE]);

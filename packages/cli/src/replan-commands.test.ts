@@ -210,7 +210,7 @@ describe("larkcode reject and replan", () => {
 
     expect(await run(["fix", "--problem", "use a declaration"], io)).toBe(0);
 
-    expect(out[0]).toBe('Sent "Chunk 001" back to be fixed.');
+    expect(out[0]).toBe('Sent "Chunk 001" back to be fixed. It stays in your files until the fix is ready.');
     expect(out).toContain("(Fixed as you asked.)");
     expect((await store.readPlan()).chunks[0]?.attempts[0]).toMatchObject({ kind: "fix", reason: "use a declaration" });
     expect((await store.readCursor()).phase).toBe("AWAIT_DECISION");

@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import type { Attempt, PlanChunk } from "@larkcode/schema";
-import { unapplyChunk } from "./chunk-files.js";
+import { keepShownFiles, unapplyChunk } from "./chunk-files.js";
 import { currentChunk, rejectedChunkRef } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
@@ -41,23 +41,23 @@ export async function reject(projectRoot: string, options: RejectOptions = {}): 
     };
   }
   const reason = options.reason?.trim();
-  return { rejected: "chunk", ...(await takeBackChunk(projectRoot, reason ? { reason } : {}, options)) };
+  return { rejected: "chunk", ...(await sendBackChunk(projectRoot, reason ? { reason } : {}, options)) };
 }
 
 /** Options for `fixChunk`. */
 export interface FixChunkOptions extends SessionOptions {
   /** What is wrong with the chunk, and the fix if the user (or the chat) said: "the room page says closed...". */
   problem: string;
-  /** Take the chunk out even where the user has changed its files since it was presented, losing those changes. */
+  /** Fix the chunk even where the user has changed its files since it was presented, losing those changes. */
   discardEdits?: boolean;
 }
 
 /**
  * Sends the chunk on show back to be fixed: a problem the user found in it, often while trying its manual tests. Like
- * a rejection it takes the chunk out of the working tree and moves to ALTERNATIVE, but the attempt is recorded as a
- * `fix`, so `nextChunk` writes the chunk again with the same approach and the problem fixed (in any project file the
- * fix needs), rather than a different approach.
- * @throws LarkCodeError when no chunk is on show, or when taking it out would lose the user's changes.
+ * a rejection it moves to ALTERNATIVE, but the attempt is recorded as a `fix`, so `nextChunk` writes the chunk again
+ * with the same approach and the problem fixed (in any project file the fix needs), rather than a different approach.
+ * The chunk stays in the working tree, so the user can go on trying it, until `nextChunk` puts the fix in its place.
+ * @throws LarkCodeError when no chunk is on show, or when the fix would overwrite the user's changes.
  */
 export async function fixChunk(
   projectRoot: string,
@@ -68,11 +68,14 @@ export async function fixChunk(
   requirePhase(await store.readCursor(), ["QUIZ", "VERIFY", "AWAIT_DECISION"], "fix the chunk");
   const problem = options.problem.trim();
   if (!problem) throw new LarkCodeError("Say what's wrong with the chunk, so LarkCode knows what to fix.");
-  return takeBackChunk(projectRoot, { reason: problem, kind: "fix" }, options);
+  return sendBackChunk(projectRoot, { reason: problem, kind: "fix" }, options);
 }
 
-/** Takes the chunk on show out of the working tree, records `why` as its attempt and moves to ALTERNATIVE. */
-async function takeBackChunk(
+/**
+ * Records `why` as an attempt of the chunk on show and moves to ALTERNATIVE. A rejected chunk is taken out of the
+ * working tree; one to be fixed stays in it.
+ */
+async function sendBackChunk(
   projectRoot: string,
   why: Pick<Attempt, "reason" | "kind">,
   options: SessionOptions & { discardEdits?: boolean },
@@ -85,7 +88,10 @@ async function takeBackChunk(
   const { planChunk } = currentChunk(plan, cursor);
   const chunk = await store.readChunk(planChunk.id);
   const onEdits = options.discardEdits ? "discard" : "refuse";
-  const files = await unapplyChunk(root, git, chunk, onEdits, why.kind === "fix" ? "fix" : "reject");
+  const files =
+    why.kind === "fix"
+      ? await keepShownFiles(root, git, chunk, onEdits)
+      : await unapplyChunk(root, git, chunk, onEdits, "reject");
   const attempt: Attempt = { summary: chunk.summary, ...why, sha: chunk.appliedSha };
   await git.updateRef(rejectedChunkRef(planChunk.id, planChunk.attempts.length + 1), chunk.appliedSha);
   await store.writePlan({

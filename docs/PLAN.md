@@ -640,7 +640,10 @@ an approved alternative) re-plans only the chunks it affects, and the user appro
   rejection, but `chunkToFix` puts the chunk's files in place first, so the chunker edits them; the `chunk_fix` prompt
   asks for the smallest change and says nothing about size. It used to get the project from before the chunk and the
   code as a diff, and wrote everything again: 376k output tokens and a lost feature for three small things. Only when
-  the project's own copy of those files has changed since is the chunk written again.
+  the project's own copy of those files has changed since is the chunk written again. The chunk stays in the working
+  tree meanwhile, so the user can go on trying it: the fix is written on a checkpoint without it (`checkpointWithout`),
+  and `nextChunk` then writes only the files the two versions differ in. Stopped or failed, the chunk is still there.
+  `back` takes it out.
 - **The screen after a fix** (`fix-review.ts`, `writeReviewedFix`). A fix of a chunk with a web UI is looked at once its
   checks pass, under the same settings as the design review: the page is opened at the version the user saw and at the
   fixed one, and the planner (`fix_review`) says whether what they said is gone and what got worse; new measured

@@ -96,7 +96,7 @@ export function phaseSummary(phase: Phase): string {
     case "PRESENT":
       return "the LLD is approved and the next chunk hasn't been written yet.";
     case "ALTERNATIVE":
-      return "you rejected the chunk, and a different approach hasn't been written yet.";
+      return "you sent the chunk back, and its new version hasn't been written yet.";
     case "QUIZ":
       return "a chunk is in your files, waiting for its quiz.";
     case "VERIFY":
@@ -231,7 +231,7 @@ export function nextStepHint(phase: Phase): string {
     case "RECONCILE":
       return 'LarkCode has reviewed your edits to the chunk and needs you: see "larkcode review", answer its questions and accept or reject its proposals, then run "larkcode approve" (or "larkcode back" to keep reviewing the chunk).';
     case "ALTERNATIVE":
-      return 'You rejected the chunk. Run "larkcode next" to see a different approach (or "larkcode back" to return to the previous chunk).';
+      return 'You sent the chunk back. Run "larkcode next" to see its new version (or "larkcode back" to return to the previous chunk).';
     case "REPLAN":
       return 'You changed direction, so the rest of the plan needs updating. Run "larkcode replan" (or "larkcode back" to reopen the chunk).';
     case "REPLAN_REVIEW":

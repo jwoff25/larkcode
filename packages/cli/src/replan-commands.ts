@@ -106,7 +106,9 @@ export async function fixCommand(args: string[], io: Io): Promise<number> {
   const store = await openStore(root, io);
   const problem = values.problem ?? (await io.ask?.(PROBLEM_QUESTION)) ?? "";
   const { chunkId } = await fixChunk(root, { problem, discardEdits: values["discard-edits"], signal: io.signal });
-  io.out(`Sent "${chunkName(await store.readPlan(), chunkId)}" back to be fixed.`);
+  io.out(
+    `Sent "${chunkName(await store.readPlan(), chunkId)}" back to be fixed. It stays in your files until the fix is ready.`,
+  );
   return await continueAfterApproval(root, io, "What you want fixed is saved.");
 }
 
