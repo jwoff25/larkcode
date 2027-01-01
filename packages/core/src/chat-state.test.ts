@@ -78,7 +78,7 @@ describe("session facts", () => {
 
   it("names the chunk on show", () => {
     const f = facts("VERIFY", { chunkId: "002" });
-    expect(f.currentChunk).toEqual({ id: "002", title: "Add the view", position: 2 });
+    expect(f.currentChunk).toEqual({ id: "002", title: "Add the view", position: 2, intent: "x", files: ["b"] });
     expect(renderSessionFacts(f)).toContain(`Current chunk: 002 "Add the view" (2 of 2), in the user's files`);
     expect(renderSessionFacts(f)).toContain("Chunks approved: 1 of 2.");
   });

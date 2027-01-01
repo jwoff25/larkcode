@@ -14,6 +14,7 @@ import {
   type ChatMode,
   type ChatTrigger,
   type CodeSelection,
+  type FixPlace,
   OFFER_CHOICE_LABELS,
   type OfferChoice,
 } from "@larkcode/schema";
@@ -26,6 +27,7 @@ export type ActionMethod = Exclude<
   | "session.getView"
   | "session.answerQuestion"
   | "session.cancel"
+  | "session.placeFix"
   | "session.saveSettings"
   | "session.checkModels"
   | "session.listModels"
@@ -211,6 +213,8 @@ export interface SessionControls {
    * error in place.
    */
   saveSettings(params: MethodParams<"session.saveSettings">): Promise<void>;
+  /** Says where a fix that waits joins the plan, also while an action runs. */
+  placeFix(fixId: string, place: FixPlace): Promise<void>;
   answerQuestion(answer: string): Promise<void>;
   cancel(): Promise<void>;
   /**
@@ -285,6 +289,7 @@ export function useSession(
       client.on("session.reasoning", ({ delta }) =>
         setLive((turn) => turn && { ...turn, reasoning: (turn.reasoning + delta).slice(-LIVE_REASONING_LIMIT) }),
       ),
+      client.on("session.updated", ({ view: updated }) => setView(updated)),
       client.on("session.question", (pending) => setQuestion(pending)),
       client.on("app.menuCommand", ({ command }) => menuCommandRef.current(command)),
     ];
@@ -455,6 +460,15 @@ export function useSession(
       const result = await client.call("session.saveSettings", params);
       setView(result.view);
       setNotices(result.notices);
+    },
+    placeFix: async (fixId, place) => {
+      setError(undefined);
+      try {
+        const { view: placed } = await client.call("session.placeFix", { fixId, place });
+        setView(placed);
+      } catch (err) {
+        setError(messageOf(err));
+      }
     },
     answerQuestion: async (answer) => {
       if (!question) return;

@@ -217,6 +217,11 @@ function renderChunkGenerateMessages(
       : [
           `Approved Low Level Design (${heldBack.length > 0 ? "the parts every chunk follows" : "follow its file structure, schemas and flows"}):\n${lld}`,
         ]),
+    ...(chunk.addedFix
+      ? [
+          `${ADDED_FIX_RULE}${chunk.addedFix.isPart ? ` ${FIX_PART_RULE}` : ""}\n\nWhat they asked for:\n${chunk.addedFix.request}`,
+        ]
+      : []),
     ...renderDesignCode(designCode),
     ...(heldBack.length === 0
       ? []
@@ -263,6 +268,17 @@ export const WHOLE_REQUEST_RULE =
   "and leave unrelated code alone. The files listed are a starting point: change or add any other file it needs. If the " +
   "brief asks for something to be tried, measured or looked at, do that too; what you can't do here, say so in your last " +
   "message, and never write that it was done.";
+
+/** What the chunker is told about a fix the user asked for in the chat while another chunk was on show. */
+export const ADDED_FIX_RULE =
+  "The designs above don't mention this chunk: the user asked for this fix in the chat while another chunk was on show. " +
+  "Do everything they asked for, with the smallest edits that do it properly, and leave unrelated code alone. Find the " +
+  "cause before you change anything. The files listed are a starting point: change or add any other file the fix needs.";
+
+/** Added to `ADDED_FIX_RULE` when the user's message held other problems too. */
+const FIX_PART_RULE =
+  "Their message holds several separate problems, and each has a chunk of its own: here, do only the one in this " +
+  "chunk's intent.";
 
 /** The existing files a chunk may change to wire its code in: program code, not tests, config or generated files. */
 function wiringFilesOf(paths: readonly string[]): string[] {

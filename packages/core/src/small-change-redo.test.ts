@@ -32,6 +32,29 @@ describe("redoSmallChange", () => {
     await expect(store.readText(HARNESS_FILES.lld)).rejects.toThrow();
   });
 
+  it("keeps a fix the user asked for meanwhile for the plan that comes next", async () => {
+    const root = await tempDir();
+    await makeRepoWithCommit(root);
+    await initHarness(root);
+    await startSmallChange(root, {
+      request: "Use the logo",
+      change: { title: "Use the logo", brief: "Show it.", files: ["index.html"], verify: "Look.", checks: null },
+      estimatedLines: 12,
+    });
+    const store = new HarnessStore(root);
+    const [first] = (await store.readPlan()).chunks;
+    if (!first) throw new Error("the small change has no chunk");
+    const addedFix = { id: "fix-1", request: "the footer overlaps" };
+    await store.writePlan({
+      chunks: [first, { ...first, id: "002", wholeRequest: undefined, addedFix }],
+    });
+
+    await redoSmallChange(root, "The yellow one");
+
+    expect((await store.readPlan()).chunks.map((chunk) => chunk.id)).toEqual(["001"]);
+    expect(await store.readQueuedFixes()).toMatchObject({ fixes: [{ id: "fix-1", planned: [{ addedFix }] }] });
+  });
+
   it("refuses a task that was planned in chunks, and leaves it as it is", async () => {
     const { root } = await deliveringProject(await tempDir());
     const before = await new HarnessStore(root).readCursor();

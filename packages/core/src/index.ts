@@ -82,6 +82,7 @@ export * from "./project-git.js";
 export * from "./project-guidance.js";
 export * from "./project-tools.js";
 export * from "./prompt-fit.js";
+export * from "./queued-fixes.js";
 export * from "./quiz.js";
 export * from "./quiz-grading.js";
 export * from "./quiz-prompt.js";

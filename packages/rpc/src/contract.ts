@@ -10,6 +10,7 @@ import {
   CodeSelectionSchema,
   EditCategorySchema,
   EnvVarNameSchema,
+  FixPlaceSchema,
   GitHubWriteAccessSchema,
   GitShaSchema,
   HarnessProblemSchema,
@@ -121,6 +122,18 @@ export const ResumeViewSchema = z.strictObject({
 });
 export type ResumeView = z.infer<typeof ResumeViewSchema>;
 
+/** A fix the user asked for that isn't about the chunk on show, waiting to join the plan as a chunk of its own. */
+export const WaitingFixViewSchema = z.strictObject({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  /** Where it goes; null until the user says. */
+  place: FixPlaceSchema.nullable(),
+  /** True when the user has to say where it goes (see `session.placeFix`). Nothing else waits for that. */
+  asksPlace: z.boolean(),
+  isPlanned: z.boolean(),
+});
+export type WaitingFixView = z.infer<typeof WaitingFixViewSchema>;
+
 /** The session in a project that has LarkCode's state. */
 export const HarnessViewSchema = z.strictObject({
   phase: PhaseSchema,
@@ -148,6 +161,8 @@ export const HarnessViewSchema = z.strictObject({
    * shows them at once, and an approved one comes back approved, while nothing before it changes.
    */
   keptChunks: z.array(KeptChunkViewSchema),
+  /** The fixes the user asked for that haven't joined the plan yet. */
+  waitingFixes: z.array(WaitingFixViewSchema),
   /** The re-plan being written or reviewed (REPLAN and REPLAN_REVIEW only). */
   replan: ReplanSchema.nullable(),
   /** The panel layout from `config.json`, or the preset that matches the mode. */
@@ -171,8 +186,7 @@ export const RecoveryViewSchema = z.strictObject({
 });
 export type RecoveryView = z.infer<typeof RecoveryViewSchema>;
 
-/** Everything a client renders for one project, read fresh from LarkCode's state and git. */
-export const SessionViewSchema = z.strictObject({
+const sessionViewSchema = z.strictObject({
   projectRoot: z.string().min(1),
   projectName: z.string().min(1),
   /** Null when the folder has no LarkCode state yet, or when it is broken (see `recovery`). */
@@ -180,7 +194,11 @@ export const SessionViewSchema = z.strictObject({
   /** Set, with `harness` null, when LarkCode's state can't be read: the project opens to a recovery screen. */
   recovery: RecoveryViewSchema.optional(),
 });
-export type SessionView = z.infer<typeof SessionViewSchema>;
+
+/** Everything a client renders for one project, read fresh from LarkCode's state and git. */
+export interface SessionView extends z.infer<typeof sessionViewSchema> {}
+/** Named rather than inferred: most methods return one, and spelled out each time their types are too long to emit. */
+export const SessionViewSchema: z.ZodType<SessionView> = sessionViewSchema;
 
 /** A file the code browser lists, with how many margin notes apply to it now. */
 export const BrowsableFileSchema = z.strictObject({
@@ -627,6 +645,11 @@ export const RPC_METHODS = {
     params: z.strictObject({ settings: ProjectSettingsSchema, base: ProjectSettingsSchema.optional() }),
     result: ActionResultSchema,
   },
+  /** Saves where a fix that waits joins the plan (see `WaitingFixView`). It may be called while a step runs. */
+  "session.placeFix": {
+    params: z.strictObject({ fixId: z.string().min(1), place: FixPlaceSchema }),
+    result: ActionResultSchema,
+  },
   /** Sends a sample planner prompt to each model in the project's saved settings and reports which ones passed. */
   "session.checkModels": { params: NoParamsSchema, result: z.array(ModelCheckViewSchema) },
   /**
@@ -725,6 +748,8 @@ export const RPC_NOTIFICATIONS = {
     question: z.string().min(1),
     suggestions: z.array(z.string().min(1)).max(4),
   }),
+  /** The session changed by itself, between the user's steps: a fix planned in the background joined the plan. */
+  "session.updated": z.strictObject({ view: SessionViewSchema }),
   /** Text a terminal printed (escape sequences included), in order. */
   "terminal.output": z.strictObject({ terminalId: TerminalIdSchema, data: z.string().min(1) }),
   /** A terminal's shell ended: `exitCode` is its exit code, or -1 when it was killed. */

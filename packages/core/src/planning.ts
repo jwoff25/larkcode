@@ -22,6 +22,7 @@ import { type FileContent, GitHelper } from "./git.js";
 import { type OutlineEvent, type OutlinePromptInput, outlineBehind, renderLld, writeOutline } from "./outline-plan.js";
 import { moveTo, requirePhase, type SessionOptions } from "./phases.js";
 import { commitSource, type ProjectExplorer, snapshotExplorer } from "./project-tools.js";
+import { requeueAddedFixes } from "./queued-fixes.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { type ProjectSnapshot, renderSnapshot, snapshotAt } from "./snapshot.js";
 import { snapshotFor } from "./snapshot-fit.js";
@@ -83,6 +84,8 @@ export async function planSession(projectRoot: string, options: PlanSessionOptio
   const baseSha = cursor.approvedSha;
   if (baseSha === null) throw new LarkCodeError('The spec has no approved checkpoint. Run "larkcode approve" first.');
 
+  // A new plan replaces the old one's chunks, but not the fixes the user added to it: they join the new one.
+  await requeueAddedFixes(store);
   const git = new GitHelper(root, { signal: options.signal });
   const [config, spec] = await Promise.all([store.readConfig(), store.readText(HARNESS_FILES.spec)]);
   const snapshot = await snapshotAt(git, baseSha);

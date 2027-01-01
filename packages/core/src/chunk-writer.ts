@@ -154,7 +154,7 @@ export async function writeChunk(
       sha = prefetched.appliedSha;
     } else {
       // Written afresh, so the chunks kept after it were written on other code, and their approvals no longer stand.
-      await dropKeptAfter(store, git, plan, index);
+      if (!(await isMovable(store, plan, index))) await dropKeptAfter(store, git, plan, index);
       if (stage === undefined) {
         source = "generated";
         preparing(source);
@@ -269,21 +269,24 @@ function withoutLockfiles(files: readonly ExplainedFile[]): ExplainedFile[] {
   return files.filter((file) => !isLockfile(file.path));
 }
 
-/** Whether the chunk is being fixed and the one after it, written ahead, may still be of use. */
+/**
+ * Whether the chunk after this one, written ahead, may still be of use: this one is being fixed, or is a fix the user
+ * had put before it.
+ */
 async function isMovable(store: HarnessStore, plan: Plan, index: number): Promise<boolean> {
   const chunk = plan.chunks[index];
-  if (chunk === undefined || !isFixing(chunk)) return false;
+  if (chunk === undefined || !(isFixing(chunk) || chunk.addedFix)) return false;
   // Any the user had approved are kept from when they went back, and have to be approved again.
   return (await keptChunksAfter(store, plan, index)).every((kept) => !kept.isApproved);
 }
 
-/** `planChunk` with the files its commit changed, for a small change done in one chunk, which only guessed them before. */
+/** `planChunk` with the files its commit changed, for a small change or an added fix, which only guessed them before. */
 async function planChunkAsWritten(
   git: GitHelper,
   planChunk: PlanChunk,
   { baseSha, sha, files }: { baseSha: string; sha: string; files: readonly ExplainedFile[] },
 ): Promise<PlanChunk> {
-  if (!planChunk.wholeRequest) return planChunk;
+  if (!planChunk.wholeRequest && !planChunk.addedFix) return planChunk;
   const { total } = await git.chunkLines(baseSha, sha);
   return { ...planChunk, files: files.map((file) => file.path), estLines: total };
 }

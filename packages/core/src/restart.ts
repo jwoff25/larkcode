@@ -13,6 +13,7 @@ import {
 import { LarkCodeError } from "./errors.js";
 import { type Checkpoint, GitHelper } from "./git.js";
 import { moveTo, nextStepHint, type SessionOptions } from "./phases.js";
+import { clearQueuedFixes, requeueAddedFixes } from "./queued-fixes.js";
 import { assertNotReadOnly } from "./read-only.js";
 import { back } from "./rewind.js";
 import { HARNESS_FILES, HarnessStore } from "./store.js";
@@ -58,7 +59,10 @@ export interface RestartResult {
 }
 
 /** Options for `restartSession` and `goToChunk`. */
-export type RestartOptions = SessionOptions;
+export interface RestartOptions extends SessionOptions {
+  /** With `fresh`, keeps the fixes the user asked for on their own (see `queueFix`) for the next task's plan. */
+  keepsFixes?: boolean;
+}
 
 /**
  * Starts the task over from `target`, from any phase, so the user is never stuck in the phase they were in. It first
@@ -106,6 +110,8 @@ export async function restartSession(
     // The spec's checkpoint is the project as the spec was approved; after the chunks are undone, it is the project
     // as it is now (bar the user's own edits), so approving the spec again starts from the same place.
     const specSha = await specCheckpoint(store, cursor.approvedSha);
+    // Fixes the user asked for aren't part of the plan being scrapped: they wait for the next one.
+    await requeueAddedFixes(store);
     await forgetDelivery(store);
     await Promise.all([
       rm(store.path(HARNESS_FILES.answerKey), { force: true }),
@@ -119,6 +125,7 @@ export async function restartSession(
   if (target === "spec") return { moved: true, phase: "SPEC_REVIEW", undoneChunks, saved };
 
   await Promise.all([
+    ...(options.keepsFixes ? [] : [clearQueuedFixes(store)]),
     rm(store.path(HARNESS_FILES.request), { force: true }),
     store.writeText(HARNESS_FILES.spec, SPEC_TEMPLATE),
   ]);

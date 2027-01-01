@@ -14,6 +14,7 @@ import {
 import { BirdLogo } from "../bird-logo.js";
 import { ChatGptPlanNote } from "../chatgpt-connection.js";
 import { DecisionCard } from "../decision-card.js";
+import { FixPlaceCard } from "../fix-place.js";
 import { Alert, ArrowUp, Close, Lock, Paperclip, Question, Stop } from "../icons.js";
 import { guideFor } from "../phase-actions.js";
 import { openReviewQuestions, ReviewQuestionCard } from "../review-question.js";
@@ -313,6 +314,7 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
   };
 
   // Follow new content while the user is at the bottom; leave them where they are if they scrolled up to read.
+  const placeQuestions = harness.waitingFixes.filter((fix) => fix.asksPlace);
   const contentKey = `${turns.length}:${state.live?.steps.map((step) => step.text).join("\n").length ?? 0}:${state.live?.reasoning.length ?? 0}:${question?.questionId ?? ""}:${reviewQuestion?.number ?? ""}:${isBusy}`;
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -435,6 +437,9 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
               </button>
             </div>
           ) : null}
+          {placeQuestions.map((fix) => (
+            <FixPlaceCard key={fix.id} fix={fix} />
+          ))}
           <DecisionCard projectRoot={projectRoot} harness={harness} {...decision} />
           {startingOver && startOverTargets(harness).includes(startingOver) ? (
             <section ref={scrollToShow} className="decision-card" aria-label="Start fresh">

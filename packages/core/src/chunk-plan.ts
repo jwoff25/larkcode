@@ -222,19 +222,20 @@ export const SMALL_CHANGE_MAX_LINES = 200;
 
 /** The one chunk of a small change (see `startSmallChange`), or undefined when `plan` was planned in chunks. */
 export function smallChangeOf(plan: Plan): PlanChunk | undefined {
-  const [only, ...others] = plan.chunks;
+  // Fixes added from the chat since don't make it a planned task.
+  const [only, ...others] = plan.chunks.filter((chunk) => !chunk.addedFix);
   return only?.wholeRequest && others.length === 0 ? only : undefined;
 }
 
 /** What a chunk's line limit depends on. */
-type SizedChunk = Pick<PlanChunk, "boilerplate" | "wholeRequest">;
+type SizedChunk = Pick<PlanChunk, "boilerplate" | "wholeRequest" | "addedFix">;
 
 /**
  * The most lines (added plus removed) a chunk may change: `boilerplateMax` for boilerplate, `SMALL_CHANGE_MAX_LINES`
- * for a small change done in one chunk, `targetMax` otherwise.
+ * for a small change done in one chunk or a fix added from the chat, `targetMax` otherwise.
  */
 export function chunkLineLimit(chunk: SizedChunk, budget: Budget): number {
-  if (chunk.wholeRequest) return Math.max(SMALL_CHANGE_MAX_LINES, budget.targetMax);
+  if (chunk.wholeRequest || chunk.addedFix) return Math.max(SMALL_CHANGE_MAX_LINES, budget.targetMax);
   return chunk.boilerplate ? budget.boilerplateMax : budget.targetMax;
 }
 

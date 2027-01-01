@@ -1,6 +1,6 @@
 import type { HarnessView, MethodHandlers, QuizQuestionPrompt, SessionView } from "@larkcode/rpc";
 import type { Review } from "@larkcode/schema";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
 import type { Highlighter } from "./highlight.js";
@@ -396,7 +396,10 @@ describe("the Plan panel", () => {
     fireEvent.keyDown(box, { key: "Enter" });
 
     await waitFor(() =>
-      expect(handlers["session.chat"]).toHaveBeenCalledWith({ message: "fewer chunks", mode: "code" }),
+      expect(handlers["session.chat"]).toHaveBeenCalledWith({
+        message: "fewer chunks",
+        mode: "code",
+      }),
     );
   });
 
@@ -413,6 +416,26 @@ describe("the Plan panel", () => {
     // The ? sits in the design's summary but doesn't fold it away.
     fireEvent.click(help);
     expect(plan.querySelector("details.lld")?.hasAttribute("open")).toBe(true);
+  });
+
+  it("says which fixes are being planned, until the host reports that they joined the plan", async () => {
+    // The Plan tab shows the LLD by itself at this phase.
+    const atPlan = { phase: "PLAN_REVIEW", chunkId: null, presented: null } as const;
+    const waiting = sessionView(
+      harnessView({
+        ...atPlan,
+        waitingFixes: [{ id: "fix-1", title: "Fix the footer", place: "last", asksPlace: false, isPlanned: false }],
+      }),
+    );
+    const { server } = await openApp(waiting);
+    await findPanel("LLD");
+    expect(screen.getByText(/Planning a fix you asked for/).textContent).toContain("Fix the footer");
+
+    const chunks = [planChunk("001", "presented"), planChunk("002"), planChunk("003")];
+    act(() => server.notify("session.updated", { view: sessionView(harnessView({ ...atPlan, plan: { chunks } })) }));
+
+    await waitFor(() => expect(screen.queryByText(/Planning a fix you asked for/)).toBeNull());
+    expect(screen.getByText("Chunk 003 title", { selector: "strong" })).toBeTruthy();
   });
 
   it("shows the proposed re-plan with its diff and drift", async () => {

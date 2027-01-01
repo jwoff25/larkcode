@@ -63,12 +63,23 @@ export const PlanItemSchema = z.strictObject({
 });
 export type PlanItem = z.infer<typeof PlanItemSchema>;
 
+/** What a chunk added from the chat was asked for (see `PlanChunkSchema.addedFix`). */
+export const AddedFixSchema = z.strictObject({
+  /** The fix's id while it waited to be planned (see `QueuedFixSchema`), so it is never added twice. */
+  id: z.string().min(1),
+  /** What the user said, for the chunker: no design mentions it. */
+  request: z.string().min(1),
+  /** Set when `request` holds several separate problems, each with a chunk of its own: this one does only its part. */
+  isPart: z.literal(true).optional(),
+});
+export type AddedFix = z.infer<typeof AddedFixSchema>;
+
 /** One entry of `plan.json` (PLAN.md section 3). */
 export const PlanChunkSchema = z.strictObject({
   id: ChunkIdSchema,
   title: z.string().min(1),
   intent: z.string().min(1),
-  /** The files it changes. Only a `wholeRequest` chunk that isn't written yet may have none. */
+  /** The files it changes. Only a `wholeRequest` or `addedFix` chunk that isn't written yet may have none. */
   files: z.array(ProjectPathSchema),
   estLines: z.int().nonnegative(),
   dependsOn: z.array(ChunkIdSchema),
@@ -91,6 +102,11 @@ export const PlanChunkSchema = z.strictObject({
    * request, `files` is a guess until the chunk is written, and it may change any file the request needs.
    */
   wholeRequest: z.literal(true).optional(),
+  /**
+   * Set on a fix the user asked for in the chat that had nothing to do with the chunk on show: it was added to
+   * the plan, so no design mentions it, and it may change any file the fix needs.
+   */
+  addedFix: AddedFixSchema.optional(),
 });
 export type PlanChunk = z.infer<typeof PlanChunkSchema>;
 
@@ -114,7 +130,7 @@ export const PlanSchema = z
           });
         }
       }
-      if (chunk.files.length === 0 && !chunk.wholeRequest) {
+      if (chunk.files.length === 0 && !chunk.wholeRequest && !chunk.addedFix) {
         ctx.addIssue({ code: "custom", path: ["chunks", i, "files"], message: `chunk ${chunk.id} lists no files` });
       }
       seen.add(chunk.id);

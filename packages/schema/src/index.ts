@@ -22,6 +22,7 @@ export * from "./margin-notes.js";
 export * from "./plan.js";
 export * from "./prefetch.js";
 export * from "./project-record.js";
+export * from "./queued-fixes.js";
 export * from "./quiz.js";
 export * from "./replan.js";
 export * from "./resume.js";

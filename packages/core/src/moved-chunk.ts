@@ -11,7 +11,10 @@ import { withLockfiles } from "./lockfiles.js";
 import { settleClashes } from "./merge-clashes.js";
 import type { HarnessStore } from "./store.js";
 
-/** What `movedOntoFix` needs: the chunk on show, fixed since the next one was written, and that next one's plan entry. */
+/**
+ * What `movedOntoFix` needs: the chunk on show, where a fix was made since the next one was written, and that next
+ * one's plan entry.
+ */
 export interface MoveContext {
   store: HarnessStore;
   git: GitHelper;
@@ -26,16 +29,18 @@ export interface MoveContext {
 }
 
 /**
- * The next chunk, written before the user had the current one fixed, on top of that fix: its changes merged in and
- * checked again. A model is asked only where both changed the same lines, and to explain files whose text moved. A small fix would otherwise cost the next chunk too, which takes
- * minutes to write. Undefined when it was written on something else, the two can't be put together, or its checks fail:
- * then it is written afresh.
+ * The next chunk, written before the user had the current one fixed, or had a fix put before it as the current one, on
+ * top of that fix: its changes merged in and checked again. A model is asked only where both changed the same lines,
+ * and to explain files whose text moved. A small fix would otherwise cost the next chunk too, which takes minutes to
+ * write. Undefined when it was written on something else, the two can't be put together, or its checks fail: then it
+ * is written afresh.
  */
 export async function movedOntoFix(context: MoveContext): Promise<Chunk | undefined> {
   const { store, git, options, config, spec, explaining, current, next, baseSha } = context;
   const kept = await store.tryReadPrefetch(next.id);
   if (kept === undefined || kept.approved === true || JSON.stringify(kept.planChunk) !== JSON.stringify(next)) return;
-  if (!current.attempts.some((attempt) => attempt.kind === "fix" && attempt.sha === kept.baseSha)) return;
+  const wasFixed = current.attempts.some((attempt) => attempt.kind === "fix" && attempt.sha === kept.baseSha);
+  if (!wasFixed && !(await wasPutBefore(context, kept.baseSha))) return;
   const fix = current.attempts.at(-1)?.reason ?? current.intent;
   const merged = await mergedFiles(git, { from: kept.baseSha, to: kept.chunk.appliedSha, onto: baseSha }, (clashing) =>
     settleClashes(options.providerFor("chunker"), clashing, { chunk: next, fix, signal: options.signal }),
@@ -69,6 +74,13 @@ export async function movedOntoFix(context: MoveContext): Promise<Chunk | undefi
   } finally {
     await worktree.dispose();
   }
+}
+
+/** Whether the current chunk is a fix the user put before the next one, which was written on the same files as it. */
+async function wasPutBefore({ store, git, current }: MoveContext, keptBaseSha: string): Promise<boolean> {
+  if (!current.addedFix) return false;
+  const shown = await store.tryReadChunk(current.id);
+  return shown !== undefined && !(await git.hasChanges(keptBaseSha, shown.baseSha, PROJECT_PATHSPEC));
 }
 
 /**

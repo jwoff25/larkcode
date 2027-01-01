@@ -41,6 +41,8 @@ import {
   PrefetchSchema,
   type ProjectRecord,
   ProjectRecordSchema,
+  type QueuedFixes,
+  QueuedFixesSchema,
   type Quiz,
   QuizSchema,
   type Replan,
@@ -92,6 +94,8 @@ export const HARNESS_FILES = {
   /** What each file is for, kept from approved chunks (see `FileSummariesSchema`). */
   fileSummaries: "file-summaries.json",
   resume: "resume.json",
+  /** The fixes waiting to join the plan (see `QueuedFixesSchema`). */
+  queuedFixes: "queued-fixes.json",
   /** The skills the planner chose for the current task (see `ActiveSkillsSchema`). */
   skills: "skills.json",
   /** The env-file values LarkCode wrote, which stay visible (see `ShownEnvValuesSchema` and env-files.ts). */
@@ -255,6 +259,17 @@ export class HarnessStore {
   /** Removes `resume.json`, if there is one. */
   async removeResumeJournal(): Promise<void> {
     await rm(this.path(HARNESS_FILES.resume), { force: true });
+  }
+
+  /** Reads and validates `queued-fixes.json`, or returns no fixes when there is none yet. */
+  async readQueuedFixes(): Promise<QueuedFixes> {
+    if (!(await this.has(HARNESS_FILES.queuedFixes))) return { fixes: [] };
+    return this.readJson(HARNESS_FILES.queuedFixes, QueuedFixesSchema);
+  }
+
+  /** Validates and atomically writes `queued-fixes.json`. Change it with `updateQueuedFixes`, which holds its lock. */
+  writeQueuedFixes(queued: QueuedFixes): Promise<void> {
+    return this.writeJson(HARNESS_FILES.queuedFixes, QueuedFixesSchema, queued);
   }
 
   /** Reads and validates `margin-notes.json`, or returns no notes when there is none yet. */

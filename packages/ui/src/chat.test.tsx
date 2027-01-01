@@ -753,3 +753,20 @@ describe("questions about the user's edits", () => {
     expect(messageBox()).toBeTruthy();
   });
 });
+
+describe("a fix that gets a chunk of its own", () => {
+  const fix = { id: "fix-1", title: "Fix the footer", place: null, asksPlace: true, isPlanned: false } as const;
+
+  it("asks whether it comes next or last, and leaves Approve available meanwhile", async () => {
+    const placed = sessionView(harnessView({ waitingFixes: [{ ...fix, place: "next", asksPlace: false }] }));
+    const placeFix = vi.fn(async () => result(placed));
+    await openApp(sessionView(harnessView({ waitingFixes: [fix] })), { "session.placeFix": placeFix });
+
+    const card = await screen.findByRole("region", { name: "Where should this fix go: Fix the footer" });
+    expect((screen.getByRole("button", { name: /^Approve/ }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(within(card).getByRole("button", { name: /Next chunk/ }));
+
+    await waitFor(() => expect(screen.queryByText("Where should this fix go?")).toBeNull());
+    expect(placeFix).toHaveBeenCalledWith({ fixId: "fix-1", place: "next" });
+  });
+});

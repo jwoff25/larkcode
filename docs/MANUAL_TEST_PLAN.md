@@ -4692,11 +4692,11 @@ adds a `Fixed "…"` entry to the HLD's decisions log.
 ### FX-2 Ask for a change that is too big mid-task
 
 1. With a chunk on show, ask the chat for a whole new feature, such as `also add user accounts with sign-in`.
-2. With no chunk on show (for example while the LLD is being written), ask for a small change.
+2. Before the LLD is written, with the HLD approved, ask for a small change.
 
-**Expected:** 1 and 2. The reply says `I can't start a new change while a task is under way:` with where the task
-stands, and offers to finish the task or start over with the change. Nothing in the session moves, and the reply never
-promises that the change will be made later.
+**Expected:** 1. The reply says it is too big to add as one chunk, and asks whether you want it added anyway or done
+after this task. 2. The reply says `I can't start a new change while a task is under way:` with where the task
+stands. In both, nothing in the session moves, and the reply never promises a change that isn't coming.
 
 ### FX-3 A fix needs your edits out of the way
 
@@ -4704,6 +4704,52 @@ promises that the change will be made later.
 
 **Expected:** The chat says you've changed that file and fixing means writing the chunk again from before your
 changes: undo them or approve the chunk to keep them. It never tells you to run a command. The chunk stays on show.
+
+### FX-4 Report a bug that has nothing to do with the chunk on show
+
+1. Open a project with a chunk waiting for your decision and at least two more chunks after it. In the chat, report a bug
+   in a part of the app the chunk doesn't touch. Look at Approve while LarkCode reads the message.
+2. Answer `Last chunk` on the card that asks where the fix should go. Open the LLD in the Plan tab.
+3. Report another unrelated bug and answer `Next chunk`. Wait for the planning, then approve the chunk.
+
+**Expected:** 1. Approve is unavailable only until LarkCode has decided. Then the reply says the fix is a chunk of its
+own, a card asks `Where should this fix go?`, and the chunk on show can be approved, with its files, notes, quiz and
+manual tests as they were. 2. The card goes away. The LLD says `Planning a fix you asked for, to come last:`, and soon
+the fix is the last chunk, with a line in the chat saying so. 3. The fix is the next chunk, and it is the one shown after
+the approval. The chunk that was already written comes after it; if it still fits, the chat says it was put on top of the
+fix.
+
+### FX-5 Approve before the fix is planned or placed
+
+1. Report an unrelated bug and approve the chunk without answering where the fix goes.
+2. Report one, answer `Next chunk` and approve at once, before the planning is done.
+3. With the plan's last chunk on show, report one and approve the chunk before the planning is done.
+4. Report one and quit the app before the planning is done. Open the project again.
+
+**Expected:** 1. The next chunk is shown, and the card still asks. `Next chunk` now means after the chunk on show. 2. The
+chat says it is still planning the fix and will write the code as soon as that is done; then the fix is shown. 3. No
+card asks, since no other chunk is left. The chat waits for the planning in the same way and then shows the fix. It never
+says the whole plan is built first. 4. The planning starts again by itself, and the card still asks if you hadn't
+answered.
+
+### FX-6 Choose where a fix goes in the chat
+
+1. With a chunk on show, report a bug in what the chunk itself does.
+2. Report an unrelated bug that stops you from testing the chunk, such as another page not opening.
+3. Answer in the chat instead of on the card: `do it next`. Then say `make it the last one`.
+4. Report an unrelated bug, then say `no, fix it in this chunk`.
+5. Report one that says where it goes: `the footer is wrong, fix that last`.
+
+**Expected:** 1. No question: the chunk is fixed and shown again, as in FX-1, and Approve stays unavailable until then.
+2. LarkCode asks where it goes. 3. The fix moves accordingly in the LLD. 4. The chunk is fixed with it, and the chat says
+the fix is no longer a chunk of its own; the LLD doesn't list it. 5. LarkCode doesn't ask.
+
+### FX-7 Approve comes back when the decision doesn't
+
+1. With a chunk on show, report a bug and press Stop while LarkCode is still reading it.
+2. Do it again with the network off.
+
+**Expected:** In both, Approve is available again and approves the chunk as it was.
 
 ## Spellcheck in the chat
 

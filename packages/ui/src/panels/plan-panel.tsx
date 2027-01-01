@@ -100,6 +100,13 @@ function LldView() {
           </li>
         ))}
       </ol>
+      {harness.waitingFixes.map(({ id, title, place, asksPlace, isPlanned }) => (
+        <p key={id} className="muted">
+          {isPlanned ? "A fix you asked for" : "Planning a fix you asked for"}
+          {asksPlace ? " (say in the chat whether it comes next or last)" : `, to come ${place ?? "last"}`}:{" "}
+          <InlineMarkdown text={title} />
+        </p>
+      ))}
       {phase === "PLAN_REVIEW" ? (
         <p className="panel-callout">Approve the LLD, or tell LarkCode what to change in the chat.</p>
       ) : null}

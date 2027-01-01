@@ -31,7 +31,8 @@ export async function redoSmallChange(
   const [plan, request] = await Promise.all([store.readPlan(), store.readText(HARNESS_FILES.request)]);
   const before = smallChangeOf(plan);
   if (!before) throw new LarkCodeError("This task has a plan of its own, so it can't be done again as a small change.");
-  const restart = await restartSession(root, "fresh", options);
+  // Fixes asked for meanwhile are no part of the small change, so they outlive its first try.
+  const restart = await restartSession(root, "fresh", { ...options, keepsFixes: true });
   const chunk = await startSmallChange(
     root,
     {

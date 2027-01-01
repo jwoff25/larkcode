@@ -85,11 +85,16 @@ export const CHAT_REVIEW_PHASES: readonly Phase[] = ["SPEC_REVIEW", "PLAN_REVIEW
 /** A session move the user asked for in the chat (route `session`). */
 export const SessionMoveSchema = z.strictObject({
   action: SessionActionSchema,
-  /** For `go-to-chunk`: the chunk's id, such as "007". Otherwise null. */
+  /**
+   * For `go-to-chunk`: the chunk's id, such as "007". For `fix-chunk`: the id of the waiting fix it takes over, if the
+   * user wants that one done in the chunk on show. For `fix-next` and `fix-last`: the id of the fix to move. For
+   * `queue-fix`: "next" or "last" when the user said which. Otherwise null.
+   */
   chunkId: z.string().nullable(),
   /**
    * What else the user said that the move needs, or null: the reason for `reject`, what to change in the new plan for
-   * `restart-plan`, what to change in the spec for `restart-spec`, the new request for `start-fresh`, anything added
+   * `restart-plan`, what to change in the spec for `restart-spec`, the new request for `start-fresh`, the problem for
+   * `fix-chunk` and `queue-fix`, anything added
    * for `draft-hld`, `one-chunk` or `split-chunks`, the focus for `reexplain`.
    */
   note: z.string().nullable(),
@@ -205,9 +210,20 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "quickly. " +
     "While a task is under way, a new code change can't start until it is finished or scrapped: answer, and say " +
     "the user can finish the task, or start over with the change (restart-plan, restart-spec or start-fresh). " +
-    "The exception is the chunk on show: when the user reports a problem with it (an error, a screen that doesn't " +
-    "work while they try it or its manual tests) or asks for a small fix to it, choose session fix-chunk, with the " +
-    "problem and your fix in note, even when the fix belongs in an earlier chunk's file. Never choose quick then. " +
+    "The exception is a problem the user reports or a small fix they ask for while the task's chunks are being " +
+    "delivered. Never choose quick then. First decide whether it belongs to the chunk on show, from what the facts say " +
+    "that chunk does and which files it changes:\n" +
+    "- It belongs when it is about what the chunk adds or changes, or when the chunk caused it: choose session " +
+    "fix-chunk, with the problem and your fix in note, even when the fix belongs in an earlier chunk's file.\n" +
+    "- Otherwise choose session queue-fix: the fix becomes a chunk of its own, planned in the background, and the chunk " +
+    "on show isn't touched. That the user came across it while trying the chunk, or can't test the chunk because of it, " +
+    "doesn't make it part of it. Be quick: size it up from what you see, and leave finding the exact cause to the chunk. " +
+    "reply says that it isn't part of the chunk on show, in one sentence; the app then asks whether it comes next or " +
+    "last, so don't ask that or say when it comes.\n" +
+    "When you can't tell, choose queue-fix. When the user says where they want the fix, do as they say. With several " +
+    "unrelated fixes in one message, put them all in one queue-fix: each gets its own chunk when it is planned. A change of more than about " +
+    `${SMALL_CHANGE_MAX_LINES} lines is too big to add as one chunk: choose answer, say so, and ask whether they want it ` +
+    "added anyway or done as its own task after this one; once they have said to add it, choose queue-fix. " +
     "When no task is under way, a message that describes code to build or change is quick or plan, never " +
     "answer, whatever the conversation says was approved before. " +
     "Never say you did something you didn't: answer moves nothing in the session, so don't claim you approved, " +
@@ -368,13 +384,27 @@ function isChangeMidTask(triage: Triage, phase: Phase): boolean {
 }
 
 /**
- * What a change asked for mid-task becomes. A small one while a chunk is on show is a problem in that chunk (the
- * user is usually trying it), so the chunk is sent back to be fixed. Anything else can't start until the task is
- * finished or scrapped, which code says, since the planner's reply promises the change.
+ * What a change asked for mid-task becomes, when the planner didn't say whether it belongs to the chunk on show. A
+ * small one that changes a file of that chunk does, so the chunk is sent back to be fixed; any other small one becomes
+ * a chunk of its own. Anything else can't start until the task is finished or scrapped, which
+ * code says, since the planner's reply promises the change.
  */
 function changeMidTask(base: Omit<TriageResult, "route">, message: string): TriageResult {
   const { triage, facts } = base;
-  if (triage.route === "quick" && checkSessionAction("fix-chunk", facts) === null) {
+  const isSmall = triage.route === "quick";
+  const canQueue = checkSessionAction("queue-fix", facts) === null;
+  const chunkFiles = facts.currentChunk?.files ?? [];
+  const isAboutChunk = triage.change?.files.some((file) => chunkFiles.includes(file)) ?? false;
+  const canFix = checkSessionAction("fix-chunk", facts) === null;
+  if (isSmall && canQueue && !(canFix && isAboutChunk)) {
+    return {
+      ...base,
+      route: "session",
+      move: { action: "queue-fix", chunkId: null, note: triage.assessment.trim() },
+      reply: triage.assessment.trim(),
+    };
+  }
+  if (isSmall && canFix) {
     const note = `${message.trim()}\n\n${triage.assessment.trim()}`;
     return {
       ...base,
@@ -388,6 +418,7 @@ function changeMidTask(base: Omit<TriageResult, "route">, message: string): Tria
     route: "answer",
     refusal:
       `I can't start a new change while a task is under way: ${phaseSummary(facts.phase)} Finish the task first, ` +
+      (canQueue ? "ask me to add it to the plan as one more chunk anyway, " : "") +
       "or ask me to start over with this change, from the LLD, from the HLD or from scratch.",
   };
 }
@@ -730,7 +761,7 @@ function requestTitle(request: string): string {
 }
 
 /** The paths a chunk may list, each once: the planner's guess may name something outside the project. */
-function usableFiles(files: readonly string[]): string[] {
+export function usableFiles(files: readonly string[]): string[] {
   return [...new Set(files)].filter((path) => ProjectPathSchema.safeParse(path).success && !isPrivatePath(path));
 }
 

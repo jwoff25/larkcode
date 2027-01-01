@@ -617,9 +617,14 @@ describe("the desktop session service", () => {
      */
     async function planApproved({
       held: heldCall,
+      heldPrompt = "chunk_code",
       isFirstShown = false,
       ...replies
-    }: Partial<Record<Role, unknown[]>> & { held: number; isFirstShown?: boolean }) {
+    }: Partial<Record<Role, unknown[]>> & {
+      held: number;
+      heldPrompt?: string;
+      isFirstShown?: boolean;
+    }) {
       const root = await repo();
       const providerFor = models({
         planner: [SPEC_DRAFT],
@@ -652,8 +657,8 @@ describe("the desktop session service", () => {
         providerFor: (role) => ({
           ...scripted(role),
           generateText: async (request) => {
-            if (role === "chunker" && request.json?.name === "chunk_code") calls += 1;
-            if (role === "chunker" && request.json?.name === "chunk_code" && calls === heldCall) {
+            if (role === "chunker" && request.json?.name === heldPrompt) calls += 1;
+            if (role === "chunker" && request.json?.name === heldPrompt && calls === heldCall) {
               request.onReasoning?.("b needs a. ");
               onWriting();
               await held;
@@ -664,12 +669,170 @@ describe("the desktop session service", () => {
         }),
         notify: (name, params) => {
           sent.push({ name, params });
-          if (name === "session.progress" && JSON.stringify(params).includes("I started writing")) release();
+          const waited = heldPrompt === "fix_plan" ? "I'm still planning" : "I started writing";
+          if (name === "session.progress" && JSON.stringify(params).includes(waited)) release();
         },
       });
       services.push(service);
-      return { root, handlers: service.handlers, requests, sent, writing };
+      return { root, handlers: service.handlers, requests, sent, writing, release };
     }
+
+    describe("with an unrelated fix asked for meanwhile", () => {
+      const move = (action: string, chunkId: string | null = null) => ({
+        assessment: "The footer has nothing to do with this chunk.",
+        route: "session",
+        estimatedLines: 5,
+        reply: "It will come as its own chunk at the end.",
+        session: { action, chunkId, note: "The footer is wrong." },
+        change: {
+          title: "Fix the footer",
+          brief: "The footer is wrong.",
+          files: ["src/a.mjs"],
+          verify: "Look.",
+          checks: null,
+        },
+      });
+      const {
+        id: _id,
+        dependsOn: _on,
+        boilerplate: _is,
+        ...FIX_PLAN
+      } = {
+        ...outlined("003", "a", []),
+        title: "Put the footer right",
+      };
+
+      /** Chunk 001 on show, and a fix asked for in the chat whose planning is held until it is waited for. */
+      async function fixAsked(replies: Partial<Record<Role, unknown[]>>) {
+        const session = await planApproved({ ...replies, held: 1, heldPrompt: "fix_plan", isFirstShown: true });
+        const asked = await session.handlers["session.chat"]({ message: "the footer is wrong", mode: "code" });
+        await session.writing;
+        return { ...session, asked };
+      }
+
+      it("leaves the chunk on show, goes on with the next one on approval, and adds the fix last", async () => {
+        const { handlers, sent, release, asked } = await fixAsked({
+          planner: [move("queue-fix")],
+          chunker: [fileReply("src/b.mjs", B), { chunks: [FIX_PLAN] }, fileReply("src/a.mjs", A_FUNCTION)],
+          explainer: [explanation("src/b.mjs", 2, false), explanation("src/a.mjs", 3, false)],
+        });
+        expect(asked.view.harness).toMatchObject({
+          phase: "AWAIT_DECISION",
+          chunkId: "001",
+          waitingFixes: [{ id: "fix-1", title: "Fix the footer", place: null, asksPlace: true, isPlanned: false }],
+        });
+        expect(asked.notices[0]).toContain("**Add src/a.mjs** stays as it is");
+        expect(asked.notices[0]).toContain("Should the fix be the next chunk or the last one?");
+
+        const approved = await handlers["session.approve"]({});
+
+        expect(approved.view.harness?.presented?.chunk.id).toBe("002");
+        expect(approved.notices).toContainEqual(expect.stringContaining("I'm still planning **Fix the footer**"));
+        expect(approved.view.harness?.plan.chunks).toHaveLength(2);
+
+        release();
+        await vi.waitFor(() => expect(sent.map(({ name }) => name)).toContain("session.updated"));
+        const update = sent.find(({ name }) => name === "session.updated");
+        const { view } = (update?.params ?? approved) as { view: typeof approved.view };
+        expect(view.harness?.plan.chunks.map((c) => c.title)).toEqual([
+          "Add src/a.mjs",
+          "Add src/b.mjs",
+          "Put the footer right",
+        ]);
+        expect(view.harness).toMatchObject({ phase: "AWAIT_DECISION", chunkId: "002", waitingFixes: [] });
+        expect(view.harness?.chat.at(-1)?.reply[0]).toContain("added it to the plan as the last chunk");
+      });
+
+      it("waits for the planning when no other chunk is left, then writes the fix", async () => {
+        const { root, handlers } = await fixAsked({
+          planner: [move("queue-fix")],
+          chunker: [fileReply("src/b.mjs", B), { chunks: [FIX_PLAN] }, fileReply("src/a.mjs", A_FUNCTION)],
+          explainer: [explanation("src/b.mjs", 2, false), explanation("src/a.mjs", 3, false)],
+        });
+        await handlers["session.approve"]({});
+
+        const last = await handlers["session.approve"]({});
+
+        const steps = last.view.harness?.chat.at(-1)?.steps.map(({ text }) => text) ?? [];
+        expect(steps).toContainEqual(expect.stringContaining("I'll write the code as soon as the planning is done"));
+        expect(last.view.harness?.presented).toMatchObject({ position: 3, total: 3, chunk: { id: "003" } });
+        expect(await readFile(join(root, "src", "a.mjs"), "utf8")).toBe(A_FUNCTION);
+      });
+
+      it("holds the next chunk for a fix the user wants first, and writes that one", async () => {
+        const { handlers } = await fixAsked({
+          planner: [move("queue-fix")],
+          chunker: [fileReply("src/b.mjs", B), { chunks: [FIX_PLAN] }, fileReply("src/a.mjs", A_FUNCTION)],
+          explainer: [explanation("src/b.mjs", 2, false), explanation("src/a.mjs", 3, true)],
+        });
+        const placed = await handlers["session.placeFix"]({ fixId: "fix-1", place: "next" });
+        expect(placed.view.harness).toMatchObject({
+          chunkId: "001",
+          waitingFixes: [{ place: "next", asksPlace: false }],
+        });
+
+        const approved = await handlers["session.approve"]({});
+
+        expect(approved.view.harness?.presented).toMatchObject({ position: 2, total: 3, chunk: { id: "003" } });
+        expect(approved.view.harness?.plan.chunks.map((c) => c.id)).toEqual(["001", "003", "002"]);
+        expect(approved.notices).toContain(
+          "Planned **Put the footer right** and added it to the plan as the next chunk.",
+        );
+      });
+
+      it("adds a fix that is planned already as soon as the user says where it goes, also in the chat", async () => {
+        const { handlers, release, sent } = await fixAsked({
+          planner: [move("queue-fix"), move("fix-last", "fix-1")],
+          chunker: [fileReply("src/b.mjs", B), { chunks: [FIX_PLAN] }],
+          explainer: [explanation("src/b.mjs", 2, false)],
+        });
+        release();
+        await vi.waitFor(
+          async () =>
+            expect((await handlers["session.getView"]({})).harness?.waitingFixes).toMatchObject([{ isPlanned: true }]),
+          10_000,
+        );
+        expect(sent.map(({ name }) => name)).not.toContain("session.updated");
+
+        const answered = await handlers["session.chat"]({ message: "last please", mode: "code" });
+
+        expect(answered.view.harness?.plan.chunks.map((c) => c.id)).toEqual(["001", "002", "003"]);
+        expect(answered.view.harness).toMatchObject({ chunkId: "001", waitingFixes: [] });
+      });
+
+      it("gives Approve back when deciding about a message fails or is stopped", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const { handlers, writing } = await planApproved({
+          planner: [],
+          chunker: [fileReply("src/b.mjs", B)],
+          explainer: [explanation("src/b.mjs", 2, false)],
+          held: 99,
+          isFirstShown: true,
+        });
+        void writing;
+        await expect(handlers["session.chat"]({ message: "the footer is wrong", mode: "code" })).rejects.toThrow();
+
+        expect((await handlers["session.approve"]({})).view.harness?.presented?.chunk.id).toBe("002");
+      });
+
+      it("fixes it in the chunk on show after all when the user asks, and plans no chunk for it", async () => {
+        const { handlers, release } = await fixAsked({
+          planner: [move("queue-fix"), move("fix-chunk", "fix-1")],
+          chunker: [
+            fileReply("src/b.mjs", B),
+            { approach: "Fixed.", title: "Add src/a.mjs", intent: "Exports a.", ...fileReply("src/a.mjs", A_FUNCTION) },
+          ],
+          explainer: [explanation("src/b.mjs", 2, false), explanation("src/a.mjs", 3, true)],
+        });
+
+        const fixed = await handlers["session.chat"]({ message: "no, fix it in this chunk", mode: "code" });
+        release();
+
+        expect(fixed.notices).toContain("**Fix the footer** is no longer a chunk of its own.");
+        expect(fixed.view.harness).toMatchObject({ chunkId: "001", waitingFixes: [] });
+        expect(fixed.view.harness?.plan.chunks[0]?.attempts).toMatchObject([{ kind: "fix" }]);
+      });
+    });
 
     it("waits for that chunk and shows it, without writing it again", async () => {
       const { root, handlers, requests } = await reviewing({
@@ -2046,6 +2209,7 @@ describe("the desktop session service", () => {
         "session.checkManualTests": { numbers: [1], checked: true },
         "session.skipManualTests": {},
         "session.reexplain": {},
+        "session.placeFix": { fixId: "fix-1", place: "next" },
         "session.decideReviewItem": { item: 1, decision: "accept" },
         "session.answerReviewItem": { item: 1, category: "bug" },
         "session.revertCommit": { sha: "a".repeat(40) },

@@ -2,10 +2,13 @@ import {
   type Config,
   type Cursor,
   chunkName,
+  type FixPlace,
+  isJustInTime,
   type ManualTestMode,
   manualTestMode,
   type Phase,
   type Plan,
+  type QueuedFix,
   type QuizMode,
 } from "@larkcode/schema";
 import { z } from "zod";
@@ -23,6 +26,9 @@ export const SessionActionSchema = z.enum([
   "approve",
   "reject",
   "fix-chunk",
+  "queue-fix",
+  "fix-next",
+  "fix-last",
   "back",
   "go-to-chunk",
   "restart-plan",
@@ -50,7 +56,15 @@ export const SESSION_ACTION_HELP: Readonly<Record<SessionAction, string>> = {
   "fix-chunk":
     "fix a problem the user found in the chunk on show (an error, something that doesn't work when they try it, a small " +
     "fix they ask for), even when the fix is in an earlier chunk's file: the chunk is written again with the same " +
-    "approach plus the fix and shown again; note is the problem and the fix",
+    "approach plus the fix and shown again; note is the problem and the fix. When the user wants a fix that waits as " +
+    "its own chunk done in the chunk on show instead, chunkId is that fix's id from the facts",
+  "queue-fix":
+    "plan a small fix that has nothing to do with the chunk on show as a chunk of its own, in the background; the " +
+    "chunk on show stays as it is, and the app asks the user whether the fix comes next or last. note is the problem and " +
+    'what you found out; also fill in change and estimatedLines. chunkId is "next" or "last" when the user already said ' +
+    "which, otherwise null",
+  "fix-next": "make a fix that waits the next chunk; chunkId is the fix's id from the facts",
+  "fix-last": "make a fix that waits the last chunk; chunkId is the fix's id from the facts",
   back: "undo the chunk on show and reopen the one before (from an approved HLD it goes back to the HLD's review)",
   "go-to-chunk": "go back to an earlier chunk and continue from there; chunkId is its id from the LLD",
   "restart-plan":
@@ -80,6 +94,9 @@ const ACTION_NAMES: Readonly<Record<SessionAction, string>> = {
   approve: "approve anything",
   reject: "reject anything",
   "fix-chunk": "fix the chunk",
+  "queue-fix": "add a fix as its own chunk",
+  "fix-next": "make a fix the next chunk",
+  "fix-last": "make a fix the last chunk",
   back: "go back",
   "go-to-chunk": "go back to that chunk",
   "restart-plan": "start over from the LLD",
@@ -114,7 +131,11 @@ export interface SessionFacts {
   /** The chunks approved so far. */
   approvedChunks: number;
   /** The chunk the session is on, if any: on show, being written, or rejected. */
-  currentChunk: { id: string; title: string; position: number } | null;
+  currentChunk: { id: string; title: string; position: number; intent: string; files: readonly string[] } | null;
+  /** True when each chunk's code is written as the user reaches it, so a chunk can be added to the plan. */
+  isJustInTime: boolean;
+  /** Fixes that wait as chunks of their own: not planned yet, or in the plan and not written yet. */
+  waitingFixes: readonly { id: string; title: string; place: FixPlace | null }[];
   /** True when that chunk is in the user's files waiting for them (quiz, manual tests, decision or review). */
   isChunkOnShow: boolean;
   quizMode: QuizMode;
@@ -127,6 +148,16 @@ const HLD_REVIEW_PHASES: readonly Phase[] = ["SPEC_REVIEW"];
 const BEFORE_HLD_PHASES: readonly Phase[] = ["INIT", "SPEC"];
 const BEFORE_LLD_PHASES: readonly Phase[] = ["INIT", "SPEC", "SPEC_REVIEW", "ANSWER_KEY", "PLAN"];
 const CHUNK_ON_SHOW_PHASES: readonly Phase[] = ["QUIZ", "VERIFY", "AWAIT_DECISION", "RECONCILE"];
+/** Phases where a fix can be queued: chunks are being delivered and no change to the plan itself is under way. */
+export const QUEUE_FIX_PHASES: readonly Phase[] = [
+  "GENERATE_CHUNK",
+  "ALTERNATIVE",
+  "PRESENT",
+  "QUIZ",
+  "VERIFY",
+  "AWAIT_DECISION",
+  "RECONCILE",
+];
 /** Phases where the LLD is approved and its chunks are being delivered. */
 const DELIVERY_PHASES: readonly Phase[] = [
   "GENERATE_CHUNK",
@@ -146,16 +177,21 @@ export async function readSessionFacts(
   store: HarnessStore,
   pendingRequests: readonly string[] = [],
 ): Promise<SessionFacts> {
-  const [cursor, config, plan, spec] = await Promise.all([
+  const [cursor, config, plan, queued, isPlanJustInTime, spec] = await Promise.all([
     store.readCursor(),
     store.readConfig(),
     store.readPlan(),
+    store.readQueuedFixes(),
+    store.has(HARNESS_FILES.answerKey).then(async (has) => has && isJustInTime(await store.readAnswerKey())),
     store.readText(HARNESS_FILES.spec).catch((err: unknown) => {
       if (hasErrorCode(err, "ENOENT")) return "";
       throw err;
     }),
   ]);
-  return sessionFacts(cursor, config, plan, spec, pendingRequests);
+  return sessionFacts(cursor, config, plan, spec, pendingRequests, {
+    isJustInTime: isPlanJustInTime,
+    queuedFixes: queued.fixes,
+  });
 }
 
 /** `SessionFacts` from what LarkCode's state holds. */
@@ -165,6 +201,10 @@ export function sessionFacts(
   plan: Plan,
   spec: string,
   pendingRequests: readonly string[],
+  adding: { isJustInTime: boolean; queuedFixes: readonly Pick<QueuedFix, "id" | "title" | "place">[] } = {
+    isJustInTime: false,
+    queuedFixes: [],
+  },
 ): SessionFacts {
   const { phase } = cursor;
   const hldStatus: DesignStatus = BEFORE_HLD_PHASES.includes(phase)
@@ -187,8 +227,25 @@ export function sessionFacts(
     approvedChunks: plan.chunks.filter((c) => c.status === "approved").length,
     currentChunk:
       current && DELIVERY_PHASES.includes(phase) && phase !== "DONE"
-        ? { id: current.id, title: chunkName(plan, current.id), position: index + 1 }
+        ? {
+            id: current.id,
+            title: chunkName(plan, current.id),
+            position: index + 1,
+            intent: current.intent,
+            files: current.files,
+          }
         : null,
+    isJustInTime: adding.isJustInTime,
+    waitingFixes: [
+      ...plan.chunks
+        .filter((c, i) => c.addedFix && c.status === "pending" && i !== index)
+        .map(({ id, title }) => ({
+          id,
+          title,
+          place: plan.chunks[index + 1]?.id === id ? ("next" as const) : ("last" as const),
+        })),
+      ...adding.queuedFixes.map(({ id, title, place }) => ({ id, title, place })),
+    ],
     isChunkOnShow: CHUNK_ON_SHOW_PHASES.includes(phase),
     quizMode: config.quiz.mode,
     manualTestMode: manualTestMode(config),
@@ -220,9 +277,18 @@ export function renderSessionFacts(facts: SessionFacts): string {
     lines.push(`- Chunks approved: ${facts.approvedChunks} of ${facts.lld.chunkCount}.`);
   }
   if (facts.currentChunk) {
-    const { id, title, position } = facts.currentChunk;
+    const { id, title, position, intent, files } = facts.currentChunk;
     lines.push(
-      `- Current chunk: ${id} "${title}" (${position} of ${facts.lld.chunkCount}), ${facts.isChunkOnShow ? "in the user's files and waiting for them" : "not in the user's files yet"}.`,
+      `- Current chunk: ${id} "${title}" (${position} of ${facts.lld.chunkCount}), ${facts.isChunkOnShow ? "in the user's files and waiting for them" : "not in the user's files yet"}. What it does: ${oneLine(intent)} Files it changes: ${files.join(", ") || "not known yet"}.`,
+    );
+  }
+  if (facts.waitingFixes.length > 0) {
+    lines.push(
+      "- Fixes waiting as chunks of their own:",
+      ...facts.waitingFixes.map(
+        ({ id, title, place }) =>
+          `  - ${id} "${oneLine(title)}" (${place ?? "the user hasn't said yet whether it comes next or last"})`,
+      ),
     );
   }
   lines.push(`- Quizzes: ${facts.quizMode}. Manual tests: ${facts.manualTestMode}.`);
@@ -350,6 +416,17 @@ export function checkSessionAction(action: SessionAction, facts: SessionFacts): 
         return why("this project requires every manual test to be checked off; they are gated in Settings.");
       }
       return null;
+    case "fix-next":
+    case "fix-last":
+      if (!QUEUE_FIX_PHASES.includes(phase)) return why(noChunkYet(facts));
+      return facts.waitingFixes.length > 0 ? null : why("no fix is waiting as a chunk of its own.");
+    case "queue-fix":
+      if (!QUEUE_FIX_PHASES.includes(phase)) {
+        return why(phase === "DONE" ? "the task is finished, so this is new work." : noChunkYet(facts));
+      }
+      return facts.isJustInTime
+        ? null
+        : why("this plan's code was written ahead of time, so it can't take a new chunk.");
     case "fix-chunk":
     case "reexplain":
       if (phase === "QUIZ" || phase === "VERIFY" || phase === "AWAIT_DECISION") return null;

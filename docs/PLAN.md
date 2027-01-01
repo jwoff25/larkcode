@@ -128,6 +128,7 @@ project and state back together; the working tree never has that folder.
   attachments/       # files attached before assets/ existed, named <sha256>.<ext>
   margin-notes.json  # saved explanations, each anchored to a hash of the lines it explains
   file-summaries.json # what each file is for in plain language, from the last approved chunk that changed it
+  queued-fixes.json  # fixes the user asked for that wait to join the plan
   resume.json        # what an interrupted step had finished (model replies, check runs, answers), to resume it
   skills.json        # the user's skills the planner chose for the current task (written with the HLD)
   design.json        # the task's design system (kit and tokens) and design references (written with the HLD)
@@ -464,6 +465,20 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   fails, N+1 is written afresh. What its writing says (steps, notes, reasoning) is kept out of the chat while the user
   reviews (`BackgroundOutput`); when they approve before it is done, the approval's turn shows it from the start and
   goes on live.
+- **Unrelated fixes** (`queued-fixes.ts`). When the user reports a problem while a chunk is on show, the chat decides
+  whether it belongs to that chunk: it is about what the chunk changes, or the chunk caused it. The user can't approve
+  the chunk until that is decided. If it belongs, the chunk is sent back to be fixed (`fix-chunk`). If not, or when it
+  can't tell, the fix is queued (`queue-fix`, `queued-fixes.json`), the chunk on show is untouched, and the user is
+  asked whether the fix comes next or last (`session.placeFix`, or `fix-next` and `fix-last` in the chat). Nothing waits
+  for that answer. With no other chunk left, it isn't asked.
+  - The desktop app has the chunker plan the fix in the background with one short call (`planQueuedFix`, `fix-plan.ts`;
+    the chat's own read of it is the plan when the model fails) and adds it to the plan, as one chunk for each separate
+    problem in the message (`addPlannedFixes`, `addedFix` on the plan entry). Steps read the plan when they start and
+    write it when they end, so it is added only between steps, or by the step itself.
+  - Approving waits for the planning only when the fix comes next, or when no other chunk is left. A chunk already
+    written when a fix is put before it is moved onto the fix (`movedOntoFix`), or written again when it no longer fits.
+  - Queued fixes survive a restart of the app, a new LLD and a new task; only starting fresh drops them. Answer-key
+    plans can't take a new chunk, so there a small fix still goes into the chunk on show.
 - **Changes of direction.** There is no planned code to re-plan, so approving a chunk whose edits or alternative
   change direction goes straight to the next chunk; the change goes into the spec's decisions log, which every later
   chunk is written from. Answer-key plans still re-plan (section 5).

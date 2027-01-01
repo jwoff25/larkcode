@@ -38,10 +38,14 @@ import {
   deliveringProject,
   deliveryModels,
   EXPLANATIONS,
+  explanationReply,
+  filesReply,
   item,
+  justInTimeProject,
   LLD_DESIGN,
   outlined,
   presentChunk,
+  SUM_V1,
 } from "./test-fixtures.js";
 import { git, makeRepoWithCommit, PNG_BASE64, specDraftFixture, useTempDirs } from "./test-utils.js";
 
@@ -135,6 +139,24 @@ describe("triageMessage", () => {
     });
     expect(planner.requests[0]?.system).toContain("choose session fix-chunk");
     expect(planner.requests[0]?.messages[0]?.content).toContain("- fix-chunk: fix a problem the user found");
+  });
+
+  it.each([
+    { files: ["src/other.mjs"], action: "queue-fix" },
+    { files: ["src/sum.mjs"], action: "fix-chunk" },
+  ])("turns a small mid-task change to $files into $action", async ({ files, action }) => {
+    const { root } = await justInTimeProject(await tempDir());
+    const models = deliveryModels([explanationReply("src/sum.mjs", 1, true)], [filesReply({ "src/sum.mjs": SUM_V1 })]);
+    await presentChunk(root, { providerFor: models.providerFor, env: process.env });
+    const change = { title: "Fix it", brief: "It is wrong.", files, verify: "Look.", checks: null };
+    const { planner, providerFor } = plannerOnly([triage({ change })]);
+
+    const result = await triageMessage(root, "something is off", "code", { providerFor });
+
+    expect(result).toMatchObject({ route: "session", move: { action } });
+    const prompt = planner.requests[0]?.messages[0]?.content;
+    expect(prompt).toContain("Files it changes: src/sum.mjs.");
+    expect(prompt).toContain("- queue-fix: plan a small fix");
   });
 
   it("makes a fix-chunk move the planner asks for while a chunk is on show, and refuses it otherwise", async () => {

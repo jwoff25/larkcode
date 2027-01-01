@@ -13,6 +13,7 @@ import {
   pendingItems,
   readCurrentManualTests,
   readCurrentQuiz,
+  waitingFixes,
 } from "@larkcode/core";
 import type {
   ChunkFile,
@@ -73,7 +74,7 @@ async function readRecoveryView(root: string): Promise<RecoveryView | undefined>
 }
 
 async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
-  const [cursor, config, plan, request, spec, lld, chat, resume] = await Promise.all([
+  const [cursor, config, plan, request, spec, lld, chat, resume, waiting] = await Promise.all([
     store.readCursor(),
     store.readConfig(),
     store.readPlan(),
@@ -83,6 +84,7 @@ async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
     store.readChat(),
     // A broken journal only means nothing can be resumed; it must not stop the project opening.
     store.tryReadResumeJournal().catch(() => undefined),
+    waitingFixes(store.projectRoot),
   ]);
   const isPresented = PRESENTED_PHASES.includes(cursor.phase);
   const chunkIndex = plan.chunks.findIndex((c) => c.id === cursor.chunkId);
@@ -108,6 +110,13 @@ async function readHarnessView(store: HarnessStore): Promise<HarnessView> {
     review,
     pendingReviewItems: review ? pendingItems(review).map((pending) => pending.number) : [],
     keptChunks,
+    waitingFixes: waiting.map(({ id, title, place, asksPlace, planned }) => ({
+      id,
+      title,
+      place,
+      asksPlace,
+      isPlanned: planned !== null,
+    })),
     replan,
     layout: config.layout ?? { preset: defaultLayoutPreset(config.mode) },
     settings: projectSettings(config),

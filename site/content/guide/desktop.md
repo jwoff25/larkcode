@@ -59,6 +59,11 @@ any code, and the notes from each answer are added to the Code panel. Explain mo
 on, every button that would change something is disabled, and LarkCode itself refuses to write a project file or move
 the session, from the app, the command line (`larkcode chat-mode`) or Claude Code. Switch back to Code or Plan to act.
 
+Report a bug while a chunk waits for you and LarkCode checks whether it belongs to that chunk, which holds Approve for a
+moment. If it does, the chunk is fixed and shown again. If it doesn't, the chunk stays as it is, and LarkCode plans the
+fix in the background and asks whether you want it as the next chunk or the last one. You can approve the chunk before
+you answer.
+
 ## Slash commands
 
 Type `/` in the chat box for a list of commands, and keep typing to narrow it. Enter runs the highlighted one, Tab fills
