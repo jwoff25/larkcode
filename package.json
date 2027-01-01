@@ -11,6 +11,7 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "test:changed": "node scripts/test-changed.mjs",
     "desktop": "turbo run build --filter=@larkcode/desktop^... && pnpm --filter @larkcode/desktop dev",
     "replay": "turbo run build --filter=@larkcode/desktop^... && pnpm --filter @larkcode/desktop replay",
     "bench": "pnpm run replay --bench",

@@ -48,7 +48,8 @@ before writing code: every change follows it.
 2. Branch from `main` and keep the change focused.
 3. Add or update tests with every behaviour change. User-visible changes also update the docs (`site/`, `README.md`)
    and [docs/MANUAL_TEST_PLAN.md](docs/MANUAL_TEST_PLAN.md).
-4. Run `pnpm lint`, `pnpm build`, `pnpm typecheck` and `pnpm test`. CI runs them on Linux, macOS and Windows.
+4. Run `pnpm lint`, `pnpm build`, `pnpm typecheck` and `pnpm test:changed`, which runs only the tests your changes
+   affect. CI runs every test on Linux, macOS and Windows.
 5. Write commit messages in the imperative ("Add the Gemini adapter"), with a short body saying why.
 6. Open a pull request and fill in the template.
 

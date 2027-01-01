@@ -241,7 +241,8 @@ CI runs on Linux, macOS and Windows, so:
 
 ## 11. Testing
 
-Tool: **vitest**. Tests live next to the code (`*.test.ts`) and run with `pnpm test`.
+Tool: **vitest**. Tests live next to the code (`*.test.ts`). `pnpm test:changed` runs the ones your
+changes affect, `pnpm test` all of them.
 
 - **Every behaviour change ships with tests.** Every bug fix starts with a test that fails without the fix.
 - **Test behaviour, not implementation.** Assert on public outputs and observable effects (returned values, files
@@ -300,7 +301,8 @@ Tool: **vitest**. Tests live next to the code (`*.test.ts`) and run with `pnpm t
 
 - **Biome** formats and lints (2-space indent, double quotes, 120 columns, organised imports). Run `pnpm format`;
   don't hand-format or fight the formatter. Don't disable a lint rule inline without a `// biome-ignore <rule>: <reason>`.
-- Before every commit: `pnpm lint && pnpm build && pnpm typecheck && pnpm test` pass locally.
+- Before every commit: `pnpm lint && pnpm build && pnpm typecheck && pnpm test:changed` pass locally. The full
+  `pnpm test` is for CI and releases.
 - Small, focused commits with imperative subject lines (`Add plan schema validation`), a body explaining why when it
   isn't obvious. One logical change per commit; no unrelated reformatting.
 - Branch per milestone or feature; keep `main` green.
@@ -359,7 +361,7 @@ Copy into a PR or use when reviewing a branch.
 - [ ] Tests deterministic, behaviour-focused, with specific assertions; no skipped tests
 - [ ] Manual test plan updated for user-visible changes
 - [ ] Docs and TSDoc updated
-- [ ] `pnpm lint && pnpm build && pnpm typecheck && pnpm test` pass
+- [ ] `pnpm lint && pnpm build && pnpm typecheck && pnpm test:changed` pass
 
 ---
 

@@ -44,7 +44,8 @@ pnpm lint        # biome check
 pnpm format      # biome check --write
 pnpm build       # turbo: tsc per package
 pnpm typecheck
-pnpm test        # vitest per package
+pnpm test:changed   # only the tests your changes affect (--list to see which, --since <ref> for another base)
+pnpm test        # every test, vitest per package; slow
 pnpm desktop     # build the packages, then run the desktop app in dev mode
 pnpm dist        # build an unsigned desktop installer for this OS
 pnpm replay <project> --chunk <title>   # write a chunk again both ways, on copies (calls real models)
@@ -52,7 +53,10 @@ pnpm bench <project>   # write the tasks in bench/ with its models and score the
 pnpm docs        # serve the documentation site
 ```
 
-All four of lint, build, typecheck and test must pass before a commit. CI runs them on Linux, macOS and Windows.
+Before a commit, lint, build, typecheck and `pnpm test:changed` must pass. Don't run the full `pnpm test` for an
+ordinary change: it is for CI and releases, which run it on Linux, macOS and Windows, and for a change to something every
+package uses, such as a dependency. While you iterate, run single files (`pnpm exec vitest run src/quiz.test.ts` in the
+package).
 
 ## Non-negotiables
 
