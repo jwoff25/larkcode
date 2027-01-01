@@ -1,0 +1,51 @@
+name: Nightly tests
+
+# Runs every test on main once a night, because changes only run the tests near them (`pnpm test:changed`). Linux only;
+# the Release workflow covers macOS and Windows. A night without new commits is skipped, so a failure is reported once.
+on:
+  schedule:
+    # 18:17 UTC. Off the hour, when GitHub's scheduled runs are delayed the most.
+    - cron: "17 18 * * *"
+  workflow_dispatch:
+
+# Reads the code and this workflow's earlier runs.
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  new-commits:
+    runs-on: ubuntu-latest
+    outputs:
+      found: ${{ steps.check.outputs.found }}
+    steps:
+      - id: check
+        name: Look for commits since the last run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          earlier=0
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            earlier=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?head_sha=$GITHUB_SHA&status=completed" --jq .total_count)
+          fi
+          if [ "$earlier" -eq 0 ]; then echo "found=true" >> "$GITHUB_OUTPUT"; fi
+
+  test:
+    needs: new-commits
+    if: needs.new-commits.outputs.found == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm build
+      - run: pnpm typecheck
+      # --continue: run every package's tests even after one fails, so a run shows every failure at once.
+      - run: pnpm test --continue

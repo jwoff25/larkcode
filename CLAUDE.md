@@ -54,8 +54,8 @@ pnpm docs        # serve the documentation site
 ```
 
 Before a commit, lint, build, typecheck and `pnpm test:changed` must pass. Don't run the full `pnpm test` for an
-ordinary change: it is for CI and releases, which run it on Linux, macOS and Windows, and for a change to something every
-package uses, such as a dependency. While you iterate, run single files (`pnpm exec vitest run src/quiz.test.ts` in the
+ordinary change: GitHub runs it on main every night (Linux), CI and releases run it on Linux, macOS and Windows, and a
+change to something every package uses, such as a dependency, needs it. While you iterate, run single files (`pnpm exec vitest run src/quiz.test.ts` in the
 package).
 
 ## Non-negotiables
