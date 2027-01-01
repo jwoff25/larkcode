@@ -19,7 +19,7 @@ import {
 } from "./design-review.js";
 import { LarkCodeError } from "./errors.js";
 import { type FixReviewer, fixReviewPrompt, problemsOf, type ReviewedFix } from "./fix-review.js";
-import { eitherSignal } from "./review-limit.js";
+import { bothSettled, eitherSignal } from "./review-limit.js";
 import { runRole } from "./roles.js";
 
 // A program that draws its own window has no page to open. It draws each of its screens to a PNG file instead
@@ -58,13 +58,21 @@ export function drawsPictures(context: DesignReviewContext): context is PictureR
 }
 
 /**
- * Draws the pictures as they were before a chunk while it is still being written, in a worktree of their own: a program
- * with many screens takes longer to draw them twice than the review may take. None when the command doesn't exist yet.
+ * Draws the pictures as they were before a chunk while it is still being written: a program with many screens takes
+ * longer to draw them twice than the review may take. None when the command doesn't exist yet.
  */
-export async function drawEarlierPictures(context: PictureReviewContext, sha: string): Promise<readonly Picture[]> {
+export function drawEarlierPictures(context: PictureReviewContext, sha: string): Promise<readonly Picture[]> {
+  return inOwnWorktree(context, (own) => drawnBefore(own, sha));
+}
+
+/** What `draw` returns with a worktree of its own, so that it can run while the other one is in use. */
+async function inOwnWorktree<T>(
+  context: PictureReviewContext,
+  draw: (own: PictureReviewContext) => Promise<T>,
+): Promise<T> {
   const worktree = context.worktree.another();
   try {
-    return await drawnBefore({ ...context, worktree }, sha);
+    return await draw({ ...context, worktree });
   } finally {
     await worktree.dispose();
   }
@@ -115,13 +123,17 @@ export function pictureFixReviewer(
 ): FixReviewer {
   const { reviewer } = context;
   const work = isChange ? "change" : "fix";
-  let asSeen: Promise<Picture[]> | undefined;
+  let asSeen: readonly Picture[] | undefined;
   return async (sha, _files, limit) => {
     const signal = eitherSignal(context.signal, limit);
     try {
-      asSeen ??= drawPictures(context, shownSha);
-      const before = await asSeen;
-      const changed = changedPictures(before, await drawPictures(context, sha));
+      const stopped = { ...context, signal };
+      const [before, after] = await bothSettled(
+        asSeen ? Promise.resolve(asSeen) : inOwnWorktree(stopped, (own) => drawPictures(own, shownSha)),
+        drawPictures(stopped, sha),
+      );
+      asSeen = before;
+      const changed = changedPictures(before, after);
       // Unchanged pictures say little: what the user means may be a sound, a key or a screen no picture shows.
       if (changed.length === 0) {
         narrate(`The ${work} alters none of the pictures the program draws of its screens, so try it yourself.`);
@@ -236,10 +248,13 @@ async function picturesOrNote(context: PictureReviewContext, sha: string): Promi
  * Runs the pictures command at `sha` and reads what it drew, in the order of the files' names.
  * @throws LarkCodeError when it fails or draws nothing that can be read.
  */
-async function drawPictures({ worktree, pictures }: PictureReviewContext, sha: string): Promise<Picture[]> {
+async function drawPictures({ worktree, pictures, signal }: PictureReviewContext, sha: string): Promise<Picture[]> {
   const folder = await mkdtemp(join(tmpdir(), "larkcode-pictures-"));
   try {
-    const result = await worktree.runCheckCommandAt(sha, pictures, { [PICTURES_FOLDER_VARIABLE]: folder });
+    const result = await worktree.runCheckCommandAt(sha, pictures, {
+      env: { [PICTURES_FOLDER_VARIABLE]: folder },
+      signal,
+    });
     const shown = `\`${pictures.join(" ")}\``;
     if (result.exitCode !== 0) {
       const why = result.failureLines?.[0] ?? result.output.trim().split("\n").at(-1) ?? "";

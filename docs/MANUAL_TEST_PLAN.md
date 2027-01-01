@@ -5737,13 +5737,14 @@ before. In the JavaScript project, new files are formatted as the project's own 
 3. Ask for a visible fix, such as "the title is too small".
 4. Run `larkcode config set checks.pictures "false"`, and deliver one more chunk.
 5. Set a command that takes more than 2 minutes, such as `bash -c "sleep 130"`, and deliver one more chunk with
-   `larkcode approve > out.txt`.
+   `larkcode approve > out.txt`. Then run `larkcode fix --problem "the title is too small"` on it.
 
 **Expected:** the HLD's checks list a `pictures` command. After the drawing chunk's checks the steps say "Reviewing the
 design", with a one-line verdict, and no window opens. The chunk that changes nothing on screen has no such step. The fix
 says "Comparing the screen before and after the fix". With the broken command the chat says there are no pictures and why,
 and the chunk is still delivered. Settings shows the command under **Pictures command**. With the slow one the terminal
 says that the design review took too long to look, so check the look yourself, and the chunk is still delivered.
+The fix is delivered as well, without an unexpected error, and says that the comparison took too long.
 
 ## Notifications (NT)
 

@@ -51,6 +51,17 @@ describe("ReviewLimit", () => {
     expect([limit.signal.aborted, limit.isUp]).toEqual([true, false]);
   });
 
+  it("gives up on a first look that is still stopping when all the time is up", async () => {
+    const limit = new ReviewLimit(LIMITS);
+    limit.start();
+    limit.onlyDesignLeft();
+    const slowToStop = (signal: AbortSignal) => endless(signal).catch(() => endless(limit.signal));
+    const looking = limit.firstLook(slowToStop);
+    await vi.advanceTimersByTimeAsync(30);
+    expect(await looking).toBeUndefined();
+    expect(limit.isUp).toBe(true);
+  });
+
   it("gives up on a first look that takes too long, and nothing else with it", async () => {
     const limit = new ReviewLimit(LIMITS);
     limit.start();

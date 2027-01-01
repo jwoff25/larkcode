@@ -1249,7 +1249,8 @@ at before the user sees them:
   first look gets 2 minutes and, when only it found something, the look and the fixes 3 minutes together. When the
   logic review found bugs, all of it gets 5. When the time is up, model calls and commands are stopped, the
   last version that passed its checks is the chunk, and the chat lists what is still open: how a page looks is the user's
-  to judge in the end. The screen comparison after a fix the user asked for has the 3 minutes too. When the chunker
+  to judge in the end. The screen comparison after a fix the user asked for has the 3 minutes too, and the fix is kept when
+  it isn't done by then. When the chunker
   changes nothing for the design review's problems, they aren't sent back a second time.
 - **Pictures of a program with its own window** (`picture-review.ts`): a game or native app has no page to open, so the
   planner sets `checks.pictures`, a command that draws each screen to a PNG file in the folder `LARKCODE_PICTURES`

@@ -66,6 +66,8 @@ The first public release.
 - The design review of an app with its own window no longer runs out of time because the app draws its screens slowly:
   LarkCode draws the screens as they were before the chunk while the chunk is being written, and asks for few, quick
   pictures. It looks at each screen before its variants, and says so, in piped output too, when it couldn't look.
+- `larkcode fix` keeps the fix, instead of stopping with an unexpected error, when comparing the screen before and after
+  it takes too long.
 - The planner sizes the HLD to the request's own words, so a simple app gets a simple design.
 - When a review changes a chunk, its explanation is corrected instead of written again.
 - Files a chunk writes are formatted before they are checked: Rust and Go with `rustfmt` and `gofmt`, others with the

@@ -11,6 +11,7 @@ import { isLockfile } from "./generated-files.js";
 import { type FileContent, GitHelper } from "./git.js";
 import { couldNotRunHere, namedChecks } from "./named-checks.js";
 import { startCommand, stopLeftovers, stopProcesses } from "./process-group.js";
+import { eitherSignal } from "./review-limit.js";
 import { sandboxed } from "./write-sandbox.js";
 
 /** Time limit for one check command when the config doesn't set `checks.timeoutMs`. */
@@ -808,11 +809,14 @@ export class CheckWorktree {
     return result;
   }
 
-  /** Runs a command of the config's on `sha` as its checks run: dependencies installed, the same limit, `env` added. */
+  /**
+   * Runs a command of the config's on `sha` as its checks run: dependencies installed, the same limit, `env` added.
+   * `signal` stops it too.
+   */
   async runCheckCommandAt(
     sha: string,
     command: Command,
-    env: Readonly<Record<string, string>> = {},
+    { env = {}, signal }: { env?: Readonly<Record<string, string>>; signal?: AbortSignal } = {},
   ): Promise<CommandResult> {
     const cwd = await this.prepare(sha);
     const { checks } = this.options;
@@ -820,7 +824,7 @@ export class CheckWorktree {
       runCommand(command, {
         cwd,
         env: { ...CHECK_ENV, ...this.options.env, ...env },
-        signal: this.stoppedBy(),
+        signal: eitherSignal(this.stoppedBy(), signal),
         timeoutMs: checks?.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
       }),
     );

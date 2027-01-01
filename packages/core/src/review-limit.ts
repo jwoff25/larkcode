@@ -53,14 +53,15 @@ export class ReviewLimit {
     clearTimeout(this.timer);
   }
 
-  /** The result of `look`, or undefined when it took longer than a design review's first look may. */
+  /** The result of `look`, or undefined when it took longer than a design review's first look may, or time is up. */
   async firstLook<T>(look: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
     const tooLong = new AbortController();
     const timer = setTimeout(() => tooLong.abort(), this.limits.designLookMs);
     try {
       return await look(AbortSignal.any([this.signal, tooLong.signal]));
     } catch (err) {
-      if (tooLong.signal.aborted && !this.signal.aborted) return undefined;
+      // Work that is slow to stop can outlast the reviews' whole time too; only the user stopping the step is a failure.
+      if (this.isUp || (tooLong.signal.aborted && !this.signal.aborted)) return undefined;
       throw err;
     } finally {
       clearTimeout(timer);

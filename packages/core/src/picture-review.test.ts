@@ -12,6 +12,7 @@ import {
   pictureFixReviewer,
   reviewChunkPictures,
 } from "./picture-review.js";
+import { ReviewLimit } from "./review-limit.js";
 import { HARNESS_FILES } from "./store.js";
 import {
   explanationReply,
@@ -206,6 +207,18 @@ describe("the review of the pictures a program draws of its screens", () => {
     expect(looksIn(planner.requests[0]?.messages[0]?.images)).toEqual(["small", "navy"]);
     expect(planner.requests).toHaveLength(1);
     expect(notes.join("\n")).toContain("The fix alters none of the pictures");
+  });
+
+  it("stops drawing when the time for looking is up", async () => {
+    const { shas, context, noting } = await drawnProject(["title=a\n", "title=b\n"], []);
+    const slow = { ...context, pictures: [process.execPath, "-e", "setTimeout(() => {}, 60_000)"] };
+    const review = pictureFixReviewer(slow, { request: "Bigger.", chunk: CHUNK, shownSha: shas[0] });
+    const limit = new ReviewLimit({ designLookMs: 1_000, designMs: 50_000, totalMs: 50_000 });
+    limit.start();
+    const started = Date.now();
+    expect(await noting(() => limit.firstLook((stop) => review(shas[1], [], stop)))).toBeUndefined();
+    limit.stop();
+    expect(Date.now() - started).toBeLessThan(30_000);
   });
 
   it("sends what it finds in a written chunk back to the chunker, for files of any kind", async () => {
