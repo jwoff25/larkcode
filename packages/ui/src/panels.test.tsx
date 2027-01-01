@@ -828,8 +828,8 @@ describe("the Manual tests panel", () => {
 
 /** Brings a dock panel to the front by clicking its tab. */
 async function showPanel(title: string): Promise<HTMLElement> {
-  const tab = (await screen.findAllByText(title)).find((el) => el.classList.contains("dv-default-tab-content"));
-  if (!tab) throw new Error(`no tab for ${title}`);
+  // The title can be on the page before its tab is, so wait for the tab.
+  const tab = await screen.findByText(title, { selector: ".dv-default-tab-content" });
   fireEvent.pointerDown(tab.closest(".dv-tab") ?? tab, { button: 0 });
   return screen.findByRole("region", { name: title });
 }
