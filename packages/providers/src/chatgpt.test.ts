@@ -113,6 +113,21 @@ describe("chatgpt provider", () => {
     }
   });
 
+  it("gives conversations that start with the same long text the same key, whatever follows it", async () => {
+    const { provider, requests } = setup();
+    const ask = (design: string, chunk: string) =>
+      provider.generateText({ system: "s", messages: [{ role: "user", content: `${design}\n\n${chunk}` }] });
+    const design = "The design. ".repeat(400);
+
+    await ask(design, "Chunk 1");
+    await ask(design, "Chunk 2");
+    await ask(`Another ${design}`, "Chunk 2");
+
+    const keys = requests.map((request) => (request.body as { prompt_cache_key: string }).prompt_cache_key);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
   it("goes on without the cache key when the plan refuses it", async () => {
     const message = "Unsupported parameter: prompt_cache_key";
     const respond = ({ body }: { body: unknown }) =>

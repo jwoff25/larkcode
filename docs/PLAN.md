@@ -362,7 +362,9 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   reviews. Past 500,000 the model gets one more step to finish, and everything after that is one reply, without
   look-ups or a separate diagnosis. Models on the user's computer (`capabilities.isLocal`) aren't counted. OpenAI
   requests carry a `prompt_cache_key` per conversation (and on a ChatGPT plan the same value as a session header, which is
-  what its cache goes by), so the steps reach the servers that hold its cached prompt.
+  what its cache goes by), so the steps reach the servers that hold its cached prompt. The key covers the system prompt
+  and the first 2,000 characters, so other conversations that start with the same design share it. A long explanation's
+  notes are asked for 5 seconds after the rest (`NOTES_WAIT_MS`), when the cache has what they start with.
 - **Lean start** (`lean-start.ts`, `chunks.lean`, on by default). Most of a loop's input is its first
   request, sent again with every step. With it, a just-in-time chunk's loop starts without the mocks the
   chunk doesn't build, the HLD's background, risks, checks and skills, and the LLD's file

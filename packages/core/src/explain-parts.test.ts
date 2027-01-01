@@ -18,6 +18,7 @@ const inputOf = (lines: number): ExplainPromptInput => {
   };
 };
 
+const NO_WAIT = { notesWaitMs: 0 };
 const NOTE = { file: "a.ts", range: { startLine: 1, endLine: 2 }, kind: "block", text: "Calls two." };
 const NOTES = { annotations: [NOTE] };
 const OVERVIEW = {
@@ -51,9 +52,25 @@ function explainer(answers: { notes: unknown; overview: unknown }) {
 describe("explainWithParts", () => {
   it("asks for the notes and the rest of a large chunk's explanation at once, and puts them together", async () => {
     const { provider, seen } = explainer({ notes: NOTES, overview: OVERVIEW });
-    const explanation = await explainWithParts(provider, inputOf(MIN_LINES_FOR_PARTS), undefined);
+    const explanation = await explainWithParts(provider, inputOf(MIN_LINES_FOR_PARTS), undefined, NO_WAIT);
     expect(explanation).toEqual({ ...NOTES, ...OVERVIEW });
     expect(seen).toEqual({ calls: 2, mostOpen: 2 });
+  });
+
+  it("asks for the notes once the cache can have what they share with the rest, which starts the same", async () => {
+    const scripted = scriptedProvider([]);
+    const asked: { at: number; text: string; stable: number | undefined }[] = [];
+    scripted.provider.generateText = async ({ messages: [first] }) => {
+      const text = first?.content ?? "";
+      asked.push({ at: Date.now(), text, stable: first?.stablePrefixLength });
+      const answer = text.includes("Answer with annotations only") ? NOTES : OVERVIEW;
+      return { text: JSON.stringify(answer), usage: {}, finishReason: "stop", warnings: [] };
+    };
+    await explainWithParts(scripted.provider, inputOf(MIN_LINES_FOR_PARTS), undefined, { notesWaitMs: 60 });
+    const [rest, notes] = asked;
+    expect(rest?.text).toContain("everything but annotations");
+    expect((notes?.at ?? 0) - (rest?.at ?? 0)).toBeGreaterThanOrEqual(50);
+    expect(notes?.text.slice(0, notes.stable)).toBe(rest?.text.slice(0, rest.stable));
   });
 
   it("asks once for a small chunk, and on a model that answers one request after the other", async () => {
@@ -61,7 +78,7 @@ describe("explainWithParts", () => {
     await explainWithParts(small.provider, inputOf(MIN_LINES_FOR_PARTS - 1), undefined);
     expect(small.seen.calls).toBe(1);
     const local = explainer({ notes: NOTES, overview: OVERVIEW });
-    await explainWithParts({ ...local.provider, id: "ollama:qwen" }, inputOf(MIN_LINES_FOR_PARTS), undefined);
+    await explainWithParts({ ...local.provider, id: "ollama:qwen" }, inputOf(MIN_LINES_FOR_PARTS), undefined, NO_WAIT);
     expect(local.seen.calls).toBe(1);
   });
 
@@ -70,7 +87,7 @@ describe("explainWithParts", () => {
       notes: { annotations: [NOTE, { file: 3 }] },
       overview: OVERVIEW,
     });
-    const explanation = await explainWithParts(provider, inputOf(MIN_LINES_FOR_PARTS), undefined);
+    const explanation = await explainWithParts(provider, inputOf(MIN_LINES_FOR_PARTS), undefined, NO_WAIT);
     expect(explanation).toEqual({ ...NOTES, ...OVERVIEW });
   });
 
@@ -88,7 +105,7 @@ describe("explainWithParts", () => {
       const answer = names === undefined ? OVERVIEW : all;
       return { text: JSON.stringify(answer), usage: {}, finishReason: "stop", warnings: [] };
     };
-    const explanation = await explainWithParts(scripted.provider, { ...input, files }, undefined);
+    const explanation = await explainWithParts(scripted.provider, { ...input, files }, undefined, NO_WAIT);
     expect(asked).toEqual(["a.ts, d.ts", "b.ts", "c.ts"]);
     expect(explanation.annotations.map((note) => note.file)).toEqual(paths);
   });
@@ -98,6 +115,8 @@ describe("explainWithParts", () => {
       notes: new ProviderRequestError("scripted:test", "no answer"),
       overview: OVERVIEW,
     });
-    await expect(explainWithParts(provider, inputOf(MIN_LINES_FOR_PARTS), undefined)).rejects.toThrow("no answer");
+    await expect(explainWithParts(provider, inputOf(MIN_LINES_FOR_PARTS), undefined, NO_WAIT)).rejects.toThrow(
+      "no answer",
+    );
   });
 });

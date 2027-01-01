@@ -60,7 +60,7 @@ async function explainOnce(
   const explainer = (await options.providersFor(store))("explainer");
   const input = { spec, depth, chunk, position: { index: 1, total: 1 }, files, nextChunk: undefined };
   const startedAt = Date.now();
-  const explanation = await explainWithParts(explainer, input, options.signal, MIN_LINES[way]);
+  const explanation = await explainWithParts(explainer, input, options.signal, { minLinesForParts: MIN_LINES[way] });
   const ms = Date.now() - startedAt;
   const usage = usageByRole(await store.readLog()).explainer;
   return { chunk: name, round, way, addedLines: countAddedLines(files), ms, usage, explanation };

@@ -320,10 +320,18 @@ function stopThinkingNote(thoughts: string, hasTools: boolean): string {
   );
 }
 
-/** The same for every request of one conversation: a hash of how it starts. */
+/** How much of the first message tells one conversation from another for the cache. */
+const KEY_START_CHARS = 2_000;
+
+/**
+ * The same for every request of one conversation, and for those of others that start alike: a hash of the system prompt
+ * and the first of what the user says. A project's design documents come first in its prompts, so the next chunk, its
+ * reviews and the parts of an explanation reach the servers that hold them already. With all of the first message in
+ * the key, each of those paid for the documents in full.
+ */
 function conversationKey({ system, messages }: TextRequest): string {
   const first = messages[0];
-  const start = first?.content.slice(0, first.stablePrefixLength) ?? "";
+  const start = first?.content.slice(0, Math.min(first.stablePrefixLength ?? KEY_START_CHARS, KEY_START_CHARS)) ?? "";
   const hash = createHash("sha256")
     .update(JSON.stringify([system, start]))
     .digest("hex");

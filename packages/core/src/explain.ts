@@ -263,7 +263,9 @@ export function explainPrompt(
     draftOf: ({ correcting }) => correcting?.explanation,
     render: (input) => {
       const content = renderExplainInput(input);
-      return [{ role: "user", content: part === undefined ? content : `${content}\n\n${partNote(part)}` }];
+      if (part === undefined) return [{ role: "user", content }];
+      // The parts are asked for with the same text before their own note, which the prompt cache covers.
+      return [{ role: "user", content: `${content}\n\n${partNote(part)}`, stablePrefixLength: content.length }];
     },
   };
 }

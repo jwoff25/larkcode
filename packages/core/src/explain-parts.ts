@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { ModelProvider } from "@larkcode/providers";
 import {
   type ExplainedFile,
@@ -21,30 +22,39 @@ const LINES_PER_NOTES = 120;
 const MAX_NOTES_PARTS = 3;
 
 /**
+ * How long the notes wait after the rest is asked for, in milliseconds. All the requests start with the same files and
+ * design, and a provider's prompt cache only has those once it has read the first. The notes are shorter to write, so
+ * the explanation isn't ready any later: on 27 chunks they took about half as long as the rest.
+ */
+const NOTES_WAIT_MS = 5_000;
+
+/**
  * Has the explainer explain a chunk, a large one in several requests at once. What a reply got wrong for good is left
  * out (see `explanationWithout`); any other failure stops them all.
- * @param minLinesForParts from how many added lines on a chunk is large
+ * @param options.minLinesForParts from how many added lines on a chunk is large
+ * @param options.notesWaitMs how long its notes wait for the prompt cache
  * @throws LarkCodeError when the explainer can't be reached.
  */
 export async function explainWithParts(
   explainer: ModelProvider,
   input: ExplainPromptInput,
   signal: AbortSignal | undefined,
-  minLinesForParts: number = MIN_LINES_FOR_PARTS,
+  { minLinesForParts = MIN_LINES_FOR_PARTS, notesWaitMs = NOTES_WAIT_MS } = {},
 ): Promise<Explanation> {
   const { files, nextChunk, chunk } = input;
   const failed = new AbortController();
+  const stop = AbortSignal.any([failed.signal, ...(signal === undefined ? [] : [signal])]);
   const explain = (part?: ExplanationPart) =>
-    runRole(explainer, explainPrompt(files, nextChunk !== undefined, part), input, {
-      signal: AbortSignal.any([failed.signal, ...(signal === undefined ? [] : [signal])]),
-    }).then(
+    runRole(explainer, explainPrompt(files, nextChunk !== undefined, part), input, { signal: stop }).then(
       ({ value }) => value,
       (err: unknown) => explanationWithout(err, { intent: chunk.intent, files }),
     );
   if (!isWorthParts(explainer, input, minLinesForParts)) return explain();
   // Notes a reply gives on another one's files would be there twice.
-  const notesOn = async (paths: readonly string[]) =>
-    (await explain({ notesOn: paths })).annotations.filter(({ file }) => paths.includes(file));
+  const notesOn = async (paths: readonly string[]) => {
+    await sleep(notesWaitMs, undefined, { signal: stop });
+    return (await explain({ notesOn: paths })).annotations.filter(({ file }) => paths.includes(file));
+  };
   try {
     const [overview, ...notes] = await Promise.all([explain("overview"), ...splitForNotes(files).map(notesOn)]);
     const order = files.map(({ path }) => path);
