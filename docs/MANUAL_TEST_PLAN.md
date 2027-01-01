@@ -3170,6 +3170,15 @@ an overview, a file structure tree, an architecture diagram and at least one UML
 then the chunks. Any code in the LLD is a short excerpt or pseudocode, never a whole function. `lld.md`
 holds the same text, and `larkcode lld` names it above the chunks. Starting over from the HLD deletes `lld.md`.
 
+### JT-7 Approving the HLD writes the LLD
+
+1. Ask for something that needs a plan, and press `Approve HLD` once the HLD is written. Press nothing else.
+2. Start another task, and type `approve it` at the HLD's review.
+3. Start another task, approve its HLD, and press Stop while the LLD is being written. Then press the card's button.
+
+**Expected:** 1 and 2. LarkCode goes straight on to the LLD, with no `Write the LLD` button to press, and stops for you
+to review it. 3. The chat says your approval is saved, and the card offers to write the LLD, which it then does.
+
 ## Sliding sidebar (SS)
 
 Retired: the sidebar's panels joined the one row of tabs. See [One row of tabs, stage bar and notes in the code
@@ -3199,17 +3208,17 @@ command, a flag or a terminal. The CLI still prints `larkcode ...` next steps.
 
 ### CS-3 The chat gets the state right
 
-1. Approve an HLD, then ask "is there an HLD yet?" and "where are we?".
+1. Approve an HLD and press Stop while the LLD is being written, then ask "is there an HLD yet?" and "where are we?".
 
 **Expected:** it says the HLD is written and approved (by its title) and that the LLD isn't written yet. It never says
 there is no HLD while one is on screen.
 
 ### CS-4 Moving the session from the chat, with guards
 
-1. Right after approving the HLD, type "go back to the HLD, I want to revise it".
+1. Approve the HLD, press Stop while the LLD is being written, and type "go back to the HLD, I want to revise it".
 2. At the HLD's review, type "give me the manual tests".
-3. Type "approve it", then "write the LLD"; once a chunk is on show in learn mode, type "skip the quiz", and with
-   manual tests on, "give me the manual tests".
+3. Type "approve it", and "approve it" again once the LLD is written; once a chunk is on show in learn mode, type "skip the quiz",
+   and with manual tests on, "give me the manual tests".
 
 **Expected:** 1. The session moves back to the HLD's review with no button pressed (the reply names the
 `before-restart` checkpoint). 2. Refused: "I can't write manual tests right now: ..." with the reason, and nothing
@@ -4728,7 +4737,7 @@ adds a `Fixed "…"` entry to the HLD's decisions log.
 ### FX-2 Ask for a change that is too big mid-task
 
 1. With a chunk on show, ask the chat for a whole new feature, such as `also add user accounts with sign-in`.
-2. Before the LLD is written, with the HLD approved, ask for a small change.
+2. Approve an HLD, press Stop while the LLD is being written, and ask for a small change.
 
 **Expected:** 1. The reply says it is too big to add as one chunk, and asks whether you want it added anyway or done
 after this task. 2. The reply says `I can't start a new change while a task is under way:` with where the task

@@ -1118,6 +1118,8 @@ line. The dockview panels sit to its right (the splitter is draggable, 320 to 76
   backend still runs one action at a time. Each can be taken back into the box (Edit, or Up in an empty box) or
   removed. A failure or Stop pauses the queue until Resume, so queued messages never run on into a state the user
   didn't expect. The queue is per window and is dropped when the window switches project.
+- **From HLD to LLD.** In the app, approving the HLD (button or chat) writes the LLD in the same step, and stops for the
+  LLD's review. If that fails or is stopped, the approval is kept and the decision card offers Write the LLD.
 - **Notifications.** When an action ends with a new or revised HLD or LLD, proposed LLD changes, a new chunk, a quiz or a
   set of manual tests, the session service reports it (`onReady`) and the window shows a system notification if no
   LarkCode window has the focus (`ready-notice.ts`).

@@ -47,7 +47,7 @@ export function guideFor(phase: Phase, decision: ChunkDecision = "undecided"): P
     case "SPEC_REVIEW":
       return {
         title: "Review the HLD",
-        hint: "Read the High Level Design in the Plan tab. Approve it, or ask for changes in the chat.",
+        hint: "Read the High Level Design in the Plan tab. Approve it and LarkCode writes the LLD, or ask for changes in the chat.",
         actions: [{ id: "approve", label: "Approve HLD" }],
       };
     case "ANSWER_KEY":

@@ -729,7 +729,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
    * Runs the step that follows a decision. The decision is already saved, so a failure here is reported as a notice
    * (with how to retry) instead of failing the whole action.
    */
-  const followUp = async (ctx: ActionContext, saved: string, step: () => Promise<void>): Promise<void> => {
+  const followUp = async (
+    ctx: ActionContext,
+    saved: string,
+    step: () => Promise<void>,
+    retryHint = RETRY_HINT,
+  ): Promise<void> => {
     try {
       await step();
     } catch (err) {
@@ -739,7 +744,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       }
       if (!(err instanceof LarkCodeError)) throw err;
       ctx.followUpFailure = err;
-      ctx.notices.push(err.message, `${saved} ${RETRY_HINT}`);
+      ctx.notices.push(err.message, `${saved} ${retryHint}`);
     }
   };
 
@@ -875,8 +880,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     });
     switch (result.approved) {
       case "spec":
-        ctx.notices.push("Approved the HLD. Next, LarkCode writes the LLD and plans the chunks.");
-        return;
+        ctx.notices.push("Approved the HLD.");
+        return followUp(ctx, "Your approval is saved.", () => writePlan(ctx, undefined), RETRY_LLD_HINT);
       case "plan":
         ctx.notices.push(`Approved the LLD (${result.chunkCount} chunks).`);
         return followUp(ctx, "Your approval is saved.", () => presentNext(ctx));
@@ -1998,6 +2003,9 @@ function toModelCheckView(result: ModelCheckResult): ModelCheckView {
 }
 
 const RETRY_HINT = "Type “next” in the chat to try again.";
+
+/** The same for an LLD that couldn't be written after the HLD's approval. */
+const RETRY_LLD_HINT = "Press Write the LLD to try again.";
 
 /**
  * An action's error for the app: a step at the wrong phase says where the session is and what to do in the app, and

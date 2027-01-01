@@ -198,7 +198,6 @@ async function presentFirstChunk(
   await handlers["session.init"]({ mode });
   await handlers["session.writeSpec"]({ request: "export two constants" });
   await handlers["session.approve"]({});
-  await handlers["session.plan"]({});
   const presented = await handlers["session.approve"]({});
   return { ...session, presented };
 }
@@ -440,10 +439,13 @@ describe("the desktop session service", () => {
     ]);
     expect(spec.view.harness).toMatchObject({ phase: "SPEC_REVIEW", spec: expect.stringContaining("Two constants") });
 
-    expect((await handlers["session.approve"]({})).view.harness?.phase).toBe("ANSWER_KEY");
-
-    const plan = await handlers["session.plan"]({});
-    expect(plan.notices).toEqual(["Wrote the LLD: 2 chunks. Look it over in the Plan tab, then approve it."]);
+    // Approving the HLD writes the LLD in the same step.
+    const plan = await handlers["session.approve"]({});
+    expect(plan.notices).toEqual([
+      "Approved the HLD.",
+      "Wrote the LLD: 2 chunks. Look it over in the Plan tab, then approve it.",
+    ]);
+    expect(plan.view.harness?.phase).toBe("PLAN_REVIEW");
     expect(plan.view.harness?.plan.chunks.map((c) => c.id)).toEqual(["001", "002"]);
 
     const first = await handlers["session.approve"]({});
@@ -1134,6 +1136,26 @@ describe("the desktop session service", () => {
     expect(result.view.harness?.plan.chunks[0]?.status).toBe("approved");
   });
 
+  it("keeps the HLD's approval when the LLD can't be written, and writes the LLD on request", async () => {
+    const root = await repo();
+    const { handlers, ready } = start(root, {
+      planner: [NO_QUESTIONS, SPEC_DRAFT, API_DOWN, ANSWER_KEY],
+      chunker: [PLAN],
+    });
+    await handlers["session.init"]({ mode: "pro" });
+    await handlers["session.writeSpec"]({ request: "export two constants" });
+
+    const failed = await handlers["session.approve"]({});
+
+    expect(failed.notices[0]).toBe("Approved the HLD.");
+    expect(failed.notices.at(-1)).toBe("Your approval is saved. Press Write the LLD to try again.");
+    expect(failed.view.harness?.phase).toBe("ANSWER_KEY");
+    expect(ready).toEqual([{ kind: "hld", title: "Two constants" }]);
+
+    const plan = await handlers["session.plan"]({});
+    expect(plan.view.harness?.phase).toBe("PLAN_REVIEW");
+  });
+
   it("goes on from what the step after a decision had finished when its model couldn't be reached", async () => {
     const root = await repo();
     const { handlers } = await presentFirstChunk(root, {
@@ -1238,7 +1260,6 @@ describe("the desktop session service", () => {
     await writeFile(configPath, JSON.stringify({ ...config, manualTests: { mode: "gated" } }));
     await handlers["session.writeSpec"]({ request: "export two constants" });
     await handlers["session.approve"]({});
-    await handlers["session.plan"]({});
     const presented = await handlers["session.approve"]({});
     expect(presented.view.harness).toMatchObject({
       phase: "VERIFY",
@@ -1427,7 +1448,6 @@ describe("the desktop session service", () => {
 
     await handlers["session.writeSpec"]({ feedback: "call them numbers" });
     await handlers["session.approve"]({});
-    await handlers["session.plan"]({});
     await handlers["session.plan"]({ feedback: "say more about each chunk" });
 
     expect(ready).toEqual([
@@ -2176,9 +2196,30 @@ describe("the desktop session service", () => {
       ]);
     });
 
+    it("writes the LLD as soon as the HLD is approved from the chat", async () => {
+      const root = await repo();
+      const { handlers } = start(root, {
+        planner: [
+          NO_QUESTIONS,
+          SPEC_DRAFT,
+          triage("session", 0, "Approving it.", { action: "approve", chunkId: null, note: null }),
+          ANSWER_KEY,
+        ],
+        chunker: [PLAN],
+      });
+      await handlers["session.init"]({ mode: "pro" });
+      await handlers["session.writeSpec"]({ request: "export two constants" });
+
+      const approved = await handlers["session.chat"]({ message: "approve it", mode: "code" });
+
+      expect(approved.view.harness?.phase).toBe("PLAN_REVIEW");
+      expect(approved.view.harness?.plan.chunks).toHaveLength(2);
+    });
+
     it("goes back to the HLD from the chat once it is approved, and refuses a move that isn't possible yet", async () => {
       const root = await repo();
-      const setup = start(root, { planner: [NO_QUESTIONS, SPEC_DRAFT] });
+      // The LLD fails, so the session stays between the two designs.
+      const setup = start(root, { planner: [NO_QUESTIONS, SPEC_DRAFT, API_DOWN] });
       await setup.handlers["session.init"]({ mode: "pro" });
       await setup.handlers["session.writeSpec"]({ request: "export two constants" });
       await setup.handlers["session.approve"]({});

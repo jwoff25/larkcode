@@ -127,7 +127,7 @@ export function uiNextStepHint(phase: Phase): string {
     case "SPEC":
       return "Describe what to build in the chat.";
     case "SPEC_REVIEW":
-      return "Read it in the Plan tab, then approve it, or tell me in the chat what to change.";
+      return "Read it in the Plan tab, then approve it and I'll write the LLD, or tell me in the chat what to change.";
     case "ANSWER_KEY":
     case "PLAN":
       return "Press Write the LLD, or ask me in the chat to write it. To change the HLD first, ask me to go back to the HLD.";

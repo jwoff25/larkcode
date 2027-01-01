@@ -59,7 +59,7 @@ export type SessionAction = z.infer<typeof SessionActionSchema>;
 
 /** What each session action does, for the planner's prompt. */
 export const SESSION_ACTION_HELP: Readonly<Record<SessionAction, string>> = {
-  approve: "approve what is on show (the HLD, the LLD, an LLD update, or the chunk)",
+  approve: "approve what is on show (the HLD, which also writes the LLD; the LLD, an LLD update, or the chunk)",
   reject:
     "reject the chunk on show for a different approach, or keep the old LLD instead of a proposed update; note is the reason",
   "fix-chunk":

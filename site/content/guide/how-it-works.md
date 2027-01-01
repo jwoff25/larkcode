@@ -13,7 +13,8 @@ and approve it.
 
 ## Low Level Design (LLD)
 
-LarkCode then writes the **Low Level Design** in `lld.md`: the file structure, the architecture again in
+As soon as you approve the HLD, the desktop app writes the **Low Level Design** in `lld.md` (on the command line, run
+`larkcode lld`): the file structure, the architecture again in
 more detail, a UML diagram for each user flow, the data schemas, and how each part works. It may show a few lines of
 an important function or some pseudocode, but never whole functions. With it comes the plan of chunks: as many as the work needs, one for a small change, of roughly 100 to 200 changed lines each, in the order a
 programmer would write them by hand. The plan has no code yet. For each chunk it lists everything the chunk adds or
