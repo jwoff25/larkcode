@@ -156,9 +156,10 @@ describe("the review of the pictures a program draws of its screens", () => {
   });
 
   it("looks at each screen that changed before its variants", async () => {
-    const names = ["Editor", "Editor compact", "Editor invalid", "Library", "Reader", "Settings"];
+    const variants = ["Editor a", "Editor b", "Library a", "Library b", "Reader a", "Reader b"];
+    const names = ["Editor", "Library", "Reader", "Settings", ...variants];
     const screens = (look: string) => names.map((name) => `${name}=${look} ${name}\n`).join("");
-    const { shas, planner, context, noting, reviewed } = await drawnProject(
+    const { shas, planner, context, noting, notes, reviewed } = await drawnProject(
       [screens("old"), screens("new")],
       [verdict()],
     );
@@ -170,6 +171,7 @@ describe("the review of the pictures a program draws of its screens", () => {
       "new Reader",
       "new Settings",
     ]);
+    expect(notes.join("\n")).toContain("not at Editor a, Editor b, Library a, Library b, Reader a and 1 more.");
   });
 
   it("uses the pictures drawn ahead instead of drawing them again, and none where the command fails", async () => {

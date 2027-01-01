@@ -35,6 +35,9 @@ const MAX_MOCKS_SHOWN = 4;
 /** The largest picture sent to a model. */
 const MAX_PICTURE_BYTES = 4_000_000;
 
+/** Most of the pictures nobody looked at whose names the user hears. */
+const MAX_NAMED_PICTURES = 5;
+
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 /** Where a PNG says how wide and high it is. */
 const PNG_WIDTH_AT = 16;
@@ -295,9 +298,9 @@ function changedPictures(before: readonly Picture[], after: readonly Picture[]):
   const changed = [...differing.filter((p) => !isVariant(p)), ...differing.filter(isVariant)];
   const left = changed.slice(MAX_PICTURES);
   if (left.length > 0) {
-    narrateOpen(
-      `I looked at ${MAX_PICTURES} of the screens that changed, not at ${left.map((p) => p.name).join(", ")}.`,
-    );
+    const names = left.slice(0, MAX_NAMED_PICTURES).map((p) => p.name);
+    const more = left.length > names.length ? ` and ${left.length - names.length} more` : "";
+    narrateOpen(`I looked at ${MAX_PICTURES} of the screens that changed, not at ${names.join(", ")}${more}.`);
   }
   return changed.slice(0, MAX_PICTURES);
 }
