@@ -1,6 +1,6 @@
 import { describeCodeSelection } from "@larkcode/schema";
 import { useState } from "react";
-import { Book, Close, Code, ListPlan, Paperclip, Pencil, TerminalIcon } from "../icons.js";
+import { Book, ChevronRight, Close, Code, ListPlan, Paperclip, Pencil, TerminalIcon } from "../icons.js";
 import type { QueuedMessage } from "../use-session.js";
 import { PendingAttachments } from "./attachments.js";
 import { CodeSelectionView } from "./code-selection-view.js";
@@ -15,29 +15,42 @@ type Props = {
 };
 
 /**
- * Messages sent while LarkCode was busy, next first. They go one at a time when it is free; each can be taken back
- * into the chat box to edit, or removed. Each is one line, so the conversation keeps the room, until opened. After a failure or Stop the queue waits for Resume.
+ * Messages sent while LarkCode was busy, next first. They go one at a time when it is free. Only their number shows, so
+ * the conversation keeps the room, until the user opens the list; there each can be opened, taken back into the chat box
+ * to edit, or removed. After a failure or Stop the queue waits for Resume.
  */
 export function QueuedMessages({ queue, isPaused, onEdit, onRemove, onResume }: Props) {
+  const [isOpen, setOpen] = useState(false);
   return (
-    <section className={`chat-queue${isPaused ? " is-paused" : ""}`} aria-label="Queued messages">
+    <section
+      ref={scrollToShow}
+      className={`chat-queue${isPaused ? " is-paused" : ""}${isOpen ? " is-open" : ""}`}
+      aria-label="Queued messages"
+    >
       <div className="chat-queue-head">
-        <span>
-          {isPaused
-            ? `Queue paused: ${queue.length === 1 ? "this message waits" : `these ${queue.length} messages wait`} until you resume`
-            : `${queue.length} queued · ${queue.length === 1 ? "sends" : "send in order"} when LarkCode is free`}
-        </span>
+        <button
+          type="button"
+          className="ghost chat-queue-toggle"
+          aria-expanded={isOpen}
+          title={isPaused ? "Waiting until you resume" : "Sent in order when LarkCode is free"}
+          onClick={() => setOpen(!isOpen)}
+        >
+          <ChevronRight size={12} className="chat-queue-chevron" />
+          Queued messages ({queue.length}){isPaused ? " · paused" : ""}
+        </button>
         {isPaused ? (
           <button type="button" className="ghost" onClick={onResume}>
             Resume
           </button>
         ) : null}
       </div>
-      <ol>
-        {queue.map((item) => (
-          <QueuedItem key={item.id} item={item} onEdit={() => onEdit(item.id)} onRemove={() => onRemove(item.id)} />
-        ))}
-      </ol>
+      {isOpen ? (
+        <ol>
+          {queue.map((item) => (
+            <QueuedItem key={item.id} item={item} onEdit={() => onEdit(item.id)} onRemove={() => onRemove(item.id)} />
+          ))}
+        </ol>
+      ) : null}
     </section>
   );
 }

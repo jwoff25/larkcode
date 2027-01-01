@@ -157,7 +157,9 @@ describe("slash commands in the chat box", () => {
 
     type("/compact");
     press("Enter");
-    expect(within(screen.getByRole("region", { name: "Queued messages" })).getByText("/compact")).toBeTruthy();
+    const queue = screen.getByRole("region", { name: "Queued messages" });
+    fireEvent.click(within(queue).getByRole("button", { name: "Queued messages (1)" }));
+    expect(within(queue).getByText("/compact")).toBeTruthy();
     expect(handlers["session.compactChat"]).not.toHaveBeenCalled();
     finish(result(idle()));
 

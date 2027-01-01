@@ -32,6 +32,13 @@ async function openApp(view: SessionView, overrides: Partial<MethodHandlers> = {
 
 const messageBox = () => screen.getByRole("textbox", { name: "Message LarkCode" });
 
+/** The queue above the chat box, opened to list its messages. */
+function openQueue(): HTMLElement {
+  const queue = screen.getByRole("region", { name: "Queued messages" });
+  fireEvent.click(within(queue).getByRole("button", { name: /^Queued messages/ }));
+  return queue;
+}
+
 describe("the chat", () => {
   it("shows a turn's reply, with its reasoning and steps collapsed until opened", async () => {
     await openApp(idle({ chat: [chatTurn()] }));
@@ -279,13 +286,13 @@ describe("the chat", () => {
     fireEvent.change(messageBox(), { target: { value: "third" } });
     fireEvent.click(screen.getByRole("button", { name: "Queue message" }));
 
-    const queue = screen.getByRole("region", { name: "Queued messages" });
+    const queue = openQueue();
     expect(
       within(queue)
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual(["second", "third"]);
-    expect(within(queue).getByText(/2 queued/)).toBeTruthy();
+    expect(within(queue).getByText("Queued messages (2)")).toBeTruthy();
     expect(messageBox()).toHaveProperty("value", "");
     expect(handlers["session.chat"]).toHaveBeenCalledTimes(1);
 
@@ -316,14 +323,38 @@ describe("the chat", () => {
       fireEvent.change(messageBox(), { target: { value: "second" } });
       fireEvent.keyDown(messageBox(), { key: "Enter" });
 
-      const queue = screen.getByRole("region", { name: "Queued messages" });
-      expect(scrollIntoView.mock.contexts).toContain(within(queue).getByRole("listitem"));
+      const shown = screen.getByRole("region", { name: "Queued messages" });
+      expect(scrollIntoView.mock.contexts).toContain(shown);
+      const queue = openQueue();
+      fireEvent.change(messageBox(), { target: { value: "third" } });
+      fireEvent.keyDown(messageBox(), { key: "Enter" });
+      expect(scrollIntoView.mock.contexts).toContain(within(queue).getAllByRole("listitem")[1]);
       const pending = queue.closest(".chat-pending");
       expect(pending).not.toBeNull();
       expect(pending?.contains(messageBox())).toBe(false);
     } finally {
       Reflect.deleteProperty(Element.prototype, "scrollIntoView");
     }
+  });
+
+  it("shows only how many messages are queued until the list is opened, and closes it again", async () => {
+    await openApp(idle(), { "session.chat": vi.fn(() => new Promise<ActionResult>(() => {})) });
+    fireEvent.change(messageBox(), { target: { value: "first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByRole("button", { name: "Stop" });
+    fireEvent.change(messageBox(), { target: { value: "second" } });
+    fireEvent.keyDown(messageBox(), { key: "Enter" });
+
+    const toggle = screen.getByRole("button", { name: "Queued messages (1)" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("second")).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("second")).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(screen.queryByText("second")).toBeNull();
   });
 
   it("shows a queued message as one line that opens to what it carries", async () => {
@@ -338,7 +369,7 @@ describe("the chat", () => {
     fireEvent.change(messageBox(), { target: { value: "use these notes" } });
     fireEvent.keyDown(messageBox(), { key: "Enter" });
 
-    const queue = screen.getByRole("region", { name: "Queued messages" });
+    const queue = openQueue();
     const line = within(queue).getByRole("button", { name: /use these notes/ });
     expect(line.textContent).toContain("notes.txt");
     expect(line.getAttribute("aria-expanded")).toBe("false");
@@ -364,7 +395,7 @@ describe("the chat", () => {
 
     fireEvent.keyDown(messageBox(), { key: "ArrowUp" });
     expect(messageBox()).toHaveProperty("value", "fix me");
-    const queue = screen.getByRole("region", { name: "Queued messages" });
+    const queue = openQueue();
     fireEvent.click(within(queue).getAllByRole("button", { name: "Remove queued message" })[1] as HTMLElement);
     fireEvent.click(within(queue).getByRole("button", { name: "Edit queued message" }));
     expect(messageBox()).toHaveProperty("value", "keep me\n\nfix me");
@@ -396,7 +427,7 @@ describe("the chat", () => {
     fireEvent.keyDown(messageBox(), { key: "Enter" });
     release();
 
-    const queue = await screen.findByText(/Queue paused/);
+    const queue = await screen.findByText(/Queued messages \(1\) · paused/);
     expect(queue).toBeTruthy();
     expect(handlers["session.chat"]).toHaveBeenCalledTimes(1);
 
@@ -410,7 +441,7 @@ describe("the chat", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(handlers["session.cancel"]).toHaveBeenCalled());
     finishes[0]?.(result(idle()));
-    await screen.findByText(/Queue paused/);
+    await screen.findByText(/Queued messages \(1\) · paused/);
     expect(handlers["session.chat"]).toHaveBeenCalledTimes(2);
   });
 

@@ -2205,11 +2205,11 @@ chunk, progress and focus. Nothing overlaps or clips; long messages wrap.
    what happens; resume or remove it.
 
 **Expected:** while busy the chat box says `Queue a message for when LarkCode is free…` and stays usable; Stop stays
-available. Queued messages appear above the chat box in order (`2 queued · send in order when LarkCode is free`),
-each with an edit (pencil) and remove (×) button and a `Plan` / `Explain` tag when queued in that mode. Up or the
+available. `Queued messages (2)` appears above the chat box; clicking it lists them in order, and clicking again closes
+the list. Each has an edit (pencil) and remove (×) button and a `Plan` / `Explain` tag when queued in that mode. Up or the
 pencil takes the message back into the box and off the queue; × drops it. When a turn ends, the next queued message
 starts at once as its own turn, one at a time, until the queue is empty. After Stop or a failure the queue reads
-`Queue paused: … until you resume` and nothing is sent until you click `Resume`. A planner question during a queued
+`Queued messages (1) · paused` and nothing is sent until you click `Resume`. A planner question during a queued
 turn is still answered from the chat box (Enter answers, it does not queue). Opening another project drops the queue.
 
 ### CH-10 LarkCode asks when it can't tell the size
@@ -2876,20 +2876,20 @@ shrinks with the window (down to its smallest height) and nothing in the window 
 2. While LarkCode works, attach an image, type a message and press Enter to queue it. Queue two more.
 3. Type several lines in the chat box, then drag the terminal's top edge as high as it goes.
 
-**Expected:** the whole chat box, with its buttons, is always in view above the terminal. The newest queued message is
-scrolled into view as it is queued. The decision card and the queue scroll when they don't fit, and a few lines of the
+**Expected:** the whole chat box, with its buttons, is always in view above the terminal. The queue, and with
+its list open the newest message, is scrolled into view as you queue. The decision card and the queue scroll when they don't fit, and a few lines of the
 conversation stay above them.
 
 ### TM-15 The conversation stays readable with a decision and queued messages waiting
 
 1. With a chunk waiting for your decision, ask something in the chat and, while LarkCode works, queue a long message with
    an image, then two more.
-2. Click a queued message, then click it again.
+2. Click `Queued messages (3)`, then a message in the list. Click both again.
 3. Let LarkCode finish. Scroll up in the conversation, and queue another message during the next turn.
 
-**Expected:** 1. The decision card is one line while LarkCode works, each queued message is one line with its file's
-name, and most of the chat shows the conversation, still scrolled to its end. 2. It opens to the whole message with its
-image, and closes again. 3. The card has its buttons again once the turn and the queue are done. The conversation stays
+**Expected:** 1. The decision card is one line while LarkCode works, the queue is one line with the number of
+messages, and most of the chat shows the conversation, still scrolled to its end. 2. The list has one line for each message, with
+its file's name; the message opens to all of it with its image. Both close again. 3. The card has its buttons again once the turn and the queue are done. The conversation stays
 where you scrolled it. The card and the queue together never take more than about half of the chat.
 
 ## Runnable from the start (RF)
@@ -3413,7 +3413,7 @@ can't read images, choose one that can for the planner role in Settings, or send
 3. Attach an image to a Plan-mode request, then quit the app while the planner is writing the HLD. Reopen it and
    press Resume on the "Pick up where you left off" card.
 
-**Expected:** 1. The queued message shows its chips; taking it back puts both the text and the files in the chat box.
+**Expected:** 1. In the opened queue the message shows its file's name, and its chip once clicked; taking it back puts both the text and the files in the chat box.
 2. It is sent with its files once LarkCode is free. 3. The card shows the file; Resume sends the message with the same
 file, and the planner sees the image again.
 
