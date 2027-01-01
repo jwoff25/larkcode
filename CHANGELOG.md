@@ -18,6 +18,7 @@ project uses [semantic versioning](https://semver.org/) (before 1.0, minor versi
 
 ### Changed
 
+- Approving the HLD in the app goes straight on to the LLD, with no second button to press.
 - In a project that already has code, the HLD and LLD cover only what changes, with one sentence on the rest of the stack.
 - Chunks are 100 to 200 changed lines by default, up from 30 to 70, so a plan has fewer of them.
 - A chunk stays in your files while it is being fixed, so an app you are trying keeps working.
