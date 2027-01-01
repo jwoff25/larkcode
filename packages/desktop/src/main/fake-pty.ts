@@ -1,5 +1,8 @@
 import type { PtyProcess, SpawnPty } from "./terminal-host.js";
 
+/** The process id of the first `FakePty`, above any a real system gives out. */
+export const FIRST_PID = 10_000_000;
+
 /** A pseudo-terminal for tests: records what it is sent, and prints or exits when the test says so. */
 export class FakePty implements PtyProcess {
   readonly written: string[] = [];
@@ -9,6 +12,7 @@ export class FakePty implements PtyProcess {
   private exitListeners = new Set<(event: { exitCode: number }) => void>();
 
   constructor(
+    readonly pid: number,
     readonly file: string,
     readonly args: readonly string[],
     readonly options: Parameters<SpawnPty>[2],
@@ -53,7 +57,7 @@ export function fakeSpawn(): { spawn: SpawnPty; started: FakePty[] } {
   return {
     started,
     spawn: (file, args, options) => {
-      const pty = new FakePty(file, args, options);
+      const pty = new FakePty(FIRST_PID + started.length, file, args, options);
       started.push(pty);
       return pty;
     },

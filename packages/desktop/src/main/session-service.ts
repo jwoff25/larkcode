@@ -77,6 +77,7 @@ import {
   type RestartResult,
   type RestartTarget,
   ResumeJournal,
+  type RunningAppOptions,
   readBrowsableFile,
   readChatImage,
   readContextUsage,
@@ -91,8 +92,10 @@ import {
   reopenChatOffer,
   replan,
   resolveSuggestedAnswer,
+  restartNotice,
   restartSession,
   revertChunkCommit,
+  runningProcesses,
   type SessionMove,
   type SmallChangeRequest,
   saveBigRequest,
@@ -195,6 +198,10 @@ export interface SessionServiceOptions {
    * Unset: the design review checks only the code, and linked pages aren't screenshotted.
    */
   renderPage?: PageRenderer;
+  /** The window's terminals, which the chat may look at to find out why something fails. Unset: it has none. */
+  terminals?: RunningAppOptions["terminals"];
+  /** Lists the computer's processes, for tests. Unset: the system's own listing. */
+  listProcesses?: RunningAppOptions["listProcesses"];
 }
 
 /** The session behind one window: RPC handlers for its project, plus a way to stop work when the window closes. */
@@ -600,6 +607,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       },
       checkpoint: chatCheckpointer(root, { signal: ctx.signal }),
       onStep: progress,
+      terminals: options.terminals,
+      listProcesses: options.listProcesses,
       signal: ctx.signal,
     };
   };
@@ -785,10 +794,20 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       checkCache: ctx.journal?.checks,
     });
     for (const chunk of result.skipped) {
-      ctx.notices.push(`Skipped **${chunk.title}**: your code already does it.`);
+      ctx.notices.push(
+        isAskedFix(chunk)
+          ? `I changed nothing for **${chunk.title}**: your code already does it.`
+          : `Skipped **${chunk.title}**: your code already does it.`,
+      );
     }
     if (result.done) {
       return finishPlan(ctx, "Every remaining chunk was already in your code: the whole plan is built.");
+    }
+    if (isFix && !result.isNew) {
+      // The fix needed no change to the code; the reply already says what was found. What is being written for the
+      // next chunk still fits.
+      isPrefetchBehind = false;
+      ctx.notices.push(`I left **${result.planChunk.title}** as it was, and it is waiting for you again.`);
     }
     if (result.isNew && result.planChunk.status === "approved") {
       ctx.notices.push(
@@ -801,6 +820,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       );
       const { position, total } = result;
       ctx.ready = { kind: "chunk", title: result.planChunk.title, position, total };
+      if (isFix || isAskedFix(result.planChunk)) {
+        const notice = restartNotice(
+          await runningProcesses(root, { ...options, signal: ctx.signal }),
+          result.chunk.changes.map(({ file }) => file),
+        );
+        if (notice) ctx.notices.push(notice);
+      }
     }
     if (isJustInTime(await new HarnessStore(root).readAnswerKey())) startPrefetch();
   };
@@ -1997,6 +2023,12 @@ function foldedNotice(pending: readonly string[]): string {
 function percent(fraction: number): string {
   return `${Math.round(fraction * 100)}%`;
 }
+
+/** Whether `chunk` is something the user asked for in the chat rather than a part of a plan: a fix, or a small change. */
+function isAskedFix(chunk: PlanChunk): boolean {
+  return chunk.addedFix !== undefined || chunk.wholeRequest === true;
+}
+
 /** The titles of fixes that wait, for a sentence about them. */
 function fixNames(fixes: readonly { title: string }[]): string {
   return fixes.map(({ title }) => `**${title}**`).join(", ");

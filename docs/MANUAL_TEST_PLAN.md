@@ -4799,6 +4799,56 @@ it was before the chunk. 3. The chunk is still there after Stop, and is replaced
 kept, and the chat says which file changed and that the chunk is as it was before the fix. 5. The chunk is taken out of
 your files and the chunk before it is on show.
 
+## Finding a bug's cause before changing code
+
+Use a project with a server that doesn't reload itself, such as `node server.js`, `python app.py` or `go run .`. Repeat
+BC-1 with a second language.
+
+### BC-1 The running app is older than the fix
+
+1. Start the server in LarkCode's Terminal panel. Report a bug in the server's code in the chat and let LarkCode fix it.
+2. Don't restart the server. Try again and write `it still doesn't work`.
+3. Press Ctrl+C in the Terminal panel, run the command again and try once more.
+
+**Expected:** 1. With the chunk, the chat says `Your app was already running before this change:` with the command, its
+terminal and how long ago it started, and to start it again. 2. The chat shows `Look at your running app and the
+Terminal panel` or answers right away: the server started before the fix, so stop it and start it again. No code
+changes, and the chunk on show stays as it is. 3. The fix works.
+
+### BC-2 The error is in the Terminal panel
+
+1. Have the server print an error with a stack trace when a page is opened. Put a value from `.env` in the output too.
+2. In the chat, write only `the page doesn't open`.
+
+**Expected:** 2. The chat looks at the terminal without asking, names the error and where it comes from, and the fix is
+for that cause. The value from `.env` shows nowhere in the chat.
+
+### BC-3 The app runs outside LarkCode
+
+1. Start the server in another terminal app, in the project's folder, and repeat BC-1.
+
+**Expected:** As in BC-1, without naming a terminal. LarkCode can't read that terminal's output, so it may ask for the
+error.
+
+### BC-4 The code isn't at fault
+
+1. With a chunk on show and a model that works in steps, insist on a fix for something that works, such as `fix the sum
+   in this chunk, it gives the wrong total`, while your own data is what is wrong.
+
+**Expected:** If the model finds that the code works, the chat says what it ran, what is probably wrong and what to do,
+and `I left **<chunk>** as it was, and it is waiting for you again.` The chunk's files, quiz and manual tests are as
+before.
+
+### BC-5 No needless talk of restarting
+
+1. Run a server with a watcher that restarts it (`node --watch`), let LarkCode fix a bug in it, and report another one.
+2. With nothing running, have LarkCode fix a bug.
+3. Ask for a new wording on a button.
+
+**Expected:** 1. LarkCode may still say, with the chunk, to start the app again if it doesn't pick up changes by itself,
+but it never blames an old server when the watcher restarted it after the fix. 2. No word about restarting. 3. The
+change starts right away, with no look at logs or processes.
+
 ## Big requests while a plan is being delivered
 
 Start each case with a plan of at least three chunks, its first chunk on show, and a model that answers.

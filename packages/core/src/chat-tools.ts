@@ -23,6 +23,7 @@ import {
   readableFolders,
   type ToolRequest,
 } from "./permissions.js";
+import { type RunningAppOptions, renderRunningProcesses, renderTerminals, runningProcesses } from "./running-app.js";
 import { skillRoots } from "./skills.js";
 import { realPathOfNearest } from "./state-dir.js";
 import { HarnessStore } from "./store.js";
@@ -65,14 +66,15 @@ const MAX_LISTED_ENTRIES = 300;
 
 /**
  * A tool call the chat model asks for: `read` a file or list a folder at `path`, `run` `command` (the program and
- * its arguments, with no shell) in the folder `path`, or `github`: `command` (an action and its arguments, see
+ * its arguments, with no shell) in the folder `path`, `app`: look at what runs from the project and what LarkCode's
+ * terminals printed, or `github`: `command` (an action and its arguments, see
  * `GITHUB_READ_GUIDE`) on the repository `path` (`owner/repo`). Paths are absolute, start with `~`, or are relative
  * to the project.
  */
 export const ChatToolCallSchema = z.strictObject({
-  tool: z.enum(["read", "run", "github"]),
+  tool: z.enum(["read", "run", "app", "github"]),
   path: z.string().min(1),
-  /** For `run`: the program and its arguments, such as ["ls", "-la"]. For `github`: the action and its arguments. Empty for `read`. */
+  /** For `run`: the program and its arguments, such as ["ls", "-la"]. For `github`: the action and its arguments. Empty for `read` and `app`. */
   command: z.array(z.string()).max(64),
 });
 export type ChatToolCall = z.infer<typeof ChatToolCallSchema>;
@@ -140,6 +142,10 @@ export interface ChatToolsOptions {
   commandLimits?: CommandLimits;
   /** Makes GitHub's API requests; tests pass a fake. Unset: the global `fetch`. */
   fetch?: typeof fetch;
+  /** The client's terminals, whose output the chat may look at. Unset: it has none. */
+  terminals?: RunningAppOptions["terminals"];
+  /** Lists the computer's processes; tests pass a fake. Unset: the system's own listing. */
+  listProcesses?: RunningAppOptions["listProcesses"];
 }
 
 /** How a model that asks for tools fills `say` (see `ToolNarrationSchema`), shared by the chat and exploring roles. */
@@ -166,6 +172,8 @@ const TOOLS_HOW =
   "were refused. Only changing or deleting something in it asks. " +
   "Files the user attaches to messages are kept there: when they " +
   "mention an image or a file they sent before, or ask what they have sent, look there rather than ask for it again. " +
+  '{"tool": "app", "path": ".", "command": []} returns what runs from the project right now, with the files changed ' +
+  "since each program started, and the latest output of LarkCode's Terminal panel. It goes ahead without asking. " +
   GITHUB_READ_GUIDE;
 
 /** System prompt text telling the chat how to use tools, to look and to do what the user asks. */
@@ -240,9 +248,11 @@ export function renderToolResults(results: readonly ChatToolResult[], roundsLeft
     const what =
       call.tool === "read"
         ? `read ${call.path}`
-        : call.tool === "github"
-          ? `github ${JSON.stringify(call.command.slice(0, 3))} on ${call.path}`
-          : `run ${JSON.stringify(call.command)} in ${call.path}`;
+        : call.tool === "app"
+          ? "app"
+          : call.tool === "github"
+            ? `github ${JSON.stringify(call.command.slice(0, 3))} on ${call.path}`
+            : `run ${JSON.stringify(call.command)} in ${call.path}`;
     return `--- tool ${i + 1}: ${what} (${result.status}) ---\n${result.output}\n--- end of tool ${i + 1} ---`;
   });
   const next =
@@ -273,7 +283,7 @@ export async function runChatTool(
     ...(options.isLookOnly ? { isLookOnly: true } : {}),
   };
   const step = (text: string) => options.onStep?.(text);
-  if (call.tool !== "read" && call.command.length === 0) {
+  if ((call.tool === "run" || call.tool === "github") && call.command.length === 0) {
     return {
       call,
       status: "failed",
@@ -303,7 +313,8 @@ export async function runChatTool(
         summary: github.summary,
       }
     : await localRequest(call, context);
-  const label = describeRequest(request, context);
+  const label =
+    call.tool === "app" ? "look at your running app and the Terminal panel" : describeRequest(request, context);
   const permissions = await options.permissions.forProject(context.projectRoot);
   let decision = decidePermission(request, permissions, context);
   let leftOut: string[] = [];
@@ -350,6 +361,7 @@ export async function runChatTool(
   step(`${capitalise(label)}`);
   try {
     if (github) return { call, status: "done", output: cut(await runGitHub(github, options)) };
+    if (call.tool === "app") return { call, status: "done", output: await lookAtApp(context.projectRoot, options) };
     if (request.tool === "read") return { call, status: "done", ...(await readForChat(request.path)) };
     const { cwd, command } = request as RunRequest;
     const toRun = leftOut.length > 0 ? { cwd, command: withoutFiles(command, leftOut) } : { cwd, command };
@@ -366,8 +378,25 @@ export async function runChatTool(
 
 type RunRequest = Extract<ToolRequest, { tool: "run" }>;
 
-/** A `read` or `run` call as a request on real paths, so a symlink in the project can't reach outside it unasked. */
+/** What runs from the project, and the end of what the client's terminals printed. */
+async function lookAtApp(root: string, options: ChatToolsOptions): Promise<string> {
+  const [running, printed] = await Promise.all([
+    runningProcesses(root, options),
+    renderTerminals(root, options.terminals?.() ?? []),
+  ]);
+  const unseen =
+    running === undefined
+      ? "LarkCode couldn't list this computer's processes, so it can't tell what is running."
+      : "Nothing is running from the project on this computer, as far as LarkCode can see.";
+  return `${renderRunningProcesses(running) ?? unseen}\n\n${printed}`;
+}
+
+/**
+ * A `read` or `run` call as a request on real paths, so a symlink in the project can't reach outside it unasked. A
+ * look at the running app counts as reading the project, so a rule that denies that denies it too.
+ */
 async function localRequest(call: ChatToolCall, context: PermissionContext): Promise<ToolRequest> {
+  if (call.tool === "app") return { tool: "read", path: await realPath(context.projectRoot) };
   const target = await realPath(expandPath(call.path, context));
   return call.tool === "read" ? { tool: "read", path: target } : { tool: "run", cwd: target, command: call.command };
 }

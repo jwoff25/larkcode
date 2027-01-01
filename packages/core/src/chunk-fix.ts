@@ -1,6 +1,7 @@
 import type { PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import type { AlternativeOutput, AlternativePromptInput, AlternativeReply } from "./alternative.js";
+import { NOT_THE_CODE_RULE, notTheCodeField, PROVE_CAUSE_RULES } from "./bug-hunt.js";
 import { EXISTING_TESTS_RULE, REPLY_FILE_RULES } from "./chunk-code.js";
 import { type FileChangeRules, type FilesPrompt, LOOP_FILE_RULES } from "./chunk-loop.js";
 import { CODE_CRAFT_RULES } from "./code-craft.js";
@@ -12,7 +13,7 @@ import { hasUserEdits } from "./user-edits.js";
 import { writingGuide } from "./writing-guide.js";
 
 /** The chunker's instructions for a chunk the user sent back with a problem in it. */
-const fixSystem = (rules: FileChangeRules) =>
+const fixSystem = (rules: FileChangeRules, causeRules: string) =>
   "You are the chunker in LarkCode, a coding harness that delivers a planned implementation to a human in small " +
   "chunks, each reviewed before the next.\n\n" +
   "The user tried this chunk and sent it back with something to fix. The project you see has the chunk's code in it, " +
@@ -20,6 +21,7 @@ const fixSystem = (rules: FileChangeRules) =>
   "- Make the smallest change that really fixes it. Code the user didn't mention was fine: leave it exactly as it " +
   "is, and never write a file again that a few edits can fix.\n" +
   "- Find the cause before you change anything. It may lie in a file of an earlier chunk, which you may change too.\n" +
+  causeRules +
   "- Everything the chunk did before has to keep working, and what the user asked for in earlier rounds stays fixed.\n" +
   "- What they want back the way it was goes back exactly: never write it from memory. Leave the tests that guard it " +
   "as they are.\n" +
@@ -56,17 +58,23 @@ export function chunkFixPrompt(
   return {
     ...alternative,
     name: "chunk_fix",
-    system: fixSystem(REPLY_FILE_RULES),
+    system: fixSystem(REPLY_FILE_RULES, PROVE_CAUSE_RULES),
     render: (input) => [{ role: "user", content: renderFix(input) }],
     loop: {
       ...alternative.loop,
-      system: `${fixSystem(LOOP_FILE_RULES)}\n\n${READ_BEFORE_RULE}`,
+      system: `${fixSystem(LOOP_FILE_RULES, PROVE_CAUSE_RULES + NOT_THE_CODE_RULE)}\n\n${READ_BEFORE_RULE}`,
       // Nothing it has to say, so a fix whose checks pass is done even when the model never calls `finish`.
       finish: z
         .strictObject({
           approach: z.string().optional().describe("What you fixed, in one sentence"),
+          notTheCode: notTheCodeField,
         })
-        .transform((said) => ({ approach: said.approach ?? approach, title, intent })),
+        .transform(({ notTheCode, ...said }) => ({
+          approach: said.approach ?? approach,
+          title,
+          intent,
+          ...(notTheCode ? { notTheCode } : {}),
+        })),
       isFrugal: true,
     },
   };

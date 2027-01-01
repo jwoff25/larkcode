@@ -6,6 +6,7 @@ import { errorMessage } from "./errors.js";
 import { GitHubClient, githubToken } from "./github.js";
 import { describeRepository } from "./github-tools.js";
 import { expandPath, type PermissionContext } from "./permissions.js";
+import { renderRunningProcesses, runningProcesses } from "./running-app.js";
 import { projectStateDir } from "./state-dir.js";
 
 /** Most entries of an attached folder the prompt lists. */
@@ -51,15 +52,20 @@ async function describeChatFiles(projectRoot: string): Promise<string> {
 }
 
 /**
- * The files the user has sent in the chat (see `chatFilesDir`), and the folders and repositories attached to it,
+ * The files the user has sent in the chat (see `chatFilesDir`), what runs from the project now, and the folders and repositories attached to it,
  * described for the prompt: each folder's top-level entries, and each repository's description, files and README (see
  * `describeRepository`), so the model knows they are there and what is in them before it reads with tools. Never throws
  * for a folder or a repository that can't be read: it says so instead.
  */
 export async function describeChatContext(projectRoot: string, tools: ChatToolsOptions): Promise<string> {
   const { folders, repositories } = await readChatContext(projectRoot, tools);
-  const chatFiles = await describeChatFiles(projectRoot);
-  if (folders.length === 0 && repositories.length === 0) return chatFiles;
+  const [chatFiles, running] = await Promise.all([
+    describeChatFiles(projectRoot),
+    runningProcesses(projectRoot, tools),
+  ]);
+  const app = renderRunningProcesses(running);
+  const local = app === undefined ? chatFiles : `${chatFiles}\n\n${app}`;
+  if (folders.length === 0 && repositories.length === 0) return local;
   const context: PermissionContext = { projectRoot: resolve(projectRoot), home: tools.home };
   const token = githubToken(tools.env);
   const client = new GitHubClient({
@@ -77,7 +83,7 @@ export async function describeChatContext(projectRoot: string, tools: ChatToolsO
     ),
   ]);
   return (
-    `${chatFiles}\n\n` +
+    `${local}\n\n` +
     "The user attached these to the chat for context. Read them with tools when they help: files in the folders " +
     'with {"tool": "read"}, and the repositories with {"tool": "github"}.\n\n' +
     parts.join("\n\n")

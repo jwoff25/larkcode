@@ -559,6 +559,55 @@ describe("chat models with tools", () => {
     expect(second).toContain("Remember the milk.");
   });
 
+  it("shows the planner what runs from the project and has it find a bug's cause first", async () => {
+    const { root, store } = await setup();
+    await writeFile(join(root, "server.mjs"), "export {};\n");
+    await writeFile(join(root, ".env"), "API_TOKEN=abc12345secret\n");
+    const planner = scriptedProvider(
+      [triage({ reply: "(looking)", tools: [{ tool: "app", path: ".", command: [] }] }), triage()].map((r) =>
+        JSON.stringify(r),
+      ),
+    );
+    const { options, questions, steps } = toolOptions(store);
+    const shell = { pid: 500, parentPid: 1, startedAt: 0, command: "-zsh", cwd: root };
+    const server = {
+      pid: 501,
+      parentPid: 500,
+      startedAt: Date.now() - 3_600_000,
+      command: "node server.mjs",
+      cwd: root,
+    };
+
+    await triageMessage(root, "the image download still fails", "code", {
+      providerFor: () => planner.provider,
+      tools: {
+        ...options,
+        listProcesses: async () => [shell, server],
+        terminals: () => [{ name: "Terminal 1", pid: 500, output: "TypeError: no font\r\ntoken abc12345secret\r\n" }],
+      },
+    });
+
+    const [first, second] = planner.requests.map((request) => request.messages[0]?.content ?? "");
+    expect(planner.requests[0]?.system).toContain("find the cause before you have any code changed");
+    expect(first).toContain("- `node server.mjs` (process 501, in Terminal 1), started 60 minutes ago.");
+    expect(first).toMatch(/Changed since it started: .*server\.mjs \(less than a minute ago\)/);
+    expect(first).not.toContain("TypeError: no font");
+    expect(second).toContain("Terminal 1 printed:\nTypeError: no font\ntoken ");
+    expect(second).not.toContain("abc12345secret");
+    expect(questions).toEqual([]);
+    expect(steps).toEqual(["Look at your running app and the Terminal panel"]);
+  });
+
+  it("keeps the running app from a chat that may not read the project", async () => {
+    const { root, store } = await setup();
+    await store.add({ kind: "project", projectRoot: root }, { list: "deny", rules: ["Read"], directories: [] });
+    const { options } = toolOptions(store);
+
+    const result = await runChatTool(root, { tool: "app", path: ".", command: [] }, options);
+
+    expect(result.status).toBe("denied");
+  });
+
   it("lets the explainer use tools too", async () => {
     const { root, store } = await setup();
     await writeFile(join(root, "a.txt"), "hello\n");

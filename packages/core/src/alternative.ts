@@ -2,6 +2,7 @@ import type { ModelProvider } from "@larkcode/providers";
 import { type Attempt, type Budget, isTestFile, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
+import { NotTheCodeError } from "./bug-hunt.js";
 import { missingChatFileIssues } from "./chat-files.js";
 import {
   type CheckOutcome,
@@ -46,7 +47,7 @@ import {
 import { renderDesignCode } from "./design-code.js";
 import { LarkCodeError } from "./errors.js";
 import { refineUniquePaths } from "./file-content.js";
-import { FileChangeSchema, type WithWholeFiles } from "./file-edits.js";
+import { FileChangeSchema, type FilesReply, type WithWholeFiles } from "./file-edits.js";
 import { FilesWriter } from "./files-writer.js";
 import { diagnoseFailure, diagnosisIssue, diagnosisNote, fixRoundGaveUp } from "./fix-diagnosis.js";
 import type { FixReviewer } from "./fix-review.js";
@@ -65,7 +66,7 @@ export const AlternativeReplySchema = z.strictObject({
   intent: z.string().min(1),
   files: z.array(FileChangeSchema).min(1).superRefine(refineUniquePaths),
 });
-export type AlternativeReply = z.infer<typeof AlternativeReplySchema>;
+export type AlternativeReply = z.infer<typeof AlternativeReplySchema> & Pick<FilesReply, "notTheCode">;
 
 /** An `AlternativeReply` with its edits applied: the full new contents of each file. */
 export type AlternativeOutput = WithWholeFiles<AlternativeReply>;
@@ -204,6 +205,7 @@ export interface WriteAlternativeContext {
  * to be fixed isn't written again: the chunker goes on from the code the user saw (see `chunkToFix`).
  * Problems go back to the chunker, up to `MAX_CHUNK_CODE_ROUNDS`. The line budget is best effort and never costs a
  * round: an oversized alternative that builds is kept, marked `overBudget`.
+ * @throws NotTheCodeError when the chunker finds that a chunk sent back to be fixed works, and the cause is elsewhere.
  * @throws LarkCodeError when the chunker fails or no alternative passes after the last round.
  */
 export async function writeAlternative(context: WriteAlternativeContext): Promise<CheckedAlternative> {
@@ -255,6 +257,7 @@ export async function writeAlternative(context: WriteAlternativeContext): Promis
       stopped = reason;
       break;
     }
+    if (value.notTheCode !== undefined && round === 1) throw new NotTheCodeError(value.notTheCode);
     const missingFiles = await missingChatFileIssues(git.cwd, value.files);
     if (missingFiles.length > 0 && round < MAX_CHUNK_CODE_ROUNDS) {
       problems = { previous: value, issues: missingFiles };

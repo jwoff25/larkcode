@@ -184,6 +184,7 @@ export function createWindowSession(options: WindowSessionOptions): WindowSessio
       permissionsFile: options.permissionsFile,
       confirmEndpoint: options.confirmEndpoint,
       renderPage: options.renderPage,
+      terminals: () => terminal.outputs(root),
     });
     await options.recents.add(root, now());
     const view = await service.handlers["session.getView"]({});

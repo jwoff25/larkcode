@@ -1,9 +1,11 @@
 import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ModelProvider } from "@larkcode/providers";
+import { scriptedProvider } from "@larkcode/providers/testing";
 import { describe, expect, it } from "vitest";
 import { isFixing } from "./chunk-fix.js";
 import { rejectedChunkRef } from "./chunk-state.js";
+import type { DeliveryEvent } from "./chunk-writer.js";
 import { LarkCodeError } from "./errors.js";
 import { fixChunk, reject } from "./reject.js";
 import { back } from "./rewind.js";
@@ -347,6 +349,34 @@ describe("fixChunk: sending the chunk on show back to be fixed", () => {
 
     expect(await exists(root, "src/sum.mjs")).toBe(false);
     expect(await store.readCursor()).toMatchObject({ phase: "PLAN_REVIEW" });
+  });
+
+  it("shows the chunk again as it was when its code turns out not to be at fault", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    await presentChunk(root, { providerFor: deliveryModels(EXPLANATIONS).providerFor, env });
+    const [cursor, plan] = await Promise.all([store.readCursor(), store.readPlan()]);
+    await fixChunk(root, { problem: "sum is still wrong in the app" });
+    const message = "The sum is right. Start your app again.";
+    const claim = (id: string) => ({
+      toolCalls: [{ id, name: "finish", input: { notTheCode: message } }],
+      finishReason: "tool-calls" as const,
+    });
+    const chunker = scriptedProvider([claim("1"), claim("2")], { toolCalls: true, maxContext: 200_000 });
+    const events: DeliveryEvent[] = [];
+
+    const again = await presentChunk(root, {
+      providerFor: () => chunker.provider,
+      env,
+      onProgress: (event) => events.push(event),
+    });
+
+    expect(again).toMatchObject({ isNew: false, phase: cursor.phase, chunk: { id: "001" } });
+    expect(events.at(-1)).toEqual({ type: "fix-not-the-code", message });
+    expect(await store.readCursor()).toEqual(cursor);
+    expect(await store.readPlan()).toEqual(plan);
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_V1);
+    // Nothing is left half done: the user can go on from here.
+    expect(await approve(root)).toMatchObject({ approved: "chunk", chunkId: "001" });
   });
 
   it("sends back a fix that returns the chunk unchanged", async () => {

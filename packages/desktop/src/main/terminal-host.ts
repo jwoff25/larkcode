@@ -1,8 +1,10 @@
-import { LarkCodeError } from "@larkcode/core";
+import { LarkCodeError, type TerminalOutput } from "@larkcode/core";
 import { type RpcServer, TERMINAL_LIMIT, type TerminalSummary, type TerminalView } from "@larkcode/rpc";
 
 /** The part of a pseudo-terminal process (node-pty's `IPty`) the host uses; faked in tests. */
 export interface PtyProcess {
+  /** The shell's process id, by which the programs started in it are found. */
+  readonly pid: number;
   onData(listener: (data: string) => void): { dispose(): void };
   onExit(listener: (event: { exitCode: number; signal?: number }) => void): { dispose(): void };
   write(data: string): void;
@@ -44,6 +46,8 @@ export interface TerminalHost {
   open(options: { cwd: string; cols: number; rows: number; terminalId?: string }): TerminalView;
   /** The shells running in `cwd`, oldest first. */
   list(cwd: string): TerminalSummary[];
+  /** What the shells running in `cwd` have printed, for the chat to look at, named in the order of their tabs. */
+  outputs(cwd: string): TerminalOutput[];
   /** @throws LarkCodeError when `terminalId` isn't a running shell (it ended, or the project changed). */
   write(terminalId: string, data: string): void;
   /** @throws LarkCodeError when `terminalId` isn't a running shell. */
@@ -217,6 +221,11 @@ export function createTerminalHost(options: TerminalHostOptions): TerminalHost {
       return [...running.values()]
         .filter((terminal) => terminal.cwd === cwd)
         .map(({ terminalId, shell }) => ({ terminalId, shell }));
+    },
+    outputs(cwd) {
+      return [...running.values()]
+        .filter((terminal) => terminal.cwd === cwd)
+        .map(({ pty, backlog }, i) => ({ name: `Terminal ${i + 1}`, pid: pty.pid, output: backlog }));
     },
     write(terminalId, data) {
       current(terminalId).pty.write(data);

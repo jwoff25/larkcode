@@ -293,6 +293,10 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
   private checksLeft = 0;
   private testsLeft = 0;
   private hasTriedEmptyFinish = false;
+  private hasRunAnything = false;
+  private hasClaimedWithoutRunning = false;
+  /** The files as they were handed to the model, for a fix that turns out to need no change. */
+  private readonly given: ChangedFiles;
   private readonly start: LoopStart<TInput>;
 
   /**
@@ -305,6 +309,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     private readonly context: ChunkLoopContext,
     previous: ChangedFiles = { files: [] },
   ) {
+    this.given = previous;
     this.changed = new Map([
       ...previous.files.map((file) => [file.path, file.content] as const),
       ...(previous.deleted ?? []).map((path) => [path, undefined] as const),
@@ -503,7 +508,10 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     const parsed = parseLeniently(this.prompt.loop.finish, call.input);
     if (call.problem !== undefined || !parsed.success) return invalidCall(call, parsed.error);
     if (failures > 0) return failed("Not finished: another call in this reply failed. Deal with that first.");
-    if (this.changed.size === 0 && !this.hasTriedEmptyFinish) {
+    if (parsed.data.notTheCode !== undefined) {
+      const refusal = this.notTheCodeRefusal();
+      if (refusal !== undefined) return failed(refusal);
+    } else if (this.changed.size === 0 && !this.hasTriedEmptyFinish) {
       this.hasTriedEmptyFinish = true;
       return failed(
         "You haven't changed any file. If you looked and the project already does everything the chunk asks, call " +
@@ -511,6 +519,19 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       );
     }
     return { output: "Handed over.", value: parsed.data };
+  }
+
+  /** Why the model can't say that the code isn't at fault, or undefined when it can. */
+  private notTheCodeRefusal(): string | undefined {
+    if (!this.holds(this.given)) {
+      return "You changed files, so leave out `notTheCode`. If the code was right as it was, put it back first.";
+    }
+    if (this.hasRunAnything || this.hasClaimedWithoutRunning) return undefined;
+    this.hasClaimedWithoutRunning = true;
+    return (
+      "You haven't run anything that shows the code works. Try to make the problem happen first, with a test or the " +
+      "checks. If nothing here can show it, call finish again and say so in `notTheCode`."
+    );
   }
 
   /** Runs one tool. A call that can't be run comes back as an error for the model to correct. */
@@ -678,6 +699,7 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
     if (content != null && exists)
       return failed(`${path} is a file of the project. Give the throwaway test another name.`);
     this.testsLeft -= 1;
+    this.hasRunAnything = true;
     const { result, output } = await this.runSingleTest(sha, { path, ...(content == null ? {} : { content }) });
     const where = before ? "on the project before your changes" : "on your changes";
     return { output: `${TEST_RESULTS[result]} ${where}:\n${output}` };
@@ -688,8 +710,10 @@ export class ChunkLoop<TInput, TOutput extends FilesReply> {
       return failed("No check runs left. Finish what you are sure of and call finish: LarkCode checks it once more.");
     }
     this.checksLeft -= 1;
+    this.hasRunAnything = true;
     const { git, baseSha, worktree, onChecking } = this.context;
-    const formatted = await this.formatChanges();
+    // A model that only looks whether the code works has changed nothing, and neither should its look.
+    const formatted = this.holds(this.given) ? [] : await this.formatChanges();
     const note =
       formatted.length === 0
         ? ""

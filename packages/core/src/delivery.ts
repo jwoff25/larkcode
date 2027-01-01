@@ -1,9 +1,11 @@
 import { resolve } from "node:path";
 import type { Chunk, Cursor, Phase, Plan, PlanChunk } from "@larkcode/schema";
+import { NotTheCodeError } from "./bug-hunt.js";
 import { forChunk } from "./call-log.js";
 import { applyChunk, chunkBeingFixed, takeBackWrittenFiles } from "./chunk-files.js";
+import { isFixing } from "./chunk-fix.js";
 import { chunkCheckpointLabel, currentChunk, withStatus } from "./chunk-state.js";
-import { type ChunkWriterOptions, writeChunk } from "./chunk-writer.js";
+import { type ChunkWriterOptions, type WrittenChunk, writeChunk } from "./chunk-writer.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
 import { moveTo, phaseAfterPresent, requirePhase } from "./phases.js";
@@ -45,6 +47,8 @@ export type NextChunkResult = ({ done: false } & PresentedChunk) | { done: true;
  * VERIFY when manual tests are on, otherwise at AWAIT_DECISION. A chunk the user approved before going back past it,
  * with nothing before it changed since, comes back at once, still approved, at AWAIT_DECISION (see `back`). At QUIZ, VERIFY or AWAIT_DECISION it only returns the
  * waiting chunk.
+ * A chunk sent back to be fixed whose code turns out not to be at fault is on show again as it was (`isNew` is false),
+ * after a `fix-not-the-code` event that says why.
  * @throws LarkCodeError at the wrong phase, when a model or check fails, or when the user changed one of the
  * chunk's files while it was being written (the session then goes back to GENERATE_CHUNK, and any of the chunk's
  * files already written are put back as they were). A chunk being fixed stays in the files until the fix is ready, and
@@ -66,19 +70,7 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
   const skipped: PlanChunk[] = [];
 
   if (cursor.phase === "QUIZ" || cursor.phase === "VERIFY" || cursor.phase === "AWAIT_DECISION") {
-    const { planChunk, index } = currentChunk(plan, cursor);
-    const chunk = await store.readChunk(planChunk.id);
-    const { phase } = cursor;
-    return {
-      done: false,
-      chunk,
-      planChunk,
-      position: index + 1,
-      total: plan.chunks.length,
-      isNew: false,
-      skipped,
-      phase,
-    };
+    return waitingChunk(store, plan, cursor, cursor.phase);
   }
 
   let chunk: Chunk | undefined;
@@ -86,10 +78,19 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
   while (cursor.phase === "GENERATE_CHUNK" || cursor.phase === "ALTERNATIVE") {
     const { planChunk, index } = currentChunk(plan, cursor);
     const how = cursor.phase === "ALTERNATIVE" ? "alternative" : "planned";
-    const written =
-      planChunk.status === "skipped"
-        ? undefined
-        : await forChunk(planChunk.id, () => writeChunk({ root, store, git, plan, index, options, now }, how));
+    let written: WrittenChunk | undefined;
+    try {
+      if (planChunk.status !== "skipped") {
+        written = await forChunk(planChunk.id, () => writeChunk({ root, store, git, plan, index, options, now }, how));
+      }
+    } catch (err) {
+      if (!(err instanceof NotTheCodeError) || !isFixing(planChunk)) throw err;
+      options.onProgress?.({ type: "fix-not-the-code", message: err.message });
+      const phase = await phaseBeforeFix(store);
+      plan = await withoutLastAttempt(store, plan, planChunk);
+      cursor = await moveTo(store, cursor, phase, { now });
+      return waitingChunk(store, plan, cursor, phase);
+    }
     if (written) {
       ({ chunk, isApproved } = written);
       await store.writeChunk(chunk);
@@ -140,6 +141,37 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
     skipped,
     phase,
   };
+}
+
+/** The chunk that waits for the user at `phase`, as it was last shown. */
+async function waitingChunk(
+  store: HarnessStore,
+  plan: Plan,
+  cursor: Cursor,
+  phase: PresentedChunk["phase"],
+): Promise<NextChunkResult> {
+  const { planChunk, index } = currentChunk(plan, cursor);
+  const chunk = await store.readChunk(planChunk.id);
+  const position = index + 1;
+  return { done: false, chunk, planChunk, position, total: plan.chunks.length, isNew: false, skipped: [], phase };
+}
+
+/** Where the chunk on show waited when the user sent it back to be fixed. */
+async function phaseBeforeFix(store: HarnessStore): Promise<PresentedChunk["phase"]> {
+  const sentBack = (await store.readLog()).findLast(
+    (event) => event.type === "transition" && event.to === "ALTERNATIVE" && event.from !== "PRESENT",
+  );
+  const from = sentBack?.type === "transition" ? sentBack.from : undefined;
+  if (from === "QUIZ" || from === "VERIFY" || from === "AWAIT_DECISION") return from;
+  return phaseAfterPresent(await store.readConfig());
+}
+
+/** Takes back the newest attempt of `planChunk`, a fix it turned out not to need, so it is on show as it was. */
+async function withoutLastAttempt(store: HarnessStore, plan: Plan, planChunk: PlanChunk): Promise<Plan> {
+  const shown: PlanChunk = { ...planChunk, status: "presented", attempts: planChunk.attempts.slice(0, -1) };
+  const restored = { chunks: plan.chunks.map((chunk) => (chunk.id === planChunk.id ? shown : chunk)) };
+  await store.writePlan(restored);
+  return restored;
 }
 
 /**

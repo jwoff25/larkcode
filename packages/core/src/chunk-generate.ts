@@ -8,6 +8,7 @@ import {
   type PlanItem,
 } from "@larkcode/schema";
 import { narrate, narrateOpen } from "./activity.js";
+import { NOT_THE_CODE_RULE, PROVE_CAUSE_RULES } from "./bug-hunt.js";
 import { changedFiles } from "./changed-files.js";
 import { type CheckStep, type CheckWorktree, smokeSteps } from "./checks.js";
 import {
@@ -22,6 +23,7 @@ import {
   EXISTING_TESTS_RULE,
   existingTests,
   FinishChunkSchema,
+  FinishFixSchema,
   ownFileRules,
   REPLY_FILE_RULES,
   RETURN_FIXED_FILES,
@@ -140,7 +142,9 @@ export function chunkGeneratePrompt(
 ): FilesPrompt<ChunkGeneratePromptInput, ChunkCodeReply> {
   const wiringFiles = wiringFilesOf(existingPaths);
   const options = { anyFile: chunk.wholeRequest === true, tests: existingTests(existingPaths) };
-  const system = (rules: FileChangeRules) =>
+  /** A small change or an added fix may be a bug the user reported. */
+  const mayBeBug = chunk.wholeRequest === true || chunk.addedFix !== undefined;
+  const system = (rules: FileChangeRules, causeRules: string) =>
     "You are the chunker in LarkCode, a coding harness that delivers an implementation to a human in small " +
     "chunks, each reviewed and explained before the next.\n\n" +
     "Write the code for one chunk of the plan, on top of the project exactly as it is now. Rules:\n" +
@@ -162,17 +166,18 @@ export function chunkGeneratePrompt(
     `- ${WIRING_RULE}\n` +
     `- ${DEPENDENCY_FILE_RULE}\n` +
     "- Follow the conventions the user's edits taught.\n" +
-    `- If the project already does everything the chunk asks, ${rules.nothingToDo}.\n\n` +
+    `- If the project already does everything the chunk asks, ${rules.nothingToDo}.\n` +
+    (mayBeBug ? `\nWhen the user reported a bug:\n${causeRules}\n` : "\n") +
     `${CODE_CRAFT_RULES}\n\n` +
     writingGuide("code");
   return {
     role: "chunker",
     name: "chunk_code",
-    system: system(REPLY_FILE_RULES),
+    system: system(REPLY_FILE_RULES, PROVE_CAUSE_RULES),
     schema: chunkCodeOutputSchema(chunk.files, wiringFiles, options),
     loop: {
-      system: system(LOOP_FILE_RULES),
-      finish: FinishChunkSchema,
+      system: system(LOOP_FILE_RULES, PROVE_CAUSE_RULES + NOT_THE_CODE_RULE),
+      finish: mayBeBug ? FinishFixSchema : FinishChunkSchema,
       pathProblem: chunkPathRule(chunk.files, wiringFiles, options),
       ...(options.anyFile ? {} : ownFileRules(chunk.files)),
       // A small change done in one chunk has a brief for a design, all of it about the chunk.

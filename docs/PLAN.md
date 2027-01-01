@@ -468,6 +468,18 @@ slicing finished code pushed the chunker towards delivering it design-first (all
   fails, N+1 is written afresh. What its writing says (steps, notes, reasoning) is kept out of the chat while the user
   reviews (`BackgroundOutput`); when they approve before it is done, the approval's turn shows it from the start and
   goes on live.
+- **Finding a bug's cause first** (`bug-hunt.ts`, `running-app.ts`). A model that is told "it still doesn't work" tends to
+  rewrite working code. So the chat's prompt has it read the evidence first, ask whether the user runs the code it
+  reads, and only then route a fix, with the evidence in its brief. Nothing in it is specific to a language.
+  - Every chat message comes with what runs from the project: the programs started in the app's terminals or running in
+    the project's folder (`ps` with `lsof` or `/proc`; PowerShell on Windows, where only the command line tells), when
+    each started, and which project files changed since. The chat's `app` tool adds the end of what the Terminal panel
+    printed, with env values hidden. It counts as reading the project, so it doesn't ask.
+  - The chunker has to see the problem happen before it fixes it, when a test can show it. In a loop it can finish with
+    `notTheCode` instead of a change, once it has run something: a chunk sent back to be fixed is then on show again as
+    it was (`NotTheCodeError`, `nextChunk`), a fix or small change of its own is skipped, and the user reads why.
+  - After a fix or a small change, `restartNotice` tells the user when their app is older than the change and nothing
+    in it has started again since. LarkCode can't know whether an app reloads itself, so it says "if".
 - **Unrelated fixes** (`queued-fixes.ts`). When the user reports a problem while a chunk is on show, the chat decides
   whether it belongs to that chunk: it is about what the chunk changes, or the chunk caused it. The user can't approve
   the chunk until that is decided. If it belongs, the chunk is sent back to be fixed (`fix-chunk`). If not, or when it

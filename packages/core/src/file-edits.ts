@@ -97,6 +97,8 @@ export function resolveChange(change: FileChange, current: string | undefined): 
 /** A model's reply that changes files, and the same reply with every file's whole new contents. */
 export interface FilesReply {
   files: FileChange[];
+  /** On a fix that changes nothing: what the user should know and do, as the code isn't at fault (see `bug-hunt.ts`). */
+  notTheCode?: string;
 }
 export type WithWholeFiles<T extends FilesReply> = Omit<T, "files"> & ChangedFiles;
 

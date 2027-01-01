@@ -27,6 +27,7 @@ import {
   EXPLAIN_MODE_ACCESS,
   type SessionMethod,
   type SessionService,
+  type SessionServiceOptions,
 } from "./session-service.js";
 
 const A = "export const a = 1;\n";
@@ -133,7 +134,12 @@ async function repo(): Promise<string> {
 
 type Sent = { [N in NotificationName]: { name: N; params: NotificationParams<N> } }[NotificationName];
 
-function start(root: string, replies: Partial<Record<Role, unknown[]>>, onSent: (sent: Sent) => void = () => {}) {
+function start(
+  root: string,
+  replies: Partial<Record<Role, unknown[]>>,
+  onSent: (sent: Sent) => void = () => {},
+  running: Pick<SessionServiceOptions, "terminals" | "listProcesses"> = {},
+) {
   const sent: Sent[] = [];
   const ready: ReadyStep[] = [];
   const onStart = vi.fn();
@@ -151,6 +157,7 @@ function start(root: string, replies: Partial<Record<Role, unknown[]>>, onSent: 
       sent.push(notification);
       onSent(notification);
     },
+    ...running,
   });
   services.push(service);
   // These tests script the answer key and a plan cut from it, so every project they set up plans that way.
@@ -1935,6 +1942,37 @@ describe("the desktop session service", () => {
         "Everything as it was is saved in the checkpoint `refs/larkcode/checkpoints/before-restart`, in case you want it back.",
         "Back at the LLD's review. Approve the LLD to start the chunks again, or tell me what to change.",
       ]);
+    });
+
+    it("says that the app has to be started again when it was running before the fix", async () => {
+      const root = await repo();
+      await presentFirstChunk(root, {});
+      const fixed = {
+        approach: "Fixed.",
+        title: "Add src/a.mjs",
+        intent: "Exports a.",
+        files: [{ path: "src/a.mjs", content: A_FUNCTION }],
+      };
+      const startedAt = Date.now() - 47 * 60_000;
+      const chat = start(
+        root,
+        {
+          planner: [triage("quick", 5, "I'll fix it.")],
+          chunker: [fixed],
+          explainer: [explanation("src/a.mjs", 3, true)],
+        },
+        undefined,
+        {
+          terminals: () => [{ name: "Terminal 1", pid: 500, output: "" }],
+          listProcesses: async () => [{ pid: 501, parentPid: 500, startedAt, command: "node server.js", cwd: root }],
+        },
+      );
+
+      const { notices } = await chat.handlers["session.chat"]({ message: "a is wrong when I run it", mode: "code" });
+
+      expect(notices.at(-1)).toContain(
+        "Your app was already running before this change: `node server.js` in Terminal 1, started 47 minutes ago.",
+      );
     });
 
     it("fixes the chunk on show when the user reports a problem with it mid-chunk", async () => {

@@ -29,6 +29,8 @@ import {
 } from "./chat.js";
 import { listChatFiles } from "./chat-files.js";
 import { chatHistory, currentTaskTurns } from "./chat-history.js";
+import type { DeliveryEvent } from "./chunk-writer.js";
+import { nextChunk } from "./delivery.js";
 import { LarkCodeError } from "./errors.js";
 import { initHarness } from "./init.js";
 import { ATTACHMENTS_DIR, HARNESS_FILES, HarnessStore } from "./store.js";
@@ -482,6 +484,24 @@ describe("startSmallChange", () => {
     const spec = await store.readText(HARNESS_FILES.spec);
     expect(spec).toContain("fix the spacing and the logo");
     expect(spec).toContain("Point the logo at /logo.svg.");
+  });
+
+  it("changes nothing and says why when the bug turns out not to be in the code", async () => {
+    const root = await idleProject();
+    await startSmallChange(root, { request: "the hero is still wrong", change });
+    const message = "The hero is right in the code. Start your app again.";
+    const claim = (id: string) => ({
+      toolCalls: [{ id, name: "finish", input: { notTheCode: message } }],
+      finishReason: "tool-calls" as const,
+    });
+    const { provider, requests } = scriptedProvider([claim("1"), claim("2")], { toolCalls: true, maxContext: 200_000 });
+    const events: DeliveryEvent[] = [];
+
+    const result = await nextChunk(root, { providerFor: () => provider, env: {}, onProgress: (e) => events.push(e) });
+
+    expect(result).toMatchObject({ done: true, skipped: [{ id: "001" }] });
+    expect(events).toContainEqual({ type: "fix-not-the-code", message });
+    expect(requests[0]?.system).toContain("When the user reported a bug:");
   });
 
   it("works from the request alone when the planner left the change out, and keeps the project's own checks", async () => {

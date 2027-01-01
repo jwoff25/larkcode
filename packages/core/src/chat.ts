@@ -30,6 +30,7 @@ import {
 import { z } from "zod";
 import { type LoadedAttachments, NO_ATTACHMENTS, removeUnusedAttachments, withAttachments } from "./attachments.js";
 import { keepForNextPlan } from "./big-requests.js";
+import { FIND_CAUSE_GUIDE } from "./bug-hunt.js";
 import { describeChatContext, withChatContext } from "./chat-context.js";
 import {
   type Conversation,
@@ -234,13 +235,14 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "(restart-plan, restart-spec or start-fresh). While a design is under review, this is only for a request that has nothing to do with " +
     "that design; otherwise it is feedback. " +
     "A problem the user reports or a small fix they ask for while the task's chunks are being " +
-    "delivered is different. Never choose quick then. First decide whether it belongs to the chunk on show, from what the facts say " +
+    "delivered is different. Never choose quick then. When the code isn't at fault (see below), choose answer. Otherwise first decide whether it belongs to the chunk on show, from what the facts say " +
     "that chunk does and which files it changes:\n" +
     "- It belongs when it is about what the chunk adds or changes, or when the chunk caused it: choose session " +
     "fix-chunk, with the problem and your fix in note, even when the fix belongs in an earlier chunk's file.\n" +
     "- Otherwise choose session queue-fix: the fix becomes a chunk of its own, planned in the background, and the chunk " +
     "on show isn't touched. That the user came across it while trying the chunk, or can't test the chunk because of it, " +
-    "doesn't make it part of it. Be quick: size it up from what you see, and leave finding the exact cause to the chunk. " +
+    "doesn't make it part of it. Be quick: look at the running app and its output once, put any error you find in note, " +
+    "and leave finding the exact cause to the chunk. " +
     "reply says that it isn't part of the chunk on show, in one sentence; the app then asks whether it comes next or " +
     "last, so don't ask that or say when it comes.\n" +
     "When you can't tell, choose queue-fix. When the user says where they want the fix, do as they say. With several " +
@@ -249,7 +251,7 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
     "answer, whatever the conversation says was approved before. " +
     "Never say you did something you didn't: answer moves nothing in the session, so don't claim you approved, " +
     "wrote, reset or started anything, except what the tools you ran did, as their results show. Be direct and concise; write like a senior engineer pairing with the user.\n\n" +
-    `${CHAT_TOOLS_GUIDE}\n\n` +
+    `${FIND_CAUSE_GUIDE}\n\n${CHAT_TOOLS_GUIDE}\n\n` +
     writingGuide("chat"),
   schema: TriageSchema,
   render: ({

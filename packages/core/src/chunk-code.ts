@@ -2,6 +2,7 @@ import type { ModelProvider } from "@larkcode/providers";
 import { type Budget, fileKind, isTestFile, type PlanChunk } from "@larkcode/schema";
 import { z } from "zod";
 import { narrate } from "./activity.js";
+import { notTheCodeField } from "./bug-hunt.js";
 import { missingChatFileIssues } from "./chat-files.js";
 import {
   type CheckOutcome,
@@ -30,7 +31,7 @@ import { renderDesignCode } from "./design-code.js";
 import { isEnvFile } from "./env-files.js";
 import { LarkCodeError } from "./errors.js";
 import { refineUniquePaths } from "./file-content.js";
-import { FILE_CHANGES_RULE, type FileChange, FileChangeSchema, type WithWholeFiles } from "./file-edits.js";
+import { FILE_CHANGES_RULE, FileChangeSchema, type FilesReply, type WithWholeFiles } from "./file-edits.js";
 import { FilesWriter } from "./files-writer.js";
 import { diagnoseFailure, diagnosisIssue, diagnosisNote, type FixDiagnosis, fixRoundGaveUp } from "./fix-diagnosis.js";
 import { isGeneratedPath, isLockfile } from "./generated-files.js";
@@ -49,8 +50,7 @@ export const MAX_CHUNK_CODE_ROUNDS = 3;
 export const MAX_DEPARTURE_DIFF_CHARS = 20_000;
 
 /** The chunker's reply for one chunk: each file it changes, as small edits or whole. */
-export interface ChunkCodeReply {
-  files: FileChange[];
+export interface ChunkCodeReply extends FilesReply {
   /** On a fix: what the chunker found the failure's cause to be, before it changed anything. */
   diagnosis?: string;
 }
@@ -195,6 +195,9 @@ export const FinishChunkSchema = z.strictObject({
   diagnosis: z.string().optional().describe("Only after fixing a failure: what had caused it, in a sentence or two"),
 });
 
+/** The same for a chunk that is a fix the user asked for, which may turn out to need no change. */
+export const FinishFixSchema = FinishChunkSchema.extend({ notTheCode: notTheCodeField });
+
 /** A file as it is now and as the plan expected to leave it after this chunk; undefined means it doesn't exist. */
 export interface ChunkFileState {
   path: string;
@@ -323,7 +326,9 @@ export type ChunkCodeEvent =
    * No attempt passed its checks, so LarkCode delivered the one that got furthest rather than stop; `message` names
    * the failing check and its error, for the user to fix (in the chat, or by rejecting the chunk).
    */
-  | { type: "chunk-unchecked"; message: string };
+  | { type: "chunk-unchecked"; message: string }
+  /** A fix changed nothing, as the code isn't at fault; `message` says what is and what to do, for the user. */
+  | { type: "fix-not-the-code"; message: string };
 
 /** What `rewriteChunk` needs. */
 export interface RewriteChunkContext {
@@ -522,7 +527,10 @@ export async function writeCheckedChunkFiles<TInput extends { problems?: ChunkPr
     const sha = await git.commitFiles({ base: baseSha, files, deleted, message: `LarkCode: chunk ${chunk.id}` });
     const lines = await git.chunkLines(baseSha, sha);
     // No change means the project already has the chunk's code: the caller skips the chunk.
-    if (lines.total === 0) return { sha, output: value };
+    if (lines.total === 0) {
+      if (value.notTheCode !== undefined) onProgress({ type: "fix-not-the-code", message: value.notTheCode });
+      return { sha, output: value };
+    }
     const sizes = checkBudget([chunk], [lines], budget);
     const changed = await Promise.all(
       value.files.map(async (file) => ({

@@ -1,6 +1,6 @@
 import { TERMINAL_LIMIT } from "@larkcode/rpc";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fakeSpawn } from "./fake-pty.js";
+import { FIRST_PID, fakeSpawn } from "./fake-pty.js";
 import {
   createTerminalHost,
   defaultShell,
@@ -159,6 +159,20 @@ describe("a window's terminal", () => {
     terminals.kill(opened[0]?.terminalId ?? "");
     expect(terminals.open({ cwd: "/work/demo", cols: 80, rows: 24 }).terminalId).toBe(`terminal-${TERMINAL_LIMIT + 1}`);
     terminals.dispose();
+  });
+
+  it("gives the chat each shell's output and process, named as the tabs are", () => {
+    const { spawn, started } = fakeSpawn();
+    const host = createTerminalHost({ spawn, notify: vi.fn(), env: {}, platform: "linux" });
+    host.open({ cwd: "/project", cols: 80, rows: 24 });
+    host.open({ cwd: "/project", cols: 80, rows: 24 });
+    started[1]?.print("listening on 3000\r\n");
+
+    expect(host.outputs("/project")).toEqual([
+      { name: "Terminal 1", pid: FIRST_PID, output: "" },
+      { name: "Terminal 2", pid: FIRST_PID + 1, output: "listening on 3000\r\n" },
+    ]);
+    expect(host.outputs("/other")).toEqual([]);
   });
 
   it("keeps only the end of a long backlog", () => {

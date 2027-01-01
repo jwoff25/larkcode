@@ -3,6 +3,7 @@ import { scriptedProvider } from "@larkcode/providers/testing";
 import type { PlanChunk } from "@larkcode/schema";
 import { describe, expect, it } from "vitest";
 import { writeAlternative } from "./alternative.js";
+import { NotTheCodeError } from "./bug-hunt.js";
 import { CheckWorktree } from "./checks.js";
 import type { FileContent } from "./git.js";
 import { GitHelper } from "./git.js";
@@ -134,6 +135,47 @@ describe("a fix to the chunk the user sent back", () => {
 
     expect(await fileOf("src/server.mjs")).toBe(SERVER.replace("1", "3000"));
     expect(await fileOf("src/page.mjs")).toBe(PAGE);
+  });
+
+  describe("when the code turns out to work", () => {
+    const uses = (...toolCalls: ToolCall[]) => ({ toolCalls, finishReason: "tool-calls" as const });
+    const LOOP = { toolCalls: true, maxContext: 200_000 };
+    const FOUND = "The port is 3000 already. Start your app again.";
+    const claim = (id: string) => uses({ id, name: "finish", input: { notTheCode: FOUND } });
+
+    it("ends without a change and says why, once the model has run something", async () => {
+      const { fix } = await sentBack();
+      const chunker = scriptedProvider([uses({ id: "1", name: "run_checks", input: {} }), claim("2")], LOOP);
+
+      await expect(fix(chunker)).rejects.toThrow(new NotTheCodeError(FOUND));
+
+      expect(chunker.requests).toHaveLength(2);
+      expect(chunker.requests[0]?.system).toContain("See the problem happen before you change anything");
+      expect(chunker.requests[0]?.system).toContain("`notTheCode`");
+    });
+
+    it("has a model that ran nothing try first, and then takes its word", async () => {
+      const { fix } = await sentBack();
+      const chunker = scriptedProvider([claim("1"), claim("2")], LOOP);
+
+      await expect(fix(chunker)).rejects.toThrow(new NotTheCodeError(FOUND));
+
+      expect(chunker.requests[1]?.messages.at(-1)?.toolResults?.[0]?.output).toContain("You haven't run anything");
+    });
+
+    it("doesn't take it from a model that changed the files", async () => {
+      const { fix } = await sentBack();
+      const edit = { id: "1", name: "edit_file", input: { path: "src/server.mjs", edits: [EDIT] } };
+      const chunker = scriptedProvider(
+        [uses(edit), claim("2"), uses({ id: "3", name: "finish", input: { approach: "Uses port 3000." } })],
+        LOOP,
+      );
+
+      const fileOf = await fix(chunker);
+
+      expect(chunker.requests[2]?.messages.at(-1)?.toolResults?.[0]?.output).toContain("You changed files");
+      expect(await fileOf("src/server.mjs")).toBe(SERVER.replace("1", "3000"));
+    });
   });
 
   it("shows such a model a file as it was before the chunk, to put something back", async () => {
