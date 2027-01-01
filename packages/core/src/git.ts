@@ -128,6 +128,12 @@ function literalPath(path: string): string {
   return `:(literal)${path}`;
 }
 
+/** A whole object id, SHA-1 or SHA-256, as opposed to a ref or a shortened id. */
+const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/** How many commits' file listings a helper keeps: a step compares a few commits, and a large project's are big. */
+const MAX_TREE_LISTINGS = 8;
+
 /** Mode for files new to the tree: a regular, non-executable file. */
 const REGULAR_FILE_MODE = "100644";
 
@@ -176,6 +182,8 @@ export class GitHelper {
   // Caching them saves several git processes per commit, which matters on Windows, where each one is slow to start.
   private repoPaths: Promise<RepoPaths> | undefined;
   private identity: Promise<Record<string, string>> | undefined;
+  /** What `treeFiles` read, by commit, oldest first. */
+  private readonly treeListings = new Map<string, Promise<ReadonlyMap<string, TreeEntry>>>();
 
   constructor(
     readonly cwd: string,
@@ -302,10 +310,10 @@ export class GitHelper {
     message: string;
   }): Promise<string> {
     const { base, files, deleted = [], parent = base, message } = options;
-    const [{ gitDir, prefix }, identity, modes] = await Promise.all([
+    const [{ gitDir, prefix }, identity, existing] = await Promise.all([
       this.paths(),
       this.identityEnv(),
-      this.treeModes(base),
+      this.treeFiles(base),
     ]);
     const tmpIndex = join(gitDir, `larkcode-index-${process.pid}-${randomUUID()}`);
     try {
@@ -315,7 +323,7 @@ export class GitHelper {
       for (const file of files) {
         const blob = await this.blobFor(file);
         const path = prefix + file.path;
-        entries.push(`${modes.get(path) ?? REGULAR_FILE_MODE} ${blob}\t${path}`);
+        entries.push(`${existing.get(path)?.mode ?? REGULAR_FILE_MODE} ${blob}\t${path}`);
       }
       if (entries.length > 0) {
         await this.git(["update-index", "--index-info"], { env, input: `${entries.join("\n")}\n` });
@@ -553,25 +561,12 @@ export class GitHelper {
 
   /** The file paths in commit `sha` below `cwd`, relative to `cwd`, as POSIX paths. Submodules are left out. */
   async listFilesAt(sha: string): Promise<string[]> {
-    // Files only: a submodule or nested repository is a "commit" entry, with no text to read.
-    const listing = await this.git(["ls-tree", "-r", "-z", sha]);
-    return listing
-      .split("\0")
-      .filter((entry) => entry.split(" ")[1] === "blob")
-      .map((entry) => entry.slice(entry.indexOf("\t") + 1));
+    return [...(await this.treeFiles(sha)).keys()];
   }
 
   /** Each file path in commit `sha` below `cwd` (relative to `cwd`) mapped to its blob id. */
   async blobIds(sha: string): Promise<Map<string, string>> {
-    const listing = await this.git(["ls-tree", "-r", "-z", sha]);
-    const ids = new Map<string, string>();
-    for (const entry of listing.split("\0")) {
-      // Each entry is "<mode> <type> <object>\t<path>".
-      const [meta, path] = entry.split("\t");
-      const [, type, id] = meta?.split(" ") ?? [];
-      if (path !== undefined && type === "blob" && id !== undefined) ids.set(path, id);
-    }
-    return ids;
+    return new Map([...(await this.treeFiles(sha))].map(([path, { blob }]) => [path, blob]));
   }
 
   /** Every checkpoint under `refs/larkcode/checkpoints/`, newest first. */
@@ -669,11 +664,7 @@ export class GitHelper {
 
   /** The text of `path` in commit `sha`, or undefined when the commit has no such file. Paths are as for `showFile`. */
   async tryShowFile(sha: string, path: string): Promise<string | undefined> {
-    // ls-tree also lists a file or symbolic link standing where a parent folder of `path` would be, so only an exact
-    // blob entry counts.
-    const listing = await this.git(["ls-tree", "-z", sha, "--", path]);
-    const isBlob = listing.split("\0").some((entry) => entry.endsWith(`\t${path}`) && entry.split(" ")[1] === "blob");
-    return isBlob ? this.showFile(sha, path) : undefined;
+    return (await this.treeFiles(sha)).has(path) ? this.showFile(sha, path) : undefined;
   }
 
   /**
@@ -806,17 +797,33 @@ export class GitHelper {
     await this.git(["clean", "-fdq", ...kept.flatMap((folder) => ["-e", `/${escapedPattern(folder)}/`])]);
   }
 
-  /** Each blob path in `sha`'s tree mapped to its mode, such as `100755` for executables. */
-  private async treeModes(sha: string): Promise<Map<string, string>> {
-    const listing = await this.git(["ls-tree", "-r", "-z", sha]);
-    const modes = new Map<string, string>();
-    for (const entry of listing.split("\0")) {
+  /**
+   * The files in commit `sha` below `cwd`, by path relative to `cwd`. A step asks about the same commits many times
+   * over, and a commit never changes, so the latest few are kept. A ref's name can come to mean another commit, so only
+   * those asked for by full id are.
+   */
+  private treeFiles(sha: string): Promise<ReadonlyMap<string, TreeEntry>> {
+    const kept = this.treeListings.get(sha);
+    if (kept) return kept;
+    const files = this.readTreeFiles(sha);
+    if (!FULL_SHA.test(sha)) return files;
+    this.treeListings.set(sha, files);
+    files.catch(() => this.treeListings.delete(sha));
+    const oldest = this.treeListings.keys().next();
+    if (this.treeListings.size > MAX_TREE_LISTINGS && !oldest.done) this.treeListings.delete(oldest.value);
+    return files;
+  }
+
+  private async readTreeFiles(sha: string): Promise<ReadonlyMap<string, TreeEntry>> {
+    const files = new Map<string, TreeEntry>();
+    for (const entry of (await this.git(["ls-tree", "-r", "-z", sha])).split("\0")) {
       // Each entry is "<mode> <type> <object>\t<path>".
       const tab = entry.indexOf("\t");
-      if (tab === -1) continue;
-      modes.set(entry.slice(tab + 1), entry.slice(0, entry.indexOf(" ")));
+      const [mode, type, blob] = entry.slice(0, Math.max(tab, 0)).split(" ");
+      // Files only: a submodule or nested repository is a "commit" entry, with no text to read.
+      if (type === "blob" && mode !== undefined && blob !== undefined) files.set(entry.slice(tab + 1), { mode, blob });
     }
-    return modes;
+    return files;
   }
 
   /** Use the user's git identity when they have one; otherwise commit as LarkCode rather than fail. */

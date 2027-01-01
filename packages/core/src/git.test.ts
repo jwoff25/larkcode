@@ -198,6 +198,25 @@ describe("GitHelper", () => {
     expect(await helper.listFilesAt(sha)).toEqual(["README.md"]);
   });
 
+  it("reads a commit's files once, but looks again when a ref is asked for by name", async () => {
+    const root = await makeRepoWithCommit(await tempDir());
+    const helper = new GitHelper(root);
+    const first = (await helper.headSha()) ?? "";
+    expect(await helper.listFilesAt("HEAD")).toEqual(["README.md"]);
+    expect(await helper.listFilesAt(first)).toEqual(["README.md"]);
+
+    await mkdir(join(root, "src"));
+    await writeFile(join(root, "src", "a.mjs"), "export const a = 1;\n");
+    git(root, "add", "src");
+    git(root, "commit", "--quiet", "-m", "second");
+
+    expect(await helper.listFilesAt("HEAD")).toEqual(["README.md", "src/a.mjs"]);
+    expect(await helper.listFilesAt(first)).toEqual(["README.md"]);
+    expect(await helper.tryShowFile("HEAD", "src/a.mjs")).toBe("export const a = 1;\n");
+    expect(await helper.tryShowFile("HEAD", "src")).toBeUndefined();
+    expect(await helper.tryShowFile(first, "src/a.mjs")).toBeUndefined();
+  });
+
   it("reports a missing folder as a LarkCodeError", async () => {
     const missing = join(await tempDir(), "missing");
     await expect(new GitHelper(missing).isRepo()).rejects.toThrow(/Could not run git in/);

@@ -1,8 +1,10 @@
-import { writeFile } from "node:fs/promises";
+import { cp, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelProvider, TextRequest } from "@larkcode/providers";
 import { scriptedProvider } from "@larkcode/providers/testing";
 import type { PlanItem, QuizMode, Role } from "@larkcode/schema";
+import { afterAll } from "vitest";
 import type { PlannedChunk } from "./chunk-plan.js";
 import { type NextChunkOptions, nextChunk, type PresentedChunk } from "./delivery.js";
 import { initHarness } from "./init.js";
@@ -13,6 +15,47 @@ import { approve } from "./session.js";
 import { writeSpec } from "./spec.js";
 import { HarnessStore } from "./store.js";
 import { makeRepoWithCommit, specDraftFixture } from "./test-utils.js";
+
+/** The fixture projects this test file has built, by what they were built from, each in a temporary folder of its own. */
+const templates = new Map<string, Promise<string>>();
+
+afterAll(async () => {
+  for (const building of templates.values()) {
+    const dir = await building.catch(() => undefined);
+    if (dir === undefined) continue;
+    await rm(new HarnessStore(dir).dir, { recursive: true, force: true, maxRetries: 5 });
+    await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
+  templates.clear();
+});
+
+/**
+ * Fills the empty folder `dir` with the project `build` makes, state folder included. `build` starts dozens of git
+ * processes, so it runs once per test file for each `key`, and every project after that is a copy.
+ */
+async function copyOfProject(
+  dir: string,
+  key: string,
+  build: (dir: string) => Promise<void>,
+): Promise<{ root: string; store: HarnessStore }> {
+  let template = templates.get(key);
+  if (!template) {
+    template = (async () => {
+      const built = await realpath(await mkdtemp(join(tmpdir(), "larkcode-template-")));
+      await build(built);
+      return built;
+    })();
+    templates.set(key, template);
+  }
+  const from = await template;
+  const store = new HarnessStore(dir);
+  // With their times, so that git trusts the copied index as much as it did the original.
+  await cp(from, dir, { recursive: true, preserveTimestamps: true });
+  await cp(new HarnessStore(from).dir, store.dir, { recursive: true, preserveTimestamps: true });
+  // The record names the project's folder.
+  await store.writeProjectRecord();
+  return { root: dir, store };
+}
 
 /** Imports every module in src/, so a missing import fails the build. */
 export const BUILD_SCRIPT = `import { existsSync, readdirSync } from "node:fs";
@@ -65,6 +108,15 @@ export async function deliveringProject(
   },
   quizMode: QuizMode = "off",
 ): Promise<{ root: string; store: HarnessStore }> {
+  const key = JSON.stringify(["answer-key", setup, quizMode]);
+  return copyOfProject(dir, key, (root) => buildDeliveringProject(root, setup, quizMode));
+}
+
+async function buildDeliveringProject(
+  dir: string,
+  setup: { answerKey: Record<string, string>; plan: { chunks: PlannedChunk[] } },
+  quizMode: QuizMode,
+): Promise<void> {
   await makeRepoWithCommit(dir);
   const { config } = await initHarness(dir);
   const store = new HarnessStore(dir);
@@ -83,7 +135,6 @@ export async function deliveringProject(
     env: process.env,
   });
   await approve(dir);
-  return { root: dir, store };
 }
 
 /** One item of a just-in-time plan entry. */
@@ -163,6 +214,13 @@ export async function justInTimeProject(
   dir: string,
   outline: { design: LldDesign; chunks: OutlinedChunk[] } = OUTLINE,
 ): Promise<{ root: string; store: HarnessStore }> {
+  return copyOfProject(dir, JSON.stringify(["just-in-time", outline]), (root) => buildJustInTimeProject(root, outline));
+}
+
+async function buildJustInTimeProject(
+  dir: string,
+  outline: { design: LldDesign; chunks: OutlinedChunk[] },
+): Promise<void> {
   await makeRepoWithCommit(dir);
   const { config } = await initHarness(dir);
   const store = new HarnessStore(dir);
@@ -174,7 +232,6 @@ export async function justInTimeProject(
   const chunker = scriptedProvider([JSON.stringify(outline)]);
   await planSession(dir, { providerFor: () => chunker.provider, env: process.env });
   await approve(dir);
-  return { root: dir, store };
 }
 
 /**
