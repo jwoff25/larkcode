@@ -1350,17 +1350,22 @@ body.is-resizing .splitter::after {
 .chat-footer {
   display: flex;
   flex-direction: column;
+  flex: none;
   gap: 8px;
-  min-height: 0;
   padding: 8px 14px 14px;
 }
 
-/* What waits above the chat box (errors, the decision card, the queue). It shrinks and scrolls; the box never does. */
+/*
+ * What waits above the chat box (errors, the decision card, the queue). It scrolls past its share of the chat, so the
+ * conversation stays readable, and shrinks further in a short window; the box never does.
+ */
 .chat-pending {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-height: 0;
+  max-height: 45%;
+  padding: 8px 14px 0;
   overflow-y: auto;
 }
 
@@ -1407,6 +1412,20 @@ body.is-resizing .splitter::after {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
   padding: 12px 12px 12px 14px;
+}
+
+/* While LarkCode works: one line on the step that waits. */
+.decision-card.is-compact {
+  padding: 6px 12px;
+}
+
+.decision-card.is-compact .decision-title {
+  flex-wrap: nowrap;
+}
+
+.decision-card.is-compact .decision-chunk {
+  flex: 1;
+  -webkit-line-clamp: 1;
 }
 
 .decision-title {
@@ -1659,6 +1678,7 @@ body.is-resizing .splitter::after {
 
 .chat-queue-item {
   display: flex;
+  flex: none;
   align-items: flex-start;
   gap: 4px;
 }
@@ -1669,14 +1689,61 @@ body.is-resizing .splitter::after {
   font-size: 13px;
 }
 
-.chat-queue-text p {
+.chat-queue-line {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 24px;
+  padding: 0 4px;
+  margin-left: -4px;
+  font: inherit;
+  color: var(--fg);
+  text-align: left;
+}
+
+.chat-queue-line .chat-mode-tag {
+  flex: none;
   margin: 0;
+}
+
+.chat-queue-message {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-queue-extra {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 40%;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.chat-queue-extra .icon {
+  flex: none;
+}
+
+.chat-queue-extra span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-queue-item.is-open .chat-queue-line {
+  align-items: baseline;
+}
+
+.chat-queue-item.is-open .chat-queue-message {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 .chat-queue-button {

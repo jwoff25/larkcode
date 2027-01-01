@@ -326,6 +326,29 @@ describe("the chat", () => {
     }
   });
 
+  it("shows a queued message as one line that opens to what it carries", async () => {
+    await openApp(idle(), { "session.chat": vi.fn(() => new Promise<ActionResult>(() => {})) });
+    fireEvent.change(messageBox(), { target: { value: "first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByRole("button", { name: "Stop" });
+    fireEvent.change(screen.getByLabelText("Choose files to attach"), {
+      target: { files: [new File(["hello"], "notes.txt", { type: "text/plain" })] },
+    });
+    await screen.findByRole("list", { name: "Attached files" });
+    fireEvent.change(messageBox(), { target: { value: "use these notes" } });
+    fireEvent.keyDown(messageBox(), { key: "Enter" });
+
+    const queue = screen.getByRole("region", { name: "Queued messages" });
+    const line = within(queue).getByRole("button", { name: /use these notes/ });
+    expect(line.textContent).toContain("notes.txt");
+    expect(line.getAttribute("aria-expanded")).toBe("false");
+    expect(within(queue).queryByRole("list", { name: "Attached files" })).toBeNull();
+
+    fireEvent.click(line);
+    expect(line.getAttribute("aria-expanded")).toBe("true");
+    expect(within(queue).getByRole("list", { name: "Attached files" }).textContent).toContain("notes.txt");
+  });
+
   it("lets a queued message be edited (also with Up) or removed before it is sent", async () => {
     let finish: (value: ActionResult) => void = () => {};
     const chat = vi.fn(() => new Promise<ActionResult>((resolve) => (finish = resolve)));

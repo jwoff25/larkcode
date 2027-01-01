@@ -1,4 +1,4 @@
-import type { HarnessView, SessionView } from "@larkcode/rpc";
+import type { ActionResult, HarnessView, SessionView } from "@larkcode/rpc";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./app.js";
@@ -59,5 +59,23 @@ describe("closing the Done card", () => {
     await openApp(sessionView(harnessView()));
     expect(card()).not.toBeNull();
     expect(closeButton()).toBeNull();
+  });
+});
+
+describe("the card while LarkCode works", () => {
+  it("is one line, and has its actions again when the turn ends", async () => {
+    let finish: (value: ActionResult) => void = () => {};
+    const view = sessionView(harnessView());
+    await openApp(view, { "session.chat": vi.fn(() => new Promise<ActionResult>((resolve) => (finish = resolve))) });
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeNull();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Message LarkCode" }), { target: { value: "why?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByRole("button", { name: "Stop" });
+    expect(card()?.textContent).toContain("1 of ");
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+
+    finish(result(view));
+    expect(await screen.findByRole("button", { name: "Approve" })).not.toBeNull();
   });
 });

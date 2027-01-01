@@ -28,7 +28,8 @@ type Props = {
 
 /**
  * What LarkCode is waiting for, above the chat box: the phase's title and hint with its actions (Approve, Reject,
- * Back, ...). Hidden when the session only waits for a message, or once the user closes the Done card.
+ * Back, ...). One line while a turn runs, when nothing on it can be used. Hidden when the session only waits for a
+ * message, or once the user closes the Done card.
  */
 export function DecisionCard(props: Props) {
   const { harness } = props;
@@ -97,8 +98,11 @@ function PhaseCard({
     if (isDiscarded && actions[0]) await runAction(actions[0].id);
   };
 
+  // A form the user has open stays, with what they typed.
+  const isCompact = state.live !== undefined && !isRejecting && !isConfirmingChange;
+
   return (
-    <section className="decision-card" aria-label="Next step">
+    <section className={`decision-card${isCompact ? " is-compact" : ""}`} aria-label="Next step">
       <div className="decision-text">
         <div className="decision-title">
           {/* The position and the label stay on one line; the chunk's title takes the rest and wraps. */}
@@ -117,14 +121,18 @@ function PhaseCard({
             </button>
           ) : null}
         </div>
-        <p>{guide.hint}</p>
-        {keptApproved > 0 ? <p className="decision-warning">{invalidatesWarning(keptApproved)}</p> : null}
-        {isResuming && resume ? <p className="decision-resume">{savedNote(resume)}</p> : null}
-        {isReadOnly ? (
-          <p className="decision-read-only">Explain mode is read-only. Switch to Code or Plan to act on this.</p>
-        ) : null}
+        {isCompact ? null : (
+          <>
+            <p>{guide.hint}</p>
+            {keptApproved > 0 ? <p className="decision-warning">{invalidatesWarning(keptApproved)}</p> : null}
+            {isResuming && resume ? <p className="decision-resume">{savedNote(resume)}</p> : null}
+            {isReadOnly ? (
+              <p className="decision-read-only">Explain mode is read-only. Switch to Code or Plan to act on this.</p>
+            ) : null}
+          </>
+        )}
       </div>
-      {isConfirmingChange && keptApproved > 0 ? (
+      {isCompact ? null : isConfirmingChange && keptApproved > 0 ? (
         <ConfirmChange
           count={keptApproved}
           disabled={isBusy}

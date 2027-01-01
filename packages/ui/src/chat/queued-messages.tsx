@@ -1,4 +1,6 @@
-import { Book, Close, ListPlan, Pencil } from "../icons.js";
+import { describeCodeSelection } from "@larkcode/schema";
+import { useState } from "react";
+import { Book, Close, Code, ListPlan, Paperclip, Pencil, TerminalIcon } from "../icons.js";
 import type { QueuedMessage } from "../use-session.js";
 import { PendingAttachments } from "./attachments.js";
 import { CodeSelectionView } from "./code-selection-view.js";
@@ -14,7 +16,7 @@ type Props = {
 
 /**
  * Messages sent while LarkCode was busy, next first. They go one at a time when it is free; each can be taken back
- * into the chat box to edit, or removed. After a failure or Stop the queue waits for Resume.
+ * into the chat box to edit, or removed. Each is one line, so the conversation keeps the room, until opened. After a failure or Stop the queue waits for Resume.
  */
 export function QueuedMessages({ queue, isPaused, onEdit, onRemove, onResume }: Props) {
   return (
@@ -33,43 +35,75 @@ export function QueuedMessages({ queue, isPaused, onEdit, onRemove, onResume }: 
       </div>
       <ol>
         {queue.map((item) => (
-          <li key={item.id} ref={scrollToShow} className="chat-queue-item">
-            <div className="chat-queue-text">
-              {item.mode === "plan" ? (
-                <span className="chat-mode-tag">
-                  <ListPlan size={11} /> Plan
-                </span>
-              ) : null}
-              {item.mode === "explain" ? (
-                <span className="chat-mode-tag">
-                  <Book size={11} /> Explain
-                </span>
-              ) : null}
-              <PendingAttachments attachments={item.attachments} />
-              {item.code ? <CodeSelectionView code={item.code} /> : null}
-              <p>{item.text}</p>
-            </div>
-            <button
-              type="button"
-              className="ghost chat-queue-button"
-              aria-label="Edit queued message"
-              title="Edit (moves it back to the chat box)"
-              onClick={() => onEdit(item.id)}
-            >
-              <Pencil size={12} />
-            </button>
-            <button
-              type="button"
-              className="ghost chat-queue-button"
-              aria-label="Remove queued message"
-              title="Remove"
-              onClick={() => onRemove(item.id)}
-            >
-              <Close size={12} />
-            </button>
-          </li>
+          <QueuedItem key={item.id} item={item} onEdit={() => onEdit(item.id)} onRemove={() => onRemove(item.id)} />
         ))}
       </ol>
     </section>
+  );
+}
+
+function QueuedItem({ item, onEdit, onRemove }: { item: QueuedMessage; onEdit: () => void; onRemove: () => void }) {
+  const [isOpen, setOpen] = useState(false);
+  const { attachments, code } = item;
+  return (
+    <li ref={scrollToShow} className={`chat-queue-item${isOpen ? " is-open" : ""}`}>
+      <div className="chat-queue-text">
+        <button
+          type="button"
+          className="ghost chat-queue-line"
+          aria-expanded={isOpen}
+          title={isOpen ? "Show less" : "Show the whole message"}
+          onClick={() => setOpen(!isOpen)}
+        >
+          {item.mode === "plan" ? (
+            <span className="chat-mode-tag">
+              <ListPlan size={11} /> Plan
+            </span>
+          ) : null}
+          {item.mode === "explain" ? (
+            <span className="chat-mode-tag">
+              <Book size={11} /> Explain
+            </span>
+          ) : null}
+          {!isOpen && attachments.length > 0 ? (
+            <span className="chat-queue-extra">
+              <Paperclip size={11} />
+              <span>{attachments.length === 1 ? attachments[0]?.name : `${attachments.length} files`}</span>
+            </span>
+          ) : null}
+          {!isOpen && code ? (
+            <span className="chat-queue-extra">
+              {code.view === "terminal" ? <TerminalIcon size={11} /> : <Code size={11} />}
+              <span>{describeCodeSelection(code)}</span>
+            </span>
+          ) : null}
+          <span className="chat-queue-message">{item.text}</span>
+        </button>
+        {isOpen ? (
+          <>
+            <PendingAttachments attachments={attachments} />
+            {code ? <CodeSelectionView code={code} /> : null}
+          </>
+        ) : null}
+      </div>
+      <button
+        type="button"
+        className="ghost chat-queue-button"
+        aria-label="Edit queued message"
+        title="Edit (moves it back to the chat box)"
+        onClick={onEdit}
+      >
+        <Pencil size={12} />
+      </button>
+      <button
+        type="button"
+        className="ghost chat-queue-button"
+        aria-label="Remove queued message"
+        title="Remove"
+        onClick={onRemove}
+      >
+        <Close size={12} />
+      </button>
+    </li>
   );
 }

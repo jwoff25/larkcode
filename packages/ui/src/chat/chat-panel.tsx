@@ -322,6 +322,18 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
     if (element && isNearBottom.current && contentKey) element.scrollTop = element.scrollHeight;
   }, [contentKey]);
 
+  // What waits above the chat box (a card, the queue) takes its height from the conversation: keep the end in view.
+  useEffect(() => {
+    const element = scroller.current;
+    // jsdom has no ResizeObserver.
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (isNearBottom.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
   // Grow the chat box with its text, up to a limit.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the height is measured again whenever the text changes.
   useLayoutEffect(() => {
@@ -426,42 +438,42 @@ export function ChatPanel({ projectName, projectRoot, harness, ...decision }: Pr
           </div>
         )}
       </div>
-      <div className="chat-footer">
-        {/* Scrolls in a short window (the terminal open under it), so the chat box below always stays in view. */}
-        <div className="chat-pending">
-          {showError ? (
-            <div key={state.error} ref={scrollToShow} role="alert" className="chat-banner">
-              <Alert size={13} />
-              <span>{state.error}</span>
-              <button type="button" className="ghost" onClick={controls.dismissError}>
-                Dismiss
-              </button>
-            </div>
-          ) : null}
-          {placeQuestions.map((fix) => (
-            <FixPlaceCard key={fix.id} fix={fix} />
-          ))}
-          <BigRequestCards projectRoot={projectRoot} />
-          <DecisionCard projectRoot={projectRoot} harness={harness} {...decision} />
-          {startingOver && startOverTargets(harness).includes(startingOver) ? (
-            <section ref={scrollToShow} className="decision-card" aria-label="Start fresh">
-              <StartOverConfirm
-                target={startingOver}
-                disabled={isBusy || mode === "explain"}
-                onClose={() => setStartingOver(undefined)}
-              />
-            </section>
-          ) : null}
-          {state.queue.length > 0 ? (
-            <QueuedMessages
-              queue={state.queue}
-              isPaused={state.queuePaused}
-              onEdit={editQueued}
-              onRemove={(id) => void controls.unqueueMessage(id)}
-              onResume={controls.resumeQueue}
+      {/* Takes part of the chat at most and scrolls, so the conversation and the chat box always stay in view. */}
+      <div className="chat-pending">
+        {showError ? (
+          <div key={state.error} ref={scrollToShow} role="alert" className="chat-banner">
+            <Alert size={13} />
+            <span>{state.error}</span>
+            <button type="button" className="ghost" onClick={controls.dismissError}>
+              Dismiss
+            </button>
+          </div>
+        ) : null}
+        {placeQuestions.map((fix) => (
+          <FixPlaceCard key={fix.id} fix={fix} />
+        ))}
+        <BigRequestCards projectRoot={projectRoot} />
+        <DecisionCard projectRoot={projectRoot} harness={harness} {...decision} />
+        {startingOver && startOverTargets(harness).includes(startingOver) ? (
+          <section ref={scrollToShow} className="decision-card" aria-label="Start fresh">
+            <StartOverConfirm
+              target={startingOver}
+              disabled={isBusy || mode === "explain"}
+              onClose={() => setStartingOver(undefined)}
             />
-          ) : null}
-        </div>
+          </section>
+        ) : null}
+        {state.queue.length > 0 ? (
+          <QueuedMessages
+            queue={state.queue}
+            isPaused={state.queuePaused}
+            onEdit={editQueued}
+            onRemove={(id) => void controls.unqueueMessage(id)}
+            onResume={controls.resumeQueue}
+          />
+        ) : null}
+      </div>
+      <div className="chat-footer">
         <form
           className={`composer${question || answering ? " is-answering" : ""}`}
           onSubmit={(event) => {

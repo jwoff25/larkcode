@@ -13,12 +13,16 @@ function rule(selector: string): string {
 
 describe("the chat's styles in a short window", () => {
   it("let what waits above the chat box shrink and scroll", () => {
-    expect(rule(".chat-footer")).toMatch(/min-height: 0;/);
     expect(rule(".chat-pending")).toMatch(/min-height: 0;/);
     expect(rule(".chat-pending")).toMatch(/overflow-y: auto;/);
   });
 
+  it("keep what waits above the chat box to a share of the chat, so the conversation stays readable", () => {
+    expect(rule(".chat-pending")).toMatch(/max-height: 45%;/);
+  });
+
   it("never shrink the chat box", () => {
+    expect(rule(".chat-footer")).toMatch(/flex: none;/);
     expect(rule(".composer")).toMatch(/flex: none;/);
   });
 

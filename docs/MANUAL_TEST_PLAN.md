@@ -2880,6 +2880,18 @@ shrinks with the window (down to its smallest height) and nothing in the window 
 scrolled into view as it is queued. The decision card and the queue scroll when they don't fit, and a few lines of the
 conversation stay above them.
 
+### TM-15 The conversation stays readable with a decision and queued messages waiting
+
+1. With a chunk waiting for your decision, ask something in the chat and, while LarkCode works, queue a long message with
+   an image, then two more.
+2. Click a queued message, then click it again.
+3. Let LarkCode finish. Scroll up in the conversation, and queue another message during the next turn.
+
+**Expected:** 1. The decision card is one line while LarkCode works, each queued message is one line with its file's
+name, and most of the chat shows the conversation, still scrolled to its end. 2. It opens to the whole message with its
+image, and closes again. 3. The card has its buttons again once the turn and the queue are done. The conversation stays
+where you scrolled it. The card and the queue together never take more than about half of the chat.
+
 ## Runnable from the start (RF)
 
 The chunker delivers the files the user runs (a server, a CLI, anything a package.json script names) in the first
