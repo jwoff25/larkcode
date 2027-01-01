@@ -895,7 +895,8 @@ describe("the desktop session service", () => {
 
         await handlers["session.changeRequest"]({ id: "big-1", change: { type: "place", place: "this-plan" } });
         await waitFor(handlers, "review");
-        expect(sent.map(({ name }) => name)).toContain("session.updated");
+        // The window is told once the draft is saved, so a moment after the view has it.
+        await vi.waitFor(() => expect(sent.map(({ name }) => name)).toContain("session.updated"), 10_000);
         const review = (await handlers["session.getView"]({})).harness;
         expect(review?.plan.chunks).toHaveLength(2);
         expect(review?.bigRequests[0]?.addition).toMatchObject({ chunks: [{ title: "Show a profile" }], before: null });
