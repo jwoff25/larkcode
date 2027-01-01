@@ -254,6 +254,30 @@ promptly.
 2. The same line without that warning.
 3. `pass openai:o4-mini: ...` with no API error about `max_tokens`, the `system` role or `temperature`.
 
+### M1-8 An answer that turns into blanks
+
+1. Save this as `blanks.mjs` outside the project and run `node blanks.mjs`. It answers without the last bracket and then
+   sends blanks for as long as it is listened to:
+
+   ```js
+   import { createServer } from "node:http";
+
+   const event = (content) => `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: null }] })}\n\n`;
+   createServer((_request, response) => {
+     response.writeHead(200, { "content-type": "text/event-stream" });
+     response.write(event('{"ok":true'));
+     const timer = setInterval(() => response.write(event(" \n".repeat(50))), 10);
+     response.on("close", () => { clearInterval(timer); console.log("stopped"); });
+   }).listen(8123);
+   ```
+
+2. In another terminal: `OPENAI_COMPATIBLE_API_KEY=x larkcode check-models --provider openai-compatible --model x
+   --base-url http://localhost:8123/v1`.
+
+**Expected:** within a few seconds the server has printed `stopped` three times, and the command fails with
+`gave no valid output after 3 attempt(s)` and `Unrecognized key: "ok"`: each answer was stopped and read with its
+bracket closed. It must not hang.
+
 ---
 
 ## M2: spec, answer key and plan (`larkcode spec`, `approve`, `plan`, `status`)

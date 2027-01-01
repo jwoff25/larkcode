@@ -16,6 +16,7 @@ import {
   type Warning,
 } from "ai";
 import { z } from "zod";
+import { BlankRun, closeJson } from "./blank-run.js";
 import { errorMessage, ProviderRequestError } from "./errors.js";
 import { InlineThoughts } from "./inline-thoughts.js";
 import { estimateRequestTokens, fractionalTokens } from "./prompt-size.js";
@@ -181,8 +182,8 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
   ): Promise<TextResponse | { stoppedThinking: string }> {
     const total = AbortSignal.timeout(options.maxRequestMs ?? MAX_REQUEST_MS);
     const idle = idleTimer(timeoutMs);
-    const overthinking = new AbortController();
-    const signals = [total, idle.signal, overthinking.signal, ...(request.signal ? [request.signal] : [])];
+    const runaway = new AbortController();
+    const signals = [total, idle.signal, runaway.signal, ...(request.signal ? [request.signal] : [])];
     const signal = AbortSignal.any(signals);
     const warnings: string[] = [];
     try {
@@ -221,12 +222,13 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
       const maxReplyTokens = request.maxReplyTokens ?? Number.POSITIVE_INFINITY;
       let answered = "";
       let replyTokens = 0;
+      const blankRun = new BlankRun();
       for await (const part of result.fullStream) {
         idle.reset();
         if (part.type === "text-delta" || part.type === "reasoning-delta") {
           replyTokens += fractionalTokens(part.text);
           if (replyTokens > maxReplyTokens) {
-            overthinking.abort();
+            runaway.abort();
             return {
               text: answered,
               usage: { outputTokens: Math.round(replyTokens) },
@@ -239,18 +241,29 @@ export function createAiSdkProvider(options: AiSdkProviderOptions): ModelProvide
         if (part.type === "error") throw part.error;
         if (part.type === "reasoning-delta" && part.text !== "") {
           if (!think(part.text)) continue;
-          overthinking.abort();
+          runaway.abort();
           return { stoppedThinking: thoughts };
         } else if (part.type === "text-delta" && part.text !== "") {
           const { thought, text } = inline.push(part.text);
           if (thought !== "" && think(thought)) {
-            overthinking.abort();
+            runaway.abort();
             return { stoppedThinking: thoughts };
           }
-          if (text === "") continue;
-          isAnswering = true;
-          answered += text;
-          request.onText?.(text);
+          if (text !== "") {
+            isAnswering = true;
+            answered += text;
+            request.onText?.(text);
+          }
+          // The piece as it came: `inline` holds blanks back while nothing else has arrived.
+          if (request.json && blankRun.push(part.text)) {
+            runaway.abort();
+            return {
+              text: closeJson(answered),
+              usage: { outputTokens: Math.round(replyTokens) },
+              finishReason: "stop",
+              warnings,
+            };
+          }
         } else if (part.type === "tool-input-start") {
           isAnswering = true;
         }
