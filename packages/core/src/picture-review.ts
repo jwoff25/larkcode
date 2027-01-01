@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MessageImage, ModelProvider } from "@larkcode/providers";
 import { type Command, PICTURES_FOLDER_VARIABLE } from "@larkcode/schema";
-import { narrate, trackActivity } from "./activity.js";
+import { narrate, narrateOpen, trackActivity } from "./activity.js";
 import { checkResultText } from "./checks.js";
 import { mocksOf, splitDesignCode } from "./design-code.js";
 import {
@@ -41,7 +41,7 @@ const PNG_WIDTH_AT = 16;
 const PNG_HEIGHT_AT = 20;
 
 /** One of the program's screens, as the program drew it. */
-interface Picture {
+export interface Picture {
   /** The file's name without its extension, which names the screen. */
   name: string;
   width: number;
@@ -58,6 +58,29 @@ export function drawsPictures(context: DesignReviewContext): context is PictureR
 }
 
 /**
+ * Draws the pictures as they were before a chunk while it is still being written, in a worktree of their own: a program
+ * with many screens takes longer to draw them twice than the review may take. None when the command doesn't exist yet.
+ */
+export async function drawEarlierPictures(context: PictureReviewContext, sha: string): Promise<readonly Picture[]> {
+  const worktree = context.worktree.another();
+  try {
+    return await drawnBefore({ ...context, worktree }, sha);
+  } finally {
+    await worktree.dispose();
+  }
+}
+
+/** Before the first screen was drawn the command may not exist yet: then there are none, and every picture is new. */
+async function drawnBefore(context: PictureReviewContext, sha: string): Promise<readonly Picture[]> {
+  try {
+    return await drawPictures(context, sha);
+  } catch (err) {
+    if (context.signal?.aborted) throw err;
+    return [];
+  }
+}
+
+/**
  * Has the reviewer look at the pictures a chunk changed, next to the mocks, and returns what the chunker should fix.
  * Pictures that are the same as before the chunk aren't looked at, so a chunk that changes nothing on screen costs no
  * model call. A command that fails, or a model that can't read images, leaves a note: this never stops a chunk.
@@ -69,11 +92,7 @@ export async function reviewChunkPictures(
   const nothing = { issues: [], remaining: async () => [], spoiled: async () => [] };
   const drawn = await picturesOrNote(context, reviewed.sha);
   if (drawn.length === 0) return nothing;
-  // Before the first screen was drawn the command may not exist yet: then every picture is new.
-  const before = await drawPictures(context, reviewed.before.sha).catch((err: unknown) => {
-    if (context.signal?.aborted) throw err;
-    return [];
-  });
+  const before = await (context.earlierPictures ?? drawnBefore(context, reviewed.before.sha));
   const shown = changedPictures(before, drawn);
   if (shown.length === 0) return nothing;
   const issues = await lookAtPictures(context, reviewed, { shown, before });
@@ -178,7 +197,7 @@ async function lookAtPictures(
       .map((p) => `Design review, ${p.where}: ${p.problem} Fix: ${p.fix}`);
   } catch (err) {
     if (context.signal?.aborted || !(err instanceof LarkCodeError)) throw err;
-    narrate(
+    narrateOpen(
       `The design reviewer couldn't look at the pictures of the program's screens (${firstLine(err)}). Choose a ` +
         "planner model that reads images to have them checked.",
     );
@@ -208,7 +227,7 @@ async function picturesOrNote(context: PictureReviewContext, sha: string): Promi
     return await drawPictures(context, sha);
   } catch (err) {
     if (context.signal?.aborted) throw err;
-    narrate(`I have no pictures of the program's screens, so nobody checked how they look: ${firstLine(err)}`);
+    narrateOpen(`I have no pictures of the program's screens, so nobody checked how they look: ${firstLine(err)}`);
     return [];
   }
 }
@@ -250,13 +269,20 @@ function pictureFrom(file: string, bytes: Buffer): Picture | undefined {
   };
 }
 
-/** The pictures of `after` that are new or differ from `before`, up to `MAX_PICTURES`; tells the user about the rest. */
+/**
+ * The pictures of `after` that are new or differ from `before`, up to `MAX_PICTURES`; tells the user about the rest.
+ * A screen comes before its variants, whose names start with its own ("Reader" before "Reader compact").
+ */
 function changedPictures(before: readonly Picture[], after: readonly Picture[]): Picture[] {
   const dataBefore = new Map(before.map(({ name, image }) => [name, image.data]));
-  const changed = after.filter(({ name, image }) => dataBefore.get(name) !== image.data);
+  const differing = after.filter(({ name, image }) => dataBefore.get(name) !== image.data);
+  const isVariant = ({ name }: Picture) => differing.some((other) => name.startsWith(`${other.name} `));
+  const changed = [...differing.filter((p) => !isVariant(p)), ...differing.filter(isVariant)];
   const left = changed.slice(MAX_PICTURES);
   if (left.length > 0) {
-    narrate(`I looked at ${MAX_PICTURES} of the screens that changed, not at ${left.map((p) => p.name).join(", ")}.`);
+    narrateOpen(
+      `I looked at ${MAX_PICTURES} of the screens that changed, not at ${left.map((p) => p.name).join(", ")}.`,
+    );
   }
   return changed.slice(0, MAX_PICTURES);
 }

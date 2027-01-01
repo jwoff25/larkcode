@@ -1255,7 +1255,9 @@ at before the user sees them:
   planner sets `checks.pictures`, a command that draws each screen to a PNG file in the folder `LARKCODE_PICTURES`
   names, with the program's own drawing code and no window. The first chunk that draws a screen builds it and later ones
   extend it. After a chunk passes its checks the command runs in the check worktree at the chunk and at the version
-  before it; only pictures that changed (at most 4) go to the planner model, with the same screens before the chunk and
+  before it, which a lean start draws in a worktree of its own while the model writes: a native app that drew 88 screens
+  in 74 seconds used up the first look's time by drawing them twice. Only pictures that changed (at most 4, each screen
+  before its variants) go to the planner model, with the same screens before the chunk and
   the mocks (as pictures when there is a page renderer, else their code in the design direction). The prompts are the
   design review's; a thorough review looks once more after the fixes. A fix the user asks for is compared the same way
   as a page's. It needs no page renderer, so it works in the CLI too. A command that fails, or a model that can't read

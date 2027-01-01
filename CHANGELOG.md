@@ -63,6 +63,9 @@ The first public release.
   its output goes to a file.
 - A step no longer fails, or hides its real error, because a tool it had just stopped was still writing in the temporary
   folder where checks run.
+- The design review of an app with its own window no longer runs out of time because the app draws its screens slowly:
+  LarkCode draws the screens as they were before the chunk while the chunk is being written, and asks for few, quick
+  pictures. It looks at each screen before its variants, and says so, in piped output too, when it couldn't look.
 - The planner sizes the HLD to the request's own words, so a simple app gets a simple design.
 - When a review changes a chunk, its explanation is corrected instead of written again.
 - Files a chunk writes are formatted before they are checked: Rust and Go with `rustfmt` and `gofmt`, others with the

@@ -1,7 +1,7 @@
 import type { MessageImage, ModelProvider } from "@larkcode/providers";
 import type { Command, DesignFile, PlanChunk, Preview } from "@larkcode/schema";
 import { z } from "zod";
-import { narrate, trackActivity } from "./activity.js";
+import { narrate, narrateOpen, trackActivity } from "./activity.js";
 import type { CheckWorktree } from "./checks.js";
 import { mocksOf, type SpecMock, splitDesignCode } from "./design-code.js";
 import { offPaletteIssues, renderDesignSystem, withColors } from "./design-system.js";
@@ -19,6 +19,7 @@ import {
   VIEWPORTS,
   type Viewport,
 } from "./page-audit.js";
+import type { Picture } from "./picture-review.js";
 import { detectStaticPreview, PreviewError, startPreview } from "./preview-server.js";
 import { type RolePrompt, runRole } from "./roles.js";
 import { viewsOf } from "./screen-mocks.js";
@@ -309,6 +310,8 @@ export interface DesignReviewContext {
   depth?: "standard" | "thorough";
   /** The pages as they were before the chunk, when they were opened ahead (see `openEarlierPages`). */
   earlierPages?: Promise<EarlierCaptures>;
+  /** The pictures as they were before the chunk, when they were drawn ahead (see `drawEarlierPictures`). */
+  earlierPictures?: Promise<readonly Picture[]>;
   signal?: AbortSignal;
 }
 
@@ -814,7 +817,7 @@ async function lookAtScreenshots(
     return problems.map((p) => `Design review, ${p.where}: ${p.problem} Fix: ${p.fix}`);
   } catch (err) {
     if (context.signal?.aborted || !(err instanceof LarkCodeError)) throw err;
-    narrate(
+    narrateOpen(
       `The design reviewer couldn't look at the screenshots (${err.message.split("\n")[0]}), so only the automatic ` +
         "checks ran. Choose a planner model that reads images for the full review.",
     );

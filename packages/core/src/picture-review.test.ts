@@ -6,7 +6,12 @@ import { describe, expect, it } from "vitest";
 import { withActivity } from "./activity.js";
 import { CheckWorktree } from "./checks.js";
 import { GitHelper } from "./git.js";
-import { type PictureReviewContext, pictureFixReviewer, reviewChunkPictures } from "./picture-review.js";
+import {
+  drawEarlierPictures,
+  type PictureReviewContext,
+  pictureFixReviewer,
+  reviewChunkPictures,
+} from "./picture-review.js";
 import { HARNESS_FILES } from "./store.js";
 import {
   explanationReply,
@@ -147,6 +152,38 @@ describe("the review of the pictures a program draws of its screens", () => {
     expect(issues).toHaveLength(1);
     expect(looksIn(planner.requests[0]?.messages[0]?.images)).toEqual(["a", "b", "c", "d"]);
     expect(notes.join("\n")).toContain("not at e.");
+  });
+
+  it("looks at each screen that changed before its variants", async () => {
+    const names = ["Editor", "Editor compact", "Editor invalid", "Library", "Reader", "Settings"];
+    const screens = (look: string) => names.map((name) => `${name}=${look} ${name}\n`).join("");
+    const { shas, planner, context, noting, reviewed } = await drawnProject(
+      [screens("old"), screens("new")],
+      [verdict()],
+    );
+    const standard = { ...context, depth: "standard" } as const;
+    await noting(() => reviewChunkPictures(standard, reviewed(shas[0], shas[1])));
+    expect(looksIn(planner.requests[0]?.messages[0]?.images)?.slice(0, 4)).toEqual([
+      "new Editor",
+      "new Library",
+      "new Reader",
+      "new Settings",
+    ]);
+  });
+
+  it("uses the pictures drawn ahead instead of drawing them again, and none where the command fails", async () => {
+    const { shas, planner, context, noting, reviewed, root } = await drawnProject(
+      ["title=old\n", "broken\n", "title=new\n"],
+      [verdict()],
+    );
+    await noting(async () => {
+      expect(await drawEarlierPictures(context, shas[1])).toEqual([]);
+      const earlierPictures = Promise.resolve(await drawEarlierPictures(context, shas[0]));
+      expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);
+      // The version before the chunk can't draw anything, so what the reviewer sees of it was drawn ahead.
+      await reviewChunkPictures({ ...context, depth: "standard", earlierPictures }, { ...reviewed(shas[1], shas[2]) });
+    });
+    expect(looksIn(planner.requests[0]?.messages[0]?.images)).toEqual(["new", "old"]);
   });
 
   it("compares a fix the user asked for with what they saw", async () => {

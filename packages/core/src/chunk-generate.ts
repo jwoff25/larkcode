@@ -50,7 +50,7 @@ import { textsForLater } from "./later-work.js";
 import { leanDesigns, skillsNotNeeded } from "./lean-start.js";
 import { reviewChunkLogic } from "./logic-review.js";
 import { LoopSpending } from "./loop-spending.js";
-import { drawsPictures, reviewChunkPictures } from "./picture-review.js";
+import { drawEarlierPictures, drawsPictures, type Picture, reviewChunkPictures } from "./picture-review.js";
 import type { ProjectExplorer } from "./project-tools.js";
 import { bothSettled, REVIEW_LIMITS, ReviewLimit, type ReviewLimits } from "./review-limit.js";
 import { singleTestRunner } from "./single-test.js";
@@ -110,7 +110,9 @@ const PICTURES_CHUNK_RULE =
   "this chunk adds a screen or a state worth seeing, add its picture to the program that draws them, also when the " +
   "chunk's items don't say so; that doesn't count against the budget. Draw at least one " +
   "after the program has run for a while with input going on (walked to an edge, a list scrolled to its end), since " +
-  "that is where parts get cut off or end up on top of each other.";
+  "that is where parts get cut off or end up on top of each other. The design review waits for the command and has " +
+  "little time, so drawing everything has to take seconds: keep to about 20 pictures, one of each screen and only the " +
+  "states and sizes that look different, and replace an old one rather than add another that shows much the same.";
 
 /** How a chunk written in a loop starts: with every design in full, or with what it needs and the rest to look up. */
 export type ChunkStart = "full" | "lean";
@@ -415,14 +417,16 @@ async function generateLean(
 ): Promise<string> {
   await checkBaseAhead(context, checked);
   const earlierPages = earlierPagesFor(context);
-  // It only fails when the user stops the step, which may be before anything waits for it.
+  const earlierPictures = earlierPicturesFor(context);
+  // They only fail when the user stops the step, which may be before anything waits for them.
   earlierPages.catch(() => undefined);
+  earlierPictures?.catch(() => undefined);
   try {
-    const design = context.design && { ...context.design, earlierPages };
+    const design = context.design && { ...context.design, earlierPages, earlierPictures };
     return await reviewedAtOnce({ ...context, design }, checked);
   } finally {
-    // Its worktree has to be gone before the chunk is handed over, also when the chunk failed.
-    await earlierPages.catch(() => undefined);
+    // Their worktrees have to be gone before the chunk is handed over, also when the chunk failed.
+    await Promise.allSettled([earlierPages, earlierPictures]);
   }
 }
 
@@ -443,6 +447,11 @@ async function earlierPagesFor(context: GenerateChunkContext): Promise<EarlierCa
   const { design } = context;
   const opened = design && openEarlierPages(design, await projectBeforeChunk(context, design));
   return (await opened) ?? { before: [], start: [] };
+}
+
+/** The program's pictures before the chunk, drawn while the model writes; undefined for a program that draws none. */
+function earlierPicturesFor({ design, baseSha }: GenerateChunkContext): Promise<readonly Picture[]> | undefined {
+  return design && drawsPictures(design) ? drawEarlierPictures(design, baseSha) : undefined;
 }
 
 async function reviewedAtOnce(
@@ -503,7 +512,7 @@ async function reviewedDesign(context: LimitedContext, written: CheckedChunk): P
   const { limit } = context;
   const found = await limit.firstLook((signal) => firstDesignLook(context, written, signal));
   if (found !== undefined) return found;
-  narrate("The design review took too long to look at this chunk, so check how it looks yourself when you try it.");
+  narrateOpen("The design review took too long to look at this chunk, so check how it looks yourself when you try it.");
   return NOTHING_TO_FIX;
 }
 
