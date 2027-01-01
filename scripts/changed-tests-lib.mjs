@@ -12,6 +12,9 @@ const TEST_HELPER = /(?:^|\/)(?:test-[^/]+|testing)\.(?:ts|tsx|mjs)$/;
 const GLOBAL_FILE = /^(?:pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|tsconfig\.base\.json|turbo\.json)$/;
 /** Changes that can affect any test of their own package. */
 const PACKAGE_FILE = /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|vitest\.config\.ts|test-setup\.ts)$/;
+/** Folders too common for a mention of one to mean that its files are read. */
+const COMMON_FOLDERS = new Set(["src", "docs", "packages"]);
+
 /** An import or re-export: whether it is type-only, its clause, and where it points. */
 const IMPORTS = /(?:^|\n)\s*(?:import|export)\s+(type\s+)?((?:[^"';]*?)\s*from\s+)?["']([^"']+)["']/g;
 const DYNAMIC_IMPORTS = /\bimport\(\s*["'](\.[^"']+)["']\s*\)/g;
@@ -98,9 +101,20 @@ export function importersOf(files) {
 }
 
 /**
+ * The files that read `path`, a file that isn't code, going by its name or, for those that list a whole folder, the
+ * quoted name of its folder.
+ */
+function readersOf(path, files) {
+  const [name, folder] = path.split("/").reverse();
+  const isRead = (text) =>
+    text.includes(name) || (folder !== undefined && !COMMON_FOLDERS.has(folder) && text.includes(`"${folder}"`));
+  return [...files].filter(([, text]) => isRead(text)).map(([file]) => file);
+}
+
+/**
  * The tests to run for `changed` (repository paths, deleted files included), sorted: changed tests, tests within
- * `MAX_DISTANCE` imports of a changed file, and tests that name a changed file, as those of stylesheets and
- * scripts do. `files` holds the text of every source file.
+ * `MAX_DISTANCE` imports of a changed file, and tests that name a changed file. A file that isn't code, such as a
+ * stylesheet or a workflow, counts as imported by the files that read it (see `readersOf`). `files` holds the text of every source file.
  */
 export function testsFor(changed, files) {
   const tests = [...files.keys()].filter(isTest);
@@ -121,7 +135,8 @@ export function testsFor(changed, files) {
       const next = new Set();
       for (const file of reached) {
         if (file !== path && TEST_HELPER.test(file)) continue;
-        for (const importer of importers.get(file) ?? []) next.add(importer);
+        const isData = file === path && !CODE_FILE.test(path);
+        for (const importer of isData ? readersOf(path, files) : (importers.get(file) ?? [])) next.add(importer);
       }
       addAll([...next].filter(isTest));
       reached = next;

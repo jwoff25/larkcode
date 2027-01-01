@@ -47,6 +47,16 @@ describe("testsFor", () => {
     expect(testsFor(["docs/PLAN.md"], FILES)).toEqual([]);
   });
 
+  it("picks the tests of code that reads a changed file's whole folder", () => {
+    const files = new Map([
+      ...FILES,
+      ["packages/desktop/src/workflows.test.ts", 'readdir(join(root, ".github", "workflows"));\n'],
+      [`${CORE}/c.ts`, 'readdir(join(here, "guides"));\n'],
+    ]);
+    expect(testsFor([".github/workflows/new.yml"], files)).toEqual(["packages/desktop/src/workflows.test.ts"]);
+    expect(testsFor([`${CORE}/guides/go.md`], files)).toEqual([`${CORE}/c.test.ts`]);
+  });
+
   it("picks a package's tests when its settings changed, and every test when the dependencies did", () => {
     expect(testsFor(["packages/cli/package.json"], FILES)).toEqual(["packages/cli/src/run.test.ts"]);
     expect(testsFor(["pnpm-lock.yaml"], FILES)).toHaveLength(7);

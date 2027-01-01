@@ -58,8 +58,8 @@ const expression = (inner: string): string => `\${{ ${inner} }}`;
 const secretRefs = (text: string): string[] => [...text.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1] ?? "");
 
 describe("the GitHub workflows", () => {
-  it("are the CI and release workflows", async () => {
-    expect(Object.keys(await workflows())).toEqual(["ci.yml", "release.yml"]);
+  it("are the CI, nightly and release workflows", async () => {
+    expect(Object.keys(await workflows())).toEqual(["ci.yml", "nightly.yml", "release.yml"]);
   });
 
   it("pin every action to a full commit", async () => {
@@ -84,6 +84,13 @@ describe("the GitHub workflows", () => {
 
     expect(ci?.permissions).toEqual({ contents: "read" });
     expect(Object.values(ci?.jobs ?? {}).every((job) => job.permissions === undefined)).toBe(true);
+  });
+
+  it("give the nightly tests a token that can only read", async () => {
+    const { "nightly.yml": nightly } = await workflows();
+
+    expect(nightly?.permissions).toEqual({ contents: "read", actions: "read" });
+    expect(Object.values(nightly?.jobs ?? {}).every((job) => job.permissions === undefined)).toBe(true);
   });
 
   it("only test conditions a step can see: never its own env", async () => {
