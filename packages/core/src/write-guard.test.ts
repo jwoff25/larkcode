@@ -9,7 +9,7 @@ import { checkWrite, findHarnessRoot } from "./write-guard.js";
 
 const tempDir = useTempDirs();
 
-/** A project with chunk 001 (src/sum.mjs, one line) presented and waiting for a decision, in learn mode (budget 50). */
+/** A project with chunk 001 (src/sum.mjs, one line) presented and waiting for a decision, in learn mode (budget 200). */
 async function presentedProject(): Promise<{ root: string; store: HarnessStore }> {
   const project = await deliveringProject(await tempDir());
   await presentChunk(project.root, { ...deliveryModels(EXPLANATIONS), env: process.env });
@@ -46,28 +46,28 @@ describe("checkWrite", () => {
   it("refuses an edit that takes the chunk over its line budget", async () => {
     const { root } = await presentedProject();
 
-    const decision = await checkWrite(root, { path: join(root, "src", "sum.mjs"), content: lines(60) });
+    const decision = await checkWrite(root, { path: join(root, "src", "sum.mjs"), content: lines(210) });
 
     expect(decision.allowed).toBe(false);
-    // 60 lines added, the chunk's one line removed.
-    expect(reasonOf(decision)).toContain('61 changed lines on top of the current chunk ("Chunk 001")');
-    expect(reasonOf(decision)).toContain("over the chunk budget of 50");
+    // 210 lines added, the chunk's one line removed.
+    expect(reasonOf(decision)).toContain('211 changed lines on top of the current chunk ("Chunk 001")');
+    expect(reasonOf(decision)).toContain("over the chunk budget of 200");
   });
 
   it("counts edits already in the chunk's files towards the budget", async () => {
     const { root } = await presentedProject();
-    await writeFile(join(root, "src", "sum.mjs"), `${SUM_V1}${lines(45)}`);
+    await writeFile(join(root, "src", "sum.mjs"), `${SUM_V1}${lines(195)}`);
 
-    const decision = await checkWrite(root, { path: join(root, "src", "sum.mjs"), content: `${SUM_V1}${lines(55)}` });
+    const decision = await checkWrite(root, { path: join(root, "src", "sum.mjs"), content: `${SUM_V1}${lines(205)}` });
 
-    expect(reasonOf(decision)).toContain("55 changed lines");
+    expect(reasonOf(decision)).toContain("205 changed lines");
   });
 
   it("allows an edit that shrinks a change already over the budget", async () => {
     const { root } = await presentedProject();
-    await writeFile(join(root, "src", "sum.mjs"), `${SUM_V1}${lines(80)}`);
+    await writeFile(join(root, "src", "sum.mjs"), `${SUM_V1}${lines(230)}`);
 
-    const decision = await checkWrite(root, { path: join(root, "src", "sum.mjs"), content: `${SUM_V1}${lines(70)}` });
+    const decision = await checkWrite(root, { path: join(root, "src", "sum.mjs"), content: `${SUM_V1}${lines(210)}` });
 
     expect(decision).toEqual({ allowed: true });
   });

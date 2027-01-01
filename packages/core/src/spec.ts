@@ -231,7 +231,7 @@ export interface SpecPromptInput {
 
 const PLANNER_INTRO =
   "You are the planner in LarkCode, a coding harness that does the opposite of vibe coding: it designs the whole " +
-  "solution first, then delivers it to a human in small, reviewed chunks of about 50 lines, with explanations.";
+  "solution first, then delivers it to a human in small, reviewed chunks of up to about 200 lines, with explanations.";
 
 /** How the planner draws the High Level Design's architecture diagram. */
 const HLD_DIAGRAM_RULES =

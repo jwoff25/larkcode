@@ -169,13 +169,13 @@ describe("reconciling the user's edits to a presented chunk", () => {
   it("bug: doesn't offer a fix that changes more lines than the chunk budget", async () => {
     const { root, store } = await presentedProject();
     await writeFile(join(root, "src", "sum.mjs"), BUGGY);
-    const padding = Array.from({ length: 80 }, (_, i) => `// line ${i}`).join("\n");
+    const padding = Array.from({ length: 210 }, (_, i) => `// line ${i}`).join("\n");
     const huge = { files: [{ path: "src/sum.mjs", content: `${padding}\n${SUM_V1}` }] };
     await approve(root, reconcileModels([{ items: [item("bug", { problem: "sum subtracts.", fix: huge })] }]));
 
     expect((await store.readReview("001")).items[0]).toMatchObject({
       fix: null,
-      fixProblem: expect.stringMatching(/changes 82 lines, over the budget of 50/),
+      fixProblem: expect.stringMatching(/changes 212 lines, over the budget of 200/),
     });
   });
 

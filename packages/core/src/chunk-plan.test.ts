@@ -135,7 +135,7 @@ describe("chunkContents", () => {
 });
 
 describe("checkBudget", () => {
-  const budget = defaultConfig("custom").budget; // 30 / 70 / 150
+  const budget = { targetMin: 30, targetMax: 70, boilerplateMax: 150 };
   const lines = (...totals: number[]) => totals.map((total) => ({ total, tests: 0 }));
 
   it("flags chunks over budget, with a higher limit for boilerplate, and chunks that change nothing", () => {

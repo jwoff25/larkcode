@@ -246,7 +246,7 @@ export function chunkLineLimit(chunk: SizedChunk, budget: Budget): number {
  */
 export function lineBudgetLine(limit: number): string {
   return (
-    `Line budget: about ${limit} lines added plus removed (tests don't count). It's a guide, not a hard limit: ` +
+    `Line budget: up to about ${limit} lines added plus removed (tests don't count). It's a guide, not a hard limit: ` +
     "LarkCode measures the chunk itself, so don't count lines while you work, and never cut what the chunk needs to " +
     "save a few."
   );

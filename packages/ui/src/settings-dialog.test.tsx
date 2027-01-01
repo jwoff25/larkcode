@@ -167,7 +167,7 @@ describe("the Settings dialog", () => {
 
     expect(within(dialog).getByRole("radio", { name: /Brief/ })).toHaveProperty("checked", true);
     expect(within(dialog).getByLabelText("Quiz after each chunk")).toHaveProperty("value", "off");
-    expect(within(dialog).getByLabelText("Aim for at least")).toHaveProperty("value", "50");
+    expect(within(dialog).getByLabelText("Aim for at least")).toHaveProperty("value", "150");
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
@@ -177,7 +177,7 @@ describe("the Settings dialog", () => {
           mode: "pro",
           depth: "brief",
           quiz: { ...SETTINGS.quiz, mode: "off" },
-          budget: { targetMin: 50, targetMax: 70, boilerplateMax: 150 },
+          budget: { targetMin: 150, targetMax: 200, boilerplateMax: 300 },
         },
       }),
     );

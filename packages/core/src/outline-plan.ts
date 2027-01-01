@@ -386,9 +386,12 @@ export function outlinePrompt(
       `${PROTECTED_FILES_RULE}\n` +
       "- One piece of behaviour per chunk. A chunk may touch several files when that behaviour needs them, such as " +
       "a function, its test and the line that wires it in.\n" +
-      "- Size chunks to the line budget and give estLines, your estimate of the lines each chunk adds plus " +
-      "removes. The number of chunks follows from the work: its lines divided by the budget, and no more. Work that " +
-      "fits one chunk is one chunk; never split it, or add work, to have more of them. Number them 001, 002, ... in " +
+      "- Aim for the line budget, but never by leaving work out of the estimate: estLines is how many lines the chunk " +
+      "will really add plus remove, tests left out, and the user plans their reading by it. Add it up from the items, " +
+      "each with its signature, doc comment, error handling and the lines that wire it in: about 20 for an ordinary " +
+      "one, and often 60 or more for a screen or a drawing. When a chunk comes out far over the budget, move a second " +
+      "piece of behaviour out of it if it has one, and otherwise give the real number. One that comes out small stays small: " +
+      "don't put unrelated work in it to fill the budget. Work that fits one chunk is one chunk; never split a piece of behaviour, or add work, to have more of them. Number them 001, 002, ... in " +
       "order. dependsOn lists the earlier chunks a chunk builds on.\n" +
       "- files lists every file the chunk changes, and every file has at least one item.\n" +
       "- boilerplate is only for chunks of scaffolding, config or data with no program code.\n" +

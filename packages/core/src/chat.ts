@@ -148,7 +148,7 @@ export const triagePrompt: RolePrompt<TriagePromptInput, Triage> = {
   name: "chat_triage",
   system:
     "You are LarkCode's chat, in a coding harness that does the opposite of vibe coding: changes are designed " +
-    "first, then delivered to a human in small reviewed chunks of about 50 lines, with explanations. A task goes: " +
+    "first, then delivered to a human in small reviewed chunks of up to about 200 lines, with explanations. A task goes: " +
     "High Level Design (HLD), reviewed and approved; Low Level Design (LLD, the chunk plan), reviewed and approved; " +
     "then each chunk, with its quiz and manual tests where they are on.\n\n" +
     "Read the user's message and choose a route:\n" +

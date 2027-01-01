@@ -94,7 +94,7 @@ function makeIo(cwd: string): Io & { lines: string[]; errors: string[]; stdin: {
   };
 }
 
-/** A pro-mode project (line budget 70, no quizzes) with chunk 001 (src/sum.mjs) presented and waiting. */
+/** A pro-mode project (line budget 200, no quizzes) with chunk 001 (src/sum.mjs) presented and waiting. */
 async function presentedProject(): Promise<ReturnType<typeof makeIo>> {
   const io = makeIo(await tempDir());
   expect(await run(["init", "--mode", "pro"], io)).toBe(0);
@@ -169,12 +169,12 @@ describe("larkcode hook pre-tool-use", () => {
     const result = await preToolUse(io, "MultiEdit", {
       file_path: "src/sum.mjs",
       edits: [
-        { old_string: SUM, new_string: `${SUM}${lines(40)}` },
-        { old_string: "export const v39", new_string: `${lines(40)}export const v39` },
+        { old_string: SUM, new_string: `${SUM}${lines(110)}` },
+        { old_string: "export const v109", new_string: `${lines(110)}export const v109` },
       ],
     });
 
-    expect(result.output).toEqual(denial(expect.stringContaining("80 changed lines")));
+    expect(result.output).toEqual(denial(expect.stringContaining("220 changed lines")));
   });
 
   it("denies a NotebookEdit outside the chunk", async () => {
@@ -297,7 +297,7 @@ describe("larkcode hook session-start", () => {
     const context: string = output.hookSpecificOutput.additionalContext;
     expect(context.startsWith(AGENT_NOTES)).toBe(true);
     expect(context).toContain("Phase: AWAIT_DECISION");
-    expect(context).toContain("This chunk changes src/sum.mjs (line budget 70).");
+    expect(context).toContain("This chunk changes src/sum.mjs (line budget 200).");
   });
 
   it("stays silent outside a LarkCode project", async () => {
@@ -318,7 +318,7 @@ describe("larkcode status --json", () => {
     expect(JSON.parse(io.lines.join("\n"))).toEqual({
       phase: "AWAIT_DECISION",
       plan: { total: 2, approved: 0, skipped: 0 },
-      chunk: { id: "001", title: "Chunk 001", status: "presented", files: ["src/sum.mjs"], lineBudget: 70 },
+      chunk: { id: "001", title: "Chunk 001", status: "presented", files: ["src/sum.mjs"], lineBudget: 200 },
       next: expect.stringMatching(/^Review the chunk/),
       stateDir: projectStateDir(io.cwd),
     });

@@ -101,7 +101,7 @@ describe("larkcode config", () => {
       "Mode: learn → pro",
       "Explanation depth: teach → brief",
       "Quiz: gated → off",
-      "Chunk size: 30–50 lines (boilerplate 150) → 50–70 lines (boilerplate 150)",
+      "Chunk size: 100–200 lines (boilerplate 300) → 150–200 lines (boilerplate 300)",
     ]);
     expect((await config()).mode).toBe("pro");
   });
@@ -119,7 +119,7 @@ describe("larkcode config", () => {
     [["config", "set", "depth"], /takes a key and a value/],
     [["config", "set", "depth", "deep"], /depth takes one of teach, brief, not "deep"/],
     [["config", "set", "budget.targetMin", "0"], /budget.targetMin takes a whole number above 0/],
-    [["config", "set", "budget.targetMin", "90"], /targetMin must not exceed targetMax/],
+    [["config", "set", "budget.targetMin", "290"], /targetMin must not exceed targetMax/],
     [["config", "set", "models.planner.model", "x"], /The planner role has no model yet/],
     [["config", "set", "models.writer", "anthropic:x"], /models.writer takes a role name or all/],
     [["config", "set", "models.planner", "claude"], /takes provider:model/],

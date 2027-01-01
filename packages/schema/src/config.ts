@@ -520,7 +520,7 @@ export function defaultConfig(mode: Mode = "learn"): Config {
     depth: "teach",
     quiz: { mode: "optional", passThreshold: 0.8 },
     manualTests: { mode: "off" },
-    budget: { targetMin: 30, targetMax: 70, boilerplateMax: 150 },
+    budget: { targetMin: 100, targetMax: 200, boilerplateMax: 300 },
     models: {},
   };
   switch (mode) {
@@ -529,14 +529,13 @@ export function defaultConfig(mode: Mode = "learn"): Config {
         ...base,
         depth: "teach",
         quiz: { ...base.quiz, mode: "gated" },
-        budget: { ...base.budget, targetMax: 50 },
       };
     case "pro":
       return {
         ...base,
         depth: "brief",
         quiz: { ...base.quiz, mode: "off" },
-        budget: { ...base.budget, targetMin: 50 },
+        budget: { ...base.budget, targetMin: 150 },
       };
     case "custom":
       return base;

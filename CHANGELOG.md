@@ -68,6 +68,8 @@ The first public release.
   pictures. It looks at each screen before its variants, and says so, in piped output too, when it couldn't look.
 - `larkcode fix` keeps the fix, instead of stopping with an unexpected error, when comparing the screen before and after
   it takes too long.
+- Chunks are planned at about 100 to 200 lines of code by default instead of 30 to 70, and the LLD's line estimates are
+  meant to be what a chunk will really come to. Projects already set up keep their own chunk size (Settings).
 - The planner sizes the HLD to the request's own words, so a simple app gets a simple design.
 - When a review changes a chunk, its explanation is corrected instead of written again.
 - Files a chunk writes are formatted before they are checked: Rust and Go with `rustfmt` and `gofmt`, others with the

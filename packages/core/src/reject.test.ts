@@ -132,7 +132,8 @@ describe("nextChunk after a rejection: the alternative", () => {
     await reject(root);
     const padded = (n: number) => alternativeReply(`${SUM_FUNCTION}${"// note\n".repeat(n)}`);
     const models = deliveryModels([explanationReply("src/sum.mjs", 3, true)], [padded(80)]);
-    const { budget } = await store.readConfig();
+    const budget = { targetMin: 30, targetMax: 50, boilerplateMax: 150 };
+    await store.writeConfig({ ...(await store.readConfig()), budget });
 
     const presented = await presentChunk(root, { providerFor: models.providerFor, env });
 

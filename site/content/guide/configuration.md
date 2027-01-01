@@ -23,7 +23,7 @@ values before writing.
   "depth": "teach",
   "quiz": { "mode": "gated", "passThreshold": 0.8 },
   "manualTests": { "mode": "off" },
-  "budget": { "targetMin": 30, "targetMax": 50, "boilerplateMax": 150 },
+  "budget": { "targetMin": 100, "targetMax": 200, "boilerplateMax": 300 },
   // One entry per role: planner, chunker, explainer, reconciler and quizmaster.
   "models": { "planner": { "provider": "anthropic", "model": "claude-sonnet-4-5" } },
   "checks": { "setup": ["npm", "install"], "build": ["npm", "run", "build"], "test": ["npm", "test"] },

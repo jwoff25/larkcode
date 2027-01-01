@@ -212,7 +212,7 @@ describe("minimal re-plan after a direction change", () => {
         replanReply.chunks[1],
       ],
     });
-    const chunker = deliveryModels([], [padded(90)]);
+    const chunker = deliveryModels([], [padded(210)]);
     const { budget } = await store.readConfig();
 
     const result = await replan(root, { providerFor: chunker.providerFor, env });
@@ -220,7 +220,7 @@ describe("minimal re-plan after a direction change", () => {
     expect(result.outcome).toBe("proposed");
     if (result.outcome !== "proposed") return;
     expect(chunker.chunker.requests).toHaveLength(1);
-    expect(result.proposal.chunks[0]).toMatchObject({ id: "004", estLines: 92, overBudget: budget.targetMax });
+    expect(result.proposal.chunks[0]).toMatchObject({ id: "004", estLines: 212, overBudget: budget.targetMax });
     expect(result.proposal.chunks[1]?.overBudget).toBeUndefined();
 
     await approve(root);

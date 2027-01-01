@@ -523,7 +523,7 @@ describe("startNewTask", () => {
   it("clears the finished task but keeps the settings, log and chat, then waits for a request", async () => {
     const { root, store } = await deliveringProject(await tempDir());
     const config = await store.readConfig();
-    await store.writeConfig({ ...config, budget: { ...config.budget, targetMax: 60 } });
+    await store.writeConfig({ ...config, budget: { ...config.budget, targetMax: 160 } });
     await mkdir(store.path("chunks/001"), { recursive: true });
     await writeFile(store.path("chunks/001/chunk.json"), "{}");
     await recordChatTurn(root, turn());
@@ -538,7 +538,7 @@ describe("startNewTask", () => {
     expect(await store.readPlan()).toEqual({ chunks: [] });
     await expect(access(store.path("chunks"))).rejects.toThrow();
     await expect(access(store.path(HARNESS_FILES.request))).rejects.toThrow();
-    expect((await store.readConfig()).budget.targetMax).toBe(60);
+    expect((await store.readConfig()).budget.targetMax).toBe(160);
     expect((await store.readChat()).turns).toHaveLength(1);
     expect((await store.readLog()).at(-1)).toMatchObject({ type: "transition", from: "DONE", to: "SPEC" });
   });

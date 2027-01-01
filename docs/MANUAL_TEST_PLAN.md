@@ -53,7 +53,7 @@ Useful commands while checking: `ls -a "$STATE"`, `cat "$STATE/cursor.json"`, `g
   `Initial checkpoint <12 hex chars> at refs/larkcode/checkpoints/init`.
 - The state folder holds exactly `config.json`, `conventions.md`, `cursor.json`, `log.jsonl`, `plan.json`,
   `project.json`, `spec.md`.
-- `config.json`: `"mode": "learn"`, `"depth": "teach"`, quiz mode `gated`, budget 30/50/150, `"models": {}`, no
+- `config.json`: `"mode": "learn"`, `"depth": "teach"`, quiz mode `gated`, budget 100/200/300, `"models": {}`, no
   API keys anywhere.
 - `cursor.json`: phase `SPEC`, `chunkId` null, `approvedSha` equal to the full sha of
   `git rev-parse refs/larkcode/checkpoints/init`.
@@ -79,8 +79,8 @@ Useful commands while checking: `ls -a "$STATE"`, `cat "$STATE/cursor.json"`, `g
 
 1. In three fresh folders run `larkcode init --mode pro`, `larkcode init --mode custom`, `larkcode init --mode learn`.
 
-**Expected:** the output names the mode. `pro`: depth `brief`, quiz `off`, budget 50/70/150. `custom`: depth
-`teach`, quiz `optional`, budget 30/70/150. `learn`: as in M0-2.
+**Expected:** the output names the mode. `pro`: depth `brief`, quiz `off`, budget 150/200/300. `custom`: depth
+`teach`, quiz `optional`, budget 100/200/300. `learn`: as in M0-2.
 
 ### M0-5 Re-running init
 
@@ -290,7 +290,7 @@ and `status [path]`.
   the commands `larkcode plan` will run.
 - Step 4: progress lines (`Writing the answer key (hidden)...`, `Answer key ready: N files, build ..., tests
   passed.`, `Planning the chunks...`, one `Building after chunk NNN of M...` per chunk), then the plan: as many
-  chunks as the work needs, each with a title, its files, a real line count within the budget (30 to 50 in learn mode, up to 150
+  chunks as the work needs, each with a title, its files, a real line count, mostly within the budget (100 to 200, up to 300
   for chunks marked `[boilerplate]`) and an intent; then `The project builds after every chunk, applied in order.`
   No answer-key code is printed. The second `larkcode plan` shows the same plan instantly, with no model call.
   Approve prints `Approved the plan (M chunks).` and then prepares and shows chunk 001 (see M3); status shows
@@ -675,8 +675,8 @@ from the later chunk can be classified as early work once more, so that chunk is
 
 1. Make an edit that introduces a bug in a large file (so a fix would rewrite many lines), run `larkcode approve`.
 
-**Expected:** if the reconciler's fix changes more lines than the budget (`targetMax`, 70 by default), the bug item
-shows `No fix to offer: The proposed fix changes N lines, over the budget of 70, so it isn't offered.` and
+**Expected:** if the reconciler's fix changes more lines than the budget (`targetMax`, 200 by default), the bug item
+shows `No fix to offer: The proposed fix changes N lines, over the budget of 200, so it isn't offered.` and
 `larkcode review reject <n>` lets you go on. Small fixes are offered as in M4-4.
 
 ### M4-16 Early work when no later chunk is left
@@ -1613,7 +1613,7 @@ an editor to watch what is written.
 3. Press Escape; open it again with ⌘/Ctrl + , and click Cancel.
 
 **Expected:** 1. No dialog; the status line says `Open a project that has LarkCode set up to change its settings.`
-2. The dialog shows Teach, Quiz Required, pass mark 80, Manual tests Off, chunk size 30 / 50 / 150, and every role on
+2. The dialog shows Teach, Quiz Required, pass mark 80, Manual tests Off, chunk size 100 / 200 / 300, and every role on
 the provider chosen on the setup screen with its default model (see EI-6). (A project made with `larkcode init` and no
 key shows every role's provider `Not set` with its fields greyed out.) It scrolls if the window is short and reads well in light and dark mode. 3. Both close it and
 `config.json` is unchanged.
@@ -1808,7 +1808,7 @@ last command prints `Nothing changed.` and leaves the file untouched.
 
 ### SP-3 The CLI refuses bad values and writes nothing
 
-1. `larkcode config set colour blue`; `larkcode config set depth deep`; `larkcode config set budget.targetMin 90`;
+1. `larkcode config set colour blue`; `larkcode config set depth deep`; `larkcode config set budget.targetMin 290`;
    `larkcode config set models.reconciler openai-compatible:m` (with no base URL); `larkcode config set checks.test
    'npm "test'`; `larkcode config unset depth`.
 
@@ -1824,7 +1824,7 @@ base URL, with a one-command example that sets both; `A double quote isn't close
    Run `larkcode config`.
 
 **Expected:** 1. The dialog shows Brief and `npm test` under Check commands. 2. Choosing Learn fills in Teach, Quiz
-Required and 30 / 50 / 150 before you save; the status line lists the changes including `Mode: ... → learn`,
+Required and 100 / 200 / 300 before you save; the status line lists the changes including `Mode: ... → learn`,
 `Build command: not set → npm run "build all"` and `Check time limit: default → 90s`. `larkcode config` shows the same
 values (`checks.timeoutMs 90000`).
 
@@ -5196,7 +5196,7 @@ with the problem, starts a fix. The answer-key flow keeps its answer key the sam
 writing within seconds, with no "is thinking" line). If every try is cut off, LarkCode doesn't stop with "The chunker
 model failed": a note reads "The chunker couldn't write a fix: …" and the reply shows the earlier attempt with the
 "…LarkCode is showing the attempt that got furthest instead of stopping" warning. In the chunker's reasoning, the
-line budget reads as a guide ("Line budget: about N lines … It's a guide, not a hard limit"), so it doesn't recount
+line budget reads as a guide ("Line budget: up to about N lines … It's a guide, not a hard limit"), so it doesn't recount
 its draft line by line.
 
 ### DV-11 A fix round looks at the project before it fixes

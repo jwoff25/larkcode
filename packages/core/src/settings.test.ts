@@ -43,7 +43,7 @@ describe("saveSettings", () => {
       "Quiz: gated → off",
       "Quiz pass mark: 80% → 60%",
       "Manual tests: off → gated",
-      "Chunk size: 30–50 lines (boilerplate 150) → 20–40 lines (boilerplate 100)",
+      "Chunk size: 100–200 lines (boilerplate 300) → 20–40 lines (boilerplate 100)",
       "Planner model: not set → anthropic claude-sonnet-4-5",
       "Explainer model: not set → ollama qwen3 (context 32000)",
       'Build command: npm run build → npm run "build all"',

@@ -230,9 +230,9 @@ describe("withModePreset", () => {
       mode: "pro",
       depth: "brief",
       quizMode: "off",
-      targetMin: "50",
-      targetMax: "70",
-      boilerplateMax: "150",
+      targetMin: "150",
+      targetMax: "200",
+      boilerplateMax: "300",
     });
   });
 

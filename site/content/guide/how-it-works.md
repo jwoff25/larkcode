@@ -15,7 +15,7 @@ and approve it.
 
 LarkCode then writes the **Low Level Design** in `lld.md`: the file structure, the architecture again in
 more detail, a UML diagram for each user flow, the data schemas, and how each part works. It may show a few lines of
-an important function or some pseudocode, but never whole functions. With it comes the plan of chunks: as many as the work needs, one for a small change, of roughly 30 to 70 changed lines each, in the order a
+an important function or some pseudocode, but never whole functions. With it comes the plan of chunks: as many as the work needs, one for a small change, of roughly 100 to 200 changed lines each, in the order a
 programmer would write them by hand. The plan has no code yet. For each chunk it lists everything the chunk adds or
 changes: the functions, types, constants, config values, dependencies and tests, and which code uses each type or
 constant, so nothing arrives before the code that needs it. The LLD and the chunks take one model call, usually a
@@ -64,10 +64,10 @@ You can change anything. When you approve a chunk you have edited, LarkCode revi
 
 ## Modes
 
-| Mode   | Explanations | Quizzes  | Chunk size     |
-| ------ | ------------ | -------- | -------------- |
-| learn  | full         | gated    | 30 to 50 lines |
-| pro    | brief        | off      | 50 to 70 lines |
-| custom | full         | optional | 30 to 70 lines |
+| Mode   | Explanations | Quizzes  | Chunk size       |
+| ------ | ------------ | -------- | ---------------- |
+| learn  | full         | gated    | 100 to 200 lines |
+| pro    | brief        | off      | 150 to 200 lines |
+| custom | full         | optional | 100 to 200 lines |
 
 Change any of these in `config.json` (see [Configuration](./configuration)).

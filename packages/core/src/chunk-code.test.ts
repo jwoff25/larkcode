@@ -200,7 +200,9 @@ describe("rewriteChunk", () => {
 
       expect(git(root, "show", `${result}:src/a.mjs`)).toBe("a");
       // The budget is a guide the chunker needn't recount: "at most" had thinking models recount to the output limit.
-      expect(JSON.stringify(chunker.requests[0]?.messages)).toContain("Line budget: about 10 lines added plus removed");
+      expect(JSON.stringify(chunker.requests[0]?.messages)).toContain(
+        "Line budget: up to about 10 lines added plus removed",
+      );
       // The fix round's retries answered without thinking, after the first was cut off.
       expect(chunker.requests.map((r) => r.thinking)).toEqual([undefined, undefined, undefined, false, false]);
       expect(notes.at(-1)).toMatch(/^The chunker couldn't write a fix: .*cut off at the output limit/);
