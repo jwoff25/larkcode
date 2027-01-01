@@ -1,6 +1,6 @@
 {
   "name": "@larkcode/providers",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "ModelProvider interface, model adapters and schema-validated structured output with retry",
   "license": "Apache-2.0",
   "type": "module",

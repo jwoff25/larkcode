@@ -1334,7 +1334,7 @@ than failing outright. Note the model and how many retries it needed: this feeds
 **Expected:** `packages/desktop/release/` holds `LarkCode-mac-<arch>.dmg` and `.zip`, `LarkCode-win-<arch>.exe`
 or `LarkCode-linux-x86_64.AppImage`. The unsigned app needs the OS's "open anyway" step on macOS and a
 SmartScreen "Run anyway" on Windows, then starts on the project picker, named LarkCode, with the app icon (three
-stepped bars). About LarkCode shows 0.1.0.
+stepped bars). About LarkCode shows 0.2.0.
 
 ### M9-4 Check for Updates in a build that can't update
 
@@ -1700,7 +1700,7 @@ folder unless a case says otherwise: `export LARKCODE_CONFIG_DIR=$(mktemp -d)`.
 **Expected:** 1. It checks Node and git, puts pnpm on PATH if needed (EI-9), installs and builds (pnpm output shown), writes `~/.local/bin/larkcode`, adds
 `export PATH="$HOME/.local/bin:$PATH"  # added by the LarkCode installer` to `~/.zshrc` (or `.bash_profile`,
 `.bashrc`, fish's `config.fish`), installs `larkcode@larkcode` in Claude Code, prints `larkcode doctor`'s report and
-the next steps. 2. `0.1.0`; the doctor shows `ok` for Node, git, PATH and the plugin. 3. No second PATH line is added;
+the next steps. 2. `0.2.0`; the doctor shows `ok` for Node, git, PATH and the plugin. 3. No second PATH line is added;
 the plugin step says it is already installed. 4. `Unknown option: --frobnicate` with the usage; `LarkCode needs Node 22
 or newer, and this is Node 20...`, and nothing is built.
 
@@ -1891,7 +1891,7 @@ working. Use a project you set up before the rename (one with checkpoints and, i
 2. Open a new terminal; run `larkcode --version`, then `which stepwise`.
 
 **Expected:** 1. The installer prints `Wrote ~/.local/bin/larkcode`, then `Removed the old ~/.local/bin/stepwise (the
-command is called larkcode now)`. 2. `0.1.0`; `stepwise` is not found. A different program named `stepwise` that
+command is called larkcode now)`. 2. `0.2.0`; `stepwise` is not found. A different program named `stepwise` that
 LarkCode didn't write is left alone.
 
 ### RN-2 An old project moves its refs

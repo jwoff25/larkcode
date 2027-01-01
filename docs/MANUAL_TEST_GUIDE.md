@@ -60,7 +60,7 @@ Answer **yes** to adding `~/.local/bin` to your PATH and to the Claude Code plug
 - [ ] **EI-1** The installer checks Node and git, installs and builds, writes `~/.local/bin/larkcode`, adds the PATH
       line to `~/.zshrc`, installs the plugin and ends with `larkcode doctor`'s report (see EI-1 in the plan for the
       re-run and error cases).
-- [ ] `larkcode --version` prints `0.1.0`.
+- [ ] `larkcode --version` prints `0.2.0`.
 - [ ] **EI-9** (P2) With pnpm made unreachable first (`corepack disable pnpm`), the installer puts it back on PATH and
       the build succeeds; `larkcode doctor` shows a `pnpm isn't on your PATH` note while it's missing (see the plan).
 - [ ] (Optional) `pnpm test` in the repo passes (about 800 tests).
@@ -197,7 +197,7 @@ In a scratch folder (`cd ~/lark-tests && mkdir r1 && cd r1`).
 - [ ] **RN-4** (P1) After reinstalling the plugin and restarting Claude Code, `/lc` lists the `/lc-*` commands and
       none of the old `/sw-*` ones. RN-3 (the desktop app replacing an old launcher) is in the plan.
 
-- [ ] **M0-1** `larkcode --help` starts with `LarkCode:` and lists every command; `larkcode --version` prints 0.1.0;
+- [ ] **M0-1** `larkcode --help` starts with `LarkCode:` and lists every command; `larkcode --version` prints 0.2.0;
       `larkcode` alone prints help and exits 1.
 - [ ] **M0-2** `mkdir demo && cd demo && larkcode init < /dev/null`: lines for the git repo, LarkCode set up in learn
       mode and the initial checkpoint, then `Models: anthropic:claude-sonnet-5-5 for every role` (from your saved key)
@@ -480,7 +480,7 @@ Copy the snapshot (`cp -R wc-plan r7 && cd r7`; it is pro mode) and start
 - [ ] **M9-3** `pnpm dist` from the repo root writes `LarkCode-mac-<arch>.dmg` and `.zip` to
       `packages/desktop/release/`. Open the dmg, drag LarkCode to Applications, open it. It is unsigned, so macOS blocks
       it the first time: System Settings → Privacy & Security → **Open Anyway**. It starts on the project picker, with
-      the stepped-bars icon; About LarkCode says 0.1.0.
+      the stepped-bars icon; About LarkCode says 0.2.0.
 - [ ] **M9-4** LarkCode menu → Check for Updates…: a dialog says the build wasn't made for a release channel. In
       `pnpm desktop` it says it's a development build.
 - [ ] **M9-5 (installed)** Started from the Dock, the app has no keys in its environment: save your key in API keys…

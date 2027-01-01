@@ -5,10 +5,35 @@ project uses [semantic versioning](https://semver.org/) (before 1.0, minor versi
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
+### Added
+
+- Big requests in the middle of a plan: LarkCode saves the request with its files and asks whether to add it to the
+  current plan or make it the next one. You can carry on with the chunk on show meanwhile.
+- A problem you report that has nothing to do with the chunk on show gets a chunk of its own, next or last in the plan.
+  The chunk on show stays as it is.
+- LarkCode looks for a bug's cause before it changes code: the chat sees what runs from the project, since when, and what
+  the Terminal panel printed. It tells you when the app you have open is older than a fix.
+
+### Changed
+
+- In a project that already has code, the HLD and LLD cover only what changes, with one sentence on the rest of the stack.
+- Chunks are 100 to 200 changed lines by default, up from 30 to 70, so a plan has fewer of them.
+- A chunk stays in your files while it is being fixed, so an app you are trying keeps working.
+- A simple app gets a shorter design.
+- The chat stays readable while a step runs: the decision card is one line, and queued messages collapse to their number.
+- Chunks, reviews and explanations share more of the models' prompt cache.
+
 ### Fixed
 
 - A step no longer waits for minutes when a model forgets a bracket at the end of its answer and goes on with blank
   space. LarkCode stops the answer there and corrects it.
+- After a usage limit or an outage, LarkCode goes on with a chunk's finished work instead of writing it again.
+- The design review has time for an app that draws many screens, and a fix is kept when comparing its screens takes too
+  long.
+- When a review's fixes can't be finished, LarkCode says what is still open.
+- A step no longer fails because its temporary folder can't be removed yet.
 
 ## [0.1.0] - 2026-12-31
 
