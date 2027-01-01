@@ -23,6 +23,7 @@ import { logCheckRun, logTrial } from "./call-log.js";
 import { changedFiles } from "./changed-files.js";
 import { apiKeyEnvNames, CheckWorktree, scrubEnv } from "./checks.js";
 import { type ChunkCodeEvent, type ChunkFileState, rewriteChunk } from "./chunk-code.js";
+import { checkpointWithout, chunkBeingFixed } from "./chunk-files.js";
 import { isFixing } from "./chunk-fix.js";
 import { generateChunk } from "./chunk-generate.js";
 import { canLoop } from "./chunk-loop.js";
@@ -117,10 +118,13 @@ export async function writeChunk(
   ]);
   const stage = isJustInTime(answerKey) ? undefined : stageShas(answerKey, plan, index);
 
-  const base = await git.checkpoint(
+  const project = await git.checkpoint(
     `${chunkCheckpointLabel(plannedChunk.id)}-base`,
     `LarkCode: before chunk ${plannedChunk.id}`,
   );
+  // A chunk being fixed is still in the user's files, but the fixed version replaces it rather than adding to it.
+  const shown = how === "alternative" ? await chunkBeingFixed(git, plannedChunk) : undefined;
+  const base = shown ? await checkpointWithout(git, project, shown) : project;
   await store.appendLog({ ts: now().toISOString(), type: "checkpoint", ...base, chunkId: plannedChunk.id });
   const preparing = (source: ChunkSource) =>
     onProgress({

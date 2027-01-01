@@ -4696,7 +4696,7 @@ the message sends without an error.
    has closed`.
 
 **Expected:** 2. The reply says what LarkCode thinks is wrong and `I'm fixing it in the chunk on show`, never that the
-chunk is on hold until a separate change lands. The chat shows `Took **<chunk>** out of your files to fix it.`, then
+chunk is on hold until a separate change lands. The chat shows `**<chunk>** stays in your files as it is until the fix is ready.`, then
 `Fixing "<chunk>"...` while it works, and the chunk comes back in the Changes tab with the fix (in an earlier chunk's
 file too, if that is where the bug was), its notes rewritten and its quiz and manual tests to do again. Approving it
 adds a `Fixed "…"` entry to the HLD's decisions log.
@@ -4714,8 +4714,7 @@ stands. In both, nothing in the session moves, and the reply never promises a ch
 
 1. With a chunk on show, change one of its files by hand, then report a problem with the chunk in the chat.
 
-**Expected:** The chat says you've changed that file and fixing means writing the chunk again from before your
-changes: undo them or approve the chunk to keep them. It never tells you to run a command. The chunk stays on show.
+**Expected:** The chat says you've changed that file and the fixed version would overwrite your changes: undo them or approve the chunk to keep them. It never tells you to run a command. The chunk stays on show.
 
 ### FX-4 Report a bug that has nothing to do with the chunk on show
 
@@ -4762,6 +4761,19 @@ the fix is no longer a chunk of its own; the LLD doesn't list it. 5. LarkCode do
 2. Do it again with the network off.
 
 **Expected:** In both, Approve is available again and approves the chunk as it was.
+
+### FX-8 The chunk stays in the app while it is being fixed
+
+1. Run the app's dev server with a web chunk on show, and keep its page open. Report a problem with the chunk in the chat.
+2. While LarkCode works on the fix, reload the page and use what the chunk added.
+3. Report another problem and press Stop before the fix is done. Reload the page. Then press `Write it again`.
+4. Report a problem and, while it is being fixed, change one of the chunk's files by hand.
+5. Report a problem, press Stop, then `Back`.
+
+**Expected:** 2. The page still has the chunk's changes the whole time, and then shows the fix. It never goes back to how
+it was before the chunk. 3. The chunk is still there after Stop, and is replaced once the fix is ready. 4. Your change is
+kept, and the chat says which file changed and that the chunk is as it was before the fix. 5. The chunk is taken out of
+your files and the chunk before it is on show.
 
 ## Big requests while a plan is being delivered
 

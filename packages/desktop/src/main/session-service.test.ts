@@ -1956,7 +1956,7 @@ describe("the desktop session service", () => {
       const result = await chat.handlers["session.chat"]({ message: "a is wrong when I run it", mode: "code" });
 
       expect(result.notices).toEqual([
-        "Took **Add src/a.mjs** out of your files to fix it.",
+        "**Add src/a.mjs** stays in your files as it is until the fix is ready.",
         "**Add src/a.mjs** (1 of 2) is in your files. Review it in the Changes tab, then approve it, reject it or go back.",
       ]);
       expect(result.view.harness).toMatchObject({

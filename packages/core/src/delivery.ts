@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import type { Chunk, Cursor, Phase, Plan, PlanChunk } from "@larkcode/schema";
 import { forChunk } from "./call-log.js";
-import { applyChunk, takeBackWrittenFiles } from "./chunk-files.js";
+import { applyChunk, chunkBeingFixed, takeBackWrittenFiles } from "./chunk-files.js";
 import { chunkCheckpointLabel, currentChunk, withStatus } from "./chunk-state.js";
 import { type ChunkWriterOptions, writeChunk } from "./chunk-writer.js";
 import { LarkCodeError } from "./errors.js";
@@ -47,7 +47,8 @@ export type NextChunkResult = ({ done: false } & PresentedChunk) | { done: true;
  * waiting chunk.
  * @throws LarkCodeError at the wrong phase, when a model or check fails, or when the user changed one of the
  * chunk's files while it was being written (the session then goes back to GENERATE_CHUNK, and any of the chunk's
- * files already written are put back as they were).
+ * files already written are put back as they were). A chunk being fixed stays in the files until the fix is ready, and
+ * in that case stays there, at ALTERNATIVE.
  */
 export async function nextChunk(projectRoot: string, options: NextChunkOptions): Promise<NextChunkResult> {
   await assertNotReadOnly(new HarnessStore(resolve(projectRoot)), "write the next chunk");
@@ -106,9 +107,18 @@ export async function nextChunk(projectRoot: string, options: NextChunkOptions):
 
   const { planChunk, index } = currentChunk(plan, cursor);
   chunk ??= await store.readChunk(planChunk.id);
-  const conflict = await applyChunk(root, git, chunk);
+  // The version a fix takes the place of is still in the files, so only what the fix changes is written.
+  const replaced = await chunkBeingFixed(git, planChunk);
+  const conflict = await applyChunk(root, git, chunk, replaced);
   if (conflict !== undefined) {
-    await takeBackWrittenFiles(root, git, chunk);
+    await takeBackWrittenFiles(root, git, chunk, replaced);
+    if (replaced !== undefined) {
+      await moveTo(store, cursor, "ALTERNATIVE", { now });
+      throw new LarkCodeError(
+        `${conflict} changed while "${planChunk.title}" was being fixed, so LarkCode didn't overwrite it and the ` +
+          "chunk is as it was before the fix. Undo that change, then have the chunk written again.",
+      );
+    }
     await moveTo(store, cursor, "GENERATE_CHUNK", { now });
     throw new LarkCodeError(
       `${conflict} changed while "${planChunk.title}" was being written, so LarkCode didn't overwrite it. ` +

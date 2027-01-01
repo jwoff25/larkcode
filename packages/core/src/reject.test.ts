@@ -1,5 +1,6 @@
 import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { ModelProvider } from "@larkcode/providers";
 import { describe, expect, it } from "vitest";
 import { isFixing } from "./chunk-fix.js";
 import { rejectedChunkRef } from "./chunk-state.js";
@@ -223,7 +224,7 @@ describe("back at ALTERNATIVE", () => {
 });
 
 describe("fixChunk: sending the chunk on show back to be fixed", () => {
-  it("takes the chunk out, records the problem as a fix, and the chunker keeps the approach and fixes it", async () => {
+  it("keeps the chunk in the files, records the problem as a fix, and the chunker keeps the approach and fixes it", async () => {
     const { root, store } = await deliveringProject(await tempDir());
     const { providerFor } = deliveryModels(EXPLANATIONS);
     const presented = await presentChunk(root, { providerFor, env });
@@ -240,7 +241,7 @@ describe("fixChunk: sending the chunk on show back to be fixed", () => {
       },
       files: ["src/sum.mjs"],
     });
-    expect(await exists(root, "src/sum.mjs")).toBe(false);
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_V1);
     expect(await store.readCursor()).toMatchObject({ phase: "ALTERNATIVE", chunkId: "001" });
     expect(isFixing((await store.readPlan()).chunks[0] ?? expect.fail("no chunk"))).toBe(true);
 
@@ -250,10 +251,102 @@ describe("fixChunk: sending the chunk on show back to be fixed", () => {
 
     expect(again.chunk.source).toBe("alternative");
     expect(await readProjectFile(root, "src/sum.mjs")).toBe("export const sum = (a, b) => Number(a) + Number(b);\n");
+    // Still the whole chunk, not only what the fix changed in it.
+    expect(again.chunk.changes[0]?.patch).toContain("new file mode");
     const prompt = models.chunker.requests[0]?.messages[0]?.content ?? "";
     expect(prompt).toContain(`<file path="src/sum.mjs">\n${SUM_V1}`);
     expect(prompt).toContain("What the user wants fixed:\nsum(1, 2) gives 12 in the app");
     expect(prompt).not.toContain("Line budget");
+  });
+
+  it("leaves the chunk in the files while the fix is written, and when writing it fails", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    await presentChunk(root, { providerFor: deliveryModels(EXPLANATIONS).providerFor, env });
+    await fixChunk(root, { problem: "it crashes" });
+    const { providerFor } = deliveryModels([], []);
+    const seen: string[] = [];
+    const failing = (role: Parameters<typeof providerFor>[0]): ModelProvider => ({
+      ...providerFor(role),
+      generateText: async () => {
+        seen.push(await readProjectFile(root, "src/sum.mjs"));
+        throw new LarkCodeError("The model is down.");
+      },
+    });
+
+    await expect(presentChunk(root, { providerFor: failing, env })).rejects.toThrow("The model is down.");
+
+    expect(new Set(seen)).toEqual(new Set([SUM_V1]));
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_V1);
+    expect(await store.readCursor()).toMatchObject({ phase: "ALTERNATIVE", chunkId: "001" });
+  });
+
+  it("keeps an edit made to the chunk while it was being fixed, and the chunk with it", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    await presentChunk(root, { providerFor: deliveryModels(EXPLANATIONS).providerFor, env });
+    await fixChunk(root, { problem: "it crashes" });
+    const edited = `// Mine.\n${SUM_V1}`;
+    const { providerFor } = deliveryModels([explanationReply("src/sum.mjs", 3, true)], [alternativeReply()]);
+    const editingMeanwhile = (role: Parameters<typeof providerFor>[0]): ModelProvider => {
+      const provider = providerFor(role);
+      return {
+        ...provider,
+        generateText: async (request) => {
+          await writeFile(join(root, "src", "sum.mjs"), edited);
+          return provider.generateText(request);
+        },
+      };
+    };
+
+    await expect(presentChunk(root, { providerFor: editingMeanwhile, env })).rejects.toThrow(
+      /src\/sum\.mjs changed while .* was being fixed/,
+    );
+
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(edited);
+    expect(await store.readCursor()).toMatchObject({ phase: "ALTERNATIVE", chunkId: "001" });
+    await expect(presentChunk(root, { providerFor, env })).rejects.toThrow(/You.ve changed src\/sum\.mjs/);
+  });
+
+  it("puts the chunk's files back as shown with discardEdits", async () => {
+    const { root } = await deliveringProject(await tempDir());
+    await presentChunk(root, { providerFor: deliveryModels(EXPLANATIONS).providerFor, env });
+    await writeFile(join(root, "src", "sum.mjs"), "broken");
+
+    await fixChunk(root, { problem: "it crashes", discardEdits: true });
+
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(SUM_V1);
+  });
+
+  it("finishes writing a fix, or takes the chunk out, after an interrupted run", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    await presentChunk(root, { providerFor: deliveryModels(EXPLANATIONS).providerFor, env });
+    await fixChunk(root, { problem: "it crashes" });
+    const models = deliveryModels([explanationReply("src/sum.mjs", 3, true)], [alternativeReply()]);
+    await presentChunk(root, { providerFor: models.providerFor, env });
+    const fixed = await readProjectFile(root, "src/sum.mjs");
+    // As if LarkCode had stopped after saving the fix and before writing its files.
+    const interrupt = async () => {
+      await writeFile(join(root, "src", "sum.mjs"), SUM_V1);
+      await store.writeCursor({ ...(await store.readCursor()), phase: "PRESENT", chunkId: "001" });
+    };
+
+    await interrupt();
+    await presentChunk(root, { providerFor: deliveryModels([], []).providerFor, env });
+    expect(await readProjectFile(root, "src/sum.mjs")).toBe(fixed);
+
+    await interrupt();
+    expect(await back(root)).toMatchObject({ undone: { chunkId: "001" } });
+    expect(await exists(root, "src/sum.mjs")).toBe(false);
+  });
+
+  it("is taken out of the files by going back while it waits to be fixed", async () => {
+    const { root, store } = await deliveringProject(await tempDir());
+    await presentChunk(root, { providerFor: deliveryModels(EXPLANATIONS).providerFor, env });
+    await fixChunk(root, { problem: "it crashes" });
+
+    expect(await back(root)).toMatchObject({ undone: { chunkId: "001", files: ["src/sum.mjs"] } });
+
+    expect(await exists(root, "src/sum.mjs")).toBe(false);
+    expect(await store.readCursor()).toMatchObject({ phase: "PLAN_REVIEW" });
   });
 
   it("sends back a fix that returns the chunk unchanged", async () => {

@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import type { ChunkId, Plan, PlanChunk } from "@larkcode/schema";
-import { unapplyChunk } from "./chunk-files.js";
+import { chunkBeingFixed, unapplyChunk } from "./chunk-files.js";
 import { approvalRef, currentChunk, withStatus } from "./chunk-state.js";
 import { LarkCodeError } from "./errors.js";
 import { GitHelper } from "./git.js";
@@ -32,10 +32,10 @@ export interface BackResult {
  * PLAN_REVIEW. The chunk taken out is kept, so getting to it again shows it at once (see `keepChunk`). Chunks the user
  * wrote themselves (skipped) are passed over, so the reopened chunk is the nearest one that was presented; they become
  * pending again, unless the reopened chunk is approved. At DONE it reopens the last presented chunk. At RECONCILE it leaves the review of the user's
- * edits and returns to the chunk's decision without touching any file. At ALTERNATIVE (a rejected chunk, already out
- * of the working tree) it reopens the previous chunk. At REPLAN and REPLAN_REVIEW it drops the re-plan (the old plan
- * stays) and reopens the approved chunk that triggered it, without touching files. Other files the user changed are
- * never touched.
+ * edits and returns to the chunk's decision without touching any file. At ALTERNATIVE it reopens the previous chunk: a
+ * rejected chunk is already out of the working tree, and one being fixed is taken out. At REPLAN and REPLAN_REVIEW it
+ * drops the re-plan (the old plan stays) and reopens the approved chunk that triggered it, without touching files. Other
+ * files the user changed are never touched.
  * @throws LarkCodeError at the wrong phase, or when undoing would lose the user's changes.
  */
 export async function back(projectRoot: string, options: BackOptions = {}): Promise<BackResult> {
@@ -86,12 +86,21 @@ export async function back(projectRoot: string, options: BackOptions = {}): Prom
     reopenIndex = plan.chunks.length;
   } else {
     const { planChunk, index } = currentChunk(plan, cursor);
-    if (cursor.phase !== "GENERATE_CHUNK" && cursor.phase !== "ALTERNATIVE") {
+    const onEdits = options.discardEdits ? "discard" : "refuse";
+    if (cursor.phase === "ALTERNATIVE") {
+      const shown = await chunkBeingFixed(git, planChunk);
+      if (shown) {
+        const files = await unapplyChunk(root, git, { ...shown, id: planChunk.id }, onEdits);
+        undone = { chunkId: planChunk.id, files };
+      }
+    } else if (cursor.phase !== "GENERATE_CHUNK") {
       // An approved chunk is taken out as it was approved, the user's edits then included.
       const chunk = await chunkAsApproved(git, planChunk, await store.readChunk(planChunk.id));
+      // A fix that was never fully written leaves the version it replaces in some of the files.
+      const replaced = cursor.phase === "PRESENT" ? await chunkBeingFixed(git, planChunk) : undefined;
       undone = {
         chunkId: chunk.id,
-        files: await unapplyChunk(root, git, chunk, options.discardEdits ? "discard" : "refuse"),
+        files: await unapplyChunk(root, git, chunk, onEdits, "back", replaced),
       };
       // Kept, so coming forward again shows it at once (and still approved, if it was) while nothing before changes.
       await keepChunk(store, git, { plan, chunk });
