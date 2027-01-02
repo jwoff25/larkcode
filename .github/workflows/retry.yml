@@ -1,0 +1,31 @@
+name: Retry without a machine
+
+# GitHub cancels a job that gets no machine within 15 minutes, which happens often with Macs, and the run then counts as
+# failed. This starts those jobs again, up to three times. A run where a job really failed, or that someone cancelled,
+# is left alone.
+on:
+  workflow_run:
+    workflows: [CI, Nightly tests, Release]
+    types: [completed]
+
+# Only starts jobs again. It runs no code of the repository, so nothing else can use this token.
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the jobs that got no machine again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          count() { gh api "$run/jobs?per_page=100" --jq "[.jobs[] | select($1)] | length"; }
+          failed=$(count '.conclusion == "failure"')
+          # A job that never got a machine has no runner.
+          waiting=$(count '.conclusion == "cancelled" and (.runner_name // "") == ""')
+          echo "$failed failed, $waiting without a machine"
+          if [ "$failed" -eq 0 ] && [ "$waiting" -gt 0 ]; then gh api -X POST "$run/rerun-failed-jobs"; fi

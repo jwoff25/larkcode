@@ -1013,8 +1013,9 @@ by the code.
   logs background failures, and answers Check for Updates… with what it found or why this copy can't update.
 - **Release CI.** `.github/workflows/release.yml` on `v*` tags: lint/build/typecheck/test, then builds, signs and
   uploads to a draft release on each OS; signing secrets are optional. Installer names have no version, so
-  `releases/latest/download/<name>` always gets the newest. `ci.yml` has a job that packages the app unsigned on each OS.
-  Both start the packaged app (`smoke-packaged.mjs`). The docs site is not published anywhere; `pnpm docs` serves it locally. Hardening (checked by
+  `releases/latest/download/<name>` always gets the newest. `ci.yml` tests and packages the app unsigned, in one job for
+  each OS. `retry.yml` starts jobs again that GitHub cancelled because it had no machine for them.
+  CI and the release both start the packaged app (`smoke-packaged.mjs`). The docs site is not published anywhere; `pnpm docs` serves it locally. Hardening (checked by
   `workflows.test.ts`): actions pinned to commit SHAs, checkout without a persisted token, a read-only token for CI,
   releases only from `v*` tags, and signing secrets only on the sign-and-upload step for the OS that uses them.
 - **API keys in the OS keychain.** `ApiKeyStore` (desktop main process) saves keys under the environment variable

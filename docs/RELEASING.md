@@ -49,8 +49,9 @@ These need decisions and accounts, so they are done by a maintainer, once.
    from the Actions tab, but only on a `v*` tag: it does nothing on a branch.)
 4. The **Release** workflow makes a **draft** release for the tag, then builds, signs and notarizes the installers on
    each OS, uploads them with the update feeds (`latest.yml`, `latest-mac.yml`, `latest-linux.yml`), and starts the
-   packaged app to check that its window opens. To try installers without a tag, run **CI** on a branch from the Actions
-   tab and download them from the run's page.
+   packaged app to check that its window opens. When GitHub has no machine for a job within 15 minutes, which happens
+   with Macs, the job is cancelled and the **Retry without a machine** workflow starts it again. To try installers
+   without a tag, run **CI** on a branch from the Actions tab and download them from the run's page.
 5. Download the installers from the draft and smoke-test them. Then publish the release: installed apps see the update
    only once the release is published.
 6. Publish the CLI packages to npm, in dependency order, from a clean checkout of the tag:
@@ -113,7 +114,8 @@ The workflows are checked by `packages/desktop/src/build/workflows.test.ts`; kee
 - Every action is pinned to a full commit SHA, with the tag in a comment. To update one, look up the new tag's commit
   (`git ls-remote --tags https://github.com/actions/checkout`) and replace both.
 - Checkout never keeps the token (`persist-credentials: false`), so dependency scripts and tests can't use it.
-- CI gets a read-only token, and only the release workflow can write releases.
+- CI gets a read-only token, and only the release workflow can write releases. The retry workflow can only start jobs
+  again, and runs none of the repository's code.
 - Signing secrets and the upload token are passed only to the step that signs and uploads, on the OS that needs them,
   never to install, lint, build or test steps. A step's `if` can't read secrets or the step's own `env`, so a flag is
   set at the job level instead (`HAS_APPLE_API_KEY`).

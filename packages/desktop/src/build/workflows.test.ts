@@ -27,17 +27,21 @@ const JobSchema = z.looseObject({
   steps: z.array(StepSchema).optional(),
 });
 const WorkflowSchema = z.looseObject({
+  name: z.string(),
+  on: z.record(z.string(), z.unknown()),
   permissions: PermissionsSchema,
   env: StringMapSchema.optional(),
   jobs: z.record(z.string(), JobSchema),
 });
 type Workflow = z.infer<typeof WorkflowSchema>;
 
+async function workflowNamed(file: string): Promise<Workflow> {
+  return WorkflowSchema.parse(load(await readFile(join(workflowsDir, file), "utf8")));
+}
+
 async function workflows(): Promise<Record<string, Workflow>> {
   const names = (await readdir(workflowsDir)).filter((name) => name.endsWith(".yml")).sort();
-  const entries = await Promise.all(
-    names.map(async (name) => [name, WorkflowSchema.parse(load(await readFile(join(workflowsDir, name), "utf8")))]),
-  );
+  const entries = await Promise.all(names.map(async (name) => [name, await workflowNamed(name)]));
   return Object.fromEntries(entries);
 }
 
@@ -58,8 +62,28 @@ const expression = (inner: string): string => `\${{ ${inner} }}`;
 const secretRefs = (text: string): string[] => [...text.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1] ?? "");
 
 describe("the GitHub workflows", () => {
-  it("are the CI, nightly and release workflows", async () => {
-    expect(Object.keys(await workflows())).toEqual(["ci.yml", "nightly.yml", "release.yml"]);
+  it("are the CI, nightly, release and retry workflows", async () => {
+    expect(Object.keys(await workflows())).toEqual(["ci.yml", "nightly.yml", "release.yml", "retry.yml"]);
+  });
+
+  it("ask for one Mac a run, because GitHub cancels jobs that wait too long for one", async () => {
+    for (const [name, workflow] of Object.entries(await workflows())) {
+      const macJobs = Object.values(workflow.jobs).filter((job) => JSON.stringify(job).includes("macos-"));
+      expect(macJobs.length, name).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("retry only jobs that got no machine, with a token that runs none of the repository's code", async () => {
+    const { "retry.yml": retry } = await workflows();
+    if (!retry) throw new Error("no retry workflow");
+    const names = ["ci.yml", "nightly.yml", "release.yml"].map(async (file) => (await workflowNamed(file)).name);
+
+    expect(retry.permissions).toEqual({ actions: "write" });
+    expect(allSteps(retry).every((step) => step.uses === undefined)).toBe(true);
+    expect(retry.jobs.retry?.if).toBe(
+      "github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4",
+    );
+    expect(retry.on).toEqual({ workflow_run: { workflows: await Promise.all(names), types: ["completed"] } });
   });
 
   it("pin every action to a full commit", async () => {
@@ -73,6 +97,8 @@ describe("the GitHub workflows", () => {
 
   it("never leave the checkout token on disk for dependencies and tests to find", async () => {
     for (const [name, workflow] of Object.entries(await workflows())) {
+      // It never checks the code out.
+      if (name === "retry.yml") continue;
       const checkouts = allSteps(workflow).filter((step) => step.uses?.startsWith("actions/checkout@"));
       expect(checkouts.length, name).toBeGreaterThan(0);
       for (const checkout of checkouts) expect(checkout.with?.["persist-credentials"], name).toBe(false);
