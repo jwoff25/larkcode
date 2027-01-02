@@ -4098,6 +4098,15 @@ the full paths did. The test sits in the group of the code it checks (`lib/realt
 "unit tests" tag. Hovering a tab shows its full path and what kind of file it is; a test kept elsewhere also says where
 it is kept. A chunk whose files are all in one folder shows one group named by that folder.
 
+### CH-3a Many files in one folder keep their names whole
+
+1. Present a chunk that changes about nine files in one folder, with some new files and some unit tests.
+2. Drag Changes's edge from wide to narrow. Repeat with LarkCode in Japanese.
+
+**Expected:** the tabs go on to more rows inside the folder's frame. Every file name, folder name and tag ("new", "unit
+tests") stays on one line; none is broken into pieces. Only a name wider than the whole panel is cut short with "…", and
+hovering it shows the full path.
+
 ### CH-4 Hovering a file or folder says what it's for
 
 1. Present a new chunk that changes files in more than one folder (it must be written after this change, so the

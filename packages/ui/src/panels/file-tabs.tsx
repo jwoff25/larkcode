@@ -73,7 +73,7 @@ export function FileTabs({
                   onClick={() => onSelect(path)}
                   {...tip.on(`file:${path}`, filePurpose.get(path), `${path} · ${kind}`)}
                 >
-                  {name}
+                  <span className="file-tab-name">{name}</span>
                   {newFiles.has(path) ? <NewFileTag /> : null}
                   {filesWithTests.has(path) ? <span className="unit-test-tag">{t`unit tests`}</span> : null}
                 </button>

@@ -4149,12 +4149,17 @@ body.is-resizing-rows .row-splitter::after {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 6px;
+  min-width: 0;
 }
 
+/* A group with more tabs than fit goes on to another row; its tabs never shrink to squeeze in. */
 .file-group {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
+  min-width: 0;
+  max-width: 100%;
   padding: 1px;
   border: 1px solid var(--border);
   border-radius: calc(var(--radius) + 2px);
@@ -4166,6 +4171,14 @@ body.is-resizing-rows .row-splitter::after {
   font-family: var(--mono);
   font-size: 11px;
   color: var(--fg-muted);
+}
+
+/* One line each, whatever the panel's width: a name wider than the whole panel is cut short (its card has the path). */
+.file-group-label,
+.file-tab-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -4204,6 +4217,7 @@ body.is-resizing-rows .row-splitter::after {
 }
 
 .file-group .file-tab {
+  max-width: 100%;
   min-height: 24px;
   padding: 1px 9px;
   border-color: transparent;
@@ -4255,6 +4269,7 @@ body.is-resizing-rows .row-splitter::after {
 .new-file-tag,
 .unit-test-tag {
   flex: none;
+  white-space: nowrap;
   font-size: 10.5px;
   font-weight: 500;
   padding: 0 5px;

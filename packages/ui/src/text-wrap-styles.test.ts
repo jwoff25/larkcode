@@ -22,6 +22,14 @@ describe("long unbroken text", () => {
   });
 });
 
+describe("file tabs", () => {
+  it("go on to another row instead of breaking file names, folders and tags into pieces", () => {
+    expect(rule(".file-group")).toMatch(/flex-wrap: wrap;/);
+    expect(css).toMatch(/\n\.file-group-label,\n\.file-tab-name \{[^}]*white-space: nowrap;/);
+    expect(rule(".new-file-tag")).toMatch(/white-space: nowrap;/);
+  });
+});
+
 describe("long lines of code", () => {
   it("wrap in every code view", () => {
     const codeViews = [".code-text", ".patch", ".code-block", ".md-code", ".code-selection-text"].join(",\n");
