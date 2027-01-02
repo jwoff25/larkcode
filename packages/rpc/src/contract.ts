@@ -9,6 +9,7 @@ import {
   ChunkIdSchema,
   ChunkSchema,
   CodeSelectionSchema,
+  CommandApprovalSchema,
   EditCategorySchema,
   EnvVarNameSchema,
   FixPlaceSchema,
@@ -417,6 +418,10 @@ export const GitHubStatusViewSchema = z.strictObject({
 });
 export type GitHubStatusView = z.infer<typeof GitHubStatusViewSchema>;
 
+/** Which commands the open project's chat runs without asking. */
+export const CommandApprovalViewSchema = z.strictObject({ approval: CommandApprovalSchema });
+export type CommandApprovalView = z.infer<typeof CommandApprovalViewSchema>;
+
 /** The folders and GitHub repositories attached to the open project's chat for context. */
 export const ChatContextViewSchema = z.strictObject({
   /** Absolute, or starting with `~`. */
@@ -525,6 +530,10 @@ export const RPC_METHODS = {
     params: z.strictObject({ access: GitHubWriteAccessSchema }),
     result: GitHubStatusViewSchema,
   },
+  /** Which commands the open project's chat runs without asking: the project's own setting, else every project's. */
+  "app.commandApproval": { params: NoParamsSchema, result: CommandApprovalViewSchema },
+  /** Sets that for the open project. */
+  "app.setCommandApproval": { params: CommandApprovalViewSchema, result: CommandApprovalViewSchema },
   /** What is attached to the open project's chat. */
   "app.chatContext": { params: NoParamsSchema, result: ChatContextViewSchema },
   /**

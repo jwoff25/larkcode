@@ -36,7 +36,7 @@ export interface GitHubHandlerOptions {
  * `app.githubStatus`, `app.saveGitHubToken`, `app.removeGitHubToken` and `app.setGitHubWriteAccess`: the GitHub
  * connection, a personal access token saved like an API key (encrypted with the OS keychain, never sent to the page);
  * and `app.chatContext`, `app.attachFolder`, `app.attachRepository`, `app.detachContext`: what the open project's chat
- * has attached, kept in the user's permissions file (never in LarkCode's state, so a project can't attach for itself).
+ * has attached, and `app.commandApproval` and `app.setCommandApproval`, which commands it runs without asking, kept in the user's permissions file (never in LarkCode's state, so a project can't attach for itself).
  */
 export function createGitHubHandlers(
   options: GitHubHandlerOptions,
@@ -45,6 +45,8 @@ export function createGitHubHandlers(
   | "app.saveGitHubToken"
   | "app.removeGitHubToken"
   | "app.setGitHubWriteAccess"
+  | "app.commandApproval"
+  | "app.setCommandApproval"
   | "app.chatContext"
   | "app.attachFolder"
   | "app.attachRepository"
@@ -111,6 +113,13 @@ export function createGitHubHandlers(
     "app.setGitHubWriteAccess": async ({ access }) => {
       await permissions.setGitHubWrite({ kind: "global" }, access);
       return status();
+    },
+    "app.commandApproval": async () => ({
+      approval: (await permissions.forProject(root())).commandApproval ?? "ask",
+    }),
+    "app.setCommandApproval": async ({ approval }) => {
+      await permissions.setCommandApproval(scope(), approval);
+      return { approval };
     },
     "app.chatContext": context,
     "app.attachFolder": async () => {

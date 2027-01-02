@@ -96,6 +96,34 @@ describe("runChatTool", () => {
     expect(await store.forProject(root)).toMatchObject({ allow: [], additionalDirectories: [] });
   });
 
+  it("saves the read-only setting when the user picks it, and asks no more for commands that only read", async () => {
+    const { root, store } = await setup();
+    await writeFile(join(root, "a.txt"), "one\ntwo\n");
+    const { options, questions } = toolOptions(store, [{ kind: "always", choice: 1 }]);
+
+    await runChatTool(root, run(".", "sed", "-n", "1p", "a.txt"), options);
+    await runChatTool(root, run(".", "sed", "-n", "2p", "a.txt"), options);
+
+    expect(questions).toHaveLength(1);
+    expect(await store.forProject(root)).toMatchObject({ allow: [], commandApproval: "read-only" });
+  });
+
+  it("runs a deleting command unasked when every command is allowed, after a checkpoint", async () => {
+    const { root, store } = await setup();
+    await store.setCommandApproval({ kind: "project", projectRoot: root }, "all");
+    const { options, questions } = toolOptions(store);
+    let checkpoints = 0;
+    const checkpoint = async () => {
+      checkpoints += 1;
+      return "refs/x";
+    };
+
+    await runChatTool(root, node(".", "fs.rmSync('README.md', { force: true })"), { ...options, checkpoint });
+
+    expect(questions).toEqual([]);
+    expect(checkpoints).toBe(1);
+  });
+
   it("reads the user's skill folders without asking, since the chat is shown the skills by path", async () => {
     const { root, other, store } = await setup();
     await mkdir(join(other, ".claude", "skills", "deploy"), { recursive: true });
@@ -112,7 +140,7 @@ describe("runChatTool", () => {
 
   it("remembers the folder when the user always allows it, and asks no more", async () => {
     const { root, other, store } = await setup();
-    const { options, questions } = toolOptions(store, [{ kind: "always" }]);
+    const { options, questions } = toolOptions(store, [{ kind: "always", choice: 0 }]);
 
     await runChatTool(root, read(other), options);
     const second = await runChatTool(root, read(join(other, "notes.txt")), options);
@@ -170,7 +198,7 @@ describe("runChatTool", () => {
 
   it("saves a rule for the command when the user always allows it", async () => {
     const { root, store } = await setup();
-    const { options, questions } = toolOptions(store, [{ kind: "always" }]);
+    const { options, questions } = toolOptions(store, [{ kind: "always", choice: 0 }]);
 
     await runChatTool(root, node(root, "process.exit(3)"), options);
     const second = await runChatTool(root, node(root, "process.exit(3)"), options);
@@ -240,7 +268,7 @@ describe("runChatTool", () => {
       const result = await runChatTool(link, node(".", "process.exit(0)"), options);
 
       expect(result.output).toContain("saved in the checkpoint");
-      expect(questions[0]?.always.directories).toEqual([]);
+      expect(questions[0]?.always.flatMap((choice) => choice.directories)).toEqual([]);
     },
   );
 
@@ -258,7 +286,7 @@ describe("runChatTool", () => {
       expect(wiped.status).toBe("done");
       await expect(readFile(join(root, "client", "app.js"))).rejects.toThrow();
       expect(questions).toHaveLength(1);
-      expect(questions[0]?.always).toEqual({ rules: [], directories: [] });
+      expect(questions[0]?.always).toEqual([]);
       expect(harness).toMatchObject({ status: "denied" });
       expect(harness.output).toContain("LarkCode's own state");
       await expect(readFile(join(projectStateDir(root), "cursor.json"), "utf8")).resolves.toContain("phase");
@@ -439,14 +467,14 @@ describe("runChatTool", () => {
 
     expect(followed.status).toBe("denied");
     expect(questions).toHaveLength(1);
-    expect(questions[0]?.always).toEqual({ rules: [], directories: [] });
+    expect(questions[0]?.always).toEqual([]);
     expect(stayed).toMatchObject({ status: "done", output: expect.stringContaining("(no output)") });
   });
 
   it.skipIf(process.platform === "win32")("asks before a command reads a linked file outside the project", async () => {
     const { root, other, store } = await setup();
     await symlink(join(other, "notes.txt"), join(root, "notes.txt"));
-    const { options, questions } = toolOptions(store, [{ kind: "always" }]);
+    const { options, questions } = toolOptions(store, [{ kind: "always", choice: 0 }]);
 
     const first = await runChatTool(root, run(".", "cat", "notes.txt"), options);
     const second = await runChatTool(root, run(".", "cat", "notes.txt"), options);

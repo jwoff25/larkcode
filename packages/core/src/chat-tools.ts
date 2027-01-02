@@ -13,9 +13,11 @@ import { GitHelper } from "./git.js";
 import { GitHubClient, githubToken } from "./github.js";
 import { GITHUB_READ_GUIDE, GITHUB_WRITE_GUIDE, type GitHubAction, parseGitHubAction } from "./github-tools.js";
 import {
-  alwaysAllowFor,
+  type AlwaysAllow,
+  alwaysAllowChoices,
   decidePermission,
   expandPath,
+  isReadOnlyCommand,
   type PermissionContext,
   type PermissionRule,
   type PermissionStore,
@@ -103,7 +105,11 @@ export function toolImages(results: readonly ChatToolResult[]): MessageImage[] {
 }
 
 /** The user's answer when asked whether the chat may go ahead. */
-export type PermissionAnswer = { kind: "once" } | { kind: "always" } | { kind: "deny"; note?: string };
+export type PermissionAnswer =
+  | { kind: "once" }
+  /** `choice` is the one of the question's `always` to save. */
+  | { kind: "always"; choice: number }
+  | { kind: "deny"; note?: string };
 
 /** A request the permissions say to ask about. */
 export interface PermissionQuestion {
@@ -112,8 +118,8 @@ export interface PermissionQuestion {
   reason: string;
   /** The `ask` rule that says to ask, if one does. */
   rule?: PermissionRule;
-  /** What "always allow" would save for this project. */
-  always: { rules: PermissionRule[]; directories: string[] };
+  /** What "always allow" can save for this project, narrowest first; empty when it asks every time. */
+  always: AlwaysAllow[];
 }
 
 /** What the chat needs to use tools. */
@@ -165,7 +171,7 @@ const TOOLS_HOW =
   "redirects, globs, variables or &&: list a folder first and name each file, and ask for several tools in the order " +
   "they must run. Paths are absolute, start with ~, or are relative to the project. Reading in the project and the " +
   "extra folders the user allowed, and read-only commands there (ls, cat, head, tail, wc, grep, ...), go ahead; " +
-  "anything else asks the user first, and a command that deletes files asks every time. Look at env files (.env and " +
+  "anything else asks the user first unless they allowed it, and a command that deletes files nearly always asks. Look at env files (.env and " +
   "the like) with read, never with a command: it shows their settings with the values hidden. LarkCode's own folder for " +
   "this project, named below, is open to you too: reading it, looking at its files (file, sips -g, find, diff, ...) " +
   "and copying files from it into the project with cp go ahead without asking, even if an earlier message says they " +
@@ -320,7 +326,7 @@ export async function runChatTool(
   let leftOut: string[] = [];
   if (request.tool === "run" && decision.decision === "allow" && decision.rule === undefined) {
     const reach = await searchReach(request, readableFolders(permissions, context), options.signal);
-    if (reach?.leavesFolders) {
+    if (reach?.leavesFolders && permissions.commandApproval !== "all") {
       decision = { decision: "ask", reason: "It may follow links out of the project and the extra folders" };
     } else leftOut = reach?.envFiles ?? [];
   }
@@ -337,11 +343,12 @@ export async function runChatTool(
         output: "Not allowed: this needs the user's permission, and they can't be asked here.",
       };
     }
+    const always = alwaysAllowChoices(request, permissions, context);
     const answer = await options.ask({
       request,
       reason: decision.reason,
       ...(decision.rule ? { rule: decision.rule } : {}),
-      always: alwaysAllowFor(request, permissions, context),
+      always,
     });
     if (answer.kind === "deny") {
       step(`You didn't allow LarkCode to ${label}`);
@@ -349,11 +356,11 @@ export async function runChatTool(
       return { call, status: "denied", output: `The user didn't allow this.${note}` };
     }
     if (answer.kind === "always") {
-      const always = alwaysAllowFor(request, permissions, context);
-      await options.permissions.add(
-        { kind: "project", projectRoot: context.projectRoot },
-        { list: "allow", rules: always.rules, directories: always.directories },
-      );
+      const scope = { kind: "project", projectRoot: context.projectRoot } as const;
+      const chosen = always[answer.choice];
+      if (!chosen) throw new LarkCodeError(`There is no "always allow" choice ${answer.choice}.`);
+      if (chosen.commandApproval) await options.permissions.setCommandApproval(scope, chosen.commandApproval);
+      else await options.permissions.add(scope, { rules: chosen.rules, directories: chosen.directories });
     }
   }
   const ref = options.checkpoint && changesProject(request, context) ? await options.checkpoint() : undefined;
@@ -448,7 +455,7 @@ export function chatCheckpointer(
 
 /** True when `request` is a command that may change the project: not read-only, and run in it or naming it. */
 function changesProject(request: ToolRequest, context: PermissionContext): boolean {
-  if (request.tool !== "run" || READ_ONLY_COMMANDS.includes(request.command[0] ?? "")) return false;
+  if (request.tool !== "run" || isReadOnlyCommand(request.command)) return false;
   // The request is on real paths, and the project can be opened through a link.
   const roots = [context.projectRoot, realPathOfNearest(context.projectRoot)];
   const inProject = (path: string) => roots.some((root) => isInside(root, path) || isInside(path, root));

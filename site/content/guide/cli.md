@@ -79,18 +79,33 @@ larkcode permissions allow "Bash(git log:*)"      # run git log with any argumen
 larkcode permissions deny "Read(~/.ssh/**)" --global
 larkcode permissions ask "Bash(npm:*)"            # always ask first, whatever else allows it
 larkcode permissions remove "Bash(git log:*)"
+larkcode permissions commands read-only           # run every command that only reads without asking
+larkcode permissions commands all --global        # run every command without asking (dangerous)
 ```
 
-A rule is `Read`, `Read(<path or glob>)`, `Bash`, `Bash(<command>)` or `Bash(<prefix>:*)`. `deny` wins, then `ask`,
+A rule is `Read`, `Read(<path or glob>)`, `Bash`, `Bash(<command>)` or `Bash(<prefix>:*)` (also
+written `Bash(<prefix> *)`). `deny` wins, then `ask`,
 then `allow`. With no rule, reading in the project and the extra folders, and read-only commands there (`ls`, `cat`,
 `head`, `tail`, `wc`, `grep`, `stat`, `du`, `pwd`), go ahead; anything else asks in the chat, where "always allow"
-saves a rule for that project. For programs that can do anything, such as `node`, `python` or `find`, it saves exactly the
-command you allowed. A link that leads out of those folders asks too. Allowing more (`allow`, `add-dir`, `add-repo`, `remove`) only works in a terminal.
+saves a rule for that project: for the command you see, or for its program with any arguments, such as every `sed`
+command. A rule for a whole program covers commands that change files too, so `Bash(sed:*)` covers `sed -i`. A link that leads out of those folders asks too. Allowing more (`allow`, `add-dir`, `add-repo`, `remove`) only works in a terminal.
+
+To be asked less, choose **Settings… › Commands the chat runs**, or use `larkcode permissions commands`:
+
+- `ask` (the default): as above.
+- `read-only`: commands known to only read go ahead too, in the project and the extra folders: `sed` that only prints,
+  `find` without `-delete` or `-exec`, `git log`, `diff`, `show`, `status` and the like (run where the `.git` folder is),
+  `rg`, `jq`, `sort`, `tree` and a few more. `sed -i`, or an option LarkCode doesn't know, still asks. If you committed
+  an env file, `git log` and `git diff` can show its old values.
+- `all`: every command runs with no card, even ones that delete files, install packages or reach the internet, anywhere
+  on your computer, and the chat reads any file. This is dangerous: the checkpoint LarkCode saves first can't bring back
+  files outside the project or ones git ignores. Your `deny` and `ask` rules, LarkCode's own folder and GitHub's setting
+  still apply, and Explain mode treats it as `read-only`.
 
 In Code mode the chat also does what you ask of your machine once you allow it: delete or move files, wipe the project
 to start over, install packages, run git or scripts. Commands that can delete files or other work (`rm`, `find -delete`,
 shells such as `bash -c`, `git clean`, `git reset --hard`, `git push --force`, also through `sudo` and the like) ask
-every time, with no "always" choice. A rule covers one only if it names it: `Bash(rm:*)` does, `Bash(git:*)` doesn't
+every time, with no "always" choice, unless you chose `all`. A rule covers one only if it names it: `Bash(rm:*)` does, `Bash(git:*)` doesn't
 cover `git reset --hard`. Before the first
 command that may change the project in a message, LarkCode saves it in the checkpoint
 `refs/larkcode/checkpoints/before-chat-command`. Explain mode only looks.

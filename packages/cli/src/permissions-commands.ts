@@ -12,11 +12,12 @@ import {
   type Permissions,
   parseRepoRef,
 } from "@larkcode/core";
+import { type CommandApproval, CommandApprovalSchema } from "@larkcode/schema";
 import type { Io } from "./io.js";
 
 const USAGE =
   "Usage: larkcode permissions [allow|ask|deny <rule>... | add-dir <folder>... | add-repo <owner/repo>... | " +
-  "remove <rule|folder|repo>...] " +
+  "remove <rule|folder|repo>... | commands <ask|read-only|all>] " +
   "[--global] [--project <path>]";
 
 /**
@@ -24,6 +25,7 @@ const USAGE =
  * (`Read(~/notes/**)`, `Bash(git log:*)`), kept outside every project. Rules apply to one project (the current folder,
  * or `--project`) or to all of them (`--global`). Changes that let the chat do more (allow, add-dir, remove) only run
  * on a terminal, so an agent or a script can't widen its own permissions; deny and ask can be added anywhere.
+ * `commands` sets which commands run without asking when no rule says (see `CommandApprovalSchema`).
  */
 export async function permissionsCommand(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -62,6 +64,16 @@ export async function permissionsCommand(args: string[], io: Io): Promise<number
       io.out(`The chat may now read these GitHub repositories for ${where}: ${repositories.join(", ")}`);
       return 0;
     }
+    case "commands": {
+      const approval = CommandApprovalSchema.safeParse(entries[0]);
+      if (!approval.success || entries.length > 1) {
+        throw new LarkCodeError(`permissions commands takes ask, read-only or all. ${USAGE}`);
+      }
+      if (approval.data !== "ask") requireTerminal(io, "run more commands without asking");
+      await store.setCommandApproval(scope, approval.data);
+      io.out(`Commands run without asking for ${where}: ${APPROVAL_TEXT[approval.data]}`);
+      return 0;
+    }
     case "remove": {
       requireTerminal(io, "remove a rule");
       let missing = 0;
@@ -79,6 +91,12 @@ export async function permissionsCommand(args: string[], io: Io): Promise<number
   }
 }
 
+const APPROVAL_TEXT: Readonly<Record<CommandApproval, string>> = {
+  ask: "only simple ones that read (ask)",
+  "read-only": "every one that only reads (read-only)",
+  all: "every one, even those that delete (all)",
+};
+
 async function show(store: PermissionStore, projectRoot: string, io: Io): Promise<number> {
   const [global, project] = await Promise.all([
     store.rulesFor({ kind: "global" }),
@@ -95,7 +113,7 @@ async function show(store: PermissionStore, projectRoot: string, io: Io): Promis
   io.out(
     "With no rule, the chat reads the project and the extra folders and runs read-only commands there (ls, cat, " +
       "head, tail, wc, grep, ...) without asking, and reads the attached GitHub repositories. Anything else asks " +
-      'first. Writing to GitHub is off unless you turn it on ("larkcode github access ask").',
+      'first; "larkcode permissions commands read-only" (or all) asks less. Writing to GitHub is off unless you turn it on ("larkcode github access ask").',
   );
   return 0;
 }
@@ -107,6 +125,7 @@ function printRules(permissions: Permissions, io: Io): void {
     ["deny", permissions.deny],
     ["extra folders", permissions.additionalDirectories],
     ["GitHub repositories", permissions.repositories],
+    ["commands without asking", permissions.commandApproval ? [APPROVAL_TEXT[permissions.commandApproval]] : []],
     ["writing to GitHub", permissions.githubWrite ? [permissions.githubWrite] : []],
   ] as const;
   const shown = lines.filter(([, values]) => values.length > 0);

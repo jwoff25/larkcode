@@ -89,14 +89,14 @@ describe("GitHub chat tools", () => {
 
   it("asks before reading a repository that isn't attached, and remembers it when always allowed", async () => {
     const { root, store, options, questions, answers } = await setup();
-    answers.push({ kind: "always" });
+    answers.push({ kind: "always", choice: 0 });
 
     const first = await runChatTool(root, github("acme/lib", "read", "README.md"), options);
     const second = await runChatTool(root, github("acme/lib", "read", "README.md"), options);
 
     expect([first.status, second.status]).toEqual(["done", "done"]);
     expect(questions).toHaveLength(1);
-    expect(questions[0]?.always.rules).toEqual(["GitHub(acme/lib)"]);
+    expect(questions[0]?.always[0]?.rules).toEqual(["GitHub(acme/lib)"]);
     expect((await store.forProject(root)).allow).toEqual(["GitHub(acme/lib)"]);
   });
 

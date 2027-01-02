@@ -5,6 +5,7 @@ import { chatFilesDir } from "./chat-files.js";
 import { isDestructiveCommand } from "./command-risk.js";
 import { LarkCodeError } from "./errors.js";
 import {
+  alwaysAllowChoices,
   alwaysAllowFor,
   decidePermission,
   defaultPermissionsFile,
@@ -413,6 +414,94 @@ describe("alwaysAllowFor", () => {
       rules: [],
       directories: [resolve("/srv/x")],
     });
+  });
+});
+
+describe("commandApproval", () => {
+  const readOnly = rules({ commandApproval: "read-only" });
+  const all = rules({ commandApproval: "all" });
+  const decide = (permissions: Permissions, ...command: string[]) =>
+    decidePermission(run("/work/app", ...command), permissions, context).decision;
+
+  it("read-only runs commands that only read in the working folders, and asks for the rest", () => {
+    expect(decide(rules(), "sed", "-n", "340,410p", "src/a.ts")).toBe("ask");
+    expect(decide(readOnly, "sed", "-n", "340,410p", "src/a.ts")).toBe("allow");
+    expect(decide(readOnly, "sed", "-n", "/start/,/end/p", "src/a.ts")).toBe("allow");
+    expect(decide(readOnly, "sed", "-i", "s/a/b/", "src/a.ts")).toBe("ask");
+    expect(decide(readOnly, "sed", "-n", "1p", "/etc/hosts")).toBe("ask");
+    expect(decide(readOnly, "sed", "-n", "1p", ".env")).toBe("ask");
+    expect(decide(readOnly, "npm", "install")).toBe("ask");
+    expect(decide(readOnly, "rm", "a.ts")).toBe("ask");
+  });
+
+  it("read-only runs git only where a .git is, as another folder can hold settings that run programs", async () => {
+    const root = await realpath(await tempDir());
+    await mkdir(join(root, ".git"));
+    await mkdir(join(root, "planted"));
+    const here = { ...context, projectRoot: root };
+    expect(decidePermission(run(root, "git", "log", "-3"), readOnly, here).decision).toBe("allow");
+    expect(decidePermission(run(root, "git", "show", "HEAD:.env"), readOnly, here).decision).toBe("ask");
+    expect(decidePermission(run(join(root, "planted"), "git", "status"), readOnly, here).decision).toBe("ask");
+  });
+
+  it("all runs any command and reads any file, but GitHub, rules and LarkCode's own files keep their say", () => {
+    const logo = join(chatFilesDir("/work/app"), "logo.png");
+    expect(decide(all, "npm", "install")).toBe("allow");
+    expect(decide(all, "rm", "-rf", "dist")).toBe("allow");
+    expect(decide(all, "cat", "/etc/hosts")).toBe("allow");
+    expect(decidePermission(read("/etc/hosts"), all, context).decision).toBe("allow");
+    expect(decide({ ...all, ask: ["Bash(git push:*)"] }, "git", "push")).toBe("ask");
+    expect(decide({ ...all, deny: ["Read(/srv/keys)"] }, "sed", "-n", "p", "/srv/keys/a")).toBe("deny");
+    expect(decide(all, "rm", logo)).toBe("ask");
+    expect(decide(all, "rm", "-rf", projectStateDir("/work/app"))).toBe("deny");
+    const write: ToolRequest = { tool: "github", repository: "acme/app", access: "write", summary: "comment" };
+    expect(decidePermission(write, all, context).decision).toBe("deny");
+  });
+
+  it("all counts as read-only in a chat that only looks", () => {
+    const looking = { ...context, isLookOnly: true };
+    expect(decidePermission(run("/work/app", "sed", "-n", "1p", "a"), all, looking).decision).toBe("allow");
+    expect(decidePermission(run("/work/app", "touch", "a"), all, looking).decision).toBe("ask");
+  });
+
+  it("is a project's own before every project's", async () => {
+    const store = new PermissionStore(join(await tempDir(), "permissions.json"));
+    await store.setCommandApproval({ kind: "global" }, "read-only");
+    await store.setCommandApproval({ kind: "project", projectRoot: "/work/app" }, "ask");
+    expect((await store.forProject("/work/app")).commandApproval).toBe("ask");
+    expect((await store.forProject("/work/other")).commandApproval).toBe("read-only");
+  });
+});
+
+describe("alwaysAllowChoices", () => {
+  const choices = (...command: string[]) =>
+    alwaysAllowChoices(run("/work/app", ...command), rules(), context).map(
+      (choice) => choice.commandApproval ?? choice.rules,
+    );
+
+  it("offers the whole program, and every read-only command for one", () => {
+    expect(choices("sed", "-n", "340,410p", "src/a.ts")).toEqual([["Bash(sed:*)"], "read-only"]);
+    expect(choices("sed", "-i", "s/a/b/", "a.ts")).toEqual([["Bash(sed -i s/a/b/ a.ts)"], ["Bash(sed:*)"]]);
+    expect(choices("npm", "run", "build")).toEqual([["Bash(npm run:*)"], ["Bash(npm:*)"]]);
+    expect(choices("make", "-n")).toEqual([["Bash(make:*)"]]);
+    expect(choices("node", "-e", "a b")).toEqual([["Bash(node:*)"]]);
+  });
+
+  it("never offers what deletes, or everything as the administrator", () => {
+    expect(choices("rm", "a.ts")).toEqual([]);
+    expect(choices("find", ".", "-delete")).toEqual([]);
+    expect(choices("sudo", "make", "install")).toEqual([["Bash(sudo make install)"]]);
+  });
+
+  it("saves a wide rule that still asks before the program deletes", () => {
+    const permissions = rules({ allow: ["Bash(git:*)", "Bash(sed *)"] });
+    const decide = (...command: string[]) =>
+      decidePermission(run("/work/app", ...command), permissions, context).decision;
+    expect(decide("git", "commit", "-m", "x")).toBe("allow");
+    expect(decide("git", "reset", "--hard")).toBe("ask");
+    // `sed *` is another way to write `sed:*`.
+    expect(decide("sed", "-i", "s/a/b/", "a.ts")).toBe("allow");
+    expect(decide("sedate", "a")).toBe("ask");
   });
 });
 

@@ -1,8 +1,16 @@
-import { DepthSchema, ManualTestModeSchema, ModeSchema, type ProjectSettings, QuizModeSchema } from "@larkcode/schema";
+import {
+  type CommandApproval,
+  DepthSchema,
+  ManualTestModeSchema,
+  ModeSchema,
+  type ProjectSettings,
+  QuizModeSchema,
+} from "@larkcode/schema";
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { DialogBackdrop } from "./dialog-backdrop.js";
 import { FieldError, SelectField, TextField } from "./form-fields.js";
 import { useSessionContext } from "./session-context.js";
+import { CommandApprovalSection } from "./settings-commands.js";
 import {
   type CheckFields,
   type FieldErrors,
@@ -56,6 +64,22 @@ export function SettingsDialog({ settings, onClose }: Props) {
   // What the user's edits are compared with. A running step can change `settings` while the dialog is open.
   const [openedOn] = useState(settings);
 
+  // Kept in the user's permissions file, not with the project's settings, so a project can't allow itself anything.
+  const [savedApproval, setSavedApproval] = useState<CommandApproval | undefined>(undefined);
+  const [approval, setApproval] = useState<CommandApproval | undefined>(undefined);
+  const [approvalError, setApprovalError] = useState<string | undefined>(undefined);
+  // Read once when the dialog opens (`controls` is a new object on every render).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: see above
+  useEffect(() => {
+    controls.callHost("app.commandApproval", {}).then(
+      (saved) => {
+        setSavedApproval(saved.approval);
+        setApproval(saved.approval);
+      },
+      (err: unknown) => setApprovalError(err instanceof Error ? err.message : String(err)),
+    );
+  }, []);
+
   // Move focus into the dialog when it opens, so Escape and Tab work from the start.
   useEffect(() => dialogRef.current?.focus(), []);
 
@@ -63,7 +87,7 @@ export function SettingsDialog({ settings, onClose }: Props) {
   const updateChecks = (changes: Partial<CheckFields>) =>
     setForm((current) => ({ ...current, checks: { ...current.checks, ...changes } }));
   const savedForm = toSettingsForm(openedOn);
-  const isEdited = everyRoleModel !== "" || !isSameForm(form, savedForm);
+  const isEdited = everyRoleModel !== "" || approval !== savedApproval || !isSameForm(form, savedForm);
 
   // A refused save goes to the first field to fix, which may be scrolled away or folded up under More options.
   useEffect(() => {
@@ -92,6 +116,10 @@ export function SettingsDialog({ settings, onClose }: Props) {
     // Read back through the form like the edits, so what the user left alone compares equal and isn't saved over.
     const base = parseSettingsForm(savedForm);
     try {
+      if (approval !== undefined && approval !== savedApproval) {
+        await controls.callHost("app.setCommandApproval", { approval });
+        setSavedApproval(approval);
+      }
       await controls.saveSettings({ settings: parsed.settings, base: base.ok ? base.settings : openedOn });
       onClose();
     } catch (err) {
@@ -238,6 +266,8 @@ export function SettingsDialog({ settings, onClose }: Props) {
           />
 
           <TokenUsageSection />
+
+          <CommandApprovalSection approval={approval} error={approvalError} onChange={setApproval} />
 
           <fieldset>
             <legend>Check commands</legend>

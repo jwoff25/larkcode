@@ -52,6 +52,21 @@ describe("the Settings dialog", () => {
     expect(within(modelRow(dialog, "chunker")).getByLabelText("Model name")).toHaveProperty("disabled", true);
   });
 
+  it("saves which commands the chat runs without asking, only when it changed", async () => {
+    const { handlers } = await openApp(sessionView(), {
+      "session.saveSettings": vi.fn(async () => result(sessionView())),
+    });
+    const dialog = await openSettings();
+    const ask = within(dialog).getByRole("radio", { name: /^Ask/ });
+    await waitFor(() => expect(ask).toHaveProperty("checked", true));
+
+    fireEvent.click(within(dialog).getByRole("radio", { name: /only read/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
+    expect(handlers["app.setCommandApproval"]).toHaveBeenCalledExactlyOnceWith({ approval: "read-only" });
+  });
+
   it("shows the tokens each role has used, with the share the prompt cache served", async () => {
     await openApp(sessionView(), {
       "session.tokenUsage": vi.fn(async () => ({

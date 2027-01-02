@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import {
   type Activity,
+  type AlwaysAllow,
   addApprovedRequests,
   addPlannedFixes,
   answerReviewItem,
@@ -2086,29 +2087,35 @@ export const PERMISSION_ANSWERS = { once: "Yes, this once", deny: "No" } as cons
 
 /**
  * The question the chat asks before it reads or runs something the permissions don't allow by themselves, and the
- * answers it offers: once, always (saying what that saves for this project), or no.
+ * answers it offers: once, each choice of always (saying what that saves for this project), or no.
  */
 export function permissionQuestion(
   question: PermissionQuestion,
   context: { projectRoot: string; home: string },
 ): { text: string; suggestions: string[] } {
   const text = `LarkCode wants to ${describeRequest(question.request, context)}. ${question.reason}. Allow it?`;
-  const saved = [
-    ...question.always.rules.map((rule) => `\`${rule}\``),
-    ...question.always.directories.map((dir) => `the folder \`${displayPath(dir, context)}\``),
-  ];
   // A request an ask rule covers is asked about every time, whatever is allowed.
-  const always =
-    question.rule === undefined && saved.length > 0
-      ? [`Yes, and always allow ${saved.join(" and ")} in this project`]
-      : [];
+  const always = question.rule === undefined ? question.always.map((choice) => alwaysAnswer(choice, context)) : [];
   return { text, suggestions: [PERMISSION_ANSWERS.once, ...always, PERMISSION_ANSWERS.deny] };
+}
+
+function alwaysAnswer(choice: AlwaysAllow, context: { projectRoot: string; home: string }): string {
+  if (choice.commandApproval) return "Yes, and always allow commands that only read in this project";
+  const saved = [
+    ...choice.rules.map((rule) => {
+      const program = /^Bash\((\S+):\*\)$/.exec(rule)?.[1];
+      return program === undefined ? `\`${rule}\`` : `every \`${program}\` command (\`${program} *\`)`;
+    }),
+    ...choice.directories.map((dir) => `the folder \`${displayPath(dir, context)}\``),
+  ];
+  return `Yes, and always allow ${saved.join(" and ")} in this project`;
 }
 
 /** What the user's answer to `permissionQuestion` means; anything typed in place of a suggestion is a no, passed on. */
 export function permissionAnswer(answer: string, suggestions: readonly string[]): PermissionAnswer {
   if (answer === PERMISSION_ANSWERS.once) return { kind: "once" };
   if (answer === PERMISSION_ANSWERS.deny || answer.trim() === "") return { kind: "deny" };
-  if (suggestions.includes(answer)) return { kind: "always" };
-  return { kind: "deny", note: answer };
+  // "Yes, this once" comes before the choices of always.
+  const suggestion = suggestions.indexOf(answer);
+  return suggestion === -1 ? { kind: "deny", note: answer } : { kind: "always", choice: suggestion - 1 };
 }

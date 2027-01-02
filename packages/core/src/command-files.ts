@@ -1,5 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, parse, relative, sep } from "node:path";
+import { filesOnlyRead } from "./command-reads.js";
 import { isEnvFile } from "./env-files.js";
 import { hasErrorCode } from "./errors.js";
 import { realPathOfNearest } from "./state-dir.js";
@@ -106,7 +107,7 @@ export interface SearchReach {
 }
 
 /**
- * Looks through the folders a recursive read-only command (`grep -r`, `ls -RL`, `du -L`) would go through, which its
+ * Looks through the folders a recursive read-only command (`grep -r`, `ls -RL`, `du -L`) would go through, `rg` among them, which its
  * arguments don't show. `folders` are the real paths it may read. Undefined for a command that stays with what it names.
  */
 export async function searchReach(
@@ -117,13 +118,14 @@ export async function searchReach(
   const [program, ...args] = command;
   const hasOption = (short: RegExp, long: RegExp) =>
     args.some((arg) => (arg.startsWith("--") ? long.test(arg) : arg.startsWith("-") && short.test(arg)));
+  const isRg = program === "rg";
   const isGrep = program === "grep";
   const follows = isGrep
     ? hasOption(/[RS]/, /^--de/)
     : hasOption(/L/, /^--de/) && (program === "du" || (program === "ls" && hasOption(/R/, /^--rec/)));
-  if (!follows && !(isGrep && hasOption(/[rd]/, /^--(?:rec|di)/))) return undefined;
+  if (!follows && !isRg && !(isGrep && hasOption(/[rd]/, /^--(?:rec|di)/))) return undefined;
 
-  const named = fileArguments(command);
+  const named = (isRg ? filesOnlyRead(command) : undefined) ?? fileArguments(command);
   const starts = (named.length > 0 ? named : ["."]).map((file) => realTarget(cwd, file));
   const envFiles = new Set<string>();
   const seen = new Set<string>();
@@ -153,7 +155,7 @@ export async function searchReach(
     queue = [...found.flat(), ...queue.slice(FOLDERS_AT_ONCE)];
     if (entryCount > MAX_SEARCHED_ENTRIES) leavesFolders = true;
   }
-  return { envFiles: isGrep ? [...envFiles].sort() : [], leavesFolders };
+  return { envFiles: isGrep || isRg ? [...envFiles].sort() : [], leavesFolders };
 }
 
 /** A folder's entries; none for a file, or for a folder the command couldn't read either. */
@@ -166,9 +168,10 @@ async function entriesOf(folder: string) {
   }
 }
 
-/** A recursive `grep` that leaves out files named `names`, whatever its own options include. */
+/** A recursive `grep` or an `rg` that leaves out files named `names`, whatever its own options include. */
 export function withoutFiles(command: readonly string[], names: readonly string[]): string[] {
-  const excludes = names.map((name) => `--exclude=${name.replace(/[*?[\]\\]/g, "\\$&")}`);
+  const option = command[0] === "rg" ? "--glob=!" : "--exclude=";
+  const excludes = names.map((name) => `${option}${name.replace(/[*?[\]\\]/g, "\\$&")}`);
   const end = command.indexOf("--");
   // Last, since of the options that include and exclude files the last one that matches wins.
   return end === -1 ? [...command, ...excludes] : [...command.slice(0, end), ...excludes, ...command.slice(end)];

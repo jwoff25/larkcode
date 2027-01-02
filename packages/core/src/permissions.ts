@@ -1,10 +1,17 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { type GitHubWriteAccess, GitHubWriteAccessSchema } from "@larkcode/schema";
+import {
+  type CommandApproval,
+  CommandApprovalSchema,
+  type GitHubWriteAccess,
+  GitHubWriteAccessSchema,
+} from "@larkcode/schema";
 import { z } from "zod";
-import { fileArguments, isInside, namesEnvFile, printsEnvFile, realTarget } from "./command-files.js";
-import { isDestructiveCommand, needsExactRule } from "./command-risk.js";
+import { fileArguments, isEnvPath, isInside, namesEnvFile, printsEnvFile, realTarget } from "./command-files.js";
+import { filesOnlyRead } from "./command-reads.js";
+import { isDestructiveCommand, needsExactRule, runsAsAdministrator } from "./command-risk.js";
 import { hasErrorCode, LarkCodeError } from "./errors.js";
 import { projectStateDir, projectsDir, realPathOfNearest } from "./state-dir.js";
 import { atomicWrite } from "./store.js";
@@ -12,13 +19,14 @@ import { userConfigDir } from "./user-config.js";
 
 /** How to write a rule, for error messages. */
 export const PERMISSION_RULE_HELP =
-  "Write a rule as Read, Read(<path>), Bash, Bash(<command>), Bash(<prefix>:*), GitHub, GitHub(<owner>/<repo>), " +
+  "Write a rule as Read, Read(<path>), Bash, Bash(<command>), Bash(<prefix>:*) or Bash(<prefix> *), GitHub, GitHub(<owner>/<repo>), " +
   "GitHubWrite or GitHubWrite(<owner>/<repo>)";
 
 /**
  * One permission rule, written as in Claude Code: `Read` (any file or folder), `Read(~/notes/**)` (a path or glob:
  * `*` within a folder name, `**` across folders; a path without either also covers everything inside it), `Bash`
- * (any command), `Bash(git status)` (exactly that command) or `Bash(npm run:*)` (that command with any arguments).
+ * (any command), `Bash(git status)` (exactly that command) or `Bash(npm run:*)`, also written `Bash(npm run *)` (that
+ * command with any arguments).
  * GitHub repositories: `GitHub` (reading any repository), `GitHub(owner/repo)` or `GitHub(owner/*)`, and
  * `GitHubWrite...` the same way for writing to them (files on a branch, pull requests, issues, comments).
  */
@@ -30,7 +38,7 @@ export type PermissionRule = z.infer<typeof PermissionRuleSchema>;
  * then `allow`. `additionalDirectories` are folders outside the project the chat may read and look around in as
  * freely as the project itself; `repositories` are GitHub repositories (`owner/repo`, or `owner/repo@branch`) it may
  * read the same way. Both are what the user attached to the chat for context. `githubWrite` is the default for
- * writing to GitHub (a project's own setting wins over every project's).
+ * writing to GitHub, and `commandApproval` for running commands (a project's own setting wins over every project's).
  */
 export const PermissionsSchema = z.strictObject({
   allow: z.array(PermissionRuleSchema).default([]),
@@ -39,6 +47,7 @@ export const PermissionsSchema = z.strictObject({
   additionalDirectories: z.array(z.string().min(1)).default([]),
   repositories: z.array(z.string().min(3)).default([]),
   githubWrite: GitHubWriteAccessSchema.optional(),
+  commandApproval: CommandApprovalSchema.optional(),
 });
 export type Permissions = z.infer<typeof PermissionsSchema>;
 
@@ -283,8 +292,8 @@ function staysInside(request: Extract<ToolRequest, { tool: "run" }>, folders: re
 function coversDestruction(rule: PermissionRule, request: ToolRequest): boolean {
   if (request.tool !== "run" || !isDestructiveCommand(request.command)) return true;
   const { spec } = parseRule(rule);
-  if (!spec?.endsWith(":*")) return true;
-  return isDestructiveCommand(spec.slice(0, -2).trim().split(/\s+/));
+  const prefix = spec === undefined ? undefined : rulePrefix(spec);
+  return prefix === undefined || isDestructiveCommand(prefix.split(/\s+/));
 }
 
 const CHANGES_STATE_REASON = "It changes LarkCode's own files for this project, so LarkCode asks every time";
@@ -292,11 +301,12 @@ const CHANGES_STATE_REASON = "It changes LarkCode's own files for this project, 
 /**
  * Decides whether the chat may make `request`: `harnessGuard` refuses anything that would break LarkCode, then a
  * matching `deny` rule refuses it, then a matching `ask` rule asks. Changing something in LarkCode's folder for this
- * project always asks. Then a matching `allow` rule allows it. With no matching rule, reading inside the project, an extra
+ * project always asks, and a command that names a file a Read rule denies is refused. Then a matching `allow` rule allows it. With no matching rule, reading inside the project, an extra
  * folder or LarkCode's folder for the project is allowed, and so is a read-only command (see `READ_ONLY_COMMANDS`)
  * whose folder and paths are all inside them, a copy from LarkCode's folder into the project, and a new folder in the
  * project; anything else asks. An `allow` rule for a wider command doesn't cover one that deletes (see
  * `coversDestruction`), and a read-only command that would print an env file asks, as it would show the user's values.
+ * `commandApproval` widens that: `read-only` to every command `filesOnlyRead` knows, `all` to anything but GitHub.
  * What a recursive command finds on its way isn't looked at here (see `searchReach`).
  */
 export function decidePermission(
@@ -307,8 +317,10 @@ export function decidePermission(
   const guard = harnessGuard(request, context);
   if (guard) return { decision: "deny", reason: guard };
   for (const list of ["deny", "ask", "allow"] as const) {
-    if (list === "allow" && request.tool === "run" && changesOwnState(request, context)) {
-      return { decision: "ask", reason: CHANGES_STATE_REASON };
+    if (list === "allow" && request.tool === "run") {
+      const denied = deniedFile(request, permissions, context);
+      if (denied) return { decision: "deny", reason: `${denied} is denied to Read` };
+      if (changesOwnState(request, context)) return { decision: "ask", reason: CHANGES_STATE_REASON };
     }
     const rule = permissions[list].find(
       (r) => ruleMatches(r, request, context) && (list !== "allow" || coversDestruction(r, request)),
@@ -321,21 +333,14 @@ export function decidePermission(
       };
   }
   if (request.tool === "github") return decideGitHub(request, permissions);
-  // A read-only command is still a read: `cat` mustn't reach a file that Read rules keep the chat out of.
-  if (request.tool === "run") {
-    const targets = fileArguments(request.command).flatMap((file) => realTarget(request.cwd, file) ?? []);
-    const denied = [...pathArguments(request), ...targets].find((path) =>
-      permissions.deny.some((rule) => ruleMatches(rule, { tool: "read", path }, context)),
-    );
-    if (denied) return { decision: "deny", reason: `${denied} is denied to Read` };
-  }
+  const approval = commandApproval(permissions, context);
+  if (approval === "all") return { decision: "allow", reason: "Every command is allowed in this project" };
   const folders = readableFolders(permissions, context);
   if (request.tool === "read") {
     return folders.some((folder) => isInside(folder, request.path))
       ? { decision: "allow", reason: "Inside a folder LarkCode may read" }
       : { decision: "ask", reason: "Outside the project and the extra folders" };
   }
-  const program = request.command[0];
   if (isDestructiveCommand(request.command)) {
     return { decision: "ask", reason: "It can delete files or other work, so LarkCode asks every time" };
   }
@@ -345,8 +350,13 @@ export function decidePermission(
   if (makesProjectFolder(request, context)) {
     return { decision: "allow", reason: "It only makes a folder in the project" };
   }
-  if (program === undefined || !READ_ONLY_COMMANDS.includes(program)) {
-    return { decision: "ask", reason: "Not a read-only command" };
+  if (onlyReadsInside(request, folders)) {
+    return approval === "read-only"
+      ? { decision: "allow", reason: "Read-only commands are allowed in this project" }
+      : { decision: "ask", reason: "It only reads, in a folder LarkCode may read" };
+  }
+  if (!READ_ONLY_COMMANDS.includes(request.command[0] ?? "")) {
+    return { decision: "ask", reason: "Not a command LarkCode knows only reads files it may read" };
   }
   const paths = [request.cwd, ...pathArguments(request)];
   if (!paths.every((path) => isInsideAny(folders, path)) || !staysInside(request, folders)) {
@@ -354,6 +364,48 @@ export function decidePermission(
   }
   if (printsEnvFile(request)) return { decision: "ask", reason: "It could show the values in an env file" };
   return { decision: "allow", reason: "A read-only command inside a folder LarkCode may read" };
+}
+
+/** The setting for running commands: the default is to ask, and a chat that only looks never runs just anything. */
+function commandApproval(permissions: Permissions, context: PermissionContext): CommandApproval {
+  const approval = permissions.commandApproval ?? "ask";
+  return approval === "all" && context.isLookOnly ? "read-only" : approval;
+}
+
+/**
+ * The first file a command names that a Read rule keeps the chat out of, if any: `cat` is still a read, and a wide
+ * rule such as `Bash(sed:*)` doesn't open what the user denied.
+ */
+function deniedFile(
+  request: Extract<ToolRequest, { tool: "run" }>,
+  permissions: Permissions,
+  context: PermissionContext,
+): string | undefined {
+  const targets = fileArguments(request.command).flatMap((file) => realTarget(request.cwd, file) ?? []);
+  return [...pathArguments(request), ...targets].find((path) =>
+    permissions.deny.some((rule) => ruleMatches(rule, { tool: "read", path }, context)),
+  );
+}
+
+/**
+ * True for a command `filesOnlyRead` knows, when it runs in and reads only `folders` and names no env file. `git` has
+ * to run where a `.git` is: it takes settings, which can name programs to run, from any folder that looks like a
+ * repository, and a project can hold one.
+ */
+function onlyReadsInside(request: Extract<ToolRequest, { tool: "run" }>, folders: readonly string[]): boolean {
+  const files = filesOnlyRead(request.command);
+  if (files === undefined) return false;
+  if (request.command[0] === "git" && !existsSync(join(request.cwd, ".git"))) return false;
+  const real = realFolders(folders);
+  return [".", ...files].every((file) => {
+    const target = realTarget(request.cwd, file);
+    return target !== undefined && isInsideAny(real, target) && !isEnvPath(file) && !isEnvPath(target);
+  });
+}
+
+/** True for a command that only reads, so running it needs no checkpoint. */
+export function isReadOnlyCommand(command: readonly string[]): boolean {
+  return READ_ONLY_COMMANDS.includes(command[0] ?? "") || filesOnlyRead(command) !== undefined;
 }
 
 /** Every folder the chat may read without asking, as named and as it really is: any can be behind a link. */
@@ -426,11 +478,14 @@ export function ruleMatches(rule: PermissionRule, request: ToolRequest, context:
   if (parsed.spec === undefined) return true;
   if (request.tool === "read") return pathMatches(parsed.spec, request.path, context);
   const command = request.command.join(" ");
-  if (parsed.spec.endsWith(":*")) {
-    const prefix = parsed.spec.slice(0, -2).trim();
-    return command === prefix || command.startsWith(`${prefix} `);
-  }
-  return command === parsed.spec.trim();
+  const prefix = rulePrefix(parsed.spec);
+  if (prefix === undefined) return command === parsed.spec.trim();
+  return command === prefix || command.startsWith(`${prefix} `);
+}
+
+/** What a command rule for any arguments (`sed:*` or `sed *`) starts with, or undefined for one exact command. */
+function rulePrefix(spec: string): string | undefined {
+  return /^(.*\S)\s*[: ]\*$/s.exec(spec.trim())?.[1];
 }
 
 const RULE_TOOLS = { Read: "read", Bash: "run", GitHub: "github-read", GitHubWrite: "github-write" } as const;
@@ -549,16 +604,52 @@ export function alwaysAllowFor(
   return { rules: isReadOnly ? [] : [rule], directories: [...new Set(directories)] };
 }
 
+/** One thing "always allow" can save: rules and folders, or how commands are approved from now on. */
+export interface AlwaysAllow {
+  rules: PermissionRule[];
+  directories: string[];
+  commandApproval?: CommandApproval;
+}
+
+/**
+ * The choices of "always allow" for `request`, narrowest first: what `alwaysAllowFor` remembers, the program with any
+ * arguments (`Bash(sed:*)`), and, for a command that only reads, every command that does. That last one takes the place
+ * of a rule for exactly the command, which would hardly ever match again. Empty for a request that asks every time.
+ */
+export function alwaysAllowChoices(
+  request: ToolRequest,
+  permissions: Permissions,
+  context: PermissionContext,
+): AlwaysAllow[] {
+  const narrow = alwaysAllowFor(request, permissions, context);
+  const choices: AlwaysAllow[] = narrow.rules.length > 0 || narrow.directories.length > 0 ? [narrow] : [];
+  if (request.tool !== "run") return choices;
+  const [program = ""] = request.command;
+  if (isDestructiveCommand(request.command) || changesOwnState(request, context)) return [];
+  if (READ_ONLY_COMMANDS.includes(program)) return choices;
+  const onlyReads = onlyReadsInside(request, readableFolders(permissions, context));
+  const rule = `Bash(${program}:*)`;
+  if (/^\S+$/.test(program) && !runsAsAdministrator(program) && !narrow.rules.includes(rule)) {
+    const wide = { rules: [rule], directories: narrow.directories };
+    if (onlyReads && needsExactRule(request.command)) choices.splice(0, 1, wide);
+    else choices.push(wide);
+  }
+  if (onlyReads) choices.push({ rules: [], directories: [], commandApproval: "read-only" });
+  return choices;
+}
+
 /** The longest command "always allow" remembers word for word: the user has to be able to read it on the card. */
 const MAX_EXACT_RULE_CHARS = 200;
 
 /**
  * Whether a rule can stand for exactly `command`. A rule is the words joined by spaces, so an argument with a space in
- * it would match other commands too; one that ends in `:*` would be a prefix.
+ * it would match other commands too; one that ends in `:*` or ` *` would be a prefix.
  */
 function canBeExactRule(command: readonly string[]): boolean {
   const text = command.join(" ");
-  return command.every((arg) => /^\S+$/.test(arg)) && !text.endsWith(":*") && text.length <= MAX_EXACT_RULE_CHARS;
+  return (
+    command.every((arg) => /^\S+$/.test(arg)) && rulePrefix(text) === undefined && text.length <= MAX_EXACT_RULE_CHARS
+  );
 }
 
 /** Where the permissions file is kept: `permissions.json` in the user's LarkCode folder (see `userConfigDir`). */
@@ -588,6 +679,7 @@ export class PermissionStore {
       additionalDirectories: [...file.global.additionalDirectories, ...own.additionalDirectories],
       repositories: [...new Set([...file.global.repositories, ...own.repositories])],
       ...withGitHubWrite(own.githubWrite ?? file.global.githubWrite),
+      ...withCommandApproval(own.commandApproval ?? file.global.commandApproval),
     };
   }
 
@@ -624,6 +716,11 @@ export class PermissionStore {
   /** Sets whether the chat may write to GitHub in `scope`; undefined takes a project's own setting away. */
   async setGitHubWrite(scope: PermissionScope, access: GitHubWriteAccess | undefined): Promise<void> {
     await this.update(scope, ({ githubWrite: _old, ...current }) => ({ ...current, ...withGitHubWrite(access) }));
+  }
+
+  /** Sets which commands the chat runs without asking in `scope`. */
+  async setCommandApproval(scope: PermissionScope, approval: CommandApproval): Promise<void> {
+    await this.update(scope, (current) => ({ ...current, commandApproval: approval }));
   }
 
   /**
@@ -692,4 +789,8 @@ export class PermissionStore {
 
 function withGitHubWrite(access: GitHubWriteAccess | undefined): { githubWrite?: GitHubWriteAccess } {
   return access === undefined ? {} : { githubWrite: access };
+}
+
+function withCommandApproval(approval: CommandApproval | undefined): { commandApproval?: CommandApproval } {
+  return approval === undefined ? {} : { commandApproval: approval };
 }

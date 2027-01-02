@@ -117,7 +117,11 @@ describe("permissionQuestion", () => {
       {
         request: { tool: "run", cwd: resolve("/home/jw/site"), command: ["git", "log"] },
         reason: "Not a read-only command",
-        always: { rules: ["Bash(git log:*)"], directories: [resolve("/home/jw/site")] },
+        always: [
+          { rules: ["Bash(git log:*)"], directories: [resolve("/home/jw/site")] },
+          { rules: ["Bash(git:*)"], directories: [] },
+          { rules: [], directories: [], commandApproval: "read-only" },
+        ],
       },
       context,
     );
@@ -127,6 +131,8 @@ describe("permissionQuestion", () => {
       suggestions: [
         "Yes, this once",
         "Yes, and always allow `Bash(git log:*)` and the folder `~/site` in this project",
+        "Yes, and always allow every `git` command (`git *`) in this project",
+        "Yes, and always allow commands that only read in this project",
         "No",
       ],
     });
@@ -138,7 +144,7 @@ describe("permissionQuestion", () => {
         request: { tool: "run", cwd: resolve("/work/app"), command: ["git", "push"] },
         reason: "Asks by the rule Bash(git push:*)",
         rule: "Bash(git push:*)",
-        always: { rules: ["Bash(git push:*)"], directories: [] },
+        always: [{ rules: ["Bash(git push:*)"], directories: [] }],
       },
       context,
     );
@@ -148,11 +154,12 @@ describe("permissionQuestion", () => {
 });
 
 describe("permissionAnswer", () => {
-  const suggestions = ["Yes, this once", "Yes, and always allow `Bash(make:*)` in this project", "No"];
+  const suggestions = ["Yes, this once", "Yes, and always allow A", "Yes, and always allow B", "No"];
 
   it("reads each suggestion, an empty answer and a typed answer", () => {
     expect(permissionAnswer("Yes, this once", suggestions)).toEqual({ kind: "once" });
-    expect(permissionAnswer(suggestions[1] ?? "", suggestions)).toEqual({ kind: "always" });
+    expect(permissionAnswer(suggestions[1] ?? "", suggestions)).toEqual({ kind: "always", choice: 0 });
+    expect(permissionAnswer(suggestions[2] ?? "", suggestions)).toEqual({ kind: "always", choice: 1 });
     expect(permissionAnswer("No", suggestions)).toEqual({ kind: "deny" });
     expect(permissionAnswer("", suggestions)).toEqual({ kind: "deny" });
     expect(permissionAnswer("use the other folder", suggestions)).toEqual({

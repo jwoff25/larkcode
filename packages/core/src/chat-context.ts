@@ -18,13 +18,24 @@ export interface ChatContextSources {
   folders: string[];
   /** `owner/repo` or `owner/repo@branch`. */
   repositories: string[];
+  /** True when the user lets the chat run any command without asking. */
+  runsEverything: boolean;
 }
 
 /** What the user attached to the chat of `projectRoot` (and to every project's), from their permissions file. */
 export async function readChatContext(projectRoot: string, tools: ChatToolsOptions): Promise<ChatContextSources> {
   const permissions = await tools.permissions.forProject(resolve(projectRoot));
-  return { folders: permissions.additionalDirectories, repositories: permissions.repositories };
+  return {
+    folders: permissions.additionalDirectories,
+    repositories: permissions.repositories,
+    runsEverything: permissions.commandApproval === "all",
+  };
 }
+
+/** Said when nobody checks a command before it runs, as the tools' guide says the user approves each one. */
+const RUNS_EVERYTHING_NOTE =
+  "The user lets every command run without a card, deleting ones too, so nobody checks yours first: change or delete " +
+  "only what they asked you to, and nothing outside the project unless they named it.";
 
 /** Most chat files the prompt names; the newest names are no more use than a listing the model can ask for. */
 const MAX_LISTED_CHAT_FILES = 50;
@@ -58,13 +69,14 @@ async function describeChatFiles(projectRoot: string): Promise<string> {
  * for a folder or a repository that can't be read: it says so instead.
  */
 export async function describeChatContext(projectRoot: string, tools: ChatToolsOptions): Promise<string> {
-  const { folders, repositories } = await readChatContext(projectRoot, tools);
+  const { folders, repositories, runsEverything } = await readChatContext(projectRoot, tools);
   const [chatFiles, running] = await Promise.all([
     describeChatFiles(projectRoot),
     runningProcesses(projectRoot, tools),
   ]);
   const app = renderRunningProcesses(running);
-  const local = app === undefined ? chatFiles : `${chatFiles}\n\n${app}`;
+  const unasked = runsEverything && !tools.isLookOnly ? RUNS_EVERYTHING_NOTE : undefined;
+  const local = [chatFiles, app, unasked].filter((part) => part !== undefined).join("\n\n");
   if (folders.length === 0 && repositories.length === 0) return local;
   const context: PermissionContext = { projectRoot: resolve(projectRoot), home: tools.home };
   const token = githubToken(tools.env);

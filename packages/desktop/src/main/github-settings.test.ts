@@ -67,6 +67,22 @@ async function setup(overrides: Partial<GitHubHandlerOptions> = {}) {
   };
 }
 
+describe("command approval handlers", () => {
+  it("shows every project's setting until this one has its own", async () => {
+    const { handlers, permissions, project } = await setup();
+    expect(await handlers["app.commandApproval"]({})).toEqual({ approval: "ask" });
+    await permissions.setCommandApproval({ kind: "global" }, "read-only");
+    expect(await handlers["app.commandApproval"]({})).toEqual({ approval: "read-only" });
+
+    await handlers["app.setCommandApproval"]({ approval: "all" });
+
+    expect(await permissions.rulesFor({ kind: "project", projectRoot: project })).toMatchObject({
+      commandApproval: "all",
+    });
+    expect((await permissions.rulesFor({ kind: "global" })).commandApproval).toBe("read-only");
+  });
+});
+
 describe("GitHub handlers", () => {
   it("saves the token in the keychain store, checks it, and never returns it", async () => {
     const { handlers, options } = await setup();

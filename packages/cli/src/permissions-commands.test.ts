@@ -74,6 +74,17 @@ describe("larkcode permissions", () => {
     expect(err[0]).toContain("only lets you allow a rule in a terminal");
   });
 
+  it("sets which commands run without asking, more of them only on a terminal", async () => {
+    const terminal = await cli(true);
+    expect(await run(["permissions", "commands", "read-only", "--global"], terminal.io)).toBe(0);
+    expect((await terminal.file()).global.commandApproval).toBe("read-only");
+    expect(await run(["permissions", "commands", "everything"], terminal.io)).toBe(1);
+
+    const agent = await cli(false);
+    expect(await run(["permissions", "commands", "all"], agent.io)).toBe(1);
+    expect(await run(["permissions", "commands", "ask"], agent.io)).toBe(0);
+  });
+
   it("rejects a rule it doesn't understand", async () => {
     const { io, err } = await cli(true);
     expect(await run(["permissions", "allow", "Write(.)"], io)).toBe(1);

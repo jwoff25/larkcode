@@ -57,6 +57,11 @@ const LAUNCHERS: ReadonlySet<string> = new Set([
   "uvx",
 ]);
 
+/** True for a program that runs others as the administrator: "always allow" never offers it with any arguments. */
+export function runsAsAdministrator(program: string): boolean {
+  return ["sudo", "doas"].includes(programName(program));
+}
+
 /** Programs whose arguments can hold any code, reach any host or change any file. */
 const ANYTHING_COMMANDS: ReadonlySet<string> = new Set([
   "deno",

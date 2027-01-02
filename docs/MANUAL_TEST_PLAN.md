@@ -3626,8 +3626,25 @@ either way the answer never holds the key. 2. No card; matches in the code are l
 3. Ask it to run `git log -3`, always allow it, and ask for `git log -5`.
 4. Ask it to run `npm run build` (or another script) and always allow it, then ask again.
 
-**Expected:** 1. "Always allow" offers exactly `Bash(node build.mjs)`, not every `node` command. 2. Both cards have only
+**Expected:** 1. There are two "always allow" choices: exactly `Bash(node build.mjs)`, and every `node` command. 2. Both cards have only
 "Yes, this once" and "No". 3 and 4. The second request goes ahead with no card.
+
+### CP-12 Allow a whole program, commands that only read, or everything
+
+Use a git project with a few source files, in Code mode, with no rules saved for it.
+
+1. Ask the chat to run `sed -n 1,5p <a file>`. Choose "Yes, and always allow every `sed` command". Ask for
+   `sed -n 6,9p` of another file, then for `sed -i s/a/b/ <a file>`.
+2. Run `larkcode permissions remove "Bash(sed:*)"` in the project. Ask for the first command again and choose "Yes, and
+   always allow commands that only read". Ask for `sed -n`, `git log -3` and `find . -name "*.md"`, then `sed -i`.
+3. Open Settings…, and look at "Commands the chat runs". Choose "Run every command (dangerous)" and save. Ask the chat to
+   make a file with `touch` and then delete it with `rm`.
+4. Switch to Explain mode and ask it to run `touch x.txt`.
+5. Back in Settings…, choose "Ask", press Cancel, open it again, then choose "Ask" and save. Ask for `touch x.txt`.
+
+**Expected:** 1. Only the first command shows a card. 2. Only the first `sed -n` and `sed -i` show one. 3. Settings has
+"Run commands that only read" chosen when it opens; after saving, no cards. 4. Nothing is made without a card. 5. Cancel
+keeps "Run every command"; after saving "Ask", a card shows.
 
 ### CP-11 Long commands finish, and can be stopped
 

@@ -71,6 +71,8 @@ export type AppRequestMethod =
   | "app.saveGitHubToken"
   | "app.removeGitHubToken"
   | "app.setGitHubWriteAccess"
+  | "app.commandApproval"
+  | "app.setCommandApproval"
   | "app.chatContext"
   | "app.attachFolder"
   | "app.attachRepository"
