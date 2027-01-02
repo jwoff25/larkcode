@@ -94,7 +94,7 @@ describe("the Changes panel", () => {
 
     expect(within(changes).queryByText("old")).toBeNull();
     expect(within(changes).getByText("first")).toBeTruthy();
-    expect(within(changes).getByText("new")).toBeTruthy();
+    expect(within(within(changes).getByTestId("changes-code")).getByText("new")).toBeTruthy();
   });
 
   it("describes the open file in plain language, with what the chunk changed marked", async () => {
@@ -129,7 +129,7 @@ describe("the Changes panel", () => {
     expect(within(updated).getByText("Red: changed by this chunk")).toBeTruthy();
   });
 
-  it("tints file tabs by kind, marks unit tests, and links each test to the code it checks", async () => {
+  it("tints file tabs by kind, marks new files and unit tests, and links each test to the code it checks", async () => {
     notesBeside();
     const test = {
       file: "src/sum.test.js",
@@ -167,20 +167,22 @@ describe("the Changes panel", () => {
     await openApp(view);
     const changes = await findPanel("Changes");
 
-    expect(within(changes).getByRole("tab", { name: "src/sum.js" }).className).toContain("file-kind-code");
+    expect(within(changes).getByRole("tab", { name: "src/sum.js, new file" }).className).toContain("file-kind-code");
     expect(within(changes).getByRole("tab", { name: "package.json" }).className).toContain("file-kind-config");
-    const testTab = within(changes).getByRole("tab", { name: "src/sum.test.js, unit tests" });
+    const testTab = within(changes).getByRole("tab", { name: "src/sum.test.js, new file, unit tests" });
     expect(testTab.className).toContain("file-kind-test");
     // Files are grouped by folder, with the folder written once and only the file names on the tabs.
     const groups = [...changes.querySelectorAll(".file-group")].map((g) => g.textContent);
-    expect(groups).toEqual(["src/sum.jssum.test.jsunit tests", "top levelpackage.json"]);
+    expect(groups).toEqual(["src/sum.jsnewsum.test.jsnewunit tests", "top levelpackage.json"]);
 
     // Resting on a tab or a folder name says what it's for; old chunks without descriptions show just the path.
-    fireEvent.focus(within(changes).getByRole("tab", { name: "src/sum.js" }));
+    fireEvent.focus(within(changes).getByRole("tab", { name: "src/sum.js, new file" }));
     const tip = screen.getByRole("tooltip");
     expect(tip.textContent).toBe("Adds two numbers.src/sum.js · Code");
-    expect(within(changes).getByRole("tab", { name: "src/sum.js" }).getAttribute("aria-describedby")).toBe(tip.id);
-    fireEvent.blur(within(changes).getByRole("tab", { name: "src/sum.js" }));
+    expect(within(changes).getByRole("tab", { name: "src/sum.js, new file" }).getAttribute("aria-describedby")).toBe(
+      tip.id,
+    );
+    fireEvent.blur(within(changes).getByRole("tab", { name: "src/sum.js, new file" }));
     expect(screen.queryByRole("tooltip")).toBeNull();
     fireEvent.mouseEnter(within(changes).getByText("src/"));
     expect((await screen.findByRole("tooltip")).textContent).toBe("The program's code.src/");
@@ -196,7 +198,9 @@ describe("the Changes panel", () => {
     expect(testNotes.textContent).toContain("adds checks sum in src/sum.js, lines 1–3.");
 
     fireEvent.click(within(testNotes).getByRole("button", { name: "Go to sum" }));
-    expect(within(changes).getByRole("tab", { name: "src/sum.js" }).getAttribute("aria-selected")).toBe("true");
+    expect(within(changes).getByRole("tab", { name: "src/sum.js, new file" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
     // The tested code's note is pinned, and links back to the test.
     expect(notes().textContent).toContain("Checked by adds.");
     fireEvent.click(within(notes()).getByRole("button", { name: "Go to the test" }));
@@ -894,6 +898,24 @@ describe("the Code panel", () => {
     await waitFor(() => expect(handlers["session.listFiles"]).toHaveBeenCalledTimes(2));
   });
 
+  it("tags the files the chunk on show creates, and no others", async () => {
+    const changed = {
+      file: "src/main.js",
+      patch: "--- a/src/main.js\n+++ b/src/main.js\n@@ -1 +1 @@\n-old\n+new\n",
+    };
+    const chunk = { ...CHUNK, changes: [...CHUNK.changes, changed] };
+    await openApp(sessionView(harnessView({ presented: { chunk, position: 1, total: 2, files: [] } })), {
+      "session.listFiles": vi.fn(async () =>
+        ["README.md", "src/main.js", "src/sum.js"].map((path) => ({ path, noteCount: 0 })),
+      ),
+    });
+    const code = await showPanel("Code");
+
+    expect(await within(code).findByRole("button", { name: /^sum\.js ?new$/ })).toBeTruthy();
+    expect(within(code).getByRole("button", { name: "main.js" })).toBeTruthy();
+    expect(within(code).getByRole("button", { name: "README.md" })).toBeTruthy();
+  });
+
   it("says when a file can't be shown or read", async () => {
     await openApp(sessionView(), {
       "session.listFiles": vi.fn(async () => [{ path: "logo.png", noteCount: 0 }]),
@@ -1020,7 +1042,7 @@ describe("asking about selected lines", () => {
       })),
     });
     const code = await showPanel("Code");
-    fireEvent.click(await within(code).findByRole("button", { name: "sum.js" }));
+    fireEvent.click(await within(code).findByRole("button", { name: /^sum\.js/ }));
     const first = await within(code).findByText("export function sum(a, b) {");
     const last = within(code).getByText("}");
     const selection = document.getSelection();

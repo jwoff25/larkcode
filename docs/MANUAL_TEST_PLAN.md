@@ -4094,6 +4094,16 @@ also what kind of file it is). It goes when the pointer leaves or the header scr
 Keyboard focus shows the card at once. **Explain it differently** keeps the descriptions. A chunk explained before this
 change shows only the path and kind.
 
+### CH-4a New files are marked
+
+1. Present a chunk that creates a file and changes one that was already there. Look at the file tabs in Changes.
+2. Open the Code panel and find both files in the tree.
+3. Approve the chunk and go to one that only changes files.
+
+**Expected:** 1. The created file's tab has a small green "new" tag; the changed file's has none. A new test file shows
+"new" and "unit tests". 2. The created file has the same tag in the tree. 3. No file is tagged, as the tags are for the
+chunk on show. It reads well in light and dark mode.
+
 ## File summaries (FS)
 
 ### FS-1 Every file in a chunk has a plain-language summary

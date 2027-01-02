@@ -1,8 +1,9 @@
-import { type Chunk, fileKind, TOP_FOLDER } from "@larkcode/schema";
+import { type Chunk, fileKind, isNewFile, TOP_FOLDER } from "@larkcode/schema";
 import { type FocusEvent, type MouseEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { groupChangedFiles } from "../file-groups.js";
 import { FILE_KIND_LABELS, fileKindClass } from "../file-kinds.js";
+import { NewFileTag } from "../new-file-tag.js";
 
 /** How long the pointer rests on a tab or folder before its description shows. */
 const SHOW_DELAY_MS = 250;
@@ -17,7 +18,8 @@ interface Tip {
 }
 
 /**
- * The chunk's files as tabs, grouped by the folder they affect (named once per group, tests beside the code they check).
+ * The chunk's files as tabs, grouped by the folder they affect (named once per group, tests beside the code they check),
+ * with the files the chunk creates tagged "new".
  * Resting on a tab or a folder name shows a short card saying what it's for, as the explainer described it, with the
  * full path underneath; chunks explained before LarkCode described files show only the path.
  */
@@ -39,6 +41,7 @@ export function FileTabs({
     [chunk.changes, chunk.unitTests],
   );
   const filesWithTests = new Set((chunk.unitTests ?? []).map((t) => t.file));
+  const newFiles = new Set(chunk.changes.filter((c) => isNewFile(c.patch)).map((c) => c.file));
   const filePurpose = new Map((chunk.filePurposes ?? []).map((p) => [p.file, p.purpose]));
   const folderPurpose = new Map((chunk.folderPurposes ?? []).map((p) => [p.folder, p.purpose]));
   const tip = useHoverTip();
@@ -64,12 +67,13 @@ export function FileTabs({
                   type="button"
                   role="tab"
                   className={`file-tab ${fileKindClass(path)}`}
-                  aria-label={filesWithTests.has(path) ? `${path}, unit tests` : path}
+                  aria-label={`${path}${newFiles.has(path) ? ", new file" : ""}${filesWithTests.has(path) ? ", unit tests" : ""}`}
                   aria-selected={path === selected}
                   onClick={() => onSelect(path)}
                   {...tip.on(`file:${path}`, filePurpose.get(path), `${path} · ${kind}`)}
                 >
                   {name}
+                  {newFiles.has(path) ? <NewFileTag /> : null}
                   {filesWithTests.has(path) ? <span className="unit-test-tag">unit tests</span> : null}
                 </button>
               );

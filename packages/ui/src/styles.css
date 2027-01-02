@@ -4245,13 +4245,20 @@ body.is-resizing-rows .row-splitter::after {
   background: color-mix(in srgb, var(--kind) 14%, var(--bg-elevated));
 }
 
+.new-file-tag,
 .unit-test-tag {
+  flex: none;
   font-size: 10.5px;
   font-weight: 500;
   padding: 0 5px;
   border-radius: 999px;
   color: var(--kind-test);
   background: color-mix(in srgb, var(--kind-test) 12%, transparent);
+}
+
+.new-file-tag {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 13%, transparent);
 }
 
 .note.note-test,

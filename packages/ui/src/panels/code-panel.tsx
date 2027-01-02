@@ -1,9 +1,10 @@
 import type { BrowsableFileView, BrowsedFileView } from "@larkcode/rpc";
-import { fileKind, type MarginNote, type Plan } from "@larkcode/schema";
+import { fileKind, isNewFile, type MarginNote, type Plan } from "@larkcode/schema";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnnotatedCode, type CodeRow } from "../annotated-code.js";
 import { FILE_KIND_LABELS, fileKindClass } from "../file-kinds.js";
 import { ChevronDown, ChevronRight, FileIcon, Folder } from "../icons.js";
+import { NewFileTag } from "../new-file-tag.js";
 import { useHarness, useSessionContext } from "../session-context.js";
 import type { SessionControls } from "../use-session.js";
 import { useTokens } from "../use-tokens.js";
@@ -63,7 +64,7 @@ function noteSource(note: MarginNote, plan: Pick<Plan, "chunks">): string {
 /**
  * The code browser: every project file with syntax highlighting, and the margin notes saved on it (approved chunks'
  * explanations and explain mode's answers), for as long as the code they explain is unchanged. It reads the project
- * afresh after every action, and on Refresh for edits made outside the app.
+ * afresh after every action, and on Refresh for edits made outside the app. Files the chunk on show creates are tagged.
  */
 export function CodePanel() {
   const { harness } = useHarness();
@@ -101,6 +102,10 @@ export function CodePanel() {
 
   const shown = useMemo(() => (files ?? []).filter((f) => !onlyNoted || f.noteCount > 0), [files, onlyNoted]);
   const tree = useMemo(() => buildTree(shown), [shown]);
+  const newFiles = useMemo(
+    () => new Set((harness.presented?.chunk.changes ?? []).filter((c) => isNewFile(c.patch)).map((c) => c.file)),
+    [harness.presented],
+  );
   const noteTotal = (files ?? []).reduce((sum, f) => sum + f.noteCount, 0);
 
   return (
@@ -125,7 +130,14 @@ export function CodePanel() {
         ) : null}
         <ul className="code-tree-list">
           {tree.map((node) => (
-            <TreeItem key={node.path} node={node} selected={selected} onSelect={setSelected} depth={0} />
+            <TreeItem
+              key={node.path}
+              node={node}
+              newFiles={newFiles}
+              selected={selected}
+              onSelect={setSelected}
+              depth={0}
+            />
           ))}
         </ul>
       </nav>
@@ -148,11 +160,14 @@ export function CodePanel() {
 
 function TreeItem({
   node,
+  newFiles,
   selected,
   onSelect,
   depth,
 }: {
   node: TreeNode;
+  /** The files the chunk on show creates. */
+  newFiles: ReadonlySet<string>;
   selected: string | undefined;
   onSelect: (path: string) => void;
   depth: number;
@@ -173,6 +188,7 @@ function TreeItem({
         >
           <FileIcon size={13} />
           <span className="code-tree-name">{node.name}</span>
+          {newFiles.has(node.path) ? <NewFileTag /> : null}
           {count}
         </button>
       </li>
@@ -195,7 +211,14 @@ function TreeItem({
       {isOpen ? (
         <ul>
           {node.children.map((child) => (
-            <TreeItem key={child.path} node={child} selected={selected} onSelect={onSelect} depth={depth + 1} />
+            <TreeItem
+              key={child.path}
+              node={child}
+              newFiles={newFiles}
+              selected={selected}
+              onSelect={onSelect}
+              depth={depth + 1}
+            />
           ))}
         </ul>
       ) : null}

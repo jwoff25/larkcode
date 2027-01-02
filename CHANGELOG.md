@@ -5,6 +5,10 @@ project uses [semantic versioning](https://semver.org/) (before 1.0, minor versi
 
 ## [Unreleased]
 
+### Added
+
+- Files a chunk creates are tagged "new" on their tabs in Changes and in the Code panel's file tree.
+
 ## [0.2.0] - 2027-01-01
 
 ### Added
